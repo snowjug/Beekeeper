@@ -18,6 +18,10 @@ export const GUARDIAN_INVOKE = {
   'guardian:status': ['assistant', 'settings'],
   /** Starts or ends a private session. */
   'guardian:setPrivate': ['assistant', 'settings'],
+  /** What Beekeeper changed for an agent and can put back (GU-18), newest first. */
+  'guardian:rollbacks': ['settings'],
+  /** Puts one of those changes back. Only the user asks for this: there is no tool of a model for it. */
+  'guardian:undo': ['settings'],
 } as const satisfies Record<string, Roles>;
 
 export const GUARDIAN_EVENTS = {
@@ -25,4 +29,6 @@ export const GUARDIAN_EVENTS = {
   'guardian:state': ['assistant', 'settings'],
   /** An agent needs the user's permission: the card to put in the bar. */
   'guardian:approval': ['assistant'],
+  /** The list of what can be put back changed (a change was recorded, put back or forgotten). */
+  'guardian:rollbacksChanged': ['settings'],
 } as const satisfies Record<string, Roles>;

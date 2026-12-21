@@ -1633,6 +1633,34 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
    Center of Windows afterwards (open it and look). End the private session before the task ends: the notification of its end is the same. A task of a session that is
    not private still has its words in its notifications ("Which Priya?"). Write down what Windows kept, and whether the notification brought the bar back when it was clicked.
 
+### GU-18: Action previews and supported rollback mechanisms
+
+Set-up: the Queen on (Settings > AI > **Plan tasks**) with a model that can use tools, Guardian on its default level "Ask every time". Note the volume of Windows
+first (say 65%), the brightness if the screen has software brightness (a laptop), and write down the notes and the timers that exist.
+
+1. Ask `set the volume to 20`. The question says, under "Your autonomy level is "Ask every time".", "You can undo this afterwards in Settings > Guardian."
+   Allow it: the volume of Windows goes to 20%.
+2. Open Settings > Guardian > **Changes you can undo**: the newest line reads "The volume was changed from 65% to 20%" with an **Undo** button. Press it: the
+   volume of Windows is 65% again (look at the volume flyout), a notice "Put back" says "The volume was put back to 65%", the line now says "Undone" and its
+   button is off.
+3. Ask `set the volume to 20` again, then change the volume yourself in Windows to 50, then press **Undo**: the notice "Left as it is" says "It was changed
+   again since, so it was left as it is.", the volume stays 50, and the line says "Changed again since".
+4. Ask `take a note buy milk`: the question says that it can be undone. After it was done add another note yourself (the bar: `take a note call Maya`), then
+   press **Undo** on the line of the first: it is left as it is (the note is not the newest), and both notes are still there. Undo the note of `call Maya` first
+   by asking `delete the latest note`, then undo that line: the note is written again.
+5. Ask `start a timer for 10 minutes`: **Undo** cancels it (ask `list my timers`: it is gone). Ask for a timer, cancel it yourself (`cancel my timer`), press
+   **Undo**: it says that the timer is not there any more and is left as it is.
+6. Switch on **Read-only mode** (Settings > Guardian), press **Undo** on a line that is ready: "Read-only mode is on, so nothing was changed." and nothing
+   moved. Switch it off: the same button works.
+7. Ask something that cannot be undone and that matters (`empty the recycle bin`): the question says "This cannot be undone. What was in the Recycle Bin is
+   gone for good." Answer No. A question about a small step (`open Notepad`) says nothing about undoing.
+8. Start a private session in the bar (the lock), ask `set the volume to 30`, allow it: the line is listed. End the private session: the line is gone.
+9. In the Audit log (Settings > Guardian, press Refresh): the entries of step 2 read "You asked to undo: The volume was changed from 65% to 20%" and "Change
+   the volume: ok" with the note "The volume was put back to 65%"; neither holds anything but those words.
+10. Ask `set the volume to 20`, allow it, quit Beekeeper from the tray and start it again: the list is empty (it is kept in memory only; this is the known gap).
+11. Where the screen has no software brightness (a desktop monitor), `set the brightness to 30` is refused by the command and never says that it can be undone.
+    On a laptop: the question for `set the brightness to 30` says so, and **Undo** puts the brightness back.
+
 ## AI model flexibility
 
 ### AI-01: Support multiple AI providers

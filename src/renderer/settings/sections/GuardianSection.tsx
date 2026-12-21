@@ -18,6 +18,7 @@ import { AppRulesGroup } from './guardian/AppRulesGroup';
 import { AuditGroup } from './guardian/AuditGroup';
 import { PreviewGroup } from './guardian/PreviewGroup';
 import { PrivateGroup } from './guardian/PrivateGroup';
+import { RollbackGroup } from './guardian/RollbackGroup';
 
 const LOOKS = [
   {
@@ -167,6 +168,8 @@ export function GuardianSection() {
       </SettingsGroup>
 
       <PrivateGroup />
+
+      <RollbackGroup />
 
       <AuditGroup />
     </SectionPage>

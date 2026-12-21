@@ -254,6 +254,16 @@ All notable changes to Beekeeper are documented here. The format follows
   the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
   or **Always**. The question says that what is found is told to the AI model that plans the task. The plain figures that "system info" and
   "battery" give need none. The audit log records a change of it like the others.
+  or **Always**. The plain figures that "system info" and "battery" give need none. The audit log records a change of it like the others.
+- **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
+  a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
+  were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
+  button. Undo looks first that the thing is as the step left it, and leaves it alone when it was changed again since (by you or by something else); it is
+  refused in read-only mode, written to the audit log before it is done, ended by the emergency stop, done once and one at a time. A question about a step that
+  matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
+  of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends) and a change is
+  good for an hour (a day for notes and timers). Moved files have the same register and no adapter yet: the organiser of files that comes with HiveTools will use
+  it. Unit-tested with fakes and, for the effects, against a small simulated world; never run on Windows (see GU-18 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 
@@ -375,6 +385,15 @@ All notable changes to Beekeeper are documented here. The format follows
   looked through), after the virama of an Indic script and before a letter of it, and between two letters of the Arabic script (a vowel sign on the first is looked through); anywhere else, two letters of Latin,
   two digits, two ideographs, it is a character that is not seen and the note is refused with `unseen-text`. A test holds every pair of printable characters of ASCII with each joiner between them, and the
   writing that needs them (emoji of several with a skin tone or a flag, Persian, Arabic, Hindi, Sinhala).
+- **The review of a workflow tells apart what the summary of a step does not.** The summary that a tool gives for the request that it plans is the label of its kind ("Change the volume" for a volume of 0 and of
+  100, "Search the web for ..." for either engine, "Set an alarm for ..." for an alarm that rings once and for one that repeats), and the review showed that and nothing more, so that two steps that do different
+  things were one step to the user who confirmed them. After the summary the review now tells what the command is given of what the summary leaves out: the action and the level of the volume and of the
+  brightness, the engine of a search (the one that is meant when none was said), whether an alarm or a reminder repeats, and what a look at the time is about. A test changes every argument of every tool of the
+  list of the workflows, one at a time, and holds that the review of the step changes: a tool that is added, or an argument that is added to a tool, has to be told by its summary or by the list. Nothing offers
+  workflows yet: the review is not wired.
+- **A number is the user's own only as a whole token of digits.** A number that stood in the user's words as the end or the start of an identifier (`100` in `App100` or `100app`, the `5` of `5th`, `v2`, `file_100`)
+  or as the start of a thousands group (`1` in `1,000`) was taken for what they said, so that a saved task could carry a volume that nobody asked for with no literal to confirm, and be offered on a schedule. A number
+  stands in their words now only when no letter, digit or underscore is against it and it is not a part of a longer number, a decimal, a range or a thousands group. Nothing offers workflows yet: the draft is not wired.
 - **A workflow that was imported is asked about, literal by literal, whatever its file says.** A file of a workflow may say that a model copied none of its literals (`derived` is empty), and the review then
   asked about none of them, so that a file could carry any text or number into a step with nothing for the user to confirm. In an imported workflow every text and number of every step is now asked about, in
   lists and objects too (a parameter, a flag and a null are not), and the file's own list is not read. Nothing offers workflows yet: the review is not wired.

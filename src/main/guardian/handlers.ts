@@ -1,5 +1,6 @@
 import type { AuditEntry, AuditStatus, AuditVerification } from '@shared/guardian/audit';
 import type { ActionTarget, Decision } from '@shared/guardian/policy';
+import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import type { IpcRouter } from '../ipc/router';
 import type { PrivateSession } from './privateSession';
 import type { EmergencyStop } from './stop';
@@ -16,6 +17,12 @@ export interface AuditView {
   clear(): number;
 }
 
+/** The parts of the register of what can be undone that the page of the settings may use (GU-18). */
+export interface UndoRegister {
+  list(): RollbackView[];
+  undo(id: string): Promise<UndoResult>;
+}
+
 export interface GuardianHandlerDeps {
   router: Pick<IpcRouter, 'handle'>;
   stop: Pick<EmergencyStop, 'trigger'>;
@@ -25,11 +32,19 @@ export interface GuardianHandlerDeps {
   audit: () => AuditView;
   /** Whoever hears about a change (the windows, the audit log) is wired to the session itself. */
   privateSession: Pick<PrivateSession, 'isOn' | 'set'>;
+  /** What was changed for an agent and can be put back. Without it the list is empty and nothing can be put back. */
+  rollback?: UndoRegister;
 }
+
+const NO_REGISTER: UndoResult = {
+  ok: false,
+  reason: 'unavailable',
+  message: 'This cannot be put back here.',
+};
 
 /** What the windows may ask Guardian to do. Payloads are validated by the router (zod). */
 export function registerGuardianHandlers(deps: GuardianHandlerDeps): void {
-  const { router, stop, preview, audit, privateSession } = deps;
+  const { router, stop, preview, audit, privateSession, rollback } = deps;
 
   router.handle('guardian:stop', () => {
     const result = stop.trigger('ui');
@@ -57,4 +72,8 @@ export function registerGuardianHandlers(deps: GuardianHandlerDeps): void {
     privateSession.set(on);
     return { privateSession: privateSession.isOn() };
   });
+
+  // What was changed for an agent and can be put back. The undo is the user's: it is asked for by the page of the settings, never by a tool.
+  router.handle('guardian:rollbacks', () => rollback?.list() ?? []);
+  router.handle('guardian:undo', ({ id }) => rollback?.undo(id) ?? NO_REGISTER);
 }

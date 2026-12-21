@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { parseWorkflow } from '@shared/hive/workflow';
-import type { DescribeStep } from '@shared/hive/workflowReview';
+import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
 import { commandToolbox } from '@main/hive/tools/toolbox';
 import { toolboxDescriber } from '@main/hive/workflows/describe';
 import {
@@ -97,6 +97,39 @@ describe('whether a literal is the user’s own', () => {
     ['a number in a range of numbers', 5, ['pages 2-5'], false],
     ['a number that ends a sentence', 5, ['I want 5.'], true],
     ['a number that is not there', 30, ['open notepad'], false],
+    [
+      'a number that is the end of the name of an app',
+      100,
+      ['open App100 and adjust the volume'],
+      false,
+    ],
+    ['a number that is the start of the name of an app', 100, ['open 100app'], false],
+    ['a number that is the end of an ordinal', 5, ['the 5th item'], false],
+    ['a number that is a version', 2, ['use v2'], false],
+    ['a number between underscores', 100, ['open file_100_x'], false],
+    ['a number after an underscore', 100, ['open file_100'], false],
+    ['a number after a letter of the astral planes', 5, ['open 𐐀5'], false],
+    ['a number before a letter of the astral planes', 5, ['open 5𐐀'], false],
+    ['a number that is the start of a thousands group', 1, ['it costs 1,000'], false],
+    ['a number that is the end of a thousands group', 0, ['it costs 1,000'], false],
+    [
+      'a number of two digits that starts a thousands group',
+      10,
+      ['set the volume to 10,000'],
+      false,
+    ],
+    ['a number in a list that a comma and a space follow', 10, ['pages 10, 20'], true],
+    ['a number in a list that a comma and a space precede', 20, ['pages 10, 20'], true],
+    [
+      'a number that is whole in a sentence with names',
+      100,
+      ['open App100 and set it to 100'],
+      true,
+    ],
+    ['a number at the start of a word that is only digits', 30, ['30 minutes'], true],
+    ['a number in brackets', 30, ['the volume (30) please'], true],
+    ['a number after a currency sign', 30, ['it costs $30'], true],
+    ['a number with a percent sign', 30, ['set it to 30%'], true],
   ])('is decided for %s', (_what, literal, words, expected) => {
     expect(isUsersOwn(literal, words)).toBe(expected);
   });
@@ -382,6 +415,35 @@ describe('what a model copied', () => {
     ];
     const { workflow } = collected(recordOf(calls, 'user', []), toolbox2);
     expect(workflow.steps[0]?.derived).toEqual(['/b/1', '/b/2', '/c/d']);
+  });
+
+  // c-adv 120851 F3: the address of a site differs in the case of its path, and a number that is the end of the name of an app is not the volume that was asked for: each is flagged, and the draft is not schedulable.
+  it('flags the address that differs in the case of its path from the one that the user said, and the volume that is only the end of the name of an app', () => {
+    const address = collected(
+      recordOf(
+        [call('open_website', { address: 'https://example.test/invoices/personal' })],
+        'Open https://example.test/Invoices/Personal',
+      ),
+    );
+    expect(address.workflow.steps[0]?.derived).toEqual(['/address']);
+    expect(reviewWorkflow(address.workflow, {}, real.describe).schedulable).toBe(false);
+
+    const volume = collected(
+      recordOf(
+        [call('set_volume', { action: 'set', percent: 100 })],
+        'Open App100 and adjust the volume',
+      ),
+    );
+    expect(volume.workflow.steps[0]?.derived).toEqual(['/percent']);
+    expect(reviewWorkflow(volume.workflow, {}, real.describe).schedulable).toBe(false);
+
+    const own = collected(
+      recordOf(
+        [call('set_volume', { action: 'set', percent: 100 })],
+        'Open App100 and set the volume to 100',
+      ),
+    );
+    expect(own.workflow.steps[0]?.derived).toEqual([]);
   });
 
   it('does not take a word in other letters for the user’s own: what a page said in capitals of what they said is flagged, and what they said as they said it is not', () => {

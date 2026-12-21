@@ -4,6 +4,7 @@
  * `src/main/hive` imports an adapter.
  */
 import type { BeforeHandoff } from '../../commands/types';
+import type { FileQuery } from '@shared/hive/tools/fileQuery';
 
 export interface FoundFile {
   /** The full path, as the file port can open it again. */
@@ -14,6 +15,8 @@ export interface FoundFile {
   /** Epoch milliseconds. */
   modifiedAt: number;
   sizeBytes: number;
+  /** A search that is for files and folders says which each is; a search for files by name only does not say, and it is a file. */
+  kind?: 'file' | 'folder';
 }
 
 export interface FilePort {
@@ -34,6 +37,32 @@ export interface FilePort {
    * at, as the last thing before the file is handed over, and a no opens nothing.
    */
   open(path: string, signal: AbortSignal, beforeHandoff?: BeforeHandoff): Promise<boolean>;
+}
+
+/** What a search found, and how far it looked. */
+export interface FileSearchResult {
+  /** Best match first. At most the limit that was asked for. */
+  found: FoundFile[];
+  /** It stopped before it had looked at everything: too many entries in the folders, or too many matches to rank. */
+  truncated: boolean;
+  /** The names of the folders that were looked in (none, when the request names a folder that is not one of those). */
+  searched: string[];
+}
+
+/** The files port with the search of a request in plain words, and a way to show a result where it is. */
+export interface FileSearchPort extends FilePort {
+  /**
+   * Files and folders that the request asks for, in the folders `roots` names and nowhere else: never a place that Guardian protects,
+   * never one that Windows keeps out of sight, never through a link. A request that asks for nothing (no word, kind, time or size)
+   * finds nothing and asks the disk nothing.
+   */
+  search(query: FileQuery, limit: number, signal: AbortSignal): Promise<FileSearchResult>;
+  /**
+   * Shows a file or a folder in File Explorer, selected. False when the path is not inside the folders that are searched (it checks
+   * the folder, the links and the places that Guardian protects again, whatever it was told), when it is not there, or when the
+   * signal was aborted before it was shown.
+   */
+  reveal(path: string, signal: AbortSignal): Promise<boolean>;
 }
 
 export interface MailDraft {

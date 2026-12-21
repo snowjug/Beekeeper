@@ -11,7 +11,7 @@
 import { z } from 'zod';
 import { specOf, type ActionKind } from './actions';
 
-const percent = z.number().int().min(0).max(100);
+const percentage = z.number().int().min(0).max(100);
 const identifier = z.string().min(1).max(120);
 /** An absolute path as the files of the user are named on Windows: a drive or a share, one line, no control character, at most a kilobyte. Device paths (`\\?\`, `\\.\`) are not paths of the user's files. */
 const absolutePath = z
@@ -23,14 +23,12 @@ const absolutePath = z
     message: 'A path is one line of plain text.',
   });
 
-const volumeState = z.object({ level: percent, muted: z.boolean() }).strict();
-const theme = z.enum(['dark', 'light']);
+const volumeState = z.object({ percent: percentage, muted: z.boolean() }).strict();
 
 /** What it takes to put each kind of change back: only numbers, ids and paths, never a word of a person that is not needed to undo it. */
 export const RollbackDataSchemas = {
   volume: z.object({ before: volumeState, after: volumeState }).strict(),
-  brightness: z.object({ before: percent, after: percent }).strict(),
-  theme: z.object({ before: theme, after: theme }).strict(),
+  brightness: z.object({ before: percentage, after: percentage }).strict(),
   'note-added': z.object({ noteId: identifier }).strict(),
   'note-removed': z.object({ text: z.string().min(1).max(2000) }).strict(),
   'timer-started': z.object({ timerId: identifier }).strict(),
@@ -82,8 +80,8 @@ export interface RollbackSpec<D> {
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 
-const volumeWords = (state: { level: number; muted: boolean }): string =>
-  state.muted ? `muted at ${state.level}%` : `${state.level}%`;
+const volumeWords = (state: { percent: number; muted: boolean }): string =>
+  state.muted ? `muted at ${state.percent}%` : `${state.percent}%`;
 
 export const ROLLBACK_CATALOG: { [K in RollbackKind]: RollbackSpec<RollbackDataByKind[K]> } = {
   volume: {
@@ -100,13 +98,6 @@ export const ROLLBACK_CATALOG: { [K in RollbackKind]: RollbackSpec<RollbackDataB
     windowMs: HOUR_MS,
     describe: ({ before, after }) => `The brightness was changed from ${before}% to ${after}%`,
     describeUndo: ({ before }) => `The brightness was put back to ${before}%`,
-  },
-  theme: {
-    undoes: ['system.theme'],
-    step: 'system.theme',
-    windowMs: HOUR_MS,
-    describe: ({ before, after }) => `The theme was changed from ${before} to ${after}`,
-    describeUndo: ({ before }) => `The theme was put back to ${before}`,
   },
   'note-added': {
     undoes: ['note.write'],
@@ -188,6 +179,7 @@ export const NOT_UNDONE: Readonly<Partial<Record<ActionKind, string>>> = {
   'message.send': 'A message that was sent cannot be taken back.',
   'note.clear': 'The notes are removed for good.',
   'system.setting': 'A setting of Windows is not put back by Beekeeper.',
+  'system.theme': 'The theme as it was is not kept: switch it back yourself.',
   'power.lock': 'Sign in again to get back to your session.',
   'app.forceClose': 'Open the program again yourself. What was not saved in it is lost.',
   'trash.empty': 'What was in the Recycle Bin is gone for good.',
@@ -215,22 +207,23 @@ export function undoSupportOf(kind: ActionKind): UndoSupport {
 }
 
 /**
- * The one sentence about undoing that the question about a step carries, or null when there is nothing worth saying: a step that
- * changes nothing that lasts has none, and neither has a small step that cannot be undone (a program that is started). A step that
- * can be undone says where; a step that changes something that matters, and cannot be undone, says that, and why.
+ * The one sentence about undoing that the question about a step carries, or null when there is nothing worth saying. A step is said to be
+ * undoable only when the tool that asks for it holds what it takes to put it back (`recorded`: it read the state before the step, and
+ * the question is asked only then), and never because of its kind: a kind can be set and cancelled by the same step (a timer). A step of
+ * a kind that is never undone and that matters (high or critical) says that, and why; a small one, and one that changes nothing that
+ * lasts, says nothing.
  */
-export function undoSentence(kind: ActionKind): string | null {
-  switch (undoSupportOf(kind)) {
-    case 'nothing':
-      return null;
-    case 'undoable':
-      return 'You can undo this afterwards in Settings > Guardian.';
-    case 'never': {
-      const { risk } = specOf(kind);
-      if (risk === 'low' || risk === 'observe') return null;
-      return `This cannot be undone. ${NOT_UNDONE[kind] ?? ''}`.trimEnd();
-    }
+export function undoSentence(
+  kind: ActionKind,
+  options: { recorded?: boolean } = {},
+): string | null {
+  if (options.recorded === true && rollbackKindsFor(kind).length > 0) {
+    return 'You can undo this afterwards in Settings > Guardian.';
   }
+  if (undoSupportOf(kind) !== 'never') return null;
+  const { risk } = specOf(kind);
+  if (risk !== 'high' && risk !== 'critical') return null;
+  return `This cannot be undone. ${NOT_UNDONE[kind] ?? ''}`.trimEnd();
 }
 
 export const ROLLBACK_STATES = [
@@ -261,3 +254,24 @@ export interface RollbackView {
 }
 
 export const MAX_ROLLBACKS = 50;
+
+/** Why a change was not put back, as a word that the page of the settings and the callers of the register go by. */
+export const UNDO_REFUSALS = [
+  'unknown',
+  'busy',
+  'already-undone',
+  'expired',
+  'read-only',
+  'protected',
+  'invalid',
+  'unavailable',
+  'stale',
+  'failed',
+  'stopped',
+] as const;
+export type UndoRefusal = (typeof UNDO_REFUSALS)[number];
+
+/** What asking for an undo comes to: the change was put back (and what is said of it), or it was not (and why, in fixed words). */
+export type UndoResult =
+  | { ok: true; entry: RollbackView; said: string }
+  | { ok: false; reason: UndoRefusal; message: string; entry?: RollbackView };
