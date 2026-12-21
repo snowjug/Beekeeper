@@ -370,6 +370,12 @@ All notable changes to Beekeeper are documented here. The format follows
   looked through), after the virama of an Indic script and before a letter of it, and between two letters of the Arabic script (a vowel sign on the first is looked through); anywhere else, two letters of Latin,
   two digits, two ideographs, it is a character that is not seen and the note is refused with `unseen-text`. A test holds every pair of printable characters of ASCII with each joiner between them, and the
   writing that needs them (emoji of several with a skin tone or a flag, Persian, Arabic, Hindi, Sinhala).
+- **The list of what can use the internet, in Settings > Privacy, is the list of PRIVACY.md.** The page said that "the few things that use the internet are listed below" and that
+  everything else happens on this PC, and it did not list the language models that you add under AI (your question, your standing instructions and the circled image go to the
+  address that you typed, with your own key), what a task reads (your notes, the text of a window and a picture of the screen go to the model that plans it, and leave this PC when
+  that model is in the cloud), the search engine and the websites that Beekeeper opens in your browser, the download of the screen engine, or the file server that Windows may
+  keep your Documents on. They are listed now, PRIVACY.md has a row for tasks, and the page says "everything that can use the internet". A test reads the table of PRIVACY.md and
+  fails for a row that the page does not name.
 - **A stop said in Hindi or Hinglish as the answer to a question of a task is a stop.** `रुको`, `बस करो`, `चुप हो जाओ`, `chup ho jao`, `ruko` and
   `रहने दो`, said after **Answer by voice**, were taken for the answer (the task was told `The user answered: "रुको"`) and nothing stopped, though
   the commands run the same words as a stop. The bar and the commands now read one list of those words, and a stop is one of them with, beside it, the
