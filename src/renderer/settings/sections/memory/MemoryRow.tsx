@@ -8,13 +8,18 @@ export interface MemoryRowProps {
   item: MemoryItem;
   /** The time that the age is counted to. */
   now: number;
+  /** The buttons cannot be pressed: a private session is on, or a memory is being forgotten (a second request would not be taken). */
   disabled: boolean;
+  /** This memory is the one that is being forgotten: its button says so. */
+  pending: boolean;
   /** What an edit of this memory said when it left it without the key that it was kept under: it is shown under the row until the row is edited again. */
   lost: string | null;
   onForget: (item: MemoryItem) => void;
   onEdit: (item: MemoryItem) => void;
   /** Hands the page the Edit button, so that the focus can go back to it when the form that takes the place of the row is closed. */
   editRef: (node: HTMLButtonElement | null) => void;
+  /** Hands the page the Forget button, so that the focus can go back to it when the memory was not forgotten (a button that is disabled while the request is under way keeps no focus). */
+  forgetRef: (node: HTMLButtonElement | null) => void;
   /** The form that takes the place of the words and of the buttons while the row is being edited. */
   form: ReactNode;
 }
@@ -25,7 +30,7 @@ export interface MemoryRowProps {
  * the focus from the page (after another row was forgotten) but is not a stop of the Tab key. While it is edited it is the form instead.
  */
 export const MemoryRow = forwardRef<HTMLLIElement, MemoryRowProps>(function MemoryRow(
-  { item, now, disabled, lost, onForget, onEdit, editRef, form },
+  { item, now, disabled, pending, lost, onForget, onEdit, editRef, forgetRef, form },
   ref,
 ) {
   if (form !== null) {
@@ -68,12 +73,14 @@ export const MemoryRow = forwardRef<HTMLLIElement, MemoryRowProps>(function Memo
           Edit
         </Button>
         <Button
+          ref={forgetRef}
           size="sm"
           aria-label={`Forget: ${item.text}`}
+          aria-busy={pending}
           disabled={disabled}
           onClick={() => onForget(item)}
         >
-          Forget
+          {pending ? 'Forgetting...' : 'Forget'}
         </Button>
       </div>
     </li>

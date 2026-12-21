@@ -826,6 +826,142 @@ describe('Memory page: forgetting one memory', () => {
     h.stop();
   });
 
+  // c-ui 161119 F2 [P1]: a second request was dropped without a word while the first was under way, and the buttons looked as if they would take it.
+  it('turns off every button that changes the list while a forget is under way, and the button that was pressed says what it is doing: no request is dropped, and the next is taken once the first is answered', async () => {
+    const user = userEvent.setup();
+    const release = gate();
+    const held = holding([TEA, CAT, BUS]);
+    const h = await mount({
+      handlers: {
+        ...held.handlers,
+        'memory:forget': async ({ id }) => {
+          await release.promise;
+          held.main.view = {
+            ...held.main.view,
+            items: held.main.view.items.filter((one) => one.id !== id),
+          };
+          return { ok: true };
+        },
+      },
+    });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(forgetButton('my cat is Mo'));
+
+    expect(forgetButton('my cat is Mo')).toHaveTextContent('Forgetting...');
+    expect(forgetButton('my cat is Mo')).toHaveAttribute('aria-busy', 'true');
+    expect(forgetButton('my cat is Mo')).toBeDisabled();
+    expect(forgetButton('my bus is the 42')).toHaveTextContent(/^Forget$/);
+    expect(forgetButton('my bus is the 42')).toHaveAttribute('aria-busy', 'false');
+    expect(forgetButton('my bus is the 42')).toBeDisabled();
+    expect(editButton('my bus is the 42')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Forget all' })).toBeDisabled();
+    await user.click(forgetButton('my bus is the 42'));
+    expect(h.inputsOf('memory:forget')).toEqual([{ id: 'mem-cat-0001', version: 7 }]);
+
+    release.open();
+    await waitFor(() => expect(screen.queryByText('my cat is Mo')).toBeNull());
+    expect(forgetButton('my bus is the 42')).toBeEnabled();
+    expect(editButton('my bus is the 42')).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Forget all' })).toBeEnabled();
+    await user.click(forgetButton('my bus is the 42'));
+    await waitFor(() => expect(screen.queryByText('my bus is the 42')).toBeNull());
+    expect(h.inputsOf('memory:forget')).toEqual([
+      { id: 'mem-cat-0001', version: 7 },
+      { id: 'mem-bus-0003', version: 1 },
+    ]);
+    h.stop();
+  });
+
+  it('gives the focus back to the button of a row that was not forgotten: a button that is off while the request is under way keeps none', async () => {
+    const user = userEvent.setup();
+    const held = holding([TEA, CAT]);
+    const h = await mount({
+      handlers: {
+        ...held.handlers,
+        'memory:forget': () => {
+          // As a browser does when the button that has the focus is turned off.
+          (document.activeElement as HTMLElement | null)?.blur();
+          return { ok: false, reason: 'write-failed' };
+        },
+      },
+    });
+    await screen.findByText('my cat is Mo');
+
+    await user.click(forgetButton('my cat is Mo'));
+
+    await screen.findByText(/The memory could not be saved/);
+    await waitFor(() => expect(forgetButton('my cat is Mo')).toHaveFocus());
+    expect(forgetButton('my cat is Mo')).toBeEnabled();
+    h.stop();
+  });
+
+  it('does not take the focus from where the user put it when the memory refused to forget a row', async () => {
+    const user = userEvent.setup();
+    const release = gate();
+    const held = holding([TEA, CAT]);
+    const h = await mount({
+      handlers: {
+        ...held.handlers,
+        'memory:forget': async () => {
+          await release.promise;
+          return { ok: false, reason: 'write-failed' };
+        },
+      },
+    });
+    await screen.findByText('my cat is Mo');
+    await user.click(forgetButton('my cat is Mo'));
+    heading().focus();
+
+    release.open();
+
+    await screen.findByText(/The memory could not be saved/);
+    expect(forgetButton('my cat is Mo')).toBeEnabled();
+    expect(heading()).toHaveFocus();
+    h.stop();
+  });
+
+  // c-ui 161119 F1 [P1]: the refusal is said under the list, which is longer than the window: it is brought into view.
+  it('brings the refusal of a forget into view, and nothing else: a forget that was done says nothing that has to be seen', async () => {
+    const user = userEvent.setup();
+    const scroll = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scroll,
+    });
+    try {
+      const held = holding([TEA, CAT, BUS]);
+      const forgetThrough = held.handlers['memory:forget'];
+      if (forgetThrough === undefined) throw new Error('the main process does not forget');
+      const h = await mount({
+        handlers: {
+          ...held.handlers,
+          'memory:forget': (input) =>
+            input.id === CAT.id
+              ? ({ ok: false, reason: 'write-failed' } as const)
+              : forgetThrough(input),
+        },
+      });
+      await screen.findByText('my cat is Mo');
+
+      await user.click(forgetButton('my bus is the 42'));
+      await screen.findByText('Forgotten.');
+      expect(scroll).not.toHaveBeenCalled();
+
+      await user.click(forgetButton('my cat is Mo'));
+      const words = await screen.findByText(
+        'The memory could not be saved, so nothing was forgotten. Try again in a moment.',
+      );
+      await waitFor(() => expect(scroll).toHaveBeenCalledTimes(1));
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+      expect(scroll.mock.contexts[0]).toContainElement(words);
+      h.stop();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it('moves the focus to the row before when the last row was forgotten, and to the heading when none is left', async () => {
     const user = userEvent.setup();
     const held = holding([TEA, CAT]);
