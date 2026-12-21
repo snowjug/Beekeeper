@@ -7,7 +7,12 @@
 import { failureForLog } from '@shared/failure';
 import { EvidenceBook } from '@shared/hive/doctor/evidence';
 import { severityRank, type Diagnosis, type Finding } from '@shared/hive/doctor/findings';
-import type { ProposalDraft, ProposalStatus, ProposalView } from '@shared/hive/doctor/fixes';
+import type {
+  ApplyRefusal,
+  ProposalDraft,
+  ProposalStatus,
+  ProposalView,
+} from '@shared/hive/doctor/fixes';
 import {
   metricOf,
   type Gap,
@@ -42,14 +47,6 @@ export interface DoctorServiceDeps {
 
 export type DiagnoseResult =
   { ok: true; diagnosis: Diagnosis } | { ok: false; reason: 'off' | 'stopped' };
-
-/**
- * Why a fix was not carried out. `off`: the doctor is switched off. `unknown`, `expired`, `not-offered` (it was taken up before, or voided), `busy` (another fix
- * is under way): about the offer. `not-allowed`: the last word before the change was no (read-only mode was switched on while the user was asked), or could not be
- * had. `denied`: Windows did not let it. `stopped`: a stop came before anything was done.
- */
-export type ApplyRefusal =
-  'off' | 'unknown' | 'expired' | 'not-offered' | 'busy' | 'not-allowed' | 'denied' | 'stopped';
 
 export type ApplyResult =
   { ok: true; fix: AppliedFix } | { ok: false; refusal: ApplyRefusal; status?: ProposalStatus };
