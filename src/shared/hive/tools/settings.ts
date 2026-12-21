@@ -5,8 +5,10 @@
 import { z } from 'zod';
 
 export const ToolsSchema = z.object({
-  /** Look for files and folders, organize and rename them, find duplicates and summarize a document: what reads or changes the files of the user. */
+  /** Look for files and folders, and show or open what was found: what reads the names of the files of the user. */
   files: z.boolean().default(false),
+  /** Sort, rename and clear up the files of the user's folders, always after a preview and a yes, with the last change that can be put back: what changes the files of the user. */
+  fileChanges: z.boolean().default(false),
   /** Keep a history of what was copied (never what looks like a secret, and never from a password manager). In memory only, unless `clipboardKeepOnDisk`. */
   clipboardHistory: z.boolean().default(false),
   /** The history of the clipboard is kept over a restart, sealed so that only this user of Windows on this PC can read it. */

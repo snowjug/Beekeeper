@@ -4,6 +4,7 @@
  * imports so it can be unit-tested in plain Node: dependencies are injected.
  */
 import type {
+  Card,
   CardIcon,
   CommandResult,
   ConfirmCard,
@@ -210,6 +211,11 @@ export interface ConfirmRequest {
   countdownSeconds?: number;
   /** Executed once the user confirmed (and the countdown elapsed, if any). It is told to stop by the signal: Esc and the stop end it. */
   run: (signal: AbortSignal) => Promise<void>;
+  /**
+   * What the action says of itself once it has run (how many files were moved): the card takes the place of the confirm card in the bar, in place of "Done". Asked after `run`
+   * returned and never when it threw; what it gives is shown as it is, so it carries the words of the action and nothing that a task or a page wrote.
+   */
+  outcome?: () => Card | undefined;
   /** Called when the request ends without running: the user cancelled it or it expired. */
   onCancel?: (reason: 'cancelled' | 'expired') => void;
 }

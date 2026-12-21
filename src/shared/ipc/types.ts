@@ -121,7 +121,8 @@ export interface SubmitResult {
 
 export type ConfirmResult =
   | { status: 'countdown'; card: CountdownCard }
-  | { status: 'executed' }
+  /** `card`: what the action says of itself (the files that were moved), in place of "Done". */
+  | { status: 'executed'; card?: Card }
   | { status: 'failed'; message: string }
   /** The stop (Esc, the Stop buttons) ended the action while it ran: how far it got is not known. */
   | { status: 'stopped'; message: string }

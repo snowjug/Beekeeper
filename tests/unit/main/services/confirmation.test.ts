@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { Card } from '@shared/cards';
 import type { ConfirmRequest } from '@main/commands/types';
 import {
   CONFIRM_TTL_MS,
@@ -100,6 +101,68 @@ describe('confirm without a countdown', () => {
       { confirmId: card.confirmId, action: 'empty-recycle-bin', status: 'executed' },
     ]);
     expect(service.pendingCount()).toBe(0);
+  });
+
+  it('hands on what the action says of itself, in the answer and in the settled event, once it has run', async () => {
+    const { service, settled } = setup();
+    const said: Card = {
+      kind: 'status',
+      id: 's1',
+      createdAt: START,
+      tone: 'success',
+      icon: 'check',
+      title: 'Moved 3 files',
+    };
+    let ran = false;
+    const outcome = vi.fn(() => (ran ? said : undefined));
+    const { request } = build({
+      action: 'file-changes',
+      run: () => {
+        ran = true;
+        return Promise.resolve();
+      },
+      outcome,
+    });
+    const card = service.request(request);
+    expect(outcome).not.toHaveBeenCalled();
+    await expect(service.confirm(card.confirmId)).resolves.toEqual({
+      status: 'executed',
+      card: said,
+    });
+    expect(settled).toEqual([
+      { confirmId: card.confirmId, action: 'file-changes', status: 'executed', card: said },
+    ]);
+    // A double click gets the same answer and does not ask again.
+    await expect(service.confirm(card.confirmId)).resolves.toEqual({
+      status: 'executed',
+      card: said,
+    });
+    expect(outcome).toHaveBeenCalledTimes(1);
+  });
+
+  it('is only "executed" when the action has nothing to say, and when what it says cannot be had', async () => {
+    const { service, logger } = setup();
+    const silent = service.request(build({ outcome: () => undefined }).request);
+    await expect(service.confirm(silent.confirmId)).resolves.toEqual({ status: 'executed' });
+    const broken = service.request(
+      build({
+        outcome: () => {
+          throw new Error('no words');
+        },
+      }).request,
+    );
+    await expect(service.confirm(broken.confirmId)).resolves.toEqual({ status: 'executed' });
+    expect(logger.error).toHaveBeenCalledWith('Confirmation outcome failed', expect.anything());
+  });
+
+  it('does not ask an action that failed, or was stopped, what it says of itself', async () => {
+    const { service } = setup();
+    const outcome = vi.fn(() => undefined);
+    const failing = service.request(
+      build({ run: () => Promise.reject(new Error('disk full')), outcome }).request,
+    );
+    await expect(service.confirm(failing.confirmId)).resolves.toMatchObject({ status: 'failed' });
+    expect(outcome).not.toHaveBeenCalled();
   });
 
   it('never runs the action twice when the button is double clicked', async () => {

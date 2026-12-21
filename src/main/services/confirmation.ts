@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { ConfirmAction, ConfirmCard, CountdownCard } from '@shared/cards';
+import type { Card, ConfirmAction, ConfirmCard, CountdownCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import type { ConfirmResult } from '@shared/ipc/types';
 import { silentLogger, type Logger } from '@shared/logger';
@@ -19,6 +19,8 @@ export interface ConfirmationSettledEvent {
   action: ConfirmAction;
   status: 'executed' | 'failed' | 'cancelled' | 'expired' | 'stopped';
   message?: string;
+  /** What the action that ran says of itself (`ConfirmRequest.outcome`): it takes the place of the card, in place of "Done". */
+  card?: Card;
 }
 
 export interface ConfirmationServiceOptions {
@@ -50,6 +52,7 @@ const COUNTDOWN_TITLES: Readonly<Record<ConfirmAction, string>> = {
   sleep: 'Going to sleep',
   'empty-recycle-bin': 'Emptying the Recycle Bin',
   'force-close': 'Closing the app',
+  'file-changes': 'Changing files',
   'agent-action': 'Running the step',
 };
 
@@ -59,6 +62,7 @@ const FAILURE_PHRASES: Readonly<Record<ConfirmAction, string>> = {
   sleep: 'put the PC to sleep',
   'empty-recycle-bin': 'empty the Recycle Bin',
   'force-close': 'close that app',
+  'file-changes': 'change the files',
   'agent-action': 'do that step',
 };
 
@@ -304,6 +308,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
     }
     entry.phase = 'running';
     let outcome: ConfirmOutcome;
+    let said: Card | undefined;
     // Looked at right before the action runs, so that what was agreed to before the mode was turned on is not done after.
     const held = this.heldBy(entry);
     if (held !== null) {
@@ -316,7 +321,8 @@ export class ConfirmationServiceImpl implements ConfirmationService {
       entry.stopper = stopper;
       try {
         await entry.request.run(stopper.signal);
-        outcome = { status: 'executed' };
+        said = this.outcomeOf(entry.request);
+        outcome = said === undefined ? { status: 'executed' } : { status: 'executed', card: said };
       } catch (error) {
         if (stopper.signal.aborted) {
           // The stop ended it: that is what the card says, and no failure of the action to apologise for.
@@ -343,8 +349,19 @@ export class ConfirmationServiceImpl implements ConfirmationService {
       ...(outcome.status === 'failed' || outcome.status === 'stopped'
         ? { message: outcome.message }
         : {}),
+      ...(said === undefined ? {} : { card: said }),
     });
     return outcome;
+  }
+
+  /** What the action that ran says of itself, or nothing: a request that cannot say never keeps its card from being settled. */
+  private outcomeOf(request: ConfirmRequest): Card | undefined {
+    try {
+      return request.outcome?.();
+    } catch (error) {
+      this.logger.error('Confirmation outcome failed', failureForLog(error));
+      return undefined;
+    }
   }
 
   private expire(confirmId: string): void {

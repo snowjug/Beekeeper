@@ -11,11 +11,16 @@ import { allCommands, createCommandEngine } from '@main/commands';
 import { createHiveTools } from '@main/hive/tools/compose';
 import { createFakeLogger, createFakeServices, NOW } from '../../../commands/helpers';
 import { fakeSearchPort, TAX_RETURN } from '../support/fakeSearchPort';
+import { changesDeps } from '../support/changesHarness';
 
 function setup(settingsPatch: Record<string, unknown> = {}) {
   const settings: Settings = SettingsSchema.parse(settingsPatch);
   const fake = fakeSearchPort();
-  const hive = createHiveTools({ files: fake.port, settings: () => settings });
+  const hive = createHiveTools({
+    files: fake.port,
+    settings: () => settings,
+    changes: changesDeps(),
+  });
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const services = createFakeServices([], {
     tools: hive.services,

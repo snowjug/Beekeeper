@@ -5,6 +5,7 @@ import { allCommands, createCommandEngine } from '@main/commands';
 import { foundFileCommand, searchFilesCommand } from '@main/commands/tools/searchFiles';
 import type { FoundFile } from '@main/hive/tools/ports';
 import type { Attempt, FileToolsService, SearchOutcome } from '@main/hive/tools/files/service';
+import { fakeChanges } from '../../hive/tools/support/fakeChanges';
 import { createFakeServices, matchOf, NOW, parseContext, runContext, turn } from '../helpers';
 
 const engine = createCommandEngine({ modules: allCommands });
@@ -74,7 +75,9 @@ function fakeFiles(
 
 function withFiles(options: Parameters<typeof fakeFiles>[0] = {}) {
   const fake = fakeFiles(options);
-  const services = createFakeServices(allCommands, { tools: { files: fake.files } });
+  const services = createFakeServices(allCommands, {
+    tools: { files: fake.files, changes: fakeChanges().service },
+  });
   return { ...fake, ctx: runContext({ services }) };
 }
 
