@@ -222,11 +222,11 @@ All notable changes to Beekeeper are documented here. The format follows
   ME-01, ME-11 and ME-12 in `docs/WINDOWS-VERIFICATION.md`.
 - **"Open my browser" opens the browser that you told Beekeeper about.** Say `remember that my browser is Edge` and `open my browser` opens Edge in place of
   the Windows default. If another browser is already remembered, Beekeeper says so and offers to forget it first (nothing is replaced
-  behind your back); with nothing remembered, or the memory off, it opens `https://www.bing.com/` in the Windows default browser and says
-  that it does not know your browser yet. The browser that is remembered is only ever opened as that browser: an app that has only a name
+  behind your back); with nothing remembered, or the memory off, it opens nothing: the card says that it does not know your browser yet, that nothing was
+  opened, and offers a button that opens the Windows default browser on `https://www.bing.com/` when you press it. The browser that is remembered is only ever opened as that browser: an app that has only a name
   like it (Chrome Remote Desktop, for Chrome) is not opened in its place, and when the browser is not installed the card says to forget
   it first and tell another. A step of a task that was checked as "my browser" while no one browser was known opens nothing, and says why
-  (the Windows default page is only opened by the command itself). A model that plans a task is told what came of such a step (your browser
+  (the button for the Windows default is only on the card of the command itself). A model that plans a task is told what came of such a step (your browser
   was opened, it could not be opened, or you were asked which one), and never which browser it is: the card that you see says, and the
   memories go to a model in the cloud only while **Use my memories when a task is planned in the cloud** is on, in the block that is made for
   that. For the same reason what is spoken aloud (a voice in the cloud is given the words that are spoken) says "your browser", and
@@ -370,6 +370,17 @@ All notable changes to Beekeeper are documented here. The format follows
   looked through), after the virama of an Indic script and before a letter of it, and between two letters of the Arabic script (a vowel sign on the first is looked through); anywhere else, two letters of Latin,
   two digits, two ideographs, it is a character that is not seen and the note is refused with `unseen-text`. A test holds every pair of printable characters of ASCII with each joiner between them, and the
   writing that needs them (emoji of several with a skin tone or a flag, Persian, Arabic, Hindi, Sinhala).
+- **A window can no longer put a PIN, an account number or a passphrase into the log as the text of a failure.** `app:log` takes any text from every window, and a line that had the shape
+  of what the program writes for a failure (a name that ends in `Error` or `Exception`, then a code, a status, a kind or a reason in brackets) was written to the log as it came: `Pin4937Exception`,
+  `Error (1234567890)`, `Error (kind pin4937)`, `Error (HUNTER22HUNTER22)` and `Error (correct-horse-battery-staple)` all had that shape, and no rule of shape can tell them from a name, a code and a kind.
+  Such a line is kept now only when every word of it is one that the program lists: the name of a class of errors of the language or of the web platform (and the one of the microphone), a code of the
+  system or a number from 0 to 25 (the legacy codes of the exceptions of the web platform), a status that the standards of HTTP name, a kind or a reason from a short list; any other line is kept as any
+  text is, as a label that says how long it was. A seeded test plants a secret that the logs withhold from any text (more than six digits, a mix of more than six letters and digits, words of more than 24 characters) in twenty-two syntaxes of such a line and checks, through the handler and the hook of the file, that nothing of it is written.
+- **`open my browser` no longer opens a page of the web on its own.** With the settings that a new install has (Memory is off), and whenever no browser is remembered, `open my browser`
+  opened `https://www.bing.com/` in the Windows default browser at once: a page of Microsoft that nobody asked for, which PRIVACY.md did not say. It opens nothing now. The card says that
+  Beekeeper does not know your browser yet and that nothing was opened, and it has a button, **Open the Windows default browser**, which opens bing.com when you press it: the press is the
+  asking, and PRIVACY.md lists the button. A task is told that the step did not work, since nothing was opened. A test with the settings of a new install holds that no address is handed to
+  Windows, for each way of saying it.
 - **The list of what can use the internet, in Settings > Privacy, is the list of PRIVACY.md.** The page said that "the few things that use the internet are listed below" and that
   everything else happens on this PC, and it did not list the language models that you add under AI (your question, your standing instructions and the circled image go to the
   address that you typed, with your own key), what a task reads (your notes, the text of a window and a picture of the screen go to the model that plans it, and leave this PC when

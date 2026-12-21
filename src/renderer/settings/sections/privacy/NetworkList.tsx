@@ -45,7 +45,7 @@ export const NETWORK_USES: readonly NetworkUse[] = [
   {
     icon: 'search',
     title: 'Web search, Translate and websites',
-    text: 'Search, Translate and Visual Search open bing.com in your default browser with what you chose to search for ("Keep questions on this PC" stops a search for words that nothing else understood). "google ..." and "... on youtube" open those sites with what you said, and "open github.com" opens the address you say. Beekeeper sends nothing itself: your browser asks the site.',
+    text: 'Search, Translate and Visual Search open bing.com in your default browser with what you chose to search for ("Keep questions on this PC" stops a search for words that nothing else understood). "google ..." and "... on youtube" open those sites with what you said, "open github.com" opens the address you say, and "open my browser", when Beekeeper does not know your browser, offers a button that opens bing.com when you press it. Beekeeper sends nothing itself: your browser asks the site.',
   },
   {
     icon: 'download',
