@@ -482,11 +482,12 @@ async function launch(
         tone: 'success',
         icon: 'app',
         title: `Opening ${name}`,
-        // The words are the user's own, and the card is for them: it says why the question was not asked, and where to change it.
+        // The words are the user's own, and the card is for them: it says why the question was not asked, and where to change it. The history list says what any opening says: the why is not kept.
         ...(keptFor === undefined
           ? {}
           : {
               detail: `You chose it for \u201C${keptFor}\u201D. You can change that in Settings > Memory.`,
+              summary: `Opening ${name}`,
             }),
       }),
     ],

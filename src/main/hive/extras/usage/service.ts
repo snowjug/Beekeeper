@@ -97,8 +97,9 @@ export class UsageCounters implements UsageService {
 
   arrange<T extends { app: CountedApp }>(choices: readonly T[]): T[] {
     try {
-      // Nothing is read while learning is off: the files are not opened for a question that is asked.
-      if (!this.deps.store.mode().enabled) return [...choices];
+      // Nothing is read while learning is off or a private session is on: nothing that was learned is used there, and the files are not opened for a question that is asked.
+      const mode = this.deps.store.mode();
+      if (!mode.enabled || mode.private) return [...choices];
       const view = this.deps.store.view();
       if (view.state !== 'ready') return [...choices];
       const uses = usesOf(view.value);
@@ -122,7 +123,9 @@ export class UsageCounters implements UsageService {
 
   preferred<T extends { app: CountedApp }>(query: string, choices: readonly T[]): T | null {
     try {
-      if (!this.deps.store.mode().enabled) return null;
+      // The same: a private session is no session of what was learned.
+      const mode = this.deps.store.mode();
+      if (!mode.enabled || mode.private) return null;
       const view = this.deps.store.view();
       if (view.state !== 'ready') return null;
       const kept = keptAppFor(view.value.prefs, query);

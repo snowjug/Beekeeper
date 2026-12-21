@@ -286,6 +286,15 @@ describe('Settings > Memory: what Beekeeper noticed of how the user likes things
     h.stop();
   });
 
+  it('says what remembering a browser does before the button is pressed: it adds a memory like any other', async () => {
+    const h = await mount(holding([browserPref('suggested')]));
+    const words = await screen.findByText(/Remembering it adds a memory like any other/);
+    expect(words).toHaveTextContent(
+      'Remembering it adds a memory like any other: the assistant may use it, and you can forget it in the list of memories above.',
+    );
+    h.stop();
+  });
+
   it('cannot remember a browser while the memory is off, and says where to turn it on', async () => {
     const h = await mount(holding([browserPref('suggested')]), { memory: false });
     expect(

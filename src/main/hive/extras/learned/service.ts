@@ -91,6 +91,11 @@ function refusalOfMemory(reason: string): LearnedRefusal {
       return 'read-only';
     case 'private':
       return 'private';
+    // A write that may or may not have been made is not told as one that was not, and a write that was not made says so.
+    case 'unknown-outcome':
+      return 'unknown-outcome';
+    case 'write-failed':
+      return 'write-failed';
     default:
       return 'memory-refused';
   }
@@ -266,7 +271,8 @@ export class LearnedService {
     try {
       kept = await browser.remember(found.value);
     } catch {
-      return { ok: false, reason: 'memory-refused' };
+      // A memory that fails while it keeps something does not say whether it did.
+      return { ok: false, reason: 'unknown-outcome' };
     }
     return kept.ok ? { ok: true } : { ok: false, reason: refusalOfMemory(kept.reason) };
   }

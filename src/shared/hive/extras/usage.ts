@@ -205,7 +205,17 @@ export function withAppOpened(
   return { ...parts, apps, choices: parts.choices.filter((choice) => kept.has(appIdOf(choice))) };
 }
 
-/** The counters with this choice made once more, or null when the words or the app are not ones that may be kept. */
+/**
+ * Whether every word of some words begins a word of the name of an app. The words that are kept with an app are words of its name, which is public text, and never a word of the request
+ * that the name does not have ("open visual studio code therapy" keeps nothing): so that what a request happened to say besides the name of an app is not kept.
+ */
+export function wordsOfName(words: string, name: string): boolean {
+  const named = name.toLowerCase().split(/\s+/);
+  const said = words.split(' ').filter((word) => word !== '');
+  return said.length > 0 && said.every((word) => named.some((part) => part.startsWith(word)));
+}
+
+/** The counters with this choice made once more, or null when the words or the app are not ones that may be kept, or the words are not words of the name of the app. */
 export function withChoice(
   parts: UsageParts,
   said: string,
@@ -216,6 +226,7 @@ export function withChoice(
   const key = cleanName(app.key, USAGE_LIMITS.name);
   const kind = APP_KINDS.find((one) => one === app.kind);
   if (words === null || key === null || kind === undefined || !Number.isFinite(now)) return null;
+  if (!wordsOfName(words, key)) return null;
   const id = choiceIdOf({ query: words, kind, key });
   return {
     ...parts,

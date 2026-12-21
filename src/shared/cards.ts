@@ -66,6 +66,8 @@ export interface CardBase {
   createdAt: number;
   /** Plain text used by the Copy button and by the "copy that" command. */
   copyText?: string;
+  /** What the history list says of this card, in place of its own words: a card that says why it did what it did keeps the why out of what is kept. */
+  summary?: string;
   /**
    * What a screen reader is told when this card appears, in place of the words of the card: a card that shows what the user copied is not read out the moment it is there (the bar may be on
    * a screen that others can hear or see). The words are still in the card, to be read when the user goes to it.

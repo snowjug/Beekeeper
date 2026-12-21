@@ -190,7 +190,9 @@ export function PrefsList({
                         ? ''
                         : ` (${pref.evidence.opened} of the ${pref.evidence.of} times that you opened a browser)`}
                       , and Beekeeper does not know which browser is yours.
-                      {memoryOn ? '' : ' Turn on the memory above to remember it.'}
+                      {memoryOn
+                        ? ' Remembering it adds a memory like any other: the assistant may use it, and you can forget it in the list of memories above.'
+                        : ' Turn on the memory above to remember it.'}
                     </>
                   ) : (
                     <>
