@@ -151,6 +151,15 @@ describe('appending', () => {
     }
   });
 
+  it('is said in SECURITY.md as it is: the kind of a step is kept only if Guardian knows it, and no sentence of it says that a model may name a kind', () => {
+    const security = readFileSync(join(process.cwd(), 'SECURITY.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(security).toContain(
+      'The kind of a step is kept only if it is one that Guardian knows (the list of kinds is closed)',
+    );
+    expect(security).not.toMatch(/kind of a step, which a model may call anything/);
+    expect(security).not.toMatch(/kind of a step[^.]*is kept as a name is/);
+  });
+
   it('does not put a secret back together by taking its hidden characters out afterwards', () => {
     for (const sample of [
       'api_\u200bkey=NotARealCredential123456',
