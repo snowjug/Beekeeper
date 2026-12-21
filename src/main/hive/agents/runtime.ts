@@ -271,6 +271,8 @@ export class AgentRuntime {
       taskId: childTaskId(run.task.taskId, id),
       actor: role.id,
       instruction: `A part of the task, handed to the ${role.name}`,
+      // The Guardian Bee holds a bee's steps against what the user asked, as the Queen's are, and never against the note that the Queen wrote.
+      request: () => run.request().slice(0, MAX_REQUEST_CHARS),
       tree: run.task.tree,
       agent: limitsOf(role),
       grants: run.task.grants(),

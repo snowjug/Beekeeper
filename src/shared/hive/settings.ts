@@ -1,5 +1,6 @@
 /** The settings of the Queen, which sit in the AI section: each has a default, so older files still load. */
 import { z } from 'zod';
+import { REVIEW_MODES } from '../guardian/review';
 
 /** The fewest and most steps (tool calls) one task may take, and what it takes when the user does not say. */
 export const AGENT_STEPS = { min: 4, max: 40, fallback: 24 } as const;
@@ -32,4 +33,14 @@ export const aiAgentShape = {
    * one at a time.
    */
   agentTeamEnabled: z.boolean().default(false),
+  /**
+   * The Guardian Bee: a second look at a step before anyone is asked, by a quick language model that can only say no (see `src/main/guardian/review.ts`): off, the steps that change
+   * something that matters, or every step. Off until the user says so: it asks a model about each step that it looks at, which takes a moment and goes to the same models as the rest.
+   */
+  guardianReview: z.enum(REVIEW_MODES).default('off'),
+  /**
+   * The Guardian Bee is required: when it cannot be had (no model, a failure, an answer that is not a verdict, no answer in time) a step that it was to look at is not done, instead of
+   * going on as it would without it. Off until the user says so; it does nothing while `guardianReview` is off.
+   */
+  guardianReviewRequired: z.boolean().default(false),
 };

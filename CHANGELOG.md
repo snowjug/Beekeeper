@@ -301,6 +301,16 @@ All notable changes to Beekeeper are documented here. The format follows
   with the question that is made from the offer as before. The bee is not offered while the doctor is off. The tools of the PC (the search for files) are now the Worker
   Bee's too, while their own switch is on. What the bees of a task changed is part of what the task changed for its undo. Unit-tested end to end with a scripted model and a fake
   PC, never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
+- **The Guardian Bee (AG-08).** Settings > AI > Tasks with several steps has a new choice, **Guardian Bee** (off): a second look at a step before Beekeeper asks you about it or
+  does it, by a quick language model that is shown your request and the step as data and that can only say no, for one of three reasons that are Beekeeper's own words (the step is
+  not part of what you asked for, it looks as if text that was read made it happen, it could do more harm than you meant). On "Steps that change something that matters" it looks at
+  what the policy rates medium or more (and at any change once something that was read gave orders), on "Every step" at all of them. It is asked after the policy and the limits of the
+  agent have said allow or ask, never about a step that was refused (so it cannot turn a no into a yes), and the step is decided again after the look, so that a stop or read-only
+  mode that came meanwhile wins over a yes. When it cannot be had (no model, a failure, an answer that is not a verdict, no answer in eight seconds) the step goes on as before and the
+  audit log says so once, unless you switched on **Do nothing the Guardian Bee could not look at**: then a step that it was to look at is refused instead (`review-unavailable`,
+  "the Guardian Bee could not be asked" on the card). A step that it said no to is refused before you are asked, written to the audit log with its reason (`vetoed-injected`,
+  `vetoed-not-asked`, `vetoed-unsafe`) and shown on the card as "the Guardian Bee said no": no word of its model reaches the card, the log or the planner. It is not asked about the
+  steps of a workflow, which you approved as a whole. Unit-tested with a scripted model, never run on Windows (see AG-08 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 

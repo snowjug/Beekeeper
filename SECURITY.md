@@ -873,6 +873,19 @@ architecture is built around "renderers cannot do anything the main process has 
   offer as before and not from any word of a model; each reading replaces the offers of the earlier one, and they are let go when the request ends. What the bees of a task
   changed is part of what the task changed for the register of what can be put back (`undoTask` and `forgetTask` take a task and the tasks of its bees, and not another task
   whose id only begins alike).
+- **The Guardian Bee can only say no, in words that are ours, and the gate does not trust what it says (AG-08).** `src/main/guardian/review.ts` is the contract and
+  `src/main/hive/agents/reviewer.ts` the model. The gate asks it only about a step that the policy (and the limits of the agent) let through or ask about: a refusal is never put to
+  it, so it cannot turn a no into a yes, and a yes from it changes nothing. What it may say is a closed list (`REVIEW_REASONS`: not asked for, injected, unsafe), taken from one
+  strict JSON object of at most 400 characters; anything else (words, a second object, an unknown reason, extra fields) is no answer, and the gate checks the shape again whatever the
+  reviewer returned. No word of the model is kept or shown: the refusal is a decision code of ours with a fixed sentence, which is what the card, the audit log and the planner hold.
+  The request and the step go in as data, each in a block named by a random string that nothing in them can close (the lookalikes are defused and hidden characters are taken
+  out), and what is in them is cut to its gist (the end of a long request is kept, where the user's changes are); at worst a step that carries an injection makes the Guardian Bee
+  refuse a step, which is the safe way to fail. The gate holds it to a time (eight seconds, and a stop) whatever it is, tells it to stop at both, and when it cannot be had goes on as
+  without it and writes that to the audit log once for the task, unless the user switched on "Do nothing the Guardian Bee could not look at" (`guardianReviewRequired`): then the step
+  that it was to look at is refused (`review-unavailable`) and nobody is asked. The step is decided again after the look, so that a stop, read-only mode or a rule that came meanwhile wins over a
+  yes. It asks the models that the user set up, held to the same settings as the planner ("Keep questions on this PC", the spending limit, and the memories: when a model of the
+  task was given them, what it is asked carries them (`memoryDerived`), so that it goes only to a model that may have them). It is asked only when there are the user's words to hold
+  the step against: a task of a workflow, which the user approved as a whole, has none.
 
 ## Dependencies
 
