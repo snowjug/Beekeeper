@@ -275,7 +275,7 @@ describe('the move over the calls of Windows', () => {
 
     it('is opened as a folder, for writing (Windows flushes only a handle that can write), for everyone to share, in its long form, and flushed and closed through the handle that it gave, after the move and in that order', () => {
       const { native, opened, flushed, closed, order, handle } = windows();
-      durableMoveOver(native)(FROM, TO);
+      expect(durableMoveOver(native)(FROM, TO)).toBe('flushed');
       expect(opened).toEqual([
         {
           path: `\\\\?\\${FOLDER}`,
@@ -312,7 +312,6 @@ describe('the move over the calls of Windows', () => {
     });
 
     it.each([
-      [5, 'EPERM'],
       [32, 'EBUSY'],
       [3, 'ENOENT'],
       [112, 'EIO'],
@@ -330,8 +329,8 @@ describe('the move over the calls of Windows', () => {
     );
 
     it.each([
-      [5, 'EPERM'],
       [1117, 'EIO'],
+      [32, 'EBUSY'],
     ] as const)(
       'is said not to be known flushed, with the code of the Windows error %s (%s) that was read before the handle was closed, when it cannot be flushed, and the handle is closed all the same',
       (number, code) => {
@@ -339,6 +338,28 @@ describe('the move over the calls of Windows', () => {
         const failure = raised(() => durableMoveOver(native)(FROM, TO));
         expect(failure).toBeInstanceOf(MovedButNotFlushed);
         expect(failure).toMatchObject({ code });
+        expect(order).toEqual(['move', 'open', 'flush', 'error', 'close']);
+        expect(closed).toEqual([handle]);
+      },
+    );
+
+    // c-win 191516 F1 [P1]: a folder that Windows will not open for writing has no flush to give, and the file that the move put in place is in place: it is no outcome that is not known, or every write on
+    // such a PC would be said not to be known to be kept.
+    it.each([1, 5, 50, 87, 120])(
+      'keeps the move as it is when Windows answers %s to the open of the folder for writing, and says that no flush was offered: nothing is flushed or closed',
+      (number) => {
+        const { native, order, flushed, closed } = windows([], { open: number });
+        expect(durableMoveOver(native)(FROM, TO)).toBe('not-offered');
+        expect(order).toEqual(['move', 'open', 'error']);
+        expect([flushed, closed]).toEqual([[], []]);
+      },
+    );
+
+    it.each([1, 5, 50, 87, 120])(
+      'keeps the move as it is when Windows answers %s to the flush of the folder, and says that no flush was offered, and closes the handle all the same',
+      (number) => {
+        const { native, order, closed, handle } = windows([], { flush: number });
+        expect(durableMoveOver(native)(FROM, TO)).toBe('not-offered');
         expect(order).toEqual(['move', 'open', 'flush', 'error', 'close']);
         expect(closed).toEqual([handle]);
       },
@@ -365,15 +386,15 @@ describe('the move over the calls of Windows', () => {
       'is no reason to say that the folder was not flushed when the handle cannot be closed: the close %s, and the move is as good as it was',
       (_what, faults) => {
         const { native, order } = windows([], faults);
-        expect(() => durableMoveOver(native)(FROM, TO)).not.toThrow();
+        expect(durableMoveOver(native)(FROM, TO)).toBe('flushed');
         expect(order).toEqual(['move', 'open', 'flush', 'close']);
       },
     );
 
     it('says no path of the user, only the number of Windows', () => {
-      const failure = raised(() => durableMoveOver(windows([], { flush: 5 }).native)(FROM, TO));
+      const failure = raised(() => durableMoveOver(windows([], { flush: 1117 }).native)(FROM, TO));
       const { message } = failure as Error;
-      expect(message).toContain('5');
+      expect(message).toContain('1117');
       expect(message).not.toMatch(/Users|memory|Beekeeper|C:/);
     });
   });
@@ -539,12 +560,13 @@ describe('the memory files over the move of Windows', () => {
     process.platform === 'win32' ? path : path.replace(/\\/g, '/');
 
   /**
-   * What the folder of the files saw and what it answers: the folders that were opened to be flushed (as this machine reads them), how many flushes were made, and the Windows error that a flush
-   * is refused with (none: it is made).
+   * What the folder of the files saw and what it answers: the folders that were opened to be flushed (as this machine reads them), how many flushes were made, the Windows error that the open is refused with, and
+   * the one that a flush is refused with (none: it is made).
    */
   interface FolderLog {
     opened: string[];
     flushes: number;
+    openRefusal?: number;
     flushRefusal?: number;
   }
 
@@ -572,7 +594,9 @@ describe('the memory files over the move of Windows', () => {
           if (definition.includes('CreateFileW')) {
             return (path: string) => {
               folder.opened.push(here(path));
-              return 7;
+              if (folder.openRefusal === undefined) return 7;
+              last = folder.openRefusal;
+              return -1;
             };
           }
           if (definition.includes('FlushFileBuffers')) {
@@ -734,4 +758,28 @@ describe('the memory files over the move of Windows', () => {
     expect(readdirSync(dir)).toEqual(['memory.bin']);
     expect(readFileSync(join(dir, 'memory.bin'), 'utf8')).toBe('the new');
   });
+
+  // c-win 191516 F1 [P1]
+  it.each([
+    ['opened for writing', { openRefusal: 5 }, 0],
+    ['flushed', { flushRefusal: 5 }, 1],
+  ] as const)(
+    'keeps the write, and says nothing of an outcome that is not known, when Windows will not let the folder be %s (the Windows error 5): the new file is in place, and so is the one after it',
+    async (_what, refusal, flushes) => {
+      const dir = seeded();
+      const calls: Call[] = [];
+      const sleeps: number[] = [];
+      const folder: FolderLog = { opened: [], flushes: 0, ...refusal };
+      const { files } = filesOver(dir, [], calls, sleeps, folder);
+      await expect(files.write('memory.bin', utf8('the new'))).resolves.toBeUndefined();
+      expect(calls).toHaveLength(1);
+      expect(sleeps).toEqual([]);
+      expect(folder.opened).toEqual([here(dir)]);
+      expect(folder.flushes).toBe(flushes);
+      expect(readdirSync(dir)).toEqual(['memory.bin']);
+      expect(readFileSync(join(dir, 'memory.bin'), 'utf8')).toBe('the new');
+      await expect(files.write('memory.bin', utf8('the newer'))).resolves.toBeUndefined();
+      expect(readFileSync(join(dir, 'memory.bin'), 'utf8')).toBe('the newer');
+    },
+  );
 });

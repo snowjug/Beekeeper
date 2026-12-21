@@ -552,6 +552,11 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   or flushed after the move was made is an outcome that is not known (the new file is in place and the move is not made again; the memory says "I am not sure that was forgotten. Check the
   list."). Where the functions cannot be bound, and off Windows, the file is renamed and flushed as before. Tested against stand-ins for the calls; a power loss cannot be made on purpose, so it has
   not been seen on Windows: see ME-01 in `docs/WINDOWS-VERIFICATION.md`.
+- **A folder that Windows will not open for writing no longer makes every write "not sure".** The flush of the folder (the entry above) was a failure when Windows refused to open the folder for writing, or
+  to flush it, and a refusal like that is a property of the folder and not a fault of the disk: if a PC gave it for the folder of the memory, every remember, forget and saved workflow there would have said
+  "I am not sure that was saved", dropped what the memory had cached and, for a repeated "remember that", kept a second copy. Now the errors that say that the folder has no flush to give (1, 5, 50, 87 and 120:
+  the access is refused, or the volume has no such request) leave the write as the move made it, which is in place, and Windows does not promise that a flush of a folder puts its entry on the disk where it
+  gives one; any other error (the disk says that it could not) is still an outcome that is not known. Tested against stand-ins for the calls, and through the files of the memory, for the open and for the flush.
 - **"Forget that" is the stop, and forgets nothing, while a command is running or the memory is making a change.** The stop of the memory covered a task, a
   confirmation and an answer that is being written, and not a command that has not answered yet (a search of the installed programs that takes a while) nor
   a change of the memory that is being made or waits behind another: what was said to the memory then was made after it, and `forget that` deleted the memory that
@@ -1287,8 +1292,8 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   event, like a line, may not be longer than a million characters. A server that leaves out the blank line between its frames is
   read as before: a line that is a whole JSON object is given as it comes, so that the answer streams, the idle timer is not run
   out while it goes on arriving, and a long answer is not refused at the length of one event; a frame that is spread over several
-  lines still waits for its blank line, and the lines that follow a keep-alive line (`data: ping`) wait with it until the blank
-  line, `[DONE]` or the end of the stream.
+  lines still waits for its blank line, and a keep-alive line (`data: ping`) before a record does not hold the record back: it is given first, and a record that is a whole JSON object is given at
+  once, as it comes.
 - **A request that a cloud model answered with a status of 500 or more counts toward the monthly limit, and what a model goes on
   to write for a call that was already handed over does too.** A status of 500 or more (a server that failed, a gateway that gave
   up) does not say that the model did not take the request, since a gateway can answer so after the model took it, so it now

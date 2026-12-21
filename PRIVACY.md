@@ -42,8 +42,8 @@ thing, forget one thing, forget all of it, start afresh) are open to the Setting
 Beekeeper, and "forget everything" is not done from the bar. Forgetting replaces the file at once; as for any file on a disk,
 Windows or a backup may keep older copies of the bytes, which are encrypted. What you forget, or switch off, is not given to a model
 afterwards: not to the next request of a task that is under way, and not to a model in the cloud that takes over from one on this PC.
-On Windows Beekeeper puts a new file in place with a move and then flushes the folder that holds it, which does not return until both are on the disk (and, where that is not to be had, flushes the new file
-itself), and says that something was kept or forgotten only after that, and that is the
+On Windows Beekeeper puts a new file in place with a move and then flushes the folder that holds it, which does not return until both are on the disk (where Windows will not let the folder be flushed, the move alone is asked of it, and where there is no such move, the new file
+itself is flushed), and says that something was kept or forgotten only after that, and that is the
 most that a program can do: a drive that misreports its cache can still bring back the older file after a power loss. A temporary
 file that a write which was cut off left behind holds an older version of the memory, encrypted with the same key: it is removed
 when Beekeeper next looks at the memory, and tried again at every write while a program has it open.

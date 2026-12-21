@@ -288,8 +288,19 @@ describe.skipIf(!enabled)('the files of the memory, on the real file system of W
       typeof (await durableMove?.()),
       'The move was not given: koffi could not be loaded, or MoveFileExW, CreateFileW, FlushFileBuffers or CloseHandle could not be bound.',
     ).toBe('function');
-    // A write that cannot flush the folder that holds the new file fails as "it is not known that it is kept": it is the write that tells whether Windows let the folder be opened for writing and flushed.
-    const files = createDiskMemoryFiles(dir, { durableMove });
+    // A write whose folder cannot be flushed for a fault of the disk fails as "it is not known that it is kept". A folder that Windows will not open for writing, or will not flush (the errors 1, 5, 50, 87 and 120), has no
+    // flush to give, and is no failure: the write is kept as the move left it. The move says which of the two this PC gives, and it is written down below.
+    const flushes: string[] = [];
+    const watched = async () => {
+      const move = await durableMove?.();
+      if (move === undefined) return undefined;
+      return (from: string, to: string) => {
+        const flush = move(from, to);
+        flushes.push(flush);
+        return flush;
+      };
+    };
+    const files = createDiskMemoryFiles(dir, { durableMove: watched });
     const key = someBytes(120, 21);
     const first = someBytes(70_000, 22);
     const second = someBytes(31, 23);
@@ -323,6 +334,12 @@ describe.skipIf(!enabled)('the files of the memory, on the real file system of W
     observe(
       task,
       `The move that writes through was held up for ${String(waited)} ms by a file that was held for ${String(HOLD_BRIEFLY_MS)} ms.`,
+    );
+    observe(
+      task,
+      flushes.length > 0 && flushes.every((flush) => flush === 'flushed')
+        ? `The folder of the memory was flushed after each of the ${String(flushes.length)} moves.`
+        : `Windows gave no flush of the folder of the memory after ${String(flushes.filter((flush) => flush !== 'flushed').length)} of ${String(flushes.length)} moves: the writes were kept as the move left them.`,
     );
   });
 

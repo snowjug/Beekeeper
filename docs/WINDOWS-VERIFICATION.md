@@ -1117,13 +1117,16 @@ removes it.
 7. About "Remembered" and "Forgotten" and a power loss: Windows cannot flush a folder from Node, so Beekeeper puts a file in place with `MoveFileExW` and
    the write-through flag (through koffi, loaded when the first file is put in place) and then opens the folder that holds it (`CreateFileW`, for writing, as a folder) and
    flushes it (`FlushFileBuffers`): the flag promises the disk only for a move made as a copy and a delete, and the replace of a file in its own folder is a change of the entry of the
-   folder. Something is said to be kept or forgotten only after both. Where that cannot be loaded it renames the file and flushes the new file itself, as before; a flush that
+   folder. Something is said to be kept or forgotten only after both. A folder that Windows will not open for writing, or will not flush (the errors 1, 5, 50, 87 and 120: the access is refused, or the volume has no
+   such request), has no flush to give, and the write is kept as the move left it. Where that cannot be loaded it renames the file and flushes the new file itself, as before; a flush that
    fails is told as "I am not sure that was forgotten. Check the list." (the page and the bar). A person cannot test a power loss, and Windows does not
    promise that the log of an NTFS volume is on the disk when a file or a folder is flushed, only that the data is: it has not been seen that a rename survives a power loss on Windows,
    and it cannot be made to. What can be checked is that the calls are there and that Windows lets them through: the write check of `npm run verify:windows` that asks for the move
    fails with "The move was not given" when koffi could not be loaded or one of the four functions could not be bound (the memory then renames and flushes, and says nothing), and a
-   check that fails with a message that says "it is not known that it is kept" means that Windows refused to open the folder for writing or to flush it, or a flush of the file (an
-   antivirus that blocks the file or the folder, a volume that does not flush); write down the code that the message gives, and which antivirus is on the PC.
+   check that fails with a message that says "it is not known that it is kept" means that the disk reported an error when the folder was opened or flushed (not the refusal of the access, which is not a failure), or a flush
+   of the file (an antivirus that blocks the file or the folder, a volume that does not flush); write down the code that the message gives, and which antivirus is on the PC. The check also writes down which of
+   the two this PC gives for the folder of the memory: "was flushed after each of the ... moves", or "gave no flush of the folder ... the writes were kept as the move left them" (the access to the folder for writing refused,
+   or no such request on the volume): write down which, and the kind of the volume (the local disk, OneDrive, a network drive).
 
 ### ME-02: Remember user preferences and habits
 
@@ -1233,8 +1236,9 @@ again after the program is made again, on the real file system of Windows, and l
 
 ### ME-08: Contextual memory retrieval during execution
 
-Needs what the Queen needs (see "HiveDrive: tasks of the Queen"): a model that can use tools, and **Plan tasks** on.
-Guardian is on "Ask every time".
+Needs what typing in a window needs (see "HiveDrive: working the screen" and DR-02), because the task types a greeting in Notepad: a model that can use tools **and** see pictures, **Plan tasks**
+and **Let tasks use the screen** on, the screen engine downloaded (Settings > AI > **Using the screen**), and Notepad open with an empty document. Guardian is on "Ask every time". With the screen
+off, or the engine not ready, or no model that sees pictures, the task cannot type, and this check cannot be made.
 
 1. With the memory on, tell it `remember that my sister is called Maya`. With a model on this PC as the only model (Settings > AI >
    Choosing a model > **Keep questions on this PC** on), ask `open Notepad and write a short hello to my sister`. The task's card says "What you asked Beekeeper
