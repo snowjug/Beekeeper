@@ -36,6 +36,39 @@ describe('where the files of a sorting may go: the folders that are in the sorte
     expect(plan.folders.map((folder) => folder.name)).toEqual(['Audio']);
   });
 
+  it('does not list a folder that Guardian protects, nor one that is not a folder, nor one that is a link, to find out that no file may go into it', async () => {
+    const world = changesWorld({
+      ops: new Relinked(),
+      rules: [
+        { folder: 'Beekeeper data', extensions: ['pdf'], nameContains: [] },
+        { folder: 'Linked', extensions: ['png'], nameContains: [] },
+        { folder: 'Plain', extensions: ['mp3'], nameContains: [] },
+      ],
+    });
+    const { ops } = world;
+    ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\photo.png`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\song.mp3`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\Beekeeper data\\private.txt`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\Linked\\elsewhere.txt`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\Plain\\old.mp3`, KB, NOW - DAY);
+    world.protectedList.push(`${DOWNLOADS}\\Beekeeper data`);
+    (ops as Relinked).junction(`${DOWNLOADS}\\Linked`, `${OWN_DATA}\\Linked`);
+    const listed: string[] = [];
+    ops.onCall = (call, path) => {
+      if (call === 'names') listed.push(path);
+    };
+    const result = await world.changes.plan(
+      { folder: 'downloads', strategy: 'rules' },
+      'user',
+      world.signal,
+    );
+    if (!result.ok) throw new Error(`no plan: ${result.reason}`);
+    // Only the folder that files may go into is read (to give no name twice), and the sorted folder itself.
+    expect(listed.sort()).toEqual([DOWNLOADS, `${DOWNLOADS}\\Plain`].sort());
+    expect(result.plan.moves.map((move) => move.to)).toEqual([`${DOWNLOADS}\\Plain\\song.mp3`]);
+  });
+
   it('plans no move into a folder inside a folder of the plan that Guardian protects', async () => {
     const world = changesWorld();
     world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, OCTOBER);
