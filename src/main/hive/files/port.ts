@@ -5,9 +5,17 @@
  * rules are tested without either.
  */
 import { win32 } from 'node:path';
+import {
+  emptyFileQuery,
+  isEmptyFileQuery,
+  matchesFileQuery,
+  matchesName,
+  rankName,
+  type FileQuery,
+} from '@shared/hive/tools/fileQuery';
 import { buildMailDraftUrl } from '@shared/webLinks';
 import { isOpenablePath } from '../tools/fileTools';
-import type { FilePort, FoundFile, MailPort } from '../tools/ports';
+import type { FileSearchPort, FileSearchResult, FoundFile, MailPort } from '../tools/ports';
 
 export interface DirEntry {
   name: string;
@@ -38,6 +46,10 @@ export interface FilePortDeps {
   protectedPaths: () => readonly string[];
   /** Opens a file with the app Windows uses for it. False when it could not. */
   openPath: (path: string) => Promise<boolean>;
+  /** Shows a file or a folder in File Explorer, selected. Without it nothing is shown. */
+  revealPath?: (path: string) => void;
+  /** How far a search goes, where a test needs it to be less. */
+  limits?: Partial<{ depth: number; visited: number; matches: number }>;
 }
 
 const MAX_DEPTH = 5;
@@ -67,7 +79,7 @@ function wordsOf(query: string): string[] {
     .filter((word) => word !== '');
 }
 
-export function createFilePort(deps: FilePortDeps): FilePort {
+export function createFilePort(deps: FilePortDeps): FileSearchPort {
   const isProtected = (path: string): boolean =>
     deps.protectedPaths().some((place) => inside(place, path));
   const roots = (): string[] =>
@@ -105,75 +117,181 @@ export function createFilePort(deps: FilePortDeps): FilePort {
     return found;
   };
 
+  const limits = {
+    depth: deps.limits?.depth ?? MAX_DEPTH,
+    visited: deps.limits?.visited ?? MAX_VISITED,
+    matches: deps.limits?.matches ?? MAX_MATCHES,
+  };
+
+  /**
+   * Every file and folder in the folders that the query asks for, in the order that they were met: never in a place that Guardian protects,
+   * never one that Windows keeps out of sight, never through a link. It looks at no more than `limits` say, and says when that was not all.
+   */
+  const walk = async (
+    query: FileQuery,
+    signal: AbortSignal,
+  ): Promise<{ matches: FoundFile[]; truncated: boolean; searched: string[] }> => {
+    const wantsFolders = query.include !== 'files';
+    const wantsFiles = query.include !== 'folders';
+    const places = await protectedPlaces();
+    const starts = await searchRoots(places, signal);
+    const matches: FoundFile[] = [];
+    const searched: string[] = [];
+    const queue: { root: string; path: string; real: string; depth: number }[] = [];
+    for (const { shown, real } of starts) {
+      if (signal.aborted) break;
+      // A request that names a folder looks in that one, by the name that the user knows it by.
+      if (query.root !== undefined && win32.basename(shown).toLowerCase() !== query.root) continue;
+      // A folder of documents that Windows keeps out of sight is no more searched than a folder inside one.
+      if (await deps.fs.isHidden(shown)) continue;
+      queue.push({ root: shown, path: shown, real, depth: 0 });
+      searched.push(win32.basename(shown));
+    }
+    let visited = 0;
+
+    while (queue.length > 0 && visited < limits.visited && matches.length < limits.matches) {
+      if (signal.aborted) break;
+      const folder = queue.shift();
+      if (folder === undefined) break;
+      let entries: readonly DirEntry[];
+      try {
+        entries = await deps.fs.readdir(folder.path);
+      } catch {
+        continue;
+      }
+      for (const entry of entries) {
+        // A stop that came while Windows was asked something ends the search before it asks anything more, and so does
+        // having all the matches that it may hold: a folder with more of them than that is not asked about further.
+        if (signal.aborted || matches.length >= limits.matches) break;
+        visited += 1;
+        if (visited > limits.visited) break;
+        const { name } = entry;
+        if (name.startsWith('.') || name.startsWith('~$')) continue;
+        // Shown as the user knows it; judged by where it really is, since a folder is never entered through a link.
+        const path = win32.join(folder.path, name);
+        const real = win32.join(folder.real, name);
+        if (isProtectedBy(places, real)) continue;
+        const where = win32.relative(win32.dirname(folder.root), folder.path);
+        if (entry.kind === 'directory') {
+          const skipped = SKIPPED_FOLDERS.has(name.toLowerCase());
+          const enter = folder.depth < limits.depth && !skipped;
+          const candidate = wantsFolders && !skipped && matchesName(query, name);
+          if (!enter && !candidate) continue;
+          // A folder that Windows keeps out of sight is not entered, nor named, and nothing in it is.
+          if (await deps.fs.isHidden(path)) continue;
+          if (enter) queue.push({ root: folder.root, path, real, depth: folder.depth + 1 });
+          if (candidate) {
+            if (signal.aborted) break;
+            const info = await deps.fs.stat(path);
+            // What was found after the stop is not handed on.
+            if (signal.aborted) break;
+            if (
+              info !== null &&
+              !info.isFile &&
+              matchesFileQuery(query, {
+                name,
+                kind: 'folder',
+                sizeBytes: 0,
+                modifiedAt: info.modifiedAt,
+              })
+            ) {
+              matches.push({
+                path,
+                name,
+                folder: where,
+                modifiedAt: info.modifiedAt,
+                sizeBytes: 0,
+                kind: 'folder',
+              });
+            }
+          }
+          continue;
+        }
+        if (entry.kind !== 'file' || !wantsFiles) continue;
+        if (!matchesName(query, name)) continue;
+        // Only what would be listed is asked about, which keeps a big folder quick. A file may be hidden by Windows
+        // whatever its name looks like.
+        if (await deps.fs.isHidden(path)) continue;
+        if (signal.aborted) break;
+        const info = await deps.fs.stat(path);
+        // What was found after the stop is not handed on.
+        if (signal.aborted) break;
+        if (info === null || !info.isFile) continue;
+        if (
+          !matchesFileQuery(query, {
+            name,
+            kind: 'file',
+            sizeBytes: info.sizeBytes,
+            modifiedAt: info.modifiedAt,
+          })
+        ) {
+          continue;
+        }
+        matches.push({
+          path,
+          name,
+          folder: where,
+          modifiedAt: info.modifiedAt,
+          sizeBytes: info.sizeBytes,
+          kind: 'file',
+        });
+      }
+    }
+    const truncated =
+      !signal.aborted &&
+      (queue.length > 0 || visited >= limits.visited || matches.length >= limits.matches);
+    return { matches, truncated, searched };
+  };
+
   return {
     roots,
 
     find: async (query, limit, signal) => {
       const words = wordsOf(query);
       if (words.length === 0 || signal.aborted) return [];
-      const places = await protectedPlaces();
-      const starts = await searchRoots(places, signal);
-      const matches: FoundFile[] = [];
-      const queue: { root: string; path: string; real: string; depth: number }[] = [];
-      for (const { shown, real } of starts) {
-        if (signal.aborted) break;
-        // A folder of documents that Windows keeps out of sight is no more searched than a folder inside one.
-        if (await deps.fs.isHidden(shown)) continue;
-        queue.push({ root: shown, path: shown, real, depth: 0 });
-      }
-      let visited = 0;
+      const { matches } = await walk({ ...emptyFileQuery(), words, include: 'files' }, signal);
+      return matches
+        .sort((a, b) => b.modifiedAt - a.modifiedAt)
+        .slice(0, limit)
+        .map(({ kind: _kind, ...file }) => file);
+    },
 
-      while (queue.length > 0 && visited < MAX_VISITED && matches.length < MAX_MATCHES) {
-        if (signal.aborted) break;
-        const folder = queue.shift();
-        if (folder === undefined) break;
-        let entries: readonly DirEntry[];
-        try {
-          entries = await deps.fs.readdir(folder.path);
-        } catch {
-          continue;
-        }
-        for (const entry of entries) {
-          // A stop that came while Windows was asked something ends the search before it asks anything more, and so does
-          // having all the matches that it may hold: a folder with more of them than that is not asked about further.
-          if (signal.aborted || matches.length >= MAX_MATCHES) break;
-          visited += 1;
-          if (visited > MAX_VISITED) break;
-          const { name } = entry;
-          if (name.startsWith('.') || name.startsWith('~$')) continue;
-          // Shown as the user knows it; judged by where it really is, since a folder is never entered through a link.
-          const path = win32.join(folder.path, name);
-          const real = win32.join(folder.real, name);
-          if (isProtectedBy(places, real)) continue;
-          if (entry.kind === 'directory') {
-            if (folder.depth < MAX_DEPTH && !SKIPPED_FOLDERS.has(name.toLowerCase())) {
-              // A folder that Windows keeps out of sight is not entered, and nothing in it is named.
-              if (await deps.fs.isHidden(path)) continue;
-              queue.push({ root: folder.root, path, real, depth: folder.depth + 1 });
-            }
-            continue;
-          }
-          if (entry.kind !== 'file') continue;
-          const lower = name.toLowerCase();
-          if (!words.every((word) => lower.includes(word))) continue;
-          // Only what would be listed is asked about, which keeps a big folder quick. A file may be hidden by Windows
-          // whatever its name looks like.
-          if (await deps.fs.isHidden(path)) continue;
-          if (signal.aborted) break;
-          const info = await deps.fs.stat(path);
-          // What was found after the stop is not handed on.
-          if (signal.aborted) break;
-          if (info === null || !info.isFile) continue;
-          matches.push({
-            path,
-            name,
-            folder: win32.relative(win32.dirname(folder.root), folder.path),
-            modifiedAt: info.modifiedAt,
-            sizeBytes: info.sizeBytes,
-          });
-        }
-      }
-      return matches.sort((a, b) => b.modifiedAt - a.modifiedAt).slice(0, limit);
+    search: async (query, limit, signal): Promise<FileSearchResult> => {
+      if (isEmptyFileQuery(query) || signal.aborted)
+        return { found: [], truncated: false, searched: [] };
+      const walked = await walk(query, signal);
+      const found = walked.matches
+        .map((file) => ({ file, score: rankName(query, file.name) }))
+        .sort(
+          (a, b) =>
+            b.score - a.score ||
+            b.file.modifiedAt - a.file.modifiedAt ||
+            (a.file.name.toLowerCase() < b.file.name.toLowerCase() ? -1 : 1),
+        )
+        .slice(0, limit)
+        .map(({ file }) => file);
+      return { found, truncated: walked.truncated, searched: walked.searched };
+    },
+
+    reveal: async (path, signal) => {
+      if (deps.revealPath === undefined || signal.aborted || !win32.isAbsolute(path)) return false;
+      // Before the disk is asked anything: a path that is not inside one of the folders, as they are named, is no place to look at.
+      const named = win32.normalize(path);
+      if (!roots().some((root) => inside(root, named))) return false;
+      const real = await deps.fs.realpath(named);
+      if (signal.aborted || real === null) return false;
+      const places = await protectedPlaces();
+      if (signal.aborted || isProtectedBy(places, real)) return false;
+      const folders = await searchRoots(places, signal);
+      if (signal.aborted || !folders.some((folder) => inside(folder.real, real))) return false;
+      const info = await deps.fs.stat(real);
+      if (signal.aborted || info === null) return false;
+      // What Windows keeps out of sight is no more shown than it is listed.
+      if (await deps.fs.isHidden(real)) return false;
+      // The last look, with nothing awaited between it and the call: a stop that came meanwhile is still in time.
+      if (signal.aborted) return false;
+      deps.revealPath(real);
+      return true;
     },
 
     open: async (path, signal, beforeHandoff) => {
