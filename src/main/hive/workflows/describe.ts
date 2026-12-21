@@ -16,6 +16,34 @@ export interface DescriberDeps {
 }
 
 /**
+ * The summary of a request is the label of its KIND ("Change the volume" for a volume of 0 and of 100, "Search the web for ..." for either engine, "Set an alarm for ..." for one that rings once and for
+ * one that repeats), and a review that showed the summary alone would show one step for two effects (c-adv 120851 F2). For each tool whose summary leaves out an argument that changes what the step does,
+ * this lists the places of what the command is GIVEN (its slots, which are what the tool's plan built from the arguments and nothing else, with the engine that is meant when none was said) that the summary
+ * leaves out, and the review tells them after the summary. A test holds that no argument of a tool of the list of the workflows is left out of both: a tool that is added to the list, or an argument that is
+ * added to a tool, has to be told by its summary or by this.
+ */
+const LEFT_OUT_OF_THE_SUMMARY: Readonly<Partial<Record<string, readonly string[]>>> = {
+  set_volume: ['action', 'percent', 'direction', 'amount'],
+  set_brightness: ['percent', 'direction', 'amount'],
+  search_web: ['engine'],
+  set_alarm: ['repeating'],
+  set_reminder: ['repeating'],
+  get_time: ['focus'],
+};
+
+/** What the command is given of what the summary leaves out, as `place: value` in the order of the slots, or null when the tool leaves out nothing or its slots are not the place of values. */
+function toldAfter(tool: string, slots: unknown): string | null {
+  const left = LEFT_OUT_OF_THE_SUMMARY[tool];
+  if (left === undefined || typeof slots !== 'object' || slots === null || Array.isArray(slots)) {
+    return null;
+  }
+  const told = Object.entries(slots as Record<string, unknown>)
+    .filter(([place]) => left.includes(place))
+    .map(([place, value]) => `${place}: ${JSON.stringify(value)}`);
+  return told.length === 0 ? null : `With ${told.join(', ')}`;
+}
+
+/**
  * The function that the review is made over. It says that it cannot say (with a problem that no word of the workflow is in) for a tool that is not offered, arguments that
  * the tool does not accept, a plan that is a refusal or that leaves the question to the command itself, and a plan that throws.
  */
@@ -29,9 +57,11 @@ export function toolboxDescriber(deps: DescriberDeps): DescribeStep {
       const plan = found.plan(accepted.data, { now: deps.now() });
       if (!plan.ok) return { problem: plan.message };
       if (plan.gate === null) return { problem: 'asks-for-itself' };
+      const told = toldAfter(tool, plan.slots);
+      const detail = [plan.gate.detail ?? null, told].filter((part) => part !== null).join('\n');
       return {
         said: plan.gate.summary,
-        detail: plan.gate.detail ?? null,
+        detail: detail === '' ? null : detail,
         risk: specOf(plan.gate.kind).risk,
       };
     } catch {

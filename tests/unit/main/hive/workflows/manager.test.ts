@@ -425,6 +425,31 @@ describe('a run of a workflow', () => {
     await manager.idle();
     expect(manager.list().map((view) => view.instruction)).toEqual(['Start my day']);
   });
+
+  // Critique of the design of P6-F, v2.1 decision 6: a switch turned off or a private session begun ends the run of a workflow that is under way, and no other task.
+  it('is cancelled by `cancelWorkflow`, and the steps that were not run are not run; when it has ended there is nothing to cancel', async () => {
+    const { manager, views, held, heldAt } = setup();
+    manager.startWorkflow(approved(workflowOf(['a', 'b'])));
+    await tick();
+    expect(manager.cancelWorkflow()).toBe(true);
+    expect(heldAt(0).task.signal.aborted).toBe(true);
+    heldAt(0).release();
+    await manager.idle();
+    expect(held).toHaveLength(1);
+    expect(lastView(views)).toMatchObject({ state: 'cancelled' });
+    expect(manager.cancelWorkflow()).toBe(false);
+  });
+
+  it('is not cancelled by `cancelWorkflow` when nothing runs, and a task that ended is not touched', async () => {
+    const { manager, views, heldAt } = setup();
+    expect(manager.cancelWorkflow()).toBe(false);
+    manager.startWorkflow(approved(workflowOf(['a'])));
+    await tick();
+    heldAt(0).release();
+    await manager.idle();
+    expect(manager.cancelWorkflow()).toBe(false);
+    expect(lastView(views)).toMatchObject({ state: 'succeeded' });
+  });
 });
 
 // A state that no test of the manager may leave behind.

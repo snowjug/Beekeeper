@@ -411,6 +411,17 @@ export class TaskManager {
   }
 
   /**
+   * Cancels the run of a workflow that is on, and nothing else: a task of the Queen is the user's own, and a change of the mode of the workflows (the switch turned off, a private session begun)
+   * is a reason to end a run that no one is watching, not one to end the task that the user gave. False when no run of a workflow is on.
+   */
+  cancelWorkflow(): boolean {
+    const run = this.active;
+    if (run === null || run.kind !== 'workflow') return false;
+    run.task.cancel('ui');
+    return true;
+  }
+
+  /**
    * The user took over the mouse or keyboard while the task worked the screen (the engine paused itself): the task is
    * held, with a line that says why, until the user lets it go on. False when there is no such task.
    */

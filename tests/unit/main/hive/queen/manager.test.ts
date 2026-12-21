@@ -2430,6 +2430,22 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
     },
   );
 
+  // Critique of the design of P6-F, v2.1 decision 6: the end of a run of a workflow is not the end of the task that the user gave.
+  it('is not cancelled by `cancelWorkflow`: a task of the Queen is the user’s own', async () => {
+    const { manager, begin, heldAt } = setup({
+      turns: [
+        [call('open_app', { value: 'word' }, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin('open word');
+    await tick();
+    expect(manager.cancelWorkflow()).toBe(false);
+    heldAt(0).release();
+    await manager.idle();
+    expect(manager.list()[0]).toMatchObject({ id, state: 'succeeded' });
+  });
+
   // The critique of the design of P6-F, item 7: what a task did was kept whether workflows were on or not, and a private session that overlapped a task, without a word said to it, did not stop it.
   describe('only while workflows are on, and never across a change of the switch or of the private session', () => {
     const TURNS = [

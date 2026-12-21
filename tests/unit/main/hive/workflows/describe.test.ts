@@ -241,3 +241,123 @@ describe('the list of the tools of a workflow, as the tools plan them', () => {
     expect(review.runnable).toBe(false);
   });
 });
+
+// c-adv 120851 F2 (and the critique of the design of P6-F, item 23): the summary of a request is the label of its kind, so that a review of the summary alone shows the same step for a volume of 0 and of 100, for either engine of a search,
+// for an alarm that rings once and for one that repeats. What the review says of a step must be different whenever what the step does is.
+describe('what a review says of two steps that do different things', () => {
+  const LATER = new Date(NOW.getTime() + 5 * 3_600_000).toISOString();
+
+  /** For each tool, a step and what is changed in it, one argument at a time: the two must be told apart. Every argument of every tool is changed by one of them (checked below). */
+  const CHANGES: ReadonlyArray<
+    readonly [string, Record<string, unknown>, Record<string, unknown>]
+  > = [
+    ['open_app', { name: 'notepad' }, { name: 'calc' }],
+    ['open_website', { address: 'github.com' }, { address: 'gitlab.com' }],
+    ['search_web', { query: 'tax returns', engine: 'bing' }, { engine: 'google' }],
+    ['search_web', { query: 'tax returns', engine: 'bing' }, { query: 'cats' }],
+    ['play_youtube', { query: 'cats' }, { query: 'dogs' }],
+    ['open_windows_settings', { page: 'wifi' }, { page: 'sound' }],
+    ['set_volume', { action: 'set', percent: 0 }, { percent: 100 }],
+    ['set_volume', { action: 'set', percent: 30 }, { action: 'mute' }],
+    ['set_volume', { action: 'mute' }, { action: 'unmute' }],
+    ['set_volume', { action: 'get' }, { action: 'mute' }],
+    ['set_volume', { action: 'up', amount: 5 }, { action: 'down' }],
+    ['set_volume', { action: 'up', amount: 5 }, { amount: 50 }],
+    ['set_brightness', { action: 'set', percent: 0 }, { percent: 100 }],
+    ['set_brightness', { action: 'up', amount: 5 }, { action: 'down' }],
+    ['set_brightness', { action: 'up', amount: 5 }, { amount: 50 }],
+    ['set_dark_mode', { mode: 'dark' }, { mode: 'light' }],
+    ['start_timer', { seconds: 60, label: 'tea' }, { seconds: 90 }],
+    ['start_timer', { seconds: 60, label: 'tea' }, { label: 'rice' }],
+    ['set_alarm', { at: AHEAD }, { at: LATER }],
+    ['set_alarm', { at: AHEAD }, { repeating: true }],
+    ['set_reminder', { text: 'call Leo', at: AHEAD }, { text: 'call Maya' }],
+    ['set_reminder', { text: 'call Leo', at: AHEAD }, { at: LATER }],
+    ['set_reminder', { text: 'call Leo', at: AHEAD }, { repeating: true }],
+    ['add_note', { text: 'Call Leo' }, { text: 'Call Maya' }],
+    ['calculate', { expression: '2+2' }, { expression: '2+3' }],
+    ['convert_units', { value: 5, from: 'km', to: 'mi' }, { value: 6 }],
+    ['convert_units', { value: 5, from: 'km', to: 'mi' }, { from: 'mi' }],
+    ['convert_units', { value: 5, from: 'km', to: 'mi' }, { to: 'm' }],
+    ['get_time', { place: 'Tokyo' }, { place: 'London' }],
+    ['get_time', { focus: 'time' }, { focus: 'date' }],
+  ];
+
+  const said = (tool: string, args: Record<string, unknown>): string => {
+    const answer = describeWith()(tool, args as never);
+    if ('problem' in answer) throw new Error(`${tool} ${JSON.stringify(args)}: ${answer.problem}`);
+    return `${answer.said} | ${answer.detail ?? ''}`;
+  };
+
+  it.each(CHANGES.map((row, index) => [index, row[0], JSON.stringify(row[2])] as const))(
+    'tells apart a change of one argument: #%s %s %s',
+    (index) => {
+      const [tool, base, change] = CHANGES[index] ?? ['', {}, {}];
+      expect(said(tool, { ...base, ...change }), `${tool} ${JSON.stringify(change)}`).not.toBe(
+        said(tool, base),
+      );
+    },
+  );
+
+  it('changes every argument of every tool of the list, so that none is left out of the check', () => {
+    const toolbox = commandToolbox();
+    for (const tool of Object.keys(WORKFLOW_TOOLS)) {
+      const schema = toolbox.get(tool)?.args as unknown as { shape: Record<string, unknown> };
+      const changed = new Set(
+        CHANGES.filter(([name]) => name === tool).flatMap(([, , change]) => Object.keys(change)),
+      );
+      expect([...changed].sort(), tool).toEqual(Object.keys(schema.shape).sort());
+    }
+  });
+
+  it('shows what the summary leaves out for the reproductions of the report: the level, the engine and the alarm that repeats', () => {
+    expect(said('set_volume', { action: 'set', percent: 0 })).toContain('percent: 0');
+    expect(said('set_volume', { action: 'set', percent: 100 })).toContain('percent: 100');
+    expect(said('set_brightness', { action: 'set', percent: 100 })).toContain('percent: 100');
+    expect(said('search_web', { query: 'tax returns', engine: 'google' })).toContain(
+      'engine: "google"',
+    );
+    // The engine that is meant when none was said is the one that is shown.
+    expect(said('search_web', { query: 'tax returns' })).toContain('engine: "bing"');
+    expect(said('set_alarm', { at: AHEAD, repeating: true })).toContain('repeating: true');
+    expect(said('set_alarm', { at: AHEAD })).not.toContain('repeating');
+  });
+
+  it('keeps the summary and the text that a tool already carries, and adds nothing for a tool whose summary says it all', () => {
+    expect(describeWith()('open_app', { name: 'notepad' })).toEqual({
+      said: 'Open notepad',
+      detail: null,
+      risk: 'low',
+    });
+    expect(describeWith()('add_note', { text: 'Call Leo' })).toMatchObject({
+      said: 'Save a note',
+      detail: 'Call Leo',
+    });
+    const volume = describeWith()('set_volume', { action: 'set', percent: 30 });
+    expect(volume).toMatchObject({ said: 'Change the volume', risk: 'low' });
+  });
+
+  it('is what a workflow review says: the two reviews of the report are not the same review', () => {
+    const reviewed = (tool: string, args: ResolvedArgs) => {
+      const parsed = parseWorkflow({
+        format: 'beekeeper-workflow',
+        version: 1,
+        name: 'Morning',
+        source: 'written',
+        steps: [{ id: 's1', tool, args, maxRisk: 'low' }],
+      });
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems));
+      const review = reviewWorkflow(parsed.workflow, {}, describeWith());
+      expect(review.runnable).toBe(true);
+      return review;
+    };
+    for (const tool of ['set_volume', 'set_brightness']) {
+      expect(reviewed(tool, { action: 'set', percent: 0 })).not.toEqual(
+        reviewed(tool, { action: 'set', percent: 100 }),
+      );
+    }
+    expect(reviewed('search_web', { query: 'tax returns', engine: 'bing' })).not.toEqual(
+      reviewed('search_web', { query: 'tax returns', engine: 'google' }),
+    );
+  });
+});
