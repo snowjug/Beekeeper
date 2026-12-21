@@ -151,7 +151,9 @@ from where the task stands, never from what it is about.
 Bees (Settings > AI > Tasks with several steps > Let bees help, off until you switch it on) let the Queen hand one part of a task at a time to the Worker Bee, the Scout
 Bee, the Memory Bee or the Doctor Bee. Each bee is asked of a language model as the Queen is, the same ones that you set up under Language models, and "Keep questions on this PC" keeps
 all of it on this PC: the model of a bee is told your request as you said it (and what you changed in it), a note of at most 600 characters that the planning model wrote
-for it, and what its own steps return; it is not told the rest of what the Queen has seen. What a bee answers goes back to the Queen as data, cut to 1,500 characters. The
+for it, and what its own steps return; it is not told the rest of what the Queen has seen. What a bee answers goes back to the Queen as data, cut to 1,500 characters; it is kept in
+memory while the task runs, so that the Queen can hand it as it was said to a later bee (which goes to that bee's model under the same rules), and is gone with the task. A bee that
+goes on the internet (the Scout Bee) is never handed what another bee found on this PC. The
 Memory Bee is the only bee that is given your memories, on the same terms as the Queen (always to a model on this PC, to one in the cloud only when you turned on "Use my
 memories when a task is planned in the cloud"), and it is not asked at all when none of them fits your request. Once a model of a task was given them, every model of the
 task, those of the other bees too, is treated as holding what they said, so that what was made from them goes only to a model that may have them, and every step of every

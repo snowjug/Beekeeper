@@ -32,8 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **61** built, **24** with a foundation, **53** planned.
-**179 requirements** in 11 pillars: **41** shipped, **61** built, **25** with a foundation, **52** planned.
+**179 requirements** in 11 pillars: **41** shipped, **63** built, **25** with a foundation, **50** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -44,12 +43,11 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        5 |             4 |          8 |      17 |
 | HiveTools                    |          4 |        1 |             2 |         12 |      19 |
-| The Hive                     |          0 |        7 |             3 |          7 |      17 |
+| The Hive                     |          0 |        8 |             4 |          5 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        7 |             1 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **61** |        **24** |     **53** | **179** |
-| **All pillars**              |     **41** |   **61** |        **25** |     **52** | **179** |
+| **All pillars**              |     **41** |   **63** |        **25** |     **50** | **179** |
 
 <!-- snapshot:end -->
 
@@ -215,9 +213,9 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | AG-07 | **Developer Bee**: assists with coding, debugging and development        |   🔜   | Terminal, editor and Git helpers behind Guardian rules.                                                                                                                                                              |
 | AG-08 | **Guardian Bee**: enforces permissions, privacy and execution safety     |   🧪   | The Guardian Bee gives each step a second look before you are asked: a quick model that can only say no (not asked for, looks injected, unsafe). Settings > AI, off by default. Fakes only, never run on Windows.    |
 | AG-09 | Intelligent task delegation                                              |   🧪   | The Queen hands a part to a bee with one tool, one at a time (six at most), within her own steps and time; the card shows each bee. The model per bee comes with AI-05. Fakes only, never run on Windows.            |
-| AG-10 | Collaboration between specialized agents                                 |   🔜   | Agents hand results to each other through a shared task context.                                                                                                                                                     |
+| AG-10 | Collaboration between specialized agents                                 |   🧪   | The Queen passes an earlier bee's answer to the next by its name, and the bee is given exactly what was said, as data. A bee that goes on the internet never gets what another found on this PC. Fakes only.         |
 | AG-11 | Parallel execution of independent tasks                                  |   🔜   | Limited by one desktop and one mouse: parallel work is for non-GUI steps.                                                                                                                                            |
-| AG-12 | Shared task context                                                      |   🔜   | One typed task object every agent reads and writes.                                                                                                                                                                  |
+| AG-12 | Shared task context                                                      |   🟡   | The answers of the bees of a task are kept as typed data (bounded, in memory, gone with the task) for the Queen to pass on by name. Notes that bees write to it come with parallel work.                             |
 | AG-13 | Agent-specific permissions                                               |   🧪   | Each bee has a role: only the tools of its kits, a risk ceiling, the permissions it needs, the internet or not. Guardian holds it to them for every step and logs refusals. Fakes only, never run on Windows.        |
 | AG-14 | Custom user-created agents                                               |   🔜   | A role, a prompt, a tool list, a permission set.                                                                                                                                                                     |
 | AG-15 | Live agent activity monitoring                                           |   🟡   | The task card lists the bees and tags each step with the bee that took it, as it happens. A view across tasks, with times and costs, is still to come.                                                               |

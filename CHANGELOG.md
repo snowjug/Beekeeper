@@ -335,6 +335,12 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   "the Guardian Bee could not be asked" on the card). A step that it said no to is refused before you are asked, written to the audit log with its reason (`vetoed-injected`,
   `vetoed-not-asked`, `vetoed-unsafe`) and shown on the card as "the Guardian Bee said no": no word of its model reaches the card, the log or the planner. It is not asked about the
   steps of a workflow, which you approved as a whole. Unit-tested with a scripted model, never run on Windows (see AG-08 in `docs/WINDOWS-VERIFICATION.md`).
+- **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
+  called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
+  its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
+  own words). An answer that was cut off by a stop is not kept, one that a bee could not finish is passed on as that, and what is kept is only the answers of this task (at most
+  eight, in memory, gone with the task). A bee that goes on the internet (the Scout Bee) is never given what a bee found on this PC (the Worker Bee's files and notes, the Doctor
+  Bee's findings, what the Memory Bee knows): the Queen is told so and puts what it needs in her own words. Unit-tested with a scripted model, never run on Windows.
 
 ### Changed
 

@@ -270,10 +270,15 @@ export function agentWorld(options: WorldOptions = {}) {
     },
   };
   const delegate = runtime.forRun(run);
-  const ask = (bee: string, note: string, id = `delegate-${counter}`): ToolCall => ({
+  const ask = (
+    bee: string,
+    note: string,
+    id = `delegate-${counter}`,
+    inputs?: readonly string[],
+  ): ToolCall => ({
     id,
     name: 'delegate',
-    arguments: JSON.stringify({ bee, note }),
+    arguments: JSON.stringify({ bee, note, ...(inputs === undefined ? {} : { inputs }) }),
   });
   const entries = (): AuditEntry[] => audit.recent(500).reverse();
   const of = (taskId: string): AuditEntry[] => entries().filter((entry) => entry.taskId === taskId);
