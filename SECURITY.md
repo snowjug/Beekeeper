@@ -876,6 +876,27 @@ architecture is built around "renderers cannot do anything the main process has 
   bar says is written from the plan and the answers of the engine, a name of a file is in a code span and never markup, and what the disk said (an error message) is never shown. What it
   does not do: it does not watch a folder (nothing moves without a preview and a yes), it does not move files between drives, it does not sort the folders that are inside the folder,
   and it does not read the contents of a file. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
+  is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked
+  **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,
+  `CanIncludeInClipboardHistory`, `CanUploadToCloudClipboard`, which password managers set; they count by being there, whatever they hold) wins before anything else; an owner of the copy, or a program
+  in front, that Windows will not name means a copy of unknown origin and is not kept; a copy of Beekeeper's own process is not kept; a program of Guardian's never-touch list (password managers, the
+  shells, the registry editor, Task Manager) and a program that your rules for apps say **never** or **ask** about (by name, and by a word of its caption, which is the owner's own only when the owner
+  is the window in front) is not kept. Then the text: not text (a picture, files), blank, longer than 20,000 characters, anything that `looksSecret` knows (tokens, keys, `password=`) and a number of a
+  payment card (13 to 19 digits in the shapes of one, which pass the card check) are not kept. The questions to Windows are the number that counts the changes of the clipboard, its owner and whether a
+  format is there: none opens the clipboard, so a program that has it open is not disturbed. What is on the clipboard when the history is switched on, or when a private session ends, is never recorded
+  (the first look only notes where the clipboard stands); a read that was begun before the switch or the private session changed, or during which the clipboard changed again, is dropped; a private session
+  records nothing and shows nothing, and the list and "copy it again" refuse in it. What is kept is in memory only, 50 items for a day (five pinned items for a week), and is gone when the switch is turned
+  off, when "Clear now" is pressed and when Beekeeper closes; nothing is written to the disk. The clipboard is looked at every three-quarters of a second, so a copy that is replaced within that time is
+  missed. The page of the settings (`clipboard:status`, `clipboard:clear`, for the settings window only, the second one with `confirm: true`) gets a count and flags, never a word of what was copied. The
+  words of a copy are shown only in the list that you ask for in the bar, as plain code (a copy that reads as a link, a picture or a heading shows as it is, and no card of it can be clicked); the card
+  before the list says in words that the code wrote how many items there are, and it is the only part of the answer that the history of the bar keeps (it also keeps what you typed, as it does for every
+  request, so the words of a search are in it); no word of a copy is given to the voice (it says the
+  count), to a screen reader as anything but a count, to "copy that" or "repeat that" (the list is a card that is marked sensitive: it is never the last answer, and the answer that was before it is let
+  go), to the log, to the audit log, to a model or to a task (the tools of the Queen for the clipboard are not built, and will not return what was copied to a model without the
+  rules for text that a task read). "Copy number 2 again" puts the text on the clipboard through Electron, which Beekeeper's own process then does not record again; read-only mode refuses it and refuses
+  pinning, and does not refuse deleting what Beekeeper kept. What it does not do: it keeps nothing of Windows' own clipboard history (Win+V), it does not encrypt what is in memory (another program of the
+  same user can read the memory of any program of the same user, and the clipboard itself), and it does not know what a program meant by a copy that names no format. Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

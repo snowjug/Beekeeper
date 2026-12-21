@@ -6,6 +6,7 @@
 import { win32 } from 'node:path';
 import type { Settings } from '@shared/settings';
 import type { ToolsSettings } from '@shared/hive/tools/settings';
+import type { IpcRouter } from '../../ipc/router';
 import { createFileChanges, type AuditNote, type HoldReason } from './files/changes/engine';
 import { createUndoJournal, type JournalStorage } from './files/changes/journal';
 import type { FileOpsPort } from './files/changes/ports';
@@ -13,6 +14,8 @@ import { createPlanStore } from './files/changes/store';
 import { createFileSearchTools } from './files/tools';
 import { createFileToolsService } from './files/service';
 import type { ToolFamily } from './family';
+import { createClipboard, type ClipboardDeps } from './clipboard/compose';
+import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
 import type { FileChangesService, ToolsServices } from './services';
 
@@ -36,6 +39,8 @@ export interface HiveToolsDeps {
   settings: () => Settings;
   /** What the engine that changes files needs from the PC. Without it nothing here changes a file, and the commands that would say that organizing files is off. */
   changes?: ChangesDeps;
+  /** What the smart clipboard history needs from the PC (TO-04). Without it nothing is recorded, and the commands that would say that the history is off. */
+  clipboard?: ClipboardDeps;
 }
 
 export interface HiveTools {
@@ -45,6 +50,12 @@ export interface HiveTools {
   family: ToolFamily;
   /** A private session ended: what it kept in memory (the record of what it moved, the plans that waited) is gone with it. */
   endPrivateSession(): void;
+  /** The settings or the private session changed: what runs by itself (the clipboard history) starts, stops or deletes what it has to. */
+  refresh(): void;
+  /** The channels of the settings window that belong to these tools (the clipboard history's status and "Clear now"). */
+  handle(router: Pick<IpcRouter, 'handle'>): void;
+  /** The program ends: what runs by itself stops. */
+  dispose(): void;
 }
 
 interface Changes {
@@ -96,6 +107,8 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
   });
   const fileTools = createFileSearchTools(files);
   const changes = deps.changes === undefined ? undefined : createChanges(deps, deps.changes);
+  const clipboard =
+    deps.clipboard === undefined ? undefined : createClipboard(deps.settings, deps.clipboard);
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
   const switchOf = new Map<string, keyof ToolsSettings>(
@@ -103,7 +116,11 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
   );
 
   return {
-    services: { files, ...(changes === undefined ? {} : { changes: changes.service }) },
+    services: {
+      files,
+      ...(changes === undefined ? {} : { changes: changes.service }),
+      ...(clipboard === undefined ? {} : { clipboard }),
+    },
     family: {
       id: 'tools',
       tools: [...fileTools.tools],
@@ -115,6 +132,15 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     endPrivateSession() {
       changes?.endPrivateSession();
+    },
+    refresh() {
+      clipboard?.refresh();
+    },
+    handle(router) {
+      if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });
+    },
+    dispose() {
+      clipboard?.dispose();
     },
   };
 }

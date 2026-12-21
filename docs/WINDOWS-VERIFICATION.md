@@ -1833,7 +1833,9 @@ the portable exe) on a Windows 11 PC; open Settings from the tray icon and go to
 of the search for files against the real file system of Windows (the hidden attribute, a junction, letters outside ASCII, what is shown in File
 Explorer) and six of the engine that sorts files (a sort and its undo, a move that never puts a file over another, what Windows keeps out of sight, a
 file that a program has open, a junction in the place of a folder), each in a folder of its own in the temporary folder of the PC, which it removes,
-and lists the manual checks of TO-02 and TO-06 under "Manual checks".
+and lists the manual checks of TO-02 and TO-06 under "Manual checks". It also runs three checks of what the clipboard history asks Windows about the clipboard (the number that counts its changes, its
+owner, and the formats that say that a copy is not to be recorded: `tests/windows/tools2/clipboardHistory.windows.test.ts`, which set the clipboard from Windows PowerShell 5.1 in a process of their
+own and put back nothing, so the clipboard holds a line of the check when they end) and lists the manual checks of TO-04.
 
 ### TO-02: Natural-language file and folder search
 
@@ -1921,6 +1923,42 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
 14. The record that lets a sort be undone: quit Beekeeper from the tray icon after a sort, start it again and say `undo`: the files are put back (the record is `file-changes.json` in the folder of Beekeeper's data, and
     holds paths and sizes, no file contents). It keeps the last 20 sorts and nothing older than 30 days. Kill the process in Task Manager while a few hundred files are moving, start Beekeeper again and say `undo`:
     what was moved is put back, and a file that was not moved yet is not touched.
+
+### TO-04: Smart clipboard history
+
+Set-up: the packaged app on a Windows 11 PC with **Remember what I copy** switched on in Settings > Tools (it is off at a fresh install: look first that the page says "The history is off. Nothing is being recorded."
+and that `show my clipboard history` in the bar says "The clipboard history is off"). Windows' own clipboard history (Win+V) may be on or off; it is not the one that is checked. A password manager
+(KeePass, Bitwarden or 1Password) with an entry whose password can be copied by its button. Nothing of this was run on Windows when it was written. `npm run verify:windows` makes the first three checks
+below that need no person (they leave a line of the check on the clipboard).
+
+1. What is copied is kept. Copy a sentence in Notepad, a web address in the browser and a line of code in an editor (at least a second apart, since the clipboard is looked at every three-quarters of a second:
+   two copies within that time may be seen as one). Type `show my clipboard history`. The first card says "Your clipboard history" and "3 items, newest first."; the list has the three, the newest first, each
+   as a line of code (a long one is cut) with what kind it is (text, link, code), the program that it came from (`notepad`, the browser, the editor), how long ago and how many characters; the web address is
+   a line of code that cannot be clicked. The bar says aloud only how many items there are. Write down which program each item was said to come from.
+2. Put one back. Type `copy number 2 again`, and paste in Notepad: it is exactly that copy. The card says "Copied to the clipboard" and "Item 2: link, 31 characters, from chrome." (no word of the text). Type
+   `show my clipboard history` again: the item that you put back is first, and there is still one of it (it is not listed twice). Beekeeper's own copy is not recorded as a new copy. `copy number 9` says that the
+   number is not in the list that was shown.
+3. Find, pin, delete. Type `clipboard history search for http`: only the address is listed ("1 copy holds those words"). Type `pin number 1`, and then `show my clipboard history`: it is first and says "pinned".
+   Type `unpin clipboard item 1`. Type `delete number 1`: the card says "Deleted from the history" and the item is gone from the list. Say `copy number 1` right after the list was shown more than ten
+   minutes ago: the bar says that it has no list to take that number from.
+4. What is never kept. Copy a password with the copy button of the password manager: it is not in the list (the manager marks it as not to be recorded, and it is also on Guardian's list of programs that are never touched).
+   Copy a text that looks like a key (`sk-` followed by 32 letters and digits) from Notepad, and `4111 1111 1111 1111` from Notepad: neither is in the list. Copy a picture (Snipping Tool) and a file (Ctrl+C in File Explorer): neither is
+   in the list. In Settings > Guardian > Rules for apps give Notepad **Never** and copy a sentence in Notepad: it is not in the list; remove the rule and copy it again: it is. Write down what the list held.
+5. What was there before. Copy `from before`. Switch **Remember what I copy** off and on again: the list is empty, and `from before` (which is still on the clipboard) is not in it; copy something else and it is.
+   Quit Beekeeper from the tray icon and start it again: the history is empty, and (still on) it records what is copied from then on, and not what was on the clipboard at the start.
+6. A private session (Settings > Guardian > Private session). Start one and copy a sentence: type `show my clipboard history`: the bar says that the history is paused, and shows no item. End the session: the
+   items from before it are listed, the sentence that was copied in it is not, and what was on the clipboard when it ended is not recorded either.
+7. The page. Open Settings > Tools while the history holds items: "What it keeps" says "3 items kept in memory on this PC." and never what they are; the count follows what is copied while the page is open (a few
+   seconds later). **Clear now** asks "Yes, forget 3 items"; pressing it empties the list ("Cleared 3 items") and `show my clipboard history` says that nothing has been copied yet. Turn the switch off: the page says that
+   the history is off, and the bar says so.
+8. "Copy that" and "repeat that". Ask `what is 15% of 2400`, then `show my clipboard history`, then `copy that`: the bar says "Nothing to copy yet" (the list is not the answer that it takes, and neither is the
+   answer before it), and `repeat that` says "Nothing to repeat yet". Ask `what is 15% of 2400` again and `copy that`: it copies the answer.
+9. The history of what you asked and the logs. In History (the clock button of the bar) `show my clipboard history` is listed with "Your clipboard history. 3 items, newest first." and no word of an item;
+   `clipboard history search for http` is listed with the words that you typed. Open the logs folder (Settings > Privacy > Open logs folder) and the audit log (Settings > Guardian > Audit log) and search them for
+   a word of what you copied: there is none. Write down what each held.
+10. Read-only mode (GU-10) on: `show my clipboard history` and `delete number 2` work; `copy number 2 again` and `pin number 1` say that Read-only mode is on, and nothing is put on the clipboard.
+11. A program that has the clipboard open. Open the clipboard in a program that holds it (an RDP session, or a program that polls it) and copy something while the history is on: the program is not disturbed (it
+    never reports that the clipboard is busy), and the copy is recorded within a few seconds or, when Windows kept the clipboard from being read, not at all; nothing hangs. Write down what the program said, if anything.
 
 ## HiveGuardian: action previews and rollback
 

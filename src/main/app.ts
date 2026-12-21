@@ -105,6 +105,9 @@ import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
+import { createClipboardForeground } from './system/clipboardForeground';
+import { createLazyClipboardProbe } from './system/clipboardProbe';
+import { createElectronClipboardText } from './system/clipboardText.electron';
 import { createLazyDrivePort } from './system/drives';
 import { createLazyFileFlagsPort } from './system/fileFlags';
 import { createLazyHandlerPort } from './system/handlers';
@@ -807,10 +810,36 @@ export function bootstrap(mainDir: string): AppContext {
       }),
       newId: randomUUID,
     },
+    // The smart clipboard history (Settings > Tools, off until the user turns it on). It asks Windows about the clipboard without opening it (who put a copy there, and whether the program says that it is not to be
+    // recorded), reads the text through Electron, and asks a probe of its own which window is in front; what Beekeeper itself copies is not recorded.
+    clipboard: {
+      probe: createLazyClipboardProbe(),
+      text: createElectronClipboardText(),
+      foreground: createClipboardForeground(
+        createLazyWindowProbe({
+          selfPid: process.pid,
+          ownImages: () => [process.execPath, engines.imagePath()],
+        }),
+      ),
+      selfPid: process.pid,
+      isPrivate: () => privateSession.isOn(),
+      every: (ms, run) => {
+        const timer = setInterval(run, ms);
+        timer.unref();
+        return () => clearInterval(timer);
+      },
+      newId: randomUUID,
+      logger,
+    },
   });
   privateSession.onChange((on) => {
     if (!on) hiveTools.endPrivateSession();
   });
+  // A private session began or ended: the clipboard history pauses, or starts again from where the clipboard stands then.
+  privateSession.onChange(() => hiveTools.refresh());
+  hiveTools.handle(router);
+  // A history that was left on in an earlier session starts looking again with the program.
+  hiveTools.refresh();
   services.tools = hiveTools.services;
   queen = createQueen({
     guardian,
@@ -929,6 +958,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
+    // A switch of the everyday tools turned: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look.
+    if (JSON.stringify(next.tools) !== JSON.stringify(previous.tools)) hiveTools.refresh();
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }
@@ -1034,6 +1065,7 @@ export function bootstrap(mainDir: string): AppContext {
     updates.stop();
     timers.dispose();
     wake.dispose();
+    hiveTools.dispose();
     circleService.end();
     void ocr.dispose();
     void features?.dispose();

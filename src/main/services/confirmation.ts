@@ -53,6 +53,7 @@ const COUNTDOWN_TITLES: Readonly<Record<ConfirmAction, string>> = {
   'empty-recycle-bin': 'Emptying the Recycle Bin',
   'force-close': 'Closing the app',
   'file-changes': 'Changing files',
+  'clipboard-history': 'Clearing the clipboard history',
   'agent-action': 'Running the step',
 };
 
@@ -63,6 +64,7 @@ const FAILURE_PHRASES: Readonly<Record<ConfirmAction, string>> = {
   'empty-recycle-bin': 'empty the Recycle Bin',
   'force-close': 'close that app',
   'file-changes': 'change the files',
+  'clipboard-history': 'clear the clipboard history',
   'agent-action': 'do that step',
 };
 

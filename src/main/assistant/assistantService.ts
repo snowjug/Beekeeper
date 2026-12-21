@@ -101,8 +101,9 @@ const SURE_MATCH = 0.9;
 /** What a request for a second task is answered with, said as well as shown: it says what to do about it. */
 const ALREADY_WORKING = 'I am already working on a task. Say stop to end it, or wait for it.';
 
-/** Text of the card the user most likely means by "copy that". */
+/** Text of the card the user most likely means by "copy that". An answer that has a `sensitive` card has none: what the user keeps private is not copied or said again by a word. */
 export function answerTextOf(cards: readonly Card[]): string | null {
+  if (cards.some((card) => card.sensitive === true)) return null;
   for (const card of cards) {
     if (card.copyText) return card.copyText;
     if ((card.kind === 'text' || card.kind === 'answer') && card.markdown.trim()) {
@@ -375,6 +376,8 @@ export class AssistantService {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
       const answer = answerTextOf(result.cards);
       if (answer) this.lastAnswer = answer;
+      // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
+      else if (result.cards.some((card) => card.sensitive === true)) this.lastAnswer = null;
     }
 
     // Private when the request began in a private session, and also when one began while it ran.
