@@ -472,7 +472,8 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   public internet and on none of the networks that this PC is on, and the connection is made to the address that was checked), with no cookie, no sign-in and no referrer, no redirect is
   followed (the new address is told to the task, which asks again), only text is read (no more than 1 MB, in 10 seconds), and nothing is run or saved. Turning the switch off while the
   question waits ends the step. The words are what a reader would see, as a browser reads the markup (a template that holds a template, `<script src="a.js" />` and `<div hidden/>` do not show
-  the model what they do not show a person); what a page hides (comments, hidden elements, tooltips) is never given to the model and is only checked for orders, and what a page says is data
+  the model what they do not show a person); what a page hides with its own markup (comments, the `hidden` attribute, `aria-hidden`, tooltips, an inline style such as `display:none`) is never given
+  to the model and is only checked for orders, but text that only a style sheet or a class hides is shown to the model, since style sheets are not read; what a page says is data
   in a block of the web: orders in it hold every change of the request to your click. A page that is made of tags that never end costs no more time than its length. Once what you asked Beekeeper to remember was given to a model of the request, no page is read. Unit-tested with a fake connection and against a server on this PC, never run on
   Windows (see AG-03 in `docs/WINDOWS-VERIFICATION.md`); a computer that uses a proxy for the internet cannot read pages yet.
 

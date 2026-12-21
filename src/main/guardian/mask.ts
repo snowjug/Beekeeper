@@ -100,12 +100,20 @@ const KNOWN_KEYS: readonly RegExp[] = [
   /\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
 ];
 
+/** The spaces that stand between a name and its value, as one line has them: a space, a tab and the ones that do not break a line (a non-breaking space, a narrow one, an ideographic one); never a newline. */
+const BLANK = '[ \\t\\u00a0\\u1680\\u2000-\\u200a\\u202f\\u205f\\u3000]';
+
+/** What stands in a quoted value, `quote` being the group that has the quote that opened it: a sign, or a sign that a backslash escapes (a quote too), never a newline. */
+const IN_QUOTES = (quote: number): string => `(?:\\\\[^\\n]|(?!\\${quote})[^\\n\\\\])`;
+
 /** The kinds of credential that a header of authorization names before the credential. */
 const SCHEME = /^(?:bearer|basic|token|digest|negotiate)$/i;
 
 /** A header of authorization, whatever its credential: a short one is a credential all the same. */
-const AUTH_HEADER =
-  /\b(proxy-authorization|authorization)(["']?[ \t]*[:=][ \t]*)(?:(bearer|basic|token|digest|negotiate)[ \t]+)?(?!\[)([^\s"',;<>]+)/gi;
+const AUTH_HEADER = new RegExp(
+  `\\b(proxy-authorization|authorization)(["']?${BLANK}*[:=]${BLANK}*)(?:(bearer|basic|token|digest|negotiate)${BLANK}+)?(?!\\[)([^\\s"',;<>]+)`,
+  'gi',
+);
 
 const BEARER = /\b(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{20,}/gi;
 
@@ -127,13 +135,13 @@ const IS_A_PASSWORD = new RegExp(`^(?:${PASSWORD_NAME})$`, 'i');
  * "X-API-Key"), though not in a word ("spin", "secretary").
  */
 const AFTER_A_NAME = new RegExp(
-  `(${PASSWORD_NAME}|${KEY_NAME})(["']?[ \\t]*[:=][ \\t]*)(?:(["'])((?:(?!\\3)[^\\n])+)(\\3)?|([^\\s"',;)}\\]<>]{3,}))`,
+  `(${PASSWORD_NAME}|${KEY_NAME})(["']?${BLANK}*[:=]${BLANK}*)(?:(["'])(${IN_QUOTES(3)}+)(\\3)?|([^\\s"',;)}\\]<>]{3,}))`,
   'gi',
 );
 
 /** The name of a phrase and its words: the value goes to the end of the line or of the tag, as the words of it are the value (a phrase in quotes is hidden as it is quoted). */
 const AFTER_A_PHRASE_NAME = new RegExp(
-  `(${PHRASE_NAME})(["']?[ \\t]*[:=][ \\t]*)(?:(["'])((?:(?!\\3)[^\\n])+)(\\3)?|([^\\n<]{3,}))`,
+  `(${PHRASE_NAME})(["']?${BLANK}*[:=]${BLANK}*)(?:(["'])(${IN_QUOTES(3)}+)(\\3)?|([^\\n<]{3,}))`,
   'gi',
 );
 
@@ -160,7 +168,7 @@ const NOT_A_VALUE = new Set([
 
 /** "the password is hunter2", "the pin is \"4821\"": a value that holds a digit, so that "the password is incorrect" is left as it is. */
 const SAID_PASSWORD = new RegExp(
-  `\\b(${PASSWORD_NAME})((?:[ \\t]+is|'s)[ \\t]+)(?:"([^"\\n]+)"|\u201c([^\u201d\\n]+)\u201d|([^\\s"',;<>\u201c]{3,}))`,
+  `\\b(${PASSWORD_NAME})((?:${BLANK}+is|'s)${BLANK}+)(?:"((?:\\\\[^\\n]|[^"\\n\\\\])+)"|\u201c([^\u201d\\n]+)\u201d|([^\\s"',;<>\u201c]{3,}))`,
   'gi',
 );
 

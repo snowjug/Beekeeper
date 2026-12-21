@@ -348,6 +348,44 @@ describe('hideSensitive: a value is hidden to its end', () => {
       `the password is ${'a1'.repeat(60)}SecretRemainder8`,
     ],
     ['a header with a long credential', `Authorization: Bearer ${'A'.repeat(700)}SecretRemainder8`],
+    [
+      'a quoted value with an escaped quote in it (JSON)',
+      '{"password":"FirstWord7\\"SecretRemainder8"}',
+    ],
+    [
+      'a quoted value with an escaped backslash and then an escaped quote',
+      'password: "FirstWord7\\\\\\"SecretRemainder8"',
+    ],
+    [
+      'a quoted value with an escaped quote of the other kind',
+      "password: 'FirstWord7\\'SecretRemainder8'",
+    ],
+    [
+      'a recovery phrase in quotes with an escaped quote in it',
+      '{"seed phrase": "FirstWord7 \\" SecretRemainder8"}',
+    ],
+    [
+      'a password that is said, in quotes, with an escaped quote in it',
+      'the password is "FirstWord7\\"SecretRemainder8"',
+    ],
+    ['a name and a space that does not break a line', 'password:\u00a0FirstWord7SecretRemainder8'],
+    [
+      'a name, an equals sign and spaces of other widths',
+      'api_key\u00a0=\u202fFirstWord7SecretRemainder8',
+    ],
+    ['a name in quotes and a wide space', '"password"\u3000:\u2009"FirstWord7 SecretRemainder8"'],
+    [
+      'a header with spaces that do not break a line',
+      'Authorization:\u00a0Bearer\u00a0FirstWord7SecretRemainder8',
+    ],
+    [
+      'a password that is said with spaces that do not break a line',
+      'the password\u00a0is\u00a0FirstWord7SecretRemainder8',
+    ],
+    [
+      'a recovery phrase after a space that does not break a line',
+      'seed phrase:\u00a0FirstWord7 SecretRemainder8',
+    ],
   ])('leaves nothing of %s', (_what, text) => {
     const hidden = hideSensitive(text);
     expect(hidden.count).toBe(1);
@@ -398,6 +436,37 @@ describe('hideSensitive: a value is hidden to its end', () => {
     ],
   ])('hides %s', (_what, text, expected) => {
     expect(hideSensitive(text).text).toBe(expected);
+  });
+});
+
+describe('hideSensitive: spaces that do not break a line', () => {
+  it.each([
+    [
+      'a short credential after a header, with spaces that do not break a line',
+      'Authorization:\u00a0Bearer\u00a0Short7Key',
+      'Authorization:\u00a0Bearer [key hidden]',
+    ],
+    [
+      'a short credential after a header and a space of another width',
+      'Authorization\u2009=\u3000Basic\u00a0Short7Key',
+      'Authorization\u2009=\u3000Basic [key hidden]',
+    ],
+    [
+      'the words of a recovery phrase after a space that does not break a line',
+      'seed phrase:\u00a0abandon ability able',
+      'seed phrase:\u00a0[key hidden]',
+    ],
+    [
+      'a password after a name and wide spaces',
+      'password\u2003:\u202fHunter2x',
+      'password\u2003:\u202f[password hidden]',
+    ],
+  ])('hides %s, and keeps the spaces as they were', (_what, text, expected) => {
+    expect(hideSensitive(text).text).toBe(expected);
+  });
+
+  it('does not take a line break for a space between a name and its value', () => {
+    expect(hideSensitive('password:\nHunter2x').text).toBe('password:\nHunter2x');
   });
 });
 

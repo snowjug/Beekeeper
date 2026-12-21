@@ -318,8 +318,10 @@ read, never one of this PC or of a network (the name is looked up once, every ad
 connection is made to the address that was checked). Beekeeper cannot tell how Windows sends a number that looks public and is on none of those networks (a service of a company, reached over a
 VPN): that page is read if you approved its address, which the question shows whole.
 Nothing is sent but the request for the page, with no cookie, no sign-in and no referrer; a page that has moved is not followed; only text is read (no more than 1 MB, in no more than 10 seconds),
-and a page is never run, saved or shown as it is. The words of the page, as a reader would see them, go to the language model that plans the task, like what any other step reads; text that the
-page hides is not given to the model and is only checked for orders. A computer that reaches the internet through a proxy cannot read pages this way: the connection does not use one.
+and a page is never run, saved or shown as it is. The words of the page, as a reader would see them, go to the language model that plans the task, like what any other step reads. What a page hides
+with its own markup (a comment, the `hidden` attribute, `aria-hidden`, a tooltip, an inline style such as `display:none`) is not given to the model and is only checked for orders; but a style sheet
+or a class that hides text is not read, so text that only a style sheet hides cannot be told from the rest, and is given to the model (and to a model in the cloud, if that is the one that plans the
+task) like the words that you can see. A computer that reaches the internet through a proxy cannot read pages this way: the connection does not use one.
 
 With **Hide passwords and card numbers from tasks** on (Settings > Guardian > What agents read; off until you switch it on),
 what a task reads (the words of a window, a note, a file name, what another bee found), what the planner writes to a bee, and the memories that the planner is given, have their passwords, card numbers,

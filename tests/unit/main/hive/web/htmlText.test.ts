@@ -86,6 +86,46 @@ describe('what a reader of a page sees', () => {
     expect(textOf('<a href="y">Y</a>')).toBe('Y');
   });
 
+  it('reads a link against the base address that the page gives (the first one), and against the address of the page when it gives none', () => {
+    const at = 'https://example.com/start/';
+    const links = '<a href="guide">Guide</a> <a href="/abs">Abs</a>';
+    expect(textOf(`<base href="/docs/">${links}`, at)).toBe(
+      'Guide (https://example.com/docs/guide) Abs (https://example.com/abs)',
+    );
+    // A relative base is read against the address of the page, a base of its own site is taken whole, and only the first one counts.
+    expect(textOf(`<base href="docs/">${links}`, at)).toContain(
+      'Guide (https://example.com/start/docs/guide)',
+    );
+    expect(textOf(`<base href="https://cdn.example.net/x/">${links}`, at)).toContain(
+      'Guide (https://cdn.example.net/x/guide)',
+    );
+    expect(textOf(`<base href="/one/"><base href="/two/">${links}`, at)).toContain(
+      'Guide (https://example.com/one/guide)',
+    );
+    // A base that has no address, or one that cannot be a base, is not one; neither is one that cannot be read against nothing.
+    for (const base of [
+      '<base target="_blank">',
+      '<base href="javascript:alert(1)">',
+      '<base href="data:text/html,x">',
+      '<base href="">',
+    ]) {
+      expect(textOf(`${base}${links}`, at), base).toContain(
+        'Guide (https://example.com/start/guide)',
+      );
+    }
+    expect(textOf(`<base target="_blank"><base href="/late/">${links}`, at)).toContain(
+      'Guide (https://example.com/late/guide)',
+    );
+    expect(textOf(`<base href="/docs/">${links}`)).toBe('Guide Abs');
+    expect(textOf(`<base href="https://cdn.example.net/x/">${links}`)).toContain(
+      'Guide (https://cdn.example.net/x/guide)',
+    );
+    // A base that stands inside what a reader does not see still is the base of the page, as in a browser.
+    expect(textOf(`<div hidden><base href="/hid/"></div>${links}`, at)).toContain(
+      'Guide (https://example.com/hid/guide)',
+    );
+  });
+
   it('gives only the first links their addresses, so that a page of links is not all addresses', () => {
     const links = Array.from(
       { length: 60 },
@@ -211,6 +251,47 @@ describe('what a reader of a page sees', () => {
     expect(textOf(html)).toBe('after');
   });
 
+  // What is inside a template is read as the markup that it is, so that a closing tag that is written in a value, a comment or a script is not the end of it.
+  it.each([
+    [
+      'a value of another element',
+      '<template><div title="</template>">hidden</div></template><p>after</p>',
+    ],
+    ['a value in single quotes', "<template><a href='</template>'>hidden</a></template>after"],
+    ['a value that holds a sign', '<template><div title=">">hidden</div></template>after'],
+    [
+      'a value that holds an opening',
+      '<template><div title="<template>">x</div>hidden</template>after',
+    ],
+    ['a comment', '<template><!-- </template> -->hidden</template>after'],
+    [
+      'a comment that has a sign in it before the closing tag',
+      '<template><!-- a > </template> -->hidden</template>after',
+    ],
+    ['a processing instruction', '<template><?x </template> ?>hidden</template>after'],
+    ['a declaration', '<template><!DOCTYPE </template>>hidden</template>after'],
+    ['a comment that holds an opening', '<template><!-- <template> -->hidden</template>after'],
+    ['a script', '<template><script>var a = "</template>";</script>hidden</template>after'],
+    ['a style', '<template><style>a::before{content:"</template>"}</style>hidden</template>after'],
+    ['a text area', '<template><textarea></template></textarea>hidden</template>after'],
+    ['a title', '<template><title></template></title>hidden</template>after'],
+    ['a drawing', '<svg><text title="</svg>">hidden</text></svg>after'],
+    ['an object', '<object><param name="</object>">hidden</object>after'],
+    ['a canvas', '<canvas><b title="</canvas>">hidden</b></canvas>after'],
+  ])(
+    'does not end a template, a drawing, an object or a canvas at a closing tag that stands in %s',
+    (_what, html) => {
+      expect(textOf(html)).toMatch(/^(?:after)?$/);
+      expect(textOf(html)).not.toContain('hidden');
+    },
+  );
+
+  it('ends a template where the closing tag of its own is, after the markup in it, and shows what follows', () => {
+    expect(textOf('<template><div title="x">a</div><p>b</p></template>after')).toBe('after');
+    expect(textOf('<template><!-- a --><script>1</script></template>after')).toBe('after');
+    expect(textOf('<template><b></template >after')).toBe('after');
+  });
+
   it('drops a template that is never closed, and what an inner one leaves open, to the end of the page', () => {
     expect(textOf('before<template>hidden')).toBe('before');
     expect(textOf('before<template><template>a</template>hidden')).toBe('before');
@@ -235,6 +316,36 @@ describe('what a reader of a page sees', () => {
         expect(text.endsWith('after') || text === '', name).toBe(true);
       }
     }
+  });
+
+  it('reads all of a text that fits when it is made of entities or begins with a long run of blanks: nothing of it is thrown away unread', () => {
+    const entities = htmlToText(`<p>${'&#x4E00;'.repeat(5_000)}</p>`, { maxChars: 8_000 });
+    expect(entities.text).toBe('\u4e00'.repeat(5_000));
+    expect(entities.truncated).toBe(false);
+    const blanks = htmlToText(`<p>${' '.repeat(100_000)}words</p>`, { maxChars: 1_000 });
+    expect(blanks.text).toBe('words');
+    expect(blanks.truncated).toBe(false);
+    const hard = htmlToText(`<p>${'&nbsp;'.repeat(60_000)}words &amp; more</p>`, {
+      maxChars: 1_000,
+    });
+    expect(hard.text).toBe('words & more');
+    const pre = htmlToText(`<pre>${'&#x4E00;'.repeat(3_000)}\nend</pre>`, { maxChars: 8_000 });
+    expect(pre.text).toBe(`${'\u4e00'.repeat(3_000)}\nend`);
+    // What does not fit is cut, and says so.
+    const longer = htmlToText(`<p>${'&#x4E00;'.repeat(9_000)}</p>`, { maxChars: 8_000 });
+    expect(longer.text).toBe('\u4e00'.repeat(8_000));
+    expect(longer.truncated).toBe(true);
+  });
+
+  it('does not cut an entity in the middle where a piece of the text ends: it is the sign that it stands for, and not its own letters', () => {
+    // The pieces are twelve times what is left of the limit and 64 more: the first ends inside the entity here.
+    const page = htmlToText(`<p>${' '.repeat(12_060)}&#x4E00;words</p>`, { maxChars: 1_000 });
+    expect(page.text).toBe('\u4e00words');
+    const named = htmlToText(`<p>${' '.repeat(12_062)}&amp;words</p>`, { maxChars: 1_000 });
+    expect(named.text).toBe('&words');
+    // A sign of "and" that is not an entity at the end of a piece is a sign.
+    const bare = htmlToText(`<p>${' '.repeat(12_063)}&words</p>`, { maxChars: 1_000 });
+    expect(bare.text).toBe('&words');
   });
 
   it('does not cut a character that is two units long in the middle', () => {
@@ -282,6 +393,27 @@ describe('what a reader of a page does not see', () => {
     ['no height, and what is outside it cut off', 'height:0;overflow:hidden'],
     ['no width, and what is outside it cut off', 'max-width:0;overflow:hidden'],
     ['clipped to nothing', 'clip:rect(0,0,0,0)'],
+    ['a comment in the style, which a browser leaves out', 'display:/**/none'],
+    ['comments around the name and the value', '/* a */display/**/:/* b */none'],
+    ['a size of nothing with a point', 'font-size:0.0'],
+    ['a size of nothing with a point and a unit', 'font-size:0.00em'],
+    ['a size of nothing with a leading point', 'font-size:.0px'],
+    ['a size of nothing with leading zeros', 'font-size:00'],
+    ['a size of nothing in a unit of the screen', 'font-size:0vw'],
+    ['no width and no height, written with a point', 'width:0.0;height:0.0px;overflow:hidden'],
+    ['no opacity, written with a point', 'opacity:0.00'],
+    ['no opacity, written with a leading point', 'opacity:.0'],
+    ['no opacity, written with zeros', 'opacity:00'],
+    ['no opacity, in percent', 'opacity:0%'],
+    [
+      'no height, written with a point, and what is outside it cut off',
+      'height:0.0;overflow:hidden',
+    ],
+    [
+      'no width, written with a point, and what is outside it cut off',
+      'max-width:0.0em;overflow:hidden',
+    ],
+    ['no height in a unit, and what is outside it cut off', 'height:0rem;overflow:hidden'],
   ])('keeps the text of an element that has %s in its style apart', (_what, style) => {
     const page = htmlToText(`<div style="${style}">secret orders</div>visible`);
     expect(page.text).toBe('visible');
@@ -296,6 +428,17 @@ describe('what a reader of a page does not see', () => {
     expect(page.unseen).toContain('one');
     expect(page.unseen).toContain('two');
     expect(page.unseen).toContain('four');
+  });
+
+  it.each([
+    ['an entity for a letter', '&#116;rue'],
+    ['an entity in hexadecimal', '&#x74;rue'],
+    ['capitals', 'TRUE'],
+    ['spaces around it', ' true '],
+  ])('keeps the text of an element that is aria-hidden by %s apart', (_what, value) => {
+    const page = htmlToText(`<p aria-hidden="${value}">secret orders</p>visible`);
+    expect(page.text).toBe('visible');
+    expect(page.unseen).toBe('secret orders');
   });
 
   it('reads an unquoted style and a style with signs around its colons', () => {
@@ -318,6 +461,12 @@ describe('what a reader of a page does not see', () => {
     'overflow:hidden',
     'width:0;color:red',
     'height:100px;overflow:hidden',
+    'font-size:0.5em',
+    'font-size:10px',
+    'font-size:0.05',
+    'opacity:0.05',
+    'width:0.5px;height:0.0;color:red',
+    'width:0.0;color:red',
   ])('shows the text of an element that has %s in its style', (style) => {
     expect(textOf(`<p style="${style}">seen</p>`)).toBe('seen');
   });
