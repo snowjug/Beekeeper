@@ -1914,7 +1914,11 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
     and turn off Guardian's permission to use files (Settings > Guardian > Your files): "Using your files is off". Turn it back on and Read-only mode on (GU-10): the preview is not made and the card says "Read-only
     mode is on". Turn read-only mode on after the preview and press **Move the files**: nothing moves.
 12. The stop: sort a folder with hundreds of files (copy a few hundred small files into Downloads first), press **Move the files** and then the emergency stop (GU-04: Escape twice) while it moves: it stops between two
-    files, the card says how far it got ("I was stopped after N of M"), and **Undo** puts back what was moved.
+    files, the card says how far it got ("I was stopped after N of M"), and **Undo** puts back what was moved. Nothing on the disk changes after the stop: no file moves, no folder is made, and the folders that
+    were made for files that did not get their turn stay, empty, until the undo takes them away (look at Downloads in File Explorer right after the stop, and again after **Undo**). The same goes for read-only mode
+    turned on, or the permission to use files turned off, while it moves (Settings > Guardian): the files that have not moved stay, and the card says "Changes were turned off, so I stopped after N of M". A stop that comes in the
+    few milliseconds between the last look at a file and its move, or at a folder and its removal, cannot be hit by hand: unit tests make the stop, and each of the reasons to hold, come at that moment, on a disk in memory and with the native
+    module still to load (`tests/unit/main/hive/tools/files/changes/lastWord.test.ts`, `tests/unit/main/system/noReplaceMove.test.ts`), and never on Windows itself.
 13. The audit log and the history: Settings > Guardian > Audit log has an entry before the move ("Sorting up to 9 files in Downloads") and one after it ("Moved 9 files in Downloads"), and one each for the undo; none holds the
     name of a file. In History (the clock button of the bar) `organize my downloads by type` is listed with the first line of its answer ("Sort Downloads by kind of file"), and no file name is in it. In a private
     session (GU-14) do the sort: the audit entries say only that a change was made, History has no entry, and Undo still works until the session ends and then says that there is nothing to undo. Write down what the
