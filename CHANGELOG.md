@@ -304,6 +304,14 @@ All notable changes to Beekeeper are documented here. The format follows
   share, or one that Windows does not say) is not followed, and a link that the system writes as `\??\C:\docs` is read as `C:\docs`: a share
   behind a link in a path no longer makes Windows contact its server and sign in to it. Windows says what a drive is without reading
   anything from it (`GetDriveTypeW`), which has not been run on Windows: see DR-03, step 13, in `docs/WINDOWS-VERIFICATION.md`.
+- The credential of an `Authorization` header (and of `Proxy-Authorization`) is hidden in the audit log, the log file and the check
+  that keeps a secret from being typed in pieces, whatever its length and however it is written. A Basic credential of a short password
+  is eight characters and a token may have five, and they were written whole (a rule hid a credential only from twelve characters on),
+  and so was a credential that stood on the line below its scheme or was folded as HTTP folds a header, one in quotes, or one with a
+  backslash in it (`Bearer FakePrefix\PrivateSuffix` kept what came after the backslash). The scheme stays (`Bearer`, `Basic`, ...),
+  the credential and the line that a scheme with parameters (`Digest`) is folded over are replaced by `[redacted]`, and the quotes
+  stay. A credential that has no name beside it and no shape that is known is still not found. One thing is hidden on purpose that
+  need not be: a JSON text that writes a line break as `\r\n` right after a credential loses the characters up to the next space with it.
 - Reading a window: a box that holds a secret is now told by its name as a person reads it. A character that cannot be seen
   (a variation selector, a grapheme joiner, a filler, a tag, a soft hyphen: every one that Unicode says is to be ignored when
   text is drawn) hidden inside "PIN", "password" or "API key" no longer hides the word, in the name, the id, the help text or

@@ -263,7 +263,13 @@ architecture is built around "renderers cannot do anything the main process has 
   Turkish for an i; a credential is found by its name (password, secret, token, API key and the like, with more in the name:
   `client_secret`, `refreshToken`, `DB_PASSWORD`; the name may be of any length, and the two words of a name such as API key, private
   key or secret key may be apart by a space or by any run of what is no letter and no digit, up to eight characters, with no equals
-  sign and no colon in it), also in the quoted form of JSON and YAML and in JSON written inside a string,
+  sign and no colon in it), also in the quoted form of JSON and YAML and in JSON written inside a string, and the header `Authorization`
+  (`Proxy-Authorization` too, in a block of headers, a command or a JSON text) by its name, whatever its credential is and however short
+  (a Basic credential of a short password is eight characters, and a token may have five): the scheme of a token (`Bearer`, `Basic`,
+  `Token`, `ApiKey`, `Bot`, `NTLM`, `Negotiate`) stays, and the credential is hidden to a space or a quote, which may stand on the line below
+  the scheme or the name (a header folded as HTTP folds one, or a text that was wrapped), may be in quotes (which stay), and has any
+  backslash in it unless the backslash writes an escaped quote; a scheme with parameters (`Digest`, `Hawk`, `OAuth`, `AWS4-HMAC-SHA256`) is
+  hidden to the end of its line and over the lines that it is folded over, and any other value to a quote or the end of the line;
   and by the shape of the tokens that services give (OpenAI, GitHub, AWS, Slack and Google keys, a JSON Web Token, a private key
   in PEM form: the whole block however long it is, also when a name is written beside it (`private_key=`), when its line breaks are written as `\n`
   and when it has the headers of an encrypted key, and the armour of a PGP private key; a block whose end was cut off, as a text
