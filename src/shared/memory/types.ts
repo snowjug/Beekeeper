@@ -29,12 +29,25 @@ export const MEMORY_FILE_VERSION = 1;
 const NOT_ONE_LINE = /[\p{Cc}\u2028\u2029]/u;
 
 /**
- * Whether a text may be kept as one memory (or the value of one): at least one character and no more than `max`, on one line, with
- * nothing at either end and no control character in it. What is hidden or written in a look-alike form is taken out of a text
- * before it gets here (`asShown`); this only holds what must be true of whatever is kept, whatever kept it.
+ * Whether a text may be kept as one memory (or the value of one): at least one character and no more than `max` (as a person counts them: a character
+ * outside the Basic Multilingual Plane, an emoji for one, is one though it takes two units of a string), on one line, with nothing at either end and no
+ * control character in it. What is hidden or written in a look-alike form is taken out of a text before it gets here (`asShown`); this only holds what
+ * must be true of whatever is kept, whatever kept it.
  */
 export function isMemoryText(text: string, max: number): boolean {
-  return text.length >= 1 && text.length <= max && text === text.trim() && !NOT_ONE_LINE.test(text);
+  return (
+    text.length >= 1 &&
+    isNoLongerThan(text, max) &&
+    text === text.trim() &&
+    !NOT_ONE_LINE.test(text)
+  );
+}
+
+/** A character is a code point, and takes one unit or two: a text of up to `max` units is short enough, and one of more than twice that is not, so that only the rest is counted. */
+function isNoLongerThan(text: string, max: number): boolean {
+  if (text.length <= max) return true;
+  if (text.length > max * 2) return false;
+  return Array.from(text).length <= max;
 }
 
 const memoryText = (max: number) =>

@@ -329,6 +329,18 @@ describe('MemoryStore: remembering', () => {
     expect(await store.remember('a'.repeat(MEMORY_LIMITS.textChars))).toMatchObject({ ok: true });
   });
 
+  it('counts the characters that the user counts: 300 emoji are kept, 301 are not (an emoji takes two units of a string)', async () => {
+    const { store, file } = setup();
+    expect(await store.remember('\u{1F41D}'.repeat(MEMORY_LIMITS.textChars))).toMatchObject({
+      ok: true,
+    });
+    expect(await store.remember('\u{1F41D}'.repeat(MEMORY_LIMITS.textChars + 1))).toEqual({
+      ok: false,
+      reason: 'invalid',
+    });
+    expect(file.commits).toHaveLength(1);
+  });
+
   it('keeps nothing when the switch is off, whatever else is true, and does not touch the file', async () => {
     const { store, file, mode } = setup();
     mode.enabled = false;

@@ -46,6 +46,38 @@ describe('the text of a memory', () => {
   ])('is not: %s', (_what, text) => {
     expect(isMemoryText(text, MEMORY_LIMITS.textChars)).toBe(false);
   });
+
+  // p5-code-review P2: the limit is in characters, and a character that is outside the Basic Multilingual Plane (an emoji, a rare Chinese character, a letter of a maths
+  // alphabet) is one, though it takes two units of a string: "300 characters at most" is what the user is told, and what they count.
+  describe('counted in characters, as a person counts them', () => {
+    const bee = '\u{1F41D}';
+    const max = MEMORY_LIMITS.textChars;
+
+    it('keeps as many emoji as the limit, and not one more', () => {
+      expect(isMemoryText(bee.repeat(max), max)).toBe(true);
+      expect(isMemoryText(bee.repeat(max + 1), max)).toBe(false);
+    });
+
+    it('counts a mix of characters of one unit and of two as the number of characters', () => {
+      expect(isMemoryText(bee.repeat(150) + 'a'.repeat(150), max)).toBe(true);
+      expect(isMemoryText(bee.repeat(150) + 'a'.repeat(151), max)).toBe(false);
+      expect(isMemoryText(bee.repeat(max - 1) + 'a', max)).toBe(true);
+      expect(isMemoryText('a' + bee.repeat(max), max)).toBe(false);
+    });
+
+    it('holds the value of a typed memory to the same count', () => {
+      const typed = (value: string) =>
+        MemoryItemSchema.safeParse(item({ key: 'default_browser', value })).success;
+      expect(typed(bee.repeat(MEMORY_LIMITS.valueChars))).toBe(true);
+      expect(typed(bee.repeat(MEMORY_LIMITS.valueChars + 1))).toBe(false);
+    });
+
+    it('refuses a text of more than twice the limit in units, whatever it is made of', () => {
+      expect(isMemoryText(bee.repeat(max * 100), max)).toBe(false);
+      expect(isMemoryText(`${'a'.repeat(max * 2)}b`, max)).toBe(false);
+      expect(isMemoryText(`${bee.repeat(max)}${bee}`, max)).toBe(false);
+    });
+  });
 });
 
 describe('one memory', () => {
