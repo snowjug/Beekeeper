@@ -1265,9 +1265,16 @@ Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model
 4. Ask it again, press **Pause** while a bee works: the bee holds before its next step, **Resume** lets it go on. Press **Change the request** and type `make it 8:00`: the
    bee takes it in before its next step, and the Queen after it.
 5. Switch **Let bees help** off in Settings and ask the same: the Queen does every step herself and no bee is on the card.
-6. Open Settings > Guardian > Audit log (Refresh): the steps of the bees are written under the names `scout`, `worker` and `memory`, each task ending in `/scout-1`, `/memory-1`,
+6. Open Settings > Guardian > Audit log (Refresh): the steps of the bees are written under the names `scout`, `worker` and `memory` (and `doctor`, once you did step 8), each task ending in `/scout-1`, `/memory-1`,
    `/worker-1`; none holds what you asked, what the Queen wrote to a bee or what a bee found.
 7. Start a private session in the bar (the lock) and ask the same: the audit log holds no word of it, and the card is not kept when the task ends.
+8. (AG-06, with Settings > **Doctor** > **Let tasks check this PC** on.) Ask `my computer is slow, find out why and tell me what could be done`. The Queen may hand the part to a
+   **Doctor Bee** (its chip on the card, its step "Check this PC for what slows it down" tagged with its name). The question begins with the bee's name ("Doctor Bee: Let
+   Beekeeper look at the programs, startup items, services and error log ..."). Allow it. The answer names what is wrong, as in DO-06, and nothing was closed: the bee changes
+   nothing. If a fix was offered, the Queen asks about it herself ("Close ...", with what it may cost) and closes the program only after you allow it. Switch the doctor off
+   in Settings > Doctor and ask again: no Doctor Bee is on the card, and the Queen does not look at the PC.
+9. Settings > Guardian > Changes you can undo: a change that a bee made (the volume that the Worker Bee set) is in the list, and **Undo** puts it back.
+
 ## HiveDoctor
 
 The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its

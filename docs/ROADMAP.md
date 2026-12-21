@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **54** built, **26** with a foundation, **58** planned.
+**179 requirements** in 11 pillars: **41** shipped, **60** built, **25** with a foundation, **53** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -41,16 +41,13 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveLive                     |          9 |        3 |             2 |          0 |      14 |
 | HiveMemory                   |          0 |        6 |             2 |          6 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
-| HiveDoctor                   |          0 |        0 |             4 |         13 |      17 |
-| HiveTools                    |          4 |        0 |             3 |         12 |      19 |
-| The Hive                     |          0 |        5 |             4 |          8 |      17 |
 | HiveDoctor                   |          0 |        4 |             4 |          9 |      17 |
 | HiveTools                    |          4 |        1 |             2 |         12 |      19 |
-| The Hive                     |          0 |        0 |             5 |         12 |      17 |
+| The Hive                     |          0 |        6 |             4 |          7 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        7 |             1 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **54** |        **26** |     **58** | **179** |
+| **All pillars**              |     **41** |   **60** |        **25** |     **53** | **179** |
 
 <!-- snapshot:end -->
 
@@ -212,7 +209,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | AG-03 | **Scout Bee**: researches information and discovers relevant resources   |   🟡   | The Scout Bee looks up the weather, words, sums, units and the time for the Queen, and changes nothing on this PC. Reading web pages comes with its own slice; search and AI answers stay separate commands.         |
 | AG-04 | **Vision Bee**: understands the screen and visual content                |   🟡   | OCR, smart actions and optional vision questions (Circle to Search).                                                                                                                                                 |
 | AG-05 | **Memory Bee**: remembers context, preferences and past experiences      |   🧪   | The Memory Bee tells the Queen what the memories you asked Beekeeper to keep say about its part: it is given them and has no tool, and is not asked when none match. Built with fakes, never run on Windows.         |
-| AG-06 | **Doctor Bee**: diagnoses and troubleshoots computer problems            |   🔜   | Depends on HiveDoctor.                                                                                                                                                                                               |
+| AG-06 | **Doctor Bee**: diagnoses and troubleshoots computer problems            |   🧪   | The Doctor Bee looks at the PC for the Queen (what is busy, what is wrong, with the evidence) and names the fixes it found; the Queen puts a fix to you. Needs the PC doctor on. Fakes only, never run on Windows.   |
 | AG-07 | **Developer Bee**: assists with coding, debugging and development        |   🔜   | Terminal, editor and Git helpers behind Guardian rules.                                                                                                                                                              |
 | AG-08 | **Guardian Bee**: enforces permissions, privacy and execution safety     |   🟡   | Role-checked IPC, confirmations, path guards and encrypted keys ship; a policy engine over agent actions is new.                                                                                                     |
 | AG-09 | Intelligent task delegation                                              |   🧪   | The Queen hands a part to a bee with one tool, one at a time (six at most), within her own steps and time; the card shows each bee. The model per bee comes with AI-05. Fakes only, never run on Windows.            |

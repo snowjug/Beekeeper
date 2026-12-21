@@ -27,6 +27,8 @@ export interface QueenWorldOptions {
   workflows?: boolean;
   /** The user's answer to every question of Guardian; none leaves each question open. */
   autoAnswer?: 'approved' | 'declined' | null;
+  /** The families of tools that other parts of the app hand to the Queen (the doctor's, the tools of this PC). */
+  families?: QueenDeps['families'];
 }
 
 export function queenWorld(options: QueenWorldOptions = {}) {
@@ -75,6 +77,7 @@ export function queenWorld(options: QueenWorldOptions = {}) {
     newId: () => `id-${(counter += 1)}`,
     now: () => NOW,
     ...(options.memory === undefined ? {} : { memory: options.memory }),
+    ...(options.families === undefined ? {} : { families: options.families }),
     ...(options.workflows === true
       ? { workflows: { enabled: () => true, digestOf: () => 'a'.repeat(64) } }
       : {}),

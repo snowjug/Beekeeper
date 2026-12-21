@@ -138,15 +138,20 @@ a task is doing ("what are you doing") works in a private session too and is not
 from where the task stands, never from what it is about.
 
 Bees (Settings > AI > Tasks with several steps > Let bees help, off until you switch it on) let the Queen hand one part of a task at a time to the Worker Bee, the Scout
-Bee or the Memory Bee. Each bee is asked of a language model as the Queen is, the same ones that you set up under Language models, and "Keep questions on this PC" keeps
+Bee, the Memory Bee or the Doctor Bee. Each bee is asked of a language model as the Queen is, the same ones that you set up under Language models, and "Keep questions on this PC" keeps
 all of it on this PC: the model of a bee is told your request as you said it (and what you changed in it), a note of at most 600 characters that the planning model wrote
 for it, and what its own steps return; it is not told the rest of what the Queen has seen. What a bee answers goes back to the Queen as data, cut to 1,500 characters. The
 Memory Bee is the only bee that is given your memories, on the same terms as the Queen (always to a model on this PC, to one in the cloud only when you turned on "Use my
 memories when a task is planned in the cloud"), and it is not asked at all when none of them fits your request. Once a model of a task was given them, every model of the
 task, those of the other bees too, is treated as holding what they said, so that what was made from them goes only to a model that may have them, and every step of every
 bee that changes something asks you. The audit log has, for a bee, that a task of the bee began and ended and each step as it writes every step, under the name of its job
-(`scout`, `worker`, `memory`): never the note, what the bee asked or what it found, and nothing at all of the words in a private session. The card says which bee took each step
+(`scout`, `worker`, `memory`, `doctor`): never the note, what the bee asked or what it found, and nothing at all of the words in a private session. The card says which bee took each step
 and how many steps each took, in fixed words, and no word of what a bee was asked or said; the card of a finished task is kept in memory only, as that of any task.
+
+The Doctor Bee, which the Queen may hand a slow PC to while the PC doctor is on too, reads what the PC doctor reads (the programs that run and how much of the PC they use,
+the startup items, the services, the error log), under the same question (Settings > Guardian > What runs on this PC), which names the bee. What it reads goes to the model
+of the bee and, in what the bee answers, to the Queen's, under the rules above for the bees and under those of the PC doctor in this file. It changes nothing: a fix that it
+found is put to you by the Queen, as when she checks the PC herself.
 
 Using the screen (Settings > AI > Using the screen, off until you switch it on, and it needs the screen engine, a program
 you download once) adds pictures to that. When a task looks at your screen, it asks you first, then takes one picture of

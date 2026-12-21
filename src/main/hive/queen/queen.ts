@@ -9,7 +9,7 @@ import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import type { EngineState } from '@shared/hive/drive';
 import { wantsAction } from '@shared/hive/intent';
 import { isTaskFinished } from '@shared/hive/task';
-import { BUILTIN_ROLES, toolNamesOf } from '@shared/hive/agents/roles';
+import { BUILTIN_ROLES, toolNamesOf, type AgentRole } from '@shared/hive/agents/roles';
 import type { Workflow } from '@shared/hive/workflow';
 import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
@@ -32,8 +32,9 @@ import { COMMAND_TOOLS } from '../tools/commandTools';
 import { createToolRunner } from '../tools/executor';
 import type { ToolFamily } from '../tools/family';
 import { createFileTools } from '../tools/fileTools';
+import type { HiveTool } from '../tools/types';
 import type { FilePort, HandlerPort, MailPort } from '../tools/ports';
-import { Toolbox } from '../tools/toolbox';
+import { Toolbox, type ToolScope } from '../tools/toolbox';
 import { budgetFromSettings } from './budget';
 import { StillTakenOver, TaskManager, type StartResult, type TaskGate } from './manager';
 import type { RollbackRegistry } from '../../guardian/rollback';
@@ -268,13 +269,30 @@ export function createQueen(deps: QueenDeps): Queen {
       family.tools.map((tool): [string, ToolFamily] => [tool.name, family]),
     ),
   );
+  // The tools that a bee may be given: the commands, the file tools and what the families bring. Which of them a bee has is what its kits name, and nothing else.
+  const beeTools = [
+    ...COMMAND_TOOLS,
+    ...fileTools.tools,
+    ...families.flatMap((family) => family.tools),
+  ];
+  // Whether a tool is offered right now: as its family says, to the Queen and to a bee alike, so that a switch in Settings takes effect on the very next call.
+  const offered = (tool: HiveTool, scope: ToolScope): boolean =>
+    familyOfTool.get(tool.name)?.visible?.(tool, scope) ?? true;
   // The bees that she may hand a part of a task to: every role that has tools to work with (or none to need: the Memory Bee, and only where there is a memory to read).
-  const beeTools = [...COMMAND_TOOLS, ...fileTools.tools];
   const beeRoles = BUILTIN_ROLES.filter((role) => {
     if (role.id === 'memory') return deps.memory !== undefined;
     const names = toolNamesOf(role);
     return names.length === 0 || names.some((name) => beeTools.some((tool) => tool.name === name));
   });
+  // The bees that can be asked for at this moment: one whose tools are all switched off is not told to her, and is refused when she asks for it all the same.
+  const beesNow = (): AgentRole[] =>
+    beeRoles.filter((role) => {
+      const names = toolNamesOf(role);
+      return (
+        names.length === 0 ||
+        beeTools.some((tool) => names.includes(tool.name) && offered(tool, {}))
+      );
+    });
   const team = beeRoles.length === 0 ? null : delegateTool(beeRoles);
   // She hands parts over only while she plans tasks and the user let the bees help: asked at every look-up, so that the switch takes effect on the very next call.
   const teamOn = (): boolean => {
@@ -295,8 +313,7 @@ export function createQueen(deps: QueenDeps): Queen {
       // the task has asked for them (use_screen) and the user allowed it.
       visible: (tool, scope) => {
         if (tool.name === DELEGATE) return teamOn();
-        const family = familyOfTool.get(tool.name);
-        if (family !== undefined) return family.visible?.(tool, scope) ?? true;
+        if (familyOfTool.has(tool.name)) return offered(tool, scope);
         if (screen === null || !screenTools.has(tool.name)) return true;
         if (!screenAllowed()) return false;
         // The way in is shown until it has been taken, and the tools it opens only after that.
@@ -349,8 +366,9 @@ export function createQueen(deps: QueenDeps): Queen {
           kit: (role) => {
             const names = new Set(toolNamesOf(role));
             const tools = beeTools.filter((tool) => names.has(tool.name));
-            if (names.size > 0 && tools.length === 0) return null;
-            const bag = new Toolbox(tools);
+            // A role whose tools are not there, or are all switched off now, cannot be had.
+            if (names.size > 0 && !tools.some((tool) => offered(tool, {}))) return null;
+            const bag = new Toolbox(tools, { visible: offered });
             return { toolbox: bag, runTool: runnerFor(bag) };
           },
           roles: () => beeRoles,
@@ -379,7 +397,7 @@ export function createQueen(deps: QueenDeps): Queen {
         screen: screenAllowed(),
         guide: guided(),
         reading: screenTools.has('read_window'),
-        team: teamOn() ? beeRoles : [],
+        team: teamOn() ? beesNow() : [],
       });
     },
     budget: () => budgetFromSettings(deps.settings().ai),

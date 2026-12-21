@@ -1,5 +1,28 @@
 import { describe, expect, it } from 'vitest';
-import { TaskTree, type Turn } from '@main/guardian/tree';
+import { TaskTree, childTaskId, isWithinTask, rootTaskId, type Turn } from '@main/guardian/tree';
+
+describe('the ids of the tasks of one request', () => {
+  it('make the id of a bee’s task from the task that handed it the part, and find that task again', () => {
+    const id = childTaskId('0b9d-77', 'worker-2');
+    expect(id).toBe('0b9d-77/worker-2');
+    expect(rootTaskId(id)).toBe('0b9d-77');
+    expect(rootTaskId('0b9d-77')).toBe('0b9d-77');
+    // An id that begins with the separator, or is empty, is no one's child: it stands for itself.
+    expect(rootTaskId('/odd')).toBe('/odd');
+    expect(rootTaskId('')).toBe('');
+  });
+
+  it('say that a task is within itself and within the task that handed it the part, and within no other', () => {
+    expect(isWithinTask('t1', 't1')).toBe(true);
+    expect(isWithinTask('t1/scout-1', 't1')).toBe(true);
+    expect(isWithinTask('t1/scout-1', 't1/scout-1')).toBe(true);
+    // A task whose id only begins with the same letters is another task.
+    expect(isWithinTask('t10', 't1')).toBe(false);
+    expect(isWithinTask('t10/scout-1', 't1')).toBe(false);
+    expect(isWithinTask('t1', 't1/scout-1')).toBe(false);
+    expect(isWithinTask('t2/scout-1', 't1')).toBe(false);
+  });
+});
 
 describe('what one request holds for all of its agents', () => {
   it('is untainted and public to begin with, and taint and privacy are latches that nothing lifts', () => {
