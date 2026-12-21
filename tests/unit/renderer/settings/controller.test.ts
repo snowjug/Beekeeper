@@ -447,6 +447,187 @@ describe('save (a change that holds for now when the disk did not take it)', () 
     expect(h.controller.store.getState().inflight).toHaveLength(0);
     h.stop();
   });
+
+  describe('the words of a change that was not saved', () => {
+    const PAGE_TITLE = 'Could not save a change on the Memory page';
+
+    /** A main process that fails the changes of its first `failing` calls (after applying them) and holds the calls after them on `release`. */
+    function failingFirst(failing: number, release = gate()) {
+      const held = applyingThenFailing();
+      let calls = 0;
+      const handlers = {
+        ...held.handlers,
+        'settings:update': async (input: unknown) => {
+          calls += 1;
+          if (calls <= failing) return held.handlers['settings:update'](input);
+          await release.promise;
+          held.main.view = applyPatch(held.main.view, asPatch(input));
+          return held.main.view;
+        },
+      };
+      return { held, handlers, release };
+    }
+
+    /** A main process that holds the one call on `release`, and then applies the change and fails to save it. */
+    function failingLate(release: ReturnType<typeof gate>) {
+      const held = applyingThenFailing();
+      const handlers = {
+        ...held.handlers,
+        'settings:update': async (input: unknown) => {
+          await release.promise;
+          return held.handlers['settings:update'](input);
+        },
+      };
+      return { held, handlers };
+    }
+
+    it('are kept by the setting that the change was about, and there are none for a change that was saved', async () => {
+      const held = applyingThenFailing();
+      const h = await startController({ view: held.main.view, handlers: held.handlers });
+      expect(h.controller.store.getState().saveFailures).toEqual({});
+
+      await h.controller.save({ memory: { enabled: true } });
+
+      expect(h.controller.store.getState().saveFailures).toEqual({ 'memory.enabled': NOT_SAVED });
+      h.stop();
+
+      const saved = await startController();
+      await saved.controller.save({ memory: { enabled: true } });
+      expect(saved.controller.store.getState().saveFailures).toEqual({});
+      saved.stop();
+    });
+
+    it('are taken away as soon as that setting is changed again, and those of other settings stay', async () => {
+      const { held, handlers, release } = failingFirst(2);
+      const h = await startController({ view: held.main.view, handlers });
+      await h.controller.save({ memory: { enabled: true } });
+      await h.controller.save({ memory: { useWithCloud: true } });
+      expect(h.controller.store.getState().saveFailures).toEqual({
+        'memory.enabled': NOT_SAVED,
+        'memory.useWithCloud': NOT_SAVED,
+      });
+
+      const again = h.controller.save({ memory: { enabled: false } });
+      expect(h.controller.store.getState().saveFailures).toEqual({
+        'memory.useWithCloud': NOT_SAVED,
+      });
+
+      release.open();
+      await expect(again).resolves.toEqual({ saved: true });
+      expect(h.controller.store.getState().saveFailures).toEqual({
+        'memory.useWithCloud': NOT_SAVED,
+      });
+      h.stop();
+    });
+
+    it('are taken away by a change of that setting through update as well', async () => {
+      const { held, handlers, release } = failingFirst(1);
+      const h = await startController({ view: held.main.view, handlers });
+      await h.controller.save({ memory: { enabled: true } });
+      expect(h.controller.store.getState().saveFailures).toEqual({ 'memory.enabled': NOT_SAVED });
+
+      const again = h.controller.update({ memory: { enabled: false } });
+      expect(h.controller.store.getState().saveFailures).toEqual({});
+
+      release.open();
+      await expect(again).resolves.toBe(true);
+      expect(h.controller.store.getState().saveFailures).toEqual({});
+      h.stop();
+    });
+
+    it('of a change that a later change of the same setting overtook are not kept, and not said in a toast either', async () => {
+      const held = applyingThenFailing();
+      const release = gate();
+      let calls = 0;
+      let reads = 0;
+      const h = await startController({
+        section: 'memory',
+        view: held.main.view,
+        handlers: {
+          'settings:get': async () => {
+            reads += 1;
+            if (reads === 2) await release.promise;
+            return held.main.view;
+          },
+          'settings:update': (input) => {
+            calls += 1;
+            if (calls === 1) return held.handlers['settings:update'](input);
+            held.main.view = applyPatch(held.main.view, asPatch(input));
+            return held.main.view;
+          },
+        },
+      });
+
+      const first = h.controller.save({ memory: { enabled: true } });
+      await waitFor(() => expect(reads).toBe(2));
+      h.controller.navigate('privacy');
+      await h.controller.save({ memory: { enabled: false } });
+      release.open();
+
+      await expect(first).resolves.toMatchObject({ saved: false });
+      expect(h.controller.store.getState().saveFailures).toEqual({});
+      expect(useToastStore.getState().toasts).toHaveLength(0);
+      expect(h.controller.store.getState().view?.memory.enabled).toBe(false);
+      h.stop();
+    });
+
+    it('are said once in a toast that names the page, and stay for the page, when another page is open at the moment that the change fails', async () => {
+      const release = gate();
+      const { held, handlers } = failingLate(release);
+      const h = await startController({ section: 'memory', view: held.main.view, handlers });
+
+      const saving = h.controller.save({ memory: { enabled: true } });
+      h.controller.navigate('privacy');
+      expect(useToastStore.getState().toasts).toHaveLength(0);
+      release.open();
+      await saving;
+
+      expect(useToastStore.getState().toasts).toMatchObject([
+        { title: PAGE_TITLE, message: NOT_SAVED, tone: 'error', durationMs: 0 },
+      ]);
+      expect(h.controller.store.getState().saveFailures).toEqual({ 'memory.enabled': NOT_SAVED });
+      expect(h.controller.store.getState().view?.memory.enabled).toBe(true);
+
+      h.controller.navigate('memory');
+      h.controller.navigate('privacy');
+      expect(useToastStore.getState().toasts).toHaveLength(1);
+      h.stop();
+    });
+
+    it('are not said in a toast while the page that made the change is open, also when the user left it and came back before the change failed', async () => {
+      const release = gate();
+      const { held, handlers } = failingLate(release);
+      const h = await startController({ section: 'memory', view: held.main.view, handlers });
+
+      const saving = h.controller.save({ memory: { enabled: true } });
+      h.controller.navigate('privacy');
+      h.controller.navigate('memory');
+      release.open();
+      await saving;
+
+      expect(useToastStore.getState().toasts).toHaveLength(0);
+      expect(h.controller.store.getState().saveFailures).toEqual({ 'memory.enabled': NOT_SAVED });
+      h.stop();
+    });
+
+    it('of a change of two settings are said once', async () => {
+      const release = gate();
+      const { held, handlers } = failingLate(release);
+      const h = await startController({ section: 'memory', view: held.main.view, handlers });
+
+      const saving = h.controller.save({ memory: { enabled: true, useWithCloud: true } });
+      h.controller.navigate('privacy');
+      release.open();
+      await saving;
+
+      expect(h.controller.store.getState().saveFailures).toEqual({
+        'memory.enabled': NOT_SAVED,
+        'memory.useWithCloud': NOT_SAVED,
+      });
+      expect(useToastStore.getState().toasts).toHaveLength(1);
+      h.stop();
+    });
+  });
 });
 
 describe('what the controller writes to the main-process log', () => {

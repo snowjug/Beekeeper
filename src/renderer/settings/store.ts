@@ -39,6 +39,11 @@ export interface SettingsState {
   speechError: string | null;
   /** Friendly reason the main process refused a pack action (start, cancel or remove). */
   packErrors: Partial<Record<SpeechPackId, string>>;
+  /**
+   * Why the last change of a setting that restricts (the memory, Guardian, the privacy settings) was not saved to the disk, by the
+   * setting (`memory.enabled`). The change holds for this session; the words stay until that setting is changed again.
+   */
+  saveFailures: Readonly<Record<string, string>>;
   /** The screen engine (DeskDive) that tasks use to work the screen; null until its state was read. */
   drive: EngineStatus | null;
   /** Why the screen engine's state could not be read, or why the last request about it was refused. */
@@ -72,6 +77,7 @@ export function createSettingsStore(section: SettingsPage = DEFAULT_SECTION): Se
     speech: null,
     speechError: null,
     packErrors: {},
+    saveFailures: {},
     drive: null,
     driveError: null,
     wake: null,

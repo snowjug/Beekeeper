@@ -1,6 +1,6 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
-import { useController, useView } from '../context';
+import { useController, useSettingsStore, useView } from '../context';
 import { patchOf } from '../lib/patch';
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
@@ -9,28 +9,22 @@ import { MemoryOff } from './memory/MemoryOff';
 
 /**
  * One switch of the memory. It shows what the app has; when the change could not be saved to the disk it is still what the app has
- * (until Beekeeper is started again), and the page says so next to the switch, in place of a toast.
+ * (until Beekeeper is started again), and the page says so next to the switch, in place of a toast. The words are kept by the window
+ * (see `saveFailures`), so that they are there again when the user comes back from another page.
  */
 function useMemorySwitch(key: 'enabled' | 'useWithCloud'): {
   change: (on: boolean) => void;
   notice: ReactNode;
 } {
   const controller = useController();
-  const [problem, setProblem] = useState<string | null>(null);
-  const latest = useRef(0);
-
-  const change = (on: boolean): void => {
-    latest.current += 1;
-    const attempt = latest.current;
-    setProblem(null);
-    void controller.save(patchOf('memory', key, on)).then((result) => {
-      if (attempt === latest.current) setProblem(result.saved ? null : result.message);
-    });
-  };
+  const problem = useSettingsStore((state) => state.saveFailures[`memory.${key}`]);
 
   return {
-    change,
-    notice: problem === null ? undefined : <InlineNotice tone="danger">{problem}</InlineNotice>,
+    change: (on) => {
+      void controller.save(patchOf('memory', key, on));
+    },
+    notice:
+      problem === undefined ? undefined : <InlineNotice tone="danger">{problem}</InlineNotice>,
   };
 }
 

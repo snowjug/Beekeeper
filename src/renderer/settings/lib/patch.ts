@@ -78,6 +78,18 @@ export function applyPatch(view: SettingsView, patch: SettingsPatch): SettingsVi
   return next;
 }
 
+/** The settings that a patch holds, each by its section and its key (`memory.enabled`). */
+export function settingsOf(patch: SettingsPatch): string[] {
+  const named: string[] = [];
+  for (const section of PATCH_SECTIONS) {
+    const values = patch[section];
+    if (values) {
+      for (const key of Object.keys(values)) named.push(`${section}.${key}`);
+    }
+  }
+  return named;
+}
+
 export function deepEqual(a: unknown, b: unknown): boolean {
   if (a === b) return true;
   if (typeof a !== 'object' || typeof b !== 'object' || a === null || b === null) return false;

@@ -12,8 +12,8 @@ import type { SettingsPatch, SettingsView } from '@shared/settings';
 import type { SpeechPackId } from '@shared/speech/packs';
 import { showToast } from '@renderer/components/Toast';
 import { friendlyError } from './lib/errors';
-import type { SettingsPage } from './lib/nav';
-import { deepEqual, isNoopPatch } from './lib/patch';
+import { sectionMeta, type SettingsPage } from './lib/nav';
+import { deepEqual, isNoopPatch, settingsOf } from './lib/patch';
 import { createSettingsStore, reconcile, type SettingsState, type SettingsStore } from './store';
 
 export type SettingsBridge = Bridge<'settings'>;
@@ -47,6 +47,17 @@ function pruneRefusals(
   return kept;
 }
 
+/** `failures` without the words about `settings`; the very same object when there are none, so that nothing that reads it is drawn again. */
+function without(
+  failures: SettingsState['saveFailures'],
+  settings: readonly string[],
+): SettingsState['saveFailures'] {
+  if (!settings.some((setting) => Object.hasOwn(failures, setting))) return failures;
+  const kept = { ...failures };
+  for (const setting of settings) delete kept[setting];
+  return kept;
+}
+
 /**
  * Everything the settings window does with the main process. Sections only talk to this class (and
  * read its store), which keeps them thin and lets tests drive the whole window with a fake bridge.
@@ -55,6 +66,8 @@ export class SettingsController {
   readonly store: SettingsStore;
   private nextPatchId = 1;
   private readonly pending = new Set<Promise<void>>();
+  /** The id (of `begin`) of the newest change of each setting (`memory.enabled`): a change that a newer one overtook does not keep its words. */
+  private readonly newest = new Map<string, number>();
   /** How many times the state of the screen engine was asked: an answer that comes after a later ask is not taken. */
   private driveReads = 0;
 
@@ -155,7 +168,9 @@ export class SettingsController {
   /**
    * Like `update`, for a switch that the main process applies at once and then writes to the disk, and refuses when the write fails
    * (the memory, Guardian, privacy): that change holds until Beekeeper is started again, so a refusal is not a rollback. The window
-   * shows what the main process has (it is asked), and the words of the refusal are given back for the page to say next to the switch.
+   * shows what the main process has (it is asked). The words of the refusal are kept by the setting (`saveFailures`) for the page to say
+   * next to the switch whenever it is open, said once in a toast when the page that made the change is no longer the open one, and
+   * given back.
    */
   save(patch: SettingsPatch): Promise<SaveResult> {
     return this.track(this.saving(patch));
@@ -165,6 +180,7 @@ export class SettingsController {
     const current = this.store.getState().view;
     if (current === null || isNoopPatch(current, patch)) return { saved: true };
 
+    const page = this.store.getState().section;
     const id = this.begin(patch);
     try {
       this.settle(id, await this.bridge.invoke('settings:update', patch));
@@ -178,8 +194,31 @@ export class SettingsController {
         this.report('settings:get', readError);
         this.settle(id);
       }
+      this.keepFailure(patch, id, message, page);
       return { saved: false, message };
     }
+  }
+
+  /**
+   * Keeps the words of a change that was not saved. When the page that made the change is no longer the open one nobody is looking at
+   * the switch, so they are also said once in a toast that stays until it is dismissed. A change that a later one of the same setting
+   * overtook says nothing: the later one has the last word.
+   */
+  private keepFailure(patch: SettingsPatch, id: number, message: string, page: SettingsPage): void {
+    const settings = settingsOf(patch).filter((setting) => this.newest.get(setting) === id);
+    if (settings.length === 0) return;
+    this.store.setState((state) => {
+      const saveFailures = { ...state.saveFailures };
+      for (const setting of settings) saveFailures[setting] = message;
+      return { saveFailures };
+    });
+    if (this.store.getState().section === page) return;
+    showToast({
+      title: `Could not save a change on the ${sectionMeta(page).label} page`,
+      message,
+      tone: 'error',
+      durationMs: 0,
+    });
   }
 
   /** Resolves once every change made so far has been confirmed or rolled back. */
@@ -444,12 +483,18 @@ export class SettingsController {
     if (previous && !deepEqual(previous.hotkeys, view.hotkeys)) void this.refreshHotkeys();
   }
 
-  /** Shows a change before the main process has answered; `settle` takes it back, or makes it the confirmed view. */
+  /**
+   * Shows a change before the main process has answered; `settle` takes it back, or makes it the confirmed view. The change is the
+   * newest of the settings that it holds, and the words of an earlier failure of them are taken away.
+   */
   private begin(patch: SettingsPatch): number {
     const id = this.nextPatchId++;
-    this.store.setState((state) =>
-      this.withInflight(state.committed, [...state.inflight, { id, patch }]),
-    );
+    const settings = settingsOf(patch);
+    for (const setting of settings) this.newest.set(setting, id);
+    this.store.setState((state) => ({
+      ...this.withInflight(state.committed, [...state.inflight, { id, patch }]),
+      saveFailures: without(state.saveFailures, settings),
+    }));
     return id;
   }
 

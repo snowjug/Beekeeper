@@ -1,11 +1,38 @@
 import { describe, expect, it } from 'vitest';
-import { applyPatch, deepEqual, isNoopPatch, patchOf } from '@renderer/settings/lib/patch';
+import {
+  applyPatch,
+  deepEqual,
+  isNoopPatch,
+  patchOf,
+  settingsOf,
+} from '@renderer/settings/lib/patch';
 import { makeView } from './support';
 
 describe('patchOf', () => {
   it('builds a patch with exactly one key of one section', () => {
     expect(patchOf('general', 'theme', 'dark')).toEqual({ general: { theme: 'dark' } });
     expect(patchOf('voice', 'ttsRate', 1.4)).toEqual({ voice: { ttsRate: 1.4 } });
+  });
+});
+
+describe('settingsOf', () => {
+  it('names each setting that a patch holds by its section and its key', () => {
+    expect(settingsOf(patchOf('memory', 'enabled', true))).toEqual(['memory.enabled']);
+    expect(settingsOf(patchOf('guardian', 'readOnly', true))).toEqual(['guardian.readOnly']);
+  });
+
+  it('names every key of every section that the patch holds, and nothing that it does not', () => {
+    const named = settingsOf({
+      memory: { enabled: true, useWithCloud: false },
+      privacy: { saveHistory: false },
+      voice: {},
+    });
+    expect([...named].sort()).toEqual([
+      'memory.enabled',
+      'memory.useWithCloud',
+      'privacy.saveHistory',
+    ]);
+    expect(settingsOf({})).toEqual([]);
   });
 });
 

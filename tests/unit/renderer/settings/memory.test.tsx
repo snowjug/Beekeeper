@@ -8,6 +8,7 @@ import {
   type MemoryRefusal,
   type MemoryView,
 } from '@shared/memory/types';
+import { App } from '@renderer/settings/App';
 import { applyPatch } from '@renderer/settings/lib/patch';
 import { MemorySection } from '@renderer/settings/sections/MemorySection';
 import {
@@ -453,6 +454,131 @@ describe('Memory page: a switch that could not be saved to the disk', () => {
 
     expect(screen.queryByRole('alert')).toBeNull();
     expect(toggle).toHaveAttribute('aria-checked', 'false');
+    h.stop();
+  });
+});
+
+describe('Memory page: a switch that could not be saved while the user was on another page', () => {
+  /** The whole settings window, opened on the Memory page. */
+  async function openWindow(held: ReturnType<typeof writing>) {
+    const h = await startController({
+      view: held.main.view,
+      handlers: held.handlers,
+      section: 'memory',
+    });
+    renderWithController(<App />, h.controller);
+    await screen.findByRole('heading', { level: 1, name: 'Memory' });
+    return h;
+  }
+
+  const goTo = async (user: ReturnType<typeof userEvent.setup>, page: string) => {
+    await user.click(screen.getByRole('tab', { name: page }));
+    await screen.findByRole('heading', { level: 1, name: page });
+  };
+  const onThePage = () => within(screen.getByRole('tabpanel'));
+  const notifications = () => within(screen.getByRole('region', { name: 'Notifications' }));
+  const inThePage = (): Array<string | null> =>
+    Array.from(
+      screen.getByRole('tabpanel').querySelectorAll('[role="switch"], [role="alert"]'),
+    ).map((element) => element.getAttribute('role'));
+
+  it('says it in a notification that stays while another page is open, and next to the switch when the user is back, which shows what the app has', async () => {
+    const user = userEvent.setup();
+    const release = gate();
+    const h = await openWindow(
+      writing(
+        () => true,
+        () => release.promise,
+      ),
+    );
+
+    await user.click(switchNamed(SWITCH));
+    await goTo(user, 'Privacy');
+    release.open();
+    await h.controller.flush();
+
+    const notice = await notifications().findByRole('alert');
+    expect(notice).toHaveTextContent('Could not save a change on the Memory page');
+    expect(notice).toHaveTextContent(NOT_SAVED);
+
+    await goTo(user, 'Memory');
+    expect(await onThePage().findByRole('alert')).toHaveTextContent(NOT_SAVED);
+    expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'true');
+    expect(notifications().getAllByRole('alert')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('says it next to the switch, and not in a notification, when the user left the page and is back on it at the moment that the change fails', async () => {
+    const user = userEvent.setup();
+    const release = gate();
+    const h = await openWindow(
+      writing(
+        () => true,
+        () => release.promise,
+      ),
+    );
+
+    await user.click(switchNamed(SWITCH));
+    await goTo(user, 'Privacy');
+    await goTo(user, 'Memory');
+    expect(onThePage().queryByRole('alert')).toBeNull();
+    release.open();
+    await h.controller.flush();
+
+    expect(await onThePage().findByRole('alert')).toHaveTextContent(NOT_SAVED);
+    expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'true');
+    expect(toastTitles()).toEqual([]);
+    h.stop();
+  });
+
+  it('says it next to the switch that it was about, and not next to the other, when the user comes back', async () => {
+    const user = userEvent.setup();
+    const release = gate();
+    const h = await openWindow(
+      writing(
+        () => true,
+        () => release.promise,
+      ),
+    );
+
+    await user.click(switchNamed(CLOUD));
+    await goTo(user, 'Privacy');
+    release.open();
+    await h.controller.flush();
+    await goTo(user, 'Memory');
+
+    expect(await onThePage().findByRole('alert')).toHaveTextContent(NOT_SAVED);
+    expect(inThePage()).toEqual(['switch', 'switch', 'alert']);
+    expect(switchNamed(CLOUD)).toHaveAttribute('aria-checked', 'true');
+    h.stop();
+  });
+
+  it('takes the words away at the next change of the switch, and they do not come back when the user leaves the page and returns', async () => {
+    const user = userEvent.setup();
+    const release = gate();
+    const h = await openWindow(
+      writing(
+        (call) => call === 1,
+        (call) => (call === 1 ? release.promise : undefined),
+      ),
+    );
+
+    await user.click(switchNamed(SWITCH));
+    await goTo(user, 'Privacy');
+    release.open();
+    await h.controller.flush();
+    await goTo(user, 'Memory');
+    expect(await onThePage().findByRole('alert')).toHaveTextContent(NOT_SAVED);
+
+    await user.click(switchNamed(SWITCH));
+    expect(onThePage().queryByRole('alert')).toBeNull();
+    await h.controller.flush();
+    await goTo(user, 'Privacy');
+    await goTo(user, 'Memory');
+
+    expect(onThePage().queryByRole('alert')).toBeNull();
+    expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'false');
+    expect(toastTitles()).toHaveLength(1);
     h.stop();
   });
 });
