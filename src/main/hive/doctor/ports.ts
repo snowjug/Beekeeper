@@ -8,6 +8,7 @@ import type {
   NetworkReading,
   ProgramReading,
   Reading,
+  StartupReading,
 } from '@shared/hive/doctor/readings';
 
 export interface DoctorCollectors {
@@ -27,6 +28,12 @@ export interface DoctorCollectors {
    * as above.
    */
   events(signal: AbortSignal): Promise<Reading<EventsReading>>;
+  /**
+   * What starts when the user signs in: the entries of the startup lists of the account and of all accounts, and the files of the two Startup folders, each with its name when that is
+   * a plain name, the program that it starts when that is known for certain, and whether Windows has it on or off. Never a command, a path or an argument. A source that could not be
+   * read is named in the reading, and what it holds is not known. The same promise as above.
+   */
+  startup(signal: AbortSignal): Promise<Reading<StartupReading>>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */

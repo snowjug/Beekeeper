@@ -34,6 +34,8 @@ export const RULES = [
   'ev-low-memory',
   'ev-cpu-limited',
   'ev-update-failing',
+  'startup-many',
+  'startup-optional',
 ] as const;
 export type RuleId = (typeof RULES)[number];
 

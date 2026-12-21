@@ -25,7 +25,11 @@ import {
   MAX_MEMBERS,
   MAX_PINGS,
   MAX_PROGRAMS,
+  MAX_STARTUP_ITEMS,
+  MAX_STARTUP_PER_SOURCE,
   PROXY_KINDS,
+  STARTUP_SOURCES,
+  STARTUP_STATES,
   type AdapterReading,
   type EventGroup,
   type EventsReading,
@@ -36,9 +40,11 @@ import {
   type ProgramReading,
   type ProgramUse,
   type Reading,
+  type StartupItem,
+  type StartupReading,
 } from '@shared/hive/doctor/readings';
 import { normalStopCode } from '@shared/hive/doctor/stopcodes';
-import { programName } from '@shared/hive/doctor/text';
+import { entryName, programName } from '@shared/hive/doctor/text';
 import type { CloseOutcome } from '../hive/doctor/ports';
 
 const percent = z.number().min(0).max(100);
@@ -445,6 +451,89 @@ export function parseEvents(
   return {
     status: 'ok',
     data: { at, windowDays: reply.windowDays, groups, unread, gaps: reply.gaps },
+  };
+}
+
+/**
+ * One entry that starts with Windows, as the script tells it. The name and the program are text that someone else wrote and are held to a length here, and to what a plain name is when the
+ * reading is made (see `parseStartup`); nothing else of an entry has a field, so a script that sent a command, a path or an argument would make the reply no reading.
+ */
+const StartupRowSchema = z
+  .object({
+    source: z.enum(STARTUP_SOURCES),
+    name: z.string().max(256).nullable(),
+    program: z.string().max(256).nullable(),
+    state: z.enum(STARTUP_STATES),
+  })
+  .strict();
+
+const StartupSourcesSchema = z.array(z.enum(STARTUP_SOURCES)).max(STARTUP_SOURCES.length);
+
+const StartupReplySchema = z
+  .object({
+    takenAt: epochMs,
+    items: z.array(StartupRowSchema).max(MAX_STARTUP_ITEMS),
+    cut: StartupSourcesSchema,
+    unread: StartupSourcesSchema,
+    gaps: GapsSchema,
+  })
+  .strict();
+
+/**
+ * What starts when the user signs in, or why it could not be read. A name or a program that is not a plain name (one that a reader would see otherwise than it is written, a path, a quote) is
+ * told as none, and never cleaned: the entry is kept, since it is there. A reply that no script that is right could write makes it no reading: a source twice in the lists of those cut
+ * or unread, a source that is both, a source that is unread and has entries, one that has more entries than a source may be read for, a name twice in a source (Windows does not tell
+ * two names apart that differ in case), a program for the entry of a Startup folder (nothing is made of the command of a file), and a source that is unread or cut with no word that says
+ * so among the gaps (a reading that is not whole is never told as one that is).
+ */
+export function parseStartup(data: unknown, now: number): Reading<StartupReading> {
+  const parsed = StartupReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('startup');
+  const reply = parsed.data;
+  const cut = new Set(reply.cut);
+  const unread = new Set(reply.unread);
+  if (cut.size !== reply.cut.length || unread.size !== reply.unread.length) {
+    return invalid('startup');
+  }
+  if (reply.cut.some((source) => unread.has(source))) return invalid('startup');
+  const told = (code: Gap['code'] | null): boolean =>
+    reply.gaps.some((gap) => gap.part === 'startup' && (code === null || gap.code === code));
+  if (unread.size > 0 && !told(null)) return invalid('startup');
+  if (cut.size > 0 && !told('partial')) return invalid('startup');
+  const perSource = new Map<string, Set<string>>();
+  const count = new Map<string, number>();
+  const items: StartupItem[] = [];
+  for (const row of reply.items) {
+    if (unread.has(row.source)) return invalid('startup');
+    const taken = (count.get(row.source) ?? 0) + 1;
+    if (taken > MAX_STARTUP_PER_SOURCE) return invalid('startup');
+    count.set(row.source, taken);
+    if (row.program !== null && row.source.startsWith('folder-')) return invalid('startup');
+    const name = entryName(row.name);
+    if (row.name !== null) {
+      // A name that is told is told once for a source: Windows has no two entries of a name that differs only in case.
+      const seen = perSource.get(row.source) ?? new Set<string>();
+      const key = row.name.toLowerCase();
+      if (seen.has(key)) return invalid('startup');
+      seen.add(key);
+      perSource.set(row.source, seen);
+    }
+    items.push({
+      source: row.source,
+      name,
+      program: row.program === null ? null : programName(row.program),
+      state: row.state,
+    });
+  }
+  return {
+    status: 'ok',
+    data: {
+      at: stamp(reply.takenAt, now),
+      items,
+      cut: [...cut],
+      unread: [...unread],
+      gaps: reply.gaps,
+    },
   };
 }
 

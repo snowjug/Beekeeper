@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { wantsAction } from '@shared/hive/intent';
-import { asksWhatUses, wantsDoctor, wantsEvents } from '@shared/hive/doctor/intent';
+import { asksWhatUses, wantsDoctor, wantsEvents, wantsStartup } from '@shared/hive/doctor/intent';
 import { property, TROUBLE } from '../../../support/property';
 
 // c-wire F2: the questions of which program uses the PC, which the command that knows the figure of the whole PC cannot answer.
@@ -299,5 +299,91 @@ describe('a request about a restart that nobody asked for, a blue screen or the 
     const text = random.text(0, 60, TROUBLE);
     expect(() => wantsEvents(text)).not.toThrow();
     expect(typeof wantsEvents(text)).toBe('boolean');
+  });
+});
+
+// DO-08: what starts with Windows, and a PC that takes long to start.
+describe('a request about what starts with Windows or a PC that is slow to start', () => {
+  it.each([
+    'what programs start with windows',
+    'what starts with windows',
+    'which apps run at startup',
+    'which programs launch when i log in',
+    'programs that start with windows',
+    'show me the programs that run at boot',
+    'what opens when i turn on my pc',
+    'what starts when windows boots',
+    'stop spotify from starting with windows',
+    'stop steam from opening at startup',
+    'how do i stop programs from starting automatically',
+    'what are my startup programs',
+    'stop my game launcher from starting with windows',
+    'list my startup apps',
+    'which startup items can i disable',
+    'my pc takes forever to start',
+    'my computer takes forever to boot',
+    'my laptop takes 5 minutes to start up',
+    'my pc takes a few minutes to boot',
+    'windows takes ages to start',
+    'windows is slow to boot',
+    'my computer is really slow to start',
+    'my laptop boots really slowly',
+    'slow startup',
+    'my boot time is terrible',
+    'my startup is very slow',
+    'my pc is slow at startup',
+    'too many programs start with windows',
+    'too many startup programs',
+  ])('is one for the doctor: %j', (text) => {
+    expect(wantsStartup(text), text).toBe(true);
+    expect(wantsDoctor(text), text).toBe(true);
+  });
+
+  it.each([
+    // Orders to start a program or the PC, and a program that is slow, are not about what starts with Windows.
+    'start notepad',
+    'start my pc',
+    'open spotify',
+    'launch steam',
+    'open the startup folder',
+    'photoshop takes forever to start',
+    'my browser takes ages to load',
+    'excel is slow to open',
+    'how long does it take to start a car',
+    // Another device, a song or a game.
+    'my phone takes forever to start',
+    'my tv is slow to boot',
+    'which apps run at startup on my phone',
+    'what starts with windows on my tablet',
+    'play the song startup',
+    'my game takes ages to start',
+    // A business that is a startup.
+    'i want to start a startup',
+    'my startup company needs a website',
+    'startup ideas for students',
+    // What only has a word of it.
+    'the log in page of my bank is slow',
+    'the garage door is opening automatically',
+    'does photoshop run with windows 11',
+    'my pc has a virus and takes forever to start',
+    'set a timer for ten minutes',
+    '',
+  ])('is not one for the doctor: %j', (text) => {
+    expect(wantsStartup(text), text).toBe(false);
+  });
+
+  it('is not taken for a request by a long text that has a word of it', () => {
+    const long =
+      'my computer takes forever to start and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsStartup(long)).toBe(false);
+    expect(wantsDoctor(long)).toBe(false);
+    expect(wantsStartup('my computer takes forever to start')).toBe(true);
+  });
+
+  property('never throws, whatever is said', (random) => {
+    const text = random.text(0, 60, TROUBLE);
+    expect(() => wantsStartup(text)).not.toThrow();
+    expect(typeof wantsStartup(text)).toBe('boolean');
   });
 });

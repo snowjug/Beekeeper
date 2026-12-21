@@ -189,6 +189,43 @@ const EVENT_ASKS: readonly RegExp[] = [
 const NOT_A_FAULT =
   /\b(?:play|song|songs|album|music|movie|video|game|wallpaper|background|saver|colou?r|paint|theme|shirt|dress|course|lesson|tutorial)\b/;
 
+const STARTING_WITH = '(?:start(?:s|ing)?|launch(?:es|ing)?|open(?:s|ing)?|load(?:s|ing)?)(?: up)?';
+const STARTING_AT =
+  '(?:start(?:s|ing)?|launch(?:es|ing)?|open(?:s|ing)?|load(?:s|ing)?|run(?:s|ning)?)(?: up)?';
+/** The moments in the life of a PC that things are said to start at. */
+const AT_BOOT = `(?:(?:at|on|during) (?:startup|start up|boot|boot up|login|log in|logon|sign in)|when windows (?:starts|boots|loads)|when (?:i|you|we) (?:log|sign) in|when (?:i|you|we) (?:start|turn on|boot|power on|switch on) (?:up )?(?:my|the|this|our) (?:${MACHINES}))`;
+const SLOW_WORDS =
+  '(?:forever|ages|an eternity|a long time|so long|too long|long|slow|slower|slowly|sluggish|terrible|awful|painful|painfully slow|\\d+ (?:minutes?|mins?)|a few minutes|several minutes)';
+const VERY = '(?:(?:very|really|so|too|way|extremely|incredibly|painfully) )*';
+
+/**
+ * What is asked of what starts with Windows (DO-08): the programs that start up with the PC, the startup apps or items, a PC that takes long to start or to boot, a slow startup. Each
+ * pattern holds a cue that is about the PC starting (Windows, the PC, startup, boot, signing in): a program that is slow to start ("photoshop takes forever to start"), a business that is a
+ * "startup", and a program that is asked to start ("start Notepad", "start my pc") are not such requests.
+ */
+const STARTUP_ASKS: readonly RegExp[] = [
+  /\b(?:startup|start up|boot|login|log in|logon|sign in) (?:programs?|apps?|applications?|items?|entries|software|list)\b/,
+  // "what starts with windows", "programs that run at startup", "stop spotify from opening at boot".
+  new RegExp(`\\b\\w+ (?:(?:that|which|from) )?${STARTING_WITH} with windows\\b`),
+  new RegExp(`\\b\\w+ (?:(?:that|which|from) )?${STARTING_AT} ${AT_BOOT}`),
+  new RegExp(
+    `\\b(?:programs?|apps?|applications?|software) (?:from )?(?:start(?:ing)?|launch(?:ing)?|open(?:ing)?|run(?:ning)?|load(?:ing)?) automatically\\b`,
+  ),
+  // "my pc takes forever to start", "windows is slow to boot", "my laptop takes 5 minutes to start up".
+  new RegExp(
+    `\\b(?:${MACHINES}|windows) (?:(?:is|are|has been|was|gets|got|takes|take|taking|seems to take|started taking|has started taking|keeps taking) )?(?:about |almost |over |nearly )?${VERY}${SLOW_WORDS}(?: to| at| when| while| for)? (?:start|boot|start up|boot up|starting|booting|starting up|booting up|turn on|turning on|log in|sign in|come on|wake up)\\b`,
+  ),
+  new RegExp(
+    `\\b(?:${MACHINES}|windows) (?:boots|starts|starts up|boots up|loads) ${VERY}(?:slow|slowly|forever|late)\\b`,
+  ),
+  // "slow startup", "my boot time is long", "slow at startup".
+  /\b(?:slow|slower|sluggish|long|terrible|awful|bad|poor) (?:startup|start up|boot|boot up|boot time|startup time|start up time)\b/,
+  new RegExp(
+    `\\b(?:startup|start up|boot|boot up|boot time|startup time|start up time) (?:is|are|was|takes|seems|has become|got|gets) ${VERY}${SLOW_WORDS}\\b`,
+  ),
+  /\b(?:slow|slower|sluggish|laggy) (?:at|on|during|when) (?:startup|start up|boot|boot up|login|logon|sign in)\b/,
+];
+
 function words(text: string): string[] {
   return text
     .toLowerCase()
@@ -213,7 +250,9 @@ export function wantsDoctor(text: string): boolean {
   const { spoken, flat } = asked;
   if (ASKS.some((pattern) => pattern.test(flat))) return true;
   if (RESOURCE_COMPLAINTS.some((pattern) => pattern.test(flat))) return true;
-  return troubleOf(spoken) || networkTroubleOf(flat) || eventsTroubleOf(flat);
+  return (
+    troubleOf(spoken) || networkTroubleOf(flat) || eventsTroubleOf(flat) || startupTroubleOf(flat)
+  );
 }
 
 /**
@@ -238,6 +277,20 @@ export function wantsEvents(text: string): boolean {
 function eventsTroubleOf(flat: string): boolean {
   if (NOT_A_FAULT.test(flat) || ANOTHER_DEVICE.test(flat)) return false;
   return EVENT_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/**
+ * Whether the request is about what starts with Windows or about a PC that takes long to start: what the check of the startup entries is for (DO-08). A request about another device (a
+ * phone that is slow to start) is not.
+ */
+export function wantsStartup(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && startupTroubleOf(asked.flat);
+}
+
+function startupTroubleOf(flat: string): boolean {
+  if (ANOTHER_DEVICE.test(flat)) return false;
+  return STARTUP_ASKS.some((pattern) => pattern.test(flat));
 }
 
 /**

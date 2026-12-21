@@ -1623,6 +1623,43 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
    name. The small helpers (the level, the stop code at the very beginning of a value, the lines for one provider, the one query and its "no events found" that is no failure) are asked the same cases under
    5.1 as under PowerShell 7.
 
+### DO-08: Startup application analysis
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads **five places** and nothing else: the Run keys of the registry (your
+account, all accounts, and all accounts for 32-bit programs) and the two Startup folders (`shell:startup` and `shell:common startup`), each with the key of approvals that Task Manager keeps
+(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`). It changes nothing in this slice: it tells where the switch is. A request about what starts with Windows or a PC that is slow to start is taken as
+a task: "What programs start with Windows", "what are my startup programs", "my PC takes forever to boot"; "start Notepad", "start my pc" and "photoshop takes forever to start" are not requests of the doctor.
+**Which first byte of an approval means what, and which entries Task Manager lists besides these five places, is Windows' to say, and PowerShell 7 here could not tell: this section is where
+the reading of the approvals is held to a real Windows.**
+
+1. Open Task Manager > **Startup apps** and write down every entry with its **Status** and **Startup type** (Registry, Startup folder, or neither). Ask `what programs start with windows`. Guardian asks the usual
+   question for looking at the PC: press **Allow**. The step "Check what starts with Windows on this PC" ends, and the answer is headed "Startup check". "What starts with Windows now" lists the **Enabled** entries
+   whose startup type is Registry or Startup folder (by the file name of their program, or by their name when the program cannot be told), and not the **Disabled** ones; "Programs that start with Windows" counts all of them
+   ("N entries: X on, Y off"). Write down every difference: an entry that Task Manager lists as Enabled and the check calls "not known" is an approval whose first byte the table does not know (write down the
+   bytes from `regedit`), and an entry of another kind (a Store app, a scheduled task) is not in the check, which says so ("Not read by this check: scheduled tasks and services ...").
+2. In Task Manager right-click an entry that comes from the registry > **Disable**, ask again: it is in the count as "off" and not in the list. Enable it again and ask: on. In `regedit`
+   (`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`) the value of that entry begins with **03** when it is disabled and **02** when it is enabled. Do the same in Settings > Apps > Startup
+   (it may write **06** and **07**: write down what it writes) and compare.
+3. Have **Spotify** or **Steam** start with Windows (their own setting, or Settings > Apps > Startup) and ask: a note "Spotify starts with Windows and does not need to", with what turning it off costs and
+   where the switch is. Turn it off in Settings > Apps > Startup and ask again: the note is gone. A program that is not in the short table (OneDrive, a driver's tray program, the tool of the maker of the PC) is
+   in the list and is never suggested, whatever it is called: make an entry called "Spotify" that starts `notepad.exe` (`reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Spotify /d "C:\Windows\notepad.exe" /f`)
+   and ask: no note for it (it is listed as `notepad`). Remove it again with `reg delete HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v Spotify /f`.
+4. Put a shortcut in `shell:startup` (Win+R) and ask: it is listed by its name without ".lnk" and never with a program (a shortcut is a file: nothing is made of where it leads); `desktop.ini` is never listed. As an
+   administrator do the same in `shell:common startup`.
+5. A value of the Run key that is a command with blanks and no quotes (`reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BkBlanks /d "C:\Program Files\Windows NT\Accessories\wordpad.exe" /f`) is
+   listed by its name and not by a program ("the program of 1 is not known"); one that starts `cmd.exe /c ...` or `rundll32.exe ...` is listed by its name too. The answer never shows a path, an
+   argument or the command: compare one entry that has a long command in `regedit` with what the answer says of it. Remove what you added.
+6. Many programs: on a test PC add twelve values to the Run key (`BkTest1` to `BkTest12`, each `/d "C:\Windows\notepad.exe"`) and ask: a note "Many programs start with Windows" with "12 programs start when you sign
+   in"; at twenty it is a warning. Remove them (`reg delete ... /v BkTest1 /f`, and so on).
+7. A standard account (not an administrator) gets the same answer, with all five places read and no "Could not read" line (the machine keys of the Run keys can be read by anyone; if one cannot, say which, and it is
+   told as "the programs that start with Windows (Windows did not allow it)" and never as empty).
+8. Settings > Guardian > Audit log (Refresh): the entry reads "Check what starts with Windows on this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing
+   was read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only).
+9. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: all five places are read (none unread, none cut), the reply holds the fields of an entry and no more, and a program is a file name and
+   never a path. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
+10. The check does not say that the PC will start faster, and does not measure the start: sign out and in with a stopwatch, before and after you turn off what it suggested, and write down the times; the doctor
+    does not claim them.
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators
