@@ -14,6 +14,7 @@ import { riskRank, type Risk } from '../guardian/actions';
 import { singleLine, stripHidden } from '../guardian/text';
 import {
   literalAt,
+  literalPlaces,
   resolveArgs,
   WORKFLOW_LIMITS,
   type ParamValues,
@@ -103,7 +104,7 @@ export interface WorkflowReview {
   readonly steps: readonly ReviewedStep[];
   /** Every step runs as it stands. */
   readonly runnable: boolean;
-  /** How many literals a model copied, over all of the steps: each is to be confirmed, one by one. */
+  /** How many literals a model copied, over all of the steps: each is to be confirmed, one by one. In a workflow that was imported it is every text and number of it: nobody vouches for the file's word that a model copied none. */
   readonly copiedCount: number;
   /**
    * A workflow that holds a literal that a model copied is never offered on a schedule, and neither is one that was imported: what a file says of
@@ -124,9 +125,11 @@ function reviewStep(
   position: number,
   values: ParamValues,
   describe: DescribeStep,
+  imported: boolean,
 ): ReviewedStep {
   const copied: CopiedLiteral[] = [];
-  for (const place of step.derived) {
+  // What a file says of which literals a model copied is not believed: in an imported workflow every text and number is asked about, and `derived` is not read.
+  for (const place of imported ? literalPlaces(step.args) : step.derived) {
     const literal = literalAt(step.args, place);
     if (literal !== undefined) copied.push({ place, shown: shownLiteral(literal) });
   }
@@ -172,7 +175,10 @@ export function reviewWorkflow(
   values: ParamValues,
   describe: DescribeStep,
 ): WorkflowReview {
-  const steps = workflow.steps.map((step, index) => reviewStep(step, index + 1, values, describe));
+  const imported = workflow.source === 'imported';
+  const steps = workflow.steps.map((step, index) =>
+    reviewStep(step, index + 1, values, describe, imported),
+  );
   const copiedCount = steps.reduce((count, step) => count + step.copied.length, 0);
   return {
     name: workflow.name,

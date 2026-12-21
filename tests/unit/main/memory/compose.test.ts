@@ -992,10 +992,13 @@ describe('the memory as the application puts it together: the browser of the use
   it('opens the browser that was taught, and asks first when none was', async () => {
     const { say, state, launchApp, services } = world({ findApps: [EDGE] });
     state.enabled = true;
-    // Nothing is known: the Windows default is opened, after saying so.
+    // Nothing is known: nothing is opened, and the Windows default is offered as a button (c-docs 112251 F1).
     const miss = await say('open my browser');
-    expect(titleOf(miss)).toBe('Opening the Windows default browser');
-    expect(services.ui.openExternal).toHaveBeenCalledWith('https://www.bing.com/');
+    expect(titleOf(miss)).toBe('I do not know your browser yet');
+    expect(miss.cards[0]).toMatchObject({
+      actions: [{ type: 'url', url: 'https://www.bing.com/' }],
+    });
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
     expect(launchApp).not.toHaveBeenCalled();
     await say('remember that I prefer Edge');
     const known = await say('open my browser');
@@ -1080,10 +1083,27 @@ describe('the memory as the application puts it together: the browser of the use
     await say('remember that I prefer Edge');
     state.enabled = false;
     const answer = await say('open my browser');
-    expect(titleOf(answer)).toBe('Opening the Windows default browser');
+    expect(titleOf(answer)).toBe('I do not know your browser yet');
     expect(statusOf(answer).detail).toContain('Memory is off');
     expect(launchApp).not.toHaveBeenCalled();
   });
+
+  // c-docs 112251 F1 (P0): with the settings that a new install has (the memory is off), "open my browser" opened https://www.bing.com/ on its own, a page of Microsoft that
+  // nobody asked for. It opens no page of the web now, whatever the words ("my browser", "the browser", "my default browser"): it says so, and offers the button.
+  it.each(['open my browser', 'open the browser', 'launch my default browser'])(
+    'opens no page of the web with the default settings, for "%s"',
+    async (words) => {
+      const { say, launchApp, services } = world({ findApps: [EDGE] });
+      const answer = await say(words);
+      expect(titleOf(answer)).toBe('I do not know your browser yet');
+      expect(statusOf(answer).detail).toContain('Memory is off');
+      expect(statusOf(answer).actions).toEqual([
+        { type: 'url', label: 'Open the Windows default browser', url: 'https://www.bing.com/' },
+      ]);
+      expect(services.ui.openExternal).not.toHaveBeenCalled();
+      expect(launchApp).not.toHaveBeenCalled();
+    },
+  );
 
   it('asks which, and opens none, when two browsers were taught: the second cannot be kept beside the first', async () => {
     const { say, state, launchApp, memory } = world({ findApps: [EDGE] });

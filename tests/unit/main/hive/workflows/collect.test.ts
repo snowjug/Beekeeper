@@ -37,8 +37,9 @@ function recordOf(
   calls: RecordedCall[],
   instruction = 'open notepad',
   words: string[] = [],
+  memoriesGiven = false,
 ): TaskRecord {
-  return { instruction, words, calls };
+  return { instruction, words, calls, memoriesGiven };
 }
 
 function collected(record: TaskRecord, deps: CollectDeps = real) {
@@ -50,12 +51,23 @@ function collected(record: TaskRecord, deps: CollectDeps = real) {
 describe('whether a literal is the user’s own', () => {
   it.each([
     ['a word of the request', 'notepad', ['open notepad'], true],
-    ['the same in other letters', 'NotePad', ['open notepad'], true],
+    ['the same in other letters is not the same word', 'NotePad', ['open notepad'], false],
     ['a phrase of the request, with other blanks', 'buy  milk', ['take a note: buy\n milk'], true],
     ['the words of an answer', 'Maya', ['open notepad', 'Maya'], true],
     ['a word that is only a part of a word of the request', 'note', ['open notepad'], false],
     ['a word that is not there', 'calculator', ['open notepad'], false],
-    ['a word that a letter of Turkish writes with a dot', 'ISTANBUL', ['go to istanbul'], true],
+    [
+      'a word that a letter of Turkish writes with a dot, read as the letter that it is',
+      'Istanbul',
+      ['go to İstanbul'],
+      true,
+    ],
+    [
+      'a word in capitals for one that the user wrote in small letters',
+      'ISTANBUL',
+      ['go to istanbul'],
+      false,
+    ],
     ['a full-width form of a word of the request', 'notepad', ['open ｎｏｔｅｐａｄ'], true],
     ['nothing at all', '', ['open notepad'], false],
     ['a word and no words of the user', 'notepad', [], false],
@@ -370,6 +382,56 @@ describe('what a model copied', () => {
     ];
     const { workflow } = collected(recordOf(calls, 'user', []), toolbox2);
     expect(workflow.steps[0]?.derived).toEqual(['/b/1', '/b/2', '/c/d']);
+  });
+
+  it('does not take a word in other letters for the user’s own: what a page said in capitals of what they said is flagged, and what they said as they said it is not', () => {
+    const { workflow } = collected(
+      recordOf(
+        [call('search_web', { query: 'REPORT' }), call('search_web', { query: 'report' })],
+        'search the report',
+      ),
+    );
+    expect(workflow.steps.map((step) => step.derived)).toEqual([['/query'], []]);
+  });
+
+  describe('in a task that a model was given the memories of the user in', () => {
+    it('keeps no step that has a literal that the user did not say, and says why: what a memory says is not saved in the file of the workflows, which a forget does not reach', () => {
+      const { workflow, skipped } = collected(
+        recordOf(
+          [
+            call('open_app', { name: 'notepad' }),
+            call('add_note', { text: 'Maya lives in Pune' }),
+            call('search_web', { query: 'weather' }),
+          ],
+          'open notepad and search weather',
+          [],
+          true,
+        ),
+      );
+      expect(workflow.steps.map((step) => step.tool)).toEqual(['open_app', 'search_web']);
+      expect(skipped).toEqual([{ position: 2, tool: 'add_note', reason: 'memory' }]);
+      expect(workflow.steps.flatMap((step) => step.derived)).toEqual([]);
+    });
+
+    it('has no draft when every step has such a literal, and the steps are told as left out for it', () => {
+      const result = collectWorkflow(
+        recordOf([call('add_note', { text: 'Maya lives in Pune' })], 'take a note', [], true),
+        real,
+      );
+      expect(result).toEqual({
+        ok: false,
+        reason: 'nothing',
+        skipped: [{ position: 1, tool: 'add_note', reason: 'memory' }],
+      });
+    });
+
+    it('keeps the same step, with the literal flagged, when no model was given the memories', () => {
+      const { workflow, skipped } = collected(
+        recordOf([call('add_note', { text: 'Maya lives in Pune' })], 'take a note', [], false),
+      );
+      expect(skipped).toEqual([]);
+      expect(workflow.steps[0]?.derived).toEqual(['/text']);
+    });
   });
 
   it('is what the user is asked to confirm: a draft of a hostile page is full of flagged places', () => {

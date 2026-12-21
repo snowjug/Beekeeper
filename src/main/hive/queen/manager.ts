@@ -135,6 +135,11 @@ export interface TaskManagerDeps {
   now: () => number;
   /** A private session keeps no list of finished tasks. */
   isPrivate: () => boolean;
+  /**
+   * Whether what a task of the Queen did and was told may be kept, for the draft of a workflow: workflows are switched on. It is asked when a task is admitted (a task that was admitted while it was
+   * off keeps nothing, whatever is done to the switch after) and when a draft is asked for, and a change of it or of the private session is told to `captureChanged`. Without it nothing is kept.
+   */
+  capture?: () => boolean;
   /** How many finished tasks the list keeps. Default 10. */
   keep?: number;
   /**
@@ -179,6 +184,11 @@ interface Run {
   said: string[];
   /** The tools that the task asked for, in order, with the arguments as the model wrote them and how each went: what a workflow is drafted from when the task has succeeded and was not private. */
   calls: RecordedCall[];
+  /**
+   * Whether this task keeps what it did and was told for the draft of a workflow. It was true when the task was admitted only if workflows were on, and it is latched false by a change of the switch
+   * or of the private session (`captureChanged`): a task that was admitted while workflows were off, or that a change overlapped, keeps nothing.
+   */
+  captures: boolean;
   /** Settles the open question, when there is one. */
   question: ((answer: string | null) => void) | null;
   /** The number that the last question of the task was given: the next one is one more. */
@@ -349,6 +359,7 @@ export class TaskManager {
       amended: 0,
       said: [],
       calls: [],
+      captures: this.deps.capture?.() === true,
       question: null,
       questions: 0,
       waiting: false,
@@ -540,17 +551,30 @@ export class TaskManager {
 
   /**
    * What a task that is over did and was told, for the draft of a workflow (`collectWorkflow`): the request, what the user said to it after, and the tools that it asked for as the text of their
-   * arguments, in order. Only for a task of the Queen that succeeded and is still in the list of finished tasks, and for as long as that keeps it; none of a task that was private, nor of any
-   * while a private session is on (the arguments hold more than the card shows), nor of a run of a workflow. What is given is a copy.
+   * arguments, in order. Only for a task of the Queen that succeeded and is still in the list of finished tasks, and for as long as that keeps it, while workflows are on; none of a task that was
+   * private, nor of any while a private session is on (the arguments hold more than the card shows), nor of one that was admitted while workflows were off or that a private session or a change of
+   * the switch overlapped (`captureChanged`), nor of a run of a workflow. What is given is a copy.
    */
   recordOf(taskId: string): TaskRecord | null {
     const record = this.records.get(taskId);
-    if (record === undefined || this.deps.isPrivate()) return null;
+    if (record === undefined || this.deps.isPrivate() || this.deps.capture?.() !== true)
+      return null;
     return {
       instruction: record.instruction,
+      memoriesGiven: record.memoriesGiven,
       words: [...record.words],
       calls: record.calls.map((call) => ({ ...call })),
     };
+  }
+
+  /**
+   * The switch of the workflows or the private session changed (told by whoever changes it): what was kept for a draft is let go, and the task that runs keeps nothing more for one, also when
+   * the change was undone before the task was over (a private session that began and ended, a switch that was turned off and on): what such a task did is not what the user let be kept.
+   */
+  captureChanged(): void {
+    this.records.clear();
+    const run = this.active;
+    if (run !== null) run.captures = false;
   }
 
   /** Cancels the task that runs, for the quit of the app, and waits for it to end. */
@@ -762,9 +786,14 @@ export class TaskManager {
     this.lastEnded = run.isPrivate ? null : taskStatusOf(view);
     if (!run.isPrivate) {
       this.finished.unshift(snapshot(view));
-      if (run.kind === 'queen' && result.state === 'succeeded') {
+      if (run.kind === 'queen' && run.captures && result.state === 'succeeded') {
         const [instruction = view.instruction, ...words] = run.said;
-        this.records.set(view.id, { instruction, words, calls: [...run.calls] });
+        this.records.set(view.id, {
+          instruction,
+          memoriesGiven: run.memoriesGiven !== null,
+          words,
+          calls: [...run.calls],
+        });
       }
       for (const dropped of this.finished.splice(this.deps.keep ?? DEFAULT_KEEP)) {
         this.records.delete(dropped.id);

@@ -1,0 +1,22 @@
+/**
+ * A family of tools that is put together somewhere else and handed to the Queen: its tools, the hidden command modules
+ * that they run, and whether each of them is offered right now. The Queen adds the families to the tools she has and
+ * holds them to the same executor, the same gate and the same stop; a family never reaches past its own ports.
+ */
+import type { AnyCommandModule } from '../../commands/types';
+import type { ToolScope } from './toolbox';
+import type { HiveTool } from './types';
+
+export interface ToolFamily {
+  /** Names the family in messages (a clash of two names says which families made it). */
+  readonly id: string;
+  readonly tools: readonly HiveTool[];
+  /** The command modules that the tools run: hidden ones (nobody can say them), whose ids no other module has. */
+  readonly modules: readonly AnyCommandModule[];
+  /**
+   * Whether a tool of the family is offered right now, to the task that asks: asked at every look-up, so that a switch in
+   * Settings takes effect on the very next call. A tool that is not offered is neither shown to a model nor found when a
+   * model calls it. Without it every tool of the family is offered.
+   */
+  readonly visible?: (tool: HiveTool, scope: ToolScope) => boolean;
+}
