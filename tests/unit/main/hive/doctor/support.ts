@@ -18,6 +18,8 @@ import type {
   FixPorts,
   ProgramPolicy,
 } from '@main/hive/doctor/ports';
+import { createDoctorService, type DoctorService } from '@main/hive/doctor/service';
+import { createFakeLogger } from '../../commands/helpers';
 
 export const GIB = 1024 ** 3;
 export const START = Date.UTC(2026, 11, 21, 12, 0, 0);
@@ -226,3 +228,43 @@ export const policy: ProgramPolicy = {
   noForce: (name) => name.toLowerCase() === 'explorer',
   isSelf: (pid) => pid === 999,
 };
+
+export interface Setup {
+  service: DoctorService;
+  world: FakeWorld;
+  clock: FakeClock;
+  state: { enabled: boolean };
+  sleeps: number[];
+  logger: ReturnType<typeof createFakeLogger>;
+}
+
+/** The doctor over a fake PC, with a clock that a wait moves forward: on, and not stopped. */
+export function setup(
+  initial: Machine = machine(),
+  options: { sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void> } = {},
+): Setup {
+  const clock = new FakeClock();
+  const world = fakeWorld(clock, initial);
+  const state = { enabled: true };
+  const sleeps: number[] = [];
+  const logger = createFakeLogger();
+  let counter = 0;
+  const service = createDoctorService({
+    collectors: world.collectors,
+    fixes: world.fixes,
+    policy,
+    enabled: () => state.enabled,
+    now: clock.read,
+    sleep:
+      options.sleep ??
+      ((milliseconds, signal) => {
+        sleeps.push(milliseconds);
+        if (signal.aborted) return Promise.reject(signal.reason as Error);
+        clock.advance(milliseconds);
+        return Promise.resolve();
+      }),
+    newId: () => `d${(counter += 1).toString()}`,
+    logger,
+  });
+  return { service, world, clock, state, sleeps, logger };
+}

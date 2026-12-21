@@ -1678,7 +1678,7 @@ describe('permission to look', () => {
         approvedBy: 'user',
       });
       expect(approvals.asked[0]?.prompt.title).toBe(
-        'Let Beekeeper look at the programs, startup items, services and error log of this PC for this task?',
+        'Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model that plans it what it finds?',
       );
       expect(approvals.asked[0]?.prompt.danger).toBe(false);
       expect(await task.authorize(inspect)).toMatchObject({

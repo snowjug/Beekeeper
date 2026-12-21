@@ -252,6 +252,8 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
   the network or the error log of this PC (the PC doctor's reads, which come in the next versions) needs its own permission, like the screen,
   the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
+  or **Always**. The question says that what is found is told to the AI model that plans the task. The plain figures that "system info" and
+  "battery" give need none. The audit log records a change of it like the others.
   or **Always**. The plain figures that "system info" and "battery" give need none. The audit log records a change of it like the others.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you

@@ -1,0 +1,197 @@
+/**
+ * The PC doctor as tools of the Queen: one family, handed to `createQueen({ families })`, that runs through the same executor, the same gate and the same stop as
+ * every other tool. `check_pc` reads the PC (after Guardian has asked for the `diagnostics` permission) and tells what looks wrong, with the evidence under each
+ * finding and the fixes that may be applied by their ids. `apply_fix` takes up one of those ids (after Guardian has asked the user about the fix itself), carries
+ * it out and tells what the measurement says. A model names an offer by its id and nothing else: which program, which processes, how, and what is expected were
+ * decided by code when the offer was made, and the question that the user answers is made from that offer and not from anything that a model said.
+ */
+import { z } from 'zod';
+import type { CommandResult, TextCard } from '@shared/cards';
+import {
+  describeApplied,
+  describeDiagnosis,
+  describeNoCheck,
+  describeRefusal,
+} from '@shared/hive/doctor/describe';
+import { FIX_KINDS, FIX_SPECS } from '@shared/hive/doctor/fixes';
+import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
+import { statusCard } from '../../commands/lib/status';
+import type { AnyCommandModule, RunContext } from '../../commands/types';
+import type { ToolFamily } from '../tools/family';
+import { defineTool, type HiveTool } from '../tools/types';
+import { taskScope } from './proposals';
+import type { DoctorService } from './service';
+
+export const CHECK_TOOL = 'check_pc';
+export const APPLY_TOOL = 'apply_fix';
+
+/** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
+const FIX_ID = /^f\d{1,4}$/;
+
+export interface DoctorToolsDeps {
+  service: DoctorService;
+  /** Whether the doctor is switched on, asked at every look-up of the tools: a switch in Settings takes effect on the very next call. */
+  enabled: () => boolean;
+}
+
+/** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
+const CheckSlots = z.object({ scope: z.string().min(1) }).strict();
+const ApplySlots = z
+  .object({
+    scope: z.string().min(1),
+    id: z.string().regex(FIX_ID),
+    kind: z.enum(FIX_KINDS),
+    name: z.string().min(1),
+  })
+  .strict();
+
+function words(ctx: RunContext, markdown: string): TextCard {
+  return { kind: 'text', id: ctx.newId(), createdAt: ctx.now.getTime(), markdown };
+}
+
+/** What a step that did not do its work says: nothing was changed, and the step is told as one that did not work. */
+function notDone(ctx: RunContext, title: string): CommandResult {
+  return {
+    cards: [statusCard(ctx, { tone: 'warning', icon: 'warning', title })],
+    failed: true,
+  };
+}
+
+/** Why an offer that stands in no state to be taken up cannot be: the refusal that says it. */
+function whyNotOffered(status: ProposalStatus): ApplyRefusal {
+  if (status === 'expired') return 'expired';
+  if (status === 'applying') return 'busy';
+  return 'not-offered';
+}
+
+export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
+  const { service, enabled } = deps;
+
+  const checkPc = defineTool({
+    name: CHECK_TOOL,
+    description:
+      'Check why this PC runs slowly or badly. It reads how busy the processor and the memory are and which programs use the most, and tells what looks wrong, with the evidence under each finding (ids such as mem.used) and the fixes that may be applied (ids such as f1). Use it first when the user says the PC is slow, laggy or short of memory, instead of guessing. The user is asked before it looks. It changes nothing.',
+    args: z.object({}).strict(),
+    plan: (_args, ctx) => {
+      if (ctx.taskId === undefined) {
+        return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+      }
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      return {
+        ok: true,
+        command: 'doctor-check',
+        slots: { scope: taskScope(ctx.taskId) },
+        gate: {
+          kind: 'system.inspect',
+          summary: 'Check this PC for what slows it down',
+        },
+        // The findings, the fixes and the evidence under them: more than the usual short stretch.
+        observationChars: 4000,
+      };
+    },
+  });
+
+  const applyFix = defineTool({
+    name: APPLY_TOOL,
+    description:
+      'Carry out one fix that check_pc offered, by its id (f1, f2 and so on). Only ids from the last check_pc work: never make one up, and never name a program. The user is always asked first. It then measures the PC again and says whether it helped. Tell the user what it says and nothing more: if it says that it did not help, or did not work, say so. If the user says no, do not try again.',
+    args: z
+      .object({ fix: z.string().regex(FIX_ID, 'Use an id that check_pc gave, such as f1.') })
+      .strict(),
+    plan: ({ fix }, ctx) => {
+      if (ctx.taskId === undefined) {
+        return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+      }
+      if (!enabled()) return { ok: false, message: describeRefusal('off') };
+      const scope = taskScope(ctx.taskId);
+      const found = service.proposal(scope, fix);
+      if (found === undefined) return { ok: false, message: describeRefusal('unknown') };
+      if (found.status !== 'offered') {
+        return { ok: false, message: describeRefusal(whyNotOffered(found.status), found.status) };
+      }
+      // Nobody is asked about a fix that cannot be done now: only one runs at a time, in the whole program.
+      if (service.busy()) return { ok: false, message: describeRefusal('busy') };
+      const { proposal } = found;
+      const spec = FIX_SPECS[proposal.kind];
+      return {
+        ok: true,
+        command: 'doctor-apply',
+        slots: { scope, id: proposal.id, kind: proposal.kind, name: proposal.target.name },
+        // The question is made of the offer, and what the audit log says is fixed: no word of a model is in either.
+        gate: {
+          kind: spec.gate,
+          summary: proposal.title,
+          audit: spec.audit,
+          detail: proposal.preview.join(' '),
+          target: { programs: [proposal.target.name.toLowerCase()] },
+        },
+      };
+    },
+  });
+
+  const hidden = (
+    id: string,
+    number: number,
+    title: string,
+    run: AnyCommandModule['run'],
+  ): AnyCommandModule => ({
+    id,
+    number,
+    group: 'assistant',
+    title,
+    icon: 'cpu',
+    examples: [],
+    match: () => null,
+    run,
+  });
+
+  const modules: AnyCommandModule[] = [
+    hidden('doctor-check', 701, 'Check the PC', async (slots, ctx): Promise<CommandResult> => {
+      const { scope } = CheckSlots.parse(slots);
+      const result = await service.diagnose(scope, ctx.signal);
+      if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+      const said = describeDiagnosis(result.diagnosis);
+      return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
+    }),
+    hidden('doctor-apply', 702, 'Apply a fix', async (slots, ctx): Promise<CommandResult> => {
+      const asked = ApplySlots.parse(slots);
+      // What was put to the user is the offer that is carried out: the same kind, done to the same program.
+      const found = service.proposal(asked.scope, asked.id);
+      if (
+        found === undefined ||
+        found.proposal.kind !== asked.kind ||
+        found.proposal.target.name !== asked.name
+      ) {
+        return notDone(ctx, describeRefusal('not-offered', found?.status));
+      }
+      const result = await service.apply(asked.scope, asked.id, {
+        signal: ctx.signal,
+        ...(ctx.beforeHandoff === undefined ? {} : { lastWord: ctx.beforeHandoff }),
+      });
+      if (!result.ok) return notDone(ctx, describeRefusal(result.refusal, result.status));
+      const { fix } = result;
+      const said = describeApplied(fix);
+      const done = fix.completion === 'confirmed' || fix.completion === 'already';
+      return {
+        cards: [words(ctx, said.text)],
+        stepNote: said.note,
+        // It did not work, or it was cut off: the step is told as one that did not work, with what is known.
+        ...(done ? {} : { failed: true }),
+        // A stop does not take back what was done: the user is told of it all the same.
+        keepWhenStopped: true,
+      };
+    }),
+  ];
+
+  return {
+    id: 'doctor',
+    tools: [checkPc, applyFix] as HiveTool[],
+    modules,
+    visible: (tool, scope) => {
+      if (!enabled()) return false;
+      if (tool.name !== APPLY_TOOL) return true;
+      // The way to take a fix up is shown once a check has offered one, and not before: an id is no one's to guess.
+      return scope.taskId !== undefined && service.offered(taskScope(scope.taskId)).length > 0;
+    },
+  };
+}
