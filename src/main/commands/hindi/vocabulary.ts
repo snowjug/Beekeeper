@@ -1,4 +1,4 @@
-import { HINDI_STOP_WORDS } from '@shared/assistant/stopWords';
+import { HINDI_STOP_COMPANIONS, HINDI_STOP_WORDS } from '@shared/assistant/stopWords';
 
 /**
  * The Hindi / Hinglish concept vocabulary: every word the command rules care about, in Devanagari
@@ -11,15 +11,7 @@ import { HINDI_STOP_WORDS } from '@shared/assistant/stopWords';
 export type VocabularyEntry = readonly [symbol: string, spellings: string];
 
 /** Words with no meaning of their own for a command; the lexer drops them. */
-const FILLERS: readonly VocabularyEntry[] = [
-  [
-    'FILLER',
-    '!!कृपया !प्लीज़ !ज़रा !जरा !जी !अच्छा !हेलो !हैलो !हाय !अरे !सुनो !सुनिए !सुनिये !बीकीपर ' +
-      '!!तो !!ही !!भी !!ना !ज़रा_सा !जरा_सा !please !pls !plz !zara !!अ !!एन !!a !!an !!the ' +
-      '!ji !accha !acha !toh !hi !hello !hey !okay !ok !beekeeper !bee_keeper !!द !!दि !!yaar !!yar ' +
-      '!!bhai !!bhaiya !!bro !!boss !!arre !!arey !!oye !!यार !!भाई !!भैया !!ओए',
-  ],
-];
+const FILLERS: readonly VocabularyEntry[] = [['FILLER', HINDI_STOP_COMPANIONS.FILLER]];
 
 const GRAMMAR: readonly VocabularyEntry[] = [
   [
@@ -32,10 +24,7 @@ const GRAMMAR: readonly VocabularyEntry[] = [
   ['WHICH', 'कौनसा कौनसी कौनसे कौन_सा कौन_सी कौन_से kaunsa kaunsi kaunse kaun_sa kaun_si konsa'],
   ['WHO', '!!कौन !!kaun !!kon'],
   ['WHERE', '!!कहाँ !!कहां !!kahan !!kaha'],
-  [
-    'BE',
-    '!!है !!हैं !!हें !!हूँ !!हूं !!हो !!hai !!hain !!hun !!ho !!hein !!इज़ !!इज !!आर !!is !!are',
-  ],
+  ['BE', HINDI_STOP_COMPANIONS.BE],
   ['WENT', '!!गए !!गये !!गया !!गई !!गयी !!gaye !!gaya !!gayi'],
   [
     'FUT',
@@ -44,13 +33,9 @@ const GRAMMAR: readonly VocabularyEntry[] = [
       '!nikalegi !padegi !chalegi',
   ],
   ['PAST', '!!था !!थी !!थे !!थीं !!tha !!thi'],
-  [
-    'HOTA',
-    '!!हुआ !!हुई !!हुए !!हुयी !!होता !!होती !!होते !!होने !!रहा !!रही !!रहे !!hua !!hui !!hue !!hota ' +
-      '!!hoti !!hote !!raha !!rahi !!rahe',
-  ],
+  ['HOTA', HINDI_STOP_COMPANIONS.HOTA],
   ['KA', '!!का !!की !!के !!कि !!ka !!kaa !!ki !!kee !!ke'],
-  ['KO', '!!को !!ko'],
+  ['KO', HINDI_STOP_COMPANIONS.KO],
   ['IN', '!!में !!मे !!mein !!men !!mai !!me !!in !!इन'],
   ['I', '!!मैं !!main'],
   ['ON', '!!पर !!पे !!par !!pe !!pr'],
@@ -63,10 +48,7 @@ const GRAMMAR: readonly VocabularyEntry[] = [
   ['OR', '!!या !!ya'],
   ['WITH', '!!साथ !!saath !!sath'],
   ['ABOUT', '!के_बारे_में !के_बारे_मे !के_बारे !ke_bare_mein !ke_baare_mein !ke_bare_me'],
-  [
-    'THAT',
-    '!!यह !!ये !!इस !!इसे !!इसको !!वह !!वो !!उस !!उसे !!उसको !!जो !!yeh !!ye !!ise !!isko !!woh !!wo !!jo',
-  ],
+  ['THAT', HINDI_STOP_COMPANIONS.THAT],
   [
     'ALL',
     'सब सभी सारे सारी सारा सबको सबकुछ सब_कुछ sab sabhi saare sare saari saara all every everything',
@@ -83,19 +65,16 @@ const GRAMMAR: readonly VocabularyEntry[] = [
     '!!हाँ !!हां !!हा !!हाँजी !!हांजी !!बिल्कुल !!बिलकुल !!ज़रूर !!जरूर !!yes !!haan !!han !!bilkul ' +
       '!!zaroor !जी_हाँ !जी_हां !जी_हा !ठीक_है !ठीक_हैं !ji_haan !theek_hai !thik_hai',
   ],
-  ['CAN', '!सकता !सकती !सकते !सकूँ !सकूं !सकें !सकोगे !sakta !sakti !sakte !sakun'],
-  ['WANT', '!चाहिए !चाहिये !चाहता !चाहती !चाहते !chahiye !chahta !chahti !chahte'],
-  [
-    'YOU',
-    '!!आप !!तुम !!तू !!तुम्हें !!आपको !!तुमने !!आपने !!aap !!tum !!tu !!tumhe !!apko !!aapko !!tumne !!aapne',
-  ],
-  ['ME', '!!मुझे !!मुझको !!मुझ !!mujhe !!mujhko !!mujh !मेरे_लिए !mere_liye !!मी'],
+  ['CAN', HINDI_STOP_COMPANIONS.CAN],
+  ['WANT', HINDI_STOP_COMPANIONS.WANT],
+  ['YOU', HINDI_STOP_COMPANIONS.YOU],
+  ['ME', HINDI_STOP_COMPANIONS.ME],
   ['MY', '!!मेरा !!मेरी !!मेरे !!mera !!meri !!mere !!माय !!my'],
   ['OUTSIDE', '!बाहर !बाहरी !bahar !outside !outdoor !outdoors'],
-  ['TURN', '!!टर्न !!turn'],
-  ['LIKE', '!!लाइक !!like'],
+  ['TURN', HINDI_STOP_COMPANIONS.TURN],
+  ['LIKE', HINDI_STOP_COMPANIONS.LIKE],
   ['YOUR', '!!आपका !!आपकी !!आपके !!तुम्हारा !!तुम्हारी !!तुम्हारे !!aapka !!aapki !!tumhara'],
-  ['NOW', '!!अभी !!अब !!फिलहाल !इस_समय !!abhi !!ab !!filhal'],
+  ['NOW', HINDI_STOP_COMPANIONS.NOW],
   ['HERE', 'यहाँ यहां यहीं मेरे_शहर शहर मेरे_यहाँ मेरे_यहां मेरे_इलाके इलाके yahan yaha here'],
   ['THODA', 'थोड़ा थोड़ी थोड़े थोड़ा_सा थोड़ी_सी थोड़ा_और thoda thodi thoda_sa thodi_si'],
   ['MAX', 'फुल फूल मैक्स मैक्सिमम पूरा पूरी पूरे full max maximum highest'],
@@ -109,15 +88,8 @@ const GRAMMAR: readonly VocabularyEntry[] = [
   ['TODAY', '!!आज !!aaj !!aj !!today !!टुडे'],
   ['TOMORROW', '!!कल !!kal !!tomorrow !!tmrw !!टुमॉरो !!टुमारो !!टुमोरो'],
   ['DAYAFTER', '!परसों !परसो !parson !parso'],
-  [
-    'DO',
-    'करो करें कीजिए कीजिये कीजिएगा करिए करिये करना करता करती करते करके !!कर !!kar !!kr karo kro ' +
-      'karein kare kijiye kijiyega kariye karna',
-  ],
-  [
-    'GIVE',
-    '!!दो !!दीजिए !!दीजिये !!दीजिएगा !!दें !!दे !!देना !!do !!de !!dijiye !!dijiyega !!dena',
-  ],
+  ['DO', HINDI_STOP_COMPANIONS.DO],
+  ['GIVE', HINDI_STOP_COMPANIONS.GIVE],
 ];
 
 const TIME_AND_DAY: readonly VocabularyEntry[] = [
@@ -237,7 +209,7 @@ const COMPUTER: readonly VocabularyEntry[] = [
       '!!pankha !!fan !!tv !!ac !!bulb !!geyser !!gas !!nal',
   ],
   ['MAKE', 'बनाओ बना बनाइए बनाइये बनाना बनाएँ बनाएं banao banana'],
-  ['GO', '!जाओ !जा !जाइए !जाइये !jao !ja'],
+  ['GO', HINDI_STOP_COMPANIONS.GO],
   [
     'RECYCLE',
     'रीसायकल_बिन रिसाइकल_बिन रीसाइकिल_बिन रिसायकल_बिन रीसायकल रिसाइकल रीसाइकिल बिन ट्रैश कचरा कूड़ा ' +

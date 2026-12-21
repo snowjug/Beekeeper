@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  HINDI_STOP_TAILS,
+  HINDI_STOP_COMPANIONS,
   HINDI_STOP_WORDS,
   HINGLISH_STOP_MARKERS,
   isStopRequest,
@@ -21,21 +21,33 @@ const commandsStop = (text: string): boolean => understand(text).intent?.command
 const SPELLINGS = Object.entries(HINDI_STOP_WORDS).flatMap(([tag, list]) =>
   list.split(' ').map((spelling) => ({ tag, text: spelling.replace(/_/g, ' ') })),
 );
-const TAILS: readonly string[] = [...HINDI_STOP_TAILS.light, ...HINDI_STOP_TAILS.beside];
 
-/** Each spelling alone, twice, and with each word that may stand beside it, before and after; a few with two, and the classes mixed. */
+/** Every spelling of the words that the commands set aside beside a stop, as it is said: without the mark of how the vocabulary matches it. */
+const COMPANIONS = Object.entries(HINDI_STOP_COMPANIONS).flatMap(([tag, list]) =>
+  list
+    .split(' ')
+    .map((spelling) => ({ tag, text: spelling.replace(/^!+/, '').replace(/_/g, ' ') })),
+);
+const TAILS: readonly string[] = COMPANIONS.map(({ text }) => text);
+/** One of each, for the texts that have two of them. */
+const FEW: readonly string[] = Object.keys(HINDI_STOP_COMPANIONS).map(
+  (tag) => COMPANIONS.find((companion) => companion.tag === tag)?.text ?? '',
+);
+
+/** Each spelling alone, twice, and with one of each kind of word that may stand beside it, before and after; the first of each class with every such word; a few with two, and the classes mixed. */
 function candidates(): string[] {
   const texts: string[] = [];
   for (const { text } of SPELLINGS) {
     texts.push(text, `${text} ${text}`);
-    for (const tail of TAILS) texts.push(`${text} ${tail}`, `${tail} ${text}`);
+    for (const tail of FEW) texts.push(`${text} ${tail}`, `${tail} ${text}`);
   }
   const firsts = Object.keys(HINDI_STOP_WORDS).map(
     (tag) => SPELLINGS.find((spelling) => spelling.tag === tag)?.text ?? '',
   );
   for (const first of firsts) {
-    for (const one of TAILS) {
-      for (const other of TAILS) texts.push(`${first} ${one} ${other}`, `${one} ${first} ${other}`);
+    for (const tail of TAILS) texts.push(`${first} ${tail}`, `${tail} ${first}`);
+    for (const one of FEW) {
+      for (const other of FEW) texts.push(`${first} ${one} ${other}`, `${one} ${first} ${other}`);
     }
     for (const second of firsts) texts.push(`${first} ${second}`);
   }
@@ -62,6 +74,35 @@ describe('the stop words of the commands and of the assistant bar are one list',
     expect(lost).toEqual([]);
     expect(kept.length).toBeGreaterThan(300);
   }, 60_000);
+
+  // c-cor 063705 F1 (P0): the other way as well. A word that the commands set aside beside a stop ("रुको जी") was an answer for the bar, which had a few of them by hand. The words are
+  // the vocabulary's own now, and a stop that has any of them beside it is the same for both: what the commands run as a stop is a stop for the bar, and what the bar keeps is one for the commands.
+  it('agrees with the commands on a stop with each word that they set aside beside it, before and after, for each kind of stop', () => {
+    const firsts = Object.keys(HINDI_STOP_WORDS).map(
+      (tag) => SPELLINGS.find((spelling) => spelling.tag === tag)?.text ?? '',
+    );
+    const different: string[] = [];
+    let stops = 0;
+    for (const first of firsts) {
+      for (const tail of TAILS) {
+        for (const text of [`${first} ${tail}`, `${tail} ${first}`]) {
+          const commands = commandsStop(text);
+          if (commands) stops += 1;
+          if (isStopRequest(text) !== commands) different.push(text);
+        }
+      }
+    }
+    expect(different).toEqual([]);
+    expect(stops).toBeGreaterThan(1_000);
+  }, 120_000);
+
+  it.each(Object.entries(HINDI_STOP_COMPANIONS))(
+    '%s of the vocabulary is the list that the bar reads for the words that stand beside a stop',
+    (tag, list) => {
+      const entries = VOCABULARY.filter(([symbol]) => symbol === tag);
+      expect(entries.map(([, spellings]) => spellings)).toEqual([list]);
+    },
+  );
 
   it.each(HINGLISH_STOP_MARKERS)('%s is a word that the commands take for Hindi', (marker) => {
     expect(normalizeUtterance(marker).locale).toBe('hi');

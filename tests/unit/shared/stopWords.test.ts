@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  HINDI_STOP_TAILS,
+  HINDI_STOP_COMPANIONS,
   HINDI_STOP_WORDS,
   HINGLISH_STOP_MARKERS,
   isStopRequest,
@@ -74,8 +74,6 @@ describe('isStopRequest, in Hindi and Hinglish', () => {
   it('writes every word of its lists the way that it reads what it hears: NFKC and lower case, and with no mark of the vocabulary', () => {
     const words = [
       ...Object.values(HINDI_STOP_WORDS).flatMap((list) => list.split(' ')),
-      ...HINDI_STOP_TAILS.light,
-      ...HINDI_STOP_TAILS.beside,
       ...HINGLISH_STOP_MARKERS,
     ];
     for (const word of words) {
@@ -83,5 +81,29 @@ describe('isStopRequest, in Hindi and Hinglish', () => {
       expect(word, word).toBe(word.normalize('NFKC').toLowerCase());
       expect(word.startsWith('!'), word).toBe(false);
     }
+  });
+
+  // c-cor 063705 F1 (P0): "रुको जी" is a stop for the commands (`जी` is a filler: every rule of them ignores it) and was an answer for the bar, whose few words that may stand beside a stop did not have it.
+  // The words are the vocabulary's own now (it is made of the same lists), and the bar reads them as the vocabulary writes them, with the mark of how a spelling is matched taken off: so each spelling
+  // must be one that is left as it is read when the mark is off, lower case and as NFKC writes it, like the lists of the stops.
+  it.each(Object.entries(HINDI_STOP_COMPANIONS))(
+    'has the words of %s as the vocabulary writes them, each lower case and as NFKC writes it once the mark of how it is matched is taken off',
+    (_tag, list) => {
+      const spellings = list.split(' ');
+      expect(spellings.length).toBeGreaterThan(0);
+      for (const spelling of spellings) {
+        const word = spelling.replace(/^!+/, '');
+        expect(word, spelling).not.toBe('');
+        expect(word.startsWith('!'), spelling).toBe(false);
+        expect(word, spelling).toBe(word.normalize('NFKC').toLowerCase());
+      }
+    },
+  );
+
+  // A filler that is written with the nukta as a mark apart is the same word as the one that is written with it built in: the bar reads both as the vocabulary does, and a filler of two words as one.
+  it('reads a filler beside a stop however the nukta was written', () => {
+    expect(isStopRequest('ज\u093cरा रुको')).toBe(true);
+    expect(isStopRequest('\u095b\u0930\u093e रुको')).toBe(true);
+    expect(isStopRequest('ज\u093cरा सा रुको')).toBe(true);
   });
 });

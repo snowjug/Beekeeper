@@ -31,13 +31,37 @@ export const HINDI_STOP_WORDS = {
 } as const;
 
 /**
- * What may stand beside those words without making the request one of something else ("बस करो", "रुक जाओ", "अभी रुको"). The `light`
- * words are set aside by the command pipeline wherever they are (the light verbs, "to be", the polite word); the `beside` words it lets
- * stand next to a stop, a cancel and a "be quiet", and not next to a "never mind".
+ * The words that the command pipeline sets aside, or lets stand, beside a stop ("बस करो", "रुक जाओ", "अभी रुको", "रुको जी"), by the tag that it gives them, written as its
+ * vocabulary writes them: `!` and `!!` say how a spelling is matched there (the reader of the bar takes the mark off and matches the spelling as it stands), and `_` joins the
+ * words of a phrase. That vocabulary is made of these lists too, so a word that the commands set aside is one for the bar, and nothing is added to the bar by hand. The first ten
+ * are the words that every rule of the commands ignores (`NOISE`: the fillers and the polite words, the light verbs, "to be", "you", the articles); the last five are the words that
+ * the stop rule lets stand beside a stop, a cancel and a "be quiet" ("this", "me", "now", the particle "ko", "go"), and a "never mind" takes "this" and "me" only. The words for
+ * "off" are in neither: as the answer to a question ("on or off?") they are an answer.
  */
-export const HINDI_STOP_TAILS = {
-  light: ['करो', 'कर', 'दो', 'हो', 'कृपया', 'karo', 'kar', 'ho'],
-  beside: ['जाओ', 'जा', 'अब', 'अभी', 'jao', 'ja', 'ab', 'abhi'],
+export const HINDI_STOP_COMPANIONS = {
+  FILLER:
+    '!!कृपया !प्लीज़ !ज़रा !जरा !जी !अच्छा !हेलो !हैलो !हाय !अरे !सुनो !सुनिए !सुनिये !बीकीपर ' +
+    '!!तो !!ही !!भी !!ना !ज़रा_सा !जरा_सा !please !pls !plz !zara !!अ !!एन !!a !!an !!the ' +
+    '!ji !accha !acha !toh !hi !hello !hey !okay !ok !beekeeper !bee_keeper !!द !!दि !!yaar !!yar ' +
+    '!!bhai !!bhaiya !!bro !!boss !!arre !!arey !!oye !!यार !!भाई !!भैया !!ओए',
+  DO:
+    'करो करें कीजिए कीजिये कीजिएगा करिए करिये करना करता करती करते करके !!कर !!kar !!kr karo kro ' +
+    'karein kare kijiye kijiyega kariye karna',
+  GIVE: '!!दो !!दीजिए !!दीजिये !!दीजिएगा !!दें !!दे !!देना !!do !!de !!dijiye !!dijiyega !!dena',
+  BE: '!!है !!हैं !!हें !!हूँ !!हूं !!हो !!hai !!hain !!hun !!ho !!hein !!इज़ !!इज !!आर !!is !!are',
+  HOTA:
+    '!!हुआ !!हुई !!हुए !!हुयी !!होता !!होती !!होते !!होने !!रहा !!रही !!रहे !!hua !!hui !!hue !!hota ' +
+    '!!hoti !!hote !!raha !!rahi !!rahe',
+  YOU: '!!आप !!तुम !!तू !!तुम्हें !!आपको !!तुमने !!आपने !!aap !!tum !!tu !!tumhe !!apko !!aapko !!tumne !!aapne',
+  CAN: '!सकता !सकती !सकते !सकूँ !सकूं !सकें !सकोगे !sakta !sakti !sakte !sakun',
+  WANT: '!चाहिए !चाहिये !चाहता !चाहती !चाहते !chahiye !chahta !chahti !chahte',
+  TURN: '!!टर्न !!turn',
+  LIKE: '!!लाइक !!like',
+  THAT: '!!यह !!ये !!इस !!इसे !!इसको !!वह !!वो !!उस !!उसे !!उसको !!जो !!yeh !!ye !!ise !!isko !!woh !!wo !!jo',
+  ME: '!!मुझे !!मुझको !!मुझ !!mujhe !!mujhko !!mujh !मेरे_लिए !mere_liye !!मी',
+  NOW: '!!अभी !!अब !!फिलहाल !इस_समय !!abhi !!ab !!filhal',
+  KO: '!!को !!ko',
+  GO: '!जाओ !जा !जाइए !जाइये !jao !ja',
 } as const;
 
 /**
@@ -61,8 +85,36 @@ const PAUSES = /[.,;:!?"'()[\]\u0964\u0965\u2026-]+/g;
 
 type Phrase = readonly string[];
 
+/**
+ * A spelling of the vocabulary as the bar reads what it hears: without the mark of how it is matched there. It is written lower case and as NFKC writes it, as the lists of the stops are (what
+ * it hears is read that way), and a test holds the lists to that.
+ */
+const spelled = (spelling: string): string => spelling.replace(/^!+/, '');
+
 const phrasesOf = (spellings: string): Phrase[] =>
-  spellings.split(' ').map((spelling) => spelling.split('_'));
+  spellings.split(' ').map((spelling) => spelled(spelling).split('_'));
+
+type Companion = keyof typeof HINDI_STOP_COMPANIONS;
+
+/** The words that every rule of the commands ignores: the first ten of `HINDI_STOP_COMPANIONS`. */
+const IGNORED: readonly Companion[] = [
+  'FILLER',
+  'DO',
+  'GIVE',
+  'BE',
+  'HOTA',
+  'YOU',
+  'CAN',
+  'WANT',
+  'TURN',
+  'LIKE',
+];
+
+/** The phrases of the lists of these words, the longest first: "ज़रा सा" is one word, and not "ज़रा" with a word left over. */
+const tailsOf = (tags: readonly Companion[]): Phrase[] =>
+  tags
+    .flatMap((tag) => phrasesOf(HINDI_STOP_COMPANIONS[tag]))
+    .sort((one, other) => other.length - one.length);
 
 /** The stop, the cancel and the "be quiet" go together; the "never mind" has words of its own and is not mixed with them. */
 const STOP_PHRASES = [
@@ -71,11 +123,9 @@ const STOP_PHRASES = [
   HINDI_STOP_WORDS.CANCEL,
 ].flatMap(phrasesOf);
 const NEVERMIND_PHRASES = phrasesOf(HINDI_STOP_WORDS.NEVERMIND);
-const LIGHT_TAILS: ReadonlySet<string> = new Set<string>(HINDI_STOP_TAILS.light);
-const STOP_TAILS: ReadonlySet<string> = new Set<string>([
-  ...HINDI_STOP_TAILS.light,
-  ...HINDI_STOP_TAILS.beside,
-]);
+/** What the pipeline lets stand beside a "never mind", and beside a stop, a cancel and a "be quiet": see `HINDI_STOP_COMPANIONS`. */
+const NEVERMIND_TAILS = tailsOf([...IGNORED, 'THAT', 'ME']);
+const STOP_TAILS = tailsOf([...IGNORED, 'THAT', 'ME', 'NOW', 'KO', 'GO']);
 const MARKERS: ReadonlySet<string> = new Set<string>(HINGLISH_STOP_MARKERS);
 
 function phraseAt(
@@ -86,11 +136,11 @@ function phraseAt(
   return phrases.find((phrase) => phrase.every((word, offset) => words[at + offset] === word));
 }
 
-/** Whether the words are phrases of one class and, beside them, only the words that go with it: "रुको", "बस करो", "चुप हो जाओ", "रहने दो". */
+/** Whether the words are phrases of one class and, beside them, only the words that go with it: "रुको", "बस करो", "चुप हो जाओ", "रुको जी", "रहने दो". */
 function readsAs(
   words: readonly string[],
   phrases: readonly Phrase[],
-  tails: ReadonlySet<string>,
+  tails: readonly Phrase[],
 ): boolean {
   let found = 0;
   let at = 0;
@@ -99,11 +149,11 @@ function readsAs(
     if (phrase !== undefined) {
       found += 1;
       at += phrase.length;
-    } else if (tails.has(words[at] ?? '')) {
-      at += 1;
-    } else {
-      return false;
+      continue;
     }
+    const tail = phraseAt(words, at, tails);
+    if (tail === undefined) return false;
+    at += tail.length;
   }
   return found > 0;
 }
@@ -117,14 +167,15 @@ function isHindiStop(normalized: string): boolean {
   const hindi = DEVANAGARI.test(normalized) || words.some((word) => MARKERS.has(word));
   return (
     hindi &&
-    (readsAs(words, STOP_PHRASES, STOP_TAILS) || readsAs(words, NEVERMIND_PHRASES, LIGHT_TAILS))
+    (readsAs(words, STOP_PHRASES, STOP_TAILS) || readsAs(words, NEVERMIND_PHRASES, NEVERMIND_TAILS))
   );
 }
 
 /**
  * Whether what was typed or said is, as the command engine reads it, a complete request to stop: the stop command takes it, whatever
  * capitals, full stops, politeness or wake phrase it comes with ("Stop.", "Hey Beekeeper, stop please"), and in Hindi and Hinglish the
- * stop words of `HINDI_STOP_WORDS` with, beside them, only the few words that the commands set aside ("रुको", "बस करो", "chup ho jao").
+ * stop words of `HINDI_STOP_WORDS` with, beside them, the words that the commands set aside (`HINDI_STOP_COMPANIONS`: "रुको", "बस करो", "chup ho jao",
+ * "रुको जी", "रुक जाइए").
  * A caller that must not keep such words for itself (the answer to the question of a task) asks this, and sends them on as the request
  * that they are.
  */

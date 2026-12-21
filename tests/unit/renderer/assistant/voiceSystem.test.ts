@@ -5437,6 +5437,7 @@ describe('the voice system: the answer to the question of a task', () => {
   // which cancels what is running).
   // c-sec 181040 F1 [P0]: and it goes as the word "stop", not as the words that were said: some of them are a request of the memory as
   // well ("forget that", when a list was shown), which took them in place of the stop.
+  // c-cor 063705 F1 [P0]: and a stop in Hindi or Hinglish with a polite word beside it ("रुको जी": `जी` is a filler that every rule of the commands ignores) is the stop as well, and not the answer.
   it.each([
     'stop',
     'Stop.',
@@ -5447,6 +5448,12 @@ describe('the voice system: the answer to the question of a task', () => {
     'forget that',
     'Forget it.',
     'please forget about it',
+    'रुको',
+    'रुको जी',
+    'रुक जाइए',
+    'अरे यार रुको',
+    'ruko ji',
+    'chup ho jao ji',
   ])(
     'sends %j as the request "stop" and does not answer the question with it: it is the stop of the user',
     async (words) => {
