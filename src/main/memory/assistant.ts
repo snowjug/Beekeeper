@@ -276,6 +276,7 @@ export class MemoryAssistant {
       case 'forget-that':
         return this.forgetThat(now, guard);
       case 'forget-all':
+        this.untouch(now, guard);
         return this.say(now, {
           title: 'Forgetting everything is done in Settings',
           detail: 'Open Settings > Memory and choose Forget all. I do not do that from here.',
@@ -285,20 +286,23 @@ export class MemoryAssistant {
       case 'forget-number':
       case 'forget-exact':
       case 'not-understood':
-        if (!store.mode().enabled) return this.say(now, OFF);
+        if (!store.mode().enabled) {
+          this.untouch(now, guard);
+          return this.say(now, OFF);
+        }
         break;
     }
     switch (request.type) {
       case 'remember':
         return this.remember(request.text, now, guard);
       case 'show':
-        return this.show(now);
+        return this.show(now, guard);
       case 'forget-number':
         return this.forgetNumber(request.number, now, guard);
       case 'forget-exact':
         return this.forgetExact(request, now, guard);
       case 'not-understood':
-        this.untouch(guard);
+        this.untouch(now, guard);
         return this.say(now, NOT_UNDERSTOOD[request.why]);
       default:
         throw new Error('Not a request of the memory');
@@ -306,10 +310,16 @@ export class MemoryAssistant {
   }
 
   private async remember(text: string, now: number, guard: MemoryGuard): Promise<MemoryAnswer> {
-    if (this.deps.readOnly()) return this.say(now, READ_ONLY);
+    if (this.deps.readOnly()) {
+      this.untouch(now, guard);
+      return this.say(now, READ_ONLY);
+    }
     // A private session keeps nothing, and that is said before anything of the memory is looked at: or a browser that is kept already would be
     // told as remembered, and another offered for forgetting in a session where nothing can be forgotten.
-    if (this.deps.store.mode().private) return this.say(now, REFUSED.private);
+    if (this.deps.store.mode().private) {
+      this.untouch(now, guard);
+      return this.say(now, REFUSED.private);
+    }
     // A statement of the browser, in one of the few plain forms, is kept with the name of the browser as a value that a command reads. A
     // second one is not kept beside it: the one that is kept is the user's, and which of two is wanted is not for the assistant to say.
     const typed = typedMemoryOf(text);
@@ -329,7 +339,7 @@ export class MemoryAssistant {
       if (taken?.kind === 'other') return this.differentBrowser(now, taken.item, guard);
     }
     if (!result.ok) {
-      this.untouch(guard);
+      this.untouch(now, guard);
       return this.say(now, REFUSED[result.reason]);
     }
     this.touch([{ id: result.item.id, version: result.item.version }], now, guard);
@@ -379,12 +389,14 @@ export class MemoryAssistant {
   }
 
   /**
-   * An answer that is about no memory: what "that" meant before it is not what the user speaks of now, and "forget that" does not reach back to a memory that was kept before the words that
-   * were not kept (a refusal, words that were not understood). A request that was stopped was never answered to the user, and what "that" meant stays, as `touch` has it.
+   * An answer that is about no memory (words that were refused or not understood, a request for all of them to be forgotten, a memory that is off or cannot be read): what "that" meant before it is not what the
+   * user speaks of now. "That" is made to be nothing, and not left as it was, and not taken back to the list that was shown before: a one-item list would be deleted by "forget that", though the last thing that the user was
+   * told was about no memory. This is a memory that is shown now with nothing in it, newer than the list and than any memory that was kept or offered before it; the numbers of the list that was shown stay its numbers
+   * ("forget number 1" is a request that names its memory), and what the user asks for again is a thing shown anew. A request that was stopped was never answered to the user, and what "that" meant stays, as `touch` has it.
    */
-  private untouch(guard: MemoryGuard): void {
+  private untouch(now: number, guard: MemoryGuard): void {
     if (guard() === 'cancelled') return;
-    this.touched = null;
+    this.touched = this.shownNow([], now);
   }
 
   /** The browser that is told is the one that is kept already: nothing is changed, and "that" is the memory that is kept, which the user has just spoken of. */
@@ -410,10 +422,12 @@ export class MemoryAssistant {
     };
   }
 
-  private show(now: number): MemoryAnswer {
+  private show(now: number, guard: MemoryGuard): MemoryAnswer {
     const view = this.deps.store.view();
-    if (view.state !== 'ready' && view.state !== 'absent')
+    if (view.state !== 'ready' && view.state !== 'absent') {
+      this.untouch(now, guard);
       return this.say(now, REFUSED[view.state]);
+    }
     const newest = newestFirst(view.items);
     if (newest.length === 0) {
       this.listed = null;
@@ -445,9 +459,9 @@ export class MemoryAssistant {
   private async forgetThat(now: number, guard: MemoryGuard): Promise<MemoryAnswer | null> {
     const list = this.current('listed', now);
     const one = this.current('touched', now);
-    // "That" is what came last: the list that was shown, or the one memory that was kept or offered for forgetting after it.
+    // "That" is what came last: the list that was shown, or the one memory that was kept or offered for forgetting after it, or nothing when the last answer was about no memory (`untouch`).
     const shown = list !== null && (one === null || list.order > one.order) ? list : one;
-    if (shown === null) return null;
+    if (shown === null || shown.items.length === 0) return null;
     if (this.deps.readOnly()) return this.say(now, READ_ONLY);
     if (shown.items.length > 1) return this.which(now, shown);
     const [only] = shown.items;

@@ -1570,7 +1570,7 @@ describe('MemoryAssistant: "forget that" after an answer that kept nothing (c-ad
     expect(texts(store)).toEqual(['my browser is Edge']);
   });
 
-  it('is the list that was shown last, when the words that were refused came after the memory but before the list was asked for again', async () => {
+  it('is nothing after words that were refused when a list was shown before them: "forget that" asks nothing and forgets nothing, and the numbers of the list are still the numbers of the list', async () => {
     const { store, say } = setup();
     await say('remember that my cat is called Mo');
     await say('remember that my dog is called Bo');
@@ -1579,9 +1579,156 @@ describe('MemoryAssistant: "forget that" after an answer that kept nothing (c-ad
     await say('remember that my fish is called Finn');
     store.refuse = null;
 
-    // The list is still what was shown last: "forget that" asks which of its memories is meant, and forgets none.
-    const answer = await say('forget that');
-    expect(textOf(answer?.cards ?? []).title).toBe('Which one?');
+    expect(await say('forget that')).toBeNull();
     expect(texts(store)).toEqual(['my cat is called Mo', 'my dog is called Bo']);
+    // A request that names its memory is not "that": the list that was shown is what its numbers are of.
+    const forgotten = await say('forget number 2');
+    expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual(['my dog is called Bo']);
+  });
+});
+
+// c-cor 083709 F1 (P0): a list of one memory, then words that were refused, then "forget that": the memory of the list was forgotten, though the last thing that the user was told was about no memory.
+describe('MemoryAssistant: "forget that" after an answer that is about no memory, though a list of one memory was shown before it (c-cor 083709 F1)', () => {
+  const texts = (store: { items: MemoryItem[] }): string[] => store.items.map((item) => item.text);
+
+  async function listedOne() {
+    const world = setup();
+    world.store.add('my cat is called Mo', 1);
+    const shown = await world.say('what do you remember');
+    expect(textOf(shown?.cards ?? []).title).toBe('What I remember');
+    return world;
+  }
+
+  it('is nothing after "remember that" with nothing to remember: the sequence of the report', async () => {
+    const { store, say } = await listedOne();
+    const told = await say('remember that');
+    expect(statusOf(told?.cards ?? []).title).toBe('What should I remember?');
+
+    expect(await say('forget that')).toBeNull();
+    expect(texts(store)).toEqual(['my cat is called Mo']);
+  });
+
+  it.each([
+    ['not understood', 'remember that', null],
+    ['a secret', 'remember that my password is hunter2', null],
+    ['full', 'remember that my dog is called Bo', 'full'],
+    ['invalid', 'remember that my dog is called Bo', 'invalid'],
+  ] as const)(
+    'is nothing after words that the memory did not keep (%s)',
+    async (_what, words, refuse) => {
+      const { store, say } = await listedOne();
+      store.refuse = refuse;
+      const told = await say(words);
+      expect(told).not.toBeNull();
+      store.refuse = null;
+
+      expect(await say('forget that')).toBeNull();
+      expect(texts(store)).toEqual(['my cat is called Mo']);
+    },
+  );
+
+  it('is nothing after a request for everything to be forgotten, which is answered by where to do it', async () => {
+    const { store, say } = await listedOne();
+    const told = await say('forget everything');
+    expect(statusOf(told?.cards ?? []).title).toBe('Forgetting everything is done in Settings');
+
+    expect(await say('forget that')).toBeNull();
+    expect(texts(store)).toEqual(['my cat is called Mo']);
+  });
+
+  it('is nothing after words that were refused in read-only mode, and when the mode is over', async () => {
+    const { store, readOnly, say } = await listedOne();
+    readOnly.on = true;
+    const told = await say('remember that my dog is called Bo');
+    expect(statusOf(told?.cards ?? []).title).toBe('Read-only mode is on');
+    readOnly.on = false;
+
+    expect(await say('forget that')).toBeNull();
+    expect(texts(store)).toEqual(['my cat is called Mo']);
+  });
+
+  it('is nothing after words that were refused in a private session, and when the session is over', async () => {
+    const { store, say } = await listedOne();
+    store.private = true;
+    const told = await say('remember that my dog is called Bo');
+    expect(statusOf(told?.cards ?? []).title).toBe('This is a private session');
+    store.private = false;
+
+    expect(await say('forget that')).toBeNull();
+    expect(texts(store)).toEqual(['my cat is called Mo']);
+  });
+
+  it('is nothing after the answer that the memory is off, and when it is on again', async () => {
+    const { store, say } = await listedOne();
+    store.enabled = false;
+    const told = await say('remember that my dog is called Bo');
+    expect(statusOf(told?.cards ?? []).title).toBe('Memory is off');
+    store.enabled = true;
+
+    expect(await say('forget that')).toBeNull();
+    expect(texts(store)).toEqual(['my cat is called Mo']);
+  });
+
+  it('is nothing after the answer that the memory cannot be read, and when it can be again', async () => {
+    const { store, say } = await listedOne();
+    store.state = 'locked';
+    const told = await say('what do you remember');
+    expect(statusOf(told?.cards ?? []).title).toBe('I cannot open my memory');
+    store.state = 'ready';
+
+    expect(await say('forget that')).toBeNull();
+    expect(texts(store)).toEqual(['my cat is called Mo']);
+  });
+
+  it('is nothing in read-only mode either: no answer that the mode is read-only, when there is nothing that "that" is about', async () => {
+    const { store, readOnly, say } = await listedOne();
+    await say('remember that');
+    readOnly.on = true;
+
+    expect(await say('forget that')).toBeNull();
+    expect(texts(store)).toEqual(['my cat is called Mo']);
+  });
+
+  it('leaves the numbers of the list as they were: "forget number 1" forgets the memory of the list', async () => {
+    const { store, say } = await listedOne();
+    await say('remember that');
+    expect(await say('forget that')).toBeNull();
+
+    const forgotten = await say('forget number 1');
+    expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual([]);
+  });
+
+  it('is the list again when the user asks for it again: what is shown anew is what "that" is about', async () => {
+    const { store, say } = await listedOne();
+    await say('remember that');
+    await say('what do you remember');
+
+    const forgotten = await say('forget that');
+    expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual([]);
+  });
+
+  it('is the memory that was kept after the words that were refused, and not nothing', async () => {
+    const { store, say } = await listedOne();
+    await say('remember that');
+    await say('remember that my dog is called Bo');
+
+    const forgotten = await say('forget that');
+    expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual(['my cat is called Mo']);
+  });
+
+  it('keeps what "that" meant when the request that was refused was stopped: its answer was never shown, and the list is the last thing that the user saw', async () => {
+    const { store, say } = await listedOne();
+    const stopped = new AbortController();
+    stopped.abort();
+    await say('remember that', AT, stopped.signal);
+    await say('forget everything', AT, stopped.signal);
+
+    const forgotten = await say('forget that');
+    expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual([]);
   });
 });
