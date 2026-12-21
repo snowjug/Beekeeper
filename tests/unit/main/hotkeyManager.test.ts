@@ -370,5 +370,53 @@ describe('HotkeyManager', () => {
       expect(status.capture).toMatchObject({ accelerator: 'Ctrl+Alt+K', registered: false });
       expect(shortcuts.callbacks.has('Alt+Shift+S')).toBe(false);
     });
+
+    // c-cor 160533 F1 [P1]: each shortcut was let go of and registered in turn, so that of two that the settings swapped the first found its new combination still held by the second, was not
+    // registered, and was never tried again (its recorded combination was the one that the settings say).
+    it('puts two shortcuts that the settings swapped each where the settings say, and both work', () => {
+      const { manager, stored, trigger } = setup();
+      manager.registerAll();
+      stored.assistant = 'Alt+Shift+C';
+      stored.circle = 'Ctrl+Shift+Space';
+
+      const status = manager.reconcile();
+
+      expect(status.assistant).toEqual({ accelerator: 'Alt+Shift+C', registered: true });
+      expect(status.circle).toEqual({ accelerator: 'Ctrl+Shift+Space', registered: true });
+      shortcuts.callbacks.get('Alt+Shift+C')?.();
+      expect(trigger).toHaveBeenLastCalledWith('assistant');
+      shortcuts.callbacks.get('Control+Shift+Space')?.();
+      expect(trigger).toHaveBeenLastCalledWith('circle');
+      expect(shortcuts.callbacks.size).toBe(4);
+
+      // Nothing is left to do for the next one.
+      shortcuts.register.mockClear();
+      shortcuts.unregister.mockClear();
+      manager.reconcile();
+      expect(shortcuts.register).not.toHaveBeenCalled();
+      expect(shortcuts.unregister).not.toHaveBeenCalled();
+    });
+
+    it('puts three shortcuts that the settings passed round each where the settings say, and leaves the fourth alone', () => {
+      const { manager, stored, trigger } = setup();
+      manager.registerAll();
+      stored.assistant = 'Alt+Shift+C';
+      stored.circle = 'Alt+Shift+S';
+      stored.capture = 'Ctrl+Shift+Space';
+
+      const status = manager.reconcile();
+
+      expect(status.assistant).toMatchObject({ accelerator: 'Alt+Shift+C', registered: true });
+      expect(status.circle).toMatchObject({ accelerator: 'Alt+Shift+S', registered: true });
+      expect(status.capture).toMatchObject({ accelerator: 'Ctrl+Shift+Space', registered: true });
+      expect(status.dictation).toMatchObject({ accelerator: 'Alt+Shift+D', registered: true });
+      shortcuts.callbacks.get('Alt+Shift+S')?.();
+      expect(trigger).toHaveBeenLastCalledWith('circle');
+      shortcuts.callbacks.get('Control+Shift+Space')?.();
+      expect(trigger).toHaveBeenLastCalledWith('capture');
+      shortcuts.callbacks.get('Alt+Shift+C')?.();
+      expect(trigger).toHaveBeenLastCalledWith('assistant');
+      expect(shortcuts.callbacks.size).toBe(4);
+    });
   });
 });

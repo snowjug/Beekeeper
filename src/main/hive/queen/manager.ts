@@ -32,7 +32,7 @@ import type { StepOutcome } from '../tools/executor';
 import { observationOf } from '../tools/observation';
 import type { UserQuestions } from '../tools/ports';
 import type { ApprovedRun } from '../workflows/approvals';
-import type { RecordedCall, TaskRecord } from '../workflows/collect';
+import { OVERSIZED_ARGUMENTS, type RecordedCall, type TaskRecord } from '../workflows/collect';
 import { runWorkflow, type RunSummary } from '../workflows/runner';
 import {
   runPlan,
@@ -51,7 +51,7 @@ const DEFAULT_KEEP = 10;
 const SHOWN_CHARS = 80;
 /**
  * The most characters of the arguments of a call that are kept for the draft of a workflow. A step of a workflow holds at most twenty texts of 2,000 characters, so a call with more is not one that
- * a workflow could hold: it is kept with no arguments, and the collector says that it could not be read, and the memory that a task takes is bounded (ten tasks of forty calls).
+ * a workflow could hold: it is kept with arguments that are no JSON (`OVERSIZED_ARGUMENTS`), and the collector says that it could not be read, and the memory that a task takes is bounded (ten tasks of forty calls).
  */
 const MAX_RECORDED_ARGUMENT_CHARS = 50_000;
 
@@ -617,12 +617,20 @@ export class TaskManager {
 
   /**
    * The switch of the workflows or the private session changed (told by whoever changes it): what was kept for a draft is let go, and the task that runs keeps nothing more for one, also when
-   * the change was undone before the task was over (a private session that began and ended, a switch that was turned off and on): what such a task did is not what the user let be kept.
+   * the change was undone before the task was over (a private session that began and ended, a switch that was turned off and on): what such a task did is not what the user let be kept. A task that
+   * finished and was offered to be kept is offered no more, and its card is told, so that its button is not there to answer "this task can no longer be kept".
    */
   captureChanged(): void {
     this.records.clear();
     const run = this.active;
     if (run !== null) run.captures = false;
+    for (const [index, kept] of this.finished.entries()) {
+      if (kept.saveable !== true) continue;
+      const view = snapshot(kept);
+      delete view.saveable;
+      this.finished[index] = view;
+      this.tell(snapshot(view), false);
+    }
   }
 
   /** Cancels the task that runs, for the quit of the app, and waits for it to end. */
@@ -1005,7 +1013,8 @@ export class TaskManager {
   private recordCall(run: Run, call: ToolCall, outcome: StepOutcome): void {
     run.calls.push({
       tool: call.name,
-      arguments: call.arguments.length > MAX_RECORDED_ARGUMENT_CHARS ? '' : call.arguments,
+      arguments:
+        call.arguments.length > MAX_RECORDED_ARGUMENT_CHARS ? OVERSIZED_ARGUMENTS : call.arguments,
       status: outcome.status,
     });
   }
@@ -1028,10 +1037,14 @@ export class TaskManager {
   }
 
   private emit(run: Run): void {
-    const view = snapshot(run.view);
+    this.tell(snapshot(run.view), run.isPrivate);
+  }
+
+  /** Tells the listeners of a view of a task, as it is now. One that fails is logged and does not keep the others from being told. */
+  private tell(view: TaskView, isPrivate: boolean): void {
     for (const listener of [...this.listeners]) {
       try {
-        listener(view, { isPrivate: run.isPrivate });
+        listener(view, { isPrivate });
       } catch (error) {
         this.deps.logger.warn('A listener of the task view failed', failureForLog(error));
       }

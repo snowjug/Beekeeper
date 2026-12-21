@@ -78,7 +78,9 @@ architecture is built around "renderers cannot do anything the main process has 
   runner asks that setting for every provider that it tries, so turning it off holds for the very next request, and a fallback from a model
   on this PC to one in the cloud is held to it too. A task whose model was given them is treated as one that read text that looks like
   orders: every step of it that changes something asks for your click, the audit log notes that they were given and to whom (never what
-  they say), and the card of the task names every model in the cloud that had them, once each. No other service is sent any of it. What was forgotten, or
+  they say), and the card of the task names every model in the cloud that had them, once each (a provider that is edited in Settings while the
+  task runs is the place that it is now: a server on this PC changed to an address in the cloud is named, and the task marked, as any other
+  model in the cloud). No other service is sent any of it. What was forgotten, or
   switched off, is not used again: the block of memories that a request carries is good only while the memory is as it was when the block
   was made (a forget, forgetting all, starting afresh, the switch and a private session each change it, and so does a forget that was asked
   for and still waits for its turn; the switch and the private session are told to the memory by whoever changes them, so that a private session that begins and
@@ -89,9 +91,12 @@ architecture is built around "renderers cannot do anything the main process has 
   another block: what was said before the forget stays kept from every model, whatever is given after it. Forgetting all names the list
   that you confirmed (a digest of the ids and versions of its memories,
   no word of them) and is refused when the memory is another list by the time it is asked. On Windows the new file is put in place by `MoveFileExW` with
-  `MOVEFILE_WRITE_THROUGH` (kernel32, through koffi, loaded when the first file is put in place, for the files of the memory and of the workflows alike),
-  which does not return until the move is on the disk, so that nothing is flushed after it and "kept" and "forgotten" are said after it; a move that fails is an
-  I/O failure and the old file is still there. Where it cannot be loaded, and off Windows, the file is renamed and then flushed (the folder where one can be opened,
+  `MOVEFILE_WRITE_THROUGH` (kernel32, through koffi, loaded when the first file is put in place, for the files of the memory and of the workflows alike), and the
+  folder that holds it is then opened (`CreateFileW`, for writing, as a folder) and flushed (`FlushFileBuffers`) and closed, so that nothing is flushed after both and
+  "kept" and "forgotten" are said after both. The flag alone is not enough: Windows promises the disk for a move "performed as a copy and delete operation", and the replace of a
+  file in its own folder is a change of the entry of the folder, which is on the disk when the folder is flushed. A move that fails is an
+  I/O failure and the old file is still there; a folder that cannot be opened or flushed after the move was made is an outcome that is not known (the new file is in place, and the move
+  is not made again). Where it cannot be loaded or bound, and off Windows, the file is renamed and then flushed (the folder where one can be opened,
   and on Windows the file, which does not promise that the rename itself is on the disk): a flush that fails is told as an outcome that is not known, and a power
   loss right after "Forgotten" may then still bring back the older file on a drive that misreports its cache (not run on Windows, see ME-01 in
   `docs/WINDOWS-VERIFICATION.md`). A temporary file that a write which was cut off left behind (an older memory, sealed with the same
@@ -103,7 +108,8 @@ architecture is built around "renderers cannot do anything the main process has 
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
   in Settings > Workflows. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
-  window that asked, so that it cannot be clicked past), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
+  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, the assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens
+  nothing, and each of the three channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
   the window closes it). The text of the window is made in the main process from a review of the one frozen copy of the workflow (`reviewWorkflow`: what each
@@ -839,7 +845,8 @@ architecture is built around "renderers cannot do anything the main process has 
   1,500 characters, and control characters are removed before they are sent.
 - **What a taken-over assistant window could do, and what it could not.** The assistant window is where you type and
   click, so it holds that much authority over the IPC: it can send a request and answer a question that the main
-  process asked, as you can, and a confirmation card is a click in that window and not a dialog of Windows. Beekeeper
+  process asked, as you can, and a confirmation card is a click in that window and not a dialog of Windows (the one exception is a workflow, which is run or kept
+  only on a yes in a message box of Windows that a page cannot press: see the paragraph about workflows, above). Beekeeper
   does not claim that such a window cannot be taken over; it makes that hard and limits what it would bring. No text
   of a model, a page, a file or a screen reaches a window as code (markdown is shown without raw HTML, nothing is put in
   as HTML, and the policy allows scripts of the app only), every message is validated in the main process, a question
@@ -847,7 +854,7 @@ architecture is built around "renderers cannot do anything the main process has 
   programs that are never touched, the places that are protected, read-only mode, the level, the stop) is decided in the
   main process and not in the window, so a window cannot lift any of them: it can only say yes to what was asked. A
   system dialog for every irreversible step would put even that yes out of the reach of a window, at the cost of a
-  dialog for each of them; Beekeeper does not do that now, and says so here.
+  dialog for each of them; Beekeeper does that for workflows and for nothing else yet, and says so here.
 - **Everyday tools (HiveTools): the search for files and folders.** It is off until you turn it on (Settings > Tools); the
   switch is read again by the one service that the bar and the Queen both end in (the bar's "find ..." and the tool
   `search_files`), so no way in can forget to ask, and so is Settings > Guardian > Your files: "never" is never, for the bar as

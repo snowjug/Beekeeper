@@ -16,6 +16,10 @@ import type { SecretCipher } from '@main/services/secureKeys';
 const native = vi.hoisted(() => ({
   /** What was asked of `MoveFileExW`: the two paths and the flags. */
   calls: [] as Array<{ from: string; to: string; flags: number }>,
+  /** The folders that were opened to be flushed after a move, how many handles were flushed, and how many were closed. */
+  folders: [] as string[],
+  flushes: 0,
+  closes: 0,
   /** How many times the native module was loaded. */
   loads: 0,
   /** Whether the machine that runs the tests is Windows: the platform is made Windows below, and its paths are not. */
@@ -36,14 +40,34 @@ vi.mock('@main/system/win32', async (original) => {
       native.loads += 1;
       return Promise.resolve({
         load: () => ({
-          func: (definition: string) =>
-            definition.includes('MoveFileExW')
-              ? (from: string, to: string, flags: number) => {
-                  native.calls.push({ from: local(from), to: local(to), flags });
-                  renameSync(local(from), local(to));
-                  return 1;
-                }
-              : () => 0,
+          func: (definition: string) => {
+            if (definition.includes('MoveFileExW')) {
+              return (from: string, to: string, flags: number) => {
+                native.calls.push({ from: local(from), to: local(to), flags });
+                renameSync(local(from), local(to));
+                return 1;
+              };
+            }
+            if (definition.includes('CreateFileW')) {
+              return (path: string) => {
+                native.folders.push(local(path));
+                return 7;
+              };
+            }
+            if (definition.includes('FlushFileBuffers')) {
+              return () => {
+                native.flushes += 1;
+                return 1;
+              };
+            }
+            if (definition.includes('CloseHandle')) {
+              return () => {
+                native.closes += 1;
+                return 1;
+              };
+            }
+            return () => 0;
+          },
         }),
       });
     },
@@ -67,6 +91,9 @@ let dir: string;
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'beekeeper-move-'));
   native.calls.length = 0;
+  native.folders.length = 0;
+  native.flushes = 0;
+  native.closes = 0;
   native.loads = 0;
   platformIs('win32');
 });
@@ -100,7 +127,7 @@ function spied(): { fs: DiskFs; renamed: string[] } {
 }
 
 describe('the files of the memory, as the factory makes them', () => {
-  it('are put in place by MoveFileExW with write-through, and nothing is loaded before the first write', async () => {
+  it('are put in place by MoveFileExW with write-through, followed by the flush of their folder, and nothing is loaded before the first write', async () => {
     const files = createDiskMemoryFiles(dir);
     expect(native.loads).toBe(0);
 
@@ -117,6 +144,9 @@ describe('the files of the memory, as the factory makes them', () => {
       join(dir, 'memory.bin'),
       join(dir, 'memory.bin'),
     ]);
+    // c-win 144533 F2 [P1]: the flag promises the disk only for a move made as a copy and a delete, so the folder that holds the new name is flushed after each move.
+    expect(native.folders).toEqual([dir, dir]);
+    expect([native.flushes, native.closes]).toEqual([2, 2]);
     expect(basename(native.calls[0]?.from ?? '')).toMatch(/^memory\.bin\.[0-9a-f]{12}\.tmp$/);
     expect(readFileSync(join(dir, 'memory.bin'), 'utf8')).toBe('sealed again');
   });
@@ -145,7 +175,7 @@ describe('the files of the memory, as the factory makes them', () => {
 });
 
 describe('the files of the workflows, as the factory makes them', () => {
-  it('are put in place by MoveFileExW with write-through, and nothing is loaded before the first write', async () => {
+  it('are put in place by MoveFileExW with write-through, followed by the flush of their folder, and nothing is loaded before the first write', async () => {
     mkdirSync(dir, { recursive: true });
     const files = createDiskWorkflowFiles(dir);
     expect(native.loads).toBe(0);
@@ -162,6 +192,8 @@ describe('the files of the workflows, as the factory makes them', () => {
       join(dir, 'workflows.json'),
       join(dir, 'workflow-history.json'),
     ]);
+    expect(native.folders).toEqual([dir, dir]);
+    expect([native.flushes, native.closes]).toEqual([2, 2]);
     expect(readFileSync(join(dir, 'workflows.json'), 'utf8')).toBe('the workflows');
     expect(readFileSync(join(dir, 'workflow-history.json'), 'utf8')).toBe('the history');
   });

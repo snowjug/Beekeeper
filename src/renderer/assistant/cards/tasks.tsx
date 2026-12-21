@@ -291,7 +291,7 @@ export const KEEP_WORDS: Readonly<Record<WorkflowSaveTaskRefusal, string | null>
   'too-long': 'This workflow is too long to confirm in the windows of Windows, so it was not kept.',
   declined: null,
   changed: 'What you were asked about is not what is there any more, so the task was not kept.',
-  full: 'You have as many workflows as Beekeeper keeps. Delete one in Settings > Workflows first.',
+  full: 'You have as many workflows as Beekeeper keeps, and Settings > Workflows cannot delete one yet. To make room, quit Beekeeper and delete the folder %APPDATA%\\Beekeeper\\workflows (all your workflows go with it).',
   unreadable: 'The file of your workflows cannot be read right now, so the task was not kept.',
   failed: 'The task could not be written to your disk, so it was not kept.',
   unknown: 'It is not known whether the task was kept. Look in Settings > Workflows.',

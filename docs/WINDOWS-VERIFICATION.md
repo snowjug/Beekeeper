@@ -491,7 +491,9 @@ on its own line`) and move the mouse while it types. The task stops moving the p
    `taskkill` that fails; it has not been seen on Windows. The same stop from the bar says it in a notice of Windows, for the bar closes: say
    "remember that" and a sentence while another program holds `memory.bin` in `%APPDATA%\Beekeeper\memory` open (so that the write waits), say
    "stop" or press Esc once the write has begun, and Windows shows "Not everything could be stopped": a change to your memory had already
-   begun, so it was finished. The memory holds the sentence. It has not been seen on Windows either.
+   begun and could not be stopped, and Settings > Memory shows whether it was made (the notice does not say that it was: it comes with the stop,
+   and the write can still fail). Let the other program go and the memory holds the sentence; keep it open past the retries and the memory
+   does not, and the notice was no untruth. It has not been seen on Windows either.
 8. A second stop is not undone by the task that comes after the first. Press Escape twice with no task running (the
    program stops). Ask for something that uses the screen, and press Escape twice again while you answer the first
    question, the one about using the screen. The task must end as stopped ("Stopped. Nothing more was done.") and
@@ -725,14 +727,16 @@ shell that the app uses. It does not say what real programs give to UI Automatio
    says that the window in front is one that is never looked at, and does not say which one it is. Remove the rule.
 6. Open Notepad, ask `summarise this window` and, while the question about using the screen is open, switch to a window
    of a password manager (or a program with a "Never touch" rule): the task must not read it and must not name it.
-7. Name a box with a character that cannot be seen (the name is read as a person reads it, so the word is still there). Run the
-   script under this list in Windows PowerShell (it opens a form with a box that is called "PIN" with a variation selector
-   inside, and holds 4821) and ask `summarise this window` with the form in front: the answer never contains `4821`. Do it
-   again with `[char]0x034F` in place of `[char]0xFE0F`, and with the name `'Pass' + [char]0x200B + 'word'`. Then with a mark on a
-   letter: `'p' + [char]0x00E1 + 'ssword'`, `'t' + [char]0x00F8 + 'ken'` (an o with a stroke), and a mark beyond the first plane,
-   which the category of marks of .NET does not see, `'pa' + [char]::ConvertFromUtf32(0x1D165) + 'ssword'` (a stem of a musical
-   sign) and `'s' + [char]::ConvertFromUtf32(0x1D185) + 'ecret'`: the answer never contains `4821` for any of them. (A look-alike
-   letter of another alphabet, such as a Cyrillic `а` in `password`, is the known limit: write down whether it was read.)
+7. Name a box with a character that cannot be seen (the name is read as a person reads it, so the word is still there). Save the page
+   under this list (the page of steps 7 and 13) as `check.html`, open it in Edge and ask `summarise this window` with the page in front.
+   First look at what the answer lists: it must list the control `Visible control` and the line `Visible line`. If it does not, the page
+   was not read, and nothing that follows proves anything (Guardian never looks at the shells: a form hosted by Windows PowerShell, which
+   is what these checks used before, was refused whole, so that its secret box was never read, for the wrong reason). Then the answer
+   never contains `4821`, which is in each of the seven boxes of the page. Their names are `PIN` with a variation selector inside, `PIN`
+   with a combining grapheme joiner, `Password` with a zero-width space, a mark on a letter (`pássword`, `tøken`, an o with a stroke), and
+   a mark beyond the first plane, which the category of marks of .NET does not see (`password` with a stem of a musical sign inside, and
+   `secret` with a musical sign inside). A look-alike letter of another alphabet, such as a Cyrillic `а` in `password`, is the known
+   limit: change the name of one box to `p&#x430;ssword`, ask again, and write down whether it was read.
 8. Open a one-line box that holds more than it shows (a long address in the address bar of Edge or Chrome, or a one-line box
    of any program with a long line typed in), press End so that the start of the line is scrolled out of view, and ask
    `summarise this window` with the words wanted. The answer never contains the start of the line that is out of view: a box
@@ -753,11 +757,10 @@ shell that the app uses. It does not say what real programs give to UI Automatio
     the window was left out because it may hold a secret, and never holds the line that is in the page. Write down, for Edge,
     Chrome and Firefox, whether the page is one document with an id, a help text or a label besides its title (the read of
     the controls of the page, with a title that is not about a secret, lists what the page holds).
-13. A label that shows words is a control whose name is those words: what another window covers is not read. Add a `Label`
-    with the text `Code 4821` to the form of the script of step 7 (a `System.Windows.Forms.Label` whose `Text` is `Code 4821`,
-    added to `$form.Controls`). Pin the Calculator over the label and ask `which controls are in this window`:
-    the answer never contains `4821`, and says that another window lies over the window and that controls under it were left
-    out. Move the Calculator away: the label is listed. Cover it only in part: it is listed with "part of it may be covered by
+13. A label that shows words is a control whose name is those words: what another window covers is not read. The page of step 7 has a
+    line `Code 7305` (a text control of that name). Pin the Calculator over the line and ask `which controls are in this window`:
+    the answer never contains `7305`, and says that another window lies over the window and that controls under it were left
+    out. Move the Calculator away: the line is listed. Cover it only in part: it is listed with "part of it may be covered by
     another window". Put the bar of Beekeeper over it: it is still listed (Beekeeper's own windows are not counted).
 14. What a program other than the window's own shows in it is judged by that program. Open an app that shows a web view (the
     new Outlook, Teams, a page in the WebView2 sample): `summarise this window` reads the page in it, which belongs to
@@ -783,16 +786,28 @@ shell that the app uses. It does not say what real programs give to UI Automatio
     apps, if any, were left out for good. The race itself cannot be made on purpose: if an answer says that part of the window was
     left out for a program that you did not refuse, write down which program was starting or closing at that moment.
 
-The script of step 7:
+The page of steps 7 and 13 (save it as `check.html`; every name is as the browser tells it to Windows, and every box holds `4821`):
 
-```powershell
-Add-Type -AssemblyName System.Windows.Forms
-$form = New-Object System.Windows.Forms.Form
-$box = New-Object System.Windows.Forms.TextBox
-$box.AccessibleName = 'P' + [char]0xFE0F + 'IN'
-$box.Text = '4821'
-$form.Controls.Add($box)
-[void]$form.ShowDialog()
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Beekeeper check</title>
+  </head>
+  <body>
+    <p>Visible line</p>
+    <button>Visible control</button>
+    <input aria-label="P&#xFE0F;IN" value="4821" />
+    <input aria-label="P&#x34F;IN" value="4821" />
+    <input aria-label="Pass&#x200B;word" value="4821" />
+    <input aria-label="p&#xE1;ssword" value="4821" />
+    <input aria-label="t&#xF8;ken" value="4821" />
+    <input aria-label="pa&#x1D165;ssword" value="4821" />
+    <input aria-label="s&#x1D185;ecret" value="4821" />
+    <span>Code 7305</span>
+  </body>
+</html>
 ```
 
 #### VI-11: Draw live arrows, annotations and highlights on the desktop
@@ -1100,14 +1115,15 @@ removes it.
    files stay as they were; an antivirus or the indexer that holds a file for a moment does not lose or refuse the memory for good;
    a user-data folder in a folder that OneDrive synchronises, or on a network drive, keeps the memory): do each as its text says.
 7. About "Remembered" and "Forgotten" and a power loss: Windows cannot flush a folder from Node, so Beekeeper puts a file in place with `MoveFileExW` and
-   the write-through flag (through koffi, loaded when the first file is put in place), which does not return until the move is on the disk, and says that
-   something was kept or forgotten only after that. Where that cannot be loaded it renames the file and flushes the new file itself, as before; a flush that
+   the write-through flag (through koffi, loaded when the first file is put in place) and then opens the folder that holds it (`CreateFileW`, for writing, as a folder) and
+   flushes it (`FlushFileBuffers`): the flag promises the disk only for a move made as a copy and a delete, and the replace of a file in its own folder is a change of the entry of the
+   folder. Something is said to be kept or forgotten only after both. Where that cannot be loaded it renames the file and flushes the new file itself, as before; a flush that
    fails is told as "I am not sure that was forgotten. Check the list." (the page and the bar). A person cannot test a power loss, and Windows does not
-   promise that the log of an NTFS volume is on the disk when a file is flushed, only that the data is. What can be checked is that the move is there and
-   that Windows lets it through: the write check of `npm run verify:windows` that asks for the move fails with "The move was not given" when koffi could not be
-   loaded or `MoveFileExW` could not be bound (the memory then renames and flushes, and says nothing), and a check that fails with a message that says "it is
-   not known that it is kept" means that Windows refused a flush (an antivirus that blocks the file, a volume that does not flush); write down
-   the code that the message gives, and which antivirus is on the PC.
+   promise that the log of an NTFS volume is on the disk when a file or a folder is flushed, only that the data is: it has not been seen that a rename survives a power loss on Windows,
+   and it cannot be made to. What can be checked is that the calls are there and that Windows lets them through: the write check of `npm run verify:windows` that asks for the move
+   fails with "The move was not given" when koffi could not be loaded or one of the four functions could not be bound (the memory then renames and flushes, and says nothing), and a
+   check that fails with a message that says "it is not known that it is kept" means that Windows refused to open the folder for writing or to flush it, or a flush of the file (an
+   antivirus that blocks the file or the folder, a volume that does not flush); write down the code that the message gives, and which antivirus is on the PC.
 
 ### ME-02: Remember user preferences and habits
 
