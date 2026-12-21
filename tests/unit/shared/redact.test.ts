@@ -1636,6 +1636,103 @@ describe('redactString, against a name that is longer than what was read of a na
   });
 });
 
+// c-adv 235415 F1 (P0): `BEARER` hid a credential of twelve characters or more, and no name of a credential was `Authorization`: a Basic credential of a short password (the
+// base64 of `ali:pw` is eight characters) and a Bearer token of five went into the audit log whole. The header that carries a credential hides the credential however short it is:
+// the scheme stays, for it says what kind of credential it was, and the name and the separator stay as they were written.
+describe('redactString, against the header that carries a credential, whatever the length of the credential (c-adv 235415 F1)', () => {
+  const BASIC = Buffer.from('ali:pw').toString('base64');
+
+  it.each([
+    ['Basic', BASIC],
+    ['Bearer', 't0ken'],
+    ['bearer', 'T0KEN'],
+    ['Token', 'abc'],
+    ['ApiKey', 'k'],
+    ['Basic', `${BASIC}${BASIC}${BASIC}`],
+  ])(
+    'hides the credential of an Authorization header of %s, short or long: %j',
+    (scheme, credential) => {
+      const header = `Authorization: ${scheme} ${credential}`;
+      expect(redactString(header)).toBe(`Authorization: ${scheme} [redacted]`);
+      expect(redactString(`Proxy-${header}`)).toBe(`Proxy-Authorization: ${scheme} [redacted]`);
+      expect(redactString(`authorization=${scheme} ${credential}`)).toBe(
+        `authorization=${scheme} [redacted]`,
+      );
+    },
+  );
+
+  it.each([
+    [
+      `curl -H "Authorization: Bearer t0ken" https://api.example.com/x`,
+      `curl -H "Authorization: Bearer [redacted]" https://api.example.com/x`,
+    ],
+    [
+      `curl -H 'Authorization: Basic ${BASIC}' https://api.example.com/x`,
+      `curl -H 'Authorization: Basic [redacted]' https://api.example.com/x`,
+    ],
+    [`{"Authorization": "Bearer t0ken"}`, `{"Authorization": "Bearer [redacted]"}`],
+    [`{"authorization":"Basic ${BASIC}","x":1}`, `{"authorization":"Basic [redacted]","x":1}`],
+    [`{\\"Authorization\\":\\"Bearer t0ken\\"}`, `{\\"Authorization\\":\\"Bearer [redacted]\\"}`],
+    [
+      `GET /x HTTP/1.1\nAuthorization: Bearer t0ken\nHost: example.com`,
+      `GET /x HTTP/1.1\nAuthorization: Bearer [redacted]\nHost: example.com`,
+    ],
+    [`Authorization: Bearer t0ken, then retry`, `Authorization: Bearer [redacted] then retry`],
+  ])('keeps what stands round the header as it was written: %j', (text, hidden) => {
+    expect(redactString(text)).toBe(hidden);
+  });
+
+  it.each([
+    ['a credential with no scheme', 'Authorization: t0ken', 'Authorization: [redacted]'],
+    [
+      'a scheme that is not known, and what follows it',
+      'Authorization: Foo secret1 secret2',
+      'Authorization: [redacted]',
+    ],
+    [
+      'a scheme of several parameters, to the end of the line',
+      'Authorization: Digest username="Mufasa", realm="x", nonce="n0nce", response="r3sp0nse"',
+      'Authorization: Digest [redacted]',
+    ],
+  ])('hides %s', (_what, text, hidden) => {
+    expect(redactString(text)).toBe(hidden);
+  });
+
+  it('hides a credential that is written with escapes, and is not led by the mark that an escape writes', () => {
+    expect(redactString(`{\\u0022Authorization\\u0022:\\u0022Bearer t0ken\\u0022}`)).not.toContain(
+      't0ken',
+    );
+    expect(redactString(`\\u0041uthorization: Basic ${BASIC}`)).not.toContain(BASIC);
+    expect(redactString(`Authorization: Bearer t0ken\\ufdd2&Suffix987654`)).not.toContain('t0ken');
+  });
+
+  it('does not touch the word where it is no header: no colon and no equals sign follow it, or nothing does', () => {
+    for (const text of [
+      'The Authorization header is described in the docs',
+      'Authorization is required for this page',
+      'Authorization:',
+      'Authorization: ',
+      'unauthorized: Bearer is a word',
+    ]) {
+      expect(redactString(text)).toBe(text);
+    }
+  });
+
+  it('says the same again of what it said before: it is read once more as it was left', () => {
+    for (const text of [
+      `Authorization: Bearer t0ken`,
+      `Authorization: Basic ${BASIC}`,
+      `Authorization: [redacted]`,
+    ]) {
+      const once = redactString(text);
+      expect(redactString(once)).toBe(once);
+    }
+    expect(redactString('Authorization: Bearer [redacted]')).toBe(
+      'Authorization: Bearer [redacted]',
+    );
+  });
+});
+
 describe('redactValue', () => {
   it('redacts values under sensitive keys at any depth without mutating the input', () => {
     const input = {

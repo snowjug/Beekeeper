@@ -54,6 +54,15 @@ describe('a secret that is typed in pieces', () => {
     }
   });
 
+  it('refuses a short credential of an Authorization header, as it refuses one that is long', () => {
+    for (const text of [
+      'Authorization: Bearer t0ken',
+      `Authorization: Basic ${Buffer.from('ali:pw').toString('base64')}`,
+    ]) {
+      expect(run(new TypedField(), [type(text)]), text).toEqual({ stoppedAt: 0, why: 'secret' });
+    }
+  });
+
   it('refuses a credential whose name is written with the dotless i or the dotted capital I of Turkish, as it refuses one that is written with an i', () => {
     expect(
       run(new TypedField(), [type('ap\u0131_key='), type('NotARealCredential123456')]),

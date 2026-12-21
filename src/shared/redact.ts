@@ -36,6 +36,37 @@ const MARKED = `${REDACTED}${MARK_CHAR}`;
 
 const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
 /**
+ * The header that carries a credential: `Authorization: Bearer t0ken`, also `Proxy-Authorization`, in a block of headers, in a command (`curl -H "Authorization: ..."`) or in a
+ * JSON text, whether its quotes are escaped or not. The credential is hidden however short it is: a Basic credential is the base64 of `user:password` (eight characters for
+ * `ali:pw`) and a token may have five, and `BEARER` would leave both. A scheme that names a token (`Bearer`, `Basic`, `Token`, ...) stays, for it says what kind of credential
+ * it was, and the credential after it is hidden up to a space, a quote or the end of the line; a scheme that has parameters (`Digest username="...", response="..."`) stays, and
+ * the rest of the line is hidden; any other value, a credential with no scheme or a scheme that is not known, is all of it hidden as far as a quote or the end of the line.
+ */
+const HEADER_QUOTE = String.raw`["'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]`;
+const NOT_A_QUOTE_OR_SPACE = String.raw`[^\s"'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]`;
+const NOT_A_QUOTE_OR_BREAK = String.raw`[^\r\n"'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]`;
+const AUTHORIZATION_HEADER = new RegExp(
+  String.raw`\b(Authorization${HEADER_QUOTE}*[ \t]*[:=][ \t]*${HEADER_QUOTE}*)` +
+    String.raw`(?:(Bearer|Basic|Token|ApiKey|Api-Key|Bot|NTLM|Negotiate)([ \t]+)${NOT_A_QUOTE_OR_SPACE}+` +
+    String.raw`|(Digest|Hawk|OAuth|AWS4-HMAC-SHA256)([ \t]+)[^\r\n]+` +
+    String.raw`|${NOT_A_QUOTE_OR_SPACE}${NOT_A_QUOTE_OR_BREAK}*)`,
+  'gi',
+);
+
+/** What the header is made of, with the credential hidden: the name and what stands before the value as they were written, the scheme when there is one, and a mark. */
+function hideAuthorization(
+  _match: string,
+  head: string,
+  tokenScheme: string | undefined,
+  tokenSpace: string | undefined,
+  paramScheme: string | undefined,
+  paramSpace: string | undefined,
+): string {
+  if (tokenScheme !== undefined) return `${head}${tokenScheme}${tokenSpace ?? ' '}${MARKED}`;
+  if (paramScheme !== undefined) return `${head}${paramScheme}${paramSpace ?? ' '}${MARKED}`;
+  return `${head}${MARKED}`;
+}
+/**
  * What may stand between the two words of the name of a credential (`API key`, `api-key`, `api_key`, `api.key`): any run of what is no letter
  * and no digit, or nothing (`apiKey`). No list of the separators is kept, for a list that lacks one lets a secret through (a dash has dozens
  * of forms in Unicode, and a person writes a space). It has no equals sign and no colon: they stand between a name and its value, and a name
@@ -286,6 +317,7 @@ function redactNamed(input: string): string {
  */
 function redactPlain(input: string): string {
   const shaped = input
+    .replace(AUTHORIZATION_HEADER, hideAuthorization)
     .replace(BEARER, (_match, scheme: string) => `${scheme} ${MARKED}`)
     .replace(OPENAI_STYLE, MARKED)
     .replace(KNOWN_TOKEN, MARKED)

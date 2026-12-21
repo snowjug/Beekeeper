@@ -258,6 +258,25 @@ describe('a step the policy allows', () => {
     },
   );
 
+  // c-adv 235415 F1 (P0): the credential of an Authorization header that is short (a Basic credential of a short password, a token of five characters) was written into the
+  // audit log with the instruction of the task.
+  it.each([
+    ['Basic', Buffer.from('ali:pw').toString('base64')],
+    ['Bearer', 't0ken'],
+  ])(
+    'does not write a short %s credential of an Authorization header into the audit log from the instruction of a task',
+    (scheme, credential) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({
+        taskId: 't1',
+        actor: 'queen',
+        instruction: `Authorization: ${scheme} ${credential}`,
+      });
+      expect(entries()[0]?.summary).toBe(`Authorization: ${scheme} [redacted]`);
+      expect(JSON.stringify(entries())).not.toContain(credential);
+    },
+  );
+
   // c-adv 191843 F3 and F4 (P0): a private key longer than 12,000 characters, and a value in quotes longer than 100,000, were each hidden as far as
   // what was read and no further, and what came after that point (which the cut of the audit to 200 characters could then bring into view) went
   // into the log. F3 (the armour of a PGP key, whose header has a version in it with dots, and whose end is cut off) was not reproduced on the
