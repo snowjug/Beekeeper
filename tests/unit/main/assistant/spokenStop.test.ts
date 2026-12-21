@@ -2,7 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { SettingsSchema } from '@shared/settings';
 import { allCommands, createCommandEngine } from '@main/commands';
 import type { CommandServices } from '@main/commands/types';
-import { AssistantService, type QueenPort } from '@main/assistant/assistantService';
+import {
+  AssistantService,
+  type AnswerStreamer,
+  type QueenPort,
+} from '@main/assistant/assistantService';
 import { createUiBridge, type UiBridgeDeps } from '@main/assistant/uiBridge';
 import { EmergencyStop, StopError, type StopResult } from '@main/guardian/stop';
 import { STOP_OPERATIONS } from '@main/guardian/stopReport';
@@ -62,6 +66,8 @@ interface WorldOptions {
   confirmations?: boolean;
   /** What is asked, besides the Queen, of whether something that a stop would end is under way. By default the confirmations say it. */
   stoppable?: () => boolean;
+  /** A model is configured, and the answer that it streams is one that does not end by itself: only a stop (or the end of the test) ends it. */
+  streams?: boolean;
 }
 
 /**
@@ -134,12 +140,23 @@ function world(options: WorldOptions = {}) {
   const stoppable =
     options.stoppable ??
     (confirmations === null ? undefined : () => confirmations.activeCount() > 0);
+  const streamer: AnswerStreamer | null =
+    options.streams === true
+      ? {
+          isConfigured: () => true,
+          modelName: () => 'local-model',
+          stream: (_request, signal) =>
+            new Promise<void>((resolve) => {
+              signal.addEventListener('abort', () => resolve(), { once: true });
+            }),
+        }
+      : null;
   const service = new AssistantService({
     engine: createCommandEngine({ modules: allCommands, logger }),
     getServices: () => services,
     getSettings: () => SettingsSchema.parse({}),
     logger,
-    streamer: null,
+    streamer,
     emitStream: vi.fn(),
     ...(memory === null ? {} : { memory: memory.assistant }),
     ...(queen === null ? {} : { queen }),
@@ -153,6 +170,9 @@ function world(options: WorldOptions = {}) {
     stop.register({ id: STOP_OPERATIONS.confirmations, cancel: () => confirmations.stopAll() });
   }
   stop.register({ id: STOP_OPERATIONS.memory, cancel: () => service.cancelMemory() });
+  if (streamer !== null) {
+    stop.register({ id: STOP_OPERATIONS.streams, cancel: () => service.cancelStreams() });
+  }
   /** A task of the Queen begins: the emergency stop can end it, and she says that one is under way. */
   const begin = (id: string) => {
     state.running = true;
@@ -524,4 +544,55 @@ describe('a stop that is also a request of the memory, while a confirmation wait
     await showMemories(w, ['my cat is Mo']);
     return w;
   }
+});
+
+// c-adv 021346 F4 [P1]: the guard of the memory knew the tasks of the Queen and the confirmations, and not an answer that a model is streaming: "forget that", said to
+// end the answer, was taken by the memory as well (the stop aborted the answer, and then the memory forgot what it had shown).
+describe('a stop that is also a request of the memory, while a model is answering', () => {
+  /** The memory holds one thing and it was just shown, a model is configured, and a question that it answers is under way. */
+  async function answering() {
+    const w = world({ memory: true, streams: true });
+    await showMemories(w, ['my cat is Mo']);
+    const reply = await w.service.submit('How does a rainbow form?', 'text');
+    expect(reply.cards[0]?.kind).toBe('answer');
+    return w;
+  }
+
+  it.each(['forget that', 'please forget that'])(
+    'is the stop for %j: the answer is ended, the emergency stop is triggered, and the memory is as it was',
+    async (words) => {
+      const w = await answering();
+
+      const result = await w.service.submit(words, 'voice');
+
+      expect(result).toMatchObject({ cards: [], closeNow: true });
+      expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+      expect(w.stopped[0]?.cancelled).toMatchObject({ 'ai-streams': 1, memory: 0 });
+      expect(kept(w)).toEqual(['my cat is Mo']);
+    },
+  );
+
+  it('is the request of the memory once the answer is over: what was shown is forgotten and nothing is stopped', async () => {
+    const w = await answering();
+    await w.service.submit('stop', 'voice');
+    expect(w.stopped).toHaveLength(1);
+    await flush();
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result.cards[0]).toMatchObject({ kind: 'status', title: 'Forgotten' });
+    expect(result.closeNow).toBeUndefined();
+    expect(w.stopped).toHaveLength(1);
+    expect(kept(w)).toEqual([]);
+  });
+
+  it('leaves every other request of the memory to the memory while a model is answering', async () => {
+    const w = await answering();
+
+    const result = await w.service.submit('what do you remember', 'voice');
+
+    expect(result.closeNow).toBeUndefined();
+    expect(w.stopped).toEqual([]);
+    expect(kept(w)).toEqual(['my cat is Mo']);
+  });
 });
