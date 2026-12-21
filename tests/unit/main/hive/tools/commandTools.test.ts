@@ -882,11 +882,11 @@ describe('a step that sends words to a service on the internet, or keeps them', 
     expect(gateOf('get_weather', { place: '5 Elm Road' }).detailIsWhole).toBeUndefined();
   });
 
-  it('marks as a look-up on the internet only the kind that is one, and no sum, unit or time', () => {
+  it('marks as a look-up on the internet only the kinds that are one (a look-up and the reading of a page), and no sum, unit or time', () => {
     const kinds = Object.entries(ACTION_CATALOG)
       .filter(([, spec]) => 'network' in spec && spec.network === true)
       .map(([kind]) => kind);
-    expect(kinds).toEqual(['info.lookup']);
+    expect(kinds).toEqual(['info.lookup', 'net.fetch']);
     expect(gateOf('calculate', { expression: '2+2' }).kind).toBe('info.query');
     expect(gateOf('get_time', { place: 'Oslo' }).kind).toBe('info.query');
   });

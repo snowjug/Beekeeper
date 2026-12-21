@@ -382,6 +382,55 @@ describe('a look-up that sends words to a service on the internet', () => {
   });
 });
 
+// AG-03: the address of a page that a model chose is a way to hand something out (it may carry words in its path and its query), so a step that reads a page asks at every
+// level, with the whole address in the question; it is dropped where nothing may change or be sent, and once the memories were given to a model of the request.
+describe('reading a web page', () => {
+  const READ = { kind: 'net.fetch' } as const;
+
+  it.each([
+    ['suggest', 'deny', 'suggest-only'],
+    ['ask', 'ask', 'ask-every-time'],
+    ['ask-risky', 'ask', 'risky-step'],
+    ['allow-list', 'ask', 'not-allow-listed'],
+  ] as const)('is %s -> %s (%s), whatever rule there is for an app', (autonomy, verdict, code) => {
+    const result = run(READ, { autonomy, appRules: [{ app: 'notepad', access: 'allow' }] });
+    expect({ verdict: result.verdict, code: result.code }).toEqual({ verdict, code });
+    expect(result.risk).toBe('medium');
+  });
+
+  it('is dropped in read-only mode, and never runs on its own, at any level', () => {
+    for (const autonomy of AUTONOMY_LEVELS) {
+      expect(run(READ, { autonomy, readOnly: true }), autonomy).toMatchObject({
+        verdict: 'deny',
+        code: 'read-only',
+      });
+      expect(run(READ, { autonomy }).verdict, autonomy).not.toBe('allow');
+    }
+  });
+
+  it('is dropped once the memories were given to a model of the request, at every level, and says why', () => {
+    for (const autonomy of AUTONOMY_LEVELS) {
+      const result = run(READ, { autonomy }, { memoryGiven: true });
+      expect(result, autonomy).toMatchObject({ verdict: 'deny', code: 'memory-given' });
+      expect(result.message).toBe(DECISION_MESSAGES['memory-given']);
+    }
+    expect(DECISION_MESSAGES['memory-given']).toMatch(/remember/);
+    expect(run(READ, {}, { memoryGiven: false }).code).toBe('ask-every-time');
+  });
+
+  it('is still dropped by a stop, and by a task that was tainted it is asked about all the same', () => {
+    expect(run(READ, {}, { stopped: true, memoryGiven: true }).code).toBe('stopped');
+    expect(run(READ, {}, { tainted: true })).toMatchObject({ verdict: 'ask' });
+  });
+
+  it('leaves the other looks alone: a look-up of a word is not dropped for the memories, and does not need the click of a page', () => {
+    expect(run({ kind: 'info.lookup' }, {}, { memoryGiven: true })).toMatchObject({
+      verdict: 'allow',
+      code: 'observe',
+    });
+  });
+});
+
 describe('a step that is asked about for several reasons', () => {
   const settings = {
     autonomy: 'allow-list',

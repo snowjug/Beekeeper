@@ -20,6 +20,7 @@ import type { PlanBudget, PlanEvent } from '@main/hive/queen/planner';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
 import { createToolRunner } from '@main/hive/tools/executor';
 import { createFileTools } from '@main/hive/tools/fileTools';
+import { createWebTools } from '@main/hive/web/tools';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import { createFakeLogger, createFakeServices, NOW } from '../../../commands/helpers';
 import { FakeApprovals } from '../../../guardian/fakeApprovals';
@@ -212,7 +213,22 @@ export function agentWorld(options: WorldOptions = {}) {
     },
     mail: { compose: () => Promise.resolve(true) },
   });
-  const tools = [...COMMAND_TOOLS, ...files.tools];
+  // The reading of a page, which a bee of the kit `web` is given: a connection that answers with a short page.
+  const web = createWebTools({
+    fetcher: {
+      fetch: (url) =>
+        Promise.resolve({
+          ok: true,
+          url,
+          status: 200,
+          contentType: 'text/plain',
+          body: 'A short page.',
+          truncated: false,
+        }),
+    },
+    enabled: () => true,
+  });
+  const tools = [...COMMAND_TOOLS, ...files.tools, ...web.tools];
   const services = createFakeServices(allCommands, options.services);
   let counter = 0;
   const newId = (): string => `id-${(counter += 1)}`;
@@ -226,7 +242,7 @@ export function agentWorld(options: WorldOptions = {}) {
     );
     const run = createToolRunner({
       toolbox,
-      modules: [...allCommands, ...files.modules],
+      modules: [...allCommands, ...files.modules, ...web.modules],
       services: () => services,
       settings: () => ({
         units: 'metric',

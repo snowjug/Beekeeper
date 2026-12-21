@@ -638,6 +638,38 @@ architecture is built around "renderers cannot do anything the main process has 
   touched, e-mail addresses and phone numbers are left as they are (a task needs them), and a picture of the screen is
   not covered: what it shows goes to the model as it does without the switch. It finds only what has a shape that it knows, so
   it is a help and not a promise: a password that has no name beside it is not found.
+- **A task can read a web page, at an address that is shown whole and checked twice (AG-03).** With **Let tasks read web pages** on
+  (Settings > AI, off until you switch it on), the tool `fetch_page` reads the words of one page: the Scout Bee has it while the
+  bees help, the Queen herself when they are off (so the planner, which has the notes and the memories, does not read from the
+  internet while a bee that knows nothing of you can). The step is `net.fetch`: medium, about no app, so it asks at every level of
+  autonomy and is dropped in read-only mode and in suggest-only mode, and the question carries the WHOLE address (no more than
+  300 characters, with no space or character that a question cannot show: an address that does not fit is neither asked about nor
+  read); the audit log says only "Read a web page". The address must be https, the name of a site (no number, no `localhost`, no
+  name of a network, no user name) and the usual port, and it is checked again where the connection is made: the name is looked up
+  once, EVERY address that it has must be one of the public internet (the blocks of IPv4 that are not, and of IPv6 only 2000::/3
+  less the blocks for documentation, protocols and tests, an IPv4 address inside a mapped, NAT64 or 6to4 one being held to the
+  rules of IPv4) and lie on none of the networks that the adapters of this PC are on (the printer of a home network has a number
+  of the same /64 as the PC, though it looks public), and the connection goes to the address that was checked, with the name
+  kept for the certificate and the Host line, so that a name that changes its answer in between (DNS rebinding) leads nowhere.
+  What Beekeeper cannot know is how Windows routes a number that looks public and is on none of those networks (a service of a
+  company that is reached over a VPN, on numbers of the public internet, with a certificate for its name): it is read when the
+  user approved the address, which the question shows whole, and that approval is the last line (c-sec review of AG-03, alert 1). It sends no cookie, no sign-in, no
+  Referer, asks for no compression, uses no proxy and follows no redirect (the answer is told, with an address that may be read,
+  and the task has to ask for it, and the user is asked again); it reads text only, no more than 1 MB after unpacking and for no
+  more than 10 seconds, and a stop ends it. The switch is held again when the step runs, so that a switch that is turned off while the
+  question waits ends it; read-only mode and suggest-only mode are held again after the answer (by the gate), and not in the few
+  seconds of the look-up and the connection that follow, as for every step that is under way (a stop ends them). Once what the user
+  asked Beekeeper to remember was given to a model of the request, no step that sends an address is done (`memory-given`): the
+  address could carry it. The mark is made when the turn of a model that was given the memories is over: a bee that runs beside the
+  Memory Bee has no way to get what it says (a part is given the answers of earlier bees only), and every step that begins after it
+  is dropped. The words are what a reader would see (`htmlToText`: scripts, styles, frames, drawings, objects, canvases and
+  templates are dropped, with the templates, drawings, objects and canvases that are in one inside it as a browser has them, and a
+  slash before the `>` means nothing but in a drawing or a formula, so that `<script src="a.js" />` has the rest of the page in it
+  and `<div hidden/>` hides what follows; comments, hidden elements and tooltips are not given to the model and are only checked for
+  orders; the markup is read once, forwards, and the markup that ends inside a tag is not words, so that no page costs more than its
+  length), they come in a block of the web, and a finding taints the request. A style sheet is not read: what it hides is shown. A page is
+  never run, saved or shown as it is. This does not keep a page from telling the model what to do: the gate does, as for any text
+  that is read.
 - **What runs on this PC has a permission of its own.** The look of a task at the programs that run, the startup items, the
   services, the network and the error log (the PC doctor, which comes in the next versions) is the step kind `system.inspect`, which
   needs the permission **What runs on this PC** (Settings > Guardian: never, ask for each task, always; it asks by default; the question says that

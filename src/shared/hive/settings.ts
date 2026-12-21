@@ -53,6 +53,12 @@ export const aiAgentShape = {
    */
   agentTeamEnabled: z.boolean().default(false),
   /**
+   * A task may read the words of a page of the web, at an address that a model gives it (the tool `fetch_page`: the Scout Bee has it while the bees help, the Queen herself when they do not). Off
+   * until the user says so. Each page is asked about with the whole address in the question, only an https address of a site is read, and nothing is sent to the site but the request for the
+   * page (see `src/main/net/pageFetch.ts`); once the user's memories were given to a model of the request no page is read.
+   */
+  agentReadPages: z.boolean().default(false),
+  /**
    * The Guardian Bee: a second look at a step before anyone is asked, by a quick language model that can only say no (see `src/main/guardian/review.ts`): off, the steps that change
    * something that matters, or every step. Off until the user says so: it asks a model about each step that it looks at, which takes a moment and goes to the same models as the rest.
    */
