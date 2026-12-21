@@ -1,10 +1,11 @@
 import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@renderer/components/Button';
-import { useController } from '@renderer/settings/context';
+import { useController, useView } from '@renderer/settings/context';
 import { howLongAgo, isoOf } from '@renderer/settings/lib/memory';
 import { pluralize } from '@renderer/settings/lib/format';
 import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
+import { PrefsList, type PreferInput } from './PrefsList';
 import { useLearnedView } from './useLearnedView';
 import type { LearnedView } from '@shared/hive/extras/learned';
 import {
@@ -20,6 +21,15 @@ import {
 } from './words';
 import type { AppUse, Choice, FolderUse } from '@shared/hive/extras/usage';
 import { appIdOf, folderIdOf } from '@shared/hive/extras/usage';
+
+/** What is said when the user decided something of a preference. */
+const DECIDED: Readonly<Record<PreferInput['op'], string>> = {
+  use: 'Kept. Beekeeper opens that app without asking when you say those words.',
+  decline: 'Noted. It is not suggested again.',
+  forget: 'Forgotten.',
+  rememberBrowser: 'Remembered as your browser. It is in the list of memories above.',
+  declineBrowser: 'Noted. It is not suggested again.',
+};
 
 /** The time, brought up to date every minute so that "2 hours ago" does not stay what it was when the page opened. */
 function useNow(everyMs: number): number {
@@ -43,6 +53,7 @@ function Plain({ children }: { children: string }) {
  */
 export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount: boolean }) {
   const controller = useController();
+  const { memory } = useView();
   const { view, privateSession, failed, refresh } = useLearnedView();
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -60,7 +71,7 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
     setSaid((before) => ({ n: (before?.n ?? 0) + 1, text, tone }));
   };
 
-  const forget = async (what: 'outcomes' | 'usage'): Promise<void> => {
+  const forget = async (what: 'outcomes' | 'usage' | 'prefs'): Promise<void> => {
     setBusy(true);
     try {
       const result = await controller.bridge.invoke('learned:forget', { what, confirm: true });
@@ -95,6 +106,26 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
       else tell(forgetRefusal(result.reason), 'warning');
     } catch (error) {
       controller.report('learned:forgetItem', error);
+      tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning');
+    } finally {
+      setBusy(false);
+      heading.current?.focus();
+      void refresh();
+    }
+  };
+
+  const prefer = async (request: PreferInput): Promise<void> => {
+    setBusy(true);
+    try {
+      const result = await controller.bridge.invoke('learned:prefer', request);
+      if (result.ok) {
+        tell(
+          result.leftover === true ? LEFTOVER : DECIDED[request.op],
+          result.leftover === true ? 'warning' : 'success',
+        );
+      } else tell(forgetRefusal(result.reason), 'warning');
+    } catch (error) {
+      controller.report('learned:prefer', error);
       tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning');
     } finally {
       setBusy(false);
@@ -239,6 +270,14 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
               disabled={busy || privateSession}
               onForgetOne={(item) => void forgetOne(item)}
               onForgetAll={() => forget('usage')}
+            />
+            <PrefsList
+              prefs={view.prefs}
+              learning={!off}
+              memoryOn={memory.enabled}
+              disabled={busy || privateSession}
+              onPrefer={(request) => void prefer(request)}
+              onForgetAll={() => forget('prefs')}
             />
           </>
         )}

@@ -656,7 +656,7 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     held.main.answer = { ok: false, reason: 'not-found' };
     const h = await mount({ handlers: held.handlers });
     await user.click(await screen.findByRole('button', { name: 'Forget the count of notes' }));
-    expect(await screen.findByText('That is not counted any more.')).toBeInTheDocument();
+    expect(await screen.findByText('That is not there any more.')).toBeInTheDocument();
     expect(h.inputsOf('learned:view').length).toBeGreaterThanOrEqual(2);
     h.stop();
   });

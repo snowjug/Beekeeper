@@ -75,6 +75,7 @@ import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDoctor } from './doctor';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
+import { browserMemoryOf } from './hive/extras/learned/browser';
 import { createLearned } from './hive/extras/learned/compose';
 import { holdQuit, storeAtQuit } from './hive/extras/quit';
 import { withFolderCounting } from './hive/extras/usage/files';
@@ -381,6 +382,8 @@ export function bootstrap(mainDir: string): AppContext {
     changed: (view) => windows.send('settings', 'learned:changed', view),
     // The Queen is made below: what her toolbox knows is asked when a task ends.
     toolNames: () => queen?.toolbox.names() ?? [],
+    // The browser that the user opens most is suggested as a memory, which the memory keeps under its own rules when the user presses the button (ME-07).
+    browser: browserMemoryOf({ memory, readOnly: () => settings.get().guardian.readOnly }),
     // Where Windows keeps the documents of the user: a folder is counted only below one of these places, and is kept by the name of the place and never with the path of the profile.
     places: () =>
       FOLDER_ROOTS.flatMap((root) => {

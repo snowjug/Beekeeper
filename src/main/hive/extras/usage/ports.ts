@@ -25,4 +25,9 @@ export interface UsageService {
    * taken away or chosen. It is for the user's own request only: a step of a task is never given this, for a model must not learn what the user prefers from the order of what comes back.
    */
   arrange<T extends { app: CountedApp }>(choices: readonly T[]): T[];
+  /**
+   * The choice of a question that the user said to open, for the words of the request, without being asked (ME-07): the choice that names the app that they kept for those words, and only
+   * while learning is on and only when that app is among the choices. It reads and writes nothing. For the user's own request only, as `arrange` is: a step of a task is never given this.
+   */
+  preferred<T extends { app: CountedApp }>(query: string, choices: readonly T[]): T | null;
 }

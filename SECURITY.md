@@ -139,6 +139,17 @@ architecture is built around "renderers cannot do anything the main process has 
   names). What is limited: a folder is counted also when a task of the Queen opens or shows a file (the port cannot tell her tool from the bar's; the counts of folders are listed and used for nothing), a program that
   runs as the same user can read what a count says as it can for the rest of the document, and a restored backup of the folder brings back what it held. Not run on Windows (see ME-05 in
   `docs/WINDOWS-VERIFICATION.md`).
+- **What Beekeeper noticed of the user's preferences is derived when it is shown, kept only as the user's own decision, and applied by one command for the user's own request.** (ME-07, the same switch `memory.learn`.) The
+  document holds at most fifty decisions (an app kept or refused for some words, pinned to the app, or a browser refused): what is suggested is made from the counters each time that the page is shown by two rules with
+  fixed thresholds (an app: asked at least three times and picked at least three times and in at least four of every five; a browser: opened at least five times in all and at least four of every five, with the memory's own
+  list of browsers and no browser held), so nothing stale is stored. `learned:prefer` is answered for the Settings window only, with a payload that the router checks; the main process checks it again: an app is one that the
+  words were picked for (or the one that is kept), a browser is the one that the rule finds now, and the words are in their cleaned form, so a window cannot make anything else kept. Nothing is applied by being noticed: `open-app`
+  opens the app that is kept for the words of the user's own request instead of asking which one is meant, only when learning is on, only among the choices of that question, and never for a step of a task (it has a last
+  word to say, `beforeHandoff`, and a model must not have a thing done for it by what the user kept, nor learn it from what comes back); the card says why, and what is spoken is what is spoken for any app. A browser
+  is applied by nothing: the button makes the memory keep "my browser is X" through `MemoryStore.remember` with the typed key that the memory's grammar reads from those words, so that it is refused as the memory refuses
+  (it is off, a private session, read-only mode, full, a browser held), and what is kept is a memory that the user lists and forgets there. What is limited: a kept app is opened by its kind and key, which a program that
+  can add a shortcut of the same name can also make (the same as for any request by name: the Guardian rules for programs hold before it is started); and the words that were kept (30 letters of a closed set at most)
+  are on the card of the user's own request. Not run on Windows (see ME-07 in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**

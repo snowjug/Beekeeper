@@ -9,6 +9,7 @@ import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
 import { createLearned, type Learned } from '@main/hive/extras/learned/compose';
+import type { BrowserMemory } from '@main/hive/extras/learned/service';
 import { withFolderCounting } from '@main/hive/extras/usage/files';
 import type { FileSearchPort } from '@main/hive/tools/ports';
 import type { AppMatch } from '@main/system/types';
@@ -64,6 +65,8 @@ function world(
     secret?: SecretCipher & { signedIn: boolean };
     /** What the user answers to a question of Guardian: none leaves it open, and the task waits. */
     autoAnswer?: 'approved' | 'declined' | null;
+    /** The memory's browser, for the preference of a browser. */
+    browser?: BrowserMemory;
   } = {},
 ) {
   electron.handlers.clear();
@@ -84,6 +87,7 @@ function world(
     changed: (view) => told.push(view),
     toolNames: () => built.queen.toolbox.names(),
     places: () => [{ root: 'documents', path: 'C:\\Users\\Me\\Documents' }],
+    ...(over.browser === undefined ? {} : { browser: over.browser }),
     logger,
     files,
     now: () => 1_800_000_000_000,
@@ -112,11 +116,12 @@ function world(
 }
 
 describe('what Beekeeper learns, put together', () => {
-  it('has the four channels of the page and no other', () => {
+  it('has the five channels of the page and no other', () => {
     world();
     expect([...electron.handlers.keys()].sort()).toEqual([
       'learned:forget',
       'learned:forgetItem',
+      'learned:prefer',
       'learned:startFresh',
       'learned:view',
     ]);
@@ -225,6 +230,8 @@ describe('what Beekeeper learns, put together', () => {
         ['learned:view', undefined],
         ['learned:forget', { what: 'all', confirm: true }],
         ['learned:forgetItem', { part: 'app', key: 'notes', kind: 'shortcut' }],
+        ['learned:prefer', { op: 'forget', id: 'app:code' }],
+        ['learned:prefer', { op: 'rememberBrowser', value: 'Edge' }],
         ['learned:startFresh', { confirm: true }],
       ] as const) {
         await expect(ask(role, channel, input), `${role} ${channel}`).rejects.toThrow('Forbidden');
@@ -612,3 +619,172 @@ describe('forgetting a part of what was learned, while something that is counted
     expect((await view()).usage.appTotal).toBe(1);
   });
 });
+
+describe('the app that the user kept for some words, put together', () => {
+  const EDGE = hit('Microsoft Edge', 1);
+
+  /** The bar, with the apps of this PC that "open code" comes close to, and the answer that the user gives to the question each time. */
+  async function asked(world: ReturnType<typeof world_>, times: number): Promise<void> {
+    for (let n = 0; n < times; n += 1) {
+      const question = await world.bar.say('open code');
+      const choice = world.bar
+        .buttons(question)
+        .find((one) => one.label === 'Open Visual Studio Code');
+      await world.bar.say(choice?.text ?? '');
+    }
+    await world.learned.idle();
+  }
+  const world_ = () => {
+    const w = world();
+    w.mode.enabled = true;
+    return { ...w, bar: bar(w.learned) };
+  };
+  const use = { op: 'use', subject: 'code', key: 'visual studio code', kind: 'shortcut' } as const;
+
+  it('notices what the user picks for the words, and opens it without asking once they said so, and says why on the card', async () => {
+    const w = world_();
+    await asked(w, 3);
+    expect((await w.view()).prefs).toMatchObject([
+      {
+        id: 'app:code',
+        state: 'suggested',
+        app: { key: 'visual studio code' },
+        evidence: { picked: 3, of: 3 },
+      },
+    ]);
+    // Nothing is decided by noticing: the question is still asked.
+    expect((await w.bar.say('open code')).cards[0]).toMatchObject({
+      title: 'Which one did you mean?',
+    });
+
+    expect(await w.ask('settings', 'learned:prefer', use)).toEqual({ ok: true });
+    const launched = w.bar.launchApp.mock.calls.length;
+    const result = await w.bar.say('open code');
+    expect(result.cards[0]).toMatchObject({
+      title: 'Opening Visual Studio Code',
+      detail: expect.stringContaining('You chose it for \u201Ccode\u201D') as unknown,
+    });
+    expect(w.bar.launchApp).toHaveBeenCalledTimes(launched + 1);
+    // What is spoken is what is spoken for any app that is opened: the words that were learned are on the card, which is for the user.
+    expect(result.speech).toBe('Opening Visual Studio Code.');
+    await w.learned.idle();
+    // The app is counted, and the choice is not: the user did not make it.
+    const { usage } = await w.view();
+    expect(usage.apps[0]).toMatchObject({ key: 'visual studio code', count: 4 });
+    expect(usage.choices[0]).toMatchObject({ query: 'code', count: 3 });
+  });
+
+  it('asks again when the user says no, when what was kept is forgotten, and while learning is off', async () => {
+    const w = world_();
+    await asked(w, 3);
+    await w.ask('settings', 'learned:prefer', use);
+    expect((await w.bar.say('open code')).cards[0]).toMatchObject({
+      title: 'Opening Visual Studio Code',
+    });
+
+    w.mode.enabled = false;
+    expect((await w.bar.say('open code')).cards[0]).toMatchObject({
+      title: 'Which one did you mean?',
+    });
+    w.mode.enabled = true;
+    expect((await w.bar.say('open code')).cards[0]).toMatchObject({
+      title: 'Opening Visual Studio Code',
+    });
+
+    expect(await w.ask('settings', 'learned:prefer', { ...use, op: 'decline' })).toEqual({
+      ok: true,
+    });
+    expect((await w.bar.say('open code')).cards[0]).toMatchObject({
+      title: 'Which one did you mean?',
+    });
+
+    await w.ask('settings', 'learned:prefer', use);
+    expect(await w.ask('settings', 'learned:prefer', { op: 'forget', id: 'app:code' })).toEqual({
+      ok: true,
+    });
+    expect((await w.bar.say('open code')).cards[0]).toMatchObject({
+      title: 'Which one did you mean?',
+    });
+  });
+
+  it('is not given to a step of a task: the task is asked the question, and nothing is opened for it', async () => {
+    const w = world_();
+    await asked(w, 3);
+    await w.ask('settings', 'learned:prefer', use);
+
+    const launchApp = vi.fn(() => Promise.resolve());
+    const queenWorld = buildQueen({
+      turns: [
+        [call('open_app', { name: 'code' }, 'a'), done],
+        [text('It asked which one.'), done],
+      ],
+      services: createFakeServices(allCommands, {
+        system: createFakeSystem({ findApps: () => Promise.resolve(CLOSE), launchApp }),
+        usage: w.learned.usage,
+      }),
+    });
+    queenWorld.queen.port.start('open code');
+    await queenWorld.queen.manager.idle();
+    expect(launchApp).not.toHaveBeenCalled();
+  });
+
+  it('refuses, as it is told, an app that the words were not picked for, and words that may not be kept, and takes nothing else', async () => {
+    const w = world_();
+    await asked(w, 3);
+    expect(await w.ask('settings', 'learned:prefer', { ...use, key: 'code blocks' })).toEqual({
+      ok: false,
+      reason: 'not-found',
+    });
+    for (const bad of [
+      { op: 'use', subject: 'code', key: 'visual studio code' },
+      { op: 'use', subject: 'code', key: 'visual studio code', kind: 'exe' },
+      { op: 'use', subject: '', key: 'visual studio code', kind: 'shortcut' },
+      { op: 'forget', id: 'constructor' },
+      { op: 'forget', id: 'app:' },
+      { op: 'rememberBrowser', value: 'x'.repeat(31) },
+      { op: 'rememberBrowser', value: 'Edge', extra: 'my password' },
+      { op: 'open-everything' },
+    ]) {
+      await expect(ask_(w, bad), JSON.stringify(bad)).rejects.toThrow(
+        'What Beekeeper learned could not do that.',
+      );
+    }
+    expect((await w.view()).prefs.every((one) => one.state === 'suggested')).toBe(true);
+  });
+
+  it('suggests the browser that is opened most, and keeps it in the memory only when the user presses the button, and then suggests it no more', async () => {
+    const remembered: string[] = [];
+    const state = { value: 'unknown' as ReturnType<BrowserMemory['state']> };
+    const browser: BrowserMemory = {
+      browserOf: (name) => (name === 'Microsoft Edge' ? 'Edge' : null),
+      state: () => state.value,
+      remember: (value) => {
+        remembered.push(value);
+        state.value = 'known';
+        return Promise.resolve({ ok: true });
+      },
+    };
+    const w = { ...world(undefined, { browser }), bar: null };
+    w.mode.enabled = true;
+    for (let n = 0; n < 5; n += 1) w.learned.usage.appOpened(w.learned.usage.begin(), EDGE.app);
+    await w.learned.idle();
+    expect((await w.view()).prefs).toMatchObject([
+      { id: 'browser', state: 'suggested', browser: 'Edge', evidence: { opened: 5, of: 5 } },
+    ]);
+    expect(remembered).toEqual([]);
+
+    expect(
+      await w.ask('settings', 'learned:prefer', { op: 'rememberBrowser', value: 'Edge' }),
+    ).toEqual({ ok: true });
+    expect(remembered).toEqual(['Edge']);
+    expect((await w.view()).prefs).toEqual([]);
+  });
+});
+
+/** What the page may send, as it is sent: through the real router of the world, for a payload that is not the one of a type. */
+function ask_(
+  w: { ask: (role: WindowRole, channel: string, input?: unknown) => Promise<unknown> },
+  input: unknown,
+) {
+  return w.ask('settings', 'learned:prefer', input);
+}

@@ -353,16 +353,21 @@ async function openNamed(
       // An app that was checked is no web page: the page of the same name is for the browser, which was not asked about.
       if (typeof expect === 'string') return notTheOneChecked(ctx);
       return openSite(ctx, decision.site);
-    case 'choose':
-      // The user's own request has the app that they open most often first; a step of a task never does (a model must not learn what the user prefers from the order of what comes back).
+    case 'choose': {
+      // The user's own request is given what they decided: the app that they said to open for these words, without being asked, and else the app that they open most often first. A step of a
+      // task is given neither (a model must not learn what the user prefers from what comes back, nor have it done for it).
+      const own = ctx.beforeHandoff === undefined;
+      const kept = own ? (ctx.services.usage?.preferred(query, decision.choices) ?? null) : null;
+      if (kept !== null) return launch(ctx, kept, remembered, undefined, query);
       return askWhich(
         ctx,
         query,
-        ctx.beforeHandoff === undefined
+        own
           ? (ctx.services.usage?.arrange(decision.choices) ?? decision.choices)
           : decision.choices,
         remembered,
       );
+    }
     case 'none':
       if (lookupError !== undefined) {
         return failureResult(ctx, 'look through your apps', lookupError);
@@ -425,6 +430,7 @@ async function launch(
   match: AppMatch,
   remembered = false,
   from?: string,
+  keptFor?: string,
 ): Promise<CommandResult> {
   const { name } = match.app;
   // Only what the user asked for themselves is counted: a step of a task has a last word to say (`beforeHandoff`), and an app that a model chose is no use of theirs. What is counted is taken before
@@ -440,9 +446,22 @@ async function launch(
   }
   if (ticket !== undefined) counting?.appOpened(ticket, match.app, from);
   return {
-    cards: [statusCard(ctx, { tone: 'success', icon: 'app', title: `Opening ${name}` })],
+    cards: [
+      statusCard(ctx, {
+        tone: 'success',
+        icon: 'app',
+        title: `Opening ${name}`,
+        // The words are the user's own, and the card is for them: it says why the question was not asked, and where to change it.
+        ...(keptFor === undefined
+          ? {}
+          : {
+              detail: `You chose it for \u201C${keptFor}\u201D. You can change that in Settings > Memory.`,
+            }),
+      }),
+    ],
     speech: remembered ? 'Opening your browser.' : `Opening ${name}.`,
-    autoCloseMs: 1500,
+    // A line that says why is on the card for a few seconds longer.
+    autoCloseMs: keptFor === undefined ? 1500 : 4000,
   };
 }
 
