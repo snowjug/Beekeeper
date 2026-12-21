@@ -1,6 +1,7 @@
 /**
- * The doctor's check of what starts with Windows, over a fake PC: what it reads, what it judges, that it advises and offers nothing and leaves alone what a check of the PC offered, that
- * what it could not read is told and never taken for a list with nothing in it, and the ways that it must end (the doctor switched off, a stop, a reader that fails).
+ * The doctor's check of what starts with Windows, over a fake PC: what it reads, what it judges, that it advises and offers nothing for an entry that has no identity (what is offered for one
+ * that has is in `serviceStartupFix.test.ts`) and leaves alone what a check of the PC offered, that what it could not read is told and never taken for a list with nothing in it, and the ways
+ * that it must end (the doctor switched off, a stop, a reader that fails).
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { Diagnosis } from '@shared/hive/doctor/findings';
@@ -11,7 +12,7 @@ const TASK = taskScope('t1');
 const signal = (): AbortSignal => new AbortController().signal;
 
 async function checked(s: Setup): Promise<Diagnosis> {
-  const result = await s.service.diagnoseStartup(signal());
+  const result = await s.service.diagnoseStartup(TASK, signal());
   if (!result.ok) throw new Error(`the check was refused: ${result.reason}`);
   return result.diagnosis;
 }
@@ -75,7 +76,7 @@ describe('a check of what starts with Windows', () => {
   it('does nothing when the doctor is switched off: nothing is read', async () => {
     const s = setup();
     s.state.enabled = false;
-    expect(await s.service.diagnoseStartup(signal())).toEqual({ ok: false, reason: 'off' });
+    expect(await s.service.diagnoseStartup(TASK, signal())).toEqual({ ok: false, reason: 'off' });
     expect(s.world.reads).toEqual([]);
   });
 
@@ -139,7 +140,10 @@ describe('a check of what starts with Windows that is stopped or switched off', 
       stop.abort(new Error('stop'));
       return Promise.resolve(gap('startup', 'stopped'));
     };
-    expect(await s.service.diagnoseStartup(stop.signal)).toEqual({ ok: false, reason: 'stopped' });
+    expect(await s.service.diagnoseStartup(TASK, stop.signal)).toEqual({
+      ok: false,
+      reason: 'stopped',
+    });
   });
 
   it('is ended by cancelAll, wherever it is', async () => {
@@ -153,7 +157,7 @@ describe('a check of what starts with Windows that is stopped or switched off', 
           resolve(gap('startup', 'stopped'));
         };
       });
-    const pending = s.service.diagnoseStartup(signal());
+    const pending = s.service.diagnoseStartup(TASK, signal());
     await vi.waitFor(() => expect(started).toBe(true));
     expect(s.service.cancelAll()).toBe(1);
     release();
@@ -172,7 +176,7 @@ describe('a check of what starts with Windows that is stopped or switched off', 
           resolve(reading('Spotify'));
         };
       });
-    const pending = s.service.diagnoseStartup(signal());
+    const pending = s.service.diagnoseStartup(TASK, signal());
     await vi.waitFor(() => expect(started).toBe(true));
     s.state.enabled = false;
     s.service.disable();
@@ -193,7 +197,7 @@ describe('a check of what starts with Windows that is stopped or switched off', 
         };
       });
     };
-    const pending = s.service.diagnoseStartup(own.signal);
+    const pending = s.service.diagnoseStartup(TASK, own.signal);
     await vi.waitFor(() => expect(seen).toBeDefined());
     expect(seen?.aborted).toBe(false);
     own.abort(new Error('stop'));
@@ -213,7 +217,7 @@ describe('a check of what starts with Windows that is stopped or switched off', 
           resolve(reading('Spotify'));
         };
       });
-    const pending = s.service.diagnoseStartup(signal());
+    const pending = s.service.diagnoseStartup(TASK, signal());
     await vi.waitFor(() => expect(started).toBe(true));
     expect(s.service.stopInternet()).toBe(0);
     release();

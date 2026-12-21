@@ -256,13 +256,55 @@ export function describeRefusal(refusal: ApplyRefusal, status?: ProposalStatus):
       return 'It is not allowed any more (read-only mode may be on), so nothing was changed.';
     case 'denied':
       return 'Windows did not let Beekeeper do that (the program may run with more rights than Beekeeper has), so nothing was changed.';
+    case 'changed':
+      return 'That entry is not what I looked at any more (it is gone, or it starts something else now), so nothing was changed. Check what starts with Windows again.';
     case 'stopped':
       return 'It was stopped before it began, so nothing was changed.';
   }
 }
 
+/** Where Windows has the switch of a startup entry: the two places that the words of a result name, so that the user can look at it, or turn it on or off. */
+const STARTUP_SWITCH = 'Task Manager > Startup apps, or Settings > Apps > Startup';
+
+/**
+ * What came of turning off a startup entry. It says only what was verified: that the entry of this list is turned off (not that the program "no longer starts": another entry or another way of
+ * starting may start it), that nothing that runs now was closed, and that what this does to the next sign-in was not measured. Nothing in it is a figure and nothing follows from it.
+ */
+function describeStartupApplied(fix: AppliedFix): { text: string; note: string } {
+  const title = fix.proposal.title;
+  if (fix.partly) {
+    return {
+      text: `${title}: it was cut off, or its end could not be read, so I do not know whether the entry was turned off. It was not tried again. Look in Task Manager > Startup apps, or in Settings > Apps > Startup, to see how it stands.`,
+      note: 'cut off, not known whether it was turned off',
+    };
+  }
+  switch (fix.completion) {
+    case 'already':
+      return {
+        text: `${title}: that entry was already turned off, so there was nothing to do.`,
+        note: 'it was already turned off',
+      };
+    case 'not-confirmed':
+      return {
+        text: `${title}: it did not work. I tried, but the entry still reads as on. Nothing was deleted. You can turn it off yourself: ${STARTUP_SWITCH}.`,
+        note: 'it did not work, the entry still reads as on',
+      };
+    case 'confirmed':
+      return {
+        text: `${title}: done. That entry of your startup list is turned off, so Windows will not start it from there when you sign in. It does not close the program if it is open now, and nothing was deleted. Another entry or another way of starting may still start it, and I cannot measure what this does to the next sign-in. To turn it back on: ${STARTUP_SWITCH}.`,
+        note: 'the entry is turned off',
+      };
+    case 'unknown':
+      return {
+        text: `${title}: I could not tell whether the entry was turned off. Look in ${STARTUP_SWITCH}.`,
+        note: 'not known whether it was turned off',
+      };
+  }
+}
+
 /** What came of a fix that was taken up: whether it was done, what the figures did, and what may follow. */
 export function describeApplied(fix: AppliedFix): { text: string; note: string } {
+  if (fix.proposal.kind === 'disable-startup') return describeStartupApplied(fix);
   const title = fix.proposal.title;
   const lines: string[] = [];
   let note: string;

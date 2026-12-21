@@ -4,7 +4,16 @@ import type { HealthReading, ProgramReading, ProgramUse } from '@shared/hive/doc
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { analyze, type AnalysisInput, type RuleOutput } from '@main/hive/doctor/analyze';
 import { property, TROUBLE, type Random } from '../../../support/property';
-import { GIB, healthOf, machine, policy, programsOf, START, type Machine } from './support';
+import {
+  GIB,
+  healthOf,
+  machine,
+  policy,
+  programsOf,
+  programsOfTarget,
+  START,
+  type Machine,
+} from './support';
 
 function run(world: Machine, patch: Partial<AnalysisInput> = {}) {
   const book = new EvidenceBook();
@@ -313,7 +322,11 @@ describe('memory that is almost full', () => {
       ),
     };
     const { drafts } = only(run(machine(), { programs: mixed }).outputs, 'memory-full');
-    expect(drafts[0]?.target.members.map((member) => member.pid)).toEqual([4100, 4202]);
+    const [first] = drafts;
+    if (first === undefined) throw new Error('no draft');
+    expect(programsOfTarget(first.target).members.map((member) => member.pid)).toEqual([
+      4100, 4202,
+    ]);
   });
 
   it('ignores a program whose name is no plain name: nothing is said of it, cited or offered', () => {
@@ -659,8 +672,9 @@ describe('whatever the PC is like', () => {
           const use = seen.get(draft.target.name);
           expect(use, draft.target.name).toBeDefined();
           expect(use?.hasWindow).toBe(true);
-          expect(draft.target.members.length).toBeGreaterThan(0);
-          for (const member of draft.target.members) {
+          const members = programsOfTarget(draft.target).members;
+          expect(members.length).toBeGreaterThan(0);
+          for (const member of members) {
             expect(policy.isSelf(member.pid)).toBe(false);
             expect(Number.isFinite(member.startedAt)).toBe(true);
             expect(

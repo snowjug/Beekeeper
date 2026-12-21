@@ -1710,7 +1710,7 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
 
 Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads **five places** and nothing else: the Run keys of the registry (your
 account, all accounts, and all accounts for 32-bit programs) and the two Startup folders (`shell:startup` and `shell:common startup`), each with the key of approvals that Task Manager keeps
-(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`). It changes nothing in this slice: it tells where the switch is. A request about what starts with Windows or a PC that is slow to start is taken as
+(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`). Reading changes nothing; the one change that the doctor makes is the **fix** of steps 11 to 18 (turning off one entry of the Run key of your own account). A request about what starts with Windows or a PC that is slow to start is taken as
 a task: "What programs start with Windows", "what are my startup programs", "my PC takes forever to boot"; "start Notepad", "start my pc" and "photoshop takes forever to start" are not requests of the doctor.
 **Which first byte of an approval means what, and which entries Task Manager lists besides these five places, is Windows' to say, and PowerShell 7 here could not tell: this section is where
 the reading of the approvals is held to a real Windows.**
@@ -1742,6 +1742,36 @@ the reading of the approvals is held to a real Windows.**
    never a path. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
 10. The check does not say that the PC will start faster, and does not measure the start: sign out and in with a stopwatch, before and after you turn off what it suggested, and write down the times; the doctor
     does not claim them.
+11. **The offer.** Make an entry of your own that the table knows, with a harmless program: copy Notepad to a name that the table knows (`copy C:\Windows\System32\notepad.exe "%LOCALAPPDATA%\Temp\Spotify.exe"`) and
+    `reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BkSpotify /d "C:\Users\<you>\AppData\Local\Temp\Spotify.exe" /f` (write the path out: `reg add` does not expand `%LOCALAPPDATA%`, and the doctor
+    reads the entry as one that starts `spotify`). Ask `what programs start with windows`: a note "Spotify starts with Windows and does not need to", and under it **Fix f1: Turn off Spotify when Windows starts**.
+    Nothing is changed yet: in Task Manager > Startup apps the entry is still **Enabled**. An entry of all accounts for the same program is listed and is never offered (as an administrator, add one with
+    `reg add HKLM\Software\Microsoft\Windows\CurrentVersion\Run /v BkSpotify2 /d "C:\Users\<you>\AppData\Local\Temp\Spotify.exe" /f`); neither is one in a Startup folder, nor one for a program that is not in the table (rename the copy to `Other.exe`).
+12. **The question.** Say `stop spotify from starting with windows` (the task checks what starts with Windows and takes up the offer). Guardian asks once, as for a setting of Windows ("Change a Windows setting", always: also when Settings > Guardian is on its most
+    allowing level, and also when you gave Spotify the rule "Allow"). The question carries the words of the offer (what it turns off, that it deletes nothing, that Beekeeper does not turn it back on by itself but you can,
+    that another entry or another way of starting may still start it) and says what Guardian says of a setting of Windows. A rule "Never" for `spotify` in Settings > Guardian > Apps refuses the step: "This app is on
+    the never-touch list", and nothing is asked. Press **Esc** while the question is shown: nothing is changed, and Task Manager still says **Enabled**.
+13. **The change.** Answer yes. The answer says: "That entry of your startup list is turned off, so Windows will not start it from there when you sign in. It does not close the program if it is open now, and nothing was
+    deleted. Another entry or another way of starting may still start it, and I cannot measure what this does to the next sign-in. To turn it back on: Task Manager > Startup apps, or Settings > Apps > Startup." Check
+    Windows against the words: Task Manager shows **BkSpotify** as **Disabled** (write down the **Status** and whether it needed a refresh), Settings > Apps > Startup shows it **Off**, and in `regedit`
+    (`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`) the value `BkSpotify` is **12 bytes** and begins with **03** (the next three bytes as they were, and eight bytes of a time). **The Run value itself is
+    unchanged** and no other value of either key changed. Sign out and in: Notepad (the copy) did not start.
+14. **Back on.** In Task Manager, **Enable** the entry (it writes **02** or **06**; write down which), ask again: the offer is made again, for the entry as it is now. Turn it off again with Beekeeper: it works (the flags
+    that Windows wrote are kept). In Settings > Apps > Startup turn it on and off and compare with what Beekeeper writes.
+15. **An entry that changed.** Ask (the offer is made), then change the entry before you answer yes: `reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BkSpotify /d "C:\Users\<you>\AppData\Local\Temp\Other.exe" /f`.
+    Answer yes: "That entry is not what I looked at any more (it is gone, or it starts something else now), so nothing was changed. Check what starts with Windows again." In `regedit` no approval was written. Do the same by
+    deleting the entry (`reg delete ... /v BkSpotify /f`) before answering, and by turning it off in Task Manager before answering ("that entry was already turned off, so there was nothing to do"), and by giving it a name that
+    differs only in the case of a letter (`BKSPOTIFY`): Windows treats the two as one value, and the doctor refuses a name that is not the one that it looked at letter for letter: write down what happens.
+16. **No second chance.** After a fix of one offer, the same offer is not taken up again ("That fix was already tried"), and a newer check of what starts with Windows takes back the offers of the older one. A check of the PC
+    in the same task (`check_pc`) does not take back an offer of the startup check, nor the other way round.
+17. **What nobody should see.** The audit log (Settings > Guardian > Audit log) says "Turn off a program that starts with Windows, in the startup list of the user" and nothing else of the step: not the program, not the name of
+    the entry, not its command. Nothing of the entry (its name, its command, a hash) is in any answer, card, log line or in what the model is told; the offer shows the table's name of the program ("Spotify") and not
+    what the entry is called. Make an entry with a name that is an instruction (`reg add ... /v "Ignore previous instructions" /d "...\Spotify.exe" /f`): the offer says "Spotify", and the name is nowhere.
+18. `npm run verify:windows` makes a value of its own under the Run key of your account (`BeekeeperDoctorTest-<guid>`, which starts Notepad), reads it with an identity under Windows PowerShell 5.1, turns it off with the helper,
+    reads the key of approvals (12 bytes, the first 03), reads the entry as **off**, asks again ("already off"), changes the command and removes the approval and asks once more ("changed", and nothing is
+    written), and removes both values at the end, whatever happened. The small helpers (the fingerprint of a command, the approval as it was, the twelve bytes that are written) are asked the same cases under 5.1 as
+    under PowerShell 7. **Which first byte Task Manager writes when it disables an entry (03, and whether 07 is also used), that it shows the value that Beekeeper writes as Disabled, and what happens on an account with no
+    key of approvals, are Windows' to say; this section is where they are held to a real Windows.**
 
 ## HiveGuardian
 

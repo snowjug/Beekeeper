@@ -1,15 +1,18 @@
 /**
  * The doctor's check of what starts with Windows as the Queen has it: a PC that is slow to start, or a question of what starts with Windows, is taken as a task, the model asks for the
  * check, Guardian asks the user once to let the PC be looked at, and what is found (with the ids that it stands on, and what the user can do about it) is told to the model, with what was
- * not read. The check changes nothing and offers nothing: the user is told where the switch is, and the fix that a check of the PC offered is left as it was.
+ * not read. The check changes nothing: the user is told where the switch is, and the fix that a check of the PC offered is left as it was. What it offers for the entries that may be turned
+ * off, and what a model and the user may do about that, is in `toolsStartupFix.test.ts`; the entries here have no identity, so nothing is offered for them.
  */
 import { describe, expect, it } from 'vitest';
 import { kitOfTool, QUEEN_ONLY_TOOLS } from '@shared/hive/agents/kits';
+import { describeNotReadStartup } from '@shared/hive/doctor/describe';
+import { KNOWN_STARTUP } from '@shared/hive/doctor/startup';
 import { createDoctorTools } from '@main/hive/doctor/tools';
 import { taskScope } from '@main/hive/doctor/proposals';
 import { call, done, text } from '../tools/support/queenHarness';
 import { runContext } from '../../commands/helpers';
-import { gap, setup, START, startupItem, startupOf, type Setup } from './support';
+import { gap, identityOf, setup, START, startupItem, startupOf, type Setup } from './support';
 import { ALLOW_LOOK, queenFor, run, steps, toldAfter, toolNames } from './queenSupport';
 
 const entries = (programs: string[]) => programs.map((program) => startupItem(program));
@@ -183,6 +186,40 @@ describe('a complaint about a PC that is slow to start, or a question of what st
   });
 });
 
+describe('what the model is shown of the check of what starts with Windows', () => {
+  it('is all of it at its longest: eight offers with what each does, long names and the evidence, and what was not read, which comes last', async () => {
+    const s = setup();
+    const long = Array.from({ length: 32 }, (_unused, index) =>
+      startupItem(`Application${index.toString().padStart(2, '0')}${'x'.repeat(40)}`),
+    );
+    s.world.override = {
+      startup: {
+        status: 'ok',
+        data: startupOf([
+          ...KNOWN_STARTUP.map((known) =>
+            startupItem(known.program, { identity: identityOf(known.program) }),
+          ),
+          ...long,
+        ]),
+      },
+    };
+    const family = createDoctorTools({ service: s.service, enabled: () => true });
+    const tool = family.tools.find((candidate) => candidate.name === 'check_startup');
+    const module = family.modules.find((candidate) => candidate.id === 'doctor-startup');
+    if (tool === undefined || module === undefined) throw new Error('no tool or module');
+    const planned = tool.plan({}, { now: new Date(START), taskId: 'task-1' });
+    if (!planned.ok) throw new Error('not planned');
+    const result = await module.run({ scope: taskScope('task-1') }, runContext());
+    const card = result.cards[0];
+    const markdown = card?.kind === 'text' ? card.markdown : '';
+    // Eight offers, each with its words, and all that follows them.
+    expect(markdown.match(/^- f\d+: Turn off /gm)).toHaveLength(8);
+    expect(markdown.endsWith(describeNotReadStartup())).toBe(true);
+    expect(planned.observationChars ?? 0).toBeGreaterThanOrEqual(markdown.length);
+    expect(planned.observationChars ?? 0).toBeLessThanOrEqual(12_000);
+  });
+});
+
 describe('what a model may not do with the check of what starts with Windows', () => {
   it('cannot give it anything to look at: it takes no arguments', async () => {
     const s = setup();
@@ -291,7 +328,7 @@ describe('what a model may not do with the check of what starts with Windows', (
     expect(tool.plan({}, ctx)).toMatchObject({
       ok: true,
       command: 'doctor-startup',
-      slots: {},
+      slots: { scope: taskScope('task-1') },
       gate: { kind: 'system.inspect', summary: 'Check what starts with Windows on this PC' },
     });
     expect(tool.plan({}, { now: ctx.now })).toMatchObject({
@@ -311,10 +348,14 @@ describe('what a model may not do with the check of what starts with Windows', (
     const family = createDoctorTools({ service: s.service, enabled: () => s.state.enabled });
     const module = family.modules.find((candidate) => candidate.id === 'doctor-startup');
     if (module === undefined) throw new Error('no module doctor-startup');
-    await expect(module.run({ source: 'run-machine' }, runContext())).rejects.toThrow();
-    await expect(module.run({ path: 'HKLM\\Software\\Microsoft' }, runContext())).rejects.toThrow();
+    const scope = taskScope('task-1');
+    await expect(module.run({ scope, source: 'run-machine' }, runContext())).rejects.toThrow();
+    await expect(
+      module.run({ scope, path: 'HKLM\\Software\\Microsoft' }, runContext()),
+    ).rejects.toThrow();
+    await expect(module.run({}, runContext())).rejects.toThrow();
     expect(s.world.reads).toEqual([]);
-    const result = await module.run({}, runContext());
+    const result = await module.run({ scope }, runContext());
     expect(result).not.toHaveProperty('failed');
     expect(s.world.reads).toEqual(['startup']);
   });

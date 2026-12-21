@@ -18,6 +18,7 @@ export type PowerShellScript =
   | 'doctor-network'
   | 'doctor-programs'
   | 'doctor-startup'
+  | 'doctor-startup-off'
   | 'recycle-bin'
   | 'sleep'
   | 'theme'

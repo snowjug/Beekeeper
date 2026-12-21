@@ -17,17 +17,17 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'shield',
     title: 'What it asks first',
-    text: 'Looking at your PC is asked once at the start of a task (Guardian: What runs on this PC), and closing a program is always asked, with what it would do and what it may cost you.',
+    text: 'Looking at your PC is asked once at the start of a task (Guardian: What runs on this PC), and closing a program, or turning off one of the entries of your own startup list, is always asked, with what it would do and what it may cost you.',
   },
   {
     icon: 'check',
     title: 'How it checks',
-    text: 'After a fix it measures again and says whether the figures moved. When it did not help, or it cannot tell, it says that and does not claim a result.',
+    text: 'After a fix it measures again and says whether the figures moved. When it did not help, or it cannot tell, it says that and does not claim a result. Turning off a startup entry cannot be measured now, so it says only what it read back, and that the next sign-in was not measured.',
   },
   {
     icon: 'lock',
     title: 'What it never touches',
-    text: 'Windows itself (including File Explorer and the desktop), security software and Beekeeper. A program is asked to close first, the way its own window does; ending one by force is a separate question.',
+    text: 'Windows itself (including File Explorer and the desktop), security software and Beekeeper. A program is asked to close first, the way its own window does; ending one by force is a separate question. Of what starts with Windows it can only turn off, with the switch that Task Manager has, an entry of your own list for a short list of programs that you open yourself (Spotify, Steam and the like): nothing is deleted, and the entries of all accounts are never changed.',
   },
   {
     icon: 'sparkle',
@@ -51,11 +51,11 @@ export function DoctorSection() {
     <SectionPage section="doctor">
       <SettingsGroup
         title="PC doctor"
-        footer="Every look at your PC and every program that it closes goes through Guardian: the questions, read-only mode, the apps that you never want touched and the audit log all apply, and Esc stops everything. It is off until you turn it on."
+        footer="Every look at your PC, every program that it closes and every startup entry that it turns off goes through Guardian: the questions, read-only mode, the apps that you never want touched and the audit log all apply, and Esc stops everything. It is off until you turn it on."
       >
         <ToggleRow
           label="Let tasks check this PC"
-          description="When you say that your PC is slow, or that the internet does not work, a task can look at how busy the PC is and which programs use the most, or at how it is connected, tell you what looks wrong with the figures that it stands on, and offer to close a program that is using a lot. It changes nothing of your network. Off, tasks have no such tools."
+          description="When you say that your PC is slow, or that the internet does not work, a task can look at how busy the PC is and which programs use the most, or at how it is connected, tell you what looks wrong with the figures that it stands on, and offer to close a program that is using a lot, or to turn off a program that you do not need in your own startup list. It changes nothing of your network. Off, tasks have no such tools."
           checked={doctor.enabled}
           onChange={(on) => setDoctor('enabled', on)}
           below={
