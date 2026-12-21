@@ -508,6 +508,8 @@ describe('open-app: the app that the user said to open for the words, without be
     expect(result.cards[0]).toMatchObject({
       title: 'Opening Visual Studio Code',
       detail: 'You chose it for \u201Ccode\u201D. You can change that in Settings > Memory.',
+      // The history list says what any opening says: the why is for the card.
+      summary: 'Opening Visual Studio Code',
     });
     expect(result.speech).toBe('Opening Visual Studio Code.');
     expect(result.failed).toBeUndefined();

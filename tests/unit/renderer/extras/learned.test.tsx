@@ -279,7 +279,7 @@ describe('Settings > Memory: what Beekeeper learns', () => {
       'A private session is on, so nothing is forgotten now. End the private session first.',
     ],
     ['write-failed', 'Beekeeper could not save that. Nothing was changed.'],
-    ['unknown-outcome', 'It is not known whether that was forgotten. Look at the list again.'],
+    ['unknown-outcome', 'It is not known whether that was done. Look at the list again.'],
   ] as const)(
     'says what was refused when it cannot forget (%s), in words that repeat nothing that was kept',
     async (reason, words) => {

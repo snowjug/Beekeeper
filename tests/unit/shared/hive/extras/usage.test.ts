@@ -16,6 +16,7 @@ import {
   withFolderUsed,
   withoutApp,
   withoutFolder,
+  wordsOfName,
   type UsageParts,
 } from '@shared/hive/extras/usage';
 import { property, type Random } from '../../../support/property';
@@ -205,8 +206,8 @@ describe('the words that an app was picked for go with the app', () => {
       parts = opened(parts, { key: `app ${n}`, name: `App ${n}`, kind: 'shortcut' }, NOW + n);
       parts = opened(parts, { key: `app ${n}`, name: `App ${n}`, kind: 'shortcut' }, NOW + n);
     }
-    parts = withChoice(parts, 'words', { key: 'app 0', kind: 'shortcut' }, NOW) as UsageParts;
-    parts = withChoice(parts, 'words', { key: 'app 5', kind: 'shortcut' }, NOW) as UsageParts;
+    parts = withChoice(parts, 'app', { key: 'app 0', kind: 'shortcut' }, NOW) as UsageParts;
+    parts = withChoice(parts, 'app', { key: 'app 5', kind: 'shortcut' }, NOW) as UsageParts;
     // A new app takes the place of the one that was used least and longest ago: app 0.
     parts = opened(parts, { key: 'new app', name: 'New app', kind: 'shortcut' }, NOW + 10_000);
     expect(parts.apps.some((app) => app.key === 'app 0')).toBe(false);
@@ -215,20 +216,71 @@ describe('the words that an app was picked for go with the app', () => {
 
   it('are shown with the apps that are shown, the most often picked first', () => {
     let parts = opened(noUsage());
-    parts = withChoice(parts, 'vs', CODE, NOW) as UsageParts;
+    parts = withChoice(parts, 'vis', CODE, NOW) as UsageParts;
     parts = withChoice(parts, 'code', CODE, NOW + 1) as UsageParts;
     parts = withChoice(parts, 'code', CODE, NOW + 2) as UsageParts;
-    parts = withChoice(
-      parts,
-      'orphan',
-      { key: 'not counted', kind: 'shortcut' },
-      NOW,
-    ) as UsageParts;
+    parts = withChoice(parts, 'not', { key: 'not counted', kind: 'shortcut' }, NOW) as UsageParts;
     expect(usageViewOf(parts).choices.map((choice) => [choice.query, choice.count])).toEqual([
       ['code', 2],
-      ['vs', 1],
+      ['vis', 1],
     ]);
   });
+});
+
+describe('withChoice: only words that the name of the app has are kept (R3)', () => {
+  it.each([
+    ['a word of the name', 'code'],
+    ['all the words of the name', 'visual studio code'],
+    ['the beginnings of words of the name', 'vis stu'],
+    ['some words of the name, not in its order', 'studio visual'],
+    ['one letter that a word of the name begins with', 'c'],
+  ])('keeps %s', (_why, said) => {
+    expect(withChoice(noUsage(), said, CODE, NOW)?.choices).toHaveLength(1);
+  });
+
+  it.each([
+    ['a word that the name has not', 'visual studio code therapy'],
+    ['only such a word', 'payroll'],
+    ['an abbreviation of the name', 'vs code'],
+    ['the middle of a word of the name', 'tudio'],
+    ['the name of another app', 'notepad'],
+    ['a word of the name and one that it has not', 'code payroll'],
+  ])('does not keep %s', (_why, said) => {
+    expect(withChoice(noUsage(), said, CODE, NOW)).toBeNull();
+  });
+
+  it('compares the words with the words of the name as the name is written: in any case, and apart by any blank', () => {
+    expect(wordsOfName('code', 'Visual Studio Code')).toBe(true);
+    expect(wordsOfName('studio code', 'visual  studio\tcode')).toBe(true);
+    expect(wordsOfName('', 'visual studio code')).toBe(false);
+    expect(wordsOfName('code', '')).toBe(false);
+  });
+
+  property(
+    'keeps words only when each of them begins a word of the key, whatever was said',
+    (random: Random) => {
+      const names = ['visual studio code', 'microsoft edge', 'notes', 'code blocks'];
+      const key = random.pick(names);
+      const words = [
+        'visual',
+        'code',
+        'edge',
+        'micro',
+        'notes',
+        'therapy',
+        'payroll',
+        'vs',
+        'c',
+        'blocks',
+      ];
+      const said = random.list(1, 3, () => random.pick(words)).join(' ');
+      const kept = withChoice(noUsage(), said, { key, kind: 'shortcut' }, NOW);
+      const named = key.split(' ');
+      const fragment = said.split(' ').every((word) => named.some((part) => part.startsWith(word)));
+      expect(kept !== null).toBe(fragment);
+      if (kept !== null) expect(kept.choices[0]?.query).toBe(said);
+    },
+  );
 });
 
 describe('withChoice: an app that was chosen when Beekeeper asked which one was meant', () => {
@@ -238,11 +290,11 @@ describe('withChoice: an app that was chosen when Beekeeper asked which one was 
     parts = withChoice(
       parts,
       'code',
-      { key: 'visual studio', kind: 'shortcut' },
+      { key: 'code blocks', kind: 'shortcut' },
       NOW + 2,
     ) as UsageParts;
     expect(parts.choices.map((choice) => [choice.query, choice.key, choice.count])).toEqual([
-      ['code', 'visual studio', 1],
+      ['code', 'code blocks', 1],
       ['code', 'visual studio code', 2],
     ]);
   });
@@ -258,10 +310,15 @@ describe('withChoice: an app that was chosen when Beekeeper asked which one was 
   it('keeps only so many pairs', () => {
     let parts = noUsage();
     for (let n = 0; n < USAGE_LIMITS.choices + 10; n += 1) {
-      parts = withChoice(parts, `word${n}`, CODE, NOW + n) as UsageParts;
+      parts = withChoice(
+        parts,
+        'word',
+        { key: `word ${n}`, kind: 'shortcut' },
+        NOW + n,
+      ) as UsageParts;
     }
     expect(parts.choices).toHaveLength(USAGE_LIMITS.choices);
-    expect(parts.choices[0]?.query).toBe(`word${USAGE_LIMITS.choices + 9}`);
+    expect(parts.choices[0]?.key).toBe(`word ${USAGE_LIMITS.choices + 9}`);
   });
 });
 

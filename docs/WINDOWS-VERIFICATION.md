@@ -1206,7 +1206,7 @@ nor gets its choices in another order, and the folders are only listed. `npm run
 6. Open a file of a drive that is not one of those places (a USB stick, or `D:\`) in the same way: no folder is counted.
 7. Press **Forget** by one app: its row, and the words that it was picked for, are gone, and the others are not. Press **Forget what Beekeeper counted**: it asks first, and after the yes both lists are empty. The list of how
    tasks ended is not changed.
-8. Start a private session (Settings > Guardian), open an app and a file: nothing is counted, and every **Forget** button is off, with the notice. End the session: what happened in it is not counted either.
+8. Start a private session (Settings > Guardian), open an app and a file: nothing is counted, and every **Forget** button is off, with the notice. Say the words of step 3 again: the apps are not in the order of use (nothing that was learned is used there). End the session: what happened in it is not counted either, and the order of use is back.
 9. Open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: it is bytes, and no name of an app or of a folder is in it. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the name of the app and of the
    folder: they are not there. The history of the bar does not say what was counted either.
 10. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-05 (the folders are found where Windows keeps them, on OneDrive or on a share too): do it as its text says.
@@ -1230,7 +1230,7 @@ again after the program is made again, on the real file system of Windows, and l
 6. With nothing remembered as your browser (forget it in the list of memories), open a browser five times (`open edge`, closing it between). The line says that the browser that you open most seems to be Edge. With the
    memory off, **Remember it as my browser** is off and says where to turn the memory on. Turn the memory on and press it: the list of memories above gets "my browser is Edge", the line goes, and `open my browser`
    opens it.
-7. Start a private session: the buttons are off, and `open micro` with a line that you kept still opens the app (it only reads what was kept) and writes nothing.
+7. Start a private session: the buttons are off, and `open micro` with a line that you kept asks which app you meant, as if nothing was learned (nothing that was learned is used in a private session), and writes nothing. End the session: it opens the app again.
 8. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the words and the name of the app: they are not there. The history of the bar says "Opening ..." as it does for any app.
 9. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-07 (the memory keeps the browser that was suggested, sealed by Windows, and opens it after a restart): do it as its text says.
 

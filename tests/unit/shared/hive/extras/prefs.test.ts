@@ -163,12 +163,12 @@ describe('appSuggestions: when you say these words you pick this app', () => {
 
   it('is made for each words apart, the most picked first and then by the words', () => {
     let parts = answered('code', [[CODE, 4]]);
-    parts = answered('mail', [[{ key: 'outlook', name: 'Outlook', kind: 'shortcut' }, 5]], parts);
-    parts = answered('edit', [[NOTES, 3]], parts);
+    parts = answered('out', [[{ key: 'outlook', name: 'Outlook', kind: 'shortcut' }, 5]], parts);
+    parts = answered('note', [[NOTES, 3]], parts);
     expect(appSuggestions(parts).map((one) => [one.subject, one.picked])).toEqual([
-      ['mail', 5],
+      ['out', 5],
       ['code', 4],
-      ['edit', 3],
+      ['note', 3],
     ]);
   });
 
@@ -402,8 +402,8 @@ describe('the decisions that are kept', () => {
 
   it('offers no more than a few apps to change to, the most picked first', () => {
     const many = Array.from({ length: 9 }, (_, n) => ({
-      key: `app ${n}`,
-      name: `App ${n}`,
+      key: `code app ${n}`,
+      name: `Code app ${n}`,
       kind: 'shortcut' as const,
     }));
     const parts = answered(

@@ -4,6 +4,7 @@
  * until the switch is turned on, and that what is kept is the record of a task and no word of it.
  */
 import { describe, expect, it, vi } from 'vitest';
+import type { HistoryEntry } from '@shared/cards';
 import type { LearnedView } from '@shared/hive/extras/learned';
 import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
@@ -344,6 +345,8 @@ const CLOSE: AppMatch[] = [
 /** The bar as the application puts it together: the real engine and commands over a fake system, and the counters of what was learned. */
 function bar(learned: Learned) {
   const launchApp = vi.fn(() => Promise.resolve());
+  // What the history is given, by a spy of its own: what the bar keeps of each answer.
+  const history = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const services = createFakeServices(allCommands, {
     system: createFakeSystem({
       findApps: (query) =>
@@ -357,6 +360,7 @@ function bar(learned: Learned) {
       launchApp,
     }),
     usage: learned.usage,
+    history: { add: history, list: vi.fn(() => []), clear: vi.fn(() => 0) },
   });
   const logger = createFakeLogger();
   let counter = 0;
@@ -380,7 +384,7 @@ function bar(learned: Learned) {
       action.type === 'command' ? [{ label: action.label, text: action.text }] : [],
     );
   };
-  return { say, buttons, launchApp };
+  return { say, buttons, launchApp, history };
 }
 
 describe('what Beekeeper learns of the apps and the folders, put together', () => {
@@ -784,6 +788,10 @@ describe('the app that the user kept for some words, put together', () => {
     expect(w.bar.launchApp).toHaveBeenCalledTimes(launched + 1);
     // What is spoken is what is spoken for any app that is opened: the words that were learned are on the card, which is for the user.
     expect(result.speech).toBe('Opening Visual Studio Code.');
+    // The history list says what any opening says: the why is on the card for the user, and in no other place that is kept.
+    const summaries = w.bar.history.mock.calls.map(([entry]) => entry.summary);
+    expect(summaries.at(-1)).toBe('Opening Visual Studio Code');
+    expect(summaries.join('\n')).not.toContain('You chose it');
     await w.learned.idle();
     // The app is counted, and the choice is not: the user did not make it.
     const { usage } = await w.view();

@@ -75,7 +75,7 @@ export function forgetRefusal(reason: LearnedRefusal): string {
     case 'unavailable':
       return 'Another program may be using the file of what Beekeeper learned. Try again in a moment.';
     case 'unknown-outcome':
-      return 'It is not known whether that was forgotten. Look at the list again.';
+      return 'It is not known whether that was done. Look at the list again.';
     case 'write-failed':
       return 'Beekeeper could not save that. Nothing was changed.';
     case 'not-found':
