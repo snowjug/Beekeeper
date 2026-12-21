@@ -9,6 +9,7 @@
  * - one change at a time, a plan once and by whoever made it; a stop ends the loop between two files, and a reason to hold (the switch, read-only mode) is looked at before each.
  */
 import { win32 } from 'node:path';
+import type { DownloadRule } from '@shared/hive/tools/downloadRules';
 import { applyOrganizePlan, undoBatch, type Applied, type Undone } from './apply';
 import { checkRoot, samePath, type Places } from './guard';
 import type { UndoJournal } from './journal';
@@ -33,6 +34,8 @@ export interface FileChangesDeps extends Places {
   newId: () => string;
   /** Why nothing may be changed now, or null. Asked before anything is done and before each move. */
   hold: () => HoldReason | null;
+  /** The rules of the user for sorting Downloads, as they are right now: asked when a plan is made, for the strategy of the rules. Without it the user has none. */
+  rules?: () => readonly DownloadRule[];
   /**
    * What is done and what was done, for the audit log, in numbers and the name of the folder, never a name of a file. `begin` is asked before the first change, and `false` is that it could not
    * be written: then nothing is changed. `by` is who asked: `user` for the user's own words, or the owner of the task.
@@ -62,7 +65,14 @@ interface Refused<Reason extends string> {
 }
 
 export type PlanRefusal =
-  'held' | 'no-such-folder' | 'protected' | 'not-local' | 'unreadable' | 'stopped';
+  | 'held'
+  | 'no-such-folder'
+  | 'no-rules'
+  | 'rules-elsewhere'
+  | 'protected'
+  | 'not-local'
+  | 'unreadable'
+  | 'stopped';
 export type PlanOutcome = { ok: true; plan: FilePlan } | Refused<PlanRefusal>;
 
 export type ApplyRefusal =
@@ -168,6 +178,14 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           (candidate) => win32.basename(candidate).toLowerCase() === request.folder.toLowerCase(),
         );
       if (root === undefined) return { ok: false, reason: 'no-such-folder' };
+      // The rules of the user are for the folder of downloads, and there must be some.
+      const rules = request.strategy === 'rules' ? (deps.rules?.() ?? []) : [];
+      if (request.strategy === 'rules') {
+        if (request.folder.toLowerCase() !== 'downloads') {
+          return { ok: false, reason: 'rules-elsewhere' };
+        }
+        if (rules.length === 0) return { ok: false, reason: 'no-rules' };
+      }
       try {
         const checked = await checkRoot(ops, deps, root, null);
         if (!checked.ok) {
@@ -183,6 +201,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
             newId: deps.newId,
             maxMoves: deps.limits?.moves ?? MAX_MOVES,
             maxLooked: deps.limits?.looked ?? MAX_LOOKED,
+            rules,
           },
           root,
           checked.real,

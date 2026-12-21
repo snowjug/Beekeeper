@@ -53,9 +53,9 @@ function questions(services: ReturnType<typeof world>['services']): number {
 
 describe('the words that ask for a folder to be sorted', () => {
   it.each([
-    ['organize my downloads', { folder: 'downloads', strategy: 'kind' }],
-    ['organise my downloads', { folder: 'downloads', strategy: 'kind' }],
-    ['sort my downloads', { folder: 'downloads', strategy: 'kind' }],
+    ['organize my downloads', { folder: 'downloads', strategy: undefined }],
+    ['organise my downloads', { folder: 'downloads', strategy: undefined }],
+    ['sort my downloads', { folder: 'downloads', strategy: undefined }],
     ['sort my downloads by month', { folder: 'downloads', strategy: 'month' }],
     ['sort my downloads by date', { folder: 'downloads', strategy: 'month' }],
     ['organize my downloads by type', { folder: 'downloads', strategy: 'kind' }],
@@ -64,12 +64,19 @@ describe('the words that ask for a folder to be sorted', () => {
       { folder: 'downloads', strategy: 'kind-and-month' },
     ],
     ['organize my pictures by type and date', { folder: 'pictures', strategy: 'kind-and-month' }],
-    ['tidy up my desktop', { folder: 'desktop', strategy: 'kind' }],
-    ['clean up my documents folder', { folder: 'documents', strategy: 'kind' }],
-    ['please organize the downloads folder', { folder: 'downloads', strategy: 'kind' }],
-    ['organize my photos', { folder: 'pictures', strategy: 'kind' }],
+    ['tidy up my desktop', { folder: 'desktop', strategy: undefined }],
+    ['clean up my documents folder', { folder: 'documents', strategy: undefined }],
+    ['please organize the downloads folder', { folder: 'downloads', strategy: undefined }],
+    ['organize my photos', { folder: 'pictures', strategy: undefined }],
     ['arrange my docs by month', { folder: 'documents', strategy: 'month' }],
-    ['clear up my downloads', { folder: 'downloads', strategy: 'kind' }],
+    ['clear up my downloads', { folder: 'downloads', strategy: undefined }],
+    ['organize my downloads by my rules', { folder: 'downloads', strategy: 'rules' }],
+    ['sort my downloads with my rules', { folder: 'downloads', strategy: 'rules' }],
+    ['sort my downloads using my rules', { folder: 'downloads', strategy: 'rules' }],
+    ['organize my downloads by rule', { folder: 'downloads', strategy: 'rules' }],
+    ['tidy up my downloads by my download rules', { folder: 'downloads', strategy: 'rules' }],
+    ['organize my downloads by my rules and type', { folder: 'downloads', strategy: 'rules' }],
+    ['organize my documents by my rules', { folder: 'documents', strategy: 'rules' }],
   ])('"%s"', (words, slots) => {
     const found = matchOf(organizeFilesCommand, words);
     expect(found?.slots).toEqual(slots);
@@ -85,7 +92,7 @@ describe('the words that ask for a folder to be sorted', () => {
       'clean up my stuff',
     ]) {
       const found = matchOf(organizeFilesCommand, words);
-      expect(found?.slots, words).toEqual({ folder: undefined, strategy: 'kind' });
+      expect(found?.slots, words).toEqual({ folder: undefined, strategy: undefined });
       expect(found?.score).toBe(0.9);
     }
   });
@@ -105,8 +112,54 @@ describe('the words that ask for a folder to be sorted', () => {
     'open my downloads',
     'organize my downloads folder tomorrow',
     'sort the list alphabetically',
+    'sort my downloads with a hammer',
+    'organize my downloads by my rules and month',
+    'sort my downloads by the rulebook',
   ])('"%s" is not for sorting a folder', (words) => {
     expect(idFor(words)).not.toBe('organize-files');
+  });
+});
+
+describe('which way a folder is sorted', () => {
+  const sorted = async (
+    slots: { folder: string; strategy: 'kind' | 'month' | 'kind-and-month' | 'rules' | undefined },
+    hasRules: boolean,
+  ) => {
+    const { ctx, plan } = world({ hasRules });
+    await organizeFilesCommand.run(slots, ctx);
+    return plan.mock.calls.at(-1)?.[0].strategy;
+  };
+
+  it('is by the rules of the user for Downloads when the words do not say and there are rules, and by kind of file otherwise', async () => {
+    expect(await sorted({ folder: 'downloads', strategy: undefined }, true)).toBe('rules');
+    expect(await sorted({ folder: 'downloads', strategy: undefined }, false)).toBe('kind');
+    expect(await sorted({ folder: 'documents', strategy: undefined }, true)).toBe('kind');
+    expect(await sorted({ folder: 'pictures', strategy: undefined }, false)).toBe('kind');
+  });
+
+  it('is what the words say, rules or not: by type with rules is by type, and by the rules is by the rules', async () => {
+    expect(await sorted({ folder: 'downloads', strategy: 'kind' }, true)).toBe('kind');
+    expect(await sorted({ folder: 'downloads', strategy: 'month' }, true)).toBe('month');
+    expect(await sorted({ folder: 'downloads', strategy: 'rules' }, true)).toBe('rules');
+    expect(await sorted({ folder: 'downloads', strategy: 'rules' }, false)).toBe('rules');
+    expect(await sorted({ folder: 'documents', strategy: 'rules' }, true)).toBe('rules');
+  });
+
+  it('says what the engine says when there are no rules to sort by, or they are asked for another folder', async () => {
+    const none = world({ plan: { ok: false, reason: 'no-rules' } });
+    const result = await organizeFilesCommand.run(
+      { folder: 'downloads', strategy: 'rules' },
+      none.ctx,
+    );
+    expect(status(result.cards[0]).title).toBe('You have no rules yet');
+    expect(questions(none.services)).toBe(0);
+    const elsewhere = world({ plan: { ok: false, reason: 'rules-elsewhere' } });
+    expect(
+      status(
+        (await organizeFilesCommand.run({ folder: 'documents', strategy: 'rules' }, elsewhere.ctx))
+          .cards[0],
+      ).title,
+    ).toBe('Your rules are for Downloads');
   });
 });
 

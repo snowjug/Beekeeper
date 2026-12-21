@@ -57,6 +57,22 @@ export function planRefusalCard(
         title: "I don't sort that folder",
         detail: `I sort ${folders.length > 0 ? folders.join(', ') : 'the folders of your documents'}.`,
       });
+    case 'no-rules':
+      return statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'settings',
+        title: 'You have no rules yet',
+        detail:
+          'Add them in Settings > Tools: a folder, and the kinds of file or the words in a name that go to it.',
+      });
+    case 'rules-elsewhere':
+      return statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'info',
+        title: 'Your rules are for Downloads',
+        detail:
+          'The rules that you wrote sort your Downloads folder. Say "organize my downloads by my rules".',
+      });
     case 'protected':
       return statusCard(ctx, {
         tone: 'warning',

@@ -53,6 +53,8 @@ export const SAMPLE_PLAN: FilePlan = {
 export interface FakeChangesOptions {
   unavailable?: HoldReason | null;
   folders?: string[];
+  /** Whether the user has rules for sorting Downloads. */
+  hasRules?: boolean;
   plan?: PlanOutcome;
   apply?: ApplyOutcome;
   undo?: UndoOutcome;
@@ -86,6 +88,7 @@ export function fakeChanges(options: FakeChangesOptions = {}) {
   const service: FileChangesService = {
     unavailable: () => options.unavailable ?? null,
     folders: () => options.folders ?? ['Documents', 'Downloads', 'Pictures'],
+    hasRules: () => options.hasRules ?? false,
     plan,
     apply,
     undo,

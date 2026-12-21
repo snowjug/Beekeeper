@@ -3,6 +3,7 @@
  * code derived from the disk (the folder's own files, a table of kinds, a month), never of a name that a caller wrote.
  */
 import { win32 } from 'node:path';
+import type { DownloadRule } from '@shared/hive/tools/downloadRules';
 import { childPath, pathFits, uniqueName } from './names';
 import { bucketOf, STRATEGY_WORDS, tallySkips, whyLeft, type Strategy } from './organize';
 import type { FileOpsPort } from './ports';
@@ -15,6 +16,8 @@ export interface PlanEnv {
   /** The most that one plan moves, and the most that is looked at. */
   maxMoves: number;
   maxLooked: number;
+  /** The rules of the user, for the strategy of the rules: as they are right now. */
+  rules: readonly DownloadRule[];
 }
 
 const byName = (a: string, b: string): number => {
@@ -58,6 +61,7 @@ export async function makeOrganizePlan(
   const looked = [...names].sort(byName).slice(0, env.maxLooked);
   const skips: PlanSkip[] = [];
   const candidates: { name: string; facts: FileFacts; bucket: string[] }[] = [];
+  const spelled = new Map<string, string>();
   for (const name of looked) {
     if (signal.aborted) return 'stopped';
     const facts = await ops.facts(win32.join(root, name));
@@ -66,7 +70,14 @@ export async function makeOrganizePlan(
       skips.push({ name, why: why ?? 'unreadable' });
       continue;
     }
-    candidates.push({ name, facts, bucket: bucketOf(strategy, name, facts.modifiedAt, rootName) });
+    // A folder that two rules spell in two ways is one folder, under the spelling that was met first.
+    const bucket = bucketOf(strategy, name, facts.modifiedAt, rootName, env.rules).map((part) => {
+      const known = spelled.get(part.toLowerCase());
+      if (known !== undefined) return known;
+      spelled.set(part.toLowerCase(), part);
+      return part;
+    });
+    candidates.push({ name, facts, bucket });
   }
 
   // Each folder that files would go to: whether it is there, whether it can hold files, and what is in it, so that no name is taken twice.

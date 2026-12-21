@@ -11,6 +11,8 @@ export interface FileChangesService extends FileChanges {
   unavailable(): HoldReason | null;
   /** The folders that can be sorted, by the names that the user knows them by. */
   folders(): string[];
+  /** Whether the user has written any rule for sorting Downloads, as the settings have them now. */
+  hasRules(): boolean;
 }
 
 export interface ToolsServices {
