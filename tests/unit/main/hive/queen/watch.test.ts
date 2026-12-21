@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { GuardTask } from '@main/guardian/gate';
+import { TaskTree } from '@main/guardian/tree';
 import type { InjectionSeverity, WrappedContent } from '@main/guardian/untrusted';
 import { watchForOrders } from '@main/hive/queen/watch';
 
@@ -23,6 +24,8 @@ function setup(severity: InjectionSeverity = 'none') {
   const real = {
     taskId: 'task-7',
     signal: controller.signal,
+    tree: new TaskTree('task-7'),
+    grants: vi.fn((): string[] => ['clipboard.paste']),
     get tainted() {
       return state.tainted;
     },
@@ -49,6 +52,13 @@ describe('the task as a tool sees it', () => {
     expect(watched.tainted).toBe(false);
     state.tainted = true;
     expect(watched.tainted).toBe(true);
+  });
+
+  it('is of the same request as the task: the tree is the task’s own, and so are the permissions that it was given', () => {
+    const { real, watched } = setup();
+    expect(watched.tree).toBe(real.tree);
+    expect(watched.grants()).toEqual(['clipboard.paste']);
+    expect(real.grants).toHaveBeenCalledTimes(1);
   });
 
   it('hands what a tool asks of the task to the task, as it was asked, and gives back what the task gives', async () => {

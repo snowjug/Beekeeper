@@ -231,8 +231,8 @@ describe('reviewWorkflow', () => {
     expect(only(missing).problem).toBe('cannot-say');
   });
 
-  it('cuts what the tool says of a step to a line, and takes out what is hidden in it', () => {
-    const said = `Open\n  the${'\u202e'} app ${'x'.repeat(400)}`;
+  it('says what the tool says of a step on one line, with nothing hidden in it', () => {
+    const said = `Open\n  the${'\u202e'} app ${'x'.repeat(100)}`;
     const review = reviewWorkflow(workflow([open('a')]), NO_VALUES, () => ({
       said,
       detail: null,
@@ -240,8 +240,33 @@ describe('reviewWorkflow', () => {
     }));
     const line = only(review).said;
     expect(line).not.toMatch(/[\n\u202e]/);
-    expect(Array.from(line).length).toBeLessThanOrEqual(300);
-    expect(line.startsWith('Open the app')).toBe(true);
+    expect(line).toBe(`Open the app ${'x'.repeat(100)}`);
+    expect(only(review).problem).toBeNull();
+  });
+
+  it('does not cut what the tool says of a step: a summary that does not fit its line is a step that cannot be said, and one that just fits is shown whole', () => {
+    const fits = `Open ${'x'.repeat(295)}`;
+    expect(Array.from(fits)).toHaveLength(300);
+    const whole = reviewWorkflow(workflow([open('a')]), NO_VALUES, () => ({
+      said: fits,
+      detail: null,
+      risk: 'low',
+    }));
+    expect(only(whole)).toMatchObject({ said: fits, problem: null });
+    const cut = reviewWorkflow(workflow([open('a')]), NO_VALUES, () => ({
+      said: `${fits}x`,
+      detail: null,
+      risk: 'low',
+    }));
+    expect(only(cut)).toMatchObject({ said: '', problem: 'cannot-say' });
+    expect(cut.runnable).toBe(false);
+    // The blanks and the hidden characters are not counted: it is the line that is shown that has to fit.
+    const spaced = reviewWorkflow(workflow([open('a')]), NO_VALUES, () => ({
+      said: `Open  ${'\u200b'}${'x'.repeat(295)}  `,
+      detail: null,
+      risk: 'low',
+    }));
+    expect(only(spaced)).toMatchObject({ said: fits, problem: null });
   });
 
   it('shows what a step carries whole, with nothing hidden in it, and does not run a step whose text is too long to be shown whole', () => {
@@ -319,7 +344,53 @@ describe('reviewWorkflow', () => {
       expect(reviewWorkflow({ ...made, source }, NO_VALUES, says).schedulable).toBe(true);
     }
     const review = reviewWorkflow(imported, NO_VALUES, says);
-    expect(review).toMatchObject({ copiedCount: 0, schedulable: false, runnable: true });
+    expect(review).toMatchObject({ copiedCount: 1, schedulable: false, runnable: true });
+  });
+
+  // The critique of the design of P6-F, item 2: a file can say that a model copied none of its literals, and then nothing was asked about any of them.
+  it('asks about every text and number of an imported workflow, in lists and objects too, and not about a parameter, a flag or a null; what the file says that a model copied is not read', () => {
+    const made = workflow(
+      [
+        {
+          id: 'a',
+          tool: 'add_note',
+          args: {
+            text: 'Call Leo',
+            also: [7, null, true, 'x'],
+            inner: { who: { param: 'who' }, n: 3 },
+          },
+          maxRisk: 'low',
+          derived: [],
+        },
+        {
+          id: 'b',
+          tool: 'open_app',
+          args: { name: 'notepad' },
+          maxRisk: 'low',
+          derived: ['/name'],
+        },
+      ],
+      { params: [{ name: 'who', label: 'Whom', type: 'text', default: 'Maya' }] },
+    );
+    const imported: Workflow = { ...made, source: 'imported' };
+    const review = reviewWorkflow(imported, { who: 'Maya' }, says);
+    expect(review.steps[0]?.copied).toEqual([
+      { place: '/also/0', shown: '7' },
+      { place: '/also/3', shown: 'x' },
+      { place: '/inner/n', shown: '3' },
+      { place: '/text', shown: 'Call Leo' },
+    ]);
+    expect(review.steps[1]?.copied).toEqual([{ place: '/name', shown: 'notepad' }]);
+    expect(review.copiedCount).toBe(5);
+    expect(review.schedulable).toBe(false);
+
+    // The same workflow, from a task that was saved or that the user wrote, is asked about by what the file of the store says, as it was.
+    expect(
+      reviewWorkflow({ ...made, source: 'saved-task' }, { who: 'Maya' }, says).copiedCount,
+    ).toBe(1);
+    expect(reviewWorkflow({ ...made, source: 'written' }, { who: 'Maya' }, says).copiedCount).toBe(
+      1,
+    );
   });
 
   it('is not one workflow that runs when one of its steps does not', () => {

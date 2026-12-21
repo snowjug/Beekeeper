@@ -3,6 +3,7 @@ import { aiModelsShape } from './ai/settings';
 import { safeBaseUrl } from './ai/providers';
 import { aiStyleShape } from './ai/style';
 import { aiAgentShape } from './hive/settings';
+import { DoctorSchema } from './hive/doctor/settings';
 import { ToolsSchema } from './hive/tools/settings';
 import { DEFAULT_HOTKEYS } from './constants';
 import { GuardianSchema } from './guardian/policy';
@@ -200,6 +201,7 @@ export const SettingsSchema = z.object({
   onboarding: OnboardingSchema.prefault({}),
   memory: MemorySchema.prefault({}),
   workflows: WorkflowsSchema.prefault({}),
+  doctor: DoctorSchema.prefault({}),
 });
 
 export type Settings = z.infer<typeof SettingsSchema>;
@@ -220,6 +222,7 @@ export const SETTINGS_SECTIONS = [
   'onboarding',
   'memory',
   'workflows',
+  'doctor',
 ] as const satisfies readonly SettingsSection[];
 
 export const DEFAULT_SETTINGS: Settings = SettingsSchema.parse({});
@@ -254,6 +257,7 @@ export const SettingsPatchSchema = z
     onboarding: patchOf(OnboardingSchema).optional(),
     memory: patchOf(MemorySchema).optional(),
     workflows: patchOf(WorkflowsSchema).optional(),
+    doctor: patchOf(DoctorSchema).optional(),
   })
   .strict() as unknown as z.ZodType<SettingsPatch, SettingsPatch>;
 

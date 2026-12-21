@@ -1,0 +1,239 @@
+/**
+ * The words of the native windows in which the user confirms what a workflow does: a run, the saving of a task as a workflow, and the changes that cannot be taken back (delete one,
+ * delete all, repair the list, start it again). The window is the operating system's, opened by the main process, and nothing that a page sends is in it but what this makes of data
+ * that the main process holds (a review of a frozen workflow).
+ *
+ * Everything that a workflow, a page or a model wrote is DATA here: it is on lines of its own that begin with a marker (`| `), so that a value that has a line break in it, or that
+ * looks like a heading or like the line that says Run, is plainly something that was written and not something that Beekeeper says. What Beekeeper says never begins with the marker.
+ * What is not seen (the characters that hide or reorder text) is taken out, and a line is broken where a window would break it, so that what is counted is what is shown.
+ *
+ * Nothing is cut. A review that does not fit in a few windows one after the other (each says which page it is, and the one that does the thing is the last) is not confirmed: the answer
+ * is that it is too long, and nothing is run or saved on a page that did not show all of it.
+ */
+import { stripHidden } from '@shared/guardian/text';
+import type { WorkflowReview } from '@shared/hive/workflowReview';
+
+export const CONFIRMATION_LIMITS = {
+  /** How many characters a line holds, the marker of a line of data included: a window wraps what is wider than itself, and a line that it wrapped is a line more than was counted. */
+  columns: 64,
+  /** How many lines a window holds. */
+  pageLines: 16,
+  /** How many windows come one after the other, at the most. */
+  pages: 12,
+} as const;
+
+/** The mark that every line of data begins with. */
+export const DATA_MARKER = '| ';
+
+/** One window: its bold line, its body, and the button that goes on (in the last one it is the button that does the thing). */
+export interface ConfirmPage {
+  readonly message: string;
+  readonly detail: string;
+  readonly ok: string;
+}
+
+export type Confirmation =
+  | { readonly ok: true; readonly pages: readonly ConfirmPage[] }
+  | { readonly ok: false; readonly reason: 'too-long' | 'not-runnable' };
+
+/** A line of the body, the step that it belongs to (0 for the lines that say what the window is for), and whether it is the line that opens the step. */
+interface Line {
+  readonly text: string;
+  readonly step: number;
+  readonly opens?: true;
+}
+
+const LINE_BREAKS = /\r\n|[\n\r\u2028\u2029]/u;
+
+/** Breaks a line into lines of at most `width` characters (by character, not by unit of UTF-16), after the last blank that there is in the width and else where it must be. */
+function wrap(text: string, width: number): string[] {
+  const characters = Array.from(text);
+  const lines: string[] = [];
+  let start = 0;
+  while (characters.length - start > width) {
+    let cut = -1;
+    for (let at = start + width; at > start; at -= 1) {
+      if (characters[at] === ' ') {
+        cut = at;
+        break;
+      }
+    }
+    if (cut < 0) {
+      lines.push(characters.slice(start, start + width).join(''));
+      start += width;
+    } else {
+      lines.push(characters.slice(start, cut).join('').trimEnd());
+      start = cut + 1;
+    }
+  }
+  lines.push(characters.slice(start).join(''));
+  return lines;
+}
+
+/** What Beekeeper says, in lines that fit. */
+const said = (text: string): string[] => wrap(text, CONFIRMATION_LIMITS.columns);
+
+/** A datum as lines: nothing hidden, no tab, one line for each break that the writer made, none wider than a line of data holds, each of them marked. */
+function dataLines(value: string): string[] {
+  const width = CONFIRMATION_LIMITS.columns - DATA_MARKER.length;
+  return stripHidden(value)
+    .replace(/\t/g, ' ')
+    .split(LINE_BREAKS)
+    .flatMap((written) => wrap(written.trim(), width))
+    .map((line) => `${DATA_MARKER}${line}`.trimEnd());
+}
+
+/** The lines that a step is: what the tool says of it and what it carries, and what a model copied (to be checked one by one). */
+function stepLines(step: WorkflowReview['steps'][number], count: number): readonly Line[] {
+  const lines: Line[] = [
+    { text: `Step ${step.position} of ${count}:`, step: step.position, opens: true },
+  ];
+  const add = (texts: readonly string[]): void => {
+    for (const text of texts) lines.push({ text, step: step.position });
+  };
+  add(dataLines(step.said));
+  if (step.detail !== null) add(dataLines(step.detail));
+  if (step.copied.length > 0) {
+    add(said('Copied from what Beekeeper read, not from your words:'));
+    for (const literal of step.copied) add(dataLines(`${literal.place}: ${literal.shown}`));
+  }
+  return lines;
+}
+
+/** Cuts the lines into windows. A window that goes on with a step says which, in its first line, so that no window shows a line without saying whose it is. */
+function paged(lines: readonly Line[], heading: string, ok: string): Confirmation {
+  const pages: Line[][] = [];
+  let current: Line[] = [];
+  let before: Line | undefined;
+  for (const line of lines) {
+    if (current.length >= CONFIRMATION_LIMITS.pageLines) {
+      pages.push(current);
+      current = [];
+    }
+    if (
+      current.length === 0 &&
+      before !== undefined &&
+      line.step !== 0 &&
+      before.step === line.step &&
+      line.opens !== true
+    ) {
+      current.push({ text: `Step ${line.step}, continued:`, step: line.step });
+    }
+    current.push(line);
+    before = line;
+  }
+  if (current.length > 0) pages.push(current);
+  if (pages.length === 0 || pages.length > CONFIRMATION_LIMITS.pages) {
+    return { ok: false, reason: 'too-long' };
+  }
+  return {
+    ok: true,
+    pages: pages.map((page, index) => ({
+      message: pages.length === 1 ? heading : `${heading} (page ${index + 1} of ${pages.length})`,
+      detail: page.map((line) => line.text).join('\n'),
+      ok: index === pages.length - 1 ? ok : 'Next',
+    })),
+  };
+}
+
+const plain = (texts: readonly string[]): Line[] => texts.map((text) => ({ text, step: 0 }));
+
+/** What is said of the values that a model copied: how many, and that they are to be checked. */
+function copiedNote(count: number): string[] {
+  if (count === 0) return [];
+  return said(
+    `${count} ${count === 1 ? 'value was' : 'values were'} copied from what Beekeeper read: check ${count === 1 ? 'it' : 'them'}.`,
+  );
+}
+
+function reviewed(
+  review: WorkflowReview,
+  intro: string,
+  label: string,
+  heading: string,
+  ok: string,
+): Confirmation {
+  if (!review.runnable) return { ok: false, reason: 'not-runnable' };
+  const count = review.steps.length;
+  return paged(
+    [
+      ...plain(said(intro)),
+      ...plain([label, ...dataLines(review.name)]),
+      ...plain(copiedNote(review.copiedCount)),
+      ...review.steps.flatMap((step) => stepLines(step, count)),
+    ],
+    heading,
+    ok,
+  );
+}
+
+/** What the user is shown before a workflow runs: what each step does, as the tools say it, and what a model copied. The last window has the button that runs it. */
+export function runConfirmation(review: WorkflowReview): Confirmation {
+  return reviewed(
+    review,
+    'Beekeeper will do these steps one after the other. Guardian checks each step as it runs, and Esc stops it.',
+    'Workflow:',
+    'Run this workflow?',
+    'Run workflow',
+  );
+}
+
+/** What the user is shown before a task is kept as a workflow: the name that it will have and each step, as the tools say it. Nothing is run, and it runs only when they ask. */
+export function saveConfirmation(review: WorkflowReview): Confirmation {
+  return reviewed(
+    review,
+    'These steps of the task will be kept as a workflow. It runs only when you ask, and you are asked again then.',
+    'Name:',
+    'Save this workflow?',
+    'Save workflow',
+  );
+}
+
+/** What is asked before a change that cannot be taken back. */
+export type DestructiveChange =
+  | { readonly kind: 'delete'; readonly name: string }
+  | { readonly kind: 'clear'; readonly count: number }
+  | { readonly kind: 'repair'; readonly dropped: number }
+  | { readonly kind: 'startFresh' };
+
+/** Fixed words, and the name of one workflow as data. */
+export function destructiveConfirmation(change: DestructiveChange): ConfirmPage {
+  const plural = (count: number, one: string, many: string): string =>
+    `${count} ${count === 1 ? one : many}`;
+  switch (change.kind) {
+    case 'delete':
+      return {
+        message: 'Delete this workflow?',
+        detail: [
+          ...said('It will be deleted from this PC, and this cannot be undone.'),
+          'Workflow:',
+          ...dataLines(change.name),
+        ].join('\n'),
+        ok: 'Delete workflow',
+      };
+    case 'clear':
+      return {
+        message: 'Delete all your workflows?',
+        detail: said(
+          `${plural(change.count, 'workflow', 'workflows')} will be deleted from this PC, and this cannot be undone.`,
+        ).join('\n'),
+        ok: 'Delete all',
+      };
+    case 'repair':
+      return {
+        message: 'Repair the list of workflows?',
+        detail: said(
+          `${plural(change.dropped, 'record', 'records')} in the file of your workflows could not be read. The list is written again without ${change.dropped === 1 ? 'it' : 'them'}, and a copy of the file as it is now is kept next to it.`,
+        ).join('\n'),
+        ok: 'Repair',
+      };
+    case 'startFresh':
+      return {
+        message: 'Start the workflows again?',
+        detail: said(
+          'The file of your workflows cannot be read. It is put aside, never deleted, and the list begins empty.',
+        ).join('\n'),
+        ok: 'Start again',
+      };
+  }
+}

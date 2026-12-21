@@ -14,6 +14,7 @@
 import { failureForLog } from '@shared/failure';
 import { riskRank } from '@shared/guardian/actions';
 import { resolveArgs, type Workflow } from '@shared/hive/workflow';
+import type { RunEnding, RunStep } from '@shared/hive/workflowHistory';
 import { isWorkflowTool, WORKFLOW_TOOLS } from '@shared/hive/workflowReview';
 import type { Logger } from '@shared/logger';
 import type { GuardTask } from '../../guardian/gate';
@@ -44,19 +45,32 @@ export interface WorkflowRunDeps {
   maxMillis: number;
   /** The digest of a workflow, worked out again at the start of the run. */
   digestOf: (workflow: Workflow) => string;
+  /** Epoch milliseconds, for how long each step took. Default: the clock. */
+  now?: () => number;
+  /** Called once, when the run is over, with how it ended and how every step went (the history keeps that, and no word of what the steps said). What it throws is of no concern to the run. */
+  onEnd?: (summary: RunSummary) => void;
+}
+
+/** How a run ended and how each of its steps went, as words of the closed lists of the history; a step that was not run is `not-reached`. */
+export interface RunSummary {
+  readonly ending: RunEnding;
+  readonly steps: readonly RunStep[];
 }
 
 const BROKEN_STEP = 'This step did not work.';
 
-/** What is wrong with the run before it begins, as the words that the user is told, or null. */
-function refusalBefore(approved: ApprovedRun, deps: WorkflowRunDeps): string | null {
+/** What is wrong with the run before it begins, as the ending that the history keeps and the words that the user is told, or null. */
+function refusalBefore(
+  approved: ApprovedRun,
+  deps: WorkflowRunDeps,
+): { ending: RunEnding; answer: string } | null {
   const { workflow } = approved;
   for (const [index, step] of workflow.steps.entries()) {
     if (
       !isWorkflowTool(step.tool) ||
       riskRank(step.maxRisk) > riskRank(WORKFLOW_TOOLS[step.tool])
     ) {
-      return WORKFLOW_ANSWERS.notAllowed(index + 1);
+      return { ending: 'not-allowed', answer: WORKFLOW_ANSWERS.notAllowed(index + 1) };
     }
   }
   if (
@@ -64,10 +78,10 @@ function refusalBefore(approved: ApprovedRun, deps: WorkflowRunDeps): string | n
     !approved.review.runnable ||
     deps.digestOf(workflow) !== approved.digest
   ) {
-    return WORKFLOW_ANSWERS.notApproved;
+    return { ending: 'not-approved', answer: WORKFLOW_ANSWERS.notApproved };
   }
   if (workflow.steps.some((step) => resolveArgs(step.args, approved.values) === null)) {
-    return WORKFLOW_ANSWERS.missingValue;
+    return { ending: 'missing-value', answer: WORKFLOW_ANSWERS.missingValue };
   }
   return null;
 }
@@ -83,24 +97,46 @@ export async function runWorkflow(
   control: PlanControl,
   onEvent: (event: PlanEvent) => void,
 ): Promise<PlanResult> {
-  const refusal = refusalBefore(approved, deps);
-  if (refusal !== null) return stoppedAt(0, 'failed', refusal);
-
   const { steps } = approved.workflow;
+  const clock = deps.now ?? Date.now;
+  // Every step is in the record, as one that was not reached until it is: the history says how often a step is reached.
+  const went: RunStep[] = steps.map((step) => ({
+    stepId: step.id,
+    result: 'not-reached',
+    durationMs: 0,
+  }));
+  const ended = (ending: RunEnding, result: PlanResult): PlanResult => {
+    try {
+      deps.onEnd?.({ ending, steps: went });
+    } catch (error) {
+      deps.logger.error(
+        'The record of a run of a workflow could not be handed on',
+        failureForLog(error),
+      );
+    }
+    return result;
+  };
+
+  const refusal = refusalBefore(approved, deps);
+  if (refusal !== null) return ended(refusal.ending, stoppedAt(0, 'failed', refusal.answer));
+
   let ran = 0;
   for (const [index, step] of steps.entries()) {
     if (!(await control.proceed()) || task.signal.aborted) {
-      return stoppedAt(ran, 'cancelled', WORKFLOW_ANSWERS.stopped);
+      return ended('stopped', stoppedAt(ran, 'cancelled', WORKFLOW_ANSWERS.stopped));
     }
     if (control.elapsedMs() > deps.maxMillis) {
-      return stoppedAt(ran, 'failed', WORKFLOW_ANSWERS.tooLong);
+      return ended('too-long', stoppedAt(ran, 'failed', WORKFLOW_ANSWERS.tooLong));
     }
     const args = resolveArgs(step.args, approved.values);
-    if (args === null) return stoppedAt(ran, 'failed', WORKFLOW_ANSWERS.missingValue);
+    if (args === null) {
+      return ended('missing-value', stoppedAt(ran, 'failed', WORKFLOW_ANSWERS.missingValue));
+    }
 
     const id = deps.newId();
     onEvent({ type: 'step-started', id, tool: step.tool });
     ran += 1;
+    const began = clock();
     let outcome: StepOutcome;
     try {
       outcome = await deps.runTool(
@@ -120,21 +156,26 @@ export async function runWorkflow(
         cards: [],
       };
     }
+    went[index] = {
+      stepId: step.id,
+      result: outcome.status,
+      durationMs: Math.max(0, Math.round(clock() - began)),
+    };
     onEvent({ type: 'step-finished', id, tool: step.tool, outcome });
 
     switch (outcome.status) {
       case 'done':
         break;
       case 'declined':
-        return stoppedAt(ran, 'cancelled', WORKFLOW_ANSWERS.declined(index + 1));
+        return ended('declined', stoppedAt(ran, 'cancelled', WORKFLOW_ANSWERS.declined(index + 1)));
       case 'stopped':
-        return stoppedAt(ran, 'cancelled', WORKFLOW_ANSWERS.stopped);
+        return ended('stopped', stoppedAt(ran, 'cancelled', WORKFLOW_ANSWERS.stopped));
       case 'denied':
       case 'refused':
-        return stoppedAt(ran, 'failed', WORKFLOW_ANSWERS.refused(index + 1));
+        return ended('refused', stoppedAt(ran, 'failed', WORKFLOW_ANSWERS.refused(index + 1)));
       case 'failed':
-        return stoppedAt(ran, 'failed', WORKFLOW_ANSWERS.failed(index + 1));
+        return ended('failed', stoppedAt(ran, 'failed', WORKFLOW_ANSWERS.failed(index + 1)));
     }
   }
-  return stoppedAt(ran, 'succeeded', WORKFLOW_ANSWERS.done(ran));
+  return ended('done', stoppedAt(ran, 'succeeded', WORKFLOW_ANSWERS.done(ran)));
 }

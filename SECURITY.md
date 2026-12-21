@@ -305,9 +305,12 @@ architecture is built around "renderers cannot do anything the main process has 
   you said. What a person types into a box for names (the program and the window title of a rule of Guardian, what a model is called) is kept as it is when its shape is plain, and as a label when it is not. The fields that
   Beekeeper writes itself (the id of a task, the actor, the code, the risk and its notes) are fixed words, and are read for what looks like a secret as a second line (`looksSecret`: the shape of a token, the header that carries a credential, the name of a credential with a value after it; the anchor, the tag or the header of a block of YAML that stands before the value of a name whose value has to be six characters are not read, and nothing is kept through it); the kind of a step, which a model may call anything, is kept as a name is. The logs (`%APPDATA%\Beekeeper\logs`) keep
   what the program hands them in the same way: a text that is plain, a failure as its kind and place (never its message), numbers and booleans, and a label for all else; the value of a field that names a secret is never kept.
-  A text is the text of a failure because the program wrote it (`failureForLog`), and never because of the shape that it has: a key, a token, a hash or a word has the shape of a name and of a name with a code, so a text
-  that a window sends (`app:log` takes any text) is kept as any text is, unless it is a failure that the window wrote as the program does, and then it is kept as its kind, its code and its status, with none of its places. A code,
-  a name or a place that has the shape of a secret, or that is made of what a key and a password are made of (capitals, lowercase letters and digits together), is left out of the failure.
+  A text is the text of a failure because the program wrote it (`failureForLog`), and never because of the shape that it has: a key, a token, a hash, a PIN, an account number or a passphrase has the shape of a name and of a name with a code, so a text
+  that a window sends (`app:log` takes any text, from every window) is kept as any text is, unless it is a failure that the window wrote as the program does, and then it is kept as its kind, its code and its status, with none of its places,
+  and only when every word of it is one that the program lists: the name of a class of errors of the language or of the web platform (and the one of the microphone), a code of the system or one of the legacy numbers 0 to 25 of the exceptions
+  of the web platform, a status that the standards of HTTP name, a kind or a reason from a short list. A line that has any other word (a name, a code, a kind that holds digits, a number of ten digits, words with hyphens) is not given the standing of
+  a failure and is kept as any text is, as a label; a seeded test plants a secret that the logs withhold from any text (a run of more than six digits, a mix of letters and digits of more than six characters, words of more than 24) in twenty-two syntaxes of such a line and checks that nothing of it reaches the file of the log. A code, a name or a place of a failure that the program wrote in its own
+  process has to have the shape of what it is and not that of a secret, and one that is made of what a key and a password are made of (capitals, lowercase letters and digits together) is left out.
   Changes of the Guardian settings are recorded there too. The log is tamper-evident, not
   tamper-proof: whoever can rewrite every file can forge a consistent chain, and nobody can change, insert or remove an
   entry from the middle, or cut entries off the start or the end of the log, while Beekeeper runs and while it is
@@ -498,6 +501,12 @@ architecture is built around "renderers cannot do anything the main process has 
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
   and 10 minutes at first), a call you said no to is not asked again for as long as you do not change the request (when you
   do, the new request may need it, so it may be asked once more), and only one task runs at a time.
+- **What runs on this PC has a permission of its own.** The look of a task at the programs that run, the startup items, the
+  services, the network and the error log (the PC doctor, which comes in the next versions) is the step kind `system.inspect`, which
+  needs the permission **What runs on this PC** (Settings > Guardian: never, ask for each task, always; it asks by default; the question says that
+  what is found is told to the AI model that plans the task) and is
+  asked of the gate like any other look. The plain figures of "system info" and "battery" (`system.info`) need none. A change of the
+  permission is written to the audit log with the others.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -795,6 +804,35 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.
+- **What Beekeeper can put back is a closed register, and only you ask for the undo (GU-18).** `src/shared/guardian/rollback.ts` lists, as the catalogue of the
+  kinds of step is listed, what can be undone and how: a kind that is not there cannot be recorded, so no tool promises an undo that nothing carries out. What it
+  takes to put each thing back is a strict schema of numbers, ids and paths (never a word of a person), checked when it is recorded and again when it is read.
+  The register (`src/main/guardian/rollback.ts`) keeps at most 50 changes in memory, none of them on the disk, and answers the Settings window only: the channels
+  `guardian:rollbacks` and `guardian:undo` are for no other window and take nothing but the id of one change; there is no tool of a model for it, so injected text
+  can never put anything back, nor make Beekeeper do it. An undo is a change like any other: refused in read-only mode, held to the places that Guardian protects
+  (both ends of a moved file), written to the audit log before anything is done ("no audit, no action"; nothing is written of what it was about in a private
+  session), run under the emergency stop, one at a time, and once. Before it changes anything it asks the thing whether it is as the step left it (the volume and
+  the mute, the brightness, that the note is still the newest, that the timer still runs, and for a moved file that the file at its new place is the same size and
+  has the same time of change, and that the old place is empty) and leaves it alone when it is not. What it says of a failure is fixed words, never the words of the
+  error. The sentence "You can undo this afterwards" is the word of the tool for that one step, made only after it read the state before the step, and never
+  because of the kind of step (a timer is set and cancelled by one kind); the sentence "This cannot be undone" comes from a table that has a reason for every kind
+  that is never undone (a test fails for a kind that has none). What it does not do: it keeps nothing across a restart; it cannot undo what a program did after a
+  click or a key; it does not put back the theme (Beekeeper cannot read it), a deleted file or a sent message.
+- **A request that several agents carry out is one request to Guardian (AG-13).** The tasks of one request share a `TaskTree` (`src/main/guardian/tree.ts`) that the
+  gate holds them to together, so that nothing is true of one agent and not of the others: text that gave orders, a picture whose words could not be read, or memories
+  that were given to a model taint the request and not the agent that read it, so every change of every agent of it asks for a click from then on (also the agents that
+  began before, that run beside it and that begin later); what you say in a private session to any part of the request keeps the words of all of it out of the audit
+  log for good; two agents never put a question to you at the same time (each waits for its turn, in the order in which they came, leaves the line when it is stopped,
+  and is decided again when its turn comes, so that a stop, a change of the settings or a no that another agent was told meanwhile is held against it, and a stop is
+  written to the audit log as a question that was cancelled); and a step that you said no to is not asked again of another agent of the request, which is told so and
+  is not asked either, until you say something new or say yes to it (an agent that was told no may ask again, as a task always could). What an agent may ask for is held
+  by the gate for every step that it asks, and not by the tools that it was shown (`AgentLimits`, `src/shared/guardian/agent.ts`): the kinds of step on its list, the
+  permissions that it may use (a paste needs the clipboard as a look at it does), a network only when it has one and a ceiling for the risk. A step beyond them is
+  refused and written to the audit log before anyone is asked and before anything runs (`not-for-this-agent`, `above-the-agent-ceiling`); a refusal that the policy gives
+  keeps its own reason; and what the limits let through is decided by the policy exactly as for the Queen. The limits are made by the main process and copied and frozen
+  when the task of the agent begins (a model or a window cannot widen them), they combine only by narrowing (the lower ceiling, the kinds that both allow, the
+  permissions that both have), and the permissions that you gave to a task are copied to the tasks that it hands steps to and never shared. A question of an agent says
+  which one asks, in words of Beekeeper's own (the name of its role), and not in words that a model wrote.
 
 ## Dependencies
 

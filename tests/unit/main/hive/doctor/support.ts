@@ -1,0 +1,270 @@
+/**
+ * Fakes and builders for the tests of the PC doctor: a clock, drafts of offers, readings, and a PC that is a function of what was done to it (a program that is
+ * closed frees its memory), so that a scenario can be told from the first reading to the verdict.
+ */
+import type { ProposalDraft } from '@shared/hive/doctor/fixes';
+import type {
+  Gap,
+  HealthReading,
+  ProgramReading,
+  ProgramUse,
+  Reading,
+} from '@shared/hive/doctor/readings';
+import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
+import type {
+  CloseOutcome,
+  CloseRequest,
+  DoctorCollectors,
+  FixPorts,
+  ProgramPolicy,
+} from '@main/hive/doctor/ports';
+import { createDoctorService, type DoctorService } from '@main/hive/doctor/service';
+import { createFakeLogger } from '../../commands/helpers';
+
+export const GIB = 1024 ** 3;
+export const START = Date.UTC(2026, 11, 21, 12, 0, 0);
+
+export class FakeClock {
+  constructor(public now = START) {}
+  readonly read = (): number => this.now;
+  advance(ms: number): void {
+    this.now += ms;
+  }
+}
+
+export function closeDraft(overrides: Partial<ProposalDraft> = {}): ProposalDraft {
+  return {
+    kind: 'close-app',
+    title: 'Close Chrome',
+    preview: [
+      'Asks Chrome to close, the way the X button of its window does.',
+      'Anything in it that is not saved may be lost.',
+    ],
+    target: {
+      kind: 'programs',
+      name: 'chrome',
+      members: [
+        { pid: 4100, startedAt: START - 3_600_000 },
+        { pid: 4188, startedAt: START - 3_599_000 },
+      ],
+    },
+    evidence: ['mem.used', 'prog.chrome'],
+    expect: {
+      settleMs: THRESHOLDS.settleMs,
+      symptom: { metric: 'memory-used-percent', before: 93, expected: 26, noise: 3 },
+    },
+    ...overrides,
+  };
+}
+
+/** The numbers of a PC as a person would give them: 16 GB, a lot of it taken by one browser. */
+export interface Machine {
+  totalBytes: number;
+  /** Bytes in use by what is not a listed program. */
+  baseBytes: number;
+  baseCpu: number;
+  cores: number;
+  uptimeSeconds: number;
+  programs: Array<{
+    name: string;
+    workingSetBytes: number;
+    cpuPercent: number;
+    hasWindow: boolean;
+    pids: number[];
+    startedAt: number | null;
+  }>;
+}
+
+export function machine(overrides: Partial<Machine> = {}): Machine {
+  return {
+    totalBytes: 16 * GIB,
+    baseBytes: 3.5 * GIB,
+    baseCpu: 6,
+    cores: 8,
+    uptimeSeconds: 3 * 86_400,
+    programs: [
+      {
+        name: 'chrome',
+        workingSetBytes: 9.8 * GIB,
+        cpuPercent: 4,
+        hasWindow: true,
+        pids: [4100, 4188, 4202],
+        startedAt: START - 3_600_000,
+      },
+      {
+        name: 'Code',
+        workingSetBytes: 1.2 * GIB,
+        cpuPercent: 1,
+        hasWindow: true,
+        pids: [5100],
+        startedAt: START - 7_200_000,
+      },
+      {
+        name: 'MsMpEng',
+        workingSetBytes: 0.4 * GIB,
+        cpuPercent: 0.5,
+        hasWindow: false,
+        pids: [1800],
+        startedAt: START - 86_400_000,
+      },
+    ],
+    ...overrides,
+  };
+}
+
+/** The readings of a machine as they are now. A reading is never more than the whole: the memory in use is at most the memory there is. */
+export function healthOf(world: Machine, at: number): HealthReading {
+  const asked = world.baseBytes + world.programs.reduce((sum, one) => sum + one.workingSetBytes, 0);
+  const used = Math.min(world.totalBytes, asked);
+  const cpu = world.baseCpu + world.programs.reduce((sum, one) => sum + one.cpuPercent, 0);
+  return {
+    at,
+    cpu: { percent: Math.min(100, cpu), cores: world.cores, windowMs: 1200 },
+    memory: {
+      totalBytes: world.totalBytes,
+      availableBytes: world.totalBytes - used,
+      usedPercent: (used / world.totalBytes) * 100,
+      commitPercent: null,
+    },
+    disks: [],
+    uptimeSeconds: world.uptimeSeconds,
+    gaps: [],
+  };
+}
+
+export function programsOf(world: Machine, at: number): ProgramReading {
+  const programs: ProgramUse[] = world.programs.map((one) => ({
+    name: one.name,
+    count: one.pids.length,
+    cpuPercent: one.cpuPercent,
+    workingSetBytes: one.workingSetBytes,
+    hasWindow: one.hasWindow,
+    members: one.pids.map((pid) => ({ pid, startedAt: one.startedAt, hasWindow: one.hasWindow })),
+    membersCut: false,
+  }));
+  return {
+    at,
+    windowMs: 1200,
+    cores: world.cores,
+    totalMemoryBytes: world.totalBytes,
+    programs,
+    cut: false,
+    gaps: [],
+  };
+}
+
+export interface FakeWorld {
+  world: Machine;
+  collectors: DoctorCollectors;
+  fixes: FixPorts;
+  /** What was asked of the fix port, in order. */
+  closes: CloseRequest[];
+  /** Reads that were made, in order. */
+  reads: string[];
+  /** What the next health reading and program reading are, instead of the machine: a gap, or a reading made by the test. */
+  override: { health?: Reading<HealthReading>; programs?: Reading<ProgramReading> };
+  /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
+  closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
+}
+
+export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeWorld {
+  const state: FakeWorld = {
+    world: initial,
+    closes: [],
+    reads: [],
+    override: {},
+    closeBehaviour: null,
+    collectors: {
+      health: (signal) => {
+        state.reads.push('health');
+        if (signal.aborted) return Promise.resolve(gap('health', 'stopped'));
+        return Promise.resolve(
+          state.override.health ?? { status: 'ok', data: healthOf(state.world, clock.now) },
+        );
+      },
+      programs: (signal) => {
+        state.reads.push('programs');
+        if (signal.aborted) return Promise.resolve(gap('programs', 'stopped'));
+        return Promise.resolve(
+          state.override.programs ?? { status: 'ok', data: programsOf(state.world, clock.now) },
+        );
+      },
+    },
+    fixes: {
+      closePrograms: (request, signal) => {
+        state.closes.push(request);
+        if (state.closeBehaviour !== null) return state.closeBehaviour(request, signal);
+        // The programs that match what was asked, by id, name and time of start, end.
+        let ended = 0;
+        state.world = {
+          ...state.world,
+          programs: state.world.programs.filter((one) => {
+            const matches =
+              one.name === request.name &&
+              one.pids.every((pid) =>
+                request.members.some(
+                  (member) => member.pid === pid && member.startedAt === one.startedAt,
+                ),
+              );
+            if (matches) ended += 1;
+            return !matches;
+          }),
+        };
+        return Promise.resolve<CloseOutcome>({ status: ended > 0 ? 'closed' : 'not-running' });
+      },
+    },
+  };
+  return state;
+}
+
+export function gap(part: Gap['part'], code: Gap['code']): { status: 'gap'; gap: Gap } {
+  return { status: 'gap', gap: { part, code } };
+}
+
+export const PROTECTED = new Set(['msmpeng', 'svchost', 'explorer', 'beekeeper']);
+
+export const policy: ProgramPolicy = {
+  protectedName: (name) => PROTECTED.has(name.toLowerCase()),
+  noForce: (name) => name.toLowerCase() === 'explorer',
+  isSelf: (pid) => pid === 999,
+};
+
+export interface Setup {
+  service: DoctorService;
+  world: FakeWorld;
+  clock: FakeClock;
+  state: { enabled: boolean };
+  sleeps: number[];
+  logger: ReturnType<typeof createFakeLogger>;
+}
+
+/** The doctor over a fake PC, with a clock that a wait moves forward: on, and not stopped. */
+export function setup(
+  initial: Machine = machine(),
+  options: { sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void> } = {},
+): Setup {
+  const clock = new FakeClock();
+  const world = fakeWorld(clock, initial);
+  const state = { enabled: true };
+  const sleeps: number[] = [];
+  const logger = createFakeLogger();
+  let counter = 0;
+  const service = createDoctorService({
+    collectors: world.collectors,
+    fixes: world.fixes,
+    policy,
+    enabled: () => state.enabled,
+    now: clock.read,
+    sleep:
+      options.sleep ??
+      ((milliseconds, signal) => {
+        sleeps.push(milliseconds);
+        if (signal.aborted) return Promise.reject(signal.reason as Error);
+        clock.advance(milliseconds);
+        return Promise.resolve();
+      }),
+    newId: () => `d${(counter += 1).toString()}`,
+    logger,
+  });
+  return { service, world, clock, state, sleeps, logger };
+}

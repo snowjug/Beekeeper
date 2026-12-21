@@ -9,6 +9,8 @@ import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import type { EngineState } from '@shared/hive/drive';
 import { wantsAction } from '@shared/hive/intent';
 import { isTaskFinished } from '@shared/hive/task';
+import type { Workflow } from '@shared/hive/workflow';
+import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { earlierRequests } from '../../ai/prompt';
@@ -31,6 +33,7 @@ import type { FilePort, HandlerPort, MailPort } from '../tools/ports';
 import { Toolbox } from '../tools/toolbox';
 import { budgetFromSettings } from './budget';
 import { StillTakenOver, TaskManager, type StartResult, type TaskGate } from './manager';
+import type { RollbackRegistry } from '../../guardian/rollback';
 import { PLAN_OPTIONS } from './planner';
 import { plannerPrompt } from './prompt';
 
@@ -79,6 +82,11 @@ export interface QueenDeps {
     /** Waits, for the screen tools (the screen needs a moment to show what a step did). Default: really waits. */
     sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   };
+  /**
+   * The register of what can be undone (GU-18): the steps whose tools say how they are put back (the volume, the brightness, notes, timers) read what they change before the
+   * question is put and leave a receipt in it, and the questions say that such a step can be undone. Without it nothing of that is done.
+   */
+  rollback?: Pick<RollbackRegistry, 'record'>;
   /** What the commands run on (the system, notes, timers), as they are right now. */
   services: () => CommandServices;
   /**
@@ -97,6 +105,16 @@ export interface QueenDeps {
    * switch of the settings), and a task whose model was given them is tainted: see `PlanInput.memory`.
    */
   memory?: (request: string) => string | undefined | Promise<string | undefined>;
+  /**
+   * The workflows, when they are wired. Without it nothing that a task did is kept for the draft of a workflow and no workflow runs. With it: `enabled` is the switch of the settings (what a task
+   * did is kept only while it is on, see `TaskManagerDeps.capture`), `digestOf` is the SHA-256 of the canonical text of a workflow, which a run works out again, and `recording` is asked when
+   * a run begins and gives what the history is handed when it is over (see `TaskManagerDeps.workflows`).
+   */
+  workflows?: {
+    enabled: () => boolean;
+    digestOf: (workflow: Workflow) => string;
+    recording?: () => ((run: RunInput) => void) | null;
+  };
   isPrivate: () => boolean;
   logger: Logger;
   newId: () => string;
@@ -105,6 +123,8 @@ export interface QueenDeps {
 
 export interface Queen {
   manager: TaskManager;
+  /** The tools that a task may call: what a step of a workflow would do is what the plan of its tool says (`toolboxDescriber`), and what a step may be given is what its schema reads. */
+  toolbox: Toolbox;
   /** What the assistant asks: does she take this request, and start it. */
   port: {
     takes(text: string): boolean;
@@ -295,6 +315,7 @@ export function createQueen(deps: QueenDeps): Queen {
     newId: deps.newId,
     now: clock,
     ...(deps.handlers === undefined ? {} : { handlers: deps.handlers }),
+    ...(deps.rollback === undefined ? {} : { rollback: deps.rollback }),
   });
 
   const manager = new TaskManager({
@@ -322,6 +343,17 @@ export function createQueen(deps: QueenDeps): Queen {
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
     ...(deps.memory === undefined ? {} : { memory: deps.memory }),
+    ...(deps.workflows === undefined
+      ? {}
+      : {
+          capture: deps.workflows.enabled,
+          workflows: {
+            digestOf: deps.workflows.digestOf,
+            ...(deps.workflows.recording === undefined
+              ? {}
+              : { recording: deps.workflows.recording }),
+          },
+        }),
     resumeScreen: async (taskId, signal) => {
       // The user let the task go on after they took over: the engine that paused itself goes on first, and the task after
       // it. It goes on only from the pause that the user saw: a stop or a double Escape that came since (and that the
@@ -446,6 +478,7 @@ export function createQueen(deps: QueenDeps): Queen {
 
   return {
     manager,
+    toolbox,
     port: {
       // She is off until the user turns her on, and she needs a model that can call tools: without one the
       // request keeps going the way it always did (a streamed answer, or a web search).

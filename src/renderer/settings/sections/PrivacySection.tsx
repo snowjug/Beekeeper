@@ -56,8 +56,8 @@ export function PrivacySection() {
             Beekeeper has no telemetry: nothing is collected or sent about you.
           </p>
           <p className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">
-            No analytics, no crash reports, no accounts. It works offline; the few things that use
-            the internet are listed below.
+            No analytics, no crash reports, no accounts. It works offline; everything that can use
+            the internet is listed below.
           </p>
         </div>
       </div>

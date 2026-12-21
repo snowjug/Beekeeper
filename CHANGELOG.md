@@ -222,11 +222,11 @@ All notable changes to Beekeeper are documented here. The format follows
   ME-01, ME-11 and ME-12 in `docs/WINDOWS-VERIFICATION.md`.
 - **"Open my browser" opens the browser that you told Beekeeper about.** Say `remember that my browser is Edge` and `open my browser` opens Edge in place of
   the Windows default. If another browser is already remembered, Beekeeper says so and offers to forget it first (nothing is replaced
-  behind your back); with nothing remembered, or the memory off, it opens `https://www.bing.com/` in the Windows default browser and says
-  that it does not know your browser yet. The browser that is remembered is only ever opened as that browser: an app that has only a name
+  behind your back); with nothing remembered, or the memory off, it opens nothing: the card says that it does not know your browser yet, that nothing was
+  opened, and offers a button that opens the Windows default browser on `https://www.bing.com/` when you press it. The browser that is remembered is only ever opened as that browser: an app that has only a name
   like it (Chrome Remote Desktop, for Chrome) is not opened in its place, and when the browser is not installed the card says to forget
   it first and tell another. A step of a task that was checked as "my browser" while no one browser was known opens nothing, and says why
-  (the Windows default page is only opened by the command itself). A model that plans a task is told what came of such a step (your browser
+  (the button for the Windows default is only on the card of the command itself). A model that plans a task is told what came of such a step (your browser
   was opened, it could not be opened, or you were asked which one), and never which browser it is: the card that you see says, and the
   memories go to a model in the cloud only while **Use my memories when a task is planned in the cloud** is on, in the block that is made for
   that. For the same reason what is spoken aloud (a voice in the cloud is given the words that are spoken) says "your browser", and
@@ -260,6 +260,21 @@ All notable changes to Beekeeper are documented here. The format follows
   TO-02 in `docs/WINDOWS-VERIFICATION.md`.
 - **A new page, Settings > Tools, for the everyday tools of this PC** (one switch so far, for files; each tool has its own, and every one is off), and a
   seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
+- **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
+  the network or the error log of this PC (the PC doctor's reads, which come in the next versions) needs its own permission, like the screen,
+  the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
+  or **Always**. The question says that what is found is told to the AI model that plans the task. The plain figures that "system info" and
+  "battery" give need none. The audit log records a change of it like the others.
+  or **Always**. The plain figures that "system info" and "battery" give need none. The audit log records a change of it like the others.
+- **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
+  a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
+  were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
+  button. Undo looks first that the thing is as the step left it, and leaves it alone when it was changed again since (by you or by something else); it is
+  refused in read-only mode, written to the audit log before it is done, ended by the emergency stop, done once and one at a time. A question about a step that
+  matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
+  of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends) and a change is
+  good for an hour (a day for notes and timers). Moved files have the same register and no adapter yet: the organiser of files that comes with HiveTools will use
+  it. Unit-tested with fakes and, for the effects, against a small simulated world; never run on Windows (see GU-18 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 
@@ -381,6 +396,47 @@ All notable changes to Beekeeper are documented here. The format follows
   looked through), after the virama of an Indic script and before a letter of it, and between two letters of the Arabic script (a vowel sign on the first is looked through); anywhere else, two letters of Latin,
   two digits, two ideographs, it is a character that is not seen and the note is refused with `unseen-text`. A test holds every pair of printable characters of ASCII with each joiner between them, and the
   writing that needs them (emoji of several with a skin tone or a flag, Persian, Arabic, Hindi, Sinhala).
+- **The review of a step that opens "my browser" says what that is.** The browser that "my browser" names is the one that Beekeeper remembers for the user when the step runs, and not one that the review can
+  name, so the review now says so after the summary, as it says what the volume is set to. Nothing offers workflows yet: the review is not wired.
+- **A summary of a step that does not fit its line is not cut.** The review of a workflow cut what a tool said of a step to one line of 300 characters, so that a step whose summary was longer was confirmed
+  on a line that left the rest of it off. Such a step is now a step that cannot be said, and is not run; a summary that just fits is shown whole. Nothing offers workflows yet: the review is not wired.
+- **The review of a workflow tells apart what the summary of a step does not.** The summary that a tool gives for the request that it plans is the label of its kind ("Change the volume" for a volume of 0 and of
+  100, "Search the web for ..." for either engine, "Set an alarm for ..." for an alarm that rings once and for one that repeats), and the review showed that and nothing more, so that two steps that do different
+  things were one step to the user who confirmed them. After the summary the review now tells what the command is given of what the summary leaves out: the action and the level of the volume and of the
+  brightness, the engine of a search (the one that is meant when none was said), whether an alarm or a reminder repeats, and what a look at the time is about. A test changes every argument of every tool of the
+  list of the workflows, one at a time, and holds that the review of the step changes: a tool that is added, or an argument that is added to a tool, has to be told by its summary or by the list. Nothing offers
+  workflows yet: the review is not wired.
+- **A number is the user's own only as a whole token of digits.** A number that stood in the user's words as the end or the start of an identifier (`100` in `App100` or `100app`, the `5` of `5th`, `v2`, `file_100`)
+  or as the start of a thousands group (`1` in `1,000`) was taken for what they said, so that a saved task could carry a volume that nobody asked for with no literal to confirm, and be offered on a schedule. A number
+  stands in their words now only when no letter, digit or underscore is against it and it is not a part of a longer number, a decimal, a range or a thousands group. Nothing offers workflows yet: the draft is not wired.
+- **A workflow that was imported is asked about, literal by literal, whatever its file says.** A file of a workflow may say that a model copied none of its literals (`derived` is empty), and the review then
+  asked about none of them, so that a file could carry any text or number into a step with nothing for the user to confirm. In an imported workflow every text and number of every step is now asked about, in
+  lists and objects too (a parameter, a flag and a null are not), and the file's own list is not read. Nothing offers workflows yet: the review is not wired.
+- **A task that a model was given the memories in cannot be saved with what the user did not say, and the words are compared as they were written.** A literal that a model copied from what it read stood
+  as the user's own when it stood in their words in other letters (`REPORT` for `report`), and a task that a model was given the memories in could be saved with a literal that a memory said, in a file that the
+  memory's seal and its forget do not reach. The words are now compared in the letters that they were written in, and a step that has a literal that the user did not say is left out of the draft of such a task
+  (it says that it was left out for the memories); the steps with only the user's own words are kept. Nothing offers workflows yet: the draft is not wired.
+- **What a task did is kept for the draft of a workflow only while workflows are on.** Every task of the Queen kept the tools that it asked for, with the arguments as the model wrote them, for the
+  draft of a workflow, whether workflows were on or not (they are off until you turn them on), and a private session that began while a task ran, with no word said to it, did not stop that. A task keeps them
+  now only if workflows were on when it was admitted; what was kept is let go, and the task that runs keeps no more, when the switch or the private session changes (also when the change is undone at once: a
+  private session that began and ended, a switch that was turned off and on); and a draft is given only while workflows are on. Nothing offers workflows yet: the draft is not wired.
+- **A window can no longer put a PIN, an account number or a passphrase into the log as the text of a failure.** `app:log` takes any text from every window, and a line that had the shape
+  of what the program writes for a failure (a name that ends in `Error` or `Exception`, then a code, a status, a kind or a reason in brackets) was written to the log as it came: `Pin4937Exception`,
+  `Error (1234567890)`, `Error (kind pin4937)`, `Error (HUNTER22HUNTER22)` and `Error (correct-horse-battery-staple)` all had that shape, and no rule of shape can tell them from a name, a code and a kind.
+  Such a line is kept now only when every word of it is one that the program lists: the name of a class of errors of the language or of the web platform (and the one of the microphone), a code of the
+  system or a number from 0 to 25 (the legacy codes of the exceptions of the web platform), a status that the standards of HTTP name, a kind or a reason from a short list; any other line is kept as any
+  text is, as a label that says how long it was. A seeded test plants a secret that the logs withhold from any text (more than six digits, a mix of more than six letters and digits, words of more than 24 characters) in twenty-two syntaxes of such a line and checks, through the handler and the hook of the file, that nothing of it is written.
+- **`open my browser` no longer opens a page of the web on its own.** With the settings that a new install has (Memory is off), and whenever no browser is remembered, `open my browser`
+  opened `https://www.bing.com/` in the Windows default browser at once: a page of Microsoft that nobody asked for, which PRIVACY.md did not say. It opens nothing now. The card says that
+  Beekeeper does not know your browser yet and that nothing was opened, and it has a button, **Open the Windows default browser**, which opens bing.com when you press it: the press is the
+  asking, and PRIVACY.md lists the button. A task is told that the step did not work, since nothing was opened. A test with the settings of a new install holds that no address is handed to
+  Windows, for each way of saying it.
+- **The list of what can use the internet, in Settings > Privacy, is the list of PRIVACY.md.** The page said that "the few things that use the internet are listed below" and that
+  everything else happens on this PC, and it did not list the language models that you add under AI (your question, your standing instructions and the circled image go to the
+  address that you typed, with your own key), what a task reads (your notes, the text of a window and a picture of the screen go to the model that plans it, and leave this PC when
+  that model is in the cloud), the search engine and the websites that Beekeeper opens in your browser, the download of the screen engine, or the file server that Windows may
+  keep your Documents on. They are listed now, PRIVACY.md has a row for tasks, and the page says "everything that can use the internet". A test reads the table of PRIVACY.md and
+  fails for a row that the page does not name.
 - **A stop said in Hindi or Hinglish as the answer to a question of a task is a stop.** `रुको`, `बस करो`, `चुप हो जाओ`, `chup ho jao`, `ruko` and
   `रहने दो`, said after **Answer by voice**, were taken for the answer (the task was told `The user answered: "रुको"`) and nothing stopped, though
   the commands run the same words as a stop. The bar and the commands now read one list of those words, and a stop is one of them with, beside it, the

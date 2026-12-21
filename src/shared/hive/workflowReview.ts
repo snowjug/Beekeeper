@@ -8,12 +8,13 @@
  *   riskier than the step allows itself, is a step that does not run.
  * - The review (`reviewWorkflow`) says each step in the words of the tool's OWN plan, for the arguments as they would be at the run (the values of the parameters put in). It
  *   never says what the author wrote of a step (`intent`): that is text that anyone can write, and a review that repeated it would show a step as harmless that is not. What
- *   a tool says is cut to one line, the whole of what it carries (the text of a note) is shown whole or the step is not run, and what a model copied is listed as data.
+ *   a tool says is put on one line and the whole of what it carries (the text of a note) is shown whole, or the step is not run, and what a model copied is listed as data.
  */
 import { riskRank, type Risk } from '../guardian/actions';
-import { singleLine, stripHidden } from '../guardian/text';
+import { singleLineCut, stripHidden } from '../guardian/text';
 import {
   literalAt,
+  literalPlaces,
   resolveArgs,
   WORKFLOW_LIMITS,
   type ParamValues,
@@ -69,7 +70,7 @@ export type DescribeStep = (
 
 /**
  * Why a step does not run as it stands: its tool is not allowed; it allows itself more than its tool may do; what it would do cannot be said (the arguments are not
- * the tool's, a value is missing, or what it carries is too long to be shown whole); or the request that the tool plans is riskier than the step allows itself.
+ * the tool's, a value is missing, or what it says or carries is too long to be shown whole); or the request that the tool plans is riskier than the step allows itself.
  */
 export type StepProblem =
   'tool-not-allowed' | 'above-the-tool' | 'cannot-say' | 'riskier-than-allowed';
@@ -103,7 +104,7 @@ export interface WorkflowReview {
   readonly steps: readonly ReviewedStep[];
   /** Every step runs as it stands. */
   readonly runnable: boolean;
-  /** How many literals a model copied, over all of the steps: each is to be confirmed, one by one. */
+  /** How many literals a model copied, over all of the steps: each is to be confirmed, one by one. In a workflow that was imported it is every text and number of it: nobody vouches for the file's word that a model copied none. */
   readonly copiedCount: number;
   /**
    * A workflow that holds a literal that a model copied is never offered on a schedule, and neither is one that was imported: what a file says of
@@ -124,9 +125,11 @@ function reviewStep(
   position: number,
   values: ParamValues,
   describe: DescribeStep,
+  imported: boolean,
 ): ReviewedStep {
   const copied: CopiedLiteral[] = [];
-  for (const place of step.derived) {
+  // What a file says of which literals a model copied is not believed: in an imported workflow every text and number is asked about, and `derived` is not read.
+  for (const place of imported ? literalPlaces(step.args) : step.derived) {
     const literal = literalAt(step.args, place);
     if (literal !== undefined) copied.push({ place, shown: shownLiteral(literal) });
   }
@@ -150,13 +153,16 @@ function reviewStep(
     return refused('cannot-say');
   }
   if ('problem' in described) return refused('cannot-say');
+  // What the line would leave off cannot be read, so a summary that is longer than the line is not cut: the step is not run, for the user would confirm what they were not shown.
+  const said = singleLineCut(described.said, SAID_CHARS);
+  if (said.cut) return refused('cannot-say');
   const detail = described.detail === null ? null : stripHidden(described.detail);
   if (detail !== null && Array.from(detail).length > WORKFLOW_LIMITS.textChars)
     return refused('cannot-say');
   const risk = described.risk;
   return {
     ...base,
-    said: singleLine(described.said, SAID_CHARS),
+    said: said.text,
     detail,
     risk,
     problem: riskRank(risk) > riskRank(step.maxRisk) ? 'riskier-than-allowed' : null,
@@ -172,7 +178,10 @@ export function reviewWorkflow(
   values: ParamValues,
   describe: DescribeStep,
 ): WorkflowReview {
-  const steps = workflow.steps.map((step, index) => reviewStep(step, index + 1, values, describe));
+  const imported = workflow.source === 'imported';
+  const steps = workflow.steps.map((step, index) =>
+    reviewStep(step, index + 1, values, describe, imported),
+  );
   const copiedCount = steps.reduce((count, step) => count + step.copied.length, 0);
   return {
     name: workflow.name,

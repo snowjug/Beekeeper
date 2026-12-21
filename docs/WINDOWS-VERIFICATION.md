@@ -1111,15 +1111,16 @@ removes it.
 This covers what is built: a preference that you teach in words, and the browser as a typed one. Habits that Beekeeper would learn
 by itself are not built. Memory on, and a default browser of Windows that is not Edge.
 
-1. With nothing remembered, `open my browser` opens `https://www.bing.com/` in the Windows default browser, and the card says that
-   Beekeeper does not know your browser yet.
+1. With nothing remembered, and with Memory off (as it is after an install), `open my browser` opens nothing: no browser window appears, and the card says that
+   Beekeeper does not know your browser yet and that nothing was opened, with the button **Open the Windows default browser** (the card says that it opens bing.com).
+   Press the button: Windows opens its default browser on `https://www.bing.com/`. Write down whether anything opened before you pressed it.
 2. Say or type `remember that my browser is Edge`: the card says "Remembered". `open my browser` opens Edge. Quit and start Beekeeper again,
    and ask again: Edge opens. (`remember that I prefer Edge` says the same. Without `remember that`, nothing is kept: `I prefer Edge` alone
    is not a request to the memory.)
 3. Say `remember that my browser is Chrome`: the card says "I remember a different browser" and offers **Forget it**; nothing is replaced
    behind your back. Press it, say `remember that my browser is Chrome` again, and `open my browser` opens Chrome.
-4. `forget number 1` (after `what do you remember`) or **Forget** in Settings > Memory: `open my browser` opens the Windows default
-   again and says that it does not know your browser. Write down what it said.
+4. `forget number 1` (after `what do you remember`) or **Forget** in Settings > Memory: `open my browser` opens nothing
+   again and says that it does not know your browser, with the button for the Windows default. Write down what it said.
 5. With Chrome as the remembered browser, and both Google Chrome and Chrome Remote Desktop installed, `open my browser` opens Google
    Chrome and never Chrome Remote Desktop. With only Chrome Remote Desktop installed it opens nothing, and the card says that it could
    not find Chrome and tells you to forget it (`what do you remember`) and tell another browser. Write down what the card said.
@@ -1184,8 +1185,8 @@ Set-up: Memory on, `remember that my cat is called Mo` and `remember that my dog
 6. Type `my password is hunter2` in the field and press **Save**: the form stays with what you typed, and under the field it says that this looks like a password, a PIN or a key, that Beekeeper does not keep
    those and that nothing was changed. The sentence never repeats a word of yours. Take it out and save again: it is kept.
 7. A memory that sets something. Say `remember that my browser is Edge`: its row says "Sets the browser that Beekeeper opens for “my browser”". Change its words to `my favourite colour is blue` and press **Save**: a
-   screen reader says "Saved." and then that the words no longer say your browser, and that sentence stays under the row until you edit that row again. `open my browser` opens the Windows default
-   browser and the card says that Beekeeper does not know your browser. Write down what it did.
+   screen reader says "Saved." and then that the words no longer say your browser, and that sentence stays under the row until you edit that row again. `open my browser` opens nothing, and the card says that
+   Beekeeper does not know your browser, with the button for the Windows default browser. Write down what it did.
 8. With the form of a memory open, say `what do you remember` and `forget number N` for the number of that memory: the form closes, the page says that it was already forgotten (when other memories are left;
    with none left the page says that there is nothing), and the focus goes to the heading of the list. Write down anything else that changed the list while a form was open, and what became of the form.
 9. Open the form of one memory, type a word, and press **Edit: <text>** of another row: the form that has words stays, the focus is back in its field, and a note says "Save or cancel the edit that is open first."
@@ -1674,6 +1675,33 @@ video of more than 100 MB in Downloads. Nothing of this was run on Windows when 
    Documents that leads to such a drive is not entered. Write down whether Windows asked to sign in to anything, and which server it named.
 10. A folder of documents that is hidden itself: put `budget picture.png` in Pictures and `find budget`: it is listed. Tick **Hidden** for the `Pictures` folder (Properties in File Explorer; show hidden items to see it) and ask
     again: the picture is not listed, and `find budget in pictures` says that it could not look in Pictures and that Windows keeps it out of sight. Untick it and delete the picture.
+### GU-18: Action previews and supported rollback mechanisms
+
+Set-up: the Queen on (Settings > AI > **Plan tasks**) with a model that can use tools, Guardian on its default level "Ask every time". Note the volume of Windows
+first (say 65%), the brightness if the screen has software brightness (a laptop), and write down the notes and the timers that exist.
+
+1. Ask `set the volume to 20`. The question says, under "Your autonomy level is "Ask every time".", "You can undo this afterwards in Settings > Guardian."
+   Allow it: the volume of Windows goes to 20%.
+2. Open Settings > Guardian > **Changes you can undo**: the newest line reads "The volume was changed from 65% to 20%" with an **Undo** button. Press it: the
+   volume of Windows is 65% again (look at the volume flyout), a notice "Put back" says "The volume was put back to 65%", the line now says "Undone" and its
+   button is off.
+3. Ask `set the volume to 20` again, then change the volume yourself in Windows to 50, then press **Undo**: the notice "Left as it is" says "It was changed
+   again since, so it was left as it is.", the volume stays 50, and the line says "Changed again since".
+4. Ask `take a note buy milk`: the question says that it can be undone. After it was done add another note yourself (the bar: `take a note call Maya`), then
+   press **Undo** on the line of the first: it is left as it is (the note is not the newest), and both notes are still there. Undo the note of `call Maya` first
+   by asking `delete the latest note`, then undo that line: the note is written again.
+5. Ask `start a timer for 10 minutes`: **Undo** cancels it (ask `list my timers`: it is gone). Ask for a timer, cancel it yourself (`cancel my timer`), press
+   **Undo**: it says that the timer is not there any more and is left as it is.
+6. Switch on **Read-only mode** (Settings > Guardian), press **Undo** on a line that is ready: "Read-only mode is on, so nothing was changed." and nothing
+   moved. Switch it off: the same button works.
+7. Ask something that cannot be undone and that matters (`empty the recycle bin`): the question says "This cannot be undone. What was in the Recycle Bin is
+   gone for good." Answer No. A question about a small step (`open Notepad`) says nothing about undoing.
+8. Start a private session in the bar (the lock), ask `set the volume to 30`, allow it: the line is listed. End the private session: the line is gone.
+9. In the Audit log (Settings > Guardian, press Refresh): the entries of step 2 read "You asked to undo: The volume was changed from 65% to 20%" and "Change
+   the volume: ok" with the note "The volume was put back to 65%"; neither holds anything but those words.
+10. Ask `set the volume to 20`, allow it, quit Beekeeper from the tray and start it again: the list is empty (it is kept in memory only; this is the known gap).
+11. Where the screen has no software brightness (a desktop monitor), `set the brightness to 30` is refused by the command and never says that it can be undone.
+    On a laptop: the question for `set the brightness to 30` says so, and **Undo** puts the brightness back.
 
 ## AI model flexibility
 

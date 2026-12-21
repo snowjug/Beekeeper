@@ -3,6 +3,7 @@ import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from '@shared/ipc/areas/guardian.cha
 import { canInvoke, canReceive, EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/ipc/channels';
 import type { AuditEntry, AuditStatus, AuditVerification } from '@shared/guardian/audit';
 import type { Decision } from '@shared/guardian/policy';
+import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { validateInvoke } from '@main/ipc/validate';
 import { DEFAULT_AUDIT_ENTRIES, registerGuardianHandlers } from '@main/guardian/handlers';
 import { PrivateSession } from '@main/guardian/privateSession';
@@ -261,7 +262,11 @@ describe('Guardian private session channels', () => {
         expect(canInvoke(role as never, channel), `${role} ${channel}`).toBe(false);
       }
     }
-    expect(Object.keys(GUARDIAN_EVENTS).sort()).toEqual(['guardian:approval', 'guardian:state']);
+    expect(Object.keys(GUARDIAN_EVENTS).sort()).toEqual([
+      'guardian:approval',
+      'guardian:rollbacksChanged',
+      'guardian:state',
+    ]);
     for (const channel of Object.keys(GUARDIAN_EVENTS)) {
       expect(Object.keys(EVENT_CHANNELS)).toContain(channel);
     }
@@ -334,5 +339,105 @@ describe('Guardian private session channels', () => {
     call('guardian:setPrivate', 'assistant', { on: true });
     call('guardian:setPrivate', 'assistant', { on: true });
     expect(heard).toHaveBeenCalledTimes(1);
+  });
+});
+
+// GU-18: what an agent changed and can be put back, and the undo, which is the user's: the settings window asks for it, and nothing else does.
+describe('Guardian rollback channels', () => {
+  const VIEW: RollbackView = {
+    id: 'r1',
+    kind: 'volume',
+    label: 'The volume was changed from 65% to 40%',
+    taskId: 't1',
+    at: 1,
+    expiresAt: 2,
+    state: 'ready',
+  };
+
+  function withRegister() {
+    const handlers = new Map<string, Handler>();
+    const router = {
+      handle: (channel: string, handler: Handler) => {
+        handlers.set(channel, handler);
+      },
+    };
+    const rollback = {
+      list: vi.fn((): RollbackView[] => [VIEW]),
+      undo: vi.fn((id: string): Promise<UndoResult> =>
+        Promise.resolve({
+          ok: true,
+          entry: { ...VIEW, id, state: 'undone' },
+          said: 'The volume was put back to 65%',
+        }),
+      ),
+    };
+    registerGuardianHandlers({
+      router: router as never,
+      stop: { trigger: vi.fn() as never },
+      preview: vi.fn() as never,
+      audit: vi.fn() as never,
+      privateSession: new PrivateSession(),
+      rollback,
+    });
+    const call = (channel: string, input?: unknown): unknown =>
+      handlers.get(channel)?.(input, { role: 'settings', sender: { id: 1 } });
+    return { rollback, call };
+  }
+
+  it('are for the settings window only, as a request and as an event', () => {
+    expect(canInvoke('settings', 'guardian:rollbacks')).toBe(true);
+    expect(canInvoke('settings', 'guardian:undo')).toBe(true);
+    expect(canReceive('settings', 'guardian:rollbacksChanged')).toBe(true);
+    for (const role of [
+      'assistant',
+      'circle',
+      'edgeGlow',
+      'onboarding',
+      'worker',
+      'studio',
+      'pin',
+    ]) {
+      expect(canInvoke(role as never, 'guardian:rollbacks'), role).toBe(false);
+      expect(canInvoke(role as never, 'guardian:undo'), role).toBe(false);
+      expect(canReceive(role as never, 'guardian:rollbacksChanged'), role).toBe(false);
+    }
+    expect(Object.keys(GUARDIAN_EVENTS)).toContain('guardian:rollbacksChanged');
+    expect(Object.keys(EVENT_CHANNELS)).toContain('guardian:rollbacksChanged');
+  });
+
+  it('take nothing to ask the list, and nothing but the id of one change to put it back', () => {
+    expect(validateInvoke('guardian:rollbacks', undefined).ok).toBe(true);
+    expect(validateInvoke('guardian:rollbacks', {}).ok).toBe(false);
+    expect(validateInvoke('guardian:undo', { id: 'r1' }).ok).toBe(true);
+    for (const bad of [
+      {},
+      { id: '' },
+      { id: 'x'.repeat(121) },
+      { id: 7 },
+      { id: 'r1', force: true },
+      { id: 'r1', kind: 'volume', data: {} },
+      undefined,
+    ]) {
+      expect(validateInvoke('guardian:undo', bad).ok, JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('lists what can be put back, and puts one change back and says how it went', async () => {
+    const { call, rollback } = withRegister();
+    expect(call('guardian:rollbacks')).toEqual([VIEW]);
+    await expect(call('guardian:undo', { id: 'r1' })).resolves.toMatchObject({
+      ok: true,
+      said: 'The volume was put back to 65%',
+    });
+    expect(rollback.undo).toHaveBeenCalledWith('r1');
+  });
+
+  it('answers with an empty list, and with a refusal, where no register is wired', () => {
+    const { call } = setup();
+    expect(call('guardian:rollbacks')).toEqual([]);
+    expect(call('guardian:undo', 'settings', { id: 'r1' })).toMatchObject({
+      ok: false,
+      reason: 'unavailable',
+    });
   });
 });

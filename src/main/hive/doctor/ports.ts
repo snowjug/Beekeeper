@@ -1,0 +1,51 @@
+/**
+ * What the doctor needs of the PC: ports, so that everything that decides is tested against fakes and the real ones are thin adapters over Windows (see
+ * `src/main/doctor`). Nothing in `src/main/hive` imports an adapter. Every call takes the signal of the work that asked: a stop ends it wherever it is.
+ */
+import type { HealthReading, ProgramReading, Reading } from '@shared/hive/doctor/readings';
+
+export interface DoctorCollectors {
+  /** How the PC is doing: the processors, the memory, the disks, how long it has been on. A part that cannot be read is null in the reading, and a reading that cannot be made is a gap. It never throws what the PC said. */
+  health(signal: AbortSignal): Promise<Reading<HealthReading>>;
+  /** Which programs use the PC, grouped by the file that they run from, the heaviest first. The same promise as above. */
+  programs(signal: AbortSignal): Promise<Reading<ProgramReading>>;
+}
+
+/** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */
+export interface ProgramPolicy {
+  /** The program is never offered for closing and never closed: Windows itself, security, the shell, Beekeeper. */
+  protectedName(name: string): boolean;
+  /** The program may be asked to close but never ended by force: ending it takes the desktop down. */
+  noForce(name: string): boolean;
+  /** The process is one of Beekeeper's own. */
+  isSelf(pid: number): boolean;
+}
+
+export type CloseMode = 'polite' | 'force';
+
+export interface CloseRequest {
+  /** The name that the processes were measured under: each process is held to it as well as to its time of start. */
+  name: string;
+  members: ReadonlyArray<{ readonly pid: number; readonly startedAt: number }>;
+  mode: CloseMode;
+}
+
+/**
+ * What came of a request to close. A process is the one that was named only while its id, its name and the time that it began are all as they were measured: one
+ * that is not (the id was used again for another program) is no process of the request, and is left alone.
+ */
+export type CloseOutcome =
+  /** Every process of the request that was still the one that was named has ended. */
+  | { status: 'closed' }
+  /** None of the processes of the request was running any more. Nothing was done. */
+  | { status: 'not-running' }
+  /** Some were asked to close, or ended, and some are still running after the wait. */
+  | { status: 'still-running' }
+  /** Windows did not let it (a program that runs with more rights than Beekeeper). Nothing was ended. */
+  | { status: 'denied' }
+  /** The work was cut off, or its answer could not be read: what was done is not known, and may be part of it. */
+  | { status: 'unknown' };
+
+export interface FixPorts {
+  closePrograms(request: CloseRequest, signal: AbortSignal): Promise<CloseOutcome>;
+}

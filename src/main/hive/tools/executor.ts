@@ -6,6 +6,7 @@
  * untrusted block that Guardian has scanned for injection.
  */
 import type { Card, CommandResult, ConfirmCard, ConversationTurn, Picture } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { MAX_TARGET_PROGRAMS } from '@shared/guardian/policy';
 import type { Logger } from '@shared/logger';
 import type { ToolCall } from '../../ai/chat';
@@ -21,13 +22,14 @@ import type {
   RunContext,
 } from '../../commands/types';
 import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
+import type { RollbackRegistry } from '../../guardian/rollback';
 import { isBrowserRequest, type BrowserPreference } from '../../memory/typed';
 import { watchReadOnly } from '../../assistant/readOnlyServices';
 import { guardServices } from './guarded';
 import { observationOf } from './observation';
 import type { HandedOver, HandlerPort } from './ports';
 import type { Toolbox } from './toolbox';
-import { describeArgsProblem, type ToolPlan } from './types';
+import { describeArgsProblem, type ToolPlan, type ToolUndo } from './types';
 
 export type StepStatus = 'done' | 'refused' | 'denied' | 'declined' | 'stopped' | 'failed';
 
@@ -65,6 +67,11 @@ export interface ExecutorDeps {
    * such step can say which program it is about, and each of them is asked about.
    */
   handlers?: HandlerPort;
+  /**
+   * The register of what can be undone (GU-18): a step whose tool says how it is put back (`ToolUndo`) is asked what it is about to change before the question is put, and
+   * leaves its receipt here once it was done. Without it nothing is read and nothing is kept, and no question says that a step can be undone.
+   */
+  rollback?: Pick<RollbackRegistry, 'record'>;
 }
 
 export type ToolRunner = (call: ToolCall, task: GuardTask) => Promise<StepOutcome>;
@@ -235,6 +242,41 @@ async function programOf(
     return (await handlers?.programFor(opens)) ?? null;
   } catch {
     return null;
+  }
+}
+
+/** What a step is about to change, as its tool reads it (`ToolUndo.before`), or null: the tool has no undo, the state cannot be read, or there is nothing for the step to change. */
+async function readBefore(
+  undo: ToolUndo | undefined,
+  services: CommandServices,
+  signal: AbortSignal,
+): Promise<{ value: unknown } | null> {
+  if (undo === undefined) return null;
+  try {
+    const value = await undo.before(services, signal);
+    return value === null ? null : { value };
+  } catch {
+    // A state that cannot be read is no state to put back: the step is not said to be undoable.
+    return null;
+  }
+}
+
+/** The receipt of a step that was done, put in the register. A receipt that cannot be made, or kept, only means that the step cannot be undone. */
+async function keepReceipt(input: {
+  undo: ToolUndo;
+  before: unknown;
+  services: CommandServices;
+  taskId: string;
+  signal: AbortSignal;
+  rollback: NonNullable<ExecutorDeps['rollback']>;
+  logger: Logger;
+}): Promise<void> {
+  try {
+    const receipt = await input.undo.receipt(input.before, input.services, input.signal);
+    if (receipt === null) return;
+    input.rollback.record({ kind: receipt.kind, data: receipt.data, taskId: input.taskId });
+  } catch (error) {
+    input.logger.warn('A step did not leave what it takes to put it back', failureForLog(error));
   }
 }
 
@@ -447,9 +489,15 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
     const readOnly = watchReadOnly(services, deps.readOnly);
     // What Guardian is asked, and what the command is told, are settled before anything else: the program that a
     // step starts is looked for first, and it is that one that the command is told to open. A stop does not wait for it.
-    const prepared = await untilStopped(() => {
+    const prepared = await untilStopped(async () => {
       const { system, memory } = deps.services();
-      return gateOf(planned, deps.handlers, system, memory);
+      const settled = await gateOf(planned, deps.handlers, system, memory);
+      // What the step is about to change is read before the question is put (see `ToolUndo`), so that the question says that the step can be undone only when it can be.
+      const before =
+        deps.rollback === undefined || settled.gate === null
+          ? null
+          : await readBefore(planned.undo, deps.services(), task.signal);
+      return { ...settled, before };
     }, task.signal);
     if (prepared === STOPPED) {
       return outcome(
@@ -459,7 +507,11 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         'The user stopped the task.',
       );
     }
-    const { gate, slots, handover } = prepared;
+    const { slots, handover, before } = prepared;
+    const gate: GateRequest | null =
+      prepared.gate !== null && before !== null
+        ? { ...prepared.gate, undoable: true }
+        : prepared.gate;
     // What was allowed is the thing opened in the program that Windows had chosen for it when Guardian was asked. The user
     // may have been deciding for a while, and the command awaits more (the apps are looked for again, the file is looked
     // at): Windows is asked again before the command starts and as the last thing before it hands anything over, and
@@ -527,6 +579,27 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
             'Not allowed: Read-only mode is on. Nothing was changed.',
           )
         : null;
+    // What it takes to put the step back is read from the state as it is after the step, and kept in the register of what can be undone. It is a read of what
+    // changed, so a step that reported that it did not work, after it had changed something, leaves what it did change, and one that changed nothing leaves nothing.
+    const leaveReceipt = async (): Promise<void> => {
+      if (
+        before === null ||
+        deps.rollback === undefined ||
+        planned.undo === undefined ||
+        task.signal.aborted
+      ) {
+        return;
+      }
+      await keepReceipt({
+        undo: planned.undo,
+        before: before.value,
+        services: deps.services(),
+        taskId: task.taskId,
+        signal: task.signal,
+        rollback: deps.rollback,
+        logger: deps.logger,
+      });
+    };
     let result: CommandResult;
     if (gate !== null) {
       const ran = await task.run(gate, work, (value) => value.failed === true);
@@ -556,6 +629,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
 
     const notAllowed = notAllowedNow();
     if (notAllowed !== null) return notAllowed;
+    await leaveReceipt();
     const lines: string[] = [];
     const cards = result.cards.filter((card) => card.kind !== 'confirm');
     let status: StepStatus = result.failed === true ? 'failed' : 'done';

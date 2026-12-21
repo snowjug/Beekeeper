@@ -18,6 +18,7 @@ import { AppRulesGroup } from './guardian/AppRulesGroup';
 import { AuditGroup } from './guardian/AuditGroup';
 import { PreviewGroup } from './guardian/PreviewGroup';
 import { PrivateGroup } from './guardian/PrivateGroup';
+import { RollbackGroup } from './guardian/RollbackGroup';
 
 const LOOKS = [
   {
@@ -36,8 +37,14 @@ const LOOKS = [
     description:
       'Reading files and folders. Beekeeper’s own data, Windows and the folders that hold credentials can never be read.',
   },
+  {
+    key: 'diagnosticsAccess',
+    label: 'What runs on this PC',
+    description:
+      'The programs that run, the startup items, the services, the network and the error log, for the PC doctor. What a task reads goes to the model that plans it.',
+  },
 ] as const satisfies ReadonlyArray<{
-  key: 'screenAccess' | 'clipboardAccess' | 'fileAccess';
+  key: 'screenAccess' | 'clipboardAccess' | 'fileAccess' | 'diagnosticsAccess';
   label: string;
   description: string;
 }>;
@@ -161,6 +168,8 @@ export function GuardianSection() {
       </SettingsGroup>
 
       <PrivateGroup />
+
+      <RollbackGroup />
 
       <AuditGroup />
     </SectionPage>

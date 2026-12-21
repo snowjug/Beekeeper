@@ -21,6 +21,7 @@ import { MAX_LLM_PROVIDERS } from '@shared/ai/settings';
 import { failureForLog } from '@shared/failure';
 import { singleLine } from '@shared/guardian/text';
 import type { Workflow } from '@shared/hive/workflow';
+import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
 import type { ToolCall } from '../../ai/chat';
 import type { GuardTask, TaskInfo } from '../../guardian/gate';
@@ -30,7 +31,7 @@ import { observationOf } from '../tools/observation';
 import type { UserQuestions } from '../tools/ports';
 import type { ApprovedRun } from '../workflows/approvals';
 import type { RecordedCall, TaskRecord } from '../workflows/collect';
-import { runWorkflow } from '../workflows/runner';
+import { runWorkflow, type RunSummary } from '../workflows/runner';
 import {
   runPlan,
   type PlanBudget,
@@ -135,6 +136,11 @@ export interface TaskManagerDeps {
   now: () => number;
   /** A private session keeps no list of finished tasks. */
   isPrivate: () => boolean;
+  /**
+   * Whether what a task of the Queen did and was told may be kept, for the draft of a workflow: workflows are switched on. It is asked when a task is admitted (a task that was admitted while it was
+   * off keeps nothing, whatever is done to the switch after) and when a draft is asked for, and a change of it or of the private session is told to `captureChanged`. Without it nothing is kept.
+   */
+  capture?: () => boolean;
   /** How many finished tasks the list keeps. Default 10. */
   keep?: number;
   /**
@@ -146,8 +152,15 @@ export interface TaskManagerDeps {
   /**
    * What a run of a workflow needs of the main process: the digest of a workflow (the SHA-256 of its canonical text), worked out again at the start of a run, so that
    * a snapshot that is not the one that was approved does not run. Without it no workflow runs: they are off until they are wired.
+   *
+   * `recording` is asked when a run is admitted, after every check that refuses one, and gives what is to be called when the run is over with its record for the history (how it
+   * ended and how each step went, in the words of closed lists: no word of the workflow), or null when nothing is to be kept of that run (the history is off, or a private session is
+   * on). What either does or throws is of no concern to the run.
    */
-  workflows?: { digestOf: (workflow: Workflow) => string };
+  workflows?: {
+    digestOf: (workflow: Workflow) => string;
+    recording?: () => ((run: RunInput) => void) | null;
+  };
 }
 
 export type StartResult =
@@ -179,6 +192,11 @@ interface Run {
   said: string[];
   /** The tools that the task asked for, in order, with the arguments as the model wrote them and how each went: what a workflow is drafted from when the task has succeeded and was not private. */
   calls: RecordedCall[];
+  /**
+   * Whether this task keeps what it did and was told for the draft of a workflow. It was true when the task was admitted only if workflows were on, and it is latched false by a change of the switch
+   * or of the private session (`captureChanged`): a task that was admitted while workflows were off, or that a change overlapped, keeps nothing.
+   */
+  captures: boolean;
   /** Settles the open question, when there is one. */
   question: ((answer: string | null) => void) | null;
   /** The number that the last question of the task was given: the next one is one more. */
@@ -308,6 +326,7 @@ export class TaskManager {
     if (workflows === undefined) return { ok: false, reason: 'unavailable', message: NO_WORKFLOWS };
     if (this.deps.isPrivate()) return { ok: false, reason: 'private', message: PRIVATE_SESSION };
     if (this.active !== null) return { ok: false, reason: 'busy', message: BUSY };
+    const record = this.recordingOf(workflows);
     const view = this.begin(
       {
         kind: 'workflow',
@@ -315,7 +334,7 @@ export class TaskManager {
         shown: singleLine(approved.workflow.name, SHOWN_CHARS),
         audited: `Run of the workflow ${approved.workflowId}`,
       },
-      (run) => this.executeWorkflow(run, approved, workflows),
+      (run) => this.executeWorkflow(run, approved, workflows, record),
     );
     return { ok: true, view };
   }
@@ -349,6 +368,7 @@ export class TaskManager {
       amended: 0,
       said: [],
       calls: [],
+      captures: this.deps.capture?.() === true,
       question: null,
       questions: 0,
       waiting: false,
@@ -396,6 +416,17 @@ export class TaskManager {
     this.tick(run);
     if (action === 'resume') this.wake(run, true);
     this.emit(run);
+    return true;
+  }
+
+  /**
+   * Cancels the run of a workflow that is on, and nothing else: a task of the Queen is the user's own, and a change of the mode of the workflows (the switch turned off, a private session begun)
+   * is a reason to end a run that no one is watching, not one to end the task that the user gave. False when no run of a workflow is on.
+   */
+  cancelWorkflow(): boolean {
+    const run = this.active;
+    if (run === null || run.kind !== 'workflow') return false;
+    run.task.cancel('ui');
     return true;
   }
 
@@ -540,17 +571,30 @@ export class TaskManager {
 
   /**
    * What a task that is over did and was told, for the draft of a workflow (`collectWorkflow`): the request, what the user said to it after, and the tools that it asked for as the text of their
-   * arguments, in order. Only for a task of the Queen that succeeded and is still in the list of finished tasks, and for as long as that keeps it; none of a task that was private, nor of any
-   * while a private session is on (the arguments hold more than the card shows), nor of a run of a workflow. What is given is a copy.
+   * arguments, in order. Only for a task of the Queen that succeeded and is still in the list of finished tasks, and for as long as that keeps it, while workflows are on; none of a task that was
+   * private, nor of any while a private session is on (the arguments hold more than the card shows), nor of one that was admitted while workflows were off or that a private session or a change of
+   * the switch overlapped (`captureChanged`), nor of a run of a workflow. What is given is a copy.
    */
   recordOf(taskId: string): TaskRecord | null {
     const record = this.records.get(taskId);
-    if (record === undefined || this.deps.isPrivate()) return null;
+    if (record === undefined || this.deps.isPrivate() || this.deps.capture?.() !== true)
+      return null;
     return {
       instruction: record.instruction,
+      memoriesGiven: record.memoriesGiven,
       words: [...record.words],
       calls: record.calls.map((call) => ({ ...call })),
     };
+  }
+
+  /**
+   * The switch of the workflows or the private session changed (told by whoever changes it): what was kept for a draft is let go, and the task that runs keeps nothing more for one, also when
+   * the change was undone before the task was over (a private session that began and ended, a switch that was turned off and on): what such a task did is not what the user let be kept.
+   */
+  captureChanged(): void {
+    this.records.clear();
+    const run = this.active;
+    if (run !== null) run.captures = false;
   }
 
   /** Cancels the task that runs, for the quit of the app, and waits for it to end. */
@@ -603,12 +647,29 @@ export class TaskManager {
     this.endRun(run, result);
   }
 
+  /** What a run of a workflow is to hand its record to when it is over, or null when nothing is kept of it. Asked once, and never a failure. */
+  private recordingOf(
+    workflows: NonNullable<TaskManagerDeps['workflows']>,
+  ): ((run: RunInput) => void) | null {
+    try {
+      return workflows.recording?.() ?? null;
+    } catch (error) {
+      this.deps.logger.error(
+        'A run of a workflow could not be put in the history',
+        failureForLog(error),
+      );
+      return null;
+    }
+  }
+
   private async executeWorkflow(
     run: Run,
     approved: ApprovedRun,
     workflows: NonNullable<TaskManagerDeps['workflows']>,
+    record: ((run: RunInput) => void) | null,
   ): Promise<void> {
     let result: PlanResult;
+    const ended: { summary: RunSummary | null } = { summary: null };
     try {
       result = await runWorkflow(
         approved,
@@ -620,6 +681,10 @@ export class TaskManager {
           logger: this.deps.logger,
           maxMillis: this.deps.budget().maxMillis,
           digestOf: workflows.digestOf,
+          now: this.deps.now,
+          onEnd: (summary) => {
+            ended.summary = summary;
+          },
         },
         this.controlFor(run),
         (event) => this.apply(run, event),
@@ -629,6 +694,43 @@ export class TaskManager {
       result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
     }
     this.endRun(run, result);
+    if (record !== null) this.hand(record, run, approved, ended.summary);
+  }
+
+  /**
+   * The record of a run of a workflow, for the history, handed on when the card has ended: the id of the workflow and its digest, when it began, how long it took (by the clock, a pause
+   * included) and how it ended. A run that the runner did not end well (it threw) is a run that failed, with no step reached.
+   */
+  private hand(
+    record: (run: RunInput) => void,
+    run: Run,
+    approved: ApprovedRun,
+    summary: RunSummary | null,
+  ): void {
+    const { view } = run;
+    const ending = summary?.ending ?? 'failed';
+    const steps =
+      summary?.steps ??
+      approved.workflow.steps.map((step) => ({
+        stepId: step.id,
+        result: 'not-reached' as const,
+        durationMs: 0,
+      }));
+    try {
+      record({
+        workflowId: approved.workflowId,
+        digest: approved.digest,
+        startedAt: view.startedAt,
+        durationMs: Math.max(0, (view.endedAt ?? this.deps.now()) - view.startedAt),
+        ending,
+        steps,
+      });
+    } catch (error) {
+      this.deps.logger.error(
+        'A run of a workflow could not be put in the history',
+        failureForLog(error),
+      );
+    }
   }
 
   /** The end that both kinds of task share: what the audit log is told, and the view. */
@@ -762,9 +864,14 @@ export class TaskManager {
     this.lastEnded = run.isPrivate ? null : taskStatusOf(view);
     if (!run.isPrivate) {
       this.finished.unshift(snapshot(view));
-      if (run.kind === 'queen' && result.state === 'succeeded') {
+      if (run.kind === 'queen' && run.captures && result.state === 'succeeded') {
         const [instruction = view.instruction, ...words] = run.said;
-        this.records.set(view.id, { instruction, words, calls: [...run.calls] });
+        this.records.set(view.id, {
+          instruction,
+          memoriesGiven: run.memoriesGiven !== null,
+          words,
+          calls: [...run.calls],
+        });
       }
       for (const dropped of this.finished.splice(this.deps.keep ?? DEFAULT_KEEP)) {
         this.records.delete(dropped.id);

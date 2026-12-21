@@ -7,7 +7,15 @@
  */
 import { randomBytes } from 'node:crypto';
 import { failureForLog } from '@shared/failure';
-import { riskRank, type ActionKind, type Capability, type Risk } from '@shared/guardian/actions';
+import {
+  riskRank,
+  isActionKind,
+  specOf,
+  type ActionKind,
+  type Capability,
+  type Risk,
+} from '@shared/guardian/actions';
+import { freezeLimits, type AgentLimits } from '@shared/guardian/agent';
 import type { AuditRecord } from '@shared/guardian/audit';
 import {
   DECISION_MESSAGES,
@@ -18,11 +26,14 @@ import {
   type DecisionCode,
   type GuardianSettings,
 } from '@shared/guardian/policy';
+import { undoSentence } from '@shared/guardian/rollback';
 import { hasUnseen, singleLine, singleLineCut, singleLineEnds } from '@shared/guardian/text';
+import { canonicalJson } from '@shared/hive/workflow';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { AuditSink } from './audit';
 import { decide } from './policy';
 import type { EmergencyStop, StopScope, StopSource } from './stop';
+import { TaskTree } from './tree';
 import {
   describeScan,
   taints,
@@ -44,6 +55,8 @@ export interface GateRequest {
   detail?: string;
   /** The detail is the whole of what the step does (the text of a note): see `GateRequestSchema`. */
   detailIsWhole?: true;
+  /** The tool holds what it takes to put the step back, as it read the state before the step: see `GateRequestSchema`. */
+  undoable?: true;
   /** The highest risk that the step may be decided at (a step of a workflow): see `GateRequestSchema`. */
   ceiling?: Risk;
   target?: ActionTarget;
@@ -113,14 +126,34 @@ export interface TaskInfo {
    * when that ends, whichever way (an answer, none in time, a stop). The time spent waiting is not the task's work.
    */
   onWaiting?: (waiting: boolean) => void;
+  /**
+   * What the tasks of one request share (see `TaskTree`): given for the task of an agent that a task of the request handed a step to, so that what is true of the
+   * request (it read orders, its memories were given, it is private, the user said no to a step) is true of this task from its first step. A task that has none
+   * is the first of its request and makes one.
+   */
+  tree?: TaskTree;
+  /**
+   * What this task is, when it is the task of an agent and not of the Queen: the limits that every step of it is held to (see `AgentLimits`), on top of the policy.
+   * Made by the main process from the table of the roles, never by a model, and copied and frozen when the task begins.
+   */
+  agent?: AgentLimits;
+  /**
+   * The permissions that the user already gave to the request, which this task starts with (a copy: what is given to it later stays with it): the grants of the task
+   * that handed it the step, as they were when it did.
+   */
+  grants?: readonly Capability[];
 }
 
 export interface GuardTask {
   readonly taskId: string;
   /** Aborted by the emergency stop. Hand it to everything that can wait. */
   readonly signal: AbortSignal;
-  /** Untrusted content with signs of injection was read: every change needs a click now. */
+  /** Untrusted content with signs of injection was read, by this task or by any other of its request: every change needs a click now. */
   readonly tainted: boolean;
+  /** What the tasks of this request share: the taint, the privacy, the memories that were given, what the user declined. A wrapper of a task hands it on as it is. */
+  readonly tree: TaskTree;
+  /** The permissions that the user gave to this task so far, as a copy. */
+  grants(): readonly Capability[];
   authorize(request: GateRequest): Promise<GateOutcome>;
   /**
    * Authorizes, runs the work under the stop and records how it went. A work that returns is `ok` unless `failed` says
@@ -156,12 +189,15 @@ const CAPABILITY_QUESTIONS: Readonly<Record<Capability, string>> = {
   screen: 'Let Beekeeper look at your screen for this task?',
   clipboard: 'Let Beekeeper read your clipboard for this task?',
   files: 'Let Beekeeper read files for this task?',
+  diagnostics:
+    'Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model that plans it what it finds?',
 };
 
 const CAPABILITY_NOTES: Readonly<Record<Capability, string>> = {
   screen: 'It also lets Beekeeper look at your screen for this task.',
   clipboard: 'It also lets Beekeeper use what is on your clipboard for this task.',
   files: 'It also lets Beekeeper read files for this task.',
+  diagnostics: 'It also lets Beekeeper look at what runs on this PC for this task.',
 };
 
 const COUNTDOWN_KINDS: ReadonlySet<string> = new Set([
@@ -202,6 +238,14 @@ function synthetic(code: DecisionCode, risk: Decision['risk'] = 'forbidden'): De
 }
 
 /**
+ * What a step does, as one key: two steps that are the same to the user (the same kind, the same words, the same place) have the same key, whichever agent asks for them and
+ * in whatever order the fields of their target were made. A no is remembered by it, for every agent of the request.
+ */
+function effectOf(action: ActionRequest): string {
+  return canonicalJson([action.kind, action.summary, action.detail ?? null, action.target ?? null]);
+}
+
+/**
  * Whether the question that was answered said everything that the step is asked about now: the same reason first, and
  * nothing said now (orders that were read, a place that could not be read) and no permission asked for now (the clipboard
  * was switched from allowed to asked) that the question did not say. A yes to a question is an answer to what it said, and
@@ -216,17 +260,24 @@ function saidEverything(asked: Decision, now: Decision): boolean {
 }
 
 /** What Guardian itself says in a question: it comes first and whole. */
-function saysOf(decision: Decision): string {
+function saysOf(decision: Decision, undo?: string): string {
   return [
     decision.message,
     ...decision.warnings,
     ...(decision.capability === undefined ? [] : [CAPABILITY_NOTES[decision.capability]]),
+    ...(undo === undefined ? [] : [undo]),
   ].join(' ');
 }
 
+/** The sentence about undoing that the question of a step carries, if it has one (see `undoSentence`): the kind was checked by the policy before a question is asked. */
+function undoLineOf(action: ActionRequest): string | undefined {
+  if (!isActionKind(action.kind)) return undefined;
+  return undoSentence(action.kind, { recorded: action.undoable === true }) ?? undefined;
+}
+
 /** How many characters of what the tool says of the step the question has room for: what is left of the question under what Guardian itself says. */
-function roomFor(decision: Decision): number {
-  return DETAIL_CHARS - Array.from(saysOf(decision)).length - 1;
+function roomFor(decision: Decision, undo?: string): number {
+  return DETAIL_CHARS - Array.from(saysOf(decision, undo)).length - 1;
 }
 
 /**
@@ -241,30 +292,36 @@ function cannotShowWhole(
 ): 'unseen-text' | 'too-long-to-show' | null {
   if (action.detail === undefined || action.detailIsWhole !== true) return null;
   if (hasUnseen(action.detail)) return 'unseen-text';
-  return singleLineCut(action.detail, roomFor(decision)).cut ? 'too-long-to-show' : null;
+  return singleLineCut(action.detail, roomFor(decision, undoLineOf(action))).cut
+    ? 'too-long-to-show'
+    : null;
 }
 
-function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
+function promptFor(action: ActionRequest, decision: Decision, agent?: string): ApprovalPrompt {
+  // The question of an agent says which one asks, in words of Beekeeper's own (the name of its role): what a model writes is never what says who is asking.
+  const who = (text: string): string => (agent === undefined ? text : `${agent}: ${text}`);
   // A look that needs a permission is a question about the permission. A step that needs one and asks anyway (a paste
   // that is risky on its own) is a question about the step, which says that the permission goes with it.
   if (decision.capability !== undefined && decision.code === 'capability-ask') {
     return {
-      title: CAPABILITY_QUESTIONS[decision.capability],
+      title: singleLine(who(CAPABILITY_QUESTIONS[decision.capability]), 140),
       detail: singleLine(`${action.summary} ${decision.message}`, DETAIL_CHARS),
       confirmLabel: 'Allow',
       danger: false,
     };
   }
-  // What Guardian itself says comes first and whole. What the tool says of the step takes the room that is left, and a
-  // text that is longer than that is cut in the middle: its end is what a long text can hide a request in.
-  const says = saysOf(decision);
-  const room = roomFor(decision);
+  // What Guardian itself says comes first and whole, and whether the step can be undone is part of it. What the tool says of the
+  // step takes the room that is left, and a text that is longer than that is cut in the middle: its end is what a long text can
+  // hide a request in.
+  const undo = undoLineOf(action);
+  const says = saysOf(decision, undo);
+  const room = roomFor(decision, undo);
   const detail = [
     says,
     ...(action.detail === undefined ? [] : [singleLineEnds(action.detail, room)]),
   ].join(' ');
   return {
-    title: singleLine(action.summary, 140),
+    title: singleLine(who(action.summary), 140),
     detail: singleLine(detail, DETAIL_CHARS),
     confirmLabel: 'Allow',
     danger: decision.risk === 'high' || decision.risk === 'critical',
@@ -301,7 +358,10 @@ export class Guardian {
 
 class Task implements GuardTask {
   readonly taskId: string;
-  private readonly grants = new Set<Capability>();
+  readonly tree: TaskTree;
+  private readonly granted = new Set<Capability>();
+  /** The limits of the agent that this is the task of, as a frozen copy; none for the Queen, whose steps only the policy decides. */
+  private readonly limits: AgentLimits | undefined;
   private isTainted = false;
   private ended = false;
   /**
@@ -318,7 +378,11 @@ class Task implements GuardTask {
     private readonly info: TaskInfo,
   ) {
     this.taskId = info.taskId;
-    this.startedPrivate = deps.privateMode();
+    this.tree = info.tree ?? new TaskTree(info.taskId);
+    this.limits = info.agent === undefined ? undefined : freezeLimits(info.agent);
+    for (const capability of info.grants ?? []) this.granted.add(capability);
+    // A task that begins in a request that is private is private from its first record.
+    this.startedPrivate = deps.privateMode() || this.tree.isPrivate;
   }
 
   get signal(): AbortSignal {
@@ -326,7 +390,12 @@ class Task implements GuardTask {
   }
 
   get tainted(): boolean {
-    return this.isTainted;
+    // Whatever any task of the request read: it is the request that is tainted, and not the task that read it.
+    return this.isTainted || this.tree.tainted;
+  }
+
+  grants(): readonly Capability[] {
+    return [...this.granted];
   }
 
   begin(): void {
@@ -366,17 +435,24 @@ class Task implements GuardTask {
         note: describeScan(wrapped.scan, options.source),
       });
     }
-    if (taints(wrapped.scan)) this.isTainted = true;
+    if (taints(wrapped.scan)) this.markTainted();
     return wrapped;
   }
 
   taint(note: string): void {
     this.record({ type: 'taint', risk: 'high', note });
+    this.markTainted();
+  }
+
+  /** The task is tainted, and so is the whole request: the flag is the tree's, and nothing that an agent hands on washes it off. */
+  private markTainted(): void {
     this.isTainted = true;
+    this.tree.markTainted();
   }
 
   keepPrivate(): void {
     this.startedPrivate = true;
+    this.tree.markPrivate();
   }
 
   async authorize(request: GateRequest): Promise<GateOutcome> {
@@ -408,21 +484,20 @@ class Task implements GuardTask {
       action.ceiling !== undefined &&
       riskRank(decided.risk) > riskRank(action.ceiling);
     const decision = overCeiling ? synthetic('above-the-ceiling', decided.risk) : decided;
-    const audited = this.record({
-      type: 'decision',
-      kind: action.kind,
-      verdict: decision.verdict,
-      code: decision.code,
-      risk: decision.risk,
-      summary: action.audit ?? action.summary,
-      ...(decision.warnings.length > 0 ? { note: decision.warnings.join(' ') } : {}),
-    });
+    // What the user already said no to, to another task of this request, is not asked again of this one: the answer is refused, and nobody is pestered.
+    const settled =
+      decision.verdict === 'ask' && this.tree.declinedByOther(effectOf(action), this.taskId)
+        ? synthetic('already-declined', decision.risk)
+        : decision;
+    const audited = this.recordDecision(action, settled);
     // No audit, no action: a step that cannot be written down does not happen.
-    if (!audited) return { status: 'denied', decision: synthetic('audit-failed', decision.risk) };
+    if (!audited) return { status: 'denied', decision: synthetic('audit-failed', settled.risk) };
 
-    if (decision.verdict === 'deny') return this.refused(decision);
-    if (decision.verdict === 'allow') return { status: 'allowed', decision, approvedBy: 'policy' };
-    return this.askUser(action, decision);
+    if (settled.verdict === 'deny') return this.refused(settled);
+    if (settled.verdict === 'allow') {
+      return { status: 'allowed', decision: settled, approvedBy: 'policy' };
+    }
+    return this.askUser(action, settled);
   }
 
   async run<T>(
@@ -480,18 +555,47 @@ class Task implements GuardTask {
     }
   }
 
+  /** What the policy says of a step, and then what the limits of the agent make of it: the policy decides every step that the limits let through. */
   private decide(action: ActionRequest): Decision {
+    return this.limited(action, this.policyDecision(action));
+  }
+
+  private policyDecision(action: ActionRequest): Decision {
     return decide(
       { kind: action.kind, ...(action.target === undefined ? {} : { target: action.target }) },
       {
         settings: this.deps.settings(),
         protectedPaths: this.deps.protectedPaths(),
         stopped: this.scope.stopped,
-        tainted: this.isTainted,
-        granted: this.grants,
+        tainted: this.tainted,
+        granted: this.granted,
         ...(this.deps.programsOf === undefined ? {} : { programsOf: this.deps.programsOf }),
       },
     );
+  }
+
+  /**
+   * The limits of an agent are hard limits, held to every step that it asks for (a look, a paste that needs the clipboard, a request that sends words to the internet,
+   * a click), and never to its tools alone: a kind that is not on its list, a capability that it does not have, a network that it may not use and a risk above its
+   * ceiling are refused, before anyone is asked. A step that the policy already refuses keeps its own reason. The Queen has none, and the policy alone decides her steps.
+   */
+  private limited(action: ActionRequest, decided: Decision): Decision {
+    const { limits } = this;
+    if (limits === undefined || decided.verdict === 'deny' || !isActionKind(action.kind)) {
+      return decided;
+    }
+    const spec = specOf(action.kind);
+    if (
+      (limits.kinds !== null && !limits.kinds.includes(action.kind)) ||
+      (spec.capability !== undefined && !limits.capabilities.includes(spec.capability)) ||
+      (spec.network === true && !limits.network)
+    ) {
+      return synthetic('not-for-this-agent', decided.risk);
+    }
+    if (riskRank(decided.risk) > riskRank(limits.ceiling)) {
+      return synthetic('above-the-agent-ceiling', decided.risk);
+    }
+    return decided;
   }
 
   private refused(decision: Decision): GateOutcome {
@@ -509,44 +613,100 @@ class Task implements GuardTask {
     let decision = first;
     for (;;) {
       const answered = await this.askOnce(action, decision);
-      if (answered.status !== 'allowed') return answered;
-      // The settings may have changed while the question was open: a hard no still wins.
+      // A step that was decided again, when its turn came, and was allowed without a question (the settings changed while it waited) was not asked about.
+      if (answered.status !== 'allowed' || answered.approvedBy === 'policy') return answered;
+      // The settings may have changed while the question was open: a hard no still wins. The question that was answered is the one that was put, which
+      // `askOnce` says (it may be a newer one than `decision`, when it had to wait for its turn).
       const again = this.decide(action);
       if (again.verdict === 'deny') return this.refused(again);
-      if (again.verdict === 'allow' || saidEverything(decision, again)) return answered;
+      if (again.verdict === 'allow' || saidEverything(answered.decision, again)) return answered;
       // The step is decided again, and what it is asked for is written down as the first decision was.
-      const audited = this.record({
-        type: 'decision',
-        kind: action.kind,
-        verdict: again.verdict,
-        code: again.code,
-        risk: again.risk,
-        summary: action.audit ?? action.summary,
-        ...(again.warnings.length > 0 ? { note: again.warnings.join(' ') } : {}),
-      });
-      if (!audited) return { status: 'denied', decision: synthetic('audit-failed', again.risk) };
+      if (!this.recordDecision(action, again)) {
+        return { status: 'denied', decision: synthetic('audit-failed', again.risk) };
+      }
       decision = again;
     }
   }
 
+  /** Writes a decision of the gate to the audit log: what was decided, why, and at what risk. False when it could not be written. */
+  private recordDecision(action: ActionRequest, decision: Decision): boolean {
+    return this.record({
+      type: 'decision',
+      kind: action.kind,
+      verdict: decision.verdict,
+      code: decision.code,
+      risk: decision.risk,
+      summary: action.audit ?? action.summary,
+      ...(decision.warnings.length > 0 ? { note: decision.warnings.join(' ') } : {}),
+    });
+  }
+
   private async askOnce(action: ActionRequest, decision: Decision): Promise<GateOutcome> {
-    // The question must show all of what the step does when the tool says that this is its detail: a text that it cannot show whole is not asked about, and is not done.
-    // A permission question shows no detail and is no question about the text, so it is asked as it was.
-    const unshown = decision.code === 'capability-ask' ? null : cannotShowWhole(action, decision);
-    if (unshown !== null) {
-      const refusal = synthetic(unshown, decision.risk);
-      const audited = this.record({
-        type: 'decision',
-        kind: action.kind,
-        verdict: 'deny',
-        code: refusal.code,
-        risk: refusal.risk,
-        summary: action.audit ?? action.summary,
-      });
-      if (!audited) return { status: 'denied', decision: synthetic('audit-failed', decision.risk) };
-      return { status: 'denied', decision: refusal };
+    // One question at a time in the request: when another agent is asking, this one waits for its turn (the time is the user's, as the time of an answer is), and
+    // gives it up if it is stopped. With no one asking, the turn is at once, and the step is asked about as it was decided.
+    let turn = this.tree.tryTurn();
+    let current = decision;
+    const waited = turn === null;
+    if (turn === null) {
+      this.notifyWaiting(true);
+      try {
+        turn = await this.tree.waitTurn(this.signal);
+      } finally {
+        this.notifyWaiting(false);
+      }
+      if (turn === null) {
+        // Stopped before it was its turn to ask: the question that was to be put is cancelled, as one that was open would be.
+        this.record({
+          type: 'approval',
+          kind: action.kind,
+          code: decision.code,
+          risk: decision.risk,
+          outcome: 'cancelled',
+        });
+        return { status: 'stopped', decision: synthetic('stopped', decision.risk) };
+      }
+      // What happened while this waited (a stop, a change of the settings, a no that another agent was told) is part of what it is asked with: the step is decided again.
+      current = this.decide(action);
     }
-    const handle = this.deps.approvals.ask(promptFor(action, decision));
+    try {
+      if (waited) {
+        const refusal =
+          current.verdict === 'deny'
+            ? current
+            : this.tree.declinedByOther(effectOf(action), this.taskId)
+              ? synthetic('already-declined', current.risk)
+              : null;
+        if (refusal !== null) return this.refusedAndWritten(action, refusal);
+        if (current.verdict === 'allow') {
+          if (!this.recordDecision(action, current)) {
+            return { status: 'denied', decision: synthetic('audit-failed', current.risk) };
+          }
+          return { status: 'allowed', decision: current, approvedBy: 'policy' };
+        }
+      }
+      // The question must show all of what the step does when the tool says that this is its detail: a text that it cannot show whole is not asked about, and is not done.
+      // A permission question shows no detail and is no question about the text, so it is asked as it was.
+      const unshown = current.code === 'capability-ask' ? null : cannotShowWhole(action, current);
+      if (unshown !== null) {
+        return this.refusedAndWritten(action, synthetic(unshown, current.risk));
+      }
+      return await this.question(action, current);
+    } finally {
+      turn();
+    }
+  }
+
+  /** A refusal of the gate that is written to the audit log before it is told: no audit, no answer. */
+  private refusedAndWritten(action: ActionRequest, refusal: Decision): GateOutcome {
+    if (!this.recordDecision(action, refusal)) {
+      return { status: 'denied', decision: synthetic('audit-failed', refusal.risk) };
+    }
+    return this.refused(refusal);
+  }
+
+  /** The question itself: put to the user, answered, written down. Called with the turn of the request. */
+  private async question(action: ActionRequest, decision: Decision): Promise<GateOutcome> {
+    const handle = this.deps.approvals.ask(promptFor(action, decision, this.limits?.name));
     const aborted = whenAborted(this.signal);
     this.notifyWaiting(true);
     let answer: ApprovalAnswer | typeof STOPPED;
@@ -575,9 +735,14 @@ class Task implements GuardTask {
     if (!approval(answer) && answer === 'approved') {
       return { status: 'denied', decision: synthetic('audit-failed', decision.risk) };
     }
-    if (answer !== 'approved') return { status: 'declined', decision, answer };
+    if (answer !== 'approved') {
+      // A no is a no for the other agents of the request: none of them asks for this again until the user says something new or says yes to it.
+      if (answer === 'declined') this.tree.decline(effectOf(action), this.taskId);
+      return { status: 'declined', decision, answer };
+    }
 
-    if (decision.capability !== undefined) this.grants.add(decision.capability);
+    this.tree.forgive(effectOf(action));
+    if (decision.capability !== undefined) this.granted.add(decision.capability);
     return { status: 'allowed', decision, approvedBy: 'user' };
   }
 
@@ -597,7 +762,7 @@ class Task implements GuardTask {
   private record(record: AuditRecord): boolean {
     const full: AuditRecord = { ...record, taskId: this.taskId, actor: this.info.actor };
     try {
-      if (this.startedPrivate || this.deps.privateMode()) {
+      if (this.startedPrivate || this.tree.isPrivate || this.deps.privateMode()) {
         const { summary: _summary, detail: _detail, note: _note, ...rest } = full;
         this.deps.audit.append(rest);
       } else {

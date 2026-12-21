@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
   canonicalJson,
+  literalAt,
+  literalPlaces,
   parseWorkflow,
   parseWorkflowFile,
   resolveArgs,
@@ -1668,3 +1670,32 @@ describe('workflows, over many that are made at random', () => {
 function nestedList(depth: number): unknown {
   return depth === 0 ? 1 : [nestedList(depth - 1)];
 }
+
+// The critique of the design of P6-F, item 2: what the places of the texts and numbers of the arguments of a step are, for a workflow that was imported (the review asks about every one of them).
+describe('the places of the texts and numbers of the arguments of a step', () => {
+  it('are every text and every number, in lists and objects too, sorted as the places of `derived` are, and not a parameter, a flag or a null', () => {
+    const args: ArgObject = {
+      text: 'Call Leo',
+      also: [7, null, true, 'x'],
+      inner: { who: { param: 'who' }, n: 3, deeper: { word: 'w' } },
+      flag: false,
+    };
+    expect(literalPlaces(args)).toEqual([
+      '/also/0',
+      '/also/3',
+      '/inner/deeper/word',
+      '/inner/n',
+      '/text',
+    ]);
+  });
+
+  it('are none for arguments that have no text or number', () => {
+    expect(literalPlaces({})).toEqual([]);
+    expect(literalPlaces({ a: true, b: null, c: { param: 'p' }, d: [] })).toEqual([]);
+  });
+
+  it('are places that `literalAt` finds a literal at, each of them', () => {
+    const args: ArgObject = { a: 'x', b: [1, { c: 'y' }], d: { e: 2 } };
+    for (const place of literalPlaces(args)) expect(literalAt(args, place)).not.toBeUndefined();
+  });
+});

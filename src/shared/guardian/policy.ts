@@ -66,6 +66,8 @@ export const GuardianSchema = z.object({
   screenAccess: z.enum(CAPABILITY_MODES).default('ask'),
   clipboardAccess: z.enum(CAPABILITY_MODES).default('deny'),
   fileAccess: z.enum(CAPABILITY_MODES).default('ask'),
+  /** What is running and set up on this PC: programs, startup items, services, the network and the error log. */
+  diagnosticsAccess: z.enum(CAPABILITY_MODES).default('ask'),
   appRules: z.array(AppRuleSchema).max(MAX_APP_RULES).default([]),
 });
 
@@ -285,6 +287,12 @@ const requestShape = {
    */
   detailIsWhole: z.literal(true).optional(),
   /**
+   * Set by a tool that holds what it takes to put the step back (it read the state that the step changes, before the step, and will keep a receipt of it in the register of what
+   * can be undone): the question then says that the step can be undone afterwards. It is the tool's word for this one step and never the kind's (a timer is set and cancelled by
+   * kinds that are one), and the question says it only for a kind that something puts back (`undoSentence`).
+   */
+  undoable: z.literal(true).optional(),
+  /**
    * The highest risk that the step may be decided at: a step of a workflow runs under the `maxRisk` that the workflow gave it, and a step whose decided risk is above it is
    * refused (`above-the-ceiling`) and audited before anyone is asked, whatever the policy would have said of it. A refusal that the policy gives for another reason is kept.
    */
@@ -346,6 +354,11 @@ export const DECISION_MESSAGES = {
     'This step carries text with characters that a question cannot show, so Beekeeper did not ask and did not do it. Say it again in plain text.',
   'above-the-ceiling':
     'This step is riskier than the workflow allows it to be, so Beekeeper did not ask and did not do it.',
+  'not-for-this-agent': 'This agent is not allowed to do this kind of step.',
+  'above-the-agent-ceiling':
+    'This step is riskier than this agent is allowed to take, so Beekeeper did not ask and did not do it.',
+  'already-declined':
+    'You already said no to this step for this request, so Beekeeper did not ask again.',
   'audit-failed': 'The audit log could not be written, so Beekeeper did not act.',
 } as const;
 

@@ -343,6 +343,8 @@ export async function runPlan(
     checks = 0;
     missing = null;
     failedCalls.clear();
+    // What the user said no to was said to the request as it was: no agent of it holds a no against the request as it is now.
+    task.tree.forgetDeclines();
     absorb(changes);
   };
   const stopped = (): PlanResult => finish('cancelled', 'Stopped. Nothing more was done.');

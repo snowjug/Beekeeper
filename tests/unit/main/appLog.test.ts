@@ -1,13 +1,15 @@
 /**
  * The way from a window to the file of the log: the IPC call by which a window tells the log something (a text of its own code, or what kind of failure it had: `failureForLog`, of the
  * window) and the hook of the logger that keeps what it is handed (`forTheLog`). A text that a window sends is the word of a window, and is kept as the log keeps any text; the text of a
- * failure is read by the program as one (`failureFromWindow`) and is kept as its kind, with none of its places; and a text that is not one is not given the standing of one, whatever
- * shape it has (c-wire 094311 F1, c-sec 094931 F1).
+ * failure is read by the program as one (`failureFromWindow`) and is kept as its kind, with none of its places, when every word of it is one that the program lists; and a text that is not one is not
+ * given the standing of one, whatever shape it has (c-wire 094311 F1, c-sec 094931 F1, c-sec 112841 F1).
  */
 import { describe, expect, it, vi } from 'vitest';
 import { failureForLog, isFailureText } from '@shared/failure';
 import type { AppContext } from '@main/context';
 import type { IpcRouter } from '@main/ipc/router';
+import { FAILURE_PLANTINGS, plantedSecret } from '../support/plantedSecrets';
+import { property } from '../support/property';
 
 const world = vi.hoisted(() => ({
   log: {
@@ -128,5 +130,42 @@ describe('app:log, to the file of the log', () => {
     const { log, written } = register();
     log('error', 'Error | at the password is correct horse battery staple');
     expect(written[0]?.data).toEqual(['Error']);
+  });
+
+  // c-sec 112841 F1 (P0): a window can send any text, and the text of a failure is kept as the program wrote it. A PIN, an account number and a passphrase have the shape of a name of a class of
+  // errors, of a code and of a kind, so a text is kept as the text of a failure only when every word of it is one that the program lists: the rest is kept as any text is, and these are not plain.
+  it.each([
+    ['a name that holds a PIN', 'Pin4937Exception', 'pin4937'],
+    ['a name of letters and digits that ends as a class does', 'Zq7xK9m2PqRtError', 'zq7xk9m2pqrt'],
+    ['a number of ten digits for a code', 'Error (1234567890)', '1234567890'],
+    ['a kind that holds a PIN', 'Error (kind pin4937)', 'pin4937'],
+    ['a constant of capitals and digits for a code', 'Error (HUNTER22HUNTER22)', 'hunter22'],
+    ['a passphrase for a code', 'Error (correct-horse-battery-staple)', 'horse'],
+  ])('keeps %s as a label, and writes none of it', (_what, text, secret) => {
+    const { log, written } = register();
+    log('error', text);
+    expect(written).toHaveLength(1);
+    expect(written[0]?.data[0]).toMatch(LABEL);
+    expect(JSON.stringify(written).toLowerCase()).not.toContain(secret);
+    expect(isFailureText(text)).toBe(false);
+  });
+
+  describe('by construction', () => {
+    const planted = register();
+
+    property(
+      'writes nothing of what is planted in a line that is made to look like a failure, whatever it is and wherever it is put',
+      (random) => {
+        const secret = plantedSecret(random);
+        const text = random.pick(FAILURE_PLANTINGS)(secret, random);
+        planted.written.length = 0;
+        planted.log('error', text);
+        expect(planted.written, text).toHaveLength(1);
+        expect(JSON.stringify(planted.written).toLowerCase(), text).not.toContain(
+          secret.toLowerCase(),
+        );
+      },
+      { runs: 1000 },
+    );
   });
 });

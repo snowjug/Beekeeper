@@ -103,7 +103,7 @@ describe('open-app, for the browser of the user: what it opens', () => {
     });
     const first = await runCommand(openAppCommand, { query: 'browser' }, harness);
     expect(harness.system.launchApp).not.toHaveBeenCalled();
-    expect(statusOf(first.cards).title).toBe('Opening the Windows default browser');
+    expect(statusOf(first.cards).title).toBe('I do not know your browser yet');
     browser = { state: 'known', browser: 'Chrome' };
     const second = await runCommand(openAppCommand, { query: 'my browser' }, harness);
     expect(harness.system.launchApp).toHaveBeenCalledOnce();
@@ -227,6 +227,10 @@ describe('open-app, for the browser of the user: what it opens', () => {
     expect(harness.ui.openExternal).not.toHaveBeenCalled();
   });
 
+  // c-docs 112251 F1 (P0): the default settings have the memory off, and "open my browser" then opened https://www.bing.com/ on its own: a page of Microsoft that nobody asked for, and PRIVACY.md did not
+  // say so. Nothing is opened now: the card says so and offers the Windows default as a button, which opens it when it is pressed.
+  const OFFER =
+    ' Nothing was opened. The button opens the Windows default browser on bing.com, a web page of Microsoft.';
   it.each([
     [
       'it does not know it yet',
@@ -243,38 +247,44 @@ describe('open-app, for the browser of the user: what it opens', () => {
       { state: 'unavailable' } as const,
       'I cannot read my memory right now, so I do not know your browser.',
     ],
-  ])('says so before it opens the Windows default, when %s', async (_why, state, detail) => {
-    const harness = createHarness({ memory: remembers(state) });
-    const result = await runCommand(openAppCommand, { query: 'browser' }, harness);
-    expect(harness.ui.openExternal).toHaveBeenCalledOnce();
-    expect(harness.ui.openExternal).toHaveBeenCalledWith('https://www.bing.com/');
-    expect(harness.system.findApps).not.toHaveBeenCalled();
-    const card = statusOf(result.cards);
-    expect(card.title).toBe('Opening the Windows default browser');
-    expect(card.detail).toBe(detail);
-    expect(card.tone).toBe('neutral');
-    expect(result.speech).toBe('I do not know your browser yet: opening the Windows default.');
-    expect(result.failed).toBeUndefined();
-    // The card carries words to be read: it does not go away by itself, as the card of an app that was opened does.
-    expect(result.autoCloseMs).toBeUndefined();
-  });
+  ])(
+    'opens nothing, says why, and offers the Windows default as a button, when %s',
+    async (_why, state, detail) => {
+      const harness = createHarness({ memory: remembers(state) });
+      const result = await runCommand(openAppCommand, { query: 'browser' }, harness);
+      expect(harness.ui.openExternal).not.toHaveBeenCalled();
+      expect(harness.system.findApps).not.toHaveBeenCalled();
+      expect(harness.system.launchApp).not.toHaveBeenCalled();
+      const card = statusOf(result.cards);
+      expect(card.title).toBe('I do not know your browser yet');
+      expect(card.detail).toBe(`${detail}${OFFER}`);
+      expect(card.tone).toBe('warning');
+      expect(card.actions).toEqual([
+        {
+          type: 'url',
+          label: 'Open the Windows default browser',
+          url: 'https://www.bing.com/',
+        },
+      ]);
+      expect(result.speech).toBe('I do not know your browser yet, so I have not opened anything.');
+      // It did not do what was asked, a task is told so, and the card waits to be read and pressed: it does not go away by itself.
+      expect(result.failed).toBe(true);
+      expect(result.pin).toBe(true);
+      expect(result.autoCloseMs).toBeUndefined();
+    },
+  );
 
-  it('knows nothing of the browser, and says so, where there is no memory at all', async () => {
+  it('opens nothing where there is no memory at all, which is what the default settings come to', async () => {
     const harness = createHarness();
     const result = await runCommand(openAppCommand, { query: 'browser' }, harness);
-    expect(harness.ui.openExternal).toHaveBeenCalledWith('https://www.bing.com/');
+    expect(harness.ui.openExternal).not.toHaveBeenCalled();
+    expect(harness.system.launchApp).not.toHaveBeenCalled();
     const card = statusOf(result.cards);
-    expect(card.title).toBe('Opening the Windows default browser');
+    expect(card.title).toBe('I do not know your browser yet');
     expect(card.detail).toBe(
-      'I do not know your browser yet. Say "remember that my browser is Edge", and I will open it next time.',
+      `I do not know your browser yet. Say "remember that my browser is Edge", and I will open it next time.${OFFER}`,
     );
-  });
-
-  it('says that the browser could not be opened when Windows refuses the address', async () => {
-    const harness = createHarness({ openExternal: false, memory: remembers({ state: 'unknown' }) });
-    const result = await runCommand(openAppCommand, { query: 'browser' }, harness);
-    expect(result.failed).toBe(true);
-    expect(statusOf(result.cards).tone).toBe('error');
+    expect(card.actions?.map((action) => action.type)).toEqual(['url']);
   });
 
   it('keeps what the user said and the browsers that the memory keeps out of what is spoken: the card says which, and the words that are spoken say only that there are more than one', async () => {
