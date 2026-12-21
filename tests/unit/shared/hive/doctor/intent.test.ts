@@ -59,7 +59,6 @@ describe('a request about how the PC is doing', () => {
     'the website is slow',
     'my phone is slow',
     'a slow cooker recipe',
-    'the internet is slow',
     'check windows for updates',
     'check my email',
     'my computer is a Dell',
@@ -91,6 +90,8 @@ describe('a request about how the PC is doing', () => {
       'my computer is slow',
       'why is my pc slow',
       'what is using all my memory',
+      'my internet is slow',
+      'is my wifi working',
     ]) {
       expect(wantsAction(text), text).toBe(false);
       expect(wantsDoctor(text), text).toBe(true);
@@ -105,4 +106,76 @@ describe('a request about how the PC is doing', () => {
       expect(typeof wantsDoctor(text)).toBe('boolean');
     },
   );
+});
+
+describe('a request about the internet or the network', () => {
+  it.each([
+    'my internet is slow',
+    'the internet is slow today',
+    'why is my wifi so slow',
+    "my wifi isn't working",
+    'my wi-fi is not working',
+    'My Wi-Fi keeps dropping!',
+    'internet not working',
+    'my wifi keeps disconnecting',
+    'my internet keeps dropping',
+    'the internet keeps cutting out',
+    'wifi is down',
+    'my connection is really slow',
+    'my network is unstable',
+    'my wifi signal is weak',
+    'slow internet',
+    'I have terrible wifi',
+    'no internet',
+    'there is no internet connection',
+    'no wifi',
+    "i can't connect to the internet",
+    'cannot connect to wifi',
+    "my pc can't get online",
+    'i cannot get on the internet',
+    "my wifi won't connect",
+    'is my internet working',
+    'is the internet down',
+    'is my wifi ok',
+    'am i connected to the internet',
+    'check my internet',
+    'check my internet connection',
+    'test my wifi',
+    'troubleshoot my network',
+    'fix my internet',
+    'diagnose the network',
+  ])('is for the doctor: %s', (text) => {
+    expect(wantsDoctor(text)).toBe(true);
+  });
+
+  it.each([
+    'internet explorer is slow',
+    'internet banking is not working',
+    'the social network is slow',
+    'my network drive is slow',
+    'my wifi password is not working',
+    'do a speed test',
+    'test my internet speed',
+    'check my internet speed',
+    'connect to wifi',
+    'turn off the wifi',
+    'what is my wifi password',
+    'search the internet for pizza',
+    'how does the internet work',
+    'the internet is great',
+    'my phone has no internet',
+    'the wifi of my tv is not working',
+    'my printer cannot connect to the network',
+    'the website is down',
+    'my internet has a virus and is slow',
+  ])('is no request for the doctor: %j', (text) => {
+    expect(wantsDoctor(text)).toBe(false);
+  });
+
+  it('is not taken for a request by a long text that has a word of it', () => {
+    const long =
+      'my internet is slow and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsDoctor(long)).toBe(false);
+  });
 });

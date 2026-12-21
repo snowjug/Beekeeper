@@ -11,7 +11,7 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'cpu',
     title: 'What it reads',
-    text: 'How busy the processor is, how much of the memory is in use, your drives, and which programs use the most. It does not read your files, your screen, your browsing or anything that you type.',
+    text: 'How busy the processor is, how much of the memory is in use, your drives, which programs use the most, and how this PC is connected to the network (which adapters are up, what Windows says that the connection reaches, whether a proxy is set). It does not read your files, your screen, your browsing, the name of your network, your addresses or anything that you type.',
   },
   {
     icon: 'shield',
@@ -49,7 +49,7 @@ export function DoctorSection() {
       >
         <ToggleRow
           label="Let tasks check this PC"
-          description="When you say that your PC is slow, a task can look at how busy it is and which programs use the most, tell you what looks wrong with the figures that it stands on, and offer to close a program that is using a lot. Off, tasks have no such tools."
+          description="When you say that your PC is slow, or that the internet does not work, a task can look at how busy the PC is and which programs use the most, or at how it is connected, tell you what looks wrong with the figures that it stands on, and offer to close a program that is using a lot. It changes nothing of your network. Off, tasks have no such tools."
           checked={doctor.enabled}
           onChange={(on) => setDoctor('enabled', on)}
           below={

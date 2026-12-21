@@ -3,8 +3,8 @@
  * never a guess, never a throw). The program names are data written by someone else: a name that is not plain is left out.
  */
 import { describe, expect, it } from 'vitest';
-import { MAX_MEMBERS, MAX_PROGRAMS } from '@shared/hive/doctor/readings';
-import { parseClose, parseHealth, parsePrograms } from '@main/doctor/replies';
+import { MAX_ADAPTERS, MAX_MEMBERS, MAX_PROGRAMS } from '@shared/hive/doctor/readings';
+import { parseClose, parseHealth, parseNetwork, parsePrograms } from '@main/doctor/replies';
 import { property } from '../../support/property';
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
@@ -287,6 +287,186 @@ describe('the programs that use the PC, as a script says them', () => {
   });
 });
 
+const net = (patch: Record<string, unknown> = {}) => ({
+  takenAt: NOW - 200,
+  adapters: [
+    { kind: 'wifi', up: true, speed: 866.7, address: 'assigned', gateway: true, dns: 'router' },
+  ],
+  connectivity: 'internet',
+  proxy: 'none',
+  gaps: [],
+  ...patch,
+});
+
+describe('the network, as a script says it', () => {
+  it('is a reading: the speed in whole megabits, and nothing that names the adapter or the network', () => {
+    expect(parseNetwork(net(), NOW)).toEqual({
+      status: 'ok',
+      data: {
+        at: NOW - 200,
+        adapters: [
+          {
+            kind: 'wifi',
+            up: true,
+            speedMbps: 867,
+            address: 'assigned',
+            gateway: true,
+            dns: 'router',
+          },
+        ],
+        connectivity: 'internet',
+        proxy: 'none',
+        gaps: [],
+      },
+    });
+  });
+
+  it('keeps what could not be read as null, and says why, and does not make it fine', () => {
+    const reading = parseNetwork(
+      net({
+        adapters: [],
+        connectivity: null,
+        proxy: null,
+        gaps: [
+          { part: 'adapters', code: 'denied' },
+          { part: 'connectivity', code: 'unavailable' },
+          { part: 'proxy', code: 'failed' },
+        ],
+      }),
+      NOW,
+    );
+    expect(reading).toEqual({
+      status: 'ok',
+      data: {
+        at: NOW - 200,
+        adapters: [],
+        connectivity: null,
+        proxy: null,
+        gaps: [
+          { part: 'adapters', code: 'denied' },
+          { part: 'connectivity', code: 'unavailable' },
+          { part: 'proxy', code: 'failed' },
+        ],
+      },
+    });
+  });
+
+  it('tells an adapter that is not up as one that has nothing, whatever the script said of it', () => {
+    const reading = parseNetwork(
+      net({
+        adapters: [
+          {
+            kind: 'ethernet',
+            up: false,
+            speed: 1000,
+            address: 'assigned',
+            gateway: true,
+            dns: 'router',
+          },
+        ],
+      }),
+      NOW,
+    );
+    expect(reading).toMatchObject({
+      data: {
+        adapters: [
+          {
+            kind: 'ethernet',
+            up: false,
+            speedMbps: null,
+            address: 'none',
+            gateway: false,
+            dns: 'none',
+          },
+        ],
+      },
+    });
+  });
+
+  it('has no speed for a link that Windows gave none or zero for', () => {
+    for (const speed of [null, 0]) {
+      expect(
+        parseNetwork(
+          net({
+            adapters: [
+              { kind: 'wifi', up: true, speed, address: 'assigned', gateway: true, dns: 'other' },
+            ],
+          }),
+          NOW,
+        ),
+      ).toMatchObject({ data: { adapters: [{ up: true, speedMbps: null, dns: 'other' }] } });
+    }
+  });
+
+  it('does not trust a clock that is far from this one: the reading is stamped with the time here', () => {
+    expect(parseNetwork(net({ takenAt: NOW - 3 * 3_600_000 }), NOW)).toMatchObject({
+      data: { at: NOW },
+    });
+    expect(parseNetwork(net({ takenAt: NOW - 5 * 60_000 }), NOW)).toMatchObject({
+      data: { at: NOW - 5 * 60_000 },
+    });
+  });
+
+  const adapterWith = (patch: Record<string, unknown>) => ({
+    kind: 'wifi',
+    up: true,
+    speed: 300,
+    address: 'assigned',
+    gateway: true,
+    dns: 'router',
+    ...patch,
+  });
+
+  it.each([
+    ['a field that is not named', net({ hostname: 'PC-OF-ANA' })],
+    [
+      'the name of an adapter',
+      net({ adapters: [adapterWith({ name: 'Intel(R) Wi-Fi 6 AX201' })] }),
+    ],
+    ['the name of a network', net({ adapters: [adapterWith({ ssid: 'AnaHome' })] })],
+    ['an address', net({ adapters: [adapterWith({ ip: '192.168.1.20' })] })],
+    ['a kind that is not of the list', net({ adapters: [adapterWith({ kind: 'bluetooth' })] })],
+    [
+      'an address state that is not of the list',
+      net({ adapters: [adapterWith({ address: 'dhcp' })] }),
+    ],
+    ['a server written as an address', net({ adapters: [adapterWith({ dns: '8.8.8.8' })] })],
+    ['a proxy written as an address', net({ proxy: 'proxy.corp.example:8080' })],
+    ['a verdict that is not of the list', net({ connectivity: 'yes' })],
+    ['a negative speed', net({ adapters: [adapterWith({ speed: -5 })] })],
+    ['a speed that is not a number', net({ adapters: [adapterWith({ speed: 'fast' })] })],
+    ['a state that is not a boolean', net({ adapters: [adapterWith({ up: 'yes' })] })],
+    [
+      'more adapters than a reading holds',
+      net({ adapters: Array.from({ length: MAX_ADAPTERS + 1 }, () => adapterWith({})) }),
+    ],
+    [
+      'a gap that is not of the lists',
+      net({ gaps: [{ part: 'adapters', code: 'C:\\Users\\ana\\secret' }] }),
+    ],
+    ['a time that is not a number', net({ takenAt: 'now' })],
+  ])('is no reading when it has %s', (_what, reply) => {
+    expect(parseNetwork(reply, NOW)).toEqual({
+      status: 'gap',
+      gap: { part: 'network', code: 'invalid' },
+    });
+  });
+
+  it('holds as many adapters as a reading may', () => {
+    const reply = net({
+      adapters: Array.from({ length: MAX_ADAPTERS }, () => adapterWith({})),
+    });
+    expect(parseNetwork(reply, NOW)).toMatchObject({
+      status: 'ok',
+      data: { adapters: { length: MAX_ADAPTERS } },
+    });
+  });
+
+  it.each([null, undefined, 'ok', 3, [], {}])('is no reading when the reply is %j', (reply) => {
+    expect(parseNetwork(reply, NOW)).toMatchObject({ status: 'gap' });
+  });
+});
+
 describe('what came of a request to close, as a script counted it', () => {
   const counted = (patch: Record<string, number>) => ({
     verified: 3,
@@ -363,9 +543,11 @@ describe('whatever a script says', () => {
     const reply = junk();
     expect(() => parseHealth(reply, NOW)).not.toThrow();
     expect(() => parsePrograms(reply, NOW)).not.toThrow();
+    expect(() => parseNetwork(reply, NOW)).not.toThrow();
     expect(() => parseClose(reply, random.pick(['polite', 'force'] as const))).not.toThrow();
     expect(parseHealth(reply, NOW).status).toBe('gap');
     expect(parsePrograms(reply, NOW).status).toBe('gap');
+    expect(parseNetwork(reply, NOW).status).toBe('gap');
     expect(parseClose(reply, 'polite')).toEqual({ status: 'unknown' });
   });
 });

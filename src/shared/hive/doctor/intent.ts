@@ -91,6 +91,55 @@ const MAX_WORDS = 24;
 const MAX_WORDS_AFTER = 8;
 const MAX_WORDS_BEFORE = 2;
 
+/** What a person calls the connection that is slow or down. */
+const NETWORK_SUBJECTS: ReadonlySet<string> = new Set([
+  'internet',
+  'wifi',
+  'wireless',
+  'network',
+  'ethernet',
+  'broadband',
+  'connection',
+]);
+
+/** How a connection is said to be doing badly, in the words that come after it: "is really slow", "keeps dropping", "is not working", "won't connect". */
+const NETWORK_TROUBLE =
+  /\b(?:slow|slower|slowly|sluggish|laggy|lagging|lags?|dropping|drops|dropped|disconnecting|disconnects|disconnected|cutting out|cuts out|going down|goes down|went down|unstable|flaky|spotty|unreliable|intermittent|choppy|crawling|weak|terrible|awful|useless|broken|down|dead|not working|(?:isn't|aren't|wasn't) working|stopped working|(?:doesn't|does not|won't|will not) work|(?:won't|will not) (?:connect|load)|not connecting)\b/;
+
+/** The same, said before the connection: "slow internet", "I have terrible wifi". */
+const NETWORK_TROUBLE_BEFORE =
+  /\b(?:slow|slower|sluggish|laggy|unstable|flaky|spotty|unreliable|weak|terrible|awful|useless|bad|poor|crappy)\b/;
+
+/** Things that carry the word of a connection and are not the connection: a browser, a bank, a drive on the network, the password of a Wi-Fi. */
+const NOT_THE_CONNECTION =
+  /\b(?:internet (?:explorer|banking|provider|bill|plan|company|cafe|archive|security|service provider)|network (?:drive|drives|folder|folders|share|shares|printer|printers|security|key|administrator)|wifi (?:password|key|name|passwords)|(?:social|neural) networks?)\b/g;
+
+/** Another device than this PC is the one that is meant. */
+const ANOTHER_DEVICE =
+  /\b(?:phone|iphone|android|tablet|ipad|tv|television|printer|xbox|playstation|ps5|kindle|alexa)\b/;
+
+/** What is asked of the connection outright: to check it, to fix it, whether it works, whether the PC is on it. */
+const NETWORK_THINGS = 'internet|wifi|wireless|network|ethernet|broadband|connection';
+const NETWORK_ASKS: readonly RegExp[] = [
+  new RegExp(
+    `\\b(?:check|test|diagnose|troubleshoot|fix|scan|inspect|analy[sz]e|examine|repair) (?:up on )?(?:(?:my|the|this|our) )?(?:${NETWORK_THINGS})\\b`,
+  ),
+  new RegExp(
+    `\\bis (?:my|the|this|our) (?:${NETWORK_THINGS})(?: connection)? (?:working|down|up|ok|okay|fine|alright|all right|connected|online|stable)\\b`,
+  ),
+  /\bam i (?:connected|online|offline)\b/,
+  new RegExp(`\\b(?:no|lost|lose|losing) (?:the |my |our )?(?:${NETWORK_THINGS})\\b`),
+  /\b(?:can't|cant|cannot|can not|couldn't|unable to|not able to) (?:get|go) (?:back )?online\b/,
+  new RegExp(
+    `\\b(?:can't|cant|cannot|can not|couldn't|unable to|not able to|won't|wont) (?:connect|get connected)(?: to| onto)? (?:the |my |any |our )?(?:${NETWORK_THINGS}|web)\\b`,
+  ),
+  /\b(?:can't|cant|cannot|can not|couldn't) (?:get|go) (?:on|onto) (?:the )?(?:internet|web|wifi|network)\b/,
+];
+
+/** A measure of how fast the connection is, which the doctor does not make: it is no request for it. */
+const SPEED_TEST =
+  /\b(?:speed ?test|(?:check|test|measure|run) (?:my |the )?(?:internet|wifi|network|download|upload|connection) speed)\b/;
+
 function words(text: string): string[] {
   return text
     .toLowerCase()
@@ -108,7 +157,25 @@ export function wantsDoctor(text: string): boolean {
   const flat = spoken.join(' ');
   if (ASKS.some((pattern) => pattern.test(flat))) return true;
   if (RESOURCE_COMPLAINTS.some((pattern) => pattern.test(flat))) return true;
-  return troubleOf(spoken);
+  return troubleOf(spoken) || networkTroubleOf(flat);
+}
+
+/**
+ * Whether the request is about the connection of this PC: the internet, the Wi-Fi, the network said to be slow, down or dropping, or asked about outright. A request about
+ * another device (a phone, a TV), about a measure of speed (that is no check of the doctor), or about what only has the word in its name (a browser, a bank) is not.
+ */
+function networkTroubleOf(flat: string): boolean {
+  // "Wi-Fi" and "wi fi" are one word.
+  const said = flat.replace(/\bwi fi\b/g, 'wifi').replace(NOT_THE_CONNECTION, ' ');
+  if (SPEED_TEST.test(said) || ANOTHER_DEVICE.test(said)) return false;
+  if (NETWORK_ASKS.some((pattern) => pattern.test(said))) return true;
+  const spoken = said.split(/\s+/).filter((word) => word !== '');
+  return spoken.some((subject, at) => {
+    if (!NETWORK_SUBJECTS.has(subject)) return false;
+    const after = spoken.slice(at + 1, at + 1 + MAX_WORDS_AFTER).join(' ');
+    const before = spoken.slice(Math.max(0, at - MAX_WORDS_BEFORE), at).join(' ');
+    return NETWORK_TROUBLE.test(after) || NETWORK_TROUBLE_BEFORE.test(before);
+  });
 }
 
 /**

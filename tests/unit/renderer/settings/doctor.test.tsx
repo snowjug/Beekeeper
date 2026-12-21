@@ -50,12 +50,14 @@ describe('PC doctor page', () => {
     ]) {
       expect(screen.getByText(title)).toBeInTheDocument();
     }
-    // The page does not promise what the doctor does not do: it says that it does not read files, the screen or what is typed.
+    // The page does not promise what the doctor does not do: it says that it does not read files, the screen, the names of networks or what is typed,
+    // and it says that the connection is something that it reads.
     expect(
       screen.getByText(
-        /does not read your files, your screen, your browsing or anything that you type/,
+        /does not read your files, your screen, your browsing, the name of your network, your addresses or anything that you type/,
       ),
     ).toBeInTheDocument();
+    expect(screen.getByText(/how this PC is connected to the network/)).toBeInTheDocument();
     expect(screen.getByText(/cloud it leaves this PC/)).toBeInTheDocument();
     // Nothing is said of a thing that is switched on while it is off.
     expect(screen.queryByText(/Tasks are off, so this does nothing yet/)).toBeNull();

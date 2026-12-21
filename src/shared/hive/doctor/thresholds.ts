@@ -26,6 +26,11 @@ export const THRESHOLDS = {
   },
   /** How long the PC has been on without a restart, in seconds: a note, and a warning. A restart clears what builds up, and Windows does not restart on a shutdown that is fast. */
   uptime: { note: 14 * DAY, warn: 45 * DAY },
+  /**
+   * How slow a link is, in megabits a second, before it is said to be slow: a Wi-Fi link under this is far from its router or behind walls, or old, and a cable that runs
+   * at this or less has a bad cable or port (a good one runs at 100 or 1000). A link that Windows gives no speed for is not judged.
+   */
+  link: { wifiMbps: 50, ethernetMbps: 10 },
   /** How far a metric moves by itself between two readings a few seconds apart, in its own unit: a change that is no larger than this is no change. */
   noise: { 'memory-used-percent': 3, 'cpu-percent': 10 } satisfies Record<MetricKey, number>,
   /** The smallest share of all the memory that a program must hold to be offered for closing. */

@@ -6,12 +6,20 @@
  */
 import { z } from 'zod';
 import {
+  ADAPTER_KINDS,
+  ADDRESS_STATES,
+  CONNECTIVITY_STATES,
+  DNS_KINDS,
   GAP_CODES,
   GAP_PARTS,
+  MAX_ADAPTERS,
   MAX_MEMBERS,
   MAX_PROGRAMS,
+  PROXY_KINDS,
+  type AdapterReading,
   type Gap,
   type HealthReading,
+  type NetworkReading,
   type ProgramMember,
   type ProgramReading,
   type ProgramUse,
@@ -224,6 +232,69 @@ export function parsePrograms(data: unknown, now: number): Reading<ProgramReadin
       totalMemoryBytes: reply.totalMemoryBytes,
       programs,
       cut: reply.cut || all.length > programs.length,
+      gaps: reply.gaps,
+    },
+  };
+}
+
+const AdapterRowSchema = z
+  .object({
+    kind: z.enum(ADAPTER_KINDS),
+    up: z.boolean(),
+    /** Megabits a second; null when Windows gave none. */
+    speed: z.number().min(0).max(1_000_000).nullable(),
+    address: z.enum(ADDRESS_STATES),
+    gateway: z.boolean(),
+    dns: z.enum(DNS_KINDS),
+  })
+  .strict();
+
+const NetworkReplySchema = z
+  .object({
+    takenAt: epochMs,
+    adapters: z.array(AdapterRowSchema).max(MAX_ADAPTERS),
+    connectivity: z.enum(CONNECTIVITY_STATES).nullable(),
+    proxy: z.enum(PROXY_KINDS).nullable(),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+/**
+ * How the PC is connected, or why it could not be read. The schema has no field that could hold the name of an adapter or of a network, an address, a name of a server
+ * or the text of a proxy setting: a script that sent one would make the reply no reading. An adapter that is not up has nothing, whatever the script said of it.
+ */
+export function parseNetwork(data: unknown, now: number): Reading<NetworkReading> {
+  const parsed = NetworkReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('network');
+  const reply = parsed.data;
+  const adapters = reply.adapters.map((row): AdapterReading => {
+    if (!row.up) {
+      return {
+        kind: row.kind,
+        up: false,
+        speedMbps: null,
+        address: 'none',
+        gateway: false,
+        dns: 'none',
+      };
+    }
+    const speed = row.speed === null ? 0 : Math.round(row.speed);
+    return {
+      kind: row.kind,
+      up: true,
+      speedMbps: speed >= 1 ? speed : null,
+      address: row.address,
+      gateway: row.gateway,
+      dns: row.dns,
+    };
+  });
+  return {
+    status: 'ok',
+    data: {
+      at: stamp(reply.takenAt, now),
+      adapters,
+      connectivity: reply.connectivity,
+      proxy: reply.proxy,
       gaps: reply.gaps,
     },
   };

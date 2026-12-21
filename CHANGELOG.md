@@ -291,6 +291,15 @@ All notable changes to Beekeeper are documented here. The format follows
   Windows itself, its security, the desktop and Beekeeper are never offered and never closed. Built and tested against fakes and, for the helper scripts, a real
   PowerShell 7 that is not Windows (the closing script was run against real processes, and leaves alone any process that is not the one that was measured); none of
   it has run on Windows: see DO-06, DO-12, DO-13 and DO-14 in `docs/WINDOWS-VERIFICATION.md`.
+- **The PC doctor checks the network too.** When you say that the internet is slow, the Wi-Fi is down or it keeps dropping (`my internet is slow`, `my wifi isn't working`, `no
+internet`, `is my internet working`), a task can check how the PC is connected, with a third tool of the planner (after the same question, once, for what runs on this PC). It
+  reads which of the real network adapters (Wi-Fi, Ethernet, a mobile modem: not a virtual switch, a tunnel or a Bluetooth link) are up and how fast, whether the network gave
+  each an address, whether it has a way out (a gateway) and a name server, what Windows itself says that the PC reaches (the internet, or only the local network) and whether a
+  proxy is set; and says what looks wrong with the evidence it stands on (`net.adapters`, `net.verdict`, `net.proxy`): not connected, no address from the network, connected but
+  not to the internet, no name server, a proxy that may be in the way, a slow Wi-Fi link or cable. It sends nothing over the network, changes nothing of it and offers no fix (it can
+  not change a network without administrator rights); the finding says in plain words what you can do (restart the router, turn Wi-Fi off and on, sign in to a public Wi-Fi, switch the
+  proxy off in Settings). It never says the name of an adapter or of a network, an address, the name of a server or the text of a proxy setting. Built and tested against fakes and a
+  real PowerShell 7 that is not Windows; none of it has run on Windows: see DO-03 in `docs/WINDOWS-VERIFICATION.md`.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**

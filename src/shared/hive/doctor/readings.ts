@@ -17,7 +17,17 @@ export const GAP_CODES = [
 export type GapCode = (typeof GAP_CODES)[number];
 
 /** What could not be read. */
-export const GAP_PARTS = ['health', 'cpu', 'memory', 'disks', 'programs'] as const;
+export const GAP_PARTS = [
+  'health',
+  'cpu',
+  'memory',
+  'disks',
+  'programs',
+  'network',
+  'adapters',
+  'connectivity',
+  'proxy',
+] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
 
 export interface Gap {
@@ -100,6 +110,52 @@ export interface ProgramReading {
   programs: ProgramUse[];
   /** The PC runs more programs than the list holds. */
   cut: boolean;
+  gaps: Gap[];
+}
+
+/** What kind of connection an adapter makes. Anything that is neither is "other" (a cellular modem, a tethered phone). */
+export const ADAPTER_KINDS = ['wifi', 'ethernet', 'other'] as const;
+export type AdapterKind = (typeof ADAPTER_KINDS)[number];
+
+/** Whether an adapter that is up has an address of its own from the network ("assigned"), one that it made up for itself when no network gave it one ("self"), or none. */
+export const ADDRESS_STATES = ['assigned', 'self', 'none'] as const;
+export type AddressState = (typeof ADDRESS_STATES)[number];
+
+/** Whose name servers an adapter uses: the router's (the usual), a public service's, any other (a company's, one set by hand), or none. */
+export const DNS_KINDS = ['router', 'public', 'other', 'none'] as const;
+export type DnsKind = (typeof DNS_KINDS)[number];
+
+/** What Windows itself says that a connection reaches. */
+export const CONNECTIVITY_STATES = ['internet', 'local', 'none'] as const;
+export type Connectivity = (typeof CONNECTIVITY_STATES)[number];
+
+/** Whether Windows sends the traffic of programs through a proxy: none, one that was set by hand, or one that a script says which. The address of a proxy is never read into a reading. */
+export const PROXY_KINDS = ['none', 'manual', 'script'] as const;
+export type ProxyKind = (typeof PROXY_KINDS)[number];
+
+/** One adapter of this PC that is a real one (not a virtual switch, a tunnel or a Bluetooth link). Nothing here names the adapter or the network that it is on. */
+export interface AdapterReading {
+  kind: AdapterKind;
+  /** Windows says that the link is up: a cable that is plugged in, a Wi-Fi that is joined. */
+  up: boolean;
+  /** How fast the link runs, in megabits a second, as Windows says it; null when it did not say or the adapter is not up. */
+  speedMbps: number | null;
+  address: AddressState;
+  /** The adapter has a way out of its own network (a default gateway). */
+  gateway: boolean;
+  dns: DnsKind;
+}
+
+/** The most adapters that a reading holds. */
+export const MAX_ADAPTERS = 8;
+
+export interface NetworkReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  adapters: AdapterReading[];
+  /** What Windows itself says that the PC reaches; null when it could not be read. */
+  connectivity: Connectivity | null;
+  proxy: ProxyKind | null;
   gaps: Gap[];
 }
 

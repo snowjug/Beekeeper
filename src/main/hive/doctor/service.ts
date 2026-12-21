@@ -29,6 +29,7 @@ import {
 } from '@shared/hive/doctor/verify';
 import type { Logger } from '@shared/logger';
 import { analyze } from './analyze';
+import { analyzeNetwork } from './network';
 import type { CloseOutcome, DoctorCollectors, FixPorts, ProgramPolicy } from './ports';
 import { ProposalBook, viewOf, type Proposal, type Scope } from './proposals';
 
@@ -64,6 +65,11 @@ export interface ApplyContext {
 export interface DoctorService {
   /** Reads the PC and judges it. The offers of the scope are replaced by those of this reading. */
   diagnose(scope: Scope, signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
+   * Reads how the PC is connected and judges that. Nothing is offered, because nothing of the network is changed by the doctor, and the offers of any scope are left as
+   * they are: a check of the network does not take back a fix that a check of the PC offered.
+   */
+  diagnoseNetwork(signal: AbortSignal): Promise<DiagnoseResult>;
   /** The offer of this id in this scope, and where it stands. */
   proposal(scope: Scope, id: string): { proposal: Proposal; status: ProposalStatus } | undefined;
   /** The offers of the scope that stand. */
@@ -188,6 +194,44 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
           findings,
           evidence: evidence.records(),
           proposals: offers.map((offer) => viewOf(offer, 'offered')),
+          gaps,
+        },
+      };
+    } finally {
+      activity.release();
+    }
+  }
+
+  async function diagnoseNetwork(signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const reading = await read(
+        'network',
+        (s) => deps.collectors.network(s),
+        activity.controller.signal,
+      );
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      const gaps: Gap[] = reading.status === 'gap' ? [reading.gap] : [...reading.data.gaps];
+      const evidence = new EvidenceBook();
+      const outputs = analyzeNetwork({
+        network: reading.status === 'ok' ? reading.data : null,
+        book: evidence,
+      });
+      // Nothing of the network is changed by the doctor: no offer is made, and the offers that stand are not touched.
+      const findings: Finding[] = outputs.map((output) => ({ ...output.finding, fixes: [] }));
+      findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+      const at = reading.status === 'ok' ? reading.data.at : 0;
+      return {
+        ok: true,
+        diagnosis: {
+          id: deps.newId(),
+          takenAt: at > 0 ? at : deps.now(),
+          findings,
+          evidence: evidence.records(),
+          proposals: [],
           gaps,
         },
       };
@@ -355,6 +399,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
 
   return {
     diagnose,
+    diagnoseNetwork,
     proposal: (scope, id) => {
       const proposal = book.get(scope, id);
       const status = book.statusOf(scope, id);

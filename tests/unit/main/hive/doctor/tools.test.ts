@@ -5,64 +5,13 @@
  * is turned off, a PC that Guardian is not allowed to look at.
  */
 import { describe, expect, it } from 'vitest';
-import type { Settings } from '@shared/settings';
 import { toolDefinition } from '@main/hive/tools/types';
 import { createDoctorTools } from '@main/hive/doctor/tools';
-import {
-  buildQueen,
-  call,
-  done,
-  text,
-  type QueenHarnessOptions,
-} from '../tools/support/queenHarness';
+import { call, done, text } from '../tools/support/queenHarness';
 import { machine, setup, START, GIB, type Setup } from './support';
+import { ALLOW_LOOK, queenFor, run, steps, toldAfter, toolNames } from './queenSupport';
 import type { CloseOutcome } from '@main/hive/doctor/ports';
 import { runContext } from '../../commands/helpers';
-
-type Turns = NonNullable<QueenHarnessOptions['turns']>;
-
-/** What the user is asked before the PC is looked at: it says where what is found goes. */
-const ALLOW_LOOK =
-  'Let Beekeeper look at what runs on this PC for this task, and tell the AI model that plans it what it finds?';
-
-function queenFor(s: Setup, turns: Turns, options: QueenHarnessOptions = {}) {
-  // The Queen is built with the family, and the family reads the settings that the Queen was built with.
-  const holder: { settings?: Settings } = {};
-  const family = createDoctorTools({
-    service: s.service,
-    enabled: () => holder.settings?.doctor.enabled === true,
-  });
-  const built = buildQueen({
-    ...options,
-    families: [family],
-    turns,
-    settings: {
-      ...options.settings,
-      doctor: { enabled: true, ...(options.settings?.['doctor'] as object | undefined) },
-    },
-  });
-  holder.settings = built.settings;
-  return { ...built, family };
-}
-
-type Built = ReturnType<typeof queenFor>;
-
-const toolNames = (built: Built, turn: number): string[] =>
-  built.requests[turn]?.tools?.map((tool) => tool.name) ?? [];
-
-/** What the model was told after a step: the text of the last tool message of the request. */
-function toldAfter(built: Built, turn: number): string {
-  const messages = built.requests[turn]?.messages ?? [];
-  const last = [...messages].reverse().find((message) => message.role === 'tool');
-  return typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content);
-}
-
-async function run(built: Built, request = 'my computer is slow'): Promise<void> {
-  built.queen.port.start(request);
-  await built.queen.manager.idle();
-}
-
-const steps = (built: Built) => built.queen.manager.list()[0]?.steps ?? [];
 
 describe('the doctor, from a slow PC to a fix that was approved and a result that was measured', () => {
   it('ends in evidence, an approved fix and a verified result', async () => {

@@ -549,6 +549,13 @@ architecture is built around "renderers cannot do anything the main process has 
   the doctor picked by a figure is not a program that you named. The audit log says what kind of step
   it was in fixed words and never names the program. What was found is kept in memory for the task and forgotten when it ends, when the doctor is switched off and
   when Beekeeper ends.
+- **The check of the network says words and numbers, and sends nothing.** `resources/scripts/doctor-network.ps1` reads what Windows already knows (the network interfaces of
+  .NET, the answer of the network list manager that Windows keeps for its own icon, and the proxy values of the user in the registry) and sends no packet and no request. It takes
+  no argument (it refuses one), and what it prints is a word of a closed list for each thing (the kind of adapter, whether it has an address that a network gave, a way out, whose name
+  servers it uses, what Windows says that it reaches, the kind of proxy) and a speed: the name of an adapter, the name of a network, an address, the name of a server and the text of a
+  proxy setting are read to be told apart and are never printed, and the schema that holds the reply has no field that could carry them (a field that is not named makes the reply
+  no reading). It is the same step kind (`system.inspect`) and the same permission as the rest of the doctor's looks, takes no argument from a model and cannot be pointed at a host.
+  The probes of the internet (a ping, a lookup, a request) are not built; they will be a switch of their own, off by default.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

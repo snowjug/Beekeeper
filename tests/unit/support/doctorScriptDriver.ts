@@ -66,6 +66,54 @@ const CASES = [
   '$out.sameTwoBefore = Test-SameMoment 1766318399998 1766318400000',
   '$out.sameNoStart = Test-SameMoment $null 1766318400000',
   '$out.sameNoMeasure = Test-SameMoment 1766318400000 $null',
+  // The network: what an adapter is, from the name of its type and its description; what its addresses, gateways and name servers come to; what Windows' flags and the
+  // settings of the proxy come to. The addresses are made here, so that the case does not depend on the machine that it runs on.
+  "$out.kindWifi = Get-AdapterKind 'Wireless80211' 'Intel(R) Wi-Fi 6 AX201 160MHz'",
+  "$out.kindEthernet = Get-AdapterKind 'Ethernet' 'Realtek PCIe GbE Family Controller'",
+  "$out.kindGigabit = Get-AdapterKind 'GigabitEthernet' 'Intel(R) Ethernet Connection'",
+  "$out.kindMobile = Get-AdapterKind 'Wwanpp' 'Mobile Broadband Adapter'",
+  "$out.kindLoopback = Get-AdapterKind 'Loopback' 'Software Loopback Interface 1'",
+  "$out.kindTunnel = Get-AdapterKind 'Tunnel' 'Microsoft ISATAP Adapter'",
+  "$out.kindHyperV = Get-AdapterKind 'Ethernet' 'Hyper-V Virtual Ethernet Adapter'",
+  "$out.kindVmware = Get-AdapterKind 'Ethernet' 'VMware Virtual Ethernet Adapter for VMnet8'",
+  "$out.kindTap = Get-AdapterKind 'Ethernet' 'TAP-Windows Adapter V9'",
+  "$out.kindWifiDirect = Get-AdapterKind 'Wireless80211' 'Microsoft Wi-Fi Direct Virtual Adapter'",
+  "$out.kindBluetooth = Get-AdapterKind 'Ethernet' 'Bluetooth Device (Personal Area Network)'",
+  "$out.kindPpp = Get-AdapterKind 'Ppp' 'WAN Miniport (PPPOE)'",
+  "$out.kindNothing = Get-AdapterKind '' ''",
+  "$out.addrAssigned = Get-AddressState @([System.Net.IPAddress]::Parse('192.168.1.20'))",
+  "$out.addrSelf = Get-AddressState @([System.Net.IPAddress]::Parse('169.254.12.9'))",
+  '$out.addrNone = Get-AddressState @()',
+  "$out.addrLinkLocalV6 = Get-AddressState @([System.Net.IPAddress]::Parse('fe80::1'))",
+  "$out.addrGlobalV6 = Get-AddressState @([System.Net.IPAddress]::Parse('2001:db8::5'))",
+  "$out.addrSelfAndV6 = Get-AddressState @([System.Net.IPAddress]::Parse('169.254.12.9'), [System.Net.IPAddress]::Parse('2001:db8::5'))",
+  "$out.addrZero = Get-AddressState @([System.Net.IPAddress]::Parse('0.0.0.0'), [System.Net.IPAddress]::IPv6Any)",
+  "$out.addrLoopback = Get-AddressState @([System.Net.IPAddress]::Parse('127.0.0.1'), [System.Net.IPAddress]::IPv6Loopback)",
+  "$out.gatewayYes = Test-HasGateway @([System.Net.IPAddress]::Parse('192.168.1.1'))",
+  "$out.gatewayZero = Test-HasGateway @([System.Net.IPAddress]::Parse('0.0.0.0'), [System.Net.IPAddress]::IPv6Any)",
+  '$out.gatewayNone = Test-HasGateway @()',
+  "$out.dnsRouter = Get-DnsKind @([System.Net.IPAddress]::Parse('192.168.1.1')) @([System.Net.IPAddress]::Parse('192.168.1.1'))",
+  "$out.dnsRouterAmongOthers = Get-DnsKind @([System.Net.IPAddress]::Parse('8.8.8.8'), [System.Net.IPAddress]::Parse('192.168.1.1')) @([System.Net.IPAddress]::Parse('192.168.1.1'))",
+  "$out.dnsPublic = Get-DnsKind @([System.Net.IPAddress]::Parse('1.1.1.1'), [System.Net.IPAddress]::Parse('1.0.0.1')) @([System.Net.IPAddress]::Parse('192.168.1.1'))",
+  "$out.dnsPublicV6 = Get-DnsKind @([System.Net.IPAddress]::Parse('2001:4860:4860::8888')) @()",
+  "$out.dnsOther = Get-DnsKind @([System.Net.IPAddress]::Parse('10.0.0.53')) @([System.Net.IPAddress]::Parse('10.0.0.1'))",
+  "$out.dnsNone = Get-DnsKind @() @([System.Net.IPAddress]::Parse('10.0.0.1'))",
+  "$out.dnsSiteLocalOnly = Get-DnsKind @([System.Net.IPAddress]::Parse('fec0:0:0:ffff::1')) @()",
+  '$out.verdictInternet = ConvertTo-ConnectivityWord 0x40',
+  '$out.verdictInternetV6 = ConvertTo-ConnectivityWord 0x400',
+  '$out.verdictBoth = ConvertTo-ConnectivityWord 0x460',
+  '$out.verdictLocal = ConvertTo-ConnectivityWord 0x20',
+  '$out.verdictSubnet = ConvertTo-ConnectivityWord 0x10',
+  '$out.verdictLocalV6 = ConvertTo-ConnectivityWord 0x200',
+  '$out.verdictNone = ConvertTo-ConnectivityWord 0',
+  '$out.verdictNoTraffic = ConvertTo-ConnectivityWord 3',
+  "$out.proxyManual = ConvertTo-ProxyWord 1 'proxy.example:8080' $null",
+  "$out.proxyOffWithServer = ConvertTo-ProxyWord 0 'proxy.example:8080' $null",
+  "$out.proxyScript = ConvertTo-ProxyWord 0 $null 'http://wpad.example/wpad.dat'",
+  '$out.proxyNone = ConvertTo-ProxyWord $null $null $null',
+  "$out.proxyEmptyServer = ConvertTo-ProxyWord 1 '' $null",
+  "$out.proxyBlankScript = ConvertTo-ProxyWord $null $null '  '",
+  '$out.gapNotSupported = Get-GapCode ([System.PlatformNotSupportedException]::new("x"))',
   '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
 ];
 
@@ -213,6 +261,94 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
         out['sameNoStart'],
         out['sameNoMeasure'],
       ]).toEqual([false, false, false, false]);
+    },
+  },
+  {
+    name: 'tell an adapter that is a real one of this PC by what it is, and what is no adapter of the PC (a loopback, a tunnel, a virtual switch, a link of a VPN, Bluetooth) as none',
+    check: (out) => {
+      expect([out['kindWifi'], out['kindEthernet'], out['kindGigabit'], out['kindMobile']]).toEqual(
+        ['wifi', 'ethernet', 'ethernet', 'other'],
+      );
+      for (const key of [
+        'kindLoopback',
+        'kindTunnel',
+        'kindHyperV',
+        'kindVmware',
+        'kindTap',
+        'kindWifiDirect',
+        'kindBluetooth',
+        'kindPpp',
+        'kindNothing',
+      ]) {
+        expect(out[key], key).toBeNull();
+      }
+    },
+  },
+  {
+    name: 'tell an address that a network gave from one that the adapter made up for itself, and from none, and an address that is only of the link, the loopback or zeros is none',
+    check: (out) => {
+      expect([out['addrAssigned'], out['addrGlobalV6'], out['addrSelfAndV6']]).toEqual([
+        'assigned',
+        'assigned',
+        'assigned',
+      ]);
+      expect(out['addrSelf']).toBe('self');
+      for (const key of ['addrNone', 'addrLinkLocalV6', 'addrZero', 'addrLoopback']) {
+        expect(out[key], key).toBe('none');
+      }
+    },
+  },
+  {
+    name: 'tell a way out from none: a gateway of zeros is none',
+    check: (out) => {
+      expect(out['gatewayYes']).toBe(true);
+      expect([out['gatewayZero'], out['gatewayNone']]).toEqual([false, false]);
+    },
+  },
+  {
+    name: 'tell whose name servers an adapter uses: the router, a public service, another, or none (a site-local server that Windows puts on an adapter that has none is no server)',
+    check: (out) => {
+      expect([out['dnsRouter'], out['dnsRouterAmongOthers']]).toEqual(['router', 'router']);
+      expect([out['dnsPublic'], out['dnsPublicV6']]).toEqual(['public', 'public']);
+      expect(out['dnsOther']).toBe('other');
+      expect([out['dnsNone'], out['dnsSiteLocalOnly']]).toEqual(['none', 'none']);
+    },
+  },
+  {
+    name: 'say what Windows says that the PC reaches from its flags: the internet over either version, the local network, or none (connected with no traffic is none)',
+    check: (out) => {
+      expect([out['verdictInternet'], out['verdictInternetV6'], out['verdictBoth']]).toEqual([
+        'internet',
+        'internet',
+        'internet',
+      ]);
+      expect([out['verdictLocal'], out['verdictSubnet'], out['verdictLocalV6']]).toEqual([
+        'local',
+        'local',
+        'local',
+      ]);
+      expect([out['verdictNone'], out['verdictNoTraffic']]).toEqual(['none', 'none']);
+    },
+  },
+  {
+    name: 'say whether a proxy is set from the settings of the user: by hand only when it is on and has a server, by a script when an address of one is set, else none',
+    check: (out) => {
+      expect(out['proxyManual']).toBe('manual');
+      expect(out['proxyScript']).toBe('script');
+      for (const key of [
+        'proxyOffWithServer',
+        'proxyNone',
+        'proxyEmptyServer',
+        'proxyBlankScript',
+      ]) {
+        expect(out[key], key).toBe('none');
+      }
+    },
+  },
+  {
+    name: 'say that a PC that does not have what is asked (no registry, no COM) is a PC that does not offer it, and not one that refused',
+    check: (out) => {
+      expect(out['gapNotSupported']).toBe('unsupported');
     },
   },
 ];

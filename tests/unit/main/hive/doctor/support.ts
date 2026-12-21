@@ -4,8 +4,10 @@
  */
 import type { ProposalDraft } from '@shared/hive/doctor/fixes';
 import type {
+  AdapterReading,
   Gap,
   HealthReading,
+  NetworkReading,
   ProgramReading,
   ProgramUse,
   Reading,
@@ -161,10 +163,39 @@ export interface FakeWorld {
   closes: CloseRequest[];
   /** Reads that were made, in order. */
   reads: string[];
-  /** What the next health reading and program reading are, instead of the machine: a gap, or a reading made by the test. */
-  override: { health?: Reading<HealthReading>; programs?: Reading<ProgramReading> };
+  /** What the next readings are, instead of the machine: a gap, or a reading made by the test. */
+  override: {
+    health?: Reading<HealthReading>;
+    programs?: Reading<ProgramReading>;
+    network?: Reading<NetworkReading>;
+  };
   /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
   closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
+}
+
+/** A Wi-Fi adapter that is joined, has an address and a router that gives the way out: what a PC that is online has. */
+export function adapter(overrides: Partial<AdapterReading> = {}): AdapterReading {
+  return {
+    kind: 'wifi',
+    up: true,
+    speedMbps: 866,
+    address: 'assigned',
+    gateway: true,
+    dns: 'router',
+    ...overrides,
+  };
+}
+
+/** The network of a PC that is online by Wi-Fi, and what a test changes of it. */
+export function networkOf(overrides: Partial<NetworkReading> = {}, at = START): NetworkReading {
+  return {
+    at,
+    adapters: [adapter()],
+    connectivity: 'internet',
+    proxy: 'none',
+    gaps: [],
+    ...overrides,
+  };
 }
 
 export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeWorld {
@@ -187,6 +218,13 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
         if (signal.aborted) return Promise.resolve(gap('programs', 'stopped'));
         return Promise.resolve(
           state.override.programs ?? { status: 'ok', data: programsOf(state.world, clock.now) },
+        );
+      },
+      network: (signal) => {
+        state.reads.push('network');
+        if (signal.aborted) return Promise.resolve(gap('network', 'stopped'));
+        return Promise.resolve(
+          state.override.network ?? { status: 'ok', data: networkOf({}, clock.now) },
         );
       },
     },
