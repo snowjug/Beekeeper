@@ -733,6 +733,20 @@ describe('WorkflowHistory: a ticket', () => {
       expect(world.file.commits).toEqual([]);
     });
 
+    it('after the ticket was made makes the run private whatever was seen of the mode before it: a switch that was turned off and on, a private session that began and ended', async () => {
+      const world = setup();
+      setEnabled(world, false);
+      setEnabled(world, true);
+      setPrivate(world, true);
+      setPrivate(world, false);
+      setEnabled(world, false);
+      setEnabled(world, true);
+      const ticket = ticketOf(world);
+      world.history.modeChanged();
+      expect(await world.history.finish(ticket, inputOf(1))).toEqual({ outcome: 'private' });
+      expect(world.file.commits).toEqual([]);
+    });
+
     it('is not told of twice when it was seen: the change that a look saw, and that was then told of, is one', async () => {
       const world = setup();
       const ticket = ticketOf(world);
