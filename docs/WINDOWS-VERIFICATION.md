@@ -1253,7 +1253,7 @@ with about ten memories (`remember that plant 1 is a fern`, `remember that plant
 The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its
 default level, "Ask every time". The doctor is off at a fresh install: turn on Settings > **Doctor** > **Let tasks check this PC**. Open Task Manager (Ctrl+Shift+Esc, the
 Processes tab sorted by Memory) to compare its figures with what Beekeeper says. `npm run verify:windows` reads the real PC with the helper scripts under Windows PowerShell 5.1
-(the processors, the memory, the drives, the programs, and the time that each process began) and closes two windows of its own with the closing script, one politely and one by
+(the processors, the memory, the drives, the programs, the time that each process began, and how the PC is connected to the network) and closes two windows of its own with the closing script, one politely and one by
 force, and checks that a window of a process that began at another moment is left alone; what only a person can look at is below. A complaint or a question about the PC (`my computer
 is slow`, `why is my pc so slow`, `what is using all my memory`) is no order, so the planner would not take it; while the doctor is on it is taken as a task all the same, and the card of
 the task appears. With the doctor off it is answered in words, as before.
@@ -1318,6 +1318,38 @@ Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least 
    "Processor busy went from X% to Y%." with what Task Manager's Performance > CPU showed, within about ten points (the processor moves by itself from one second to the next, so a
    small change is told as no change).
 4. Stop (Esc) after the program was asked to close and before it ended: the step says that the fix may have been done in part, and it is not tried again by itself.
+
+### DO-03: Network connectivity troubleshooting
+
+Set-up: the set-up of the section; a PC with Wi-Fi, and a way to turn it off (the Wi-Fi tile or Airplane mode in the quick settings). The check reads only what Windows already
+knows: Beekeeper sends nothing to anyone for it. A complaint about the internet (`my internet is slow`, `my wifi isn't working`, `no internet`, `is my internet working`) is taken as a
+task, as a complaint about the PC is; `do a speed test` is not (the doctor measures no bandwidth).
+
+1. With the connection fine, ask `is my internet working`. Guardian asks the same question as for the PC ("Let Beekeeper look at what runs on this PC ..."): press **Allow**. The step
+   "Check this PC's network connection" ends with "nothing looks wrong", and the answer says what was looked at: the adapters ("Wi-Fi connected, 866 Mbps"), what Windows says of the
+   connection ("it reaches the internet") and the proxy ("none"). Compare: Settings > Network & internet > Wi-Fi > the properties of the network shows the same **Link speed** (within
+   rounding), and the Wi-Fi icon of the taskbar shows no warning. In a Windows PowerShell, `Get-NetAdapter | Where-Object Status -eq Up` shows the same adapter up.
+2. Turn **Airplane mode** on (or turn Wi-Fi off) and ask `my wifi is not working`, in a new task: "This PC is not connected to a network", with "Wi-Fi is off or not joined to a network: turn
+   it on, check that airplane mode is off ...". Nothing is offered to fix: the doctor changes nothing of the network, and the answer tells you what to do. Turn Wi-Fi on again and say
+   `check again`: it says that nothing looks wrong.
+3. With Wi-Fi off, plug in a network cable that goes to nothing (or leave it out): the same finding names the cable ("The network cable is not connected ..."), and says nothing of Wi-Fi when
+   the PC has no Wi-Fi adapter.
+4. Join a network that has no internet (a phone hotspot with mobile data off, or the router with its internet cable out; the Wi-Fi icon shows "No Internet"). Ask `no internet`: "Connected to
+   the network, but not to the internet", "Windows says that this PC reaches the local network but not the internet ...", and what to try first (restart the router, wait a minute; on a
+   public Wi-Fi, open a web page to sign in). It is what the icon says, and the step does not change a thing.
+5. In Settings > Network & internet > Proxy turn on **Use a proxy server** with an address that does not exist (`127.0.0.1`, port `9`) and ask `my internet is slow`. Where Windows still says that
+   the internet is reached, the answer has no finding but lists "Proxy: set by hand in Windows" among what was looked at; where Windows says that it is not, "A proxy is set" appears as a
+   warning, with the way to switch it off. The address that you typed is in no word of the answer. Switch the proxy off again.
+6. A network that gives no addresses (a router with DHCP off, or in an administrator prompt `ipconfig /release` and ask within a few seconds; then `ipconfig /renew`): "The network did not give
+   this PC an address". This one needs a PC that you may disturb.
+7. Move far from the router (or use a 2.4 GHz network behind walls) until the properties of the Wi-Fi show a link speed under 50 Mbps: "The network link is slow", with the same speed.
+8. On a PC with Hyper-V, WSL, a VPN or a virtual machine program installed, look at the adapters that the answer lists: only Wi-Fi, Ethernet and mobile adapters are there, and the virtual
+   switches, tunnels and Bluetooth links of `Get-NetAdapter -IncludeHidden` are not.
+9. Settings > Guardian > Audit log (Refresh): the entry reads "Check this PC's network connection" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask:
+   "Not allowed", and nothing was read. Switch Settings > Doctor off and ask: the planner has no tool for it and answers in words.
+10. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: no part is left unread, and what it prints holds no name of an adapter, no address and no name of the PC. The small
+    helpers that tell a Wi-Fi adapter from a virtual one, an address that a network gave from one that the adapter made up, and the flags of Windows' own verdict are asked the same cases under
+    5.1 as under PowerShell 7.
 
 ## HiveGuardian
 

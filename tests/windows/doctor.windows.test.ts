@@ -3,7 +3,7 @@
  * the disks and the programs is real, and the helper that closes a program is tried on windows of our own (the throw-away form), never on a program of the user's.
  * Switched on by `npm run verify:windows`. What a person must still do is in docs/WINDOWS-VERIFICATION.md.
  */
-import { cpus, totalmem } from 'node:os';
+import { cpus, hostname, networkInterfaces, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '@shared/logger';
@@ -104,6 +104,39 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       expect(use.count).toBeGreaterThanOrEqual(use.members.length);
       expect(use.cpuPercent ?? 0).toBeLessThanOrEqual(100);
     }
+  }, 120_000);
+
+  it('[DO-03] reads how the PC is connected under Windows PowerShell 5.1: its real adapters, what Windows says that it reaches and whether a proxy is set, and nothing that names the PC', async () => {
+    const reading = await collectors.network(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { adapters, connectivity, proxy, gaps } = reading.data;
+    expect(gaps, 'a part of the network could not be read').toEqual([]);
+    expect(connectivity, 'Windows has a verdict of its own').not.toBeNull();
+    expect(proxy).not.toBeNull();
+    // Node sees the same adapters under their names: when it sees an address that a network gave, one real adapter is up and has one.
+    const seen = Object.values(networkInterfaces())
+      .flatMap((entries) => entries ?? [])
+      .filter(
+        (entry) =>
+          !entry.internal && entry.family === 'IPv4' && !entry.address.startsWith('169.254.'),
+      );
+    if (seen.length > 0) {
+      expect(adapters.some((adapter) => adapter.up && adapter.address === 'assigned')).toBe(true);
+    }
+    // What the helper said holds no name of an adapter or of a network, no address and no name of the PC.
+    const text = JSON.stringify(
+      await runner.run('doctor-network', {}, { signal, timeoutMs: 60_000 }),
+    );
+    expect(text).not.toContain(hostname());
+    for (const [name, entries] of Object.entries(networkInterfaces())) {
+      // A name that is one of the words that the helper writes itself ("wifi") would be found in what it says whatever it did.
+      if (!/^[a-z]+$/.test(name)) expect(text, name).not.toContain(name);
+      for (const entry of entries ?? []) {
+        expect(text).not.toContain(entry.address);
+        expect(text).not.toContain(entry.mac);
+      }
+    }
+    expect(text).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
   }, 120_000);
 
   it('[WIN-HELPERS] says the same of the helpers that the scripts share under Windows PowerShell 5.1 as under PowerShell 7: numbers with a point, one word for why, a name as hexadecimal', () => {

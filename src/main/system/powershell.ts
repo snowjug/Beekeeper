@@ -14,6 +14,7 @@ export type PowerShellScript =
   | 'close-windows'
   | 'doctor-close'
   | 'doctor-health'
+  | 'doctor-network'
   | 'doctor-programs'
   | 'recycle-bin'
   | 'sleep'
