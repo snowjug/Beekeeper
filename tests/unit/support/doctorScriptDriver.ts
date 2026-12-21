@@ -171,6 +171,53 @@ const CASES = [
   '$log.Clear()',
   "$out.heldExited = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'exited') 1766318400000 'chrome'",
   '$out.heldExitedLog = @($log)',
+  // The system log (DO-05): a level is a word of the doctor or none, the stop code of a blue screen is the hex at the very beginning of the first value and nothing else, the records of one
+  // provider come to a line for each id, level and code (how many, on how many days, when the newest was written), and the one query asks for the records of the ids and levels of the
+  // table, in the days that were asked for, the newest few. These stand in for the records of Windows and for the cmdlet that reads them; a time is given in UTC so that the days are the same wherever this runs.
+  '$levels = @(); foreach ($one in @(1, 2, 3, 4, 5, 0, $null, "x")) { $levels += ,(ConvertTo-LevelWord $one) }',
+  '$out.levels = $levels',
+  'function New-FakeRecord { param([int]$Id, $Level, $When, $First) $props = @(); if ($null -ne $First) { $props = @([pscustomobject]@{ Value = $First }) }; return [pscustomobject]@{ Id = $Id; Level = $Level; TimeCreated = $When; Properties = $props } }',
+  '$d1 = [DateTime]::new(2026, 12, 20, 10, 0, 0, [DateTimeKind]::Utc)',
+  '$d2 = [DateTime]::new(2026, 12, 21, 9, 0, 0, [DateTimeKind]::Utc)',
+  '$d3 = [DateTime]::new(2026, 12, 21, 10, 0, 0, [DateTimeKind]::Utc)',
+  "$out.stopFull = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0x00000133 (0x0000000000000003, 0x1)')",
+  "$out.stopShort = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0xA (1, 2)')",
+  "$out.stopUpperDigits = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0x0000000A')",
+  "$out.stopUpperX = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0X0000000A')",
+  "$out.stopTooLong = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0x123456789 (1)')",
+  "$out.stopInWords = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 'The bugcheck was: 0x133')",
+  "$out.stopWord = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 '0xzz')",
+  '$out.stopNoValue = Get-StopCodeOf (New-FakeRecord 1001 2 $d1 $null)',
+  '$out.stopNoRecord = Get-StopCodeOf $null',
+  '$diskWatch = @{ Provider = "disk"; Ids = @(7, 153) }',
+  '$diskRecords = @((New-FakeRecord 153 3 $d1 $null), (New-FakeRecord 153 3 $d2 $null), (New-FakeRecord 153 3 $d3 $null), (New-FakeRecord 7 2 $d1 $null), (New-FakeRecord 99 2 $d1 $null), (New-FakeRecord 7 4 $d1 $null), (New-FakeRecord 7 2 $null $null), (New-FakeRecord 153 "x" $d1 $null))',
+  '$diskLines = Get-EventGroups $diskWatch $diskRecords $false',
+  '$out.groupsType = $diskLines.GetType().Name',
+  '$out.groups = @($diskLines)',
+  '$cutLines = Get-EventGroups $diskWatch $diskRecords $true',
+  '$out.groupsCut = @($cutLines)',
+  '$emptyLines = Get-EventGroups $diskWatch @() $false',
+  '$out.groupsEmpty = @($emptyLines).Count',
+  '$bugWatch = @{ Provider = "Microsoft-Windows-WER-SystemErrorReporting"; Ids = @(1001); StopCodeId = 1001 }',
+  '$bugRecords = @((New-FakeRecord 1001 2 $d1 "0x0000000A (0x1)"), (New-FakeRecord 1001 2 $d2 "0x0000000a (0x2)"), (New-FakeRecord 1001 2 $d3 "garbage"), (New-FakeRecord 1001 2 $d3 $null))',
+  '$bugLines = Get-EventGroups $bugWatch $bugRecords $false',
+  '$out.groupsBug = @($bugLines)',
+  // A pair that has no stop code never has one, whatever the first value of its records is.
+  '$noCodeLines = Get-EventGroups @{ Provider = "disk"; Ids = @(7) } @((New-FakeRecord 7 2 $d1 "0x00000133")) $false',
+  '$out.groupsNoCode = @($noCodeLines)',
+  '$manyRecords = @(); foreach ($n in 1..60) { $manyRecords += ,(New-FakeRecord 1001 2 $d1 ("0x{0:x8}" -f $n)) }',
+  '$cappedLines = Get-EventGroups $bugWatch $manyRecords $false',
+  '$out.groupsCapped = @($cappedLines).Count',
+  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:asked = [ordered]@{ keys = @($FilterHashtable.Keys | Sort-Object); log = $FilterHashtable.LogName; provider = $FilterHashtable.ProviderName; ids = @($FilterHashtable.Id); levels = @($FilterHashtable.Level); start = ($FilterHashtable.StartTime -is [DateTime]); max = $MaxEvents }; if ($script:mode -eq "none") { throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new("No events were found that match the specified selection criteria."), "NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand", [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null) }; if ($script:mode -eq "denied") { throw [System.UnauthorizedAccessException]::new("x") }; return @((New-FakeRecord 41 1 $d1 $null), (New-FakeRecord 41 1 $d2 $null)) }',
+  '$script:mode = "records"',
+  '$read = Read-WatchedEvents @{ Provider = "Microsoft-Windows-Kernel-Power"; Ids = @(41) } $d1 50',
+  '$out.readCount = @($read).Count',
+  '$out.readAsked = $script:asked',
+  '$script:mode = "none"',
+  '$none = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153) } $d1 50',
+  '$out.readNone = @($none).Count',
+  '$script:mode = "denied"',
+  'try { [void](Read-WatchedEvents @{ Provider = "disk"; Ids = @(7) } $d1 50); $out.readDenied = "no error" } catch { $out.readDenied = Get-GapCode $_.Exception }',
   '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
 ];
 
@@ -321,6 +368,103 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       // A process that has ended when the handle is asked for is gone, and nothing is read of it.
       expect(out['heldExited']).toBe('gone');
       expect(out['heldExitedLog']).toEqual(['handle']);
+    },
+  },
+  {
+    name: 'count the records of the system log without reading a word of them: the level, the stop code at the very beginning of the first value, a line for each id, level and code, and the one query for a provider (DO-05)',
+    check: (out) => {
+      // 1, 2 and 3 are critical, error and warning; information, verbose, nothing and what is no number are no level.
+      expect(out['levels']).toEqual(['critical', 'error', 'warning', null, null, null, null, null]);
+      // The code: eight digits and lower case whatever was written, and only when it is the very beginning of the value and has no more digits than a code.
+      expect(out['stopFull']).toBe('0x00000133');
+      expect(out['stopShort']).toBe('0x0000000a');
+      expect(out['stopUpperDigits']).toBe('0x0000000a');
+      for (const key of [
+        'stopUpperX',
+        'stopTooLong',
+        'stopInWords',
+        'stopWord',
+        'stopNoValue',
+        'stopNoRecord',
+      ]) {
+        expect(out[key], key).toBeNull();
+      }
+      const at = (...parts: [number, number, number, number, number]): number =>
+        Date.UTC(parts[0], parts[1] - 1, parts[2], parts[3], parts[4]);
+      /** The lines of JSON that the helper wrote for a provider, as the objects that they are. */
+      const linesOf = (value: unknown): Array<Record<string, unknown>> =>
+        (value as string[]).map((line) => JSON.parse(line) as Record<string, unknown>);
+      const d1 = at(2026, 12, 20, 10, 0);
+      const d2 = at(2026, 12, 21, 9, 0);
+      const d3 = at(2026, 12, 21, 10, 0);
+      // What counts: the ids of the row, at a level that is a level, with a time. The biggest group first; the days are the different days of the records.
+      expect(out['groupsType']).toMatch(/^List/);
+      expect(linesOf(out['groups'])).toEqual([
+        {
+          provider: 'disk',
+          id: 153,
+          level: 'warning',
+          count: 3,
+          days: 2,
+          lastAt: d3,
+          code: null,
+          cut: false,
+        },
+        {
+          provider: 'disk',
+          id: 7,
+          level: 'error',
+          count: 1,
+          days: 1,
+          lastAt: d1,
+          code: null,
+          cut: false,
+        },
+      ]);
+      // The query that reached its limit says so on every line of it.
+      expect(linesOf(out['groupsCut']).map((line) => line['cut'])).toEqual([true, true]);
+      expect(out['groupsEmpty']).toBe(0);
+      // A blue screen is told by its code, and a record with no code at the beginning of its value is a group of its own with none.
+      expect(linesOf(out['groupsBug'])).toEqual([
+        {
+          provider: 'Microsoft-Windows-WER-SystemErrorReporting',
+          id: 1001,
+          level: 'error',
+          count: 2,
+          days: 1,
+          lastAt: d3,
+          code: null,
+          cut: false,
+        },
+        {
+          provider: 'Microsoft-Windows-WER-SystemErrorReporting',
+          id: 1001,
+          level: 'error',
+          count: 2,
+          days: 2,
+          lastAt: d2,
+          code: '0x0000000a',
+          cut: false,
+        },
+      ]);
+      // Only the row that has a stop code reads one.
+      expect(linesOf(out['groupsNoCode']).map((line) => line['code'])).toEqual([null]);
+      // A provider made to write records with many codes cannot make the reply long.
+      expect(out['groupsCapped']).toBe(32);
+      // The one query: the log is the System log, the provider, ids and levels are those of the row and of the table, the start is a time and the limit is the one that was given.
+      expect(out['readCount']).toBe(2);
+      expect(out['readAsked']).toEqual({
+        keys: ['Id', 'Level', 'LogName', 'ProviderName', 'StartTime'],
+        log: 'System',
+        provider: 'Microsoft-Windows-Kernel-Power',
+        ids: [41],
+        levels: [1, 2, 3],
+        start: true,
+        max: 50,
+      });
+      // A provider that wrote none of them gives none (Windows says it as an error that is known by its id), and any other failure is not hidden: the caller tells it by one word.
+      expect(out['readNone']).toBe(0);
+      expect(out['readDenied']).toBe('denied');
     },
   },
   {

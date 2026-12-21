@@ -15,6 +15,7 @@ import { silentLogger } from '@shared/logger';
 import { learnedCodec } from '@main/hive/extras/learned/codec';
 import { SealedFile } from '@main/hive/extras/sealed/file';
 import { SealedStore } from '@main/hive/extras/sealed/store';
+import { LearnedService } from '@main/hive/extras/learned/service';
 import { UsageCounters, type NamedFolder } from '@main/hive/extras/usage/service';
 import { createDiskMemoryFiles } from '@main/memory/diskFiles';
 import type { MemoryCipher } from '@main/memory/ports';
@@ -198,6 +199,50 @@ describe.skipIf(!enabled)('what Beekeeper learned, on the real file system of Wi
     expect(again.value.outcomes.map((one) => one.id)).toEqual(['verify-task-0001']);
     expect(usageOf(again.value).apps.map((one) => one.key)).toEqual(['notes']);
   });
+
+  it('[ME-07] keeps what the user decided in the same two files, reads it back after the program is made again, and gives the app that was kept for the words', async () => {
+    const dir = join(scratch(), 'learned');
+    const store = storeOver(dir);
+    const service = new LearnedService(store, { now: () => 1_700_000_000_000 });
+    const counters = new UsageCounters({ store, places: () => [], logger: silentLogger });
+    const edge = { key: 'microsoft edge', name: 'Microsoft Edge', kind: 'shortcut' };
+    for (let n = 0; n < 3; n += 1) counters.appOpened(counters.begin(), edge, 'micro');
+    await store.idle();
+    expect(
+      await service.prefer({ op: 'use', subject: 'micro', key: edge.key, kind: edge.kind }),
+    ).toEqual({ ok: true });
+
+    expect(readdirSync(dir).sort(), 'what the folder holds').toEqual(['memory.bin', 'memory.key']);
+    const bin = readFileSync(join(dir, 'memory.bin'));
+    for (const word of ['micro', 'microsoft edge', 'Microsoft Edge']) {
+      expect(bin.includes(Buffer.from(word)), `"${word}" in clear`).toBe(false);
+    }
+    // The program is made again over the same folder.
+    const again = new UsageCounters({
+      store: storeOver(dir),
+      places: () => [],
+      logger: silentLogger,
+    });
+    const offered = [
+      { app: { key: 'microsoft store', name: 'Microsoft Store', kind: 'shortcut' } },
+      { app: edge },
+    ];
+    expect(again.preferred('micro', offered)).toBe(offered[1]);
+    expect(again.preferred('office', offered)).toBeNull();
+  });
+
+  manualCheck(
+    '[ME-07] the browser that was suggested is kept by the memory, sealed by Windows, and is opened by "open my browser" after a restart',
+    {
+      steps: [
+        'In Settings > Memory switch the memory on and "Learn from how I use Beekeeper" on, and forget any browser that is remembered. Open a browser five times through the bar (`open edge`, closing it between).',
+        'In **What Beekeeper noticed** press **Remember it as my browser**. The list of memories above gets "my browser is Edge" (or the browser that you used).',
+        'Quit Beekeeper from its tray icon and start it again. Say `open my browser`.',
+      ],
+      expected:
+        'The memory lists "my browser is Edge" after the restart, the line of the suggestion is gone, and `open my browser` opens that browser and says "Opening ..." on its card.',
+    },
+  );
 
   manualCheck(
     '[ME-05] the folders of the documents are found where Windows keeps them, also when they are on OneDrive or on a share, and the apps are counted as they are opened',

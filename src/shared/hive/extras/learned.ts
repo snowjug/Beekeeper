@@ -7,6 +7,14 @@ import { z } from 'zod';
 import type { MemoryState } from '../../memory/types';
 import { KITS, type ToolKit } from '../agents/kits';
 import {
+  PREF_LIMITS,
+  PrefStateSchema,
+  prefIdOf,
+  prefsViewOf,
+  type Deriving,
+  type PrefView,
+} from './prefs';
+import {
   allDifferent,
   appIdOf,
   AppUseSchema,
@@ -91,6 +99,8 @@ export const LearnedFileSchema = z
     choices: z.array(ChoiceSchema).max(USAGE_LIMITS.choices).default([]),
     /** The folders of the user's documents that hold files that were opened or shown. */
     folders: z.array(FolderUseSchema).max(USAGE_LIMITS.folders).default([]),
+    /** What the user decided of the preferences that were noticed (ME-07): only their decisions are kept, and what is suggested is made when it is shown. */
+    prefs: z.array(PrefStateSchema).max(PREF_LIMITS.decisions).default([]),
   })
   .strict()
   .refine(
@@ -105,12 +115,15 @@ export const LearnedFileSchema = z
       allDifferent(file.choices, choiceIdOf) &&
       allDifferent(file.folders, folderIdOf),
     { message: 'Two counters are of the same thing' },
-  );
+  )
+  .refine((file) => allDifferent(file.prefs, prefIdOf), {
+    message: 'Two decisions are about the same thing',
+  });
 
 export type LearnedFile = z.infer<typeof LearnedFileSchema>;
 
 export function emptyLearned(): LearnedFile {
-  return { version: LEARNED_FILE_VERSION, outcomes: [], ...noUsage() };
+  return { version: LEARNED_FILE_VERSION, outcomes: [], ...noUsage(), prefs: [] };
 }
 
 /** The counters of a document, as the functions of `usage.ts` take them. */
@@ -187,6 +200,9 @@ export function outcomesViewOf(file: LearnedFile): OutcomesView {
 }
 
 /** What the page of the settings is shown of what was learned. The parts are empty unless the document is `ready`. */
+/** Why the last change could not be kept though nothing forbade it: the disk refused, or it is not known whether the file was replaced. */
+export type LearnedProblem = 'write-failed' | 'unknown-outcome';
+
 export interface LearnedView {
   state: MemoryState;
   /** The switch of the settings: off, nothing is learned (and nothing that was learned is used). */
@@ -196,13 +212,27 @@ export interface LearnedView {
   outcomes: OutcomesView;
   /** The apps and the folders that are counted. */
   usage: UsageView;
+  /** What was noticed of how the user likes to have things done, and what they decided of it. */
+  prefs: PrefView[];
+  /** The last change could not be kept, though nothing forbade it (the disk, the sealing): what is shown may be out of date. Null until one could not, and again when one is kept. */
+  problem: LearnedProblem | null;
 }
 
+/** What there is to say of a browser when nothing is known of it: none is suggested. */
+const NO_BROWSER: Deriving = { browserOf: () => null, browserKnown: true };
+
 export function learnedViewOf(
-  view: Pick<LearnedView, 'state' | 'enabled' | 'private'>,
+  view: Pick<LearnedView, 'state' | 'enabled' | 'private'> & { problem?: LearnedProblem | null },
   file: LearnedFile,
+  deriving: Deriving = NO_BROWSER,
 ): LearnedView {
-  return { ...view, outcomes: outcomesViewOf(file), usage: usageViewOf(usageOf(file)) };
+  return {
+    ...view,
+    problem: view.problem ?? null,
+    outcomes: outcomesViewOf(file),
+    usage: usageViewOf(usageOf(file)),
+    prefs: prefsViewOf(usageOf(file), file.prefs, deriving),
+  };
 }
 
 /** Why a request of the page was not done. */
@@ -212,8 +242,16 @@ export const LEARNED_REFUSALS = [
   'damaged',
   'unavailable',
   'invalid',
-  /** What was to be forgotten is not there any more. */
+  /** What was to be forgotten or decided about is not there any more. */
   'not-found',
+  /** The user already kept as many decisions as are kept. */
+  'full',
+  /** What a browser is to be remembered as needs the memory, which is off. */
+  'memory-off',
+  /** Read-only mode of Guardian is on: nothing is changed now. */
+  'read-only',
+  /** The memory did not keep it (it is full, or it holds a browser already). */
+  'memory-refused',
   'write-failed',
   'unknown-outcome',
 ] as const;

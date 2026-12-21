@@ -21,7 +21,7 @@ export interface DescriberDeps {
  * one that repeats), and a review that showed the summary alone would show one step for two effects (c-adv 120851 F2). For each tool whose summary leaves out an argument that changes what the step does,
  * this lists the places of what the command is GIVEN (its slots, which are what the tool's plan built from the arguments and nothing else, with the engine that is meant when none was said) that the summary
  * leaves out, and the review tells them after the summary. A test holds that no argument of a tool of the list of the workflows is left out of both: a tool that is added to the list, or an argument that is
- * added to a tool, has to be told by its summary or by this.
+ * added to a tool, has to be told by its summary or by this. (The moment of an alarm or of a reminder is told by the detail of the tool's own plan, to the second and in UTC.)
  */
 const LEFT_OUT_OF_THE_SUMMARY: Readonly<Partial<Record<string, readonly string[]>>> = {
   set_volume: ['action', 'percent', 'direction', 'amount'],
@@ -32,15 +32,46 @@ const LEFT_OUT_OF_THE_SUMMARY: Readonly<Partial<Record<string, readonly string[]
   get_time: ['focus'],
 };
 
-/** What the command is given of what the summary leaves out, as `place: value` in the order of the slots, or null when the tool leaves out nothing or its slots are not the place of values. */
-function toldAfter(tool: string, slots: unknown): string | null {
-  const left = LEFT_OUT_OF_THE_SUMMARY[tool];
-  if (left === undefined || typeof slots !== 'object' || slots === null || Array.isArray(slots)) {
-    return null;
-  }
+/** Whether a line would show a text as another than it is: with its blanks run together or taken off its ends. */
+const runsTogether = (text: string): boolean => text.replace(/\s+/g, ' ').trim() !== text;
+
+/**
+ * A text as JSON writes it, with each blank that a line would run together or lose written out (`\u0020`, `\u00a0`): a single plain space between two letters is the only blank that is left as it is, so
+ * that two texts that differ only in their blanks are two lines.
+ */
+function exactly(text: string): string {
+  const inner = JSON.stringify(text).slice(1, -1);
+  const spelled = inner.replace(/\s/gu, (blank, at: number) => {
+    const alone =
+      blank === ' ' &&
+      at > 0 &&
+      at < inner.length - 1 &&
+      !/\s/u.test(inner.charAt(at - 1)) &&
+      !/\s/u.test(inner.charAt(at + 1));
+    return alone ? blank : `\\u${blank.charCodeAt(0).toString(16).padStart(4, '0')}`;
+  });
+  return `"${spelled}"`;
+}
+
+/** A value as the review tells it: a text with each blank of it written out, anything else as JSON writes it. */
+const written = (value: unknown): string =>
+  typeof value === 'string' ? exactly(value) : JSON.stringify(value);
+
+/**
+ * What the command is given of what the summary and the detail leave out, as `place: value` in the order of the slots, or null when the tool leaves out nothing or its slots are not the place of values.
+ * What is left out is what the list above says, and the text that the command is given that the review would show as another (its blanks run together, since a line is one line): `shown` is what the
+ * tool carries in its own detail, which the review shows as it is, and a text that stands there whole is not told again.
+ */
+function toldAfter(tool: string, slots: unknown, shown: string): string | null {
+  if (typeof slots !== 'object' || slots === null || Array.isArray(slots)) return null;
+  const left = LEFT_OUT_OF_THE_SUMMARY[tool] ?? [];
   const told = Object.entries(slots as Record<string, unknown>)
-    .filter(([place]) => left.includes(place))
-    .map(([place, value]) => `${place}: ${JSON.stringify(value)}`);
+    .filter(
+      ([place, value]) =>
+        left.includes(place) ||
+        (typeof value === 'string' && runsTogether(value) && !shown.includes(value)),
+    )
+    .map(([place, value]) => `${place}: ${written(value)}`);
   return told.length === 0 ? null : `With ${told.join(', ')}`;
 }
 
@@ -69,7 +100,7 @@ export function toolboxDescriber(deps: DescriberDeps): DescribeStep {
       if (plan.gate === null) return { problem: 'asks-for-itself' };
       const detail = [
         plan.gate.detail ?? null,
-        toldAfter(tool, plan.slots),
+        toldAfter(tool, plan.slots, plan.gate.detail ?? ''),
         chosenWhenItRuns(tool, plan.slots),
       ]
         .filter((part) => part !== null)

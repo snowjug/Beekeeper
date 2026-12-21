@@ -4,6 +4,7 @@ import { failureFromWindow } from '@shared/failure';
 import type { ConfirmResult, VoiceModelState } from '@shared/ipc/types';
 import type { ModelProgress } from '@shared/models';
 import type { SettingsPatch } from '@shared/settings';
+import { StoreLockedError } from '@shared/storeLocked';
 import { parseSafeExternalUrl } from '@shared/url';
 import type { AppContext } from '../context';
 import { cancelledTotal } from '../guardian/stopReport';
@@ -17,6 +18,23 @@ const MIC_PRIVACY_URI = 'ms-settings:privacy-microphone';
 /** Said to the page when a setting that restricts could not be written to the disk. Nothing of the setting or of the disk is in it. */
 const NOT_SAVED =
   'Beekeeper could not save that setting to your disk. It is changed for now, and it may go back when Beekeeper is started again. Try again in a moment.';
+
+/** Said to the page when what it asked to clear is in a file that another program has open, which cannot be read: nothing of it was deleted. Nothing of the file is in it. */
+const NOT_CLEARED =
+  'Beekeeper could not clear that: the file that holds it is in use by another program, so nothing was deleted. Try again in a moment.';
+
+/**
+ * Makes a clear that was refused because the file that holds what is to be cleared cannot be read (a program has it open) an error that says that nothing was deleted: the page shows the
+ * words of an error, and what it is told is "cleared" only when it was (c-cor aa44e55 F6).
+ */
+function clearing<T>(clear: () => T): T {
+  try {
+    return clear();
+  } catch (error) {
+    if (error instanceof StoreLockedError) throw new Error(NOT_CLEARED);
+    throw error;
+  }
+}
 
 /**
  * Whether a change is of what restricts what Beekeeper may keep or do: the memory, the workflows, the doctor (it records and watches the PC), the everyday tools (the clipboard history keeps what the
@@ -188,7 +206,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
     const entries: HistoryEntry[] = ctx.history.list(query, limit);
     return { entries, total: ctx.history.list(undefined, 1000).length };
   });
-  router.handle('assistant:clearHistory', () => ctx.history.clear());
+  router.handle('assistant:clearHistory', () => clearing(() => ctx.history.clear()));
   router.handle('assistant:recall', ({ offset }) => ctx.history.recall(offset));
   router.handle('assistant:timers', () => ctx.timers.list());
   router.handle('assistant:cancelTimer', ({ id }) => ctx.timers.cancel(id));
@@ -233,7 +251,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   });
 
   // ---- privacy, maintenance, updates ---------------------------------------------------------
-  router.handle('privacy:clearNotes', () => ctx.notes.clear());
+  router.handle('privacy:clearNotes', () => clearing(() => ctx.notes.clear()));
   router.handle('privacy:openLogs', async () => {
     await shell.openPath(ctx.paths.logsDir);
   });

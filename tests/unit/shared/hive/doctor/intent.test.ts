@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { wantsAction } from '@shared/hive/intent';
-import { asksWhatUses, wantsDoctor } from '@shared/hive/doctor/intent';
+import { asksWhatUses, wantsDoctor, wantsEvents } from '@shared/hive/doctor/intent';
 import { property, TROUBLE } from '../../../support/property';
 
 // c-wire F2: the questions of which program uses the PC, which the command that knows the figure of the whole PC cannot answer.
@@ -229,5 +229,75 @@ describe('a request about the internet or the network', () => {
       'my internet is slow and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
     expect(long.split(/\s+/).length).toBeGreaterThan(24);
     expect(wantsDoctor(long)).toBe(false);
+  });
+});
+
+// DO-05: a PC that restarts or shuts down by itself, a blue screen, and the log of Windows asked about outright.
+describe('a request about a restart that nobody asked for, a blue screen or the log of Windows', () => {
+  it.each([
+    'why did my pc restart by itself',
+    'my computer restarted by itself',
+    'my pc keeps restarting',
+    'my laptop keeps rebooting',
+    'my pc shuts down randomly',
+    'my computer turned itself off',
+    'my pc turned off by itself',
+    'my computer just shut down',
+    'why does my pc turn off',
+    'my computer keeps crashing',
+    'my pc crashed again',
+    'i got a blue screen',
+    'my pc had a blue screen of death',
+    'bsod',
+    'why does my laptop blue screen',
+    'what is this stop code',
+    'check the event log',
+    'what is in the windows event viewer',
+    'look at the error log of my pc',
+    'what errors does my computer have',
+    'any errors in windows',
+    'check the system log',
+  ])('is one for the doctor: %j', (text) => {
+    expect(wantsEvents(text), text).toBe(true);
+    expect(wantsDoctor(text), text).toBe(true);
+  });
+
+  it.each([
+    // Orders for the PC, and not reports of what it did: other commands have them.
+    'restart my pc',
+    'restart the computer now',
+    'shut down my laptop',
+    'turn off my computer',
+    'reboot the pc in ten minutes',
+    // What only has a word of it.
+    'the screen of my tv is blue',
+    'play the song blue screen',
+    'my phone restarted by itself',
+    'my tv keeps restarting',
+    'my tv shows a blue screen',
+    'my phone has a blue screen of death',
+    'the log in page of my bank is broken',
+    'write a log of my day',
+    'a crash course in python',
+    'my pc has a virus and keeps restarting',
+    'set a timer for ten minutes',
+    '',
+  ])('is not one for the doctor: %j', (text) => {
+    expect(wantsEvents(text), text).toBe(false);
+  });
+
+  it('is not taken for a request by a long text that has a word of it', () => {
+    const long =
+      'my computer restarted by itself and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsEvents(long)).toBe(false);
+    expect(wantsDoctor(long)).toBe(false);
+    expect(wantsEvents('my computer restarted by itself')).toBe(true);
+  });
+
+  property('never throws, whatever is said', (random) => {
+    const text = random.text(0, 60, TROUBLE);
+    expect(() => wantsEvents(text)).not.toThrow();
+    expect(typeof wantsEvents(text)).toBe('boolean');
   });
 });

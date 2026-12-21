@@ -44,6 +44,12 @@ export type Outcome<T, R> =
 /** A change of the document: a pure function of the document as it is when the turn of the change comes. */
 export type Change<T, R> = (current: T) => Outcome<T, R>;
 
+/**
+ * Why the last change that was made could not be kept, though nothing forbade it: the disk refused (it is full, another program holds the file), the document could not be sealed, or it is not
+ * known whether the file was replaced. It is the one thing that the program's own bookkeeping cannot say to anybody else (it runs unasked), so it is held until a change is kept again.
+ */
+export type SealedProblem = 'write-failed' | 'unknown-outcome';
+
 /** What the page of the settings is shown of a document. `value` is the empty document unless the document is `ready`. */
 export interface SealedView<T> {
   state: MemoryState;
@@ -52,6 +58,8 @@ export interface SealedView<T> {
   /** A private session is on: nothing is written, and nothing is forgotten either. */
   private: boolean;
   value: T;
+  /** The last change could not be kept: null until one could not, and again when one is kept. */
+  problem: SealedProblem | null;
 }
 
 export interface SealedStoreDeps<T> {
@@ -67,6 +75,11 @@ export interface SealedStoreDeps<T> {
    * the change, which is made and answered all the same.
    */
   changed?: () => void;
+  /**
+   * Called each time that a change could not be kept for a reason that is none of the switch, the private session or an older ticket (the disk, the sealing): for the log, which says nothing of
+   * what the change was. What it does, or throws, is of no concern to the change.
+   */
+  failed?: (problem: SealedProblem) => void;
 }
 
 const refused = (reason: SealedRefusal): { ok: false; reason: SealedRefusal } => ({
@@ -83,6 +96,7 @@ export class SealedStore<T> {
   /** How many changes were asked for and are not over. */
   private pending = 0;
   private seen: { enabled: boolean; isPrivate: boolean } | null = null;
+  private problem: SealedProblem | null = null;
 
   constructor(private readonly deps: SealedStoreDeps<T>) {}
 
@@ -116,6 +130,7 @@ export class SealedStore<T> {
       enabled: this.deps.enabled(),
       private: this.deps.isPrivate(),
       value: load.state === 'ready' ? load.value : this.deps.empty(),
+      problem: this.problem,
     };
   }
 
@@ -210,6 +225,7 @@ export class SealedStore<T> {
         return refused('write-failed');
       }
       this.current = { state: 'absent' };
+      this.problem = null;
       this.notice();
       return { ok: true, result: undefined };
     });
@@ -267,26 +283,43 @@ export class SealedStore<T> {
     try {
       await this.deps.file.commit(next, mayReplace);
     } catch (error) {
-      if (error instanceof SealedRejected) return refused(error.reason);
+      if (error instanceof SealedRejected) {
+        this.fail('write-failed');
+        return refused(error.reason);
+      }
       if (error instanceof MemoryWriteError && error.kind === 'unknown-outcome') {
         // The file may or may not have been replaced: it is read again the next time, and what it holds is what is.
         this.current = null;
-        this.notice();
+        this.fail('unknown-outcome');
         return refused('unknown-outcome');
       }
-      // Nothing was put in place: the document is as it was, and nobody is told that it changed.
+      // The one who changes said no right before the file was put in place: the mode, or the epoch, is not what it was. That is no failure.
       if (error instanceof MemoryWriteError && error.kind === 'refused') {
-        // The one who changes said no right before the file was put in place: the mode, or the epoch, is not what it was.
         return refused(this.deps.isPrivate() ? 'private' : this.deps.enabled() ? 'stale' : 'off');
       }
+      // Nothing was put in place: the document is as it was, and the page is told that this one could not be kept.
+      this.fail('write-failed');
       return refused('write-failed');
     }
     this.current = { state: 'ready', value: next };
+    this.problem = null;
     this.notice();
     return this.leftover() ? { ok: true, result, leftover: true } : { ok: true, result };
   }
 
   /** Says that the document changed. What the one who is told does with it is its own concern. */
+  /** A change could not be kept: it is said to the log, each time, and to the page when this is another problem than the last. */
+  private fail(problem: SealedProblem): void {
+    const another = this.problem !== problem;
+    this.problem = problem;
+    try {
+      this.deps.failed?.(problem);
+    } catch {
+      // A log that cannot be written to is no reason for a change that failed to be answered as another.
+    }
+    if (another) this.notice();
+  }
+
   private notice(): void {
     try {
       this.deps.changed?.();

@@ -4,6 +4,7 @@ import {
   describeDiagnosis,
   describeGap,
   describeNoCheck,
+  describeNotRead,
   describeNotTested,
   describeRefusal,
   headlineOf,
@@ -339,6 +340,105 @@ describe('the words of a check of the network', () => {
       /^Not tested: the internet itself\. The internet checks are switched off; the user can switch them on in Settings > Doctor/,
     );
     expect(describeNotTested(false)).toContain('Nothing of the user is sent.');
+  });
+});
+
+// DO-05: the log is the past, and evidence and no proof; an empty check says what it looked for and does not say that the PC is fine.
+describe('the words of a check of the system log', () => {
+  const shutdown: Finding = {
+    id: 'ev-unexpected-shutdown',
+    rule: 'ev-unexpected-shutdown',
+    severity: 'warning',
+    title: 'The PC shut down without warning',
+    summary:
+      'Windows recorded 1 time in the last 7 days that the PC did not shut down properly (the last 5 hours ago).',
+    spoken: 'The PC shut down without warning once this week.',
+    evidence: ['ev.shutdown'],
+    fixes: [],
+  };
+  const records = [
+    {
+      id: 'ev.shutdown',
+      kind: 'event',
+      label: 'Unexpected shutdowns',
+      value: '1 in the last 7 days, the last 5 hours ago (Kernel-Power 41: 1)',
+      at: 1,
+    },
+    {
+      id: 'ev.bugcheck',
+      kind: 'event',
+      label: 'Blue screens',
+      value: 'none in the last 7 days',
+      at: 1,
+    },
+  ] as const;
+  const log = (patch: Partial<Diagnosis> = {}): Diagnosis =>
+    diagnosis({ findings: [shutdown], evidence: [...records], proposals: [], ...patch });
+
+  it('is headed as a check of the system log, and offers no fix', () => {
+    expect(describeDiagnosis(log(), 'log').text).toBe(
+      [
+        'System log check: 1 warning or note.',
+        '',
+        '1. Warning: The PC shut down without warning. Windows recorded 1 time in the last 7 days that the PC did not shut down properly (the last 5 hours ago).',
+        '   Evidence: ev.shutdown.',
+        '',
+        'Evidence:',
+        '- ev.shutdown: Unexpected shutdowns: 1 in the last 7 days, the last 5 hours ago (Kernel-Power 41: 1)',
+        '- ev.bugcheck: Blue screens: none in the last 7 days',
+      ].join('\n'),
+    );
+    expect(describeDiagnosis(log(), 'log').speech).toBe(shutdown.spoken);
+  });
+
+  it('says that it found nothing that it recognises, in the past, and never that nothing looks wrong: a quiet log is not a PC that is fine', () => {
+    const said = describeDiagnosis(log({ findings: [] }), 'log');
+    expect(said.text.split('\n').slice(0, 5)).toEqual([
+      'System log check: nothing that I recognise in the system log of the last 7 days.',
+      '',
+      'Unexpected shutdowns: 1 in the last 7 days, the last 5 hours ago (Kernel-Power 41: 1).',
+      'Blue screens: none in the last 7 days.',
+      '',
+    ]);
+    expect(said.note).toBe('nothing that I recognise in the system log of the last 7 days');
+    expect(said.speech).toBe(
+      'I found nothing that I recognise in the system log of the last 7 days. That is about the past, and I did not read the Application log.',
+    );
+    expect(said.text).not.toContain('nothing looks wrong');
+    expect(said.speech).not.toContain('right now');
+    expect(headlineOf(log({ findings: [] }), 'log')).toBe(
+      'nothing that I recognise in the system log of the last 7 days',
+    );
+  });
+
+  it('does not call a log quiet that it could not read, and says about the log in speech', () => {
+    const said = describeDiagnosis(
+      log({ findings: [], evidence: [], gaps: [{ part: 'system-log', code: 'denied' }] }),
+      'log',
+    );
+    expect(said.text).toBe(
+      [
+        'System log check: I could not read everything.',
+        '',
+        'Could not read: the system log (Windows did not allow it).',
+      ].join('\n'),
+    );
+    expect(said.speech).toBe('I could not read everything about the system log.');
+    expect(said.note).toBe('could not read everything');
+  });
+
+  it('keeps the headline of the other checks when no subject is given', () => {
+    expect(headlineOf(log({ findings: [] }))).toBe('nothing looks wrong');
+    expect(headlineOf(log({ findings: [shutdown] }), 'log')).toBe('1 warning or note');
+  });
+
+  it('says what a check of the log did not read: the Application log, the Security log and the text of the records, and that a log is evidence and no proof', () => {
+    const words = describeNotRead();
+    expect(words).toMatch(/^Not read by this check: /);
+    for (const part of ['Application log', 'Security log', 'text of the records', 'evidence']) {
+      expect(words, part).toContain(part);
+    }
+    expect(words).toContain('not proof');
   });
 });
 

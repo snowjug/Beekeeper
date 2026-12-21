@@ -1,0 +1,659 @@
+/**
+ * Where a window stands and putting it somewhere else (user32 and dwmapi through koffi), for the arrangement of windows (TO-10), and the window that is in front. A window is moved and changed in its state with the calls that do not wait for it
+ * (SWP_ASYNCWINDOWPOS and ShowWindowAsync): one that does not answer must never hold up the main thread, which runs the emergency stop. Putting a window back by its token has no such flag (SetWindowPlacement waits for the window), so
+ * it is made through koffi's own asynchronous call, on a worker thread, and is waited for a moment at most: a window that has not answered by then is given up, and the call is left running, so that the window may still be put back
+ * when its program wakes up. A call that is left running keeps a thread that Node shares, so that no more than three are made while they are not answered. What a call says is not taken for what was done: the window is looked at again
+ * until it stands as it was asked to, for a short while, and then it is told as it stands; a window that does not land is asked once more, with its borders measured again (a monitor with another scaling has others). A window is named as
+ * the window probe names it: a program of the Store, which Windows shows in a frame of its own, is the process of the window inside the frame. Nothing is asked of Windows after a stop. Off Windows, or where the native module cannot
+ * be loaded, nothing is known and nothing is done.
+ */
+import { setTimeout as sleepFor } from 'node:timers/promises';
+import type { Rect, Target, WindowState } from '@shared/hive/tools/windows/types';
+import type {
+  PlaceFailure,
+  PlaceOutcome,
+  Standing,
+  WindowKey,
+  WindowPlacerPort,
+} from '../hive/tools/windows/ports';
+import { loadKoffi, type KoffiLike, type KoffiLoader } from './win32';
+
+/** The raw Win32 functions the placer uses. Buffers are filled in place, exactly like the C structures (little endian). */
+export interface Win32Placer {
+  /** The window that has the keys; 0 when none has. */
+  getForegroundWindow: () => number;
+  getAncestor: (handle: number, flags: number) => number;
+  /** 0 when the handle names no window. */
+  isWindow: (handle: number) => number;
+  /** Returns the thread id and writes the process id into the 4-byte `pid` buffer. */
+  getWindowThreadProcessId: (handle: number, pid: Buffer) => number;
+  /** A child window of a class (a UTF-16 name, ended by a zero), after another; 0 when there is none. */
+  findWindowExW: (parent: number, after: number, className: Buffer, title: Buffer | null) => number;
+  /** Writes a RECT (16 bytes: left, top, right and bottom as 32-bit numbers) into `rect`; 0 when Windows would not. */
+  getWindowRect: (handle: number, rect: Buffer) => number;
+  /** Writes a WINDOWPLACEMENT (44 bytes) into `placement`, whose `length` (the first 4 bytes) must hold 44 before the call; 0 when Windows would not. */
+  getWindowPlacement: (handle: number, placement: Buffer) => number;
+  /**
+   * Does what the 44 bytes of a WINDOWPLACEMENT say, on a worker thread: the promise is kept when Windows has answered (with 0 when it refuses), and rejected when the call could not be made. A window that does not answer
+   * keeps the call running, and the promise waiting, for as long as it does not.
+   */
+  setWindowPlacement: (handle: number, placement: Buffer) => Promise<number>;
+  /** 0 when Windows refuses. With SWP_ASYNCWINDOWPOS it says that the request was made, and not that the window has moved. */
+  setWindowPos: (
+    handle: number,
+    after: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    flags: number,
+  ) => number;
+  /** Asks the thread of the window to show it so, and does not wait for it. What it returns is whether the window was visible before, and not whether the request was taken: only the window says that. */
+  showWindowAsync: (handle: number, command: number) => number;
+  getWindowLongPtrW: (handle: number, index: number) => number;
+  /** An attribute of a window by DWM; 0 is success. */
+  dwmGetWindowAttribute: (handle: number, attribute: number, value: Buffer, size: number) => number;
+}
+
+/** What koffi gives for a function besides calling it: `async` makes the call on a worker thread, and `(error, result)` is called on the main thread when it is done. */
+interface AsyncCallable {
+  async(...args: unknown[]): void;
+}
+
+const asError = (error: unknown): Error =>
+  error instanceof Error ? error : new Error(String(error));
+
+type Library = ReturnType<KoffiLike['load']>;
+
+/**
+ * How many calls that Windows has not answered may be waiting at once. koffi runs them on the threads that Node shares with its file system, crypto and name lookups (four, unless it is told otherwise), and a window that does not
+ * answer keeps its thread for as long as it does not: with one thread left Node goes on, and with none it stops. No more calls are made when this many are waiting.
+ */
+const MAX_CALLS_WAITING = 3;
+
+/** SetWindowPlacement through koffi's asynchronous call. */
+function bindSetWindowPlacement(library: Library): Win32Placer['setWindowPlacement'] {
+  const call = library.func(
+    'int SetWindowPlacement(intptr_t hWnd, void *lpwndpl)',
+  ) as AsyncCallable;
+  /** The buffers that calls on worker threads are still using: koffi passes the memory of a buffer to the thread and keeps no reference to it, so it is held here until the call is done. */
+  const inFlight = new Set<object>();
+  return (handle, placement) =>
+    new Promise<number>((resolve, reject) => {
+      if (inFlight.size >= MAX_CALLS_WAITING) {
+        reject(
+          new Error('Windows has not answered the calls that are waiting, so no more are made.'),
+        );
+        return;
+      }
+      const held = { placement };
+      inFlight.add(held);
+      const done = (error: unknown, result: unknown): void => {
+        inFlight.delete(held);
+        if (error === null || error === undefined) resolve(result as number);
+        else reject(asError(error));
+      };
+      try {
+        call.async(handle, placement, done);
+      } catch (error) {
+        // koffi throws at once when it cannot start the call (too many calls are running on worker threads).
+        done(error, undefined);
+      }
+    });
+}
+
+/** Binds the functions through koffi. */
+export function bindWin32Placer(koffi: KoffiLike): Win32Placer {
+  const user32 = koffi.load('user32.dll');
+  const dwmapi = koffi.load('dwmapi.dll');
+  return {
+    getForegroundWindow: user32.func(
+      'intptr_t GetForegroundWindow()',
+    ) as Win32Placer['getForegroundWindow'],
+    getAncestor: user32.func(
+      'intptr_t GetAncestor(intptr_t hwnd, uint32 gaFlags)',
+    ) as Win32Placer['getAncestor'],
+    isWindow: user32.func('int IsWindow(intptr_t hWnd)') as Win32Placer['isWindow'],
+    getWindowThreadProcessId: user32.func(
+      'uint32 GetWindowThreadProcessId(intptr_t hWnd, void *lpdwProcessId)',
+    ) as Win32Placer['getWindowThreadProcessId'],
+    findWindowExW: user32.func(
+      'intptr_t FindWindowExW(intptr_t hWndParent, intptr_t hWndChildAfter, void *lpszClass, void *lpszWindow)',
+    ) as Win32Placer['findWindowExW'],
+    getWindowRect: user32.func(
+      'int GetWindowRect(intptr_t hWnd, void *lpRect)',
+    ) as Win32Placer['getWindowRect'],
+    getWindowPlacement: user32.func(
+      'int GetWindowPlacement(intptr_t hWnd, void *lpwndpl)',
+    ) as Win32Placer['getWindowPlacement'],
+    setWindowPlacement: bindSetWindowPlacement(user32),
+    setWindowPos: user32.func(
+      'int SetWindowPos(intptr_t hWnd, intptr_t hWndInsertAfter, int X, int Y, int cx, int cy, uint32 uFlags)',
+    ) as Win32Placer['setWindowPos'],
+    showWindowAsync: user32.func(
+      'int ShowWindowAsync(intptr_t hWnd, int nCmdShow)',
+    ) as Win32Placer['showWindowAsync'],
+    getWindowLongPtrW: user32.func(
+      'intptr_t GetWindowLongPtrW(intptr_t hWnd, int nIndex)',
+    ) as Win32Placer['getWindowLongPtrW'],
+    dwmGetWindowAttribute: dwmapi.func(
+      'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
+    ) as Win32Placer['dwmGetWindowAttribute'],
+  };
+}
+
+const GA_ROOT = 2;
+const GWL_STYLE = -16;
+/** The style of a window that has a frame that can be dragged to give it another size. */
+const WS_THICKFRAME = 0x40000;
+const DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+/** The class of the window inside the frame that Windows shows a program of the Store in. */
+const UWP_CORE_CLASS = 'Windows.UI.Core.CoreWindow';
+
+const SW_SHOWNORMAL = 1;
+const SW_SHOWMINIMIZED = 2;
+const SW_SHOWMAXIMIZED = 3;
+const SW_MAXIMIZE = 3;
+const SW_MINIMIZE = 6;
+const SW_RESTORE = 9;
+
+const SWP_NOSIZE = 0x1;
+const SWP_NOZORDER = 0x4;
+const SWP_NOACTIVATE = 0x10;
+const SWP_ASYNCWINDOWPOS = 0x4000;
+
+const RECT_BYTES = 16;
+/** A WINDOWPLACEMENT: length, flags, showCmd, two points and the rectangle of the normal state, 11 numbers of 4 bytes. */
+const PLACEMENT_BYTES = 44;
+const SHOW_COMMAND_AT = 8;
+const NORMAL_POSITION_AT = 28;
+
+/** A window does what it is asked later, in its own thread: it is looked at again after this long, until it stands as it was asked to. */
+const POLL_MS = 25;
+/** How long a change of state is waited for, and how long a change of place. The number of looks is what is bounded (the wait over the interval), and not the time that they take. */
+const STATE_WAIT_MS = 400;
+const PLACE_WAIT_MS = 500;
+/** How long a call on a worker thread is waited for. A window that has not answered by then is given up: it may be hung, and the call is left running. */
+const CALL_WAIT_MS = 1500;
+/** How far the frame that is seen may be from where it was asked, on each side: Windows keeps whole pixels, and a program may round the scaling to its own. */
+const TOLERANCE_PX = 2;
+/** More than any screen holds, and far less than a number that a call to Windows takes as it is (an `int`), with room for the borders that are added. */
+const MAX_PIXELS = 2 ** 30;
+
+/** What a stop that comes between two calls to Windows unwinds with. It never leaves this module. */
+class Stopped extends Error {
+  constructor() {
+    super('The task was stopped.');
+  }
+}
+
+/** The same calls, each of which looks first whether a stop has come: nothing is asked of Windows after it. */
+function stoppable(native: Win32Placer, signal: AbortSignal): Win32Placer {
+  const gate =
+    <Args extends unknown[], Result>(call: (...args: Args) => Result) =>
+    (...args: Args): Result => {
+      if (signal.aborted) throw new Stopped();
+      return call(...args);
+    };
+  return {
+    getForegroundWindow: gate(native.getForegroundWindow),
+    getAncestor: gate(native.getAncestor),
+    isWindow: gate(native.isWindow),
+    getWindowThreadProcessId: gate(native.getWindowThreadProcessId),
+    findWindowExW: gate(native.findWindowExW),
+    getWindowRect: gate(native.getWindowRect),
+    getWindowPlacement: gate(native.getWindowPlacement),
+    setWindowPlacement: gate(native.setWindowPlacement),
+    setWindowPos: gate(native.setWindowPos),
+    showWindowAsync: gate(native.showWindowAsync),
+    getWindowLongPtrW: gate(native.getWindowLongPtrW),
+    dwmGetWindowAttribute: gate(native.dwmGetWindowAttribute),
+  };
+}
+
+const fail = (reason: PlaceFailure, standing?: Standing): PlaceOutcome =>
+  standing === undefined ? { ok: false, reason } : { ok: false, reason, standing };
+
+/** A RECT, as the position and the size that the rest of the app speaks in. */
+function rectAt(bytes: Buffer, at: number): Rect {
+  const left = bytes.readInt32LE(at);
+  const top = bytes.readInt32LE(at + 4);
+  return {
+    x: left,
+    y: top,
+    width: bytes.readInt32LE(at + 8) - left,
+    height: bytes.readInt32LE(at + 12) - top,
+  };
+}
+
+const rightOf = (rect: Rect): number => rect.x + rect.width;
+const bottomOf = (rect: Rect): number => rect.y + rect.height;
+
+/** A rectangle that a window can be put in: numbers that a call takes as they are (not so large that they are cut, which NaN and the infinities are not either), with room for a window. */
+const isPlace = (rect: Rect): boolean =>
+  [rect.x, rect.y, rect.width, rect.height].every((pixels) => Math.abs(pixels) <= MAX_PIXELS) &&
+  rect.width > 0 &&
+  rect.height > 0;
+
+const near = (a: number, b: number): boolean => Math.abs(a - b) <= TOLERANCE_PX;
+
+/** Whether the frame that is seen is where it was asked, on every side; a window that cannot be sized keeps its size, and only where it starts is asked. */
+const landed = (frame: Rect, target: Rect, resizable: boolean): boolean =>
+  near(frame.x, target.x) &&
+  near(frame.y, target.y) &&
+  (!resizable ||
+    (near(rightOf(frame), rightOf(target)) && near(bottomOf(frame), bottomOf(target))));
+
+/** What the rectangle of a window holds around the frame that is seen, on each side: the borders that Windows keeps and does not draw. */
+interface Borders {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+/** The borders, and none when DWM would not say where the frame is. */
+const bordersOf = (window: Rect, frame: Rect | null): Borders =>
+  frame === null
+    ? { left: 0, top: 0, right: 0, bottom: 0 }
+    : {
+        left: frame.x - window.x,
+        top: frame.y - window.y,
+        right: rightOf(window) - rightOf(frame),
+        bottom: bottomOf(window) - bottomOf(frame),
+      };
+
+function stateOf(placement: Buffer): WindowState {
+  switch (placement.readUInt32LE(SHOW_COMMAND_AT)) {
+    case SW_SHOWMINIMIZED:
+      return 'minimized';
+    case SW_SHOWMAXIMIZED:
+      return 'maximized';
+    default:
+      return 'normal';
+  }
+}
+
+/** Whether a window stands as a placement says: the same kind of state, and the same place that it has in its normal state. */
+const agrees = (placement: Buffer, saved: Buffer): boolean =>
+  stateOf(placement) === stateOf(saved) &&
+  placement
+    .subarray(NORMAL_POSITION_AT, PLACEMENT_BYTES)
+    .equals(saved.subarray(NORMAL_POSITION_AT, PLACEMENT_BYTES));
+
+/** The placement that a token holds, or null when it is not one that `read` made: not the 44 bytes of a placement, or one that no window is given (a state that is none of the three). */
+function placementOfToken(token: string): Buffer | null {
+  const bytes = Buffer.from(token, 'base64');
+  // Node reads a text that is not base64 as far as it can: only a text that is what its bytes make is a token.
+  if (bytes.length !== PLACEMENT_BYTES || bytes.toString('base64') !== token) return null;
+  if (bytes.readUInt32LE(0) !== PLACEMENT_BYTES) return null;
+  const command = bytes.readUInt32LE(SHOW_COMMAND_AT);
+  return command === SW_SHOWNORMAL || command === SW_SHOWMINIMIZED || command === SW_SHOWMAXIMIZED
+    ? bytes
+    : null;
+}
+
+/** The process that a window belongs to; 0 when Windows says none. */
+function processOf(api: Win32Placer, handle: number): number {
+  const pid = Buffer.alloc(4);
+  api.getWindowThreadProcessId(handle, pid);
+  return pid.readUInt32LE(0);
+}
+
+const utf16 = (text: string): Buffer => Buffer.from(`${text}\0`, 'utf16le');
+
+/**
+ * The process that a window is attributed to, as the window probe attributes it, so that the keys of the two speak the same: the process of the window itself, but for a program of the Store, which Windows shows in a frame of its
+ * own (ApplicationFrameHost), where it is the process of the window inside the frame. Only such a frame has a child of that class that belongs to another process, so the program of the frame need not be known. 0 when Windows says none.
+ */
+function attributedPidOf(api: Win32Placer, handle: number): number {
+  const frame = processOf(api, handle);
+  if (frame === 0) return 0;
+  const core = api.findWindowExW(handle, 0, utf16(UWP_CORE_CLASS), null);
+  const inside = core === 0 ? 0 : processOf(api, core);
+  return inside !== 0 ? inside : frame;
+}
+
+/** The rectangle of a window, with the borders that are not seen; null when Windows would not say. */
+function windowRectOf(api: Win32Placer, handle: number): Rect | null {
+  const rect = Buffer.alloc(RECT_BYTES);
+  return api.getWindowRect(handle, rect) === 0 ? null : rectAt(rect, 0);
+}
+
+/** The frame that is drawn, as DWM says it; null when it would not. */
+function drawnFrameOf(api: Win32Placer, handle: number): Rect | null {
+  const rect = Buffer.alloc(RECT_BYTES);
+  const said = api.dwmGetWindowAttribute(handle, DWMWA_EXTENDED_FRAME_BOUNDS, rect, RECT_BYTES);
+  return said === 0 ? rectAt(rect, 0) : null;
+}
+
+function placementOf(api: Win32Placer, handle: number): Buffer | null {
+  const placement = Buffer.alloc(PLACEMENT_BYTES);
+  placement.writeUInt32LE(PLACEMENT_BYTES, 0);
+  return api.getWindowPlacement(handle, placement) === 0 ? null : placement;
+}
+
+/** One look at a window: how it stands, and the placement that its token is made of. */
+interface Look {
+  standing: Standing;
+  placement: Buffer;
+}
+
+/** Null when the window cannot be looked at. */
+function look(api: Win32Placer, handle: number): Look | null {
+  const placement = placementOf(api, handle);
+  if (placement === null) return null;
+  // The frame that is drawn, when DWM says it: the rectangle of a window also holds borders that are not seen.
+  const frame = drawnFrameOf(api, handle) ?? windowRectOf(api, handle);
+  if (frame === null) return null;
+  const resizable = (api.getWindowLongPtrW(handle, GWL_STYLE) & WS_THICKFRAME) !== 0;
+  return {
+    standing: { state: stateOf(placement), frame, resizable, token: placement.toString('base64') },
+    placement,
+  };
+}
+
+type Identified = { ok: true; handle: number } | { ok: false; reason: 'gone' | 'not-the-same' };
+
+/** The window that a key names, when it is still there and still attributed to the process that it was looked at in: a handle may be given to another window once the first is closed. */
+function identify(api: Win32Placer, window: WindowKey): Identified {
+  const handle = Number(window.id);
+  // A handle is written in decimal, as `String` writes it: no other text names a window.
+  if (!Number.isSafeInteger(handle) || handle === 0 || String(handle) !== window.id) {
+    return { ok: false, reason: 'gone' };
+  }
+  if (api.isWindow(handle) === 0) return { ok: false, reason: 'gone' };
+  return attributedPidOf(api, handle) === window.pid
+    ? { ok: true, handle }
+    : { ok: false, reason: 'not-the-same' };
+}
+
+/** How a wait ended: the last look at the window, and whether it stood as it was asked to by then. */
+interface Settled {
+  look: Look;
+  reached: boolean;
+}
+
+const outcomeOf = (settled: Settled | null): PlaceOutcome => {
+  if (settled === null) return fail('failed');
+  const { standing } = settled.look;
+  return settled.reached ? { ok: true, standing } : fail('not-where-put', standing);
+};
+
+export interface WindowPlacerOptions {
+  /** What the waits between two looks at a window are made with. Default: a timer that does not keep the process alive. */
+  sleep?: (ms: number) => Promise<void>;
+}
+
+export function createWindowPlacer(
+  native: Win32Placer,
+  options: WindowPlacerOptions = {},
+): WindowPlacerPort {
+  const sleep = options.sleep ?? ((ms: number) => sleepFor(ms, undefined, { ref: false }));
+
+  /** Looks at a window until `reached` says that it stands as it was asked to, and again after each wait, until `waitMs` is spent. Null when the window cannot be looked at. */
+  async function settle(
+    api: Win32Placer,
+    handle: number,
+    reached: (seen: Look) => boolean,
+    waitMs: number,
+  ): Promise<Settled | null> {
+    for (let waited = 0; ; waited += POLL_MS) {
+      const seen = look(api, handle);
+      if (seen === null) return null;
+      if (reached(seen)) return { look: seen, reached: true };
+      if (waited >= waitMs) return { look: seen, reached: false };
+      await sleep(POLL_MS);
+    }
+  }
+
+  /** Asks for a restore, and waits until the window has changed its state. */
+  async function restoreOnce(
+    api: Win32Placer,
+    handle: number,
+    from: WindowState,
+  ): Promise<Settled | null> {
+    api.showWindowAsync(handle, SW_RESTORE);
+    return await settle(
+      api,
+      handle,
+      ({ standing }) => standing.state === 'normal' || standing.state !== from,
+      STATE_WAIT_MS,
+    );
+  }
+
+  /**
+   * Brings a window to its normal state. One that was maximized before it was minimized comes back maximized from the first restore, which is the state that it was in: it is restored once more, as it is the normal state that
+   * is wanted. A window that comes back in any other state after that is not where it was asked to be.
+   */
+  async function restoreToNormal(
+    api: Win32Placer,
+    handle: number,
+    from: WindowState,
+  ): Promise<Settled | null> {
+    const first = await restoreOnce(api, handle, from);
+    if (first === null || !first.reached || first.look.standing.state === 'normal') return first;
+    const second = await restoreOnce(api, handle, first.look.standing.state);
+    return second === null ? null : { ...second, reached: second.look.standing.state === 'normal' };
+  }
+
+  async function showAs(
+    api: Win32Placer,
+    handle: number,
+    asked: Extract<Target, { state: unknown }>['state'],
+  ): Promise<PlaceOutcome> {
+    if (asked === 'restore') {
+      const before = look(api, handle);
+      if (before === null) return fail('failed');
+      return outcomeOf(await restoreToNormal(api, handle, before.standing.state));
+    }
+    api.showWindowAsync(handle, asked === 'maximize' ? SW_MAXIMIZE : SW_MINIMIZE);
+    const wanted: WindowState = asked === 'maximize' ? 'maximized' : 'minimized';
+    return outcomeOf(
+      await settle(api, handle, ({ standing }) => standing.state === wanted, STATE_WAIT_MS),
+    );
+  }
+
+  async function putInRect(api: Win32Placer, handle: number, target: Rect): Promise<PlaceOutcome> {
+    if (!isPlace(target)) return fail('failed');
+    let seen = look(api, handle);
+    if (seen === null) return fail('failed');
+    if (seen.standing.state !== 'normal') {
+      const restored = await restoreToNormal(api, handle, seen.standing.state);
+      if (restored === null) return fail('failed');
+      if (!restored.reached) return fail('not-where-put', restored.look.standing);
+      seen = restored.look;
+    }
+    const { resizable } = seen.standing;
+    const { outcome } = await putOnce(api, handle, target, resizable);
+    // A window that is moved to a monitor with another scaling is resized by its program once it takes the scaling of that monitor, and the borders that were measured were those of the monitor that it came from: a window in its
+    // normal state that did not land is asked once more, with the borders measured again. Once, and not after a refusal, a stop or a failure: those have no place that the window is in, and that is the answer.
+    if (outcome.ok || outcome.standing?.state !== 'normal') return outcome;
+    const second = await putOnce(api, handle, target, resizable);
+    // When the second time cannot be asked, what the first time left is what there is to tell.
+    return second.asked ? second.outcome : outcome;
+  }
+
+  /**
+   * Puts a window that is in its normal state in a place by its rectangle, once, and waits for it to land. `asked` is false when Windows was not asked (the window could not be measured, or it refused), and there is no wait to tell
+   * of then.
+   */
+  async function putOnce(
+    api: Win32Placer,
+    handle: number,
+    target: Rect,
+    resizable: boolean,
+  ): Promise<{ outcome: PlaceOutcome; asked: boolean }> {
+    // A window is put by its rectangle, and what is asked is where the frame that is seen goes: the borders that are not seen are measured on the window as it is now, in its normal state, and added around the target.
+    const windowRect = windowRectOf(api, handle);
+    if (windowRect === null) return { outcome: fail('failed'), asked: false };
+    const borders = bordersOf(windowRect, drawnFrameOf(api, handle));
+    const x = target.x - borders.left;
+    const y = target.y - borders.top;
+    const flags = SWP_ASYNCWINDOWPOS | SWP_NOACTIVATE | SWP_NOZORDER;
+    const done = resizable
+      ? api.setWindowPos(
+          handle,
+          0,
+          x,
+          y,
+          target.width + borders.left + borders.right,
+          target.height + borders.top + borders.bottom,
+          flags,
+        )
+      : api.setWindowPos(handle, 0, x, y, 0, 0, flags | SWP_NOSIZE);
+    if (done === 0) return { outcome: fail('refused'), asked: false };
+    const settled = await settle(
+      api,
+      handle,
+      ({ standing }) => landed(standing.frame, target, resizable),
+      PLACE_WAIT_MS,
+    );
+    return { outcome: outcomeOf(settled), asked: true };
+  }
+
+  /**
+   * Waits for a call on a worker thread to answer, for `CALL_WAIT_MS` at most, and not after a stop. A call that has not answered by then is left running: its answer, if it comes, is no concern of this one, and the window may
+   * still be put back when its program wakes up.
+   */
+  async function answered(
+    call: Promise<number>,
+    signal: AbortSignal,
+  ): Promise<number | 'late' | 'stopped'> {
+    if (signal.aborted) return 'stopped';
+    const unhook = new AbortController();
+    const stopped = new Promise<'stopped'>((resolve) => {
+      signal.addEventListener(
+        'abort',
+        () => {
+          resolve('stopped');
+        },
+        { once: true, signal: unhook.signal },
+      );
+    });
+    try {
+      return await Promise.race([call, sleep(CALL_WAIT_MS).then((): 'late' => 'late'), stopped]);
+    } finally {
+      unhook.abort();
+    }
+  }
+
+  /** Does what `work` does with the calls to Windows that a stop can come between; a stop, or a call that fails, is an outcome and never a throw. */
+  async function operate(
+    signal: AbortSignal,
+    work: (api: Win32Placer) => Promise<PlaceOutcome>,
+  ): Promise<PlaceOutcome> {
+    try {
+      return await work(stoppable(native, signal));
+    } catch (error) {
+      return fail(error instanceof Stopped ? 'stopped' : 'failed');
+    }
+  }
+
+  return {
+    foregroundNow() {
+      try {
+        const front = native.getForegroundWindow();
+        if (front === 0) return null;
+        const root = native.getAncestor(front, GA_ROOT);
+        const handle = root === 0 ? front : root;
+        const pid = attributedPidOf(native, handle);
+        return pid === 0 ? null : { id: String(handle), pid };
+      } catch {
+        return null;
+      }
+    },
+
+    read(window) {
+      try {
+        const found = identify(native, window);
+        return Promise.resolve(found.ok ? (look(native, found.handle)?.standing ?? null) : null);
+      } catch {
+        return Promise.resolve(null);
+      }
+    },
+
+    place(window, target, signal) {
+      return operate(signal, async (api) => {
+        const found = identify(api, window);
+        if (!found.ok) return found;
+        return 'rect' in target
+          ? await putInRect(api, found.handle, target.rect)
+          : await showAs(api, found.handle, target.state);
+      });
+    },
+
+    restore(window, token, signal) {
+      return operate(signal, async (api) => {
+        const found = identify(api, window);
+        if (!found.ok) return found;
+        const saved = placementOfToken(token);
+        if (saved === null) return fail('failed');
+        const call = api.setWindowPlacement(found.handle, saved);
+        // The call goes on when it is given up, and nobody is left to hear of it if it fails then.
+        call.catch(() => undefined);
+        const said = await answered(call, signal);
+        if (said === 'stopped') return fail('stopped');
+        if (said === 'late') return fail('failed');
+        if (said === 0) return fail('refused');
+        return outcomeOf(
+          await settle(
+            api,
+            found.handle,
+            ({ placement }) => agrees(placement, saved),
+            PLACE_WAIT_MS,
+          ),
+        );
+      });
+    },
+  };
+}
+
+export interface LazyWindowPlacerOptions extends WindowPlacerOptions {
+  /** Default: this machine's. */
+  platform?: string;
+  /** Default: the real koffi. */
+  load?: KoffiLoader;
+}
+
+export interface LazyWindowPlacer extends WindowPlacerPort {
+  /** Loads the native module now, so that it is there when the first window is asked about. It never rejects: a module that cannot be loaded leaves the placer telling nothing. */
+  warm(): Promise<void>;
+}
+
+/**
+ * The placer of this PC. The native module is loaded at the first call, which is told nothing: the window in front is asked of Windows at once and cannot wait for a module, so the app warms the placer when it starts. A module that is
+ * missing, or a platform that is not Windows, never keeps the app from starting: nothing is known then, and nothing is moved.
+ */
+export function createLazyWindowPlacer(options: LazyWindowPlacerOptions = {}): LazyWindowPlacer {
+  const none: WindowPlacerPort = {
+    foregroundNow: () => null,
+    read: () => Promise.resolve(null),
+    place: () => Promise.resolve(fail('failed')),
+    restore: () => Promise.resolve(fail('failed')),
+  };
+  if ((options.platform ?? process.platform) !== 'win32') {
+    return { ...none, warm: () => Promise.resolve() };
+  }
+  let placer: WindowPlacerPort | null = null;
+  let loading: Promise<void> | null = null;
+  const load = async (): Promise<void> => {
+    try {
+      placer = createWindowPlacer(bindWin32Placer(await (options.load ?? loadKoffi)()), options);
+    } catch {
+      placer = none;
+    }
+  };
+  const warm = (): Promise<void> => (loading ??= load());
+  const ready = (): WindowPlacerPort => {
+    void warm();
+    return placer ?? none;
+  };
+  return {
+    warm,
+    foregroundNow: () => ready().foregroundNow(),
+    read: (window) => ready().read(window),
+    place: (window, target, signal) => ready().place(window, target, signal),
+    restore: (window, token, signal) => ready().restore(window, token, signal),
+  };
+}

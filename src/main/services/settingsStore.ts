@@ -20,8 +20,10 @@ export interface SettingsStoreOptions {
 
 /**
  * The settings that stand for a file that cannot be read now (a program has it open): nothing that the user kept is known, so what restricts is on until the file can be read (read-only
- * mode, no history, the questions kept on this PC), and everything that is off by default is off. They cannot be changed (`StoreLockedError`), and they are replaced by the settings that the
- * file holds, and the listeners are told, as soon as it can be read (c-adv 095539 F1).
+ * mode, no history, the questions kept on this PC), everything that is off by default is off, and so is what the program does by itself on the network: it neither looks for updates
+ * nor downloads them, as for a user whose saved settings say that it should not (c-cor aa44e55 F5). What is on by default and does nothing on the network and nothing by itself (a sound,
+ * the voice of this PC, the studio that shows a capture) stays as it is. They cannot be changed (`StoreLockedError`), and they are replaced by the settings that the file holds, and the
+ * listeners are told, as soon as it can be read (c-adv 095539 F1).
  */
 export function lockedSettings(): Settings {
   const settings = structuredClone(DEFAULT_SETTINGS);
@@ -30,6 +32,7 @@ export function lockedSettings(): Settings {
     guardian: { ...settings.guardian, readOnly: true },
     privacy: { ...settings.privacy, saveHistory: false },
     ai: { ...settings.ai, localOnly: true },
+    updates: { ...settings.updates, autoUpdate: false },
   };
 }
 

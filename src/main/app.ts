@@ -21,7 +21,7 @@ import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usag
 import { failureForLog, listed } from '@shared/failure';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
-import { isTaskFinished } from '@shared/hive/task';
+import { isTaskFinished, isTaskStatusActive } from '@shared/hive/task';
 import type { UpdateState } from '@shared/ipc/types';
 import { APP_ID } from '@shared/constants';
 import { getModelUrlPath } from '@shared/models';
@@ -75,9 +75,10 @@ import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDoctor } from './doctor';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
+import { browserMemoryOf } from './hive/extras/learned/browser';
 import { createLearned } from './hive/extras/learned/compose';
-import { holdQuitForStores } from './hive/extras/quit';
-import { withFolderCounting } from './hive/extras/usage/files';
+import { holdQuit, storeAtQuit } from './hive/extras/quit';
+import { kindThrough, withFolderCounting } from './hive/extras/usage/files';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
@@ -119,8 +120,10 @@ import { createLazyDrivePort } from './system/drives';
 import { createLazyFileFlagsPort } from './system/fileFlags';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
+import { createElectronMonitors } from './system/monitors.electron';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
+import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -256,7 +259,14 @@ export function bootstrap(mainDir: string): AppContext {
   const openers = new WindowOpeners(windows, (role) => {
     windows.send(role, 'voice:wakeStatus', wake.status);
   });
-  const assistant = new AssistantController({ windows, logger, hideOnBlur: !e2e });
+  // The window in front is noted right before the bar is shown, for "this window" (the everyday tools set this once they are made, below).
+  let noteForeground: () => void = () => undefined;
+  const assistant = new AssistantController({
+    windows,
+    logger,
+    hideOnBlur: !e2e,
+    beforeShow: () => noteForeground(),
+  });
   const edgeGlow = new EdgeGlowController(windows);
 
   // ---- services ---------------------------------------------------------------------------------
@@ -364,6 +374,7 @@ export function bootstrap(mainDir: string): AppContext {
     enabled: () => settings.get().memory.enabled,
     readOnly: () => settings.get().guardian.readOnly,
     isPrivate: () => privateSession.isOn(),
+    hideSecrets: () => settings.get().guardian.hideSecrets,
     changed: (view) => windows.send('settings', 'memory:changed', view),
     newId: randomUUID,
     now: Date.now,
@@ -381,6 +392,8 @@ export function bootstrap(mainDir: string): AppContext {
     changed: (view) => windows.send('settings', 'learned:changed', view),
     // The Queen is made below: what her toolbox knows is asked when a task ends.
     toolNames: () => queen?.toolbox.names() ?? [],
+    // The browser that the user opens most is suggested as a memory, which the memory keeps under its own rules when the user presses the button (ME-07).
+    browser: browserMemoryOf({ memory, readOnly: () => settings.get().guardian.readOnly }),
     // Where Windows keeps the documents of the user: a folder is counted only below one of these places, and is kept by the name of the place and never with the path of the profile.
     places: () =>
       FOLDER_ROOTS.flatMap((root) => {
@@ -815,7 +828,7 @@ export function bootstrap(mainDir: string): AppContext {
     revealPath: (path) => shell.showItemInFolder(path),
   });
   // The folders that hold the files that are opened or shown are counted (ME-05, only while "Learn from how I use Beekeeper" is on): nothing that the port finds, opens or shows is changed by it.
-  const filePort = withFolderCounting(filePortBase, learned.usage);
+  const filePort = withFolderCounting(filePortBase, learned.usage, kindThrough(diskFs));
   // The everyday tools of this PC: each has its switch in Settings > Tools and is off until the user turns it on. The commands of the bar get their
   // services, and the Queen her family of tools. What changes the files of the user (sorting a folder) writes down first what it will do, so that it can be put back: the record
   // is a document of the user data folder (kept in memory in a private session), and no file is replaced, copied or deleted by it.
@@ -825,6 +838,14 @@ export function bootstrap(mainDir: string): AppContext {
     parse: parseJournalFile,
     logger,
   });
+  // The windows that can be seen, and where windows are put, for the everyday tools: the window in front when a copy is made, and the windows that are arranged. Loaded when asked, except the one
+  // that is asked about the window in front right before the bar is shown, which is loaded at the start (the answer cannot wait for it).
+  const toolsWindowProbe = createLazyWindowProbe({
+    selfPid: process.pid,
+    ownImages: () => [process.execPath, engines.imagePath()],
+  });
+  const windowPlacer = createLazyWindowPlacer();
+  void windowPlacer.warm();
   const hiveTools = createHiveTools({
     files: filePort,
     settings: () => settings.get(),
@@ -851,12 +872,7 @@ export function bootstrap(mainDir: string): AppContext {
     clipboard: {
       probe: createLazyClipboardProbe(),
       text: createElectronClipboardText(),
-      foreground: createClipboardForeground(
-        createLazyWindowProbe({
-          selfPid: process.pid,
-          ownImages: () => [process.execPath, engines.imagePath()],
-        }),
-      ),
+      foreground: createClipboardForeground(toolsWindowProbe),
       selfPid: process.pid,
       isPrivate: () => privateSession.isOn(),
       // What the history keeps over a restart, when the user asks for that: sealed, in a folder of the user data, with a key that Windows seals for this user.
@@ -874,7 +890,17 @@ export function bootstrap(mainDir: string): AppContext {
       newId: randomUUID,
       logger,
     },
+    // Arranging windows (Settings > Tools, off until the user turns it on): the windows that can be seen are the probe's, where they are put is user32's (through koffi), the monitors are Electron's.
+    windows: {
+      probe: toolsWindowProbe,
+      placer: windowPlacer,
+      monitors: createElectronMonitors(),
+      selfPid: process.pid,
+      logger,
+    },
   });
+  // "This window" is the window that was in front when the bar was opened.
+  noteForeground = () => hiveTools.noteForeground();
   privateSession.onChange((on) => {
     if (!on) hiveTools.endPrivateSession();
   });
@@ -1108,18 +1134,23 @@ export function bootstrap(mainDir: string): AppContext {
     // Nothing started on the user's behalf may outlive the app.
     stop.trigger('shutdown');
     // The program is asked to stop and is waited for (at the most a moment), so that it lets go of a key that it holds: once the
-    // app is gone nothing can do that for it.
-    const engineHeld = holdQuitForEngine(screenEngine, () => app.quit(), logger);
-    if (engineHeld) event.preventDefault();
-    // What the sealed documents still hold back is written out first, but never ahead of the screen engine, which has its own hold and runs the quit when it is over.
+    // app is gone nothing can do that for it. After it, and for a moment at the most, what the sealed documents still hold back is written out, and so is the record of the task that the
+    // stop above ends (it is asked for a moment after the stop).
     if (
-      holdQuitForStores(
-        [learned],
-        () => {
-          if (!engineHeld) app.quit();
-        },
+      holdQuit({
+        engine: (quit) => holdQuitForEngine(screenEngine, quit, logger),
+        stores: [
+          storeAtQuit(learned, {
+            active: () => {
+              const status = queen?.manager.status() ?? null;
+              return status !== null && isTaskStatusActive(status);
+            },
+            idle: () => queen?.manager.idle() ?? Promise.resolve(),
+          }),
+        ],
+        quit: () => app.quit(),
         logger,
-      )
+      })
     ) {
       event.preventDefault();
     }

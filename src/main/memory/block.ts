@@ -47,7 +47,11 @@ function lineOf(text: string): string {
  * (`ChatRequest.memoryDerived`), and the memory is asked whether that block is good; the words that a forget left alone, given again after it, are
  * not that block, and cannot make what was said before the forget good again.
  */
-export function memoryBlock(items: readonly MemoryItem[], epoch?: number): string {
+export function memoryBlock(
+  items: readonly MemoryItem[],
+  epoch?: number,
+  options: { hide?: boolean } = {},
+): string {
   const lines: string[] = [];
   for (const item of items) {
     const line = lineOf(item.text);
@@ -59,5 +63,12 @@ export function memoryBlock(items: readonly MemoryItem[], epoch?: number): strin
     .update(epoch === undefined ? body : `${epoch}\n${body}`)
     .digest('hex')
     .slice(0, 16);
-  return `${MEMORY_BLOCK_HEADER}\n${wrapUntrusted(body, { source: 'tool', nonce, label: LABEL }).text}`;
+  // With the switch of Guardian on (`hideSecrets`), the memories that a model is given have their passwords, card numbers, keys and ID numbers hidden, as what a task reads has.
+  const wrapped = wrapUntrusted(body, {
+    source: 'tool',
+    nonce,
+    label: LABEL,
+    hide: options.hide === true,
+  });
+  return `${MEMORY_BLOCK_HEADER}\n${wrapped.text}`;
 }

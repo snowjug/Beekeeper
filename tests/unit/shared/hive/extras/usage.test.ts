@@ -258,6 +258,46 @@ describe('withFolderUsed: a folder of the user\u2019s documents', () => {
     expect(parts.folders).toHaveLength(3);
   });
 
+  it('keeps the spaces of the name of a folder as they are: two folders that differ by them are two (c-win F2)', () => {
+    let parts = withFolderUsed(
+      noUsage(),
+      { root: 'documents', parts: ['Acme  Ltd'] },
+      NOW,
+    ) as UsageParts;
+    parts = withFolderUsed(
+      parts,
+      { root: 'documents', parts: ['Acme Ltd'] },
+      NOW + 1,
+    ) as UsageParts;
+    parts = withFolderUsed(
+      parts,
+      { root: 'documents', parts: ['Acme  Ltd'] },
+      NOW + 2,
+    ) as UsageParts;
+    expect(parts.folders.map((one) => [one.parts, one.count])).toEqual([
+      [['Acme  Ltd'], 2],
+      [['Acme Ltd'], 1],
+    ]);
+    // One of them can be forgotten, and the other stays.
+    const left = withoutFolder(parts, { root: 'documents', parts: ['Acme  Ltd'] }) as UsageParts;
+    expect(left.folders.map((one) => one.parts)).toEqual([['Acme Ltd']]);
+    expect(LearnedFileSchema.safeParse({ ...emptyLearned(), ...parts }).success).toBe(true);
+  });
+
+  it.each([
+    ['a blank at the end', 'Acme '],
+    ['a blank at the start', ' Acme'],
+    ['a tab', 'Acme\tLtd'],
+    ['a name with a hidden character', 'Ac\u200Bme'],
+    ['a look-alike letter', '\uFF21cme'],
+    ['nothing', ''],
+  ])(
+    'does not count a folder that has %s: it is refused, and not mended into another folder',
+    (_why, name) => {
+      expect(withFolderUsed(noUsage(), { root: 'documents', parts: ['ok', name] }, NOW)).toBeNull();
+    },
+  );
+
   it('counts a folder that is deeper than the bound as its ancestor at the bound', () => {
     const deep = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
     const parts = withFolderUsed(noUsage(), { root: 'desktop', parts: deep }, NOW) as UsageParts;
@@ -307,7 +347,7 @@ describe('forgetting one thing that is counted', () => {
 });
 
 describe('what a window is shown of the counters', () => {
-  it('shows the most used first, and only so many of them, and how many there are', () => {
+  it('gives all that is counted, the most used first, so that every one can be forgotten, and how many there are (c-wire F3)', () => {
     let parts = noUsage();
     for (let n = 0; n < 40; n += 1) {
       for (let times = 0; times <= n; times += 1) {
@@ -319,9 +359,12 @@ describe('what a window is shown of the counters', () => {
       }
     }
     const view = usageViewOf(parts);
-    expect(view.apps).toHaveLength(USAGE_LIMITS.shown);
+    expect(view.apps).toHaveLength(40);
+    expect(view.apps.map((app) => app.count)).toEqual(Array.from({ length: 40 }, (_, n) => 40 - n));
     expect(view.apps[0]?.key).toBe('app 39');
+    expect(view.apps.at(-1)?.key).toBe('app 0');
     expect(view.appTotal).toBe(40);
+    expect(USAGE_LIMITS.shown).toBeLessThan(view.apps.length);
     expect(view.folderTotal).toBe(0);
     expect(hasUsage(parts)).toBe(true);
     expect(hasUsage(noUsage())).toBe(false);

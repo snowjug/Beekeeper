@@ -13,7 +13,7 @@ import { findKnownSite } from '../../commands/apps-web/sites';
 import { UNITS } from '../../commands/lib/units';
 import type { HandedOver } from './ports';
 import { defineTool, type HiveTool, type ToolPlan, type ToolUndo } from './types';
-import { line, paragraph } from './text';
+import { line, paragraph, plainLine } from './text';
 import { brightnessUndo, noteAddedUndo, noteRemovedUndo, timerUndo, volumeUndo } from './undoPlans';
 
 const MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
@@ -78,14 +78,30 @@ function momentAhead(iso: string, now: Date): number | string {
   return at;
 }
 
+/**
+ * A moment as a person reads it on the clock of this PC: the day and the time, with the seconds and the parts of a second when there are some, and the offset from UTC that the clock has at that
+ * moment (the two passes of an hour that the clocks repeat differ in it). `exactMoment` says all of the moment, the year too.
+ */
 function describeWhen(at: number): string {
-  return new Date(at).toLocaleString('en-US', {
+  const moment = new Date(at);
+  const parts = moment.getMilliseconds() !== 0;
+  const options: Intl.DateTimeFormatOptions = {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
-  });
+    ...(parts ? { second: '2-digit', fractionalSecondDigits: 3 } : {}),
+    ...(!parts && moment.getSeconds() !== 0 ? { second: '2-digit' } : {}),
+    timeZoneName: 'longOffset',
+  };
+  // The spaces of the clock of the locale are all the same space, whatever version of the locale data writes them.
+  return moment.toLocaleString('en-US', options).replace(/[\u00a0\u202f]/g, ' ');
+}
+
+/** What a request for an alarm or a reminder says of its moment besides the clock: the instant as the tool keeps it, in UTC, to the second (and to the millisecond when it is not a whole second). */
+function exactMoment(at: number): string {
+  return `Exact time: ${new Date(at).toISOString().replace('.000Z', 'Z')} (UTC)`;
 }
 
 function describeSeconds(seconds: number): string {
@@ -170,7 +186,7 @@ const searchWeb = defineTool({
   name: 'search_web',
   description:
     'Search the web: opens the search results in the default browser. The words searched for are sent to the search engine.',
-  args: z.object({ query: line(200), engine: z.enum(['google', 'bing']).optional() }).strict(),
+  args: z.object({ query: plainLine(200), engine: z.enum(['google', 'bing']).optional() }).strict(),
   plan: ({ query, engine }) =>
     plan(
       'web-search',
@@ -184,7 +200,7 @@ const searchWeb = defineTool({
 const playYoutube = defineTool({
   name: 'play_youtube',
   description: 'Search YouTube for something: opens the results in the default browser.',
-  args: z.object({ query: line(200) }).strict(),
+  args: z.object({ query: plainLine(200) }).strict(),
   plan: ({ query }) =>
     plan(
       'youtube',
@@ -223,7 +239,7 @@ const getWeather = defineTool({
     'The weather forecast for a place (the usual place when none is given), for today or one of the next six days.',
   args: z
     .object({
-      place: line(80).optional(),
+      place: plainLine(80).optional(),
       day: z.number().int().min(0).max(6).optional(),
       question: z.enum(['general', 'rain', 'temperature']).optional(),
     })
@@ -251,7 +267,7 @@ const getWeather = defineTool({
 const defineWord = defineTool({
   name: 'define_word',
   description: 'The dictionary definition of an English word.',
-  args: z.object({ word: line(60) }).strict(),
+  args: z.object({ word: plainLine(60) }).strict(),
   plan: ({ word }) =>
     plan(
       'define',
@@ -351,7 +367,7 @@ const startTimer = defineTool({
   description:
     'Start a countdown timer for up to 24 hours. For something later, or at a clock time, use set_reminder or set_alarm.',
   args: z
-    .object({ seconds: z.number().int().min(1).max(86_400), label: line(60).optional() })
+    .object({ seconds: z.number().int().min(1).max(86_400), label: plainLine(60).optional() })
     .strict(),
   plan: ({ seconds, label }) =>
     withUndo(
@@ -384,7 +400,9 @@ const setAlarm = defineTool({
       plan(
         'alarm',
         { at: moment, ...(repeating === true ? { repeating: true } : {}) },
-        request('timer.set', `Set an alarm for ${describeWhen(moment)}`),
+        request('timer.set', `Set an alarm for ${describeWhen(moment)}`, {
+          detail: exactMoment(moment),
+        }),
       ),
       timerUndo,
     );
@@ -395,7 +413,7 @@ const setReminder = defineTool({
   name: 'set_reminder',
   description:
     'Remind the user of something at a date and time, given as ISO 8601 (for example 2026-12-19T09:00:00+05:30).',
-  args: z.object({ text: line(200), at: when, repeating: z.boolean().optional() }).strict(),
+  args: z.object({ text: plainLine(200), at: when, repeating: z.boolean().optional() }).strict(),
   plan: ({ text, at, repeating }, ctx) => {
     const moment = momentAhead(at, ctx.now);
     if (typeof moment === 'string') return refuse(moment);
@@ -403,7 +421,9 @@ const setReminder = defineTool({
       plan(
         'reminder',
         { text, at: moment, ...(repeating === true ? { repeating: true } : {}) },
-        request('timer.set', `Remind you "${text}" on ${describeWhen(moment)}`),
+        request('timer.set', `Remind you "${text}" on ${describeWhen(moment)}`, {
+          detail: exactMoment(moment),
+        }),
       ),
       timerUndo,
     );
@@ -658,4 +678,6 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It reads the steps from the words of the user, shows the new names and gives them to the files after a click of the user on a card of the bar. A task renames files with its own tools, which keep the plan, show it and ask Guardian about the moves.',
   'clipboard-history':
     'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
+  'arrange-windows':
+    'It works on "this window", which is the one that was in front when the user opened the bar, and it puts the windows back with a word of the user: neither means anything to a model. A task will arrange windows with a tool of its own that names them and asks Guardian for its own step.',
 };

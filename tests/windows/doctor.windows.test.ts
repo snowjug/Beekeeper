@@ -164,6 +164,42 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     expect(raw).not.toMatch(/msftconnecttest|Connect Test|\d+\.\d+\.\d+\.\d+/i);
   }, 180_000);
 
+  it('[DO-05] reads the System log under Windows PowerShell 5.1: counts of the events that the table names, no provider unread, and not a word of a record', async () => {
+    const reading = await collectors.events(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { groups, unread, gaps, windowDays } = reading.data;
+    expect(gaps, 'a part of the system log could not be read').toEqual([]);
+    expect(unread, 'a provider could not be read').toEqual([]);
+    expect(windowDays).toBe(7);
+    // Every group is of a pair that the table names, and is a count: not a message, a path or a name.
+    for (const group of groups) {
+      expect(group.count).toBeGreaterThanOrEqual(1);
+      expect(group.days).toBeGreaterThanOrEqual(1);
+      expect(group.days).toBeLessThanOrEqual(group.count);
+      expect(group.lastAt).toBeLessThanOrEqual(Date.now() + 60_000);
+    }
+    // The raw reply: nothing but the fields of a group, and no text that Windows wrote in a record. A day of the log holds no more than a week of it.
+    const week = await runner.run(
+      'doctor-events',
+      { Days: 7, MaxPerProvider: 1000 },
+      { signal, timeoutMs: 90_000 },
+    );
+    const day = await runner.run(
+      'doctor-events',
+      { Days: 1, MaxPerProvider: 1000 },
+      { signal, timeoutMs: 90_000 },
+    );
+    const total = (reply: unknown): number =>
+      (reply as { groups: Array<{ count: number }> }).groups.reduce(
+        (sum, group) => sum + group.count,
+        0,
+      );
+    expect(total(day)).toBeLessThanOrEqual(total(week));
+    expect(JSON.stringify(week)).not.toMatch(
+      /\\Device|Harddisk|C:\\|The previous system shutdown|has rebooted from a bugcheck/i,
+    );
+  }, 180_000);
+
   it('[WIN-HELPERS] says the same of the helpers that the scripts share under Windows PowerShell 5.1 as under PowerShell 7: numbers with a point, one word for why, a name as hexadecimal', () => {
     const out = runHelperCases({
       executable: WINDOWS_POWERSHELL,
