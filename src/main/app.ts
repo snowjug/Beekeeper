@@ -757,7 +757,9 @@ export function bootstrap(mainDir: string): AppContext {
     settings: () => settings.get(),
     files: filePort,
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
-    families: [hiveTools.family],
+    // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
+    // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
+    families: [hiveTools.family, doctor.family],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
@@ -786,8 +788,6 @@ export function bootstrap(mainDir: string): AppContext {
       },
     },
     services: () => services,
-    // The tools of the PC doctor join the Queen's: one family, held to the same gate and the same stop.
-    families: [doctor.family],
     commandSettings: () => toCommandSettings(settings.get(), ai.isConfigured()),
     turns: () => assistantService.getTurns(),
     // The memories of the user that match a task are given to the model that plans it, before every turn of the task (a memory that is off, or
