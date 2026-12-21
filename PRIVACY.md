@@ -74,7 +74,11 @@ times and the words "done", "failed" and the like, never a word of what a step s
 The PC doctor is off until you turn it on in Settings > Doctor, and a task that wants to look at your PC asks you first (Settings > Guardian >
 What runs on this PC: never, ask for each task, always). It reads how busy the processors are, the memory in use, the room on your drives, how long it has
 been since a restart and which programs use the most, and, for a complaint about the internet, how the PC is connected (which adapters are up, what Windows says that the connection
-reaches, whether a proxy is set, but not the name of an adapter or of a network, an address, the name of a server or the text of a proxy setting), with small helper scripts that run
+reaches, whether a proxy is set, but not the name of an adapter or of a network, an address, the name of a server or the text of a proxy setting) and, when you say that the PC
+restarted or shut down by itself, shows a blue screen or keeps crashing, or ask about the error log, what Windows recorded in its System log in the last 7 days (how many times each
+of a short list of known events happened, such as a shutdown without warning, a blue screen and its stop code, a drive that reports errors, a hardware error, a reset of the graphics
+driver, a shortage of memory or a failed update, and when the last was, but never the text of a record, a path or the name of a program, and not the Application log or the Security log),
+with small helper scripts that run
 on this PC and print numbers and fixed words; it reads no file, no window, no web
 page and nothing that you type, and it does not use the network: the check of the connection reads what Windows already knows and sends nothing to anyone. The one exception is a switch of its own, off until you turn it on (Settings > Doctor > "Let the check test the internet too"): then, when you say that the internet does not work, the check also asks your router to answer, looks up the name `www.msftconnecttest.com` (the address that Windows itself asks to tell whether it is online) and fetches one tiny page from it, which is all that is sent (see the table below); it asks no other address, and sends nothing of yours. What it finds goes to the language model that plans the task, like what any other step of a
 task reads: to a model on this PC it stays here, and to a model in the cloud it goes with the task to the provider that you chose under AI and to no other

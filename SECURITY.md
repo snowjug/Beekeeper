@@ -659,6 +659,17 @@ architecture is built around "renderers cannot do anything the main process has 
   (connection check)", is held to five seconds, reads at most 256 bytes and prints none of them: only whether they were the words that the page holds ("ok"), something else or a redirect
   ("portal", which is what the sign-in page of a public network does), an error ("failed") or too slow ("timeout"). What the helper prints is counts, times and those words: no address that
   answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own.
+- **The check of the system log counts a short list of events, and says that a log is evidence and no proof.** `resources/scripts/doctor-events.ps1` reads the System log of Windows
+  (never the Application log, which any program can write, and never the Security log) with one `Get-WinEvent` query for each provider of a closed table (`src/shared/hive/doctor/events.ts`,
+  held to the table that the script has by a test): the records of those ids, at the levels critical, error and warning, in the last 7 days, the newest 1000 of each provider (a provider that
+  wrote more is told as "at least", and one that cannot be read is named as one and is never taken for nothing). It never reads the message of a record, never renders or prints one, and of the
+  values of a record reads only the first of the blue screen (the hex code at its very beginning, which the schema holds to `0x` and up to eight digits); what it prints is, for each id,
+  level and code, how many records there are, on how many days, when the newest was written and whether the query was cut, and the schema that holds the reply has no field that could carry
+  a message, a path or a name (a field that is not named makes the reply no reading, as does a stop code with a pair that has none, a group twice, or a window that was not asked for). What
+  the user is told of an event is written in the table of the doctor, never what a record said, and the names of providers that are not in the table are never told. A record can be written by
+  whoever may write to the System log, so what it says is evidence of what Windows recorded and never proof of what is wrong now, and the words say so. It takes only the days and the number
+  of records (two numbers, in a range), cannot be pointed at another log, and is the same step kind (`system.inspect`) and permission as the other looks of the doctor, the Queen's alone
+  (`check_events` is in `QUEEN_ONLY_TOOLS`), with nothing sent and nothing changed.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

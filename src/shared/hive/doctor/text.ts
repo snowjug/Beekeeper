@@ -111,3 +111,10 @@ export function formatDuration(seconds: number): string {
   if (hours >= 1) return unit(hours, 'hour');
   return unit(Math.max(1, minutes), 'minute');
 }
+
+/** "5 hours ago", "2 days ago", "less than a minute ago": how long ago something was written, in the largest unit that says it. A time that is not yet (a clock that was set back) is just now. */
+export function formatAgo(seconds: number): string {
+  if (!Number.isFinite(seconds)) return 'at an unknown time';
+  if (seconds < 60) return 'less than a minute ago';
+  return `${formatDuration(seconds)} ago`;
+}

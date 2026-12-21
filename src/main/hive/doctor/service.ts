@@ -15,6 +15,7 @@ import type {
 } from '@shared/hive/doctor/fixes';
 import {
   metricOf,
+  type EventsReading,
   type Gap,
   type GapPart,
   type HealthReading,
@@ -30,6 +31,7 @@ import {
 } from '@shared/hive/doctor/verify';
 import type { Logger } from '@shared/logger';
 import { analyze } from './analyze';
+import { analyzeEvents } from './eventlog';
 import { analyzeNetwork } from './network';
 import type { CloseOutcome, DoctorCollectors, FixPorts, ProgramPolicy } from './ports';
 import { ProposalBook, viewOf, type Proposal, type Scope } from './proposals';
@@ -98,6 +100,12 @@ export interface DoctorService {
    * user has them switched on, and `internet-off` is said when they are not, with nothing read and nothing asked. The doctor being off is said first.
    */
   diagnoseInternet(signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
+   * Reads what the System log of Windows holds of the pairs that the doctor watches, for the last days, and judges that. The log is the past, and evidence and no proof: what it
+   * finds is told as what Windows recorded and never as what is wrong now. Nothing is offered, because nothing of the log or of what it is about is changed by the doctor, and the
+   * offers of any scope are left as they are. Nothing is sent to anyone.
+   */
+  diagnoseEvents(signal: AbortSignal): Promise<DiagnoseResult>;
   /** The user switched the internet checks off: the ones under way end, and nothing that they bring back is told. Returns how many were ended. A check of the network that is not one of them goes on. */
   stopInternet(): number;
   /** The offer of this id in this scope, and where it stands. */
@@ -317,6 +325,48 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     }
   }
 
+  /**
+   * What a reading of the System log comes to: the findings of its rules, with no offer (the doctor changes nothing of the log, and the offers that stand are not touched). A
+   * gap, or a provider that could not be read, is told as one and is never a quiet log.
+   */
+  function eventsDiagnosis(reading: Reading<EventsReading>): Diagnosis {
+    const gaps: Gap[] = reading.status === 'gap' ? [reading.gap] : [...reading.data.gaps];
+    const evidence = new EvidenceBook();
+    const outputs = analyzeEvents({
+      events: reading.status === 'ok' ? reading.data : null,
+      book: evidence,
+    });
+    const findings: Finding[] = outputs.map((output) => ({ ...output.finding, fixes: [] }));
+    findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+    const at = reading.status === 'ok' ? reading.data.at : 0;
+    return {
+      id: deps.newId(),
+      takenAt: at > 0 ? at : deps.now(),
+      findings,
+      evidence: evidence.records(),
+      proposals: [],
+      gaps,
+    };
+  }
+
+  async function diagnoseEvents(signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const reading = await read(
+        'system-log',
+        (s) => deps.collectors.events(s),
+        activity.controller.signal,
+      );
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      return { ok: true, diagnosis: eventsDiagnosis(reading) };
+    } finally {
+      activity.release();
+    }
+  }
+
   /** The processes that were measured, as the port is asked to close them. */
   function closeRequest(proposal: Proposal, mode: 'polite' | 'force') {
     return {
@@ -490,6 +540,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     diagnose,
     diagnoseNetwork,
     diagnoseInternet,
+    diagnoseEvents,
     stopInternet: () => {
       const running = [...activities].filter((activity) => activity.kind === 'internet');
       for (const activity of running)

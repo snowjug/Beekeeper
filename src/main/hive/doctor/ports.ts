@@ -3,6 +3,7 @@
  * `src/main/doctor`). Nothing in `src/main/hive` imports an adapter. Every call takes the signal of the work that asked: a stop ends it wherever it is.
  */
 import type {
+  EventsReading,
   HealthReading,
   NetworkReading,
   ProgramReading,
@@ -20,6 +21,12 @@ export interface DoctorCollectors {
    * reading that was not asked to make them never does, and says none (`probes: null`). The same promise as above.
    */
   network(signal: AbortSignal, options: { probes: boolean }): Promise<Reading<NetworkReading>>;
+  /**
+   * What the System log of Windows holds of the pairs of provider and event id that the doctor watches (`events.ts`), for the last days: how many records, on how many days and
+   * when the newest was written, never a word of a record. A provider that could not be read is named in the reading, and what it would have said is not known. The same promise
+   * as above.
+   */
+  events(signal: AbortSignal): Promise<Reading<EventsReading>>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */
