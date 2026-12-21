@@ -19,6 +19,7 @@ import {
 import { singleLine } from '@shared/guardian/text';
 import { silentLogger, type Logger } from '@shared/logger';
 import { redactString } from '@shared/redact';
+import { forTheRecord } from './record';
 
 export const GENESIS_HASH = '0'.repeat(64);
 
@@ -230,12 +231,20 @@ export function entryHash(entry: Omit<AuditEntry, 'hash'>): string {
   return createHash('sha256').update(JSON.stringify(ordered)).digest('hex');
 }
 
+/**
+ * The fields that hold the words of a person or of a model (what a task was asked, what a step was about): they are kept as they are when everything about them is plain, and as a label when it is not
+ * (see `forTheRecord`), so that no syntax of a secret that nobody thought of can leave it in the log. The other fields are the program's own (an id, a kind, a code, a note that it wrote), and are read
+ * for what looks like a secret, as they were.
+ */
+const WORDS_FIELDS: ReadonlySet<string> = new Set(['summary', 'detail']);
+
 function cleanRecord(record: AuditRecord): AuditRecord {
   const clean: AuditRecord = { type: record.type };
   const text = (field: keyof typeof TEXT_LIMITS): void => {
     const value = record[field];
     if (typeof value === 'string' && value !== '') {
-      clean[field] = singleLine(redactString(value), TEXT_LIMITS[field]);
+      const kept = WORDS_FIELDS.has(field) ? forTheRecord(value) : redactString(value);
+      clean[field] = singleLine(kept, TEXT_LIMITS[field]);
     }
   };
   for (const field of Object.keys(TEXT_LIMITS) as Array<keyof typeof TEXT_LIMITS>) text(field);

@@ -9,6 +9,8 @@ import { MemoryAuditStorage } from './support';
 
 const START = Date.UTC(2026, 11, 18, 10, 0, 0);
 const PROTECTED = ['C:\\Users\\me\\AppData\\Roaming\\Beekeeper'];
+/** What the audit log keeps of the words of an instruction that are not plain: a label that says that there was a text and how long, and nothing of it (see `forTheRecord`). */
+const WITHHELD = /^\[[^\]]+, \d+ characters?, not shown, [0-9a-f]{8}\]$/;
 
 function setup(initial: Partial<GuardianSettings> = {}) {
   const storage = new MemoryAuditStorage();
@@ -78,7 +80,7 @@ describe('a step the policy allows', () => {
         instruction: `type ${name}=NotARealCredential123456 into the box`,
       });
       const [started] = entries();
-      expect(started?.summary).toContain('[redacted]');
+      expect(started?.summary).toMatch(WITHHELD);
       expect(JSON.stringify(entries())).not.toContain('NotARealCredential123456');
     },
   );
@@ -99,7 +101,7 @@ describe('a step the policy allows', () => {
       const { guardian, entries } = setup(allowNotepad);
       guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
       const [started] = entries();
-      expect(started?.summary).toContain('[redacted]');
+      expect(started?.summary).toMatch(WITHHELD);
       expect(JSON.stringify(entries())).not.toMatch(/FakeCredential123456|AnotherFakeValue7890123/);
     },
   );
@@ -132,7 +134,7 @@ describe('a step the policy allows', () => {
       const { guardian, entries } = setup(allowNotepad);
       guardian.beginTask({ taskId: 't1', actor: 'queen', instruction: instruction(block) });
       const [started] = entries();
-      expect(started?.summary).toContain('[redacted]');
+      expect(started?.summary).toMatch(WITHHELD);
       const written = JSON.stringify(entries());
       for (const line of lines) expect(written).not.toContain(line.slice(0, 24));
     },
@@ -150,7 +152,7 @@ describe('a step the policy allows', () => {
       const { guardian, entries } = setup(allowNotepad);
       guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
       const [started] = entries();
-      expect(started?.summary).toContain('[redacted]');
+      expect(started?.summary).toMatch(WITHHELD);
       expect(JSON.stringify(entries())).not.toMatch(/AlphaFragment123|BravoFragment456/);
     },
   );
@@ -160,7 +162,7 @@ describe('a step the policy allows', () => {
     const { guardian, entries } = setup(allowNotepad);
     const instruction = 'save {"\\u0070assword":"AlphaFragment123"} in the file';
     guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
-    expect(entries()[0]?.summary).toContain('[redacted]');
+    expect(entries()[0]?.summary).toMatch(WITHHELD);
     expect(JSON.stringify(entries())).not.toContain('AlphaFragment123');
   });
 
@@ -183,7 +185,7 @@ describe('a step the policy allows', () => {
     (instruction) => {
       const { guardian, entries } = setup(allowNotepad);
       guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
-      expect(entries()[0]?.summary).toContain('[redacted]');
+      expect(entries()[0]?.summary).toMatch(WITHHELD);
       expect(JSON.stringify(entries())).not.toContain('FakeCredential123456');
     },
   );
@@ -200,7 +202,7 @@ describe('a step the policy allows', () => {
     (instruction) => {
       const { guardian, entries } = setup(allowNotepad);
       guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
-      expect(entries()[0]?.summary).toContain('[redacted]');
+      expect(entries()[0]?.summary).toMatch(WITHHELD);
       expect(JSON.stringify(entries())).not.toContain('FakeCredentialForTest987654');
     },
   );
@@ -215,7 +217,7 @@ describe('a step the policy allows', () => {
     (instruction) => {
       const { guardian, entries } = setup(allowNotepad);
       guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
-      expect(entries()[0]?.summary).toContain('[redacted]');
+      expect(entries()[0]?.summary).toMatch(WITHHELD);
       expect(JSON.stringify(entries())).not.toMatch(/PrivateSuffix987654|FakePrefix/);
     },
   );
@@ -223,7 +225,7 @@ describe('a step the policy allows', () => {
   it('does not write a password of four characters that is not in quotes into the audit log from the instruction of a task', () => {
     const { guardian, entries } = setup(allowNotepad);
     guardian.beginTask({ taskId: 't1', actor: 'queen', instruction: 'password=4937' });
-    expect(entries()[0]?.summary).toBe('password=[redacted]');
+    expect(entries()[0]?.summary).toMatch(WITHHELD);
   });
 
   // c-cor 212413 F1 (P0): `password=;;;` (a password that is nothing but punctuation) and `password=[redacted]&PrivateSuffix987654` (a password
@@ -238,7 +240,7 @@ describe('a step the policy allows', () => {
     (instruction) => {
       const { guardian, entries } = setup(allowNotepad);
       guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
-      expect(entries()[0]?.summary).toMatch(/^password=\[redacted\]/i);
+      expect(entries()[0]?.summary).toMatch(WITHHELD);
       expect(JSON.stringify(entries())).not.toMatch(/PrivateSuffix987654|;;;|=,/);
     },
   );
@@ -253,7 +255,7 @@ describe('a step the policy allows', () => {
     (instruction) => {
       const { guardian, entries } = setup(allowNotepad);
       guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
-      expect(entries()[0]?.summary).toMatch(/^password=\[redacted\]/i);
+      expect(entries()[0]?.summary).toMatch(WITHHELD);
       expect(JSON.stringify(entries())).not.toContain('PrivateSuffix987654');
     },
   );
@@ -272,7 +274,7 @@ describe('a step the policy allows', () => {
         actor: 'queen',
         instruction: `Authorization: ${scheme} ${credential}`,
       });
-      expect(entries()[0]?.summary).toBe(`Authorization: ${scheme} [redacted]`);
+      expect(entries()[0]?.summary).toMatch(WITHHELD);
       expect(JSON.stringify(entries())).not.toContain(credential);
     },
   );
@@ -429,7 +431,7 @@ describe('a step the policy allows', () => {
       const instruction = `${begin}\nVersion: GnuPG v2.4.5\n\n${body}${closed ? `\n${end}` : ''}`;
       const { guardian, entries } = setup(allowNotepad);
       guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
-      expect(entries()[0]?.summary).toBe('[redacted]');
+      expect(entries()[0]?.summary).toMatch(WITHHELD);
       expect(JSON.stringify(entries())).not.toContain('FakePrivateKeyBody987654');
     },
   );
@@ -451,7 +453,7 @@ describe('a step the policy allows', () => {
   ])('does not write the end of %s into the audit log', (_what, instruction) => {
     const { guardian, entries } = setup(allowNotepad);
     guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
-    expect(entries()[0]?.summary).toContain('[redacted]');
+    expect(entries()[0]?.summary).toMatch(WITHHELD);
     expect(JSON.stringify(entries())).not.toContain('PrivateSuffix987654');
   });
 

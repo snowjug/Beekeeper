@@ -18,6 +18,8 @@ import type { Logger } from '@shared/logger';
 import { MemoryAuditStorage } from './support';
 
 const START = Date.UTC(2026, 11, 18, 9, 30, 0);
+/** What the log keeps of words that are not plain: a label that says that there was a text and how long, and nothing of it (see `forTheRecord`). */
+const WITHHELD = /^\[[^\]]+, \d+ characters?, not shown, [0-9a-f]{8}\]$/;
 
 function setup(options: { maxFileBytes?: number; maxFiles?: number; logger?: Logger } = {}) {
   const storage = new MemoryAuditStorage();
@@ -89,23 +91,41 @@ describe('appending', () => {
       verdict: 'ask',
       code: 'ask-every-time',
       risk: 'medium',
-      summary: 'Click "Save"',
+      summary: 'Click Save',
     });
-    expect(entry.hash).toBe('aac0c2e6360e049e427b3af393ac1b901b8cf9abd715da7b9aa10f0cf7cb43ec');
+    expect(entry.hash).toBe('20c6e972adb6254fbd32946023b5e589d3212152322348f430a28bf0f35cdaac');
   });
 
-  it('redacts secrets, drops hidden characters and shortens long text', () => {
+  it('keeps the words of a person or a model when they are plain, and a label of them when they are not: the label says that there was a text and how long, and nothing of it', () => {
     const { log } = setup();
     const entry = log.append({
       type: 'decision',
       summary: 'Type api_key=abcd1234efgh5678 into the box\nthen\u202e press\u200b Enter',
       detail: 'x'.repeat(900),
+    });
+    expect(entry.summary).toMatch(WITHHELD);
+    expect(entry.summary).not.toMatch(/api_key|abcd1234|Enter/);
+    expect(entry.detail).toMatch(WITHHELD);
+    expect(entry.detail).toContain('900 characters');
+    const plain = log.append({ type: 'decision', summary: 'Click Save', detail: 'Open Notepad' });
+    expect(plain.summary).toBe('Click Save');
+    expect(plain.detail).toBe('Open Notepad');
+  });
+
+  it('redacts secrets in what the program wrote itself (its note), drops hidden characters from it and shortens long text', () => {
+    const { log } = setup();
+    const entry = log.append({
+      type: 'decision',
       note: 'Bearer abcdefghijklmnopqrstuvwxyz0123456789',
     });
-    expect(entry.summary).toBe('Type api_key=[redacted] into the box then press Enter');
-    expect(entry.detail).toHaveLength(500);
-    expect(entry.detail?.endsWith('\u2026')).toBe(true);
     expect(entry.note).toBe('Bearer [redacted]');
+    const long = log.append({
+      type: 'decision',
+      note: `${'x'.repeat(200)}\u202e\u200b${'y'.repeat(400)}`,
+    });
+    expect(long.note).toHaveLength(300);
+    expect(long.note?.endsWith('\u2026')).toBe(true);
+    expect(long.note).not.toMatch(/[\u202e\u200b]/);
   });
 
   it('does not put a secret back together by taking its hidden characters out afterwards', () => {
@@ -119,7 +139,10 @@ describe('appending', () => {
       for (const field of ['summary', 'detail', 'note'] as const) {
         const { log, storage } = setup();
         const entry = log.append({ type: 'decision', [field]: sample });
-        expect(entry[field], `${field} ${JSON.stringify(sample)}`).toContain('[redacted]');
+        // The words of a person are kept as a label; what the program wrote itself is read for a secret.
+        if (field === 'note')
+          expect(entry[field], `${field} ${JSON.stringify(sample)}`).toContain('[redacted]');
+        else expect(entry[field], `${field} ${JSON.stringify(sample)}`).toMatch(WITHHELD);
         const onDisk = [...storage.files.values()].join('');
         expect(onDisk).not.toMatch(/NotARealCredential|AbCdEfGh|IjKlMnOpQr/);
       }
