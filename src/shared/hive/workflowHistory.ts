@@ -179,7 +179,7 @@ function isPlain(value: unknown): value is Record<string, unknown> {
 }
 
 /** Whether the object has these own properties and no other (a key that is a symbol or that is not listed is another), or what is wrong. */
-function shapeOf(raw: object, names: readonly PropertyKey[]): RunProblem | null {
+function shapeOf(raw: object, names: readonly (string | symbol)[]): RunProblem | null {
   const own = Reflect.ownKeys(raw);
   if (own.some((key) => !names.includes(key))) return 'unknown-field';
   return names.every((name) => own.includes(name)) ? null : 'missing-field';
