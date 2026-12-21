@@ -403,14 +403,15 @@ export class WorkflowStore {
 
   /**
    * Puts the list in place of the file, and says what that came to. The file is asked right before it is put in place (`mayReplace`), for a write that waits behind another, or for a program that has
-   * the old file open, can take more than a second: a private session keeps nothing and deletes nothing, and nothing is put in place when the change is stale (a clear was asked after it, or the mode
-   * changed after it was asked, a private session that began and ended included). What the file then holds is what is kept, and nothing that was left out of it.
+   * the old file open, can take more than a second: nothing is put in place when the change is stale (a clear was asked after it, or the mode changed after it was asked, which a private session that
+   * began, and one that began and ended, is). The mode is looked at for that, so that a change of it that no one told of is seen too. What the file then holds is what is kept, and nothing that
+   * was left out of it.
    */
   private async write(items: readonly StoredWorkflow[], ticket: Ticket): Promise<Written> {
     try {
       await this.deps.file.commit(items, () => {
         this.noteMode();
-        return !this.deps.isPrivate() && !this.stale(ticket);
+        return !this.stale(ticket);
       });
     } catch (error) {
       if (error instanceof WorkflowWriteError && error.kind === 'unknown-outcome') {

@@ -2000,6 +2000,21 @@ describe('loadSignature: what counts as the same thing at a look', () => {
     expect(loadSignature(later)).toBe(loadSignature(ready([1])));
   });
 
+  it('tells two lists apart whatever length a digest has, which the hash that is given decides: the ids and the digests of a list are kept apart', () => {
+    const one = (id: string, digest: string): StoredWorkflow => ({ ...recordOf(1), id, digest });
+    const split: WorkflowLoad = {
+      state: 'ready',
+      records: [one('aaaaaaaa', 'd1'), one('bbbbbbbb', 'd2')],
+      dropped: 0,
+    };
+    const joined: WorkflowLoad = {
+      state: 'ready',
+      records: [one('aaaaaaaa', 'd1bbbbbbbb:d2')],
+      dropped: 0,
+    };
+    expect(loadSignature(split)).not.toBe(loadSignature(joined));
+  });
+
   it('is another for a damaged file that has another fingerprint', () => {
     expect(loadSignature(damagedLoad())).not.toBe(loadSignature(damagedLoad(OTHER_FINGERPRINT)));
   });
@@ -2400,6 +2415,17 @@ describe('WorkflowStore: a change that is bound to the list that the user saw', 
       else expect(answer).toBe(bound.done);
     });
 
+    it('is judged after the file is looked at again: a file that could not be read when the user saw it, and can now, is another list than the one that was seen', async () => {
+      const world = setup();
+      world.file.load_ = FROM;
+      const revision = world.store.view().revision;
+      bound.arrange(world);
+      if (bound.name !== 'a start fresh') world.file.load_ = null;
+      world.file.calls = [];
+      expect(await bound.ask(world.store, revision)).toEqual({ outcome: 'changed' });
+      expect(world.file.calls).toEqual([]);
+    });
+
     it('is answered private in a private session before it is answered changed, and before the file is looked at', async () => {
       const world = seen(bound);
       world.mode.isPrivate = true;
@@ -2694,7 +2720,70 @@ describe('WorkflowStore: a change that was asked before the mode changed', () =>
       hold.open();
       expect(['saved', 'deleted', 'cleared', 'repaired']).toContain((await asking).outcome);
     });
+
+    it('is refused when the mode changed while it waited and nobody said so and nothing looked: the file is asked as it is put in place, and sees the change', async () => {
+      const world = setup();
+      change.arrange(world);
+      world.store.view();
+      const before = snapshot(world);
+      world.file.beforeReplace = () => {
+        world.mode.enabled = false;
+      };
+      expect(await change.ask(world.store)).toEqual({ outcome: 'failed' });
+      expect(snapshot(world)).toEqual(before);
+    });
   });
+
+  it('asks for no id for a save that waits behind another and is stale by its turn: it is refused before anything of it is done', async () => {
+    const asked: string[] = [];
+    let next = 100;
+    const world = setup({
+      newId: () => {
+        asked.push('an id');
+        return idOf((next += 1));
+      },
+    });
+    await keep(world, 1);
+    asked.length = 0;
+    const hold = gate();
+    world.file.held = hold.promise;
+    const first = world.store.save(workflowOf(2));
+    await flush();
+    const second = world.store.save(workflowOf(3));
+    world.mode.isPrivate = true;
+    world.store.modeChanged();
+    world.mode.isPrivate = false;
+    world.store.modeChanged();
+    hold.open();
+    expect(await first).toEqual({ outcome: 'failed' });
+    expect(await second).toEqual({ outcome: 'failed' });
+    expect(asked).toHaveLength(1);
+  });
+
+  it.each([
+    ['a delete', (store: PageStore) => store.delete(idOf(1))],
+    ['a clear', (store: PageStore) => store.clear()],
+  ])(
+    'does not make the generation go up for %s that waits behind another and is stale by its turn: it is refused before anything of it is done',
+    async (_what, ask) => {
+      const world = setup();
+      await keep(world, 1, 2);
+      const hold = gate();
+      world.file.held = hold.promise;
+      const first = world.store.save(workflowOf(3));
+      await flush();
+      const second = ask(world.store);
+      world.mode.enabled = false;
+      world.store.modeChanged();
+      world.mode.enabled = true;
+      world.store.modeChanged();
+      const generation = world.store.generation;
+      hold.open();
+      await first;
+      expect(await second).toEqual({ outcome: 'failed' });
+      expect(world.store.generation).toBe(generation);
+    },
+  );
 
   it('refuses a repair that waits behind another one, at its turn, when the mode changed after it was asked and before its turn: nothing of it is done, and no copy is kept for it', async () => {
     const world = setup();

@@ -1049,7 +1049,7 @@ describe('createDiskWorkflowFiles', () => {
         ['closeSync', '.old'],
         ['syncFolderSync', DIR],
       ] as const)(
-        'removes the copy, keeps the original, and throws the error as it is, when the %s fails',
+        'removes the copy, keeps the original, closes what was opened, and throws the error as it is, when the %s fails',
         (op, on) => {
           const { fs, files } = make();
           fs.seed('workflows.json', 'the damaged file');
@@ -1061,6 +1061,9 @@ describe('createDiskWorkflowFiles', () => {
           expect(fs.log.filter((line) => line.startsWith('unlinkSync'))).toEqual([
             `unlinkSync ${aside(1)}`,
           ]);
+          expect(fs.log.filter((line) => line === `closeSync ${aside(1)}`)).toHaveLength(
+            op === 'closeSync' ? 2 : 1,
+          );
           expect(fs.log.filter((line) => line.startsWith('renameSync'))).toEqual([]);
         },
       );
@@ -1142,7 +1145,9 @@ describe('createDiskWorkflowFiles', () => {
         const { fs, files } = make();
         fs.seed('workflows.json', 'the damaged file');
         Object.defineProperty(fs, 'openSync', { value: undefined });
-        expect(raised(() => files.moveAside('workflows.json'))).toBeInstanceOf(Error);
+        const error = raised(() => files.moveAside('workflows.json'));
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toMatch(/cannot be put aside/);
         expect(fs.content('workflows.json')).toBe('the damaged file');
         expect(fs.names()).toEqual(['workflows.json']);
         expect(fs.log.filter((line) => /^(?:rename|unlink)/.test(line))).toEqual([]);
@@ -1152,7 +1157,9 @@ describe('createDiskWorkflowFiles', () => {
         const { fs, files } = make();
         fs.seed('workflows.json', 'the damaged file');
         Object.defineProperty(fs, 'syncFolderSync', { value: undefined });
-        expect(raised(() => files.moveAside('workflows.json'))).toBeInstanceOf(Error);
+        const error = raised(() => files.moveAside('workflows.json'));
+        expect(error).toBeInstanceOf(Error);
+        expect((error as Error).message).toMatch(/cannot be flushed/);
         expect(fs.content('workflows.json')).toBe('the damaged file');
         expect(fs.names()).toEqual(['workflows.json']);
       });
