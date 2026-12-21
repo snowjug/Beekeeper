@@ -25,7 +25,21 @@ export type Confirmed = 'yes' | 'no' | 'busy';
 export class Confirmer {
   private open: AbortController | null = null;
 
-  constructor(private readonly port: ConfirmPort) {}
+  /**
+   * `changed` is told when a question opens and when it is over, for the page to know that a window is open (it is not asked to run another while one is). What it does or throws is of no concern.
+   */
+  constructor(
+    private readonly port: ConfirmPort,
+    private readonly changed: () => void = () => undefined,
+  ) {}
+
+  private tell(): void {
+    try {
+      this.changed();
+    } catch {
+      // A page that could not be told is told at its next look.
+    }
+  }
 
   /** Whether a window is open now. */
   get busy(): boolean {
@@ -40,6 +54,7 @@ export class Confirmer {
     if (pages.length === 0) return 'no';
     const control = new AbortController();
     this.open = control;
+    this.tell();
     try {
       for (const page of pages) {
         let pressed = false;
@@ -53,15 +68,20 @@ export class Confirmer {
       return 'yes';
     } finally {
       if (this.open === control) this.open = null;
+      this.tell();
     }
   }
 
   /**
    * Closes the window that is open, if one is, and makes its answer a no: the stop, a private session, the switch turned off, the workflow deleted. The window is free at once, so that
-   * an adapter that does not close its window cannot keep the next question from being asked; what is pressed in the one that stayed is a no all the same.
+   * an adapter that does not close its window cannot keep the next question from being asked; what is pressed in the one that stayed is a no all the same. True when a window was open.
    */
-  abort(): void {
-    this.open?.abort();
+  abort(): boolean {
+    const open = this.open;
+    if (open === null) return false;
+    open.abort();
     this.open = null;
+    this.tell();
+    return true;
   }
 }
