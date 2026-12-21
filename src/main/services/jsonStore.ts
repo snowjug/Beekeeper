@@ -18,6 +18,8 @@ export interface JsonStoreOptions<T> {
 }
 
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
+/** What says that a file that is there cannot be read now, as against one that is bad: a program has it open, or the user may not read it. */
+const INACCESSIBLE = new Set([...RETRYABLE, 'EAGAIN', 'EMFILE', 'ENFILE']);
 /** The longest wait between two tries of a write that keeps failing. */
 const MAX_RETRY_MS = 60_000;
 
@@ -53,6 +55,19 @@ function discard(path: string): void {
   }
 }
 
+/** Reads a file, trying again a few times while a program has it open: the start waits for it (half a second at the most), and it never throws what a lock is. */
+function readWithRetry(path: string): string {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return readFileSync(path, 'utf8');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (!INACCESSIBLE.has(code) || attempt >= 4) throw error;
+      sleepSync(50 * (attempt + 1));
+    }
+  }
+}
+
 /**
  * Small persistent JSON document: synchronous reads, debounced atomic writes.
  * Windows (antivirus, OneDrive) can briefly lock files, so renames are retried.
@@ -66,6 +81,8 @@ export class JsonStore<T> {
   /** Goes up at every change. The file holds `persisted` of it; what is above that is waiting to be written. */
   private version = 0;
   private persisted = 0;
+  /** The file was there and could not be read at the start (a program had it open): it is left as it is, and nothing is written to it by this run. */
+  private unreadable = false;
   /** How many writes failed one after the other. */
   private failures = 0;
   private readonly debounceMs: number;
@@ -106,6 +123,7 @@ export class JsonStore<T> {
       clearTimeout(this.timer);
       this.timer = null;
     }
+    if (this.unreadable) return false;
     const target = this.version;
     this.writing = this.writing
       .then(() => this.write())
@@ -136,7 +154,7 @@ export class JsonStore<T> {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (this.persisted >= this.version) return;
+    if (this.unreadable || this.persisted >= this.version) return;
     const version = this.version;
     const { filePath } = this.options;
     const temp = `${filePath}.exit.tmp`;
@@ -173,22 +191,56 @@ export class JsonStore<T> {
   private load(): T {
     const { filePath, defaults, parse } = this.options;
     if (!existsSync(filePath)) return defaults();
+    let text: string;
     try {
-      const raw: unknown = JSON.parse(readFileSync(filePath, 'utf8'));
+      text = readWithRetry(filePath);
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code === 'ENOENT') return defaults();
+      if (INACCESSIBLE.has(code)) {
+        // The file is there and cannot be read now (a program has it open, or the user may not read it): it is not known to be bad, so it is left where it
+        // is and is not written over while it cannot be read. This run goes on with the defaults and saves nothing to it; the next start reads the file.
+        this.unreadable = true;
+        this.logger.error(
+          'JsonStore: the file cannot be read, so it is left as it is and nothing is saved to it',
+          basename(filePath),
+          failureForLog(error),
+        );
+        return defaults();
+      }
+      return this.startedAgain(error);
+    }
+    try {
+      const raw: unknown = JSON.parse(text);
       return parse ? parse(raw) : (raw as T);
     } catch (error) {
-      this.logger.warn(
-        'JsonStore: unreadable file, starting fresh',
-        basename(filePath),
-        failureForLog(error),
-      );
-      try {
-        renameSync(filePath, `${filePath}.corrupt-${Date.now()}`);
-      } catch {
-        rmSync(filePath, { force: true });
-      }
-      return defaults();
+      return this.startedAgain(error);
     }
+  }
+
+  /** A file that cannot be taken for the document is put aside (or removed, when it cannot be), and what the document starts with is the defaults. It never ends the start. */
+  private startedAgain(error: unknown): T {
+    const { filePath, defaults } = this.options;
+    this.logger.warn(
+      'JsonStore: unreadable file, starting fresh',
+      basename(filePath),
+      failureForLog(error),
+    );
+    try {
+      renameSync(filePath, `${filePath}.corrupt-${Date.now()}`);
+    } catch {
+      try {
+        rmSync(filePath, { force: true });
+      } catch (stuck) {
+        // A program has it open: it stays, and the first write replaces it, as a bad file is meant to be replaced.
+        this.logger.error(
+          'JsonStore: the unreadable file could not be put aside',
+          basename(filePath),
+          failureForLog(stuck),
+        );
+      }
+    }
+    return defaults();
   }
 
   private async write(): Promise<void> {

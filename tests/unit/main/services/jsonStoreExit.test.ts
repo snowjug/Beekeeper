@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -238,5 +238,81 @@ describe('JsonStore: an older write that is under way does not replace the write
     expect(await store.flush()).toBe(true);
     expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ value: 'two' });
     expect(readdirSync(dir)).toEqual(['settings.json']);
+  });
+});
+
+describe('JsonStore: a file that a program has open is not a bad file, and does not end the start', () => {
+  const SAVED = JSON.stringify({ enabled: true });
+
+  function saved() {
+    const filePath = join(dir, 'settings.json');
+    writeFileSync(filePath, SAVED);
+    return filePath;
+  }
+  const defaults = (): { enabled: boolean } => ({ enabled: false });
+  type Holder = { get(): { enabled: boolean } };
+
+  it('starts on the defaults and leaves the file where it is when it cannot be read, put aside or removed (c-adv 021346 F3)', () => {
+    const filePath = saved();
+    fault.locked = { ending: 'settings.json', reads: 1000, renames: 1000, removals: 1000 };
+    const logger = spyLogger();
+    let store: Holder | undefined;
+    expect(() => {
+      store = new JsonStore({ filePath, defaults, logger });
+    }).not.toThrow();
+    fault.locked = { ending: '', reads: 0, renames: 0, removals: 0 };
+    expect(store?.get()).toEqual({ enabled: false });
+    expect(logger.error).toHaveBeenCalled();
+    expect(readFileSync(filePath, 'utf8')).toBe(SAVED);
+    expect(readdirSync(dir)).toEqual(['settings.json']);
+  });
+
+  it('reads the file when the program lets go of it after a moment, and does not put it aside', () => {
+    const filePath = saved();
+    fault.locked = { ending: 'settings.json', reads: 2, renames: 0, removals: 0 };
+    const store = new JsonStore({ filePath, defaults, logger: spyLogger() });
+    expect(store.get()).toEqual({ enabled: true });
+    expect(readdirSync(dir)).toEqual(['settings.json']);
+  });
+
+  it('does not write over a file that it could not read, when it is changed, flushed, or the process ends: the next start reads it', async () => {
+    const filePath = saved();
+    fault.locked = { ending: 'settings.json', reads: 1000, renames: 0, removals: 0 };
+    const store = new JsonStore({ filePath, defaults, logger: spyLogger(), debounceMs: 1 });
+    fault.locked = { ending: '', reads: 0, renames: 0, removals: 0 };
+    store.set({ enabled: false });
+    expect(await store.flush()).toBe(false);
+    store.flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(readFileSync(filePath, 'utf8')).toBe(SAVED);
+    expect(readdirSync(dir)).toEqual(['settings.json']);
+    // The next start reads what is there.
+    expect(new JsonStore({ filePath, defaults, logger: spyLogger() }).get()).toEqual({
+      enabled: true,
+    });
+  });
+
+  it('starts on the defaults when a bad file cannot be put aside or removed either, and says so in the log', () => {
+    const filePath = join(dir, 'settings.json');
+    writeFileSync(filePath, '{ not json');
+    fault.locked = { ending: 'settings.json', reads: 0, renames: 1000, removals: 1000 };
+    const logger = spyLogger();
+    let store: Holder | undefined;
+    expect(() => {
+      store = new JsonStore({ filePath, defaults, logger });
+    }).not.toThrow();
+    expect(store?.get()).toEqual({ enabled: false });
+    expect(logger.warn).toHaveBeenCalled();
+    expect(logger.error).toHaveBeenCalled();
+    expect(existsSync(filePath)).toBe(true);
+  });
+
+  it('still puts a bad file aside and starts fresh when it can', () => {
+    const filePath = join(dir, 'settings.json');
+    writeFileSync(filePath, '{ not json');
+    const store = new JsonStore({ filePath, defaults, logger: spyLogger() });
+    expect(store.get()).toEqual({ enabled: false });
+    expect(existsSync(filePath)).toBe(false);
+    expect(readdirSync(dir).some((name) => name.startsWith('settings.json.corrupt-'))).toBe(true);
   });
 });
