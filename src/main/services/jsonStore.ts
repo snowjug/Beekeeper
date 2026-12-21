@@ -25,6 +25,34 @@ function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/** A wait that holds the process: for the end of it, where nothing else is left to run. */
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+/** Puts a file in place by renaming it over the old one, trying again a few times while a program (antivirus, OneDrive) has the old one open. */
+function renameSyncWithRetry(from: string, to: string): void {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      renameSync(from, to);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (!RETRYABLE.has(code) || attempt >= 5) throw error;
+      sleepSync(20 * (attempt + 1));
+    }
+  }
+}
+
+/** Removes a file that is of no use, and does not mind when it cannot be (it is a temporary file: it is not there, or a program has it). */
+function discard(path: string): void {
+  try {
+    rmSync(path, { force: true });
+  } catch {
+    // Left where it is: it is replaced the next time that a write is made.
+  }
+}
+
 /**
  * Small persistent JSON document: synchronous reads, debounced atomic writes.
  * Windows (antivirus, OneDrive) can briefly lock files, so renames are retried.
@@ -97,24 +125,30 @@ export class JsonStore<T> {
     return this.persisted >= target;
   }
 
-  /** Synchronous best-effort flush for process exit. */
+  /**
+   * Synchronous best-effort flush for process exit. The document is written whole to a file of its own and put in place by a rename, so that a write that
+   * fails half way (the disk is full) leaves the file that was there as it was: it is the one copy of the notes, the settings and the history. A write that
+   * is under way (`flush`) is for an older value, and the end of the process does not wait for it: what it would put in place is taken away first, so that it
+   * cannot replace the newer one after it (see `write`).
+   */
   flushSync(): void {
     if (this.timer) {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (this.persisted === this.version) return;
+    if (this.persisted >= this.version) return;
     const version = this.version;
+    const { filePath } = this.options;
+    const temp = `${filePath}.exit.tmp`;
     try {
-      mkdirSync(dirname(this.options.filePath), { recursive: true });
-      writeFileSync(this.options.filePath, this.serialize(), 'utf8');
+      mkdirSync(dirname(filePath), { recursive: true });
+      writeFileSync(temp, this.serialize(), 'utf8');
+      discard(`${filePath}.tmp`);
+      renameSyncWithRetry(temp, filePath);
       this.persisted = version;
     } catch (error) {
-      this.logger.error(
-        'JsonStore sync write failed',
-        basename(this.options.filePath),
-        failureForLog(error),
-      );
+      this.logger.error('JsonStore sync write failed', basename(filePath), failureForLog(error));
+      discard(temp);
     }
   }
 
