@@ -9,7 +9,8 @@
  * - one change at a time, a plan once and by whoever made it; a stop ends the loop between two files, and a reason to hold (the switch, read-only mode) is looked at before each.
  */
 import { win32 } from 'node:path';
-import { applyOrganizePlan, undoBatch, type Applied, type Undone } from './apply';
+import type { DownloadRule } from '@shared/hive/tools/downloadRules';
+import { applyOrganizePlan, undoBatch, type Applied, type ApplyEnv, type Undone } from './apply';
 import { checkRoot, samePath, type Places } from './guard';
 import type { UndoJournal } from './journal';
 import type { Strategy } from './organize';
@@ -33,6 +34,8 @@ export interface FileChangesDeps extends Places {
   newId: () => string;
   /** Why nothing may be changed now, or null. Asked before anything is done and before each move. */
   hold: () => HoldReason | null;
+  /** The rules of the user for sorting Downloads, as they are right now: asked when a plan is made, for the strategy of the rules. Without it the user has none. */
+  rules?: () => readonly DownloadRule[];
   /**
    * What is done and what was done, for the audit log, in numbers and the name of the folder, never a name of a file. `begin` is asked before the first change, and `false` is that it could not
    * be written: then nothing is changed. `by` is who asked: `user` for the user's own words, or the owner of the task.
@@ -62,7 +65,14 @@ interface Refused<Reason extends string> {
 }
 
 export type PlanRefusal =
-  'held' | 'no-such-folder' | 'protected' | 'not-local' | 'unreadable' | 'stopped';
+  | 'held'
+  | 'no-such-folder'
+  | 'no-rules'
+  | 'rules-elsewhere'
+  | 'protected'
+  | 'not-local'
+  | 'unreadable'
+  | 'stopped';
 export type PlanOutcome = { ok: true; plan: FilePlan } | Refused<PlanRefusal>;
 
 export type ApplyRefusal =
@@ -81,6 +91,7 @@ export type ApplyOutcome = ({ ok: true } & Applied) | Refused<ApplyRefusal>;
 
 export type UndoRefusal =
   | 'nothing'
+  | 'not-the-last'
   | 'held'
   | 'not-a-folder'
   | 'protected'
@@ -93,6 +104,8 @@ export type UndoOutcome = ({ ok: true } & Undone) | Refused<UndoRefusal>;
 
 /** What the last change did, for the words that ask whether to take it back. */
 export interface LastChange {
+  /** The change itself: what a question about putting it back is for, and nothing else. */
+  id: string;
   at: number;
   root: string;
   /** The files that it moved and that have not been put back. */
@@ -108,8 +121,11 @@ export interface FileChanges {
   ): Promise<PlanOutcome>;
   /** Does what the plan says, once, if its owner claims it. */
   apply(planId: string, owner: string, signal: AbortSignal): Promise<ApplyOutcome>;
-  /** Puts back what the last change moved. */
-  undo(signal: AbortSignal): Promise<UndoOutcome>;
+  /**
+   * Puts back what the change `batchId` moved, and only while it is still the last one: a yes is for the change that the user was asked about, and when another change was made
+   * since (or this one was put back by another question) it is for no other, whatever it would have put back.
+   */
+  undo(batchId: string, signal: AbortSignal): Promise<UndoOutcome>;
   /** The plan, to show it again. */
   peek(planId: string, owner: string): FilePlan | null;
   /** What `undo` would put back, or null when there is nothing. */
@@ -142,9 +158,10 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
   const message = (error: unknown): string =>
     error instanceof Error ? error.message.slice(0, 160) : 'The disk said no.';
 
-  const applyEnv = {
+  const applyEnv: ApplyEnv = {
     ops,
     journal: deps.journal,
+    places: deps,
     now: deps.now,
     newId: deps.newId,
     hold: deps.hold,
@@ -156,7 +173,9 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
 
     lastChange() {
       const batch = deps.journal.latest();
-      return batch === null ? null : { at: batch.at, root: batch.root, files: countMoved(batch) };
+      return batch === null
+        ? null
+        : { id: batch.id, at: batch.at, root: batch.root, files: countMoved(batch) };
     },
 
     async plan(request, owner, signal) {
@@ -168,6 +187,14 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           (candidate) => win32.basename(candidate).toLowerCase() === request.folder.toLowerCase(),
         );
       if (root === undefined) return { ok: false, reason: 'no-such-folder' };
+      // The rules of the user are for the folder of downloads, and there must be some.
+      const rules = request.strategy === 'rules' ? (deps.rules?.() ?? []) : [];
+      if (request.strategy === 'rules') {
+        if (request.folder.toLowerCase() !== 'downloads') {
+          return { ok: false, reason: 'rules-elsewhere' };
+        }
+        if (rules.length === 0) return { ok: false, reason: 'no-rules' };
+      }
       try {
         const checked = await checkRoot(ops, deps, root, null);
         if (!checked.ok) {
@@ -183,6 +210,8 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
             newId: deps.newId,
             maxMoves: deps.limits?.moves ?? MAX_MOVES,
             maxLooked: deps.limits?.looked ?? MAX_LOOKED,
+            rules,
+            places: deps,
           },
           root,
           checked.real,
@@ -198,6 +227,9 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
     },
 
     apply(planId, owner, signal) {
+      // Where the change comes from, taken as it is asked for and before anything is awaited: a private session that ends during the looks that come first does not leave its files in a record
+      // that is written.
+      const origin = deps.journal.origin();
       return alone(async (): Promise<ApplyOutcome> => {
         // Asked before the plan is claimed, so that a plan is not lost to a reason that goes away (read-only mode that is turned off, a stop that was a moment ago).
         const held = deps.hold();
@@ -226,7 +258,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           }
           let moved = 0;
           try {
-            const applied = await applyOrganizePlan(applyEnv, plan, checked.real, signal);
+            const applied = await applyOrganizePlan(applyEnv, plan, checked.real, signal, origin);
             if (typeof applied === 'string') return { ok: false, reason: applied };
             moved = applied.moved;
             return { ok: true, ...applied };
@@ -240,12 +272,15 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       });
     },
 
-    undo(signal) {
+    undo(batchId, signal) {
       return alone(async (): Promise<UndoOutcome> => {
         const held = deps.hold();
         if (held !== null) return { ok: false, reason: 'held', held };
         const batch = deps.journal.latest();
         if (batch === null) return { ok: false, reason: 'nothing' };
+        // A yes is for the change that was asked about, which is looked at here, inside the one change at a time, and not when the question was asked: another change (or another
+        // question about this one) may have come between, and what would be put back then is a change that nobody was asked about.
+        if (batch.id !== batchId) return { ok: false, reason: 'not-the-last' };
         if (signal.aborted) return { ok: false, reason: 'stopped' };
         try {
           if (!deps.roots().some((root) => samePath(root, batch.root))) {

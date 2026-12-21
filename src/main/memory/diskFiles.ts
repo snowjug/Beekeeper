@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createDurableMove } from '../system/win32Move';
+import { createDurableMove, MovedButNotFlushed } from '../system/win32Move';
 import { MemoryWriteError, type MemoryFileName, type MemoryFiles } from './ports';
 
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
@@ -41,8 +41,9 @@ export interface DiskFs {
 }
 
 /**
- * Puts the file `from` in place over the file `to`, and returns when that is on the disk: the move is the flush, and nothing is flushed after it (Windows: `MoveFileExW` with `MOVEFILE_WRITE_THROUGH`, see
- * `createDurableMove`). It throws an error that carries a `code`, and the codes that a rename is tried again for are tried again for it too.
+ * Puts the file `from` in place over the file `to`, and returns when that is on the disk: the move is the flush, and nothing is flushed after it (Windows: `MoveFileExW` with `MOVEFILE_WRITE_THROUGH`, and then the
+ * folder is flushed, see `createDurableMove`). It throws an error that carries a `code`, and the codes that a rename is tried again for are tried again for it too; a `MovedButNotFlushed` is the exception: the
+ * file is in place already, and it is not known that the move is on the disk.
  */
 export type MoveThrough = (from: string, to: string) => void;
 
@@ -164,6 +165,13 @@ class DiskMemoryFiles implements MemoryFiles {
       if (error instanceof NotReplaced) {
         throw new MemoryWriteError('refused', `${name} was not put in place: it was refused`);
       }
+      // The move was made and its folder could not be flushed: the file is in place, and it is not known that it is kept.
+      if (error instanceof MovedButNotFlushed) {
+        throw new MemoryWriteError(
+          'unknown-outcome',
+          `${name} was put in place, and it is not known that it is kept (${codeOf(error) || 'no code'})`,
+        );
+      }
       throw new MemoryWriteError(
         'io',
         `${name} could not be written (${codeOf(error) || 'no code'})`,
@@ -251,7 +259,9 @@ class DiskMemoryFiles implements MemoryFiles {
         return await operation();
       } catch (error) {
         const wait = RETRY_DELAYS_MS[attempt];
-        if (wait === undefined || !RETRYABLE.has(codeOf(error))) throw error;
+        // A move that was made is not made again, whatever its folder said.
+        const again = !(error instanceof MovedButNotFlushed) && RETRYABLE.has(codeOf(error));
+        if (wait === undefined || !again) throw error;
         await this.deps.sleep(wait);
       }
     }

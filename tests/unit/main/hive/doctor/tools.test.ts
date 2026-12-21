@@ -227,6 +227,45 @@ describe('what a model may not do', () => {
     expect(s.world.reads).toEqual([]);
   });
 
+  // c-wire F3 (P1): at an ordinary load no figure is over its limit and no finding cites a program: the check said nothing of which program uses the most, though that is what
+  // "what is using my memory?" asks.
+  it('tells which programs use the most also when nothing is wrong, and offers nothing', async () => {
+    const s = setup(
+      machine({
+        baseBytes: 2 * GIB,
+        programs: [
+          {
+            name: 'chrome',
+            workingSetBytes: 1.5 * GIB,
+            cpuPercent: 6,
+            hasWindow: true,
+            pids: [4100],
+            startedAt: START - 3_600_000,
+          },
+          {
+            name: 'Code',
+            workingSetBytes: 0.9 * GIB,
+            cpuPercent: 2,
+            hasWindow: true,
+            pids: [4300],
+            startedAt: START - 3_600_000,
+          },
+        ],
+      }),
+    );
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [text('Chrome uses the most memory, 1.5 GB.'), done],
+    ]);
+    await run(built, 'what is using my memory');
+    const told = toldAfter(built, 1);
+    expect(told).toContain('PC check: nothing looks wrong.');
+    expect(told).toContain('chrome: 1.5 GB in 1 process, 6% of the processors.');
+    expect(told).toContain('Code: 922 MB in 1 process, 2% of the processors.');
+    expect(toolNames(built, 1)).not.toContain('apply_fix');
+    expect(s.world.closes).toEqual([]);
+  });
+
   it('closes nothing in read-only mode, though the PC can still be looked at', async () => {
     const s = setup();
     const built = queenFor(
@@ -300,6 +339,25 @@ describe('a fix that does not work', () => {
       .map((entry) => entry.kind)
       .reverse();
     expect(kinds).toEqual(['system.inspect', 'app.close', 'app.forceClose']);
+  });
+
+  // c-win F2, c-cor F1 (P1): some of the processes of the program ended and some did not: the model is told that part of it closed, and the user is not told that nothing was done.
+  it('is told as a program that was closed in part when some of its processes ended and some did not, with the way to force the rest', async () => {
+    const s = setup();
+    s.world.closeBehaviour = () =>
+      Promise.resolve<CloseOutcome>({ status: 'still-running', ended: 2 });
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [text('Part of chrome closed.'), done],
+    ]);
+    await run(built);
+    const told = toldAfter(built, 2);
+    expect(told).toContain('Close chrome: part of it closed, but it is still running.');
+    expect(told).not.toContain('it did not work');
+    expect(told).toContain('f2: Force chrome to close');
+    expect(steps(built)[1]).toMatchObject({ state: 'failed' });
+    expect(steps(built)[1]?.detail).toMatch(/part of it closed/);
   });
 
   it('is forced only when the user approves that, and only that program', async () => {
@@ -377,6 +435,33 @@ describe('a complaint about the PC', () => {
     expect(off.queen.port.takes('why is my pc so slow')).toBe(false);
     // What the list of the Queen takes is taken whatever the doctor says.
     expect(off.queen.port.takes('open notepad')).toBe(true);
+  });
+
+  // c-wire F2: `system-info` is sure of "what is using my memory" (0.95), and a request that a command is sure of is not the Queen's unless a family claims it.
+  it('claims "what is using my memory" from system-info while the doctor is on, and no question of a figure, and nothing while it is off', () => {
+    const on = queenFor(setup(), []);
+    for (const words of [
+      'what is using my memory',
+      "what's using all my ram",
+      'which program is eating my memory',
+      'which app uses the most memory',
+    ]) {
+      expect(on.queen.port.claims(words, 'system-info'), words).toBe(true);
+    }
+    for (const words of [
+      'how much RAM do I have',
+      "what's my cpu usage",
+      'system info',
+      'check my pc',
+      'my computer is slow',
+    ]) {
+      expect(on.queen.port.claims(words, 'system-info'), words).toBe(false);
+    }
+    // Only the command that knows the whole PC is asked about: another command that is sure of such words keeps them.
+    expect(on.queen.port.claims('what is using my memory', 'notes-add')).toBe(false);
+
+    const off = queenFor(setup(), [], { settings: { doctor: { enabled: false } } });
+    expect(off.queen.port.claims('what is using my memory', 'system-info')).toBe(false);
   });
 
   it('is not taken when tasks are off, or when no model could plan it, whatever it says', () => {
@@ -556,5 +641,124 @@ describe('the tools and their modules, one by one', () => {
     expect(result).toMatchObject({ failed: true });
     expect(JSON.stringify(result.cards)).toContain('read-only mode may be on');
     expect(s.world.closes).toEqual([]);
+  });
+
+  it('asks the task for the hold of the helper as the fix begins, gives the helper the signal that it makes and lets it go (c-sec F1)', async () => {
+    const s = setup();
+    await s.service.diagnose('task:task-1', new AbortController().signal);
+    const apply = family(s).modules.find((module) => module.id === 'doctor-apply');
+    if (apply === undefined) throw new Error('no module');
+    const events: string[] = [];
+    const mode = new AbortController();
+    s.world.closeBehaviour = (_request, given) => {
+      events.push(given === mode.signal ? 'helper, held to the mode' : 'helper, not held');
+      return Promise.resolve<CloseOutcome>({ status: 'closed' });
+    };
+    const result = await apply.run(
+      { scope: 'task:task-1', id: 'f1', kind: 'close-app', name: 'chrome' },
+      {
+        ...runContext(),
+        holdEffect: () => {
+          events.push('hold');
+          return {
+            signal: mode.signal,
+            endedByMode: () => false,
+            release: () => {
+              events.push('release');
+            },
+          };
+        },
+      },
+    );
+    expect(result).not.toHaveProperty('failed');
+    expect(events).toEqual(['hold', 'helper, held to the mode', 'release']);
+  });
+
+  it('ends the helper of an approved fix when read-only mode is switched on after it was handed the job and before it closed anything, and says that it may be done in part (c-sec F1)', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [text('It was stopped.'), done],
+    ]);
+    let closed = false;
+    let given: AbortSignal | undefined;
+    s.world.closeBehaviour = (_request, signalOfHelper) => {
+      given = signalOfHelper;
+      return new Promise<CloseOutcome>((resolve, reject) => {
+        // The user switches read-only mode on while PowerShell starts: nothing has been closed yet.
+        built.settings.guardian.readOnly = true;
+        // A helper that is not ended goes on to close the program a moment later.
+        const timer = setTimeout(() => {
+          closed = true;
+          resolve({ status: 'closed' });
+        }, 500);
+        signalOfHelper.addEventListener(
+          'abort',
+          () => {
+            clearTimeout(timer);
+            reject(signalOfHelper.reason as Error);
+          },
+          { once: true },
+        );
+      });
+    };
+    await run(built);
+
+    expect(given?.aborted).toBe(true);
+    expect(closed).toBe(false);
+    expect(s.world.closes).toHaveLength(1);
+    expect(toldAfter(built, 2)).toContain('may have been done in part');
+    expect(steps(built)[1]).toMatchObject({ state: 'failed' });
+    // It is not tried again.
+    expect(s.service.proposal('task:id-1', 'f1')?.status).toBe('unknown');
+  });
+
+  // c-wire F1 (P1): Guardian does not wait for a step when everything is stopped (a stop is not to be delayed), so what the doctor says of a fix that it was cut in the middle of was
+  // thrown away with the step, and the user was told only that the task was stopped. The step that was being done when the stop came is told as one that may be done in part.
+  it('tells the user, when everything is stopped while a fix is being carried out, that it may be done in part, and the model that it is not to be tried again', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+    ]);
+    let given: AbortSignal | undefined;
+    s.world.closeBehaviour = (_request, signalOfHelper) => {
+      given = signalOfHelper;
+      return new Promise<CloseOutcome>((_resolve, reject) => {
+        // Esc is pressed while the helper is closing the program.
+        built.stop.trigger('esc');
+        signalOfHelper.addEventListener('abort', () => reject(signalOfHelper.reason as Error), {
+          once: true,
+        });
+        if (signalOfHelper.aborted) reject(signalOfHelper.reason as Error);
+      });
+    };
+    await run(built);
+
+    expect(given?.aborted).toBe(true);
+    expect(s.world.closes).toHaveLength(1);
+    const step = steps(built)[1];
+    expect(step?.state).toBe('stopped');
+    expect(step?.summary).toBe(
+      'Close chrome: stopped while it was being done, so it may be done in part',
+    );
+    expect(s.service.proposal('task:id-1', 'f1')?.status).toBe('unknown');
+  });
+
+  it('says only that the task was stopped when everything is stopped before a fix was begun', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+    ]);
+    built.approvals.autoAnswer = null;
+    built.approvals.onAsk = (asked) => {
+      if (asked.prompt.title === 'Close chrome') built.stop.trigger('esc');
+      else asked.answer('approved');
+    };
+    await run(built);
+    expect(s.world.closes).toEqual([]);
+    expect(steps(built)[1]?.summary).toBe('Close chrome: stopped');
   });
 });

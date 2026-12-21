@@ -60,9 +60,21 @@ export interface UndoJournalDeps {
   now: () => number;
 }
 
+/** Where a change was admitted: whether in a private session, and which one. A session that ended since is known by it, whatever the change has come to. */
+export interface JournalOrigin {
+  private: boolean;
+  /** How many private sessions had ended when the change was admitted. */
+  ended: number;
+}
+
 export interface UndoJournal {
-  /** Writes the batch, whole. False when it could not be (and then nothing may be moved). */
-  begin(batch: UndoBatch): Promise<boolean>;
+  /** Where a change that is being admitted now comes from: taken before the first thing is awaited, and given to `begin` with the batch. */
+  origin(): JournalOrigin;
+  /**
+   * Writes the batch, whole. False when it could not be (and then nothing may be moved), and for a change that was admitted in a private session that has ended since: it is a record
+   * of no session that is, and nothing of it is written or kept. A change without an origin is taken as admitted now.
+   */
+  begin(batch: UndoBatch, origin?: JournalOrigin): Promise<boolean>;
   /** Writes what the batch has come to. */
   save(batch: UndoBatch): Promise<boolean>;
   /** The newest batch that has something to take back, or null. */
@@ -79,7 +91,15 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   const inMemory = new Map<string, UndoBatch>();
   /** The batches that were begun in a private session, whatever came after. */
   const privateIds = new Set<string>();
+  /**
+   * The batches of private sessions that have ended. A change that was under way when its session ended goes on to say what it comes to, and what it says is nobody's record: it is
+   * dropped, and is never written to the disk (where the names of the files that a private session moved would stay) nor kept in memory for an undo that nobody was promised.
+   */
+  const endedIds = new Set<string>();
+  /** How many private sessions have ended: what tells a change that was admitted in one of them. */
+  let ended = 0;
 
+  const originNow = (): JournalOrigin => ({ private: deps.isPrivate(), ended });
   const copy = (value: UndoBatch): UndoBatch => structuredClone(value);
 
   const prune = (file: JournalFile): void => {
@@ -88,6 +108,7 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   };
 
   const write = async (value: UndoBatch): Promise<boolean> => {
+    if (endedIds.has(value.id)) return true;
     if (privateIds.has(value.id)) {
       inMemory.set(value.id, copy(value));
       return true;
@@ -106,8 +127,12 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   };
 
   return {
-    async begin(value) {
-      if (deps.isPrivate()) privateIds.add(value.id);
+    origin: originNow,
+
+    async begin(value, origin = originNow()) {
+      // A change that was admitted in a private session that has ended since, and was only now begun, is no record of any session that there is: it is not begun, and nothing of it is kept.
+      if (origin.private && origin.ended !== ended) return false;
+      if (origin.private || deps.isPrivate()) privateIds.add(value.id);
       return write(value);
     },
 
@@ -129,6 +154,8 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
     },
 
     endPrivateSession() {
+      ended += 1;
+      for (const id of privateIds) endedIds.add(id);
       inMemory.clear();
       privateIds.clear();
     },

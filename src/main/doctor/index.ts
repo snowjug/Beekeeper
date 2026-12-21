@@ -20,6 +20,8 @@ export interface DoctorOptions {
   logger: Logger;
   /** Whether the doctor is switched on (Settings > Doctor), asked at every use. */
   enabled: () => boolean;
+  /** Whether the user switched on the internet checks (Settings > Doctor), asked at every use: a ping of the router, the lookup of a Microsoft test name and a small page of it. Off when not given. */
+  internetChecks?: () => boolean;
   /** The process ids of this program (its main process and its helpers): never counted, never closed. */
   selfPids: () => readonly number[];
   /** The process id of the main process: the programs that are read leave out what started the helpers. Default: this process. */
@@ -33,6 +35,8 @@ export interface DoctorOptions {
   now?: () => number;
   /** Waits, and ends at once with the reason of the stop when it is stopped. Default: really waits. */
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  /** Runs something once after a while, and gives the way to call it off. Default: a timer that does not keep the program alive. */
+  later?: (milliseconds: number, run: () => void) => () => void;
   /** The runner of the helper scripts, when the caller has one that it wants to use. */
   runner?: PowerShellRunner;
 }
@@ -62,6 +66,15 @@ function waitFor(milliseconds: number, signal: AbortSignal): Promise<void> {
   });
 }
 
+/** Runs something once after a while. The timer does not keep the program alive, and the way that is given calls it off. */
+function runLater(milliseconds: number, run: () => void): () => void {
+  const timer = setTimeout(run, milliseconds);
+  timer.unref();
+  return () => {
+    clearTimeout(timer);
+  };
+}
+
 function cacheDirOf(env: NodeJS.ProcessEnv): string | undefined {
   const localAppData = getEnv(env, 'LOCALAPPDATA');
   return localAppData === undefined || localAppData === ''
@@ -88,18 +101,21 @@ export function createDoctor(options: DoctorOptions): Doctor {
     selfPids: options.selfPids,
     selfName: options.selfName,
   });
+  const internetChecks = options.internetChecks ?? ((): boolean => false);
   const service = createDoctorService({
     collectors: createCollectors({ runner, now, selfPid: options.selfPid ?? process.pid }),
     fixes: createFixPorts({ runner, policy, logger: options.logger }),
     policy,
     enabled: options.enabled,
+    internetChecks,
     now,
     sleep: options.sleep ?? waitFor,
+    later: options.later ?? runLater,
     newId: options.newId,
     logger: options.logger,
   });
   return {
     service,
-    family: createDoctorTools({ service, enabled: options.enabled }),
+    family: createDoctorTools({ service, enabled: options.enabled, internetChecks }),
   };
 }

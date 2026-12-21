@@ -703,10 +703,12 @@ export function bootstrap(mainDir: string): AppContext {
   declineWhenBarHides({ assistant, confirmations });
   // What an agent changed and can be put back (GU-18): kept in memory, put back only when the user asks in Settings > Guardian, held to read-only mode and to the protected
   // places, written to the audit log, and forgotten with a private session. The effects that it can put back are those of the commands (the volume, the brightness, notes, timers).
+  // Read-only mode is asked at every call that an undo makes (and before it begins), so a mode that comes on while the volume is being put back ends it there.
+  const readOnlyNow = (): boolean => settings.get().guardian.readOnly;
   const rollback = new RollbackRegistry({
-    handlers: () => createUndoHandlers(() => services),
+    handlers: () => createUndoHandlers(() => services, readOnlyNow),
     audit: () => guardianCore.audit(),
-    readOnly: () => settings.get().guardian.readOnly,
+    readOnly: readOnlyNow,
     protectedPaths: () => protectedRoots,
     isPrivate: () => privateSession.isOn(),
     stop,
@@ -732,6 +734,7 @@ export function bootstrap(mainDir: string): AppContext {
     resourcesDir: paths.resourcesDir,
     logger,
     enabled: () => settings.get().doctor.enabled,
+    internetChecks: () => settings.get().doctor.internetChecks,
     selfPids: () => [process.pid, ...app.getAppMetrics().map((metric) => metric.pid)],
     selfName: basename(process.execPath, '.exe'),
     newId: randomUUID,
@@ -957,12 +960,12 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
-    // The same for the workflows, which also have a switch of the history that a run is kept by.
-    if (
-      next.workflows.enabled !== previous.workflows.enabled ||
-      next.workflows.history !== previous.workflows.history
-    ) {
+    // The same for the workflows. The switch that lets them run, or keep a task, closes the window that is open and takes back what waits; the switch of the history of the runs is told to the history alone, for it
+    // changes nothing of what may be run or kept (a task that finished well stays to be kept, and a keep that is being asked about goes on).
+    if (next.workflows.enabled !== previous.workflows.enabled) {
       workflows.modeChanged();
+    } else if (next.workflows.history !== previous.workflows.history) {
+      workflows.historyChanged();
     }
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
@@ -970,6 +973,9 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
     // A switch of the everyday tools turned: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look.
     if (JSON.stringify(next.tools) !== JSON.stringify(previous.tools)) hiveTools.refresh();
+    // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
+    if (previous.doctor.internetChecks && !next.doctor.internetChecks)
+      doctor.service.stopInternet();
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }

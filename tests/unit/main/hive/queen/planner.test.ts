@@ -20,6 +20,7 @@ import {
   type PlannerDeps,
 } from '@main/hive/queen/planner';
 import { plannerPrompt, toLocalIso } from '@main/hive/queen/prompt';
+import { BUILTIN_ROLES } from '@shared/hive/agents/roles';
 
 const MODEL: ProviderInfo = {
   id: 'ollama',
@@ -633,6 +634,60 @@ describe('a task that fails', () => {
     expect(result.answer).toMatch(/^I stopped after 1 step without finishing/);
     expect(run).toHaveBeenCalledTimes(1);
     expect(requests).toHaveLength(2);
+  });
+
+  it('counts the tool calls that the other agents of the task made with its own: the limit is for the whole task', async () => {
+    const bees = { calls: 0 };
+    const { start, run } = setup(
+      [
+        [call('calculate', { value: '1' }, 'a'), done],
+        [call('calculate', { value: '2' }, 'b'), done],
+      ],
+      () => {
+        // While her first call ran, her bees made three more.
+        bees.calls = 3;
+        return Promise.resolve(outcome());
+      },
+    );
+    const result = await start(
+      { budget: { ...DEFAULT_BUDGET, maxToolCalls: 4 } },
+      control({ others: () => bees.calls }),
+    );
+    // One of her own and three of the bees' are the four that may be made: her second call is not run.
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ state: 'failed', toolCalls: 1 });
+  });
+
+  it('skips a call that it asks for later in the same turn when the other agents used the calls meanwhile', async () => {
+    const bees = { calls: 0 };
+    const { start, run } = setup(
+      [[call('calculate', { value: '1' }, 'a'), call('calculate', { value: '2' }, 'b'), done]],
+      () => {
+        // The first call is the one that hands a part to a bee, which makes three calls of its own.
+        bees.calls = 3;
+        return Promise.resolve(outcome());
+      },
+    );
+    const result = await start(
+      { budget: { ...DEFAULT_BUDGET, maxToolCalls: 4 } },
+      control({ others: () => bees.calls }),
+    );
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ state: 'failed', toolCalls: 1 });
+  });
+
+  it('is done when what the others made leaves it the calls that it used', async () => {
+    const { start, run } = setup([
+      [call('calculate', { value: '1' }, 'a'), done],
+      [call('calculate', { value: '2' }, 'b'), done],
+      [text('Both are done.'), done],
+    ]);
+    const result = await start(
+      { budget: { ...DEFAULT_BUDGET, maxToolCalls: 4 } },
+      control({ others: () => 2 }),
+    );
+    expect(result).toMatchObject({ state: 'succeeded', answer: 'Both are done.', toolCalls: 2 });
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it('stops after the time it may take, a pause not counted', async () => {
@@ -2012,6 +2067,21 @@ describe('the words that tell a model what it is', () => {
     expect(plannerPrompt({ ...options, context: '' })).not.toContain('use_screen');
     expect(plannerPrompt({ ...options, context: '', screen: false })).not.toContain('use_screen');
     expect(plannerPrompt({ ...options, context: '', guide: true })).not.toContain('use_screen');
+  });
+
+  it('tells a model that has bees to hand parts over together only when one of them changes nothing', () => {
+    const options = {
+      now: NOW,
+      style: { personality: 'balanced' as const, instructions: '' },
+      context: '',
+    };
+    const bee = (id: string) => BUILTIN_ROLES.filter((role) => role.id === id);
+    expect(plannerPrompt({ ...options, team: bee('worker') })).toContain('the delegate tool');
+    expect(plannerPrompt({ ...options, team: bee('worker') })).not.toContain('delegate_many');
+    expect(plannerPrompt({ ...options, team: [...bee('worker'), ...bee('scout')] })).toContain(
+      'delegate_many',
+    );
+    expect(plannerPrompt({ ...options })).not.toContain('delegate_many');
   });
 
   it('tells a model that is only to guide that it cannot act, and how to show the user what to do', () => {

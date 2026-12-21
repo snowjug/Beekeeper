@@ -1,4 +1,5 @@
 import { isGuideOnly } from '@shared/guardian/policy';
+import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { useController, useSetter, useView } from '../context';
 import { hasToolModel } from '../lib/agent';
@@ -31,7 +32,12 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'sparkle',
     title: 'Where what it finds goes',
-    text: 'To the language model that plans the task: with a model in the cloud it leaves this PC, with one on this PC it does not. Beekeeper does not keep it after the task.',
+    text: 'To the language model that plans the task: with a model in the cloud it leaves this PC, with one on this PC it does not. What it finds is forgotten when the task ends, when you switch the doctor off, and half an hour after it was found. What the answer of the task says of it stays with the finished task, in memory only (the last ten tasks, and none in a private session), until Beekeeper ends.',
+  },
+  {
+    icon: 'wifi',
+    title: 'What it asks on the internet',
+    text: `Nothing, unless you switch on “Let the check test the internet too”: then, when you say that the internet does not work, the check asks your router to answer and one address of Microsoft, the one that Windows itself uses to tell whether you are online (${INTERNET_CHECK_HOST}), for its name and a small page. It sends nothing of yours, and no other address is ever asked.`,
   },
 ];
 
@@ -101,6 +107,14 @@ export function DoctorSection() {
             ) : undefined
           }
         />
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Let the check test the internet too"
+            description={`When you say that the internet does not work, the check can also ask your router to answer, look up the name of ${INTERNET_CHECK_HOST} (the address that Windows itself uses to tell whether you are online) and fetch a small page from it. Microsoft sees this PC’s internet address and the time, as it does for Windows itself; nothing of yours is sent. Off, the check only reads what Windows already knows and sends nothing.`}
+            checked={doctor.internetChecks}
+            onChange={(on) => setDoctor('internetChecks', on)}
+          />
+        ) : null}
       </SettingsGroup>
 
       <SettingsGroup title="What it does and does not do">

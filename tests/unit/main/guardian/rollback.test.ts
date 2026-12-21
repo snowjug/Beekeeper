@@ -134,6 +134,23 @@ describe('recording what can be put back', () => {
     registry.forgetPrivate();
     expect(registry.list().map((view) => view.id)).toEqual(['r1']);
   });
+
+  it('keeps nothing of a change that a private session made when the session is over by the time that it is recorded: it was to be forgotten with it', () => {
+    const { registry, state } = harness();
+    // A task that began in the private session and finishes a step after the session has ended.
+    expect(
+      registry.record({ kind: 'note-added', data: { noteId: 'late' }, taskId: 't', private: true }),
+    ).toBeNull();
+    expect(registry.list()).toEqual([]);
+    // While the session lasts it is kept (and forgotten when the session ends), as before.
+    state.isPrivate = true;
+    expect(
+      registry.record({ kind: 'note-added', data: { noteId: 'now' }, taskId: 't', private: true }),
+    ).toMatchObject({ state: 'ready' });
+    state.isPrivate = false;
+    registry.forgetPrivate();
+    expect(registry.list()).toEqual([]);
+  });
 });
 
 describe('putting a change back', () => {
@@ -232,7 +249,7 @@ describe('putting a change back', () => {
   });
 
   it('is refused when read-only mode was switched on while it waited for the undo before it', async () => {
-    const { registry, volume, state, records } = harness();
+    const { registry, volume, state, records, stop } = harness();
     registry.record({ kind: 'volume', data: VOLUME });
     registry.record({ kind: 'note-added', data: { noteId: 'n1' } });
     let release: () => void = () => undefined;
@@ -252,6 +269,57 @@ describe('putting a change back', () => {
     expect(registry.list().find((view) => view.id === 'r2')?.state).toBe('ready');
     // Only the change that began before the mode was switched on was written to the log.
     expect(records.filter((record) => record.type === 'system')).toHaveLength(1);
+    // No stop is left holding on to an undo that is over, whichever way it ended.
+    expect(stop.pending).toBe(0);
+  });
+
+  it('is refused when read-only mode was switched on while the change was looked at, and nothing is changed', async () => {
+    const { registry, volume, state, records } = harness();
+    registry.record({ kind: 'volume', data: VOLUME });
+    let release: (verdict: Verdict) => void = () => undefined;
+    volume.verify.mockImplementationOnce(
+      () =>
+        new Promise<Verdict>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const asked = registry.undo('r1');
+    await vi.waitFor(() => expect(volume.verify).toHaveBeenCalled());
+    state.readOnly = true;
+    release('as-left');
+    expect(await asked).toMatchObject({
+      ok: false,
+      reason: 'read-only',
+      message: 'Read-only mode is on, so nothing was changed.',
+      entry: { state: 'ready' },
+    });
+    expect(volume.undo).not.toHaveBeenCalled();
+    // The log says that it was asked for and that it was not done.
+    expect(records.filter((record) => record.type === 'result')).toMatchObject([
+      { outcome: 'cancelled' },
+    ]);
+    state.readOnly = false;
+    expect(await registry.undo('r1')).toMatchObject({ ok: true });
+  });
+
+  it('says that it was stopped part of the way when read-only mode came on while it was being put back', async () => {
+    const { registry, volume, state, records } = harness();
+    registry.record({ kind: 'volume', data: VOLUME });
+    volume.undo.mockImplementationOnce(() => {
+      state.readOnly = true;
+      return Promise.reject(new Error('Read-only mode is on.'));
+    });
+    expect(await registry.undo('r1')).toMatchObject({
+      ok: false,
+      reason: 'read-only',
+      message:
+        'Read-only mode came on while it was being put back. Part of it may be back: look at how it stands.',
+      entry: { state: 'failed' },
+    });
+    expect(records.filter((record) => record.type === 'result')).toMatchObject([
+      { outcome: 'cancelled' },
+    ]);
+    expect(JSON.stringify(records)).not.toContain('Read-only mode is on.');
   });
 
   it('refuses a move whose places Beekeeper protects, before it looks at anything', async () => {
@@ -335,6 +403,82 @@ describe('putting a change back', () => {
     });
   });
 
+  it('is stopped while it waits for the undo before it, and does nothing when its turn comes', async () => {
+    const note = {
+      verify: vi.fn<VerifyFn>(() => Promise.resolve('as-left')),
+      undo: vi.fn<UndoFn>(() => Promise.resolve()),
+    };
+    const { registry, volume, stop, records } = harness({
+      handlers: (base) => ({ ...base, 'note-added': note }),
+    });
+    registry.record({ kind: 'volume', data: VOLUME });
+    registry.record({ kind: 'note-added', data: { noteId: 'n1' } });
+    let release: (verdict: Verdict) => void = () => undefined;
+    volume.verify.mockImplementationOnce(
+      () =>
+        new Promise<Verdict>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const first = registry.undo('r1');
+    const second = registry.undo('r2');
+    await vi.waitFor(() => expect(volume.verify).toHaveBeenCalled());
+
+    stop.trigger('esc');
+    release('as-left');
+
+    expect(await first).toMatchObject({ ok: false, reason: 'stopped', entry: { state: 'ready' } });
+    expect(await second).toMatchObject({ ok: false, reason: 'stopped', entry: { state: 'ready' } });
+    expect(volume.undo).not.toHaveBeenCalled();
+    expect(note.verify).not.toHaveBeenCalled();
+    expect(note.undo).not.toHaveBeenCalled();
+    // An undo that never began is not written to the log, and no stop is left holding on to either.
+    expect(records.filter((record) => record.type === 'system')).toHaveLength(1);
+    expect(stop.pending).toBe(0);
+    // Both are as they were, and can be asked for again.
+    expect(await registry.undo('r2')).toMatchObject({ ok: true });
+  });
+
+  it('does not go on to the next change of a task once it was stopped', async () => {
+    const stopHere = vi.fn<VerifyFn>(() => Promise.resolve('as-left'));
+    const later = harness({
+      handlers: (base) => ({
+        ...base,
+        'note-added': { verify: stopHere, undo: () => Promise.resolve() },
+      }),
+    });
+    stopHere.mockImplementationOnce(() => {
+      later.stop.trigger('esc');
+      return Promise.resolve('as-left');
+    });
+    later.registry.record({ kind: 'volume', data: VOLUME, taskId: 't' });
+    later.registry.record({ kind: 'note-added', data: { noteId: 'n1' }, taskId: 't' });
+
+    // The last change is put back first: it is stopped, and the one before it is not even looked at.
+    const results = await later.registry.undoTask('t');
+
+    expect(results).toMatchObject([{ ok: false, reason: 'stopped' }]);
+    expect(later.volume.verify).not.toHaveBeenCalled();
+    expect(later.volume.undo).not.toHaveBeenCalled();
+    expect(later.registry.list().map((view) => view.state)).toEqual(['ready', 'ready']);
+  });
+
+  it('does not go on either when the stop came between two changes of a task: the whole of it is held by the stop', async () => {
+    const world = harness();
+    world.registry.record({ kind: 'volume', data: VOLUME, taskId: 't' });
+    world.registry.record({ kind: 'note-added', data: { noteId: 'n1' }, taskId: 't' });
+    world.registry.onChange((list) => {
+      if (list.some((view) => view.state === 'undone')) world.stop.trigger('esc');
+    });
+
+    const results = await world.registry.undoTask('t');
+
+    expect(results).toMatchObject([{ ok: true }, { ok: false, reason: 'stopped' }]);
+    expect(world.volume.verify).not.toHaveBeenCalled();
+    expect(world.registry.list().map((view) => view.state)).toEqual(['undone', 'ready']);
+    expect(world.stop.pending).toBe(0);
+  });
+
   it('puts back one change at a time, in the order that it was asked', async () => {
     const order: string[] = [];
     let release: () => void = () => undefined;
@@ -380,6 +524,88 @@ describe('putting a change back', () => {
       'verify note',
       'undo note',
     ]);
+  });
+
+  it('forgets a private change whose undo waits for its turn or is under way when the session ends, as soon as that undo is over, however it ends', async () => {
+    const note = {
+      verify: vi.fn<VerifyFn>(() => Promise.resolve('as-left')),
+      undo: vi.fn<UndoFn>(() => Promise.resolve()),
+    };
+    const { registry, volume, state, stop } = harness({
+      handlers: (base) => ({ ...base, 'note-added': note }),
+    });
+    registry.record({ kind: 'note-added', data: { noteId: 'public' } });
+    state.isPrivate = true;
+    registry.record({ kind: 'volume', data: VOLUME });
+    registry.record({ kind: 'note-added', data: { noteId: 'private' } });
+    state.isPrivate = false;
+    let release: (verdict: Verdict) => void = () => undefined;
+    volume.verify.mockImplementationOnce(
+      () =>
+        new Promise<Verdict>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const running = registry.undo('r2');
+    const waiting = registry.undo('r3');
+    await vi.waitFor(() => expect(volume.verify).toHaveBeenCalled());
+
+    // The private session ends while the one is looked at and the other waits: neither is taken from under the undo, and both are to go.
+    registry.forgetPrivate();
+    expect(registry.list().map((view) => [view.id, view.state])).toEqual([
+      ['r3', 'undoing'],
+      ['r2', 'undoing'],
+      ['r1', 'ready'],
+    ]);
+    stop.trigger('esc');
+    release('as-left');
+    expect(await running).toMatchObject({ ok: false, reason: 'stopped' });
+    expect(await waiting).toMatchObject({ ok: false, reason: 'stopped' });
+
+    // Neither stays on the list, and nothing of it can be asked for again; a change that was not private is as it was.
+    expect(registry.list().map((view) => view.id)).toEqual(['r1']);
+    expect(await registry.undo('r3')).toMatchObject({ ok: false, reason: 'unknown' });
+    expect(note.undo).not.toHaveBeenCalled();
+  });
+
+  it('forgets a private change that is put back after its session has ended: it is not left on the list as undone', async () => {
+    const { registry, volume, state } = harness();
+    state.isPrivate = true;
+    registry.record({ kind: 'volume', data: VOLUME });
+    state.isPrivate = false;
+    let release: () => void = () => undefined;
+    volume.undo.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const running = registry.undo('r1');
+    await vi.waitFor(() => expect(volume.undo).toHaveBeenCalled());
+    registry.forgetPrivate();
+    release();
+
+    expect(await running).toMatchObject({ ok: true });
+    expect(registry.list()).toEqual([]);
+  });
+
+  it('leaves a change that is not private on the list when an undo of it is under way as the session ends', async () => {
+    const { registry, volume } = harness();
+    registry.record({ kind: 'volume', data: VOLUME });
+    let release: () => void = () => undefined;
+    volume.undo.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const running = registry.undo('r1');
+    await vi.waitFor(() => expect(volume.undo).toHaveBeenCalled());
+    registry.forgetPrivate();
+    release();
+
+    expect(await running).toMatchObject({ ok: true });
+    expect(registry.list().map((view) => [view.id, view.state])).toEqual([['r1', 'undone']]);
   });
 
   it('says that the same change is not put back twice at once', async () => {
@@ -436,7 +662,7 @@ describe('putting a change back', () => {
 describe('putting back everything that a task changed', () => {
   it('goes from the last change to the first, goes past one that cannot be put back, and leaves other tasks alone', async () => {
     const order: string[] = [];
-    const { registry } = harness({
+    const { registry, stop } = harness({
       handlers: () => ({
         'note-added': {
           verify: (data) => {
@@ -462,6 +688,8 @@ describe('putting back everything that a task changed', () => {
     ]);
     expect(order).toEqual(['verify n3', 'undo n3', 'verify n2', 'verify n1', 'undo n1']);
     expect(registry.list().find((view) => view.taskId === 'run-2')?.state).toBe('ready');
+    // The stop no longer holds on to the task when all of it is done.
+    expect(stop.pending).toBe(0);
   });
 
   it('can be told to stop at the first change that cannot be put back', async () => {

@@ -78,6 +78,27 @@ describe('a move that replaces nothing and copies nothing', () => {
     });
     expect(await failing.move('C:\\a.pdf', 'C:\\b.pdf')).toBe('failed');
   });
+
+  it('is not made when the last word says no, and the last word is asked once, right before the call', async () => {
+    const raw = windows(null);
+    const port = noReplaceMoveOver(raw.native);
+    expect(await port.move('C:\\a.pdf', 'C:\\b\\a.pdf', () => false)).toBe('held');
+    expect(raw.calls).toEqual([]);
+    let asked = 0;
+    const yes = () => {
+      asked += 1;
+      return true;
+    };
+    expect(await port.move('C:\\a.pdf', 'C:\\b\\a.pdf', yes)).toBe('moved');
+    expect(asked).toBe(1);
+    expect(raw.calls).toHaveLength(1);
+    // A last word that cannot be told is no word: nothing is moved.
+    const unsure = () => {
+      throw new Error('the settings cannot be read');
+    };
+    expect(await port.move('C:\\c.pdf', 'C:\\b\\c.pdf', unsure)).toBe('failed');
+    expect(raw.calls).toHaveLength(1);
+  });
 });
 
 describe('the move of this PC', () => {
@@ -118,5 +139,30 @@ describe('the move of this PC', () => {
       load: () => Promise.reject(new Error('the module is missing')),
     });
     expect(await port.move('C:\\a.pdf', 'C:\\b\\a.pdf')).toBe('failed');
+  });
+
+  it('asks the last word after the native module is loaded, so that a stop that came while it loaded is heard', async () => {
+    const raw = windows(null);
+    let allowed = true;
+    let release = () => {};
+    const loaded = new Promise<KoffiLike>((resolve) => {
+      release = () => {
+        resolve({
+          load: () => ({
+            func: (definition: string) =>
+              definition.includes('MoveFileExW') ? raw.native.moveFileExW : raw.native.getLastError,
+          }),
+        });
+      };
+    });
+    const port = createLazyNoReplaceMove({ platform: 'win32', load: () => loaded });
+    const moving = port.move('C:\\a.pdf', 'C:\\b\\a.pdf', () => allowed);
+    allowed = false;
+    release();
+    expect(await moving).toBe('held');
+    expect(raw.calls).toEqual([]);
+    // The next move, with the module loaded, is made when the last word says yes.
+    expect(await port.move('C:\\a.pdf', 'C:\\b\\a.pdf', () => true)).toBe('moved');
+    expect(raw.calls).toHaveLength(1);
   });
 });

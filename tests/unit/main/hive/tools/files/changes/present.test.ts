@@ -113,6 +113,52 @@ describe('the lines that say what a plan would do', () => {
     );
     expect(shownText(long, 60).length).toBeLessThan(long.length);
   });
+
+  it.each([
+    '![](x)',
+    '[Invoices](Tax)',
+    '`ticks`',
+    '``',
+    'www.example.com',
+    '# heading',
+    '1. item',
+    '+ item',
+    '_under_score_',
+    '~~gone~~',
+    '&lt;b&gt;x&lt;b&gt;',
+    '**loud**',
+    '[x](y)'.repeat(20),
+    '',
+  ])('shows the folder %j of a rule as text, in a code span, and not as markup', (name) => {
+    const plan = planOf([{ name, count: 1 }]);
+    expect(planLines(plan)).toBe(
+      `- ${codeSpan(shownText(name, 60))} · 1 file · new folder: ${codeSpan(shownText(`${name.toLowerCase()}-1.dat`, 60))}`,
+    );
+  });
+
+  it('keeps the folders that the engine makes bold: the kinds, the months, and a kind that is named for the sorted folder', () => {
+    const lines = planLines(
+      planOf([
+        { name: 'Documents', count: 3 },
+        { name: '2026-11', count: 2 },
+        { name: 'Downloads (sorted)', count: 1 },
+        { name: 'Zażółć gęślą', count: 1 },
+      ]),
+    ).split('\n');
+    expect(lines.map((line) => line.slice(0, line.indexOf(' ·')))).toEqual([
+      '- **Documents**',
+      '- **2026-11**',
+      '- **Downloads (sorted)**',
+      '- **Zażółć gęślą**',
+    ]);
+  });
+
+  it('cuts the name of a folder that is long, and shows it as text', () => {
+    const name = 'x'.repeat(80);
+    const shown = planLines(planOf([{ name, count: 1 }])).split(' ·')[0];
+    expect(shown).toBe(`- **${shownText(name, 60)}**`);
+    expect(shownText(name, 60).length).toBeLessThan(name.length);
+  });
 });
 
 describe('what is left where it is, in words', () => {
@@ -313,6 +359,7 @@ describe('what is said of a change that was taken back', () => {
 
   it.each([
     ['nothing', 'neutral', 'info', 'There is nothing to undo'],
+    ['not-the-last', 'warning', 'info', 'That is not the last change any more'],
     ['stopped', 'neutral', 'stop', 'Stopped'],
     ['no-record', 'error', 'error', 'I changed nothing'],
     ['failed', 'error', 'error', 'Something went wrong'],
@@ -338,6 +385,8 @@ describe('what is said when something holds changes back or there is no plan', (
 
   it.each([
     [{ ok: false, reason: 'no-such-folder' }, 'neutral', 'search', "I don't sort that folder"],
+    [{ ok: false, reason: 'no-rules' }, 'neutral', 'settings', 'You have no rules yet'],
+    [{ ok: false, reason: 'rules-elsewhere' }, 'neutral', 'info', 'Your rules are for Downloads'],
     [{ ok: false, reason: 'protected' }, 'warning', 'lock', 'That folder is protected'],
     [{ ok: false, reason: 'not-local' }, 'warning', 'warning', 'That folder is not on this PC'],
     [{ ok: false, reason: 'stopped' }, 'neutral', 'stop', 'Stopped'],
@@ -350,6 +399,19 @@ describe('what is said when something holds changes back or there is no plan', (
       icon,
       title,
     });
+  });
+
+  it('says what to do about the rules, when there are none and when they are asked for another folder', () => {
+    expect(
+      status(planRefusalCard(ctx, { ok: false, reason: 'no-rules' }, ['Downloads'])).detail,
+    ).toBe(
+      'Add them in Settings > Tools: a folder, and the kinds of file or the words in a name that go to it.',
+    );
+    expect(
+      status(planRefusalCard(ctx, { ok: false, reason: 'rules-elsewhere' }, ['Downloads'])).detail,
+    ).toBe(
+      'The rules that you wrote sort your Downloads folder. Say "organize my downloads by my rules".',
+    );
   });
 
   it('names the folders that it does sort, when it is asked for one that it does not', () => {

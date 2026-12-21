@@ -114,6 +114,63 @@ const CASES = [
   "$out.proxyEmptyServer = ConvertTo-ProxyWord 1 '' $null",
   "$out.proxyBlankScript = ConvertTo-ProxyWord $null $null '  '",
   '$out.gapNotSupported = Get-GapCode ([System.PlatformNotSupportedException]::new("x"))',
+  // The internet checks: how the answers of a router are summed up (the middle one, and what was lost), which gateway is asked, and a name that is looked up (one of this machine,
+  // and one that is too long to be a name, which fails before anything is asked of anyone).
+  '$out.pingSome = Get-PingSummary @(3, 4, $null, 5)',
+  '$out.pingAll = Get-PingSummary @(3, 4, 5, 6)',
+  '$out.pingNone = Get-PingSummary @($null, $null)',
+  '$out.pingOne = Get-PingSummary @(7)',
+  '$out.pingRounded = Get-PingSummary @(2.6, 2.7)',
+  "$out.firstV4 = (Get-FirstGateway @([System.Net.IPAddress]::Parse('fe80::1'), [System.Net.IPAddress]::Parse('192.168.1.1'))).ToString()",
+  "$out.firstV6 = (Get-FirstGateway @([System.Net.IPAddress]::Parse('fe80::1'))).ToString()",
+  "$out.firstZero = $null -eq (Get-FirstGateway @([System.Net.IPAddress]::Parse('0.0.0.0'), [System.Net.IPAddress]::IPv6Any))",
+  '$out.firstNone = $null -eq (Get-FirstGateway @())',
+  "$found = Invoke-DnsProbe 'localhost' 5000",
+  '$out.lookupFoundOk = $found.Ok',
+  '$out.lookupFound = $found.Json',
+  "$lost = Invoke-DnsProbe ('a' * 300) 5000",
+  '$out.lookupLostOk = $lost.Ok',
+  '$out.lookupLost = $lost.Json',
+  // A process that was found by its id is held by a handle FIRST and read after (c-win F1, c-sec F2). The real handle of this very process, where a handle can be had (on Windows it is the one of
+  // the code of the doctor, compiled here, with the least rights; elsewhere the one that the Process keeps): it is a handle, and what lets it go is asked and does not fail.
+  'Import-DoctorPin',
+  '$ownHandle = Get-ProcessHandle ([System.Diagnostics.Process]::GetCurrentProcess())',
+  '$out.pinOwn = $ownHandle.ToInt64() -ne 0',
+  'Close-ProcessHandle $ownHandle',
+  '$out.pinOwnLetGo = $true',
+  // These stand in for a Process of Windows and for the one function that asks it for its handle, and say in what order they were asked. A refusal is an exception; a getter that fails may also
+  // read as nothing, which is no handle either.
+  'function New-FakeProcess { param($Log, [long]$Began, [string]$Name, [string]$HandleMode) $startTime = [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc).AddMilliseconds($Began).ToLocalTime(); $fake = [pscustomobject]@{ Id = 4242; Log = $Log; HandleMode = $HandleMode }; $fake | Add-Member -MemberType ScriptProperty -Name StartTime -Value ({ $Log.Add("start"); $startTime }.GetNewClosure()); $fake | Add-Member -MemberType ScriptProperty -Name ProcessName -Value ({ $Log.Add("name"); $Name }.GetNewClosure()); return $fake }',
+  'function Get-ProcessHandle { param($Process) $Process.Log.Add("handle"); switch ($Process.HandleMode) { "ok" { return [IntPtr]7 } "zero" { return [IntPtr]::Zero } "nothing" { return $null } "denied" { throw [System.UnauthorizedAccessException]::new("x") } "win32denied" { throw [System.ComponentModel.Win32Exception]::new(5) } "exited" { throw [System.InvalidOperationException]::new("has exited") } } }',
+  '$log = [System.Collections.Generic.List[string]]::new()',
+  "$out.heldSame = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'ok') 1766318400000 'chrome'",
+  '$out.heldSameLog = @($log)',
+  '$log.Clear()',
+  "$out.heldNameCase = Get-HeldTarget (New-FakeProcess $log 1766318400000 'Chrome' 'ok') 1766318400000 'chrome'",
+  '$log.Clear()',
+  "$out.heldOtherStart = Get-HeldTarget (New-FakeProcess $log 1766318460000 'chrome' 'ok') 1766318400000 'chrome'",
+  '$out.heldOtherStartLog = @($log)',
+  '$log.Clear()',
+  "$out.heldOtherName = Get-HeldTarget (New-FakeProcess $log 1766318400000 'firefox' 'ok') 1766318400000 'chrome'",
+  '$out.heldOtherNameLog = @($log)',
+  '$log.Clear()',
+  // No handle: a refusal, a handle that is nothing, a handle that is zero. The process is read all the same, and left alone.
+  "$out.heldDenied = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'denied') 1766318400000 'chrome'",
+  '$out.heldDeniedLog = @($log)',
+  '$log.Clear()',
+  "$out.heldDeniedWin32 = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'win32denied') 1766318400000 'chrome'",
+  '$log.Clear()',
+  "$out.heldNothing = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'nothing') 1766318400000 'chrome'",
+  '$out.heldNothingLog = @($log)',
+  '$log.Clear()',
+  "$out.heldZero = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'zero') 1766318400000 'chrome'",
+  '$log.Clear()',
+  "$out.heldNothingOther = Get-HeldTarget (New-FakeProcess $log 1766318460000 'chrome' 'nothing') 1766318400000 'chrome'",
+  '$log.Clear()',
+  "$out.heldDeniedOther = Get-HeldTarget (New-FakeProcess $log 1766318460000 'chrome' 'denied') 1766318400000 'chrome'",
+  '$log.Clear()',
+  "$out.heldExited = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'exited') 1766318400000 'chrome'",
+  '$out.heldExitedLog = @($log)',
   '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
 ];
 
@@ -238,6 +295,35 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
     },
   },
   {
+    name: 'hold a process that was found by its id by a handle FIRST and read it after, so that its id cannot go to another program in between, and leave alone what is not the one that was measured or cannot be held (c-win F1, c-sec F2)',
+    check: (out) => {
+      // The real handle of this very process is a handle: not nothing and not zero.
+      expect(out['pinOwn']).toBe(true);
+      expect(out['pinOwnLetGo']).toBe(true);
+      // The handle is asked before anything is read of the process, and what was read of it is its start and, only when that was right, its name.
+      expect(out['heldSame']).toBe('held');
+      expect(out['heldSameLog']).toEqual(['handle', 'start', 'name']);
+      expect(out['heldNameCase']).toBe('held');
+      expect([out['heldOtherStart'], out['heldOtherName']]).toEqual(['gone', 'gone']);
+      expect(out['heldOtherStartLog']).toEqual(['handle', 'start']);
+      expect(out['heldOtherNameLog']).toEqual(['handle', 'start', 'name']);
+      // A process that Windows will not let this one hold (a refusal, or a handle that is nothing or zero: a getter that fails may read as nothing) is read all the same, and is told as the one
+      // that was measured (denied) or as none (gone); it is never "held", since a handle that does not exist holds nothing.
+      expect([
+        out['heldDenied'],
+        out['heldDeniedWin32'],
+        out['heldNothing'],
+        out['heldZero'],
+      ]).toEqual(['denied', 'denied', 'denied', 'denied']);
+      expect(out['heldDeniedLog']).toEqual(['handle', 'start', 'name']);
+      expect(out['heldNothingLog']).toEqual(['handle', 'start', 'name']);
+      expect([out['heldDeniedOther'], out['heldNothingOther']]).toEqual(['gone', 'gone']);
+      // A process that has ended when the handle is asked for is gone, and nothing is read of it.
+      expect(out['heldExited']).toBe('gone');
+      expect(out['heldExitedLog']).toEqual(['handle']);
+    },
+  },
+  {
     name: 'tell the moment now, and when a process began, as the same kind of number, and none when it cannot be told',
     check: (out, now) => {
       expect(Math.abs((out['nowMs'] as number) - now)).toBeLessThan(120_000);
@@ -349,6 +435,35 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
     name: 'say that a PC that does not have what is asked (no registry, no COM) is a PC that does not offer it, and not one that refused',
     check: (out) => {
       expect(out['gapNotSupported']).toBe('unsupported');
+    },
+  },
+  {
+    name: 'sum up the answers of a router as how many were asked, how many were lost and how long the middle one took, and say none when none came',
+    check: (out) => {
+      const sum = (key: string): unknown => JSON.parse(out[key] as string);
+      expect(sum('pingSome')).toEqual({ sent: 4, lost: 1, ms: 4 });
+      expect(sum('pingAll')).toEqual({ sent: 4, lost: 0, ms: 4 });
+      expect(sum('pingNone')).toEqual({ sent: 2, lost: 2, ms: null });
+      expect(sum('pingOne')).toEqual({ sent: 1, lost: 0, ms: 7 });
+      expect(sum('pingRounded')).toEqual({ sent: 2, lost: 0, ms: 3 });
+    },
+  },
+  {
+    name: 'ask through an IPv4 gateway when there is one, and through another when there is no other, and through none when all are zeros',
+    check: (out) => {
+      expect([out['firstV4'], out['firstV6']]).toEqual(['192.168.1.1', 'fe80::1']);
+      expect([out['firstZero'], out['firstNone']]).toEqual([true, true]);
+    },
+  },
+  {
+    name: 'look a name up through the resolver, and say that it was found with how long it took, or that it was not, and ask nobody for a name that is too long to be one',
+    check: (out) => {
+      expect(out['lookupFoundOk']).toBe(true);
+      const found = JSON.parse(out['lookupFound'] as string) as { result: string; ms: number };
+      expect(found.result).toBe('ok');
+      expect(found.ms).toBeGreaterThanOrEqual(0);
+      expect(out['lookupLostOk']).toBe(false);
+      expect(JSON.parse(out['lookupLost'] as string)).toEqual({ result: 'failed', ms: null });
     },
   },
 ];

@@ -30,17 +30,17 @@ const FOLDER_WORDS: Readonly<Record<string, string>> = {
 const FOLDER = String.raw`(downloads?|documents|docs|pictures|photos|desktop)`;
 
 const NAMED = new RegExp(
-  String.raw`^${VERB}\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?(?:\s+(?:by|according\s+to)\s+(.+))?$`,
+  String.raw`^${VERB}\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?(?:\s+(?:by|according\s+to|with|using)\s+(.+))?$`,
 );
 const GENERIC = new RegExp(
   String.raw`^${VERB}\s+(?:all\s+)?(?:my\s+|the\s+)?(?:files|folders|stuff|things)(?:\s+(?:by|according\s+to)\s+.+)?$`,
 );
 
-/** How the words say that the files are to be sorted: nothing said is by kind of file. */
-function strategyOf(by: string | undefined): Strategy | null {
-  if (by === undefined) return 'kind';
+/** How the words that follow "by" say that the files are to be sorted, or null when they say nothing that is known. The rules of the user are by their kind where they say nothing. */
+function strategyOf(by: string): Strategy | null {
   const kind = /\b(?:file\s+)?(?:type|kind|extension)s?\b/.test(by);
   const month = /\b(?:month|date|time|when|year)s?\b/.test(by);
+  if (/\brules?\b/.test(by)) return month ? null : 'rules';
   if (kind && month) return 'kind-and-month';
   if (kind) return 'kind';
   if (month) return 'month';
@@ -50,7 +50,8 @@ function strategyOf(by: string | undefined): Strategy | null {
 interface OrganizeSlots {
   /** The folder by the name that the user knows it by, or none when the words did not say. */
   folder: string | undefined;
-  strategy: Strategy;
+  /** How the words say that the files are to be sorted, or none when they did not: the answer is by the rules of the user for Downloads, when there are any, and by kind of file otherwise. */
+  strategy: Strategy | undefined;
 }
 
 export const organizeFilesCommand = defineCommand<OrganizeSlots>({
@@ -64,14 +65,15 @@ export const organizeFilesCommand = defineCommand<OrganizeSlots>({
   match(input) {
     const named = NAMED.exec(input.text);
     if (named !== null) {
-      const strategy = strategyOf(named[2]);
+      const said = named[2];
+      const strategy = said === undefined ? undefined : strategyOf(said);
       const folder = FOLDER_WORDS[named[1] ?? ''];
       return strategy === null || folder === undefined
         ? null
         : { slots: { folder, strategy }, score: 0.96 };
     }
     return GENERIC.test(input.text)
-      ? { slots: { folder: undefined, strategy: 'kind' }, score: 0.9 }
+      ? { slots: { folder: undefined, strategy: undefined }, score: 0.9 }
       : null;
   },
 
@@ -82,7 +84,9 @@ export const organizeFilesCommand = defineCommand<OrganizeSlots>({
     if (held !== null) return { cards: [heldCard(ctx, held)] };
     if (folder === undefined) return { cards: [whichFolderCard(ctx, changes)] };
 
-    const planned = await changes.plan({ folder, strategy }, USER, ctx.signal);
+    // Said or not: the rules that the user wrote for Downloads are used when they asked for them, and when they said nothing and there are some.
+    const way = strategy ?? (folder === 'downloads' && changes.hasRules() ? 'rules' : 'kind');
+    const planned = await changes.plan({ folder, strategy: way }, USER, ctx.signal);
     if (!planned.ok) return { cards: [planRefusalCard(ctx, planned, changes.folders())] };
     const { plan } = planned;
     if (plan.moves.length === 0) {
@@ -205,6 +209,8 @@ export const undoFileChangesCommand = defineCommand<Record<string, never>>({
     const folder = last.root.split(/[\\/]/).at(-1) ?? last.root;
     let result: UndoOutcome | undefined;
     const title = `Put back ${String(last.files)} ${last.files === 1 ? 'file' : 'files'} in ${folder}?`;
+    // The question is about this change, and the yes is for it: when another is the last by then, nothing is put back.
+    const asked = last.id;
     const question = ctx.services.confirm.request({
       action: 'file-changes',
       title,
@@ -213,7 +219,7 @@ export const undoFileChangesCommand = defineCommand<Record<string, never>>({
       confirmLabel: 'Put them back',
       danger: false,
       run: async (signal) => {
-        result = await changes.undo(signal);
+        result = await changes.undo(asked, signal);
       },
       outcome: () => (result === undefined ? undefined : undoneCard(ctx, result)),
     });

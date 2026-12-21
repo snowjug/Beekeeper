@@ -107,7 +107,7 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
   }, 120_000);
 
   it('[DO-03] reads how the PC is connected under Windows PowerShell 5.1: its real adapters, what Windows says that it reaches and whether a proxy is set, and nothing that names the PC', async () => {
-    const reading = await collectors.network(signal);
+    const reading = await collectors.network(signal, { probes: false });
     if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
     const { adapters, connectivity, proxy, gaps } = reading.data;
     expect(gaps, 'a part of the network could not be read').toEqual([]);
@@ -125,7 +125,7 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     }
     // What the helper said holds no name of an adapter or of a network, no address and no name of the PC.
     const text = JSON.stringify(
-      await runner.run('doctor-network', {}, { signal, timeoutMs: 60_000 }),
+      await runner.run('doctor-network', { Probe: 0 }, { signal, timeoutMs: 60_000 }),
     );
     expect(text).not.toContain(hostname());
     for (const [name, entries] of Object.entries(networkInterfaces())) {
@@ -138,6 +138,31 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     }
     expect(text).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
   }, 120_000);
+
+  it('[DO-04] asks the router and the one Microsoft address that Windows asks itself, under Windows PowerShell 5.1, and says in words and numbers how each answered, and nothing of the address', async () => {
+    // This PC is online (a person is at it, and this is run on purpose): the name is found, and the page is the very one that was expected.
+    const reading = await collectors.network(signal, { probes: true });
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { probes, gaps } = reading.data;
+    expect(gaps, 'the helper could not make the internet checks').toEqual([]);
+    expect(probes?.lookup?.result, 'the name of the test address was not found').toBe('ok');
+    expect(probes?.lookup?.ms).toBeGreaterThanOrEqual(0);
+    expect(probes?.fetch?.result, 'the page was not the one that was expected').toBe('ok');
+    expect(probes?.fetch?.ms).toBeGreaterThanOrEqual(0);
+    // A router that is asked four times (one that does not answer a ping says so, and is no fault); none when the PC has no way out to ask through.
+    if (probes?.router !== null && probes?.router !== undefined) {
+      expect(probes.router.sent).toBe(4);
+      expect(probes.router.lost).toBeLessThanOrEqual(4);
+    }
+    // Not asked for, the helper makes none of them.
+    const plain = await collectors.network(signal, { probes: false });
+    expect(plain.status === 'ok' ? plain.data.probes : 'gap').toBeNull();
+    // What the helper said holds no address, no host name and no page.
+    const raw = JSON.stringify(
+      await runner.run('doctor-network', { Probe: 1 }, { signal, timeoutMs: 90_000 }),
+    );
+    expect(raw).not.toMatch(/msftconnecttest|Connect Test|\d+\.\d+\.\d+\.\d+/i);
+  }, 180_000);
 
   it('[WIN-HELPERS] says the same of the helpers that the scripts share under Windows PowerShell 5.1 as under PowerShell 7: numbers with a point, one word for why, a name as hexadecimal', () => {
     const out = runHelperCases({

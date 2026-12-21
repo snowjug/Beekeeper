@@ -3,11 +3,17 @@
  * answers with a plan's pieces; the engine does the asking and the moving. Only the files that are directly in the folder are sorted (what is in a folder in it was put there on
  * purpose), and nothing leaves the folder.
  */
-import { kindOfFileName, type FileKindName } from '@shared/hive/tools/fileKinds';
+import type { DownloadRule } from '@shared/hive/tools/downloadRules';
+import {
+  extensionOfFileName,
+  kindOfFileName,
+  type FileKindName,
+} from '@shared/hive/tools/fileKinds';
+import { foldName } from '@shared/hive/tools/fileQuery';
 import { isTemporaryName, nameProblem } from './names';
 import type { FileFacts, PlanSkip, SkipReason } from './types';
 
-export const STRATEGIES = ['kind', 'month', 'kind-and-month'] as const;
+export const STRATEGIES = ['kind', 'month', 'kind-and-month', 'rules'] as const;
 export type Strategy = (typeof STRATEGIES)[number];
 
 /** How each way of sorting is said to the user. */
@@ -15,6 +21,7 @@ export const STRATEGY_WORDS: Readonly<Record<Strategy, string>> = {
   kind: 'by kind of file',
   month: 'by month',
   'kind-and-month': 'by kind of file and month',
+  rules: 'by your rules, then by kind of file',
 };
 
 /** A file that changed this recently may still be being written. */
@@ -32,11 +39,35 @@ const KIND_FOLDERS: Readonly<Record<FileKindName, string>> = {
 };
 export const OTHER_FOLDER = 'Other';
 
+/** A folder of the engine is never given the name of the folder that is being sorted (that would put `Documents` in `Documents`). */
+function apartFromRoot(folder: string, rootName: string): string {
+  return folder.toLowerCase() === rootName.toLowerCase() ? `${folder} (sorted)` : folder;
+}
+
 /** The folder for a kind of file, by name: the folder that is being sorted is never given a folder of its own name (that would put `Documents` in `Documents`). */
 export function kindFolder(name: string, rootName: string): string {
   const kind = kindOfFileName(name);
-  const folder = kind === null ? OTHER_FOLDER : KIND_FOLDERS[kind];
-  return folder.toLowerCase() === rootName.toLowerCase() ? `${folder} (sorted)` : folder;
+  return apartFromRoot(kind === null ? OTHER_FOLDER : KIND_FOLDERS[kind], rootName);
+}
+
+/**
+ * The folder that the first of the rules of the user that the file fits sends it to, or null when it fits none. A rule that names extensions wants the file to end with one of them, a
+ * rule that names words wants one of them in the name, and a rule that names both wants both; the case of letters and an accent on a Latin letter make no difference. A rule that
+ * says nothing of the files fits none (it would fit every one).
+ */
+export function ruleFolder(name: string, rules: readonly DownloadRule[]): string | null {
+  const extension = extensionOfFileName(name)?.slice(1) ?? null;
+  const folded = foldName(name);
+  for (const rule of rules) {
+    if (rule.extensions.length === 0 && rule.nameContains.length === 0) continue;
+    const kindFits =
+      rule.extensions.length === 0 || (extension !== null && rule.extensions.includes(extension));
+    const nameFits =
+      rule.nameContains.length === 0 ||
+      rule.nameContains.some((word) => folded.includes(foldName(word)));
+    if (kindFits && nameFits) return rule.folder;
+  }
+  return null;
 }
 
 /** `2026-11`, in the time zone of the PC: sorts as the months do, and says the same in every language. */
@@ -51,6 +82,7 @@ export function bucketOf(
   name: string,
   modifiedAt: number,
   rootName: string,
+  rules: readonly DownloadRule[] = [],
 ): string[] {
   switch (strategy) {
     case 'kind':
@@ -59,6 +91,10 @@ export function bucketOf(
       return [monthFolder(modifiedAt)];
     case 'kind-and-month':
       return [kindFolder(name, rootName), monthFolder(modifiedAt)];
+    case 'rules': {
+      const ruled = ruleFolder(name, rules);
+      return [ruled === null ? kindFolder(name, rootName) : apartFromRoot(ruled, rootName)];
+    }
   }
 }
 

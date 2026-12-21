@@ -32,6 +32,12 @@ export type Receipt = {
 export interface ToolUndo<B = unknown> {
   /** What the step will change, as it is now, or null when it cannot be read or there is nothing for the step to change. */
   before(services: CommandServices, signal: AbortSignal): Promise<B | null>;
+  /**
+   * The services as the step is given them, for a receipt that must be what the step itself did and not what is found afterwards: the note that its own call wrote or took away is the
+   * one that the call returned, whatever other notes came or went while the question waited and the step ran. What is seen is put in `before` (the object that `receipt` is given), and
+   * the services are otherwise as they were.
+   */
+  watch?(before: B, services: CommandServices): CommandServices;
   /** The receipt of the step that was done, or null when it cannot be told (it changed nothing, or what it changed cannot be told apart from what else changed). */
   receipt(before: B, services: CommandServices, signal: AbortSignal): Promise<Receipt | null>;
 }

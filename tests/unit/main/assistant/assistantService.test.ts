@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { HistoryEntry } from '@shared/cards';
+import { wantsAction } from '@shared/hive/intent';
 import { taskCardOf, taskStatusOf, type TaskStatus, type TaskView } from '@shared/hive/task';
 import { DEFAULT_SETTINGS, SettingsSchema } from '@shared/settings';
 import { allCommands, createCommandEngine } from '@main/commands';
@@ -28,6 +31,9 @@ import {
   sampleForecast,
 } from '../commands/helpers';
 import { createMemoryFs } from '../system/support';
+import { done, text } from '../hive/tools/support/queenHarness';
+import { queenFor } from '../hive/doctor/queenSupport';
+import { setup as doctorWorld } from '../hive/doctor/support';
 
 /** The same object, with every function of it writing its name in `calls` before it does what it did. */
 function recording<T extends object>(target: T, name: string, calls: string[]): T {
@@ -892,6 +898,71 @@ describe('a request for the Queen', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  // c-wire F2 (P1): "what is using my memory" fits `system-info` at a sure score and was answered by it with the figure of the whole PC, so that the doctor's tools were never reached by the
+  // question that DO-06 is for. With the doctor on, the question of which program uses the PC is the Queen's; a question of a figure stays with the command.
+  describe('a question of which program uses the PC', () => {
+    const asked = async (request: string, doctor = true) => {
+      const world = doctorWorld();
+      const built = queenFor(world, [[text('Chrome holds the most memory.'), done]], {
+        settings: { doctor: { enabled: doctor } },
+      });
+      const { service, effects } = setup({ queen: built.queen.port });
+      const result = await service.submit(request, 'text');
+      await built.queen.manager.idle();
+      return { result, built, effects };
+    };
+
+    it.each([
+      'what is using my memory',
+      'what is using my cpu',
+      "what's using all my ram",
+      'which program is eating my memory',
+      'which app uses the most memory',
+    ])(
+      '"%s" starts a task of the Queen, and is not answered with the figure of the whole PC',
+      async (request) => {
+        const { result, built, effects } = await asked(request);
+        expect(result.speech).toBe('On it.');
+        expect(result.pin).toBe(true);
+        expect(result.cards.map((card) => card.kind)).not.toContain('sysinfo');
+        expect(built.queen.manager.list()).toHaveLength(1);
+        expect(effects).not.toContain('system.getSystemInfo');
+      },
+    );
+
+    it('is answered by the command, as it always was, when the doctor is off', async () => {
+      const { result, built, effects } = await asked('what is using my memory', false);
+      expect(result.cards.map((card) => card.kind)).toContain('sysinfo');
+      expect(built.queen.manager.list()).toHaveLength(0);
+      expect(effects).toContain('system.getSystemInfo');
+    });
+
+    it.each([
+      'how much RAM do I have',
+      "what's my cpu usage",
+      'how long has my pc been on',
+      'system info',
+    ])(
+      'keeps "%s", a question of a figure, for the command, whatever the doctor is',
+      async (request) => {
+        const { result, built, effects } = await asked(request);
+        expect(result.cards.map((card) => card.kind)).toContain('sysinfo');
+        expect(built.queen.manager.list()).toHaveLength(0);
+        expect(effects).toContain('system.getSystemInfo');
+      },
+    );
+
+    it('asks the Queen about a request that a command is sure of with the id of that command, and leaves it to the command when she says no', async () => {
+      const claims = vi.fn((_text: string, _commandId: string) => false);
+      const port = { ...queen().port, claims } satisfies QueenPort;
+      const { service, effects } = setup({ queen: port });
+      const result = await service.submit('what is using my memory', 'text');
+      expect(claims).toHaveBeenCalledWith('what is using my memory', 'system-info');
+      expect(result.cards.map((card) => card.kind)).toContain('sysinfo');
+      expect(effects).toContain('system.getSystemInfo');
+    });
+  });
+
   describe('a request for a second task', () => {
     const BUSY = 'I am working on a task already. Wait for it to end, or cancel it first.';
     const ALREADY = 'I am already working on a task. Say stop to end it, or wait for it.';
@@ -1549,4 +1620,76 @@ describe('AssistantService.tellOfIncompleteStop', () => {
       'A notice of what a stop could not end could not be shown',
     );
   });
+});
+
+// The checks of docs/WINDOWS-VERIFICATION.md for the Queen and her bees, the Guardian Bee and the register of what can be undone ask for requests, and a request that one command knows is run by that
+// command at once: no question of Guardian, no step of a task, no line to undo, and nothing for the Guardian Bee to look at (c-wire 161032 F8). These are the requests that the checks use: each is
+// written in the document, is a request of several steps that no command knows, and is handed to the Queen by the assistant as it takes a request in the app.
+describe('the requests that the checks of the Queen ask for', () => {
+  const doc = readFileSync(
+    resolve(__dirname, '..', '..', '..', '..', 'docs', 'WINDOWS-VERIFICATION.md'),
+    'utf8',
+  );
+  const FOR_THE_QUEEN = [
+    'first set the volume to 20, then check the weather in Paris',
+    'first check the weather in Paris, then take a note buy milk',
+    'first delete the latest note, then check the weather in Paris',
+    'first start a timer for 10 minutes, then check the weather in Paris',
+    'first empty the recycle bin, then check the weather in Paris',
+    'first open Notepad, then check the weather in Paris',
+    'first set the volume to 30, then check the weather in Paris',
+    'first set the brightness to 30, then check the weather in Paris',
+    'first calculate 2 plus 2, then tell me the time',
+    'write an e-mail draft to me@example.com that says hello',
+    'summarise this page for me',
+    'first check the weather in Paris, then find out what I like for breakfast, and then set an alarm for 7:30 tomorrow',
+    'first check the weather in Paris, then set a reminder for 8:00 that says what it is',
+    'first find out where my files say that I live, then look up the weather there',
+    'first check the weather in Paris, then check the weather in Rome',
+    'first check the weather in Paris, then set an alarm for 7:30',
+  ];
+  // What one command knows: it is run by that command, which is why no check asks for these where it is about the steps of a task.
+  const FOR_A_COMMAND = ['set the volume to 20', 'what is 2 plus 2', 'take a note buy milk'];
+
+  const view: TaskView = {
+    id: 'task-1',
+    instruction: 'x',
+    state: 'running',
+    steps: [],
+    startedAt: NOW.getTime(),
+  };
+  /** The Queen as the app has her: she takes a request that asks for something to be done. */
+  function queenOf() {
+    const start = vi.fn((_text: string): StartResult => ({ ok: true, view }));
+    return {
+      port: { takes: (text: string) => wantsAction(text), start } satisfies QueenPort,
+      start,
+    };
+  }
+
+  it.each(FOR_THE_QUEEN)(
+    'hands %s to the Queen, and no command runs any part of it',
+    async (request) => {
+      const { port, start } = queenOf();
+      const { service, effects } = setup({ queen: port });
+
+      await service.submit(request, 'text');
+
+      expect(start).toHaveBeenCalledWith(request);
+      expect(effects).toEqual([]);
+      expect(doc).toContain(request);
+    },
+  );
+
+  it.each(FOR_A_COMMAND)(
+    'is run by its command and never reaches the Queen: %s',
+    async (request) => {
+      const { port, start } = queenOf();
+      const { service } = setup({ queen: port });
+
+      await service.submit(request, 'text');
+
+      expect(start).not.toHaveBeenCalled();
+    },
+  );
 });

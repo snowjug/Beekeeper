@@ -18,6 +18,7 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   adapters: 'the network adapters',
   connectivity: 'what Windows says of the connection',
   proxy: 'the proxy settings',
+  probes: 'the internet checks',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
@@ -79,8 +80,13 @@ function findingLines(
 
 /** What a check is about: the words of its heading, which records are the figures that it looked at, and how it speaks of what it looked at. */
 const SUBJECTS = {
-  pc: { heading: 'PC check', figures: ['metric'], whole: 'this PC' },
+  pc: { heading: 'PC check', figures: ['metric', 'program'], whole: 'this PC' },
   network: { heading: 'Network check', figures: ['network', 'probe'], whole: 'the network' },
+  internet: {
+    heading: 'Internet check',
+    figures: ['network', 'probe'],
+    whole: 'the internet connection',
+  },
 } as const satisfies Record<
   string,
   { heading: string; figures: readonly EvidenceRecord['kind'][]; whole: string }
@@ -149,10 +155,25 @@ export function describeDiagnosis(
 }
 
 /** Why a check could not be made. */
-export function describeNoCheck(reason: 'off' | 'stopped'): string {
-  return reason === 'off'
-    ? 'The PC doctor is switched off, so nothing was read. It can be switched on in Settings > Doctor.'
-    : 'The check was stopped before it was done, so nothing was read.';
+export function describeNoCheck(reason: 'off' | 'stopped' | 'internet-off'): string {
+  switch (reason) {
+    case 'off':
+      return 'The PC doctor is switched off, so nothing was read. It can be switched on in Settings > Doctor.';
+    case 'internet-off':
+      return 'The internet checks are switched off, so nothing was sent and nothing was read. They can be switched on in Settings > Doctor.';
+    case 'stopped':
+      return 'The check was stopped before it was done, so nothing was read.';
+  }
+}
+
+/**
+ * What a check of the network did not look at, for the model that tells the user: the internet itself. When the user has the internet checks off, the way to have them is said;
+ * when they are on, the tool that makes them is. Said at the end of the check, so that a model does not say that the internet works when it was not asked.
+ */
+export function describeNotTested(internetChecksOn: boolean): string {
+  return internetChecksOn
+    ? 'Not tested by this check: the internet itself. The tool test_internet tests it.'
+    : 'Not tested: the internet itself. The internet checks are switched off; the user can switch them on in Settings > Doctor, and then a check asks the router to answer, looks up the name of a Microsoft test address and fetches a small page of it. Nothing of the user is sent.';
 }
 
 /** Why a fix was not carried out, in words that say that nothing was changed. */
@@ -190,8 +211,13 @@ export function describeApplied(fix: AppliedFix): { text: string; note: string }
     );
     note = 'cut off: it may be done in part';
   } else if (fix.completion === 'not-confirmed') {
-    lines.push(`${title}: it did not work. The program is still running.`);
-    note = 'it did not work';
+    if (fix.someEnded === true) {
+      lines.push(`${title}: part of it closed, but it is still running.`);
+      note = 'part of it closed, but it is still running';
+    } else {
+      lines.push(`${title}: it did not work. The program is still running.`);
+      note = 'it did not work';
+    }
   } else {
     const done =
       fix.completion === 'already'

@@ -18,6 +18,12 @@ export const RULES = [
   'net-no-dns',
   'net-proxy',
   'net-link-slow',
+  'net-portal',
+  'net-router-silent',
+  'net-dns-failing',
+  'net-web-failed',
+  'net-slow',
+  'net-verdict-differs',
 ] as const;
 export type RuleId = (typeof RULES)[number];
 

@@ -3,6 +3,8 @@
  * code derived from the disk (the folder's own files, a table of kinds, a month), never of a name that a caller wrote.
  */
 import { win32 } from 'node:path';
+import type { DownloadRule } from '@shared/hive/tools/downloadRules';
+import { folderStaysInside, protectedFolder, type Places } from './guard';
 import { childPath, pathFits, uniqueName } from './names';
 import { bucketOf, STRATEGY_WORDS, tallySkips, whyLeft, type Strategy } from './organize';
 import type { FileOpsPort } from './ports';
@@ -15,6 +17,10 @@ export interface PlanEnv {
   /** The most that one plan moves, and the most that is looked at. */
   maxMoves: number;
   maxLooked: number;
+  /** The rules of the user, for the strategy of the rules: as they are right now. */
+  rules: readonly DownloadRule[];
+  /** The places that Guardian protects: no file is planned into a folder that is in one. */
+  places: Places;
 }
 
 const byName = (a: string, b: string): number => {
@@ -58,6 +64,7 @@ export async function makeOrganizePlan(
   const looked = [...names].sort(byName).slice(0, env.maxLooked);
   const skips: PlanSkip[] = [];
   const candidates: { name: string; facts: FileFacts; bucket: string[] }[] = [];
+  const spelled = new Map<string, string>();
   for (const name of looked) {
     if (signal.aborted) return 'stopped';
     const facts = await ops.facts(win32.join(root, name));
@@ -66,14 +73,21 @@ export async function makeOrganizePlan(
       skips.push({ name, why: why ?? 'unreadable' });
       continue;
     }
-    candidates.push({ name, facts, bucket: bucketOf(strategy, name, facts.modifiedAt, rootName) });
+    // A folder that two rules spell in two ways is one folder, under the spelling that was met first.
+    const bucket = bucketOf(strategy, name, facts.modifiedAt, rootName, env.rules).map((part) => {
+      const known = spelled.get(part.toLowerCase());
+      if (known !== undefined) return known;
+      spelled.set(part.toLowerCase(), part);
+      return part;
+    });
+    candidates.push({ name, facts, bucket });
   }
 
   // Each folder that files would go to: whether it is there, whether it can hold files, and what is in it, so that no name is taken twice.
-  const places = new Map<string, Place>();
+  const seen = new Map<string, Place>();
   const placeOf = async (parts: readonly string[]): Promise<Place> => {
     const id = parts.join('\\').toLowerCase();
-    const known = places.get(id);
+    const known = seen.get(id);
     if (known !== undefined) return known;
     const path = folderPath(root, parts);
     let place: Place = { exists: false, usable: path !== null, taken: new Set() };
@@ -83,12 +97,17 @@ export async function makeOrganizePlan(
         const content = facts.kind === 'folder' ? await ops.names(path) : null;
         place = {
           exists: true,
-          usable: content !== null,
+          // A folder that is there is one that files may go into only when it is a plain folder of the sorted folder, and in no place that Guardian protects.
+          usable:
+            content !== null && (await folderStaysInside(ops, env.places, root, rootReal, path)),
           taken: new Set((content ?? []).map((entry) => entry.toLowerCase())),
         };
+      } else if (await protectedFolder(ops, env.places, root, rootReal, path)) {
+        // One that is not there is not made in a protected place either.
+        place = { exists: false, usable: false, taken: new Set() };
       }
     }
-    places.set(id, place);
+    seen.set(id, place);
     return place;
   };
 
@@ -141,7 +160,7 @@ export async function makeOrganizePlan(
     moves,
     folders: [...counts].map(([name, count]) => ({
       name,
-      exists: places.get(name.toLowerCase())?.exists === true,
+      exists: seen.get(name.toLowerCase())?.exists === true,
       count,
     })),
     ...tallySkips(skips),

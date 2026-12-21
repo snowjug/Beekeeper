@@ -40,7 +40,46 @@ async function isProtected(ops: FileOpsPort, places: Places, path: string): Prom
   return false;
 }
 
+/**
+ * Whether a folder of the folder that is sorted, one that need not be there yet, is in a place that Guardian protects: by the name that it has, and by where it would really be (the
+ * sorted folder may itself be reached through a link). Asked before a folder is made, and when a plan is made for a folder that is not there.
+ */
+export async function protectedFolder(
+  ops: FileOpsPort,
+  places: Places,
+  root: string,
+  rootReal: string,
+  folder: string,
+): Promise<boolean> {
+  if (await isProtected(ops, places, folder)) return true;
+  return isProtected(ops, places, win32.join(rootReal, win32.relative(root, folder)));
+}
+
 export type RootRefusal = 'protected' | 'not-local' | 'unreadable' | 'moved';
+
+/**
+ * Whether a folder of the folder that is changed is still a plain folder of it: each folder from the root inwards to it is a folder and no link (a junction put in the place of a folder
+ * that files were sorted into would lead the engine to another place, one that Guardian protects included), and where it really is lies inside where the root really is, deeper than
+ * the root itself, and not in a place that Guardian protects. `root` and `folder` are as the record has them, `rootReal` is where the root really is.
+ */
+export async function folderStaysInside(
+  ops: FileOpsPort,
+  places: Places,
+  root: string,
+  rootReal: string,
+  folder: string,
+): Promise<boolean> {
+  if (!inside(root, folder) || samePath(root, folder)) return false;
+  let path = root;
+  for (const part of win32.relative(root, folder).split('\\')) {
+    path = win32.join(path, part);
+    const found = await ops.facts(path);
+    if (found === null || found.kind !== 'folder') return false;
+  }
+  const real = await ops.realpath(folder);
+  if (real === null || !inside(rootReal, real) || samePath(real, rootReal)) return false;
+  return !(await isProtected(ops, places, real));
+}
 
 /**
  * Whether the folder may be changed. `expectedReal` is where it was when the plan was made: a folder that is somewhere else now (a link was put in its place) is `moved`. A folder that

@@ -162,15 +162,16 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
 };
 
 /** The tools that the planner answers itself, and that no bee is ever given: it asks the user, and it hands steps to the bees. */
-export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate'];
+export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate', 'delegate_many'];
 
 /**
  * The tools that the Queen uses and no bee does, because what they change is above what a bee is trusted with: the fix of the PC doctor closes programs (which Guardian rates high),
  * so the bee that found it only says so, and the Queen puts the fix to the user. A tool is in a kit, in this list or in the planner's own: a test fails for one that is in none.
- * The check of the network of the PC doctor changes nothing, but it is the Queen's for now: it is the check that, when the user switches the internet checks on, may ping the
- * router and ask a Microsoft address for a small page, and a bee that may not use the internet is not given it (the Doctor Bee looks at the PC, and the Queen at the network).
+ * The check of the network of the PC doctor changes nothing, but it is the Queen's for now, and so is the test of the internet: that one asks the router to answer and fetches a small
+ * page from a Microsoft address (only when the user has the internet checks on), a look on the internet, and a bee that may not use the internet is not given it (the Doctor Bee looks
+ * at the PC, and the Queen at the network).
  */
-export const QUEEN_ONLY_TOOLS: readonly string[] = ['apply_fix', 'check_network'];
+export const QUEEN_ONLY_TOOLS: readonly string[] = ['apply_fix', 'check_network', 'test_internet'];
 
 const KIT_OF_TOOL: ReadonlyMap<string, ToolKit> = new Map(
   TOOL_KITS.flatMap((kit) => KITS[kit].tools.map((tool): [string, ToolKit] => [tool, kit])),

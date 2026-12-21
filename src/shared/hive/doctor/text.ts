@@ -81,6 +81,14 @@ export function spokenSpeed(megabitsPerSecond: number): string {
   return `${whole.toString()} ${whole === 1 ? 'megabit' : 'megabits'} a second`;
 }
 
+/** "24 ms", "1.5 s": how long something took, in the unit that a person reads it in. */
+export function formatMillis(milliseconds: number): string {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return 'an unknown time';
+  const whole = Math.round(milliseconds);
+  if (whole >= 1000) return `${(Math.round(whole / 100) / 10).toString()} s`;
+  return `${whole.toString()} ms`;
+}
+
 /** "about 4 gigabytes", for speech: no abbreviation that a voice would spell out. */
 export function spokenBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return 'an unknown amount';

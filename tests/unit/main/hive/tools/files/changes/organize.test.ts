@@ -5,11 +5,14 @@ import {
   MAX_SKIPS,
   monthFolder,
   RECENT_MS,
+  ruleFolder,
   STRATEGIES,
+  STRATEGY_WORDS,
   tallySkips,
   whyLeft,
 } from '@main/hive/tools/files/changes/organize';
 import type { FileFacts } from '@main/hive/tools/files/changes/types';
+import type { DownloadRule } from '@shared/hive/tools/downloadRules';
 
 const NOW = new Date(2026, 10, 10, 15, 42, 0).getTime();
 const OLD = new Date(2026, 9, 1, 12, 0, 0).getTime();
@@ -62,7 +65,77 @@ describe('the folder that a file goes to', () => {
       'Documents',
       '2026-03',
     ]);
-    expect(STRATEGIES).toEqual(['kind', 'month', 'kind-and-month']);
+    expect(STRATEGIES).toEqual(['kind', 'month', 'kind-and-month', 'rules']);
+  });
+});
+
+const invoices: DownloadRule = {
+  folder: 'Invoices',
+  extensions: ['pdf'],
+  nameContains: ['invoice', 'receipt'],
+};
+const slides: DownloadRule = { folder: 'Slides', extensions: ['pptx', 'key'], nameContains: [] };
+const bank: DownloadRule = { folder: 'Bank', extensions: [], nameContains: ['bank statement'] };
+
+describe('the folder that the rules of the user send a file to', () => {
+  it('is the folder of the first rule that the file fits, and none when it fits none', () => {
+    const rules = [invoices, slides, bank];
+    expect(ruleFolder('Invoice 2026-11.pdf', rules)).toBe('Invoices');
+    expect(ruleFolder('amazon RECEIPT.pdf', rules)).toBe('Invoices');
+    expect(ruleFolder('deck.pptx', rules)).toBe('Slides');
+    expect(ruleFolder('talk.KEY', rules)).toBe('Slides');
+    expect(ruleFolder('Bank Statement March.docx', rules)).toBe('Bank');
+    expect(ruleFolder('holiday.jpg', rules)).toBeNull();
+    expect(ruleFolder('notes.txt', [])).toBeNull();
+  });
+
+  it('wants both the extension and a word when a rule has both, and either alone when it has one', () => {
+    expect(ruleFolder('invoice.docx', [invoices])).toBeNull();
+    expect(ruleFolder('summary.pdf', [invoices])).toBeNull();
+    expect(ruleFolder('invoice', [invoices])).toBeNull();
+    expect(ruleFolder('anything.pptx', [slides])).toBe('Slides');
+    expect(ruleFolder('my bank statement', [bank])).toBe('Bank');
+  });
+
+  it('tries the rules in order, so that the first of two that fit wins', () => {
+    const everything: DownloadRule = { folder: 'Pdfs', extensions: ['pdf'], nameContains: [] };
+    expect(ruleFolder('invoice.pdf', [invoices, everything])).toBe('Invoices');
+    expect(ruleFolder('invoice.pdf', [everything, invoices])).toBe('Pdfs');
+  });
+
+  it('does not tell the case of letters, nor an accent on a letter, apart', () => {
+    const cafe: DownloadRule = { folder: 'Cafe', extensions: [], nameContains: ['café'] };
+    expect(ruleFolder('CAFE menu.txt', [cafe])).toBe('Cafe');
+    expect(ruleFolder('Café menu.txt', [{ ...cafe, nameContains: ['cafe'] }])).toBe('Cafe');
+  });
+
+  it('never sends a file by a rule that says nothing of the files', () => {
+    expect(ruleFolder('a.pdf', [{ folder: 'All', extensions: [], nameContains: [] }])).toBeNull();
+  });
+
+  it('is by the extension that the name ends with, and a dot at the start is no extension', () => {
+    expect(ruleFolder('archive.tar.gz', [{ ...slides, extensions: ['gz'] }])).toBe('Slides');
+    expect(ruleFolder('archive.tar.gz', [{ ...slides, extensions: ['tar'] }])).toBeNull();
+    expect(ruleFolder('.pptx', [slides])).toBeNull();
+    expect(ruleFolder('pptx', [slides])).toBeNull();
+  });
+
+  it('is the folder of the strategy of the rules, and the kind of file for what fits no rule', () => {
+    const when = new Date(2026, 2, 5).getTime();
+    const rules = [invoices];
+    expect(bucketOf('rules', 'invoice.pdf', when, 'Downloads', rules)).toEqual(['Invoices']);
+    expect(bucketOf('rules', 'report.pdf', when, 'Downloads', rules)).toEqual(['Documents']);
+    expect(bucketOf('rules', 'photo.png', when, 'Downloads', rules)).toEqual(['Images']);
+    expect(bucketOf('rules', 'invoice.pdf', when, 'Downloads')).toEqual(['Documents']);
+  });
+
+  it('does not make a folder of the same name as the folder that is sorted, for a rule as for a kind', () => {
+    const named: DownloadRule = { folder: 'downloads', extensions: ['pdf'], nameContains: [] };
+    expect(bucketOf('rules', 'a.pdf', 0, 'Downloads', [named])).toEqual(['downloads (sorted)']);
+  });
+
+  it('says in words how the files were sorted', () => {
+    expect(STRATEGY_WORDS.rules).toBe('by your rules, then by kind of file');
   });
 });
 

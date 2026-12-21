@@ -32,7 +32,7 @@ import {
 } from '@shared/guardian/rollback';
 import type { Logger } from '@shared/logger';
 import { checkPath } from './policy';
-import type { EmergencyStop } from './stop';
+import type { EmergencyStop, StopScope } from './stop';
 import { isWithinTask } from './tree';
 
 /** How the world looks to a handler, compared with what the step left. */
@@ -78,7 +78,7 @@ export interface RecordInput<K extends RollbackKind = RollbackKind> {
   data: RollbackDataByKind[K];
   /** The task that made the change, for `undoTask`. */
   taskId?: string;
-  /** The change was made in a private session (the registry also asks the session itself). */
+  /** The change was made in a private session (the registry also asks the session itself): when that session is over by the time that it is recorded, it is not kept. */
   private?: boolean;
 }
 
@@ -94,6 +94,8 @@ interface Entry {
   state: RollbackState;
   note?: string;
   private: boolean;
+  /** It was to be forgotten while it was being put back: it goes when that is over (`settle`). */
+  forgotten?: true;
 }
 
 const MESSAGES = {
@@ -111,6 +113,8 @@ const MESSAGES = {
   audit: 'The audit log could not be written, so nothing was changed.',
   stopped: 'It was stopped. Nothing more was changed.',
   stoppedHalfway: 'It was stopped part of the way. Look at how it stands before you try again.',
+  readOnlyHalfway:
+    'Read-only mode came on while it was being put back. Part of it may be back: look at how it stands.',
 } as const;
 
 const noop = (): void => undefined;
@@ -141,6 +145,8 @@ export class RollbackRegistry {
   record<K extends RollbackKind>(input: RecordInput<K>): RollbackView | null {
     if (!isRollbackKind(input.kind)) return null;
     if (this.deps.handlers()[input.kind] === undefined) return null;
+    // A change of a private session that is over by the time that it is recorded (a task that began in it and finished a step after it ended) is not kept: it was to be forgotten with the session.
+    if (input.private === true && !this.deps.isPrivate()) return null;
     const parsed = RollbackDataSchemas[input.kind].safeParse(input.data);
     if (!parsed.success) return null;
     const label = describeRollback(input.kind, parsed.data);
@@ -205,14 +211,17 @@ export class RollbackRegistry {
     const previous = entry.state;
     entry.state = 'undoing';
     this.emit();
-    const result = this.queue.then(() => this.run(entry, previous, options.signal));
+    // The emergency stop holds it from the moment that it is asked for, and not from its turn: a stop that comes while it waits for the undo before it ends it as well.
+    const scope = this.deps.stop?.begin(`undo:${entry.id}`);
+    const result = this.queue.then(() => this.run(entry, previous, options.signal, scope));
     this.queue = result.then(noop, noop);
     return result;
   }
 
   /**
    * Puts back what a task changed, from its last change to its first: what the bees that it handed parts to changed is part of it. A change that cannot be put back is passed over (what can be is still put
-   * back), unless `stopAtRefusal` says that the first one that cannot ends it. Each answer is that of one change, in the order that they were tried.
+   * back), unless `stopAtRefusal` says that the first one that cannot ends it. The emergency stop holds the whole of it, from the moment that it is asked for (a stop between two changes ends it as well):
+   * the changes after the one that was stopped are not begun. Each answer is that of one change, in the order that they were tried.
    */
   async undoTask(
     taskId: string,
@@ -227,14 +236,20 @@ export class RollbackRegistry {
       )
       .sort((a, b) => b.seq - a.seq)
       .map((entry) => entry.id);
+    const batch = this.deps.stop?.begin(`undo-task:${taskId}`);
+    const signals = [batch?.signal, options.signal].filter(
+      (signal): signal is AbortSignal => signal !== undefined,
+    );
+    const signal = signals.length === 0 ? undefined : AbortSignal.any(signals);
     const results: UndoResult[] = [];
-    for (const id of ids) {
-      const result = await this.undo(
-        id,
-        options.signal === undefined ? {} : { signal: options.signal },
-      );
-      results.push(result);
-      if (!result.ok && options.stopAtRefusal === true) break;
+    try {
+      for (const id of ids) {
+        const result = await this.undo(id, signal === undefined ? {} : { signal });
+        results.push(result);
+        if (!result.ok && (options.stopAtRefusal === true || result.reason === 'stopped')) break;
+      }
+    } finally {
+      batch?.end();
     }
     return results;
   }
@@ -257,13 +272,16 @@ export class RollbackRegistry {
     entry: Entry,
     previous: 'ready' | 'failed',
     outer: AbortSignal | undefined,
+    scope: StopScope | undefined,
   ): Promise<UndoResult> {
     try {
-      return await this.attempt(entry, previous, outer);
+      return await this.attempt(entry, previous, outer, scope);
     } catch (error) {
       this.deps.logger.error('An undo ended with an error', failureForLog(error));
       this.settle(entry, 'failed');
       return this.refusal('failed', entry);
+    } finally {
+      scope?.end();
     }
   }
 
@@ -271,6 +289,7 @@ export class RollbackRegistry {
     entry: Entry,
     previous: 'ready' | 'failed',
     outer: AbortSignal | undefined,
+    scope: StopScope | undefined,
   ): Promise<UndoResult> {
     const spec = ROLLBACK_CATALOG[entry.kind] as RollbackSpec<unknown>;
     // The mode can have been switched on while this waited for the undo before it, and so can the wiring have changed.
@@ -279,6 +298,12 @@ export class RollbackRegistry {
       this.settle(entry, previous);
       return this.refusal(reason, entry, note);
     };
+    const signals = [scope?.signal, outer].filter(
+      (signal): signal is AbortSignal => signal !== undefined,
+    );
+    const signal = signals.length === 0 ? new AbortController().signal : AbortSignal.any(signals);
+    // A stop that came while it waited for its turn: nothing was begun, and nothing is written of it.
+    if (signal.aborted) return back('stopped', MESSAGES.stopped);
     if (this.deps.readOnly()) return back('read-only');
     if (handler === undefined) return back('unavailable');
     for (const path of spec.paths?.(entry.data) ?? []) {
@@ -300,11 +325,6 @@ export class RollbackRegistry {
     }
 
     const startedAt = this.deps.now();
-    const scope = this.deps.stop?.begin(`undo:${entry.id}`);
-    const signals = [scope?.signal, outer].filter(
-      (signal): signal is AbortSignal => signal !== undefined,
-    );
-    const signal = signals.length === 0 ? new AbortController().signal : AbortSignal.any(signals);
     const finish = (outcome: 'ok' | 'failed' | 'cancelled', note: string): void => {
       this.write(
         {
@@ -318,60 +338,69 @@ export class RollbackRegistry {
         hidden,
       );
     };
+    let verdict: UndoVerdict;
     try {
-      let verdict: UndoVerdict;
-      try {
-        verdict = await handler.verify(entry.data, signal);
-      } catch (error) {
-        if (signal.aborted) {
-          finish('cancelled', MESSAGES.stopped);
-          return back('stopped', MESSAGES.stopped);
-        }
-        this.deps.logger.warn(
-          'What an undo is checked against could not be read',
-          failureForLog(error),
-        );
-        finish('failed', MESSAGES.failed);
-        this.settle(entry, 'failed', MESSAGES.failed);
-        return this.refusal('failed', entry);
-      }
-      // A stop that came while it was looked at: nothing was changed, and the change is as it was.
+      verdict = await handler.verify(entry.data, signal);
+    } catch (error) {
       if (signal.aborted) {
         finish('cancelled', MESSAGES.stopped);
         return back('stopped', MESSAGES.stopped);
       }
-      if (verdict !== 'as-left') {
-        const note = verdict === 'gone' ? MESSAGES.gone : MESSAGES.changed;
-        finish('failed', note);
-        this.settle(entry, 'stale', note);
-        return this.refusal('stale', entry, note);
-      }
-      try {
-        await handler.undo(entry.data, signal);
-      } catch (error) {
-        if (signal.aborted) {
-          finish('cancelled', MESSAGES.stoppedHalfway);
-          this.settle(entry, 'failed', MESSAGES.stoppedHalfway);
-          return this.refusal('stopped', entry, MESSAGES.stoppedHalfway);
-        }
-        this.deps.logger.warn('A change could not be put back', failureForLog(error));
-        finish('failed', MESSAGES.failed);
-        this.settle(entry, 'failed', MESSAGES.failed);
-        return this.refusal('failed', entry);
-      }
-      const done = describeUndone(entry.kind, entry.data) ?? '';
-      finish('ok', done);
-      this.settle(entry, 'undone');
-      return { ok: true, entry: this.view(entry), said: done };
-    } finally {
-      scope?.end();
+      this.deps.logger.warn(
+        'What an undo is checked against could not be read',
+        failureForLog(error),
+      );
+      finish('failed', MESSAGES.failed);
+      this.settle(entry, 'failed', MESSAGES.failed);
+      return this.refusal('failed', entry);
     }
+    // A stop that came while it was looked at: nothing was changed, and the change is as it was.
+    if (signal.aborted) {
+      finish('cancelled', MESSAGES.stopped);
+      return back('stopped', MESSAGES.stopped);
+    }
+    // So can the mode have been switched on in that time (the real look is a helper of Windows, which takes a moment): nothing is changed then either.
+    if (this.deps.readOnly()) {
+      finish('cancelled', MESSAGES['read-only']);
+      return back('read-only');
+    }
+    if (verdict !== 'as-left') {
+      const note = verdict === 'gone' ? MESSAGES.gone : MESSAGES.changed;
+      finish('failed', note);
+      this.settle(entry, 'stale', note);
+      return this.refusal('stale', entry, note);
+    }
+    try {
+      await handler.undo(entry.data, signal);
+    } catch (error) {
+      if (signal.aborted) {
+        finish('cancelled', MESSAGES.stoppedHalfway);
+        this.settle(entry, 'failed', MESSAGES.stoppedHalfway);
+        return this.refusal('stopped', entry, MESSAGES.stoppedHalfway);
+      }
+      // The handlers put it back through the services of the commands, which refuse a change once the mode is on: what was put back before that stays, and it is not known how far it went.
+      if (this.deps.readOnly()) {
+        finish('cancelled', MESSAGES.readOnlyHalfway);
+        this.settle(entry, 'failed', MESSAGES.readOnlyHalfway);
+        return this.refusal('read-only', entry, MESSAGES.readOnlyHalfway);
+      }
+      this.deps.logger.warn('A change could not be put back', failureForLog(error));
+      finish('failed', MESSAGES.failed);
+      this.settle(entry, 'failed', MESSAGES.failed);
+      return this.refusal('failed', entry);
+    }
+    const done = describeUndone(entry.kind, entry.data) ?? '';
+    finish('ok', done);
+    this.settle(entry, 'undone');
+    return { ok: true, entry: this.view(entry), said: done };
   }
 
   private settle(entry: Entry, state: RollbackState, note?: string): void {
     entry.state = state;
     if (note === undefined) delete entry.note;
     else entry.note = note;
+    // It was to be forgotten while it was being put back (its private session ended, its task was forgotten): it is gone now that it is over, and nothing of it stays on the list.
+    if (entry.forgotten === true) this.entries.delete(entry.id);
     this.emit();
   }
 
@@ -450,7 +479,12 @@ export class RollbackRegistry {
   private drop(matches: (entry: Entry) => boolean): void {
     let changed = false;
     for (const entry of [...this.entries.values()]) {
-      if (entry.state === 'undoing' || !matches(entry)) continue;
+      if (!matches(entry)) continue;
+      // An undo that is under way, or that waits for its turn, is not taken from under its feet: it is forgotten when it is over, whichever way it ends (`settle`).
+      if (entry.state === 'undoing') {
+        entry.forgotten = true;
+        continue;
+      }
       this.entries.delete(entry.id);
       changed = true;
     }

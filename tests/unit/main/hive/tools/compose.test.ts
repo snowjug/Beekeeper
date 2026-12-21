@@ -202,3 +202,40 @@ describe('what the tools of this PC do when a private session ends', () => {
     expect(hive.services.files.unavailable()).toBeNull();
   });
 });
+
+describe('the rules of the user for Downloads, as the tools of this PC put them together', () => {
+  const invoices = { folder: 'Invoices', extensions: ['pdf'], nameContains: ['invoice'] };
+
+  it('say whether there are any, from the settings as they are right now', () => {
+    let patch: Record<string, unknown> = { tools: { fileChanges: true } };
+    const hive = createHiveTools({
+      files: fakeSearchPort().port,
+      settings: () => SettingsSchema.parse(patch),
+      changes: changesDeps(),
+    });
+    expect(hive.services.changes?.hasRules()).toBe(false);
+    patch = { tools: { fileChanges: true, downloadRules: [invoices] } };
+    expect(hive.services.changes?.hasRules()).toBe(true);
+  });
+
+  it('sort Downloads when a plan asks for them, as the settings have them at that moment', async () => {
+    const ops = new FakeOps();
+    ops.file(`${DOWNLOADS}\\Invoice March.pdf`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
+    let patch: Record<string, unknown> = { tools: { fileChanges: true } };
+    const hive = createHiveTools({
+      files: fakeSearchPort({ roots: [DOCUMENTS, DOWNLOADS, PICTURES] }).port,
+      settings: () => SettingsSchema.parse(patch),
+      changes: changesDeps({ ops, now: () => NOW }),
+    });
+    const changes = hive.services.changes;
+    if (changes === undefined) throw new Error('no service');
+    const request = { folder: 'downloads', strategy: 'rules' } as const;
+    expect(await changes.plan(request, 'user', signal)).toEqual({ ok: false, reason: 'no-rules' });
+
+    patch = { tools: { fileChanges: true, downloadRules: [invoices] } };
+    const planned = await changes.plan(request, 'user', signal);
+    if (!planned.ok) throw new Error('no plan');
+    expect(planned.plan.moves.map((move) => move.folder).sort()).toEqual(['Documents', 'Invoices']);
+  });
+});

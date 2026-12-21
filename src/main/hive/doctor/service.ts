@@ -18,6 +18,7 @@ import {
   type Gap,
   type GapPart,
   type HealthReading,
+  type NetworkReading,
   type Reading,
 } from '@shared/hive/doctor/readings';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
@@ -39,15 +40,24 @@ export interface DoctorServiceDeps {
   policy: ProgramPolicy;
   /** Whether the doctor is switched on, asked at every use. */
   enabled: () => boolean;
+  /** Whether the user switched on the internet checks (a ping of the router, the lookup of a Microsoft test name and a small page of it), asked at every use. Off when not given. */
+  internetChecks?: () => boolean;
   now: () => number;
+  /**
+   * Runs something once after a while, and gives the way to call it off: the doctor lets go of what it offered when the time of an offer is over, whether or not anybody asks
+   * about it since (a task that is paused asks nothing). Not given: nothing is scheduled, and what is held is let go when it is asked about, when a newer reading is made, when its
+   * scope ends and when the doctor is switched off.
+   */
+  later?: (milliseconds: number, run: () => void) => () => void;
   /** Waits; a stop ends the wait and rejects with the reason of the stop. */
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   newId: () => string;
   logger: Logger;
 }
 
+/** Why a check was not made or was not done: the doctor is off, the internet checks are off, or something stopped it. */
 export type DiagnoseResult =
-  { ok: true; diagnosis: Diagnosis } | { ok: false; reason: 'off' | 'stopped' };
+  { ok: true; diagnosis: Diagnosis } | { ok: false; reason: 'off' | 'stopped' | 'internet-off' };
 
 export type ApplyResult =
   { ok: true; fix: AppliedFix } | { ok: false; refusal: ApplyRefusal; status?: ProposalStatus };
@@ -60,6 +70,18 @@ export interface ApplyContext {
    * and nothing is done. Asked once the offer is reserved and as the last thing before the port is called.
    */
   lastWord?: () => Promise<boolean>;
+  /**
+   * For the helper that carries the fix out, which goes on after the last word in a program that is not Beekeeper (PowerShell starts, compiles what it needs and only then
+   * closes): asked as the helper begins, it gives the signal to run it with, which read-only mode also ends, as a stop ends it, if it is switched on while the helper is under
+   * way; the fix counts as begun. A caller that has none does not hold the helper to the mode. What a helper that was ended in the middle did is not known, and is told so.
+   */
+  hold?: (signal: AbortSignal) => HeldFix;
+}
+
+/** What a hold gives: the signal that the work is done with, and the letting go of it when the work is over, one way or the other. */
+export interface HeldFix {
+  signal: AbortSignal;
+  release(): void;
 }
 
 export interface DoctorService {
@@ -67,9 +89,17 @@ export interface DoctorService {
   diagnose(scope: Scope, signal: AbortSignal): Promise<DiagnoseResult>;
   /**
    * Reads how the PC is connected and judges that. Nothing is offered, because nothing of the network is changed by the doctor, and the offers of any scope are left as
-   * they are: a check of the network does not take back a fix that a check of the PC offered.
+   * they are: a check of the network does not take back a fix that a check of the PC offered. It never makes the internet checks, whatever the switch says: it reads what
+   * Windows already knows, and sends nothing to anyone.
    */
   diagnoseNetwork(signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
+   * The same, and the internet checks too (the router is asked to answer, the name of a Microsoft test address is looked up and a small page of it is fetched): only while the
+   * user has them switched on, and `internet-off` is said when they are not, with nothing read and nothing asked. The doctor being off is said first.
+   */
+  diagnoseInternet(signal: AbortSignal): Promise<DiagnoseResult>;
+  /** The user switched the internet checks off: the ones under way end, and nothing that they bring back is told. Returns how many were ended. A check of the network that is not one of them goes on. */
+  stopInternet(): number;
   /** The offer of this id in this scope, and where it stands. */
   proposal(scope: Scope, id: string): { proposal: Proposal; status: ProposalStatus } | undefined;
   /** The offers of the scope that stand. */
@@ -89,6 +119,8 @@ export interface DoctorService {
 interface Activity {
   controller: AbortController;
   generation: number;
+  /** What it is, for the ones that the switch of the internet checks ends. */
+  kind: 'internet' | 'other';
   release(): void;
 }
 
@@ -97,8 +129,20 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const activities = new Set<Activity>();
   // A switch off, or a stop, ends what is under way; what an activity of an earlier generation brings back after that is dropped.
   let generation = 0;
+  // One timer at most, for the end of the first offer that stands: it sweeps what is over and waits again for the next end, if there is one.
+  let sweeping: (() => void) | undefined;
+  function scheduleSweep(): void {
+    if (deps.later === undefined || sweeping !== undefined) return;
+    const next = book.nextExpiry();
+    if (next === undefined) return;
+    sweeping = deps.later(Math.max(0, next - deps.now()) + 1, () => {
+      sweeping = undefined;
+      book.sweep();
+      scheduleSweep();
+    });
+  }
 
-  function begin(signal: AbortSignal): Activity {
+  function begin(signal: AbortSignal, kind: Activity['kind'] = 'other'): Activity {
     const controller = new AbortController();
     const onAbort = (): void => controller.abort(signal.reason);
     if (signal.aborted) controller.abort(signal.reason);
@@ -106,6 +150,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     const activity: Activity = {
       controller,
       generation,
+      kind,
       release: () => {
         signal.removeEventListener('abort', onAbort);
         activities.delete(activity);
@@ -117,6 +162,9 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
 
   const over = (activity: Activity): boolean =>
     activity.controller.signal.aborted || activity.generation !== generation;
+
+  /** The internet checks are on: asked at every use, and off when the caller did not say. */
+  const internetOn = (): boolean => deps.internetChecks?.() === true;
 
   /** A reader never throws what the PC said; one that does anyway is a gap, and what it said is not repeated. */
   async function read<T>(
@@ -175,6 +223,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
         }
       });
       const offers = book.offer(scope, drafts);
+      scheduleSweep();
 
       const findings: Finding[] = outputs.map((output, index) => ({
         ...output.finding,
@@ -202,39 +251,67 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     }
   }
 
+  /**
+   * What a reading of the network comes to: the findings of its rules, with no offer (nothing of the network is changed by the doctor, and the offers that stand are not
+   * touched). A reading that was not made by a check of the internet is judged without what it says of the internet: such a check was not asked for it, and what it
+   * found is not believed.
+   */
+  function networkDiagnosis(reading: Reading<NetworkReading>, withProbes: boolean): Diagnosis {
+    const gaps: Gap[] = reading.status === 'gap' ? [reading.gap] : [...reading.data.gaps];
+    const evidence = new EvidenceBook();
+    const outputs = analyzeNetwork({
+      network:
+        reading.status === 'ok'
+          ? { ...reading.data, probes: withProbes ? reading.data.probes : null }
+          : null,
+      book: evidence,
+    });
+    const findings: Finding[] = outputs.map((output) => ({ ...output.finding, fixes: [] }));
+    findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+    const at = reading.status === 'ok' ? reading.data.at : 0;
+    return {
+      id: deps.newId(),
+      takenAt: at > 0 ? at : deps.now(),
+      findings,
+      evidence: evidence.records(),
+      proposals: [],
+      gaps,
+    };
+  }
+
   async function diagnoseNetwork(signal: AbortSignal): Promise<DiagnoseResult> {
     if (!deps.enabled()) return { ok: false, reason: 'off' };
     const activity = begin(signal);
     try {
       const reading = await read(
         'network',
-        (s) => deps.collectors.network(s),
+        (s) => deps.collectors.network(s, { probes: false }),
         activity.controller.signal,
       );
       if (over(activity) || !deps.enabled()) {
         return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
       }
-      const gaps: Gap[] = reading.status === 'gap' ? [reading.gap] : [...reading.data.gaps];
-      const evidence = new EvidenceBook();
-      const outputs = analyzeNetwork({
-        network: reading.status === 'ok' ? reading.data : null,
-        book: evidence,
-      });
-      // Nothing of the network is changed by the doctor: no offer is made, and the offers that stand are not touched.
-      const findings: Finding[] = outputs.map((output) => ({ ...output.finding, fixes: [] }));
-      findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
-      const at = reading.status === 'ok' ? reading.data.at : 0;
-      return {
-        ok: true,
-        diagnosis: {
-          id: deps.newId(),
-          takenAt: at > 0 ? at : deps.now(),
-          findings,
-          evidence: evidence.records(),
-          proposals: [],
-          gaps,
-        },
-      };
+      return { ok: true, diagnosis: networkDiagnosis(reading, false) };
+    } finally {
+      activity.release();
+    }
+  }
+
+  async function diagnoseInternet(signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    if (!internetOn()) return { ok: false, reason: 'internet-off' };
+    const activity = begin(signal, 'internet');
+    try {
+      const reading = await read(
+        'network',
+        (s) => deps.collectors.network(s, { probes: true }),
+        activity.controller.signal,
+      );
+      // Whatever ended it, nothing that it brings back is told once the doctor or the internet checks are off.
+      if (!deps.enabled()) return { ok: false, reason: 'off' };
+      if (!internetOn()) return { ok: false, reason: 'internet-off' };
+      if (over(activity)) return { ok: false, reason: 'stopped' };
+      return { ok: true, diagnosis: networkDiagnosis(reading, true) };
     } finally {
       activity.release();
     }
@@ -320,12 +397,18 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
 
       const mode = proposal.kind === 'force-close-app' ? 'force' : 'polite';
       let outcome: CloseOutcome;
+      // The helper is held to read-only mode from here on: the mode may be switched on while it starts or works, and it is ended then as a stop ends it.
+      const held = context.hold?.(signal);
+      const forHelper = held?.signal ?? signal;
       try {
-        outcome = await deps.fixes.closePrograms(closeRequest(proposal, mode), signal);
+        outcome = await deps.fixes.closePrograms(closeRequest(proposal, mode), forHelper);
       } catch (error) {
         // It was started: what it did is not known, and a failure of its own is no more known than a stop.
-        if (!signal.aborted) deps.logger.warn('A fix of the doctor failed', failureForLog(error));
+        if (!forHelper.aborted)
+          deps.logger.warn('A fix of the doctor failed', failureForLog(error));
         outcome = { status: 'unknown' };
+      } finally {
+        held?.release();
       }
       if (outcome.status === 'denied') return failed('denied');
 
@@ -363,7 +446,10 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
           evidence: proposal.evidence,
           expect: proposal.expect,
         });
-        if (forced !== undefined) followUp = viewOf(forced, 'offered');
+        if (forced !== undefined) {
+          followUp = viewOf(forced, 'offered');
+          scheduleSweep();
+        }
       }
 
       let verify: VerifyResult | null;
@@ -380,6 +466,8 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       }
       const status = completion === 'not-confirmed' ? 'failed' : 'applied';
       settle(status);
+      // Some of the processes of the program ended and some did not: that is known, and it is told as it is.
+      const someEnded = outcome.status === 'still-running' && (outcome.ended ?? 0) > 0;
       return {
         ok: true,
         fix: {
@@ -387,6 +475,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
           completion,
           verify,
           partly: false,
+          ...(someEnded ? { someEnded: true as const } : {}),
           followUp,
         },
       };
@@ -400,6 +489,13 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   return {
     diagnose,
     diagnoseNetwork,
+    diagnoseInternet,
+    stopInternet: () => {
+      const running = [...activities].filter((activity) => activity.kind === 'internet');
+      for (const activity of running)
+        activity.controller.abort(new Error('The internet checks were switched off.'));
+      return running.length;
+    },
     proposal: (scope, id) => {
       const proposal = book.get(scope, id);
       const status = book.statusOf(scope, id);
@@ -419,6 +515,9 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     disable: () => {
       generation += 1;
       book.voidAll();
+      // Nothing that stands is left to wait for.
+      sweeping?.();
+      sweeping = undefined;
       for (const activity of [...activities])
         activity.controller.abort(new Error('The doctor was switched off.'));
     },

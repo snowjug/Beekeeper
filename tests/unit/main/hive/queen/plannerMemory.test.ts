@@ -353,6 +353,68 @@ describe('a task whose model was given the memories', () => {
     expect(world.task.taints).toHaveLength(2);
   });
 
+  // c-adv 095539 F3 [P1]: a provider that the user edits in Settings keeps its id, and the registry reads the settings as they are at each turn. The disclosure was kept by id, so a server on this PC that was
+  // changed to an address in the cloud between two turns was not told: the card never named the new place, and the task was not tainted again.
+  interface Edited {
+    what: string;
+    first: ProviderInfo;
+    edit: Partial<ProviderInfo>;
+  }
+  const HERE = 'http://localhost:11434/v1';
+  const THERE = 'https://cloud.example/v1';
+  const EDITED: readonly Edited[] = [
+    {
+      what: 'a server on this PC that is at an address in the cloud now',
+      first: { ...LOCAL, endpoint: HERE },
+      edit: { label: 'New cloud destination', local: false, endpoint: THERE },
+    },
+    {
+      what: 'a model in the cloud that is at another address now',
+      first: { ...CLOUD, endpoint: THERE },
+      edit: { endpoint: 'https://other.example/v1' },
+    },
+    {
+      what: 'a model in the cloud that is another model now',
+      first: { ...CLOUD, endpoint: THERE },
+      edit: { model: 'a-bigger-model' },
+    },
+    {
+      what: 'a model in the cloud that goes by another name now',
+      first: { ...CLOUD, endpoint: THERE },
+      edit: { label: 'My renamed model' },
+    },
+    {
+      what: 'a model in the cloud that is another kind of service now',
+      first: { ...CLOUD, endpoint: THERE },
+      edit: { kind: 'azure-openai' },
+    },
+    {
+      what: 'a model that is no longer taken for one on this PC',
+      first: { ...LOCAL, endpoint: HERE },
+      edit: { local: false },
+    },
+  ];
+  it.each(EDITED)(
+    'tells it again for a provider with the id of one that was given them before when it was edited between two turns: $what',
+    async ({ first, edit }) => {
+      const after: ProviderInfo = { ...first, ...edit };
+      const world = setup(
+        [
+          [provider(first), memory(true, first), call('calculate', {}), done],
+          [provider(after), memory(true, after), call('calculate', {}, 'call-2'), done],
+          [provider(after), memory(true, after), text('Done.'), done],
+        ],
+        { memory: () => BLOCK },
+      );
+      await world.start();
+      expect(world.events.filter((event) => event.type === 'memories')).toEqual([
+        { type: 'memories', label: first.label, local: first.local },
+        { type: 'memories', label: after.label, local: after.local },
+      ]);
+      expect(world.task.taints).toHaveLength(2);
+    },
+  );
+
   it('is tainted the moment that it was told, and not when the turn is over: a turn that fails after it still counts', async () => {
     const failing = {
       // eslint-disable-next-line @typescript-eslint/require-await

@@ -266,6 +266,19 @@ function labelFor(why: Withheld, text: string): string {
 }
 
 /**
+ * What a value that is not kept is measured and digested as: a text as it is, a number, a bigint or a boolean as it is written, and anything else by its kind alone. A list or an object is never asked to turn itself
+ * into text: an object with no prototype refuses (and the entry of a log line that threw was lost), one with a `toString` of its own runs it, and a list would hand over the words of what it holds (c-adv 142029 F2).
+ */
+function measuredAs(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (typeof value === 'number' || typeof value === 'bigint' || typeof value === 'boolean') {
+    return String(value);
+  }
+  if (Array.isArray(value)) return '[a list]';
+  return typeof value === 'object' ? '[an object]' : `[a ${typeof value}]`;
+}
+
+/**
  * The text as the record may keep it: as it is when it is plain, and a label when it is not (see the top of this file). It is the one place that decides what of the words of a person or a model
  * is written down.
  */
@@ -338,7 +351,7 @@ export function forTheLog(value: unknown, depth = 0): unknown {
       entry !== undefined &&
       entry !== '' &&
       (problem !== null || namesASecret(key));
-    result[shown] = hidden ? labelFor('secret', String(entry)) : forTheLog(entry, depth + 1);
+    result[shown] = hidden ? labelFor('secret', measuredAs(entry)) : forTheLog(entry, depth + 1);
   }
   return result;
 }

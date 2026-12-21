@@ -188,4 +188,37 @@ describe('the Guardian Bee and the bees', () => {
     expect(w.approvals.asked).toEqual([]);
     expect(decisions(w)).toEqual(['worker message.compose deny vetoed-not-asked']);
   });
+
+  it('is given the end of a long request too, where the changes of the user are, when it looks at the step of a bee', async () => {
+    const latest = 'Do not write any e-mails.';
+    const held: { w?: ReturnType<typeof queenWorld> } = {};
+    const w = queenWorld({
+      settings: { ai: { guardianReview: 'every' } },
+      turns: [
+        () => {
+          const manager = held.w?.manager;
+          const id = manager?.current()?.id ?? '';
+          for (let index = 0; index < 9; index += 1) {
+            manager?.amend(id, `Detail ${index}: ${'detail '.repeat(70)}`);
+          }
+          manager?.amend(id, latest);
+          return says('Replanning.');
+        },
+        asks('delegate', { bee: 'worker', note: 'Look at my notes.' }),
+        asks('list_notes', {}),
+        says('{"verdict":"ok"}'),
+        says('I looked.'),
+        says('Done.'),
+      ],
+    });
+    held.w = w;
+
+    await w.say(REQUEST);
+
+    const review = w.requests.find((request) => textOf(request.messages[0]) === REVIEWER_RULES);
+    expect(review).toBeDefined();
+    // The request was far longer than what the Guardian Bee is shown of it: it is shown the beginning and the end, and the end holds the last change.
+    expect(textOf(review?.messages.at(-1))).toContain(latest);
+    expect(textOf(review?.messages.at(-1))).toContain(REQUEST);
+  });
 });

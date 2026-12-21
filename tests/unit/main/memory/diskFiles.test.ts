@@ -22,6 +22,7 @@ import { MemoryFile } from '@main/memory/memoryFile';
 import { MemoryWriteError, type MemoryFileName } from '@main/memory/ports';
 import { MemoryStore } from '@main/memory/store';
 import type { SecretCipher } from '@main/services/secureKeys';
+import { MovedButNotFlushed } from '@main/system/win32Move';
 import type { MemoryItem } from '@shared/memory/types';
 
 const NOW = Date.UTC(2026, 11, 20, 15, 24, 27, 123);
@@ -1209,6 +1210,30 @@ describe('createDiskMemoryFiles', () => {
         expect(removals(fs)).toEqual([`unlink ${temp('memory.bin')}`]);
         expect(fs.names()).toEqual(['memory.bin']);
         expect(fs.content('memory.bin')).toBe('the old');
+      },
+    );
+
+    // c-win 144533 F2 [P1]: the flag of the move promises the disk only for a move that is made as a copy and a delete, so the folder is flushed after it, and what goes wrong there is not a failure of the move.
+    it.each(['EBUSY', 'EPERM', 'EIO'])(
+      'says that it is not known that the file is kept, at once and without making the move again, when the move was made and its folder could not be flushed (%s): the file is in place',
+      async (code) => {
+        const { fs, files, sleeps } = make('win32', {
+          durableMove: (own) => () =>
+            Promise.resolve((from: string, to: string) => {
+              own.moveThrough(from, to);
+              throw new MovedButNotFlushed(code, 'the folder could not be flushed');
+            }),
+        });
+        fs.seed('memory.bin', 'the old');
+        const error = await rejection(files.write('memory.bin', utf8('the new')));
+        expect(error).toBeInstanceOf(MemoryWriteError);
+        expect(error).toMatchObject({ kind: 'unknown-outcome' });
+        expect((error as Error).message).toContain(code);
+        expect(moved(fs)).toBe(1);
+        expect(sleeps).toEqual([]);
+        expect(fs.content('memory.bin')).toBe('the new');
+        expect(fs.names()).toEqual(['memory.bin']);
+        expect(flushes(fs)).toEqual([]);
       },
     );
 

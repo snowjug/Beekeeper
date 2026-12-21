@@ -11,12 +11,12 @@ import { win32 } from 'node:path';
 import { bindWin32Move, type Win32Move } from './win32Move';
 import { loadKoffi, type KoffiLoader } from './win32';
 
-/** What the call came to. `not-found` is either that the file is gone or that a folder on the way is: the caller looks at which. */
-export type NativeMoveResult = 'moved' | 'exists' | 'not-found' | 'busy' | 'failed';
+/** What the call came to. `not-found` is either that the file is gone or that a folder on the way is: the caller looks at which. `held` is that the last word of the caller said no and the call was not made. */
+export type NativeMoveResult = 'moved' | 'exists' | 'not-found' | 'busy' | 'held' | 'failed';
 
 export interface NoReplaceMove {
-  /** Never rejects. */
-  move(from: string, to: string): Promise<NativeMoveResult>;
+  /** Never rejects. `proceed` is asked right before the native call (after the module is loaded, with nothing awaited in between), and when it says no the call is not made. */
+  move(from: string, to: string, proceed?: () => boolean): Promise<NativeMoveResult>;
 }
 
 const ERROR_FILE_NOT_FOUND = 2;
@@ -49,9 +49,11 @@ const NO_FLAGS = 0;
 /** The port over the raw calls. The paths go in their long form (`\\?\`), as Node's own calls send them. */
 export function noReplaceMoveOver(native: Win32Move): NoReplaceMove {
   return {
-    move: (from, to) => {
+    move: (from, to, proceed) => {
       if (from.includes('\0') || to.includes('\0')) return Promise.resolve('failed');
       try {
+        // The last word, and the call right after it: nothing is awaited in between.
+        if (proceed !== undefined && !proceed()) return Promise.resolve('held');
         const moved = native.moveFileExW(
           win32.toNamespacedPath(from),
           win32.toNamespacedPath(to),
@@ -85,5 +87,5 @@ export function createLazyNoReplaceMove(options: LazyNoReplaceMoveOptions = {}):
       .catch(() => none);
     return loading;
   };
-  return { move: async (from, to) => (await port()).move(from, to) };
+  return { move: async (from, to, proceed) => (await port()).move(from, to, proceed) };
 }

@@ -5,7 +5,7 @@
  */
 import { win32 } from 'node:path';
 import type { Settings } from '@shared/settings';
-import type { ToolsSettings } from '@shared/hive/tools/settings';
+import type { ToolsSwitch } from '@shared/hive/tools/settings';
 import type { IpcRouter } from '../../ipc/router';
 import { createFileChanges, type AuditNote, type HoldReason } from './files/changes/engine';
 import { createUndoJournal, type JournalStorage } from './files/changes/journal';
@@ -84,6 +84,7 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     now,
     newId: ports.newId,
     hold,
+    rules: () => deps.settings().tools.downloadRules,
     ...(ports.audit === undefined ? {} : { audit: ports.audit }),
   });
   return {
@@ -91,6 +92,7 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
       ...engine,
       unavailable: hold,
       folders: () => deps.files.roots().map((root) => win32.basename(root)),
+      hasRules: () => deps.settings().tools.downloadRules.length > 0,
     },
     endPrivateSession() {
       journal.endPrivateSession();
@@ -104,6 +106,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     files: deps.files,
     enabled: () => deps.settings().tools.files,
     fileAccess: () => deps.settings().guardian.fileAccess,
+    readOnly: () => deps.settings().guardian.readOnly,
   });
   const fileTools = createFileSearchTools(files);
   const changes = deps.changes === undefined ? undefined : createChanges(deps, deps.changes);
@@ -111,8 +114,8 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     deps.clipboard === undefined ? undefined : createClipboard(deps.settings, deps.clipboard);
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
-  const switchOf = new Map<string, keyof ToolsSettings>(
-    fileTools.tools.map((tool): [string, keyof ToolsSettings] => [tool.name, 'files']),
+  const switchOf = new Map<string, ToolsSwitch>(
+    fileTools.tools.map((tool): [string, ToolsSwitch] => [tool.name, 'files']),
   );
 
   return {

@@ -33,8 +33,8 @@ function ops(over: Partial<DiskOpsDeps> = {}) {
       placeholder: boolean;
     } | null),
   );
-  const move = vi.fn((_from: string, _to: string) =>
-    Promise.resolve('moved' as 'moved' | 'exists' | 'not-found' | 'busy' | 'failed'),
+  const move = vi.fn((_from: string, _to: string, _proceed?: () => boolean) =>
+    Promise.resolve('moved' as 'moved' | 'exists' | 'not-found' | 'busy' | 'held' | 'failed'),
   );
   const kindOf = vi.fn((_root: string) =>
     Promise.resolve('local' as 'local' | 'remote' | 'unknown'),
@@ -300,11 +300,20 @@ describe('making and taking away folders', () => {
 describe('moving a file', () => {
   it('is what the native move says, and nothing is looked at when it was made or the place is taken', async () => {
     const world = ops();
-    for (const result of ['moved', 'exists', 'busy', 'failed'] as const) {
+    for (const result of ['moved', 'exists', 'busy', 'held', 'failed'] as const) {
       world.move.mockResolvedValueOnce(result);
       expect(await world.port.move('C:\\a.pdf', 'C:\\b\\a.pdf')).toBe(result);
     }
-    expect(world.move).toHaveBeenCalledWith('C:\\a.pdf', 'C:\\b\\a.pdf');
+    expect(world.move).toHaveBeenCalledWith('C:\\a.pdf', 'C:\\b\\a.pdf', undefined);
+  });
+
+  it('hands the last word on to the native move, which is the one that asks it, and looks at nothing when the answer is that it did not proceed', async () => {
+    const world = ops();
+    const proceed = () => false;
+    world.move.mockResolvedValueOnce('held');
+    expect(await world.port.move('C:\\a.pdf', 'C:\\b\\a.pdf', proceed)).toBe('held');
+    expect(world.move).toHaveBeenCalledWith('C:\\a.pdf', 'C:\\b\\a.pdf', proceed);
+    expect(world.move).toHaveBeenCalledTimes(1);
   });
 
   it('tells a file that is gone from a folder that is gone, when the move says that something was not found', async () => {
