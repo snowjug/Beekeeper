@@ -370,6 +370,12 @@ All notable changes to Beekeeper are documented here. The format follows
   looked through), after the virama of an Indic script and before a letter of it, and between two letters of the Arabic script (a vowel sign on the first is looked through); anywhere else, two letters of Latin,
   two digits, two ideographs, it is a character that is not seen and the note is refused with `unseen-text`. A test holds every pair of printable characters of ASCII with each joiner between them, and the
   writing that needs them (emoji of several with a skin tone or a flag, Persian, Arabic, Hindi, Sinhala).
+- **A window can no longer put a PIN, an account number or a passphrase into the log as the text of a failure.** `app:log` takes any text from every window, and a line that had the shape
+  of what the program writes for a failure (a name that ends in `Error` or `Exception`, then a code, a status, a kind or a reason in brackets) was written to the log as it came: `Pin4937Exception`,
+  `Error (1234567890)`, `Error (kind pin4937)`, `Error (HUNTER22HUNTER22)` and `Error (correct-horse-battery-staple)` all had that shape, and no rule of shape can tell them from a name, a code and a kind.
+  Such a line is kept now only when every word of it is one that the program lists: the name of a class of errors of the language or of the web platform (and the one of the microphone), a code of the
+  system or a number from 0 to 25 (the legacy codes of the exceptions of the web platform), a status that the standards of HTTP name, a kind or a reason from a short list; any other line is kept as any
+  text is, as a label that says how long it was. A seeded test plants a secret that the logs withhold from any text (more than six digits, a mix of more than six letters and digits, words of more than 24 characters) in twenty-two syntaxes of such a line and checks, through the handler and the hook of the file, that nothing of it is written.
 - **`open my browser` no longer opens a page of the web on its own.** With the settings that a new install has (Memory is off), and whenever no browser is remembered, `open my browser`
   opened `https://www.bing.com/` in the Windows default browser at once: a page of Microsoft that nobody asked for, which PRIVACY.md did not say. It opens nothing now. The card says that
   Beekeeper does not know your browser yet and that nothing was opened, and it has a button, **Open the Windows default browser**, which opens bing.com when you press it: the press is the
