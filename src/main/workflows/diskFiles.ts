@@ -10,7 +10,9 @@ const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const RETRY_DELAYS_MS = [20, 40, 80, 160, 320, 320, 320] as const;
 const FOLDER_MODE = 0o700;
 const FILE_MODE = 0o600;
-/** The temporary files that this module makes, and no other file: it deletes nothing that is not its own. */
+/** How many numbers are tried for the name of a copy, or of a file that is put aside, before it is given up. */
+const NAME_TRIES = 1000;
+/** The temporary files that this module makes, and no other file: it deletes nothing that is not its own. A copy (`.bak`) and a file that was put aside (`.old`) are never one of them. */
 const STALE = /^(?:workflows|workflow-history)\.json\.[0-9a-f]{12}\.tmp$/;
 
 /** A file that is open for writing: as much of `FileHandle` as is used. */
@@ -66,6 +68,11 @@ function codeOf(error: unknown): string {
     if (typeof code === 'string') return code;
   }
   return '';
+}
+
+/** The time as a part of a name: UTC, with no colon, which Windows does not allow in a name, and no dot: `2026-12-20T15-24-27-123Z`. */
+function stampOf(at: number): string {
+  return new Date(at).toISOString().replace(/[:.]/g, '-');
 }
 
 const realFs: DiskFs = {
@@ -146,24 +153,44 @@ class DiskWorkflowFiles implements WorkflowFiles {
   }
 
   moveAside(name: WorkflowFileName): void {
-    const stamp = new Date(this.deps.now()).toISOString().replace(/[:.]/g, '-');
-    try {
-      this.deps.fs.renameSync(join(this.folder, name), join(this.folder, `${name}.${stamp}.old`));
-    } catch (error) {
-      if (codeOf(error) !== 'ENOENT') throw error;
+    const taken = new Set(this.names().map((one) => one.toLowerCase()));
+    const stamp = stampOf(this.deps.now());
+    for (let n = 1; n <= NAME_TRIES; n += 1) {
+      const aside = `${name}.${stamp}-${n}.old`;
+      if (taken.has(aside.toLowerCase())) continue;
+      try {
+        this.deps.fs.renameSync(join(this.folder, name), join(this.folder, aside));
+      } catch (error) {
+        if (codeOf(error) !== 'ENOENT') throw error;
+      }
+      return;
     }
+    throw new Error(`no name was free to put ${name} aside`);
+  }
+
+  async copyAside(name: WorkflowFileName): Promise<void> {
+    const bytes = this.read(name);
+    if (bytes === null) return;
+    // To the second: the number after it tells two copies of the same second apart.
+    const second = stampOf(this.deps.now()).replace(/-\d{3}Z$/, 'Z');
+    for (let n = 1; n <= NAME_TRIES; n += 1) {
+      const copy = join(this.folder, `${name}.${second}-${n}.bak`);
+      try {
+        await this.stage(copy, bytes);
+      } catch (error) {
+        // `wx` does not write over a file: a name that is taken, also one that was taken since the last try, is passed over.
+        if (codeOf(error) === 'EEXIST') continue;
+        throw error;
+      }
+      await this.flushed(copy);
+      return;
+    }
+    throw new Error(`no name was free for a copy of ${name}`);
   }
 
   removeStale(): void {
-    let names: string[];
-    try {
-      names = this.deps.fs.readdirSync(this.folder);
-    } catch (error) {
-      if (codeOf(error) === 'ENOENT') return;
-      throw error;
-    }
     let failure: { error: unknown } | null = null;
-    for (const name of names.filter((one) => STALE.test(one))) {
+    for (const name of this.names().filter((one) => STALE.test(one))) {
       const path = join(this.folder, name);
       if (this.active.has(path)) continue;
       try {
@@ -173,6 +200,16 @@ class DiskWorkflowFiles implements WorkflowFiles {
       }
     }
     if (failure !== null) throw failure.error;
+  }
+
+  /** The names in the folder. A folder that is not there holds none. */
+  private names(): string[] {
+    try {
+      return this.deps.fs.readdirSync(this.folder);
+    } catch (error) {
+      if (codeOf(error) === 'ENOENT') return [];
+      throw error;
+    }
   }
 
   private async put(
@@ -205,19 +242,26 @@ class DiskWorkflowFiles implements WorkflowFiles {
       );
     }
     try {
-      // A move that is on the disk when it returns leaves nothing to flush. Otherwise a folder is flushed so that the name of the file is kept; Windows cannot open one, and there the file is
-      // flushed, which makes the volume write its log up to the rename and is no promise that the rename itself is on the disk. Either way, what could not be flushed is not known to be kept.
+      // A move that is on the disk when it returns leaves nothing to flush. Otherwise the name of the file is kept by a flush too (see `flushed`); what could not be flushed is not known to be kept.
       if (move !== undefined) return;
-      if (this.deps.platform === 'win32') {
-        await this.whileBusy(() => this.deps.fs.syncFile(target));
-      } else {
-        await this.deps.fs.syncFolder(this.folder);
-      }
+      await this.flushed(target);
     } catch (error) {
       throw new WorkflowWriteError(
         'unknown-outcome',
         `${name} was put in place, and it is not known that it is kept (${codeOf(error) || 'no code'})`,
       );
+    }
+  }
+
+  /**
+   * Flushes the name of a file that was put in place, as far as Node alone can: the folder is flushed, so that the name is kept; Windows cannot open a folder, and there the file is flushed, which
+   * makes the volume write its log up to the rename and is no promise that the rename itself is on the disk.
+   */
+  private async flushed(path: string): Promise<void> {
+    if (this.deps.platform === 'win32') {
+      await this.whileBusy(() => this.deps.fs.syncFile(path));
+    } else {
+      await this.deps.fs.syncFolder(this.folder);
     }
   }
 

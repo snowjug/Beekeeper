@@ -41,6 +41,8 @@ export class FakeFs implements DiskFs {
   readonly folders = new Set<string>();
   readonly log: string[] = [];
   readonly made: Array<{ path: string; recursive: boolean; mode: number }> = [];
+  /** The names of the files that a rename or a move put another file over, in the order that it happened: a file that was there is gone. */
+  readonly replaced: string[] = [];
   private readonly failures: Array<{ op: Op; error: unknown; on: string | null; left: number }> =
     [];
   private readonly holds: Hold[] = [];
@@ -73,9 +75,14 @@ export class FakeFs implements DiskFs {
     this.act('moveThrough', from, `moveThrough ${short(from)} -> ${short(to)}`);
     const bytes = this.files.get(from);
     if (bytes === undefined) throw errno('ENOENT');
-    this.files.set(to, bytes);
+    this.place(to, bytes);
     this.files.delete(from);
   };
+
+  /** The files that a rename or a move wrote over and that are a copy or a file that was put aside: there must be none, ever. */
+  replacedBackups(): string[] {
+    return this.replaced.filter((name) => /\.(?:bak|old)$/i.test(name));
+  }
 
   names(): string[] {
     return [...this.files.keys()]
@@ -86,6 +93,12 @@ export class FakeFs implements DiskFs {
 
   content(name: string): string {
     return asText(this.files.get(join(DIR, name)) ?? null);
+  }
+
+  /** Puts the bytes at the path, as a rename does: what was there is gone, and that is counted. */
+  private place(path: string, bytes: Uint8Array): void {
+    if (this.files.has(path)) this.replaced.push(short(path));
+    this.files.set(path, bytes);
   }
 
   private act(op: Op, path: string, line: string): void {
@@ -118,7 +131,7 @@ export class FakeFs implements DiskFs {
     const bytes = this.files.get(from);
     if (bytes === undefined) throw errno('ENOENT');
     this.files.delete(from);
-    this.files.set(to, bytes);
+    this.place(to, bytes);
   }
 
   unlinkSync(path: string): void {
@@ -159,7 +172,7 @@ export class FakeFs implements DiskFs {
       this.act('rename', from, `rename ${short(from)} -> ${short(to)}`);
       const bytes = this.files.get(from);
       if (bytes === undefined) throw errno('ENOENT');
-      this.files.set(to, bytes);
+      this.place(to, bytes);
       this.files.delete(from);
     });
   }

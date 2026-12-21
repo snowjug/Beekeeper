@@ -116,12 +116,18 @@ export type Plan =
 export class FakeWorkflowFiles implements WorkflowFiles {
   readonly stored = new Map<WorkflowFileName, Uint8Array>();
   readonly aside: Array<{ name: WorkflowFileName; bytes: Uint8Array }> = [];
+  /** The copies that were kept, in order: the file that was copied, and the bytes that it had then. */
+  readonly copies: Array<{ name: WorkflowFileName; bytes: Uint8Array }> = [];
   readonly log: string[] = [];
   /** What the next reads do, one for each: `ok` reads the file as it is, anything else is thrown. Once it is used up, `readFails` says. */
   readonly readScript: Array<'ok' | { fail: unknown }> = [];
   readFails: unknown = null;
   staleError: unknown = null;
   moveAsideError: unknown = null;
+  /** What every copy that is asked fails with, when it is not null: no copy is kept then. */
+  copyAsideError: unknown = null;
+  /** A copy that is asked waits for this to be settled before it is made. */
+  copyWait: Promise<void> | null = null;
   staleCalls = 0;
   /** The files whose write asked whether it may put the file in place, in the order of the questions. */
   readonly asked: WorkflowFileName[] = [];
@@ -179,6 +185,17 @@ export class FakeWorkflowFiles implements WorkflowFiles {
     if (bytes === undefined) return;
     this.aside.push({ name, bytes });
     this.stored.delete(name);
+  }
+
+  async copyAside(name: WorkflowFileName): Promise<void> {
+    this.log.push(`copyAside ${name}`);
+    if (this.copyWait !== null) await this.copyWait;
+    // A real copy takes a turn: whatever is asked meanwhile is answered from the file as it is.
+    await Promise.resolve();
+    if (this.copyAsideError !== null) raise(this.copyAsideError);
+    const bytes = this.stored.get(name);
+    if (bytes === undefined) return;
+    this.copies.push({ name, bytes: new Uint8Array(bytes) });
   }
 
   removeStale(): void {

@@ -19,8 +19,17 @@ export interface WorkflowFiles {
    * the write ends with a `WorkflowWriteError` of the kind `refused`.
    */
   write(name: WorkflowFileName, data: Uint8Array, mayReplace?: () => boolean): Promise<void>;
-  /** Puts the file aside under a name that holds the time, in one step. Nothing is deleted, and a file that is not there is no failure. */
+  /**
+   * Puts the file aside, in one step, under a name that holds the time and a number: `<name>.<time to the millisecond>-<n>.old`, where `n` is the first number from 1 for which no file has the
+   * name. It never replaces a file, and nothing is deleted. A file that is not there is no failure. It throws when it fails, and when no name is free after 1000 tries.
+   */
   moveAside(name: WorkflowFileName): void;
+  /**
+   * Keeps a copy of the file, byte for byte, and leaves the file as it is: the copy has the name `<name>.<time to the second>-<n>.bak`, where `n` is the first number from 1 for which no file has the
+   * name, and it is made so that a name that is taken, also one that was taken meanwhile, is never written over. The copy is flushed, and so is its name. A file that is not there is no failure, and
+   * no copy is made. It returns nothing, and throws when it fails, and when no name is free after 1000 tries. A copy is never read, and never removed by `removeStale`.
+   */
+  copyAside(name: WorkflowFileName): Promise<void>;
   /**
    * Removes the temporary files that a write that was cut off left behind: those that no write of this process is using. It tries all of them, and then throws the first
    * failure. The temporary file of a write that is under way is never one of them: this is asked at a look, and a look can come while a write waits.
