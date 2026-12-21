@@ -85,6 +85,14 @@ export async function applyOrganizePlan(
           refused.add(folder.name.toLowerCase());
           break;
         }
+        // A folder inside another is made only while the one above it is still a plain folder of the sorted one: it may have been made a link since it was looked at.
+        if (
+          depth > 1 &&
+          !(await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(path)))
+        ) {
+          refused.add(folder.name.toLowerCase());
+          break;
+        }
         if (!proceed()) {
           stoppedBy = interruption();
           break folders;
@@ -149,23 +157,28 @@ export async function applyOrganizePlan(
       }
     }
   } finally {
-    // Whatever ended the loop, the record says what was done. A folder that this change made and that nothing was put in is taken away again, unless a stop or a reason to hold has come: nothing
-    // on the disk is changed after that, and the record still names the folder, so that the undo takes it away.
-    for (const path of [...batch.madeFolders].reverse()) {
-      if (!proceed()) break;
-      const relative = win32.relative(plan.root, path).toLowerCase();
-      const holdsFiles = [...filled].some(
-        (folder) => folder === relative || folder.startsWith(`${relative}\\`),
-      );
-      if (holdsFiles) continue;
-      const removal = await ops.removeFolderIfEmpty(path, proceed);
-      if (removal === 'held') break;
-      if (removal === 'removed') {
-        batch.madeFolders = batch.madeFolders.filter((made) => made !== path);
+    // Whatever ended the loop, the record says what was done, even when a disk that throws ends the tidying up. A folder that this change made and that nothing was put in is taken away again,
+    // unless a stop or a reason to hold has come: nothing on the disk is changed after that, and the record still names the folder, so that the undo takes it away. Each is looked at as it is, the
+    // whole way from the sorted folder, as the folder of a file is before the file goes in: a folder that is behind a link that took the place of one above it is not taken away.
+    try {
+      for (const path of [...batch.madeFolders].reverse()) {
+        if (!proceed()) break;
+        const relative = win32.relative(plan.root, path).toLowerCase();
+        const holdsFiles = [...filled].some(
+          (folder) => folder === relative || folder.startsWith(`${relative}\\`),
+        );
+        if (holdsFiles) continue;
+        if (!(await folderStaysInside(ops, env.places, plan.root, rootReal, path))) continue;
+        const removal = await ops.removeFolderIfEmpty(path, proceed);
+        if (removal === 'held') break;
+        if (removal === 'removed') {
+          batch.madeFolders = batch.madeFolders.filter((made) => made !== path);
+        }
       }
+    } finally {
+      batch.state = 'done';
+      await journal.save(batch);
     }
-    batch.state = 'done';
-    await journal.save(batch);
   }
 
   return {
