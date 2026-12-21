@@ -113,6 +113,14 @@ describe('whether a literal is the user’s own', () => {
     ['a number that is the start of a thousands group', 1, ['it costs 1,000'], false],
     ['a number that is the end of a thousands group', 0, ['it costs 1,000'], false],
     [
+      'a number of two digits that starts a thousands group',
+      10,
+      ['set the volume to 10,000'],
+      false,
+    ],
+    ['a number in a list that a comma and a space follow', 10, ['pages 10, 20'], true],
+    ['a number in a list that a comma and a space precede', 20, ['pages 10, 20'], true],
+    [
       'a number that is whole in a sentence with names',
       100,
       ['open App100 and set it to 100'],
