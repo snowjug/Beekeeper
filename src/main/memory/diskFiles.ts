@@ -32,21 +32,33 @@ export interface DiskFs {
   /** Flushes a folder, so that what was put in place in it is kept when the power goes. */
   syncFolder(path: string): Promise<void>;
   /**
-   * Flushes a file that was put in place, with its name. Where a folder cannot be opened to be flushed (Windows), this is what makes the volume
-   * write its log up to the rename, as the flush of the file makes it write the log up to the change of the file: without it a power loss soon
-   * after can bring back the file that was there before.
+   * Flushes a file that was put in place. Where a folder cannot be opened to be flushed (Windows) this is what is left to flush a rename with, and it is the best that Node alone can do: it puts the data of
+   * the file, and what Windows keeps of the file itself, on the disk, and it is not a promise that the entry of the folder that records the rename is there, so that a power loss soon after may still bring back
+   * the file that was there before. The move that is on the disk when it returns (`DiskDeps.durableMove`) is what promises that.
    */
   syncFile(path: string): Promise<void>;
 }
 
+/**
+ * Puts the file `from` in place over the file `to`, and returns when that is on the disk: the move is the flush, and nothing is flushed after it (Windows: `MoveFileExW` with `MOVEFILE_WRITE_THROUGH`, see
+ * `createDurableMove`). It throws an error that carries a `code`, and the codes that a rename is tried again for are tried again for it too.
+ */
+export type MoveThrough = (from: string, to: string) => void;
+
 export interface DiskDeps {
   fs: DiskFs;
-  /** What the retries of a rename wait with. */
+  /** What the tries of the rename, or of the move, wait with. */
   sleep: (ms: number) => Promise<void>;
   /** Bytes for the names of the temporary files. */
   random: (bytes: number) => Uint8Array;
   now: () => number;
   platform: NodeJS.Platform;
+  /**
+   * What gives the move of the platform that is on the disk when it returns (`MoveThrough`), asked when a file comes to be put in place and not before: loading what it needs (on Windows, a native module) is
+   * not done for a user who never writes. It gives nothing where there is no such move, and what fails to give it is as good as what gives none. A file is put in place by the move that it gives and not by
+   * `fs.rename`, with the same tries and the same question to the one who writes, and nothing is flushed after it. Without one the file is renamed and then flushed, as far as Node alone can do it.
+   */
+  durableMove?: () => Promise<MoveThrough | undefined>;
 }
 
 const noop = (): void => undefined;
@@ -91,11 +103,13 @@ const realFs: DiskFs = {
 
 /**
  * The two files of the memory in a folder of the user-data folder. A write is made so that a reader sees the old file or the new one
- * and never a part: the bytes go to a temporary file of the same folder (which is flushed), and that file is renamed over the old one,
- * which is never deleted first. Windows refuses a rename while a program holds either file open (an antivirus, the indexer, a
- * backup), and lets go soon after: the rename is tried again a few times and then given up, with the temporary file removed. When the
- * file is in place it is the name that has to be kept as well as the bytes: the folder is flushed, and on Windows, which cannot open a
- * folder, the file is flushed, which makes the volume write its log up to the rename; a flush that fails is an outcome that is not known.
+ * and never a part: the bytes go to a temporary file of the same folder (which is flushed), and that file is put in place over the old
+ * one, which is never deleted first. Windows refuses a rename while a program holds either file open (an antivirus, the indexer, a
+ * backup), and lets go soon after: the move is tried again a few times and then given up, with the temporary file removed. When the
+ * file is in place it is the name that has to be kept as well as the bytes. Where there is a move that is on the disk when it returns
+ * (`durableMove`: Windows has one that Node has not) the file is put in place by it and nothing is flushed after it. Otherwise it is
+ * renamed and the folder is flushed; Windows cannot open a folder from Node, and there the file is flushed, which is the best that Node
+ * alone can do and is not a promise that the rename itself is on the disk. A flush that fails is an outcome that is not known.
  */
 class DiskMemoryFiles implements MemoryFiles {
   private readonly folder: string;
@@ -139,10 +153,12 @@ class DiskMemoryFiles implements MemoryFiles {
   ): Promise<void> {
     const temp = join(this.folder, tempName);
     const target = join(this.folder, name);
+    let move: MoveThrough | undefined;
     try {
       await this.deps.fs.mkdir(this.folder, { recursive: true, mode: FOLDER_MODE });
       await this.stage(temp, data);
-      await this.replace(temp, target, mayReplace);
+      move = await this.durable();
+      await this.replace(temp, target, move, mayReplace);
     } catch (error) {
       if (error instanceof NotReplaced) {
         throw new MemoryWriteError('refused', `${name} was not put in place: it was refused`);
@@ -153,8 +169,10 @@ class DiskMemoryFiles implements MemoryFiles {
       );
     }
     try {
-      // A folder is flushed so that the name of the file is kept; Windows cannot open one, and there the file is flushed, which makes the volume write
-      // its log up to the rename. Either way, what could not be flushed is not known to be kept.
+      // A move that is on the disk when it returns leaves nothing to flush. Otherwise a folder is flushed so that the name of the file is kept; Windows cannot open one from Node, and
+      // there the file is flushed, which is the most that Node alone can do and does not promise that the rename itself is on the disk. Either way, what could not be flushed is not
+      // known to be kept.
+      if (move !== undefined) return;
       if (this.deps.platform === 'win32') {
         await this.whileBusy(() => this.deps.fs.syncFile(target));
       } else {
@@ -165,6 +183,15 @@ class DiskMemoryFiles implements MemoryFiles {
         'unknown-outcome',
         `${name} was put in place, and it is not known that it is kept (${codeOf(error) || 'no code'})`,
       );
+    }
+  }
+
+  /** The move of the platform that is on the disk when it returns, when there is one: what fails to give it is as good as what gives none. */
+  private async durable(): Promise<MoveThrough | undefined> {
+    try {
+      return await this.deps.durableMove?.();
+    } catch {
+      return undefined;
     }
   }
 
@@ -230,16 +257,23 @@ class DiskMemoryFiles implements MemoryFiles {
   }
 
   /**
-   * Puts the file in place over the old one, trying again while Windows says that a program has it open. The one who writes is asked right before each try, the
-   * first included: a private session can begin during the waits (they come to 1.26 s), and nothing is put in place after it. A no ends the write, and the temporary
-   * file goes with it.
+   * Puts the file in place over the old one, by the move that is on the disk when it returns when there is one and by the rename when there is not, trying again while Windows says that a program has it
+   * open. The one who writes is asked right before each try, the first included: a private session can begin during the waits (they come to 1.26 s), and nothing is put in place after it. A no ends the
+   * write, and the temporary file goes with it.
    */
-  private async replace(temp: string, target: string, mayReplace?: () => boolean): Promise<void> {
+  private async replace(
+    temp: string,
+    target: string,
+    move: MoveThrough | undefined,
+    mayReplace?: () => boolean,
+  ): Promise<void> {
     const { fs } = this.deps;
     try {
       await this.whileBusy(() => {
         if (mayReplace?.() === false) throw new NotReplaced();
-        return fs.rename(temp, target);
+        if (move === undefined) return fs.rename(temp, target);
+        move(temp, target);
+        return Promise.resolve();
       });
     } catch (error) {
       await fs.unlink(temp).catch(noop);

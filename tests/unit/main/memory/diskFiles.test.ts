@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -11,7 +12,12 @@ import {
 import { basename, dirname, join, resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryCipher } from '@main/memory/cipher';
-import { createDiskMemoryFiles, type DiskFs, type DiskHandle } from '@main/memory/diskFiles';
+import {
+  createDiskMemoryFiles,
+  type DiskDeps,
+  type DiskFs,
+  type DiskHandle,
+} from '@main/memory/diskFiles';
 import { MemoryFile } from '@main/memory/memoryFile';
 import { MemoryWriteError, type MemoryFileName } from '@main/memory/ports';
 import { MemoryStore } from '@main/memory/store';
@@ -65,7 +71,8 @@ type Op =
   | 'rename'
   | 'unlink'
   | 'syncFolder'
-  | 'syncFile';
+  | 'syncFile'
+  | 'moveThrough';
 
 const short = (path: string): string => (path === DIR ? '.' : basename(path));
 
@@ -120,6 +127,19 @@ class FakeFs implements DiskFs {
     hold.reached();
     await hold.gate;
   }
+
+  /** What was asked of the move that is on the disk when it returns: every try, with the whole paths. */
+  readonly moves: Array<{ from: string; to: string }> = [];
+
+  /** That move (MoveFileExW with write-through on Windows): the file is put over the target in one step, and it throws where it is told to. */
+  readonly moveThrough = (from: string, to: string): void => {
+    this.moves.push({ from, to });
+    this.act('moveThrough', from, `moveThrough ${short(from)} -> ${short(to)}`);
+    const bytes = this.files.get(from);
+    if (bytes === undefined) throw errno('ENOENT');
+    this.files.set(to, bytes);
+    this.files.delete(from);
+  };
 
   seed(name: string, value: string): void {
     this.folders.add(DIR);
@@ -271,7 +291,15 @@ class XorSafeStorage implements SecretCipher {
   }
 }
 
-function make(platform: NodeJS.Platform = 'linux', options: { onSleep?: () => void } = {}) {
+type Durable = (fs: FakeFs) => DiskDeps['durableMove'];
+
+/** The move of Windows that is on the disk when it returns, as the fake file system makes it. */
+const withMove: Durable = (fs) => () => Promise.resolve(fs.moveThrough);
+
+function make(
+  platform: NodeJS.Platform = 'linux',
+  options: { onSleep?: () => void; durableMove?: Durable } = {},
+) {
   const fs = new FakeFs();
   const sleeps: number[] = [];
   let draws = 0;
@@ -288,6 +316,7 @@ function make(platform: NodeJS.Platform = 'linux', options: { onSleep?: () => vo
     },
     now: () => NOW,
     platform,
+    durableMove: options.durableMove?.(fs),
   });
   return { fs, files, sleeps };
 }
@@ -355,9 +384,9 @@ describe('createDiskMemoryFiles', () => {
       expect(fs.content('memory.key')).toBe('abc');
     });
 
-    // p5-code-review P0 #6: Windows has no way to flush a folder, and the rename that puts a file in place is a change of the name of the file in
-    // the log of the volume. Said "Forgotten" with the old file still the one that a power loss brings back is the worst of it, so the file that was
-    // put in place is flushed after the rename: Windows writes the log of the volume up to the rename, as it does for the data of the file.
+    // p5-code-review P0 #6: Windows has no way to flush a folder from Node, and the rename that puts a file in place is a change of the name of the file in the log of the volume. Said "Forgotten"
+    // with the old file still the one that a power loss brings back is the worst of it, so the file that was put in place is flushed after the rename. That is the best that Node alone can do, and
+    // it is no promise that the rename itself is on the disk (c-win 055945 F1): where Windows has the move that is on the disk when it returns (`durableMove`), that move is what is used.
     it('flushes the file that it put in place on Windows, after the rename and before it says that it wrote, as it flushes the folder elsewhere', async () => {
       const { fs, files } = make('win32');
       await files.write('memory.bin', utf8('abc'));
@@ -1071,6 +1100,267 @@ describe('createDiskMemoryFiles', () => {
     });
   });
 
+  // c-win 055945 F1 (P1): Node's rename is MoveFileExW with MOVEFILE_REPLACE_EXISTING and without MOVEFILE_WRITE_THROUGH, and the flush of the file that follows it does not flush the entry of the folder
+  // that records the rename, so a power loss soon after "Forgotten" could bring the old file back. Where the platform has a move that is on the disk when it returns (`durableMove`: Windows binds
+  // MoveFileExW with write-through, see `createDurableMove`), the file is put in place by it and not by the rename, with the tries and the question that the rename has, and nothing is flushed after it.
+  describe('when the platform has a move that is on the disk when it returns', () => {
+    const moved = (fs: FakeFs): number => fs.moves.length;
+    const flushes = (fs: FakeFs): string[] =>
+      fs.log.filter((line) => line.startsWith('syncFile') || line.startsWith('syncFolder'));
+    const removals = (fs: FakeFs): string[] => fs.log.filter((line) => line.startsWith('unlink'));
+
+    it('puts the file in place with the move and not with the rename, and flushes nothing after it', async () => {
+      const { fs, files } = make('win32', { durableMove: withMove });
+      fs.seed('memory.bin', 'the old');
+      await files.write('memory.bin', utf8('the new'));
+      expect(fs.log).toEqual([
+        'mkdir . 700',
+        `open ${temp('memory.bin')} wx 600`,
+        `writeFile ${temp('memory.bin')} 7`,
+        `sync ${temp('memory.bin')}`,
+        `close ${temp('memory.bin')}`,
+        `moveThrough ${temp('memory.bin')} -> memory.bin`,
+      ]);
+      expect(fs.content('memory.bin')).toBe('the new');
+      expect(fs.names()).toEqual(['memory.bin']);
+    });
+
+    it('gives the move the temporary file and the file, each by its whole path', async () => {
+      const { fs, files } = make('win32', { durableMove: withMove });
+      await files.write('memory.key', utf8('the key'));
+      expect(fs.moves).toEqual([
+        { from: join(DIR, temp('memory.key')), to: join(DIR, 'memory.key') },
+      ]);
+    });
+
+    it.each(['win32', 'linux', 'darwin'] as const)(
+      'flushes neither the folder nor the file after the move, on %s: the move is the flush',
+      async (platform) => {
+        const { fs, files } = make(platform, { durableMove: withMove });
+        await files.write('memory.bin', utf8('x'));
+        expect(moved(fs)).toBe(1);
+        expect(flushes(fs)).toEqual([]);
+      },
+    );
+
+    it.each(['EPERM', 'EBUSY', 'EACCES'])(
+      'tries the move again after %s, with the waits that the rename has, and the temporary file is where it was meanwhile',
+      async (code) => {
+        const seen: string[][] = [];
+        let look = noop;
+        const { fs, files, sleeps } = make('win32', {
+          durableMove: withMove,
+          onSleep: () => look(),
+        });
+        look = () => seen.push(fs.names());
+        fs.seed('memory.bin', 'the old');
+        fs.fail('moveThrough', errno(code), { times: 2 });
+        await files.write('memory.bin', utf8('the new'));
+        expect(moved(fs)).toBe(3);
+        expect(sleeps).toEqual([20, 40]);
+        expect(seen).toEqual([
+          ['memory.bin', temp('memory.bin')],
+          ['memory.bin', temp('memory.bin')],
+        ]);
+        expect(fs.content('memory.bin')).toBe('the new');
+        expect(fs.names()).toEqual(['memory.bin']);
+        expect(removals(fs)).toEqual([]);
+        expect(flushes(fs)).toEqual([]);
+      },
+    );
+
+    it('puts the file in place at the last of its eight tries', async () => {
+      const { fs, files, sleeps } = make('win32', { durableMove: withMove });
+      fs.fail('moveThrough', errno('EBUSY'), { times: 7 });
+      await files.write('memory.bin', utf8('the new'));
+      expect(moved(fs)).toBe(8);
+      expect(sleeps).toEqual([20, 40, 80, 160, 320, 320, 320]);
+      expect(fs.content('memory.bin')).toBe('the new');
+    });
+
+    it('gives up after eight tries, removes the temporary file, and leaves the old file as it was', async () => {
+      const { fs, files, sleeps } = make('win32', { durableMove: withMove });
+      fs.seed('memory.bin', 'the old');
+      fs.fail('moveThrough', errno('EBUSY'));
+      const error = await rejection(files.write('memory.bin', utf8('the new')));
+      expect(error).toBeInstanceOf(MemoryWriteError);
+      expect(error).toMatchObject({ kind: 'io' });
+      expect((error as Error).message).toContain('EBUSY');
+      expect(moved(fs)).toBe(8);
+      expect(sleeps).toEqual([20, 40, 80, 160, 320, 320, 320]);
+      expect(removals(fs)).toEqual([`unlink ${temp('memory.bin')}`]);
+      expect(fs.names()).toEqual(['memory.bin']);
+      expect(fs.content('memory.bin')).toBe('the old');
+      expect(flushes(fs)).toEqual([]);
+    });
+
+    it.each(['ENOSPC', 'EIO', 'ENOENT', 'EXDEV', 'EINVAL'])(
+      'ends the write as an I/O failure at once, and removes the temporary file, when the move fails with %s',
+      async (code) => {
+        const { fs, files, sleeps } = make('win32', { durableMove: withMove });
+        fs.seed('memory.bin', 'the old');
+        fs.fail('moveThrough', errno(code));
+        const error = await rejection(files.write('memory.bin', utf8('the new')));
+        expect(error).toMatchObject({ kind: 'io' });
+        expect((error as Error).message).toContain(code);
+        expect((error as Error).message).not.toMatch(/someone|Users/);
+        expect(moved(fs)).toBe(1);
+        expect(sleeps).toEqual([]);
+        expect(removals(fs)).toEqual([`unlink ${temp('memory.bin')}`]);
+        expect(fs.names()).toEqual(['memory.bin']);
+        expect(fs.content('memory.bin')).toBe('the old');
+      },
+    );
+
+    it('ends the write as an I/O failure at once when the move fails with no code', async () => {
+      const { fs, files, sleeps } = make('win32', { durableMove: withMove });
+      fs.fail('moveThrough', 'a text, and no error');
+      expect(await rejection(files.write('memory.bin', utf8('x')))).toMatchObject({ kind: 'io' });
+      expect(moved(fs)).toBe(1);
+      expect(sleeps).toEqual([]);
+    });
+
+    it('asks the one who writes before the first try, and moves nothing and removes the temporary file when it says no', async () => {
+      const { fs, files, sleeps } = make('win32', { durableMove: withMove });
+      fs.seed('memory.bin', 'the old');
+      const error = await rejection(files.write('memory.bin', utf8('the new'), () => false));
+      expect(error).toMatchObject({ kind: 'refused' });
+      expect(moved(fs)).toBe(0);
+      expect(sleeps).toEqual([]);
+      expect(removals(fs)).toEqual([`unlink ${temp('memory.bin')}`]);
+      expect(fs.names()).toEqual(['memory.bin']);
+      expect(fs.content('memory.bin')).toBe('the old');
+    });
+
+    it('asks again before every try that follows a wait, and does not try again once a private session began meanwhile', async () => {
+      const { fs, files, sleeps } = make('win32', { durableMove: withMove });
+      fs.seed('memory.bin', 'the old');
+      fs.fail('moveThrough', errno('EBUSY'), { times: 5 });
+      let asked = 0;
+      const error = await rejection(
+        files.write('memory.bin', utf8('the new'), () => {
+          asked += 1;
+          return asked < 3;
+        }),
+      );
+      expect(error).toMatchObject({ kind: 'refused' });
+      expect(asked).toBe(3);
+      expect(moved(fs)).toBe(2);
+      expect(sleeps).toEqual([20, 40]);
+      expect(fs.names()).toEqual(['memory.bin']);
+      expect(fs.content('memory.bin')).toBe('the old');
+      expect(removals(fs)).toEqual([`unlink ${temp('memory.bin')}`]);
+    });
+
+    it('is asked once for every try, and puts the file in place when it keeps saying yes', async () => {
+      const { fs, files } = make('win32', { durableMove: withMove });
+      fs.seed('memory.bin', 'the old');
+      fs.fail('moveThrough', errno('EBUSY'), { times: 2 });
+      let asked = 0;
+      await files.write('memory.bin', utf8('the new'), () => {
+        asked += 1;
+        return true;
+      });
+      expect(asked).toBe(3);
+      expect(moved(fs)).toBe(3);
+      expect(fs.content('memory.bin')).toBe('the new');
+    });
+
+    it('is asked for the move when a file comes to be put in place, and not before: not by the making of the files, a read, a look through the folder, nor a write that fails first', async () => {
+      let asked = 0;
+      const { fs, files } = make('win32', {
+        durableMove: (own) => () => {
+          asked += 1;
+          return Promise.resolve(own.moveThrough);
+        },
+      });
+      expect(asked).toBe(0);
+      files.read('memory.bin');
+      files.removeStale();
+      files.moveAside();
+      expect(asked).toBe(0);
+      fs.fail('mkdir', errno('ENOSPC'), { times: 1 });
+      await rejection(files.write('memory.bin', utf8('x')));
+      expect(asked).toBe(0);
+      await files.write('memory.bin', utf8('x'));
+      expect(asked).toBe(1);
+    });
+
+    it.each([
+      ['win32', 'syncFile memory.bin'],
+      ['linux', 'syncFolder .'],
+    ] as const)(
+      'renames the file and flushes it as it does without a move, on %s, when what gives the move gives none (%s)',
+      async (platform, flush) => {
+        const { fs, files } = make(platform, {
+          durableMove: () => () => Promise.resolve(undefined),
+        });
+        await files.write('memory.bin', utf8('abc'));
+        expect(fs.log).toEqual([
+          'mkdir . 700',
+          `open ${temp('memory.bin')} wx 600`,
+          `writeFile ${temp('memory.bin')} 3`,
+          `sync ${temp('memory.bin')}`,
+          `close ${temp('memory.bin')}`,
+          `rename ${temp('memory.bin')} -> memory.bin`,
+          flush,
+        ]);
+        expect(moved(fs)).toBe(0);
+      },
+    );
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('the native module cannot be loaded'))],
+      [
+        'throws',
+        () => {
+          throw new Error('the native module cannot be loaded');
+        },
+      ],
+    ] as const)(
+      'renames the file and flushes it, and the write does not fail, when what gives the move %s',
+      async (_how, give) => {
+        const { fs, files } = make('win32', { durableMove: () => give });
+        await files.write('memory.bin', utf8('abc'));
+        expect(fs.log).toContain(`rename ${temp('memory.bin')} -> memory.bin`);
+        expect(fs.log).toContain('syncFile memory.bin');
+        expect(moved(fs)).toBe(0);
+        expect(fs.content('memory.bin')).toBe('abc');
+      },
+    );
+
+    it('says that it is not known whether the file is kept, when what gives the move gives none and the file that was put in place cannot be flushed', async () => {
+      const { fs, files } = make('win32', { durableMove: () => () => Promise.resolve(undefined) });
+      fs.fail('syncFile', errno('EIO'));
+      const error = await rejection(files.write('memory.bin', utf8('the new')));
+      expect(error).toMatchObject({ kind: 'unknown-outcome' });
+      expect(fs.content('memory.bin')).toBe('the new');
+    });
+
+    it('puts the key and then the memory in place through the move when the memory is kept, and reads them back', async () => {
+      const { fs, files } = make('win32', { durableMove: withMove });
+      const file = new MemoryFile({
+        files,
+        cipher: createMemoryCipher(new XorSafeStorage()),
+        random: (bytes) => randomBytes(bytes),
+      });
+      const items: MemoryItem[] = [
+        {
+          id: 'item-000001',
+          version: 1,
+          kind: 'fact',
+          text: 'I like tea',
+          createdAt: NOW,
+          updatedAt: NOW,
+        },
+      ];
+      await file.commit(items);
+      expect(fs.moves.map((move) => basename(move.to))).toEqual(['memory.key', 'memory.bin']);
+      expect(flushes(fs)).toEqual([]);
+      expect(file.load()).toEqual({ state: 'ready', items });
+    });
+  });
+
   describe('on the real file system', () => {
     let scratch: string;
 
@@ -1138,6 +1428,27 @@ describe('createDiskMemoryFiles', () => {
       await files.write('memory.bin', utf8('two'));
       expect(asText(files.read('memory.bin'))).toBe('two');
       expect(readdirSync(dir)).toEqual(['memory.bin']);
+    });
+
+    it('puts the files in place through a move that it is given, over the real file system, with no rename and no flush of its own, and leaves nothing behind', async () => {
+      const dir = join(scratch, 'memory');
+      const moved: string[] = [];
+      const files = createDiskMemoryFiles(dir, {
+        platform: 'win32',
+        durableMove: () =>
+          Promise.resolve((from: string, to: string) => {
+            moved.push(`${basename(from)} -> ${basename(to)}`);
+            renameSync(from, to);
+          }),
+      });
+      await files.write('memory.bin', utf8('one'));
+      await files.write('memory.bin', utf8('two'));
+      expect(asText(files.read('memory.bin'))).toBe('two');
+      expect(readdirSync(dir)).toEqual(['memory.bin']);
+      expect(moved).toHaveLength(2);
+      for (const line of moved) {
+        expect(line).toMatch(/^memory\.bin\.[0-9a-f]{12}\.tmp -> memory\.bin$/);
+      }
     });
 
     it('keeps a memory through a restart over the real files, and shows a file that was changed as damaged', async () => {
