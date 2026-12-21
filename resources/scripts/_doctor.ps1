@@ -110,6 +110,15 @@ function Get-StartMs {
   }
 }
 
+# Whether a process began at the moment that it was measured at, in epoch milliseconds. A moment that was read twice may differ by one millisecond (Windows says it to
+# the tenth of a microsecond and it is rounded down: the same moment, written twice, is the same to within one), and a process that began at another moment than that
+# is another process, whatever its id. A moment that is not known (Get-StartMs gave null) is no moment that was measured.
+function Test-SameMoment {
+  param($Start, $Measured)
+  if ($null -eq $Start -or $null -eq $Measured) { return $false }
+  return [math]::Abs([long]$Start - [long]$Measured) -le 1
+}
+
 # Text that came as hexadecimal digits (a name: so that nothing in it is read as a part of the command line), two digits for each byte of its UTF-8. Null when it is
 # not that.
 function ConvertFrom-HexText {

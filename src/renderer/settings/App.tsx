@@ -11,6 +11,7 @@ import { AiSection } from './sections/AiSection';
 import { CaptureSection } from './sections/CaptureSection';
 import { CircleSection } from './sections/CircleSection';
 import { DictationSection } from './sections/DictationSection';
+import { DoctorSection } from './sections/DoctorSection';
 import { GeneralSection } from './sections/GeneralSection';
 import { GuardianSection } from './sections/GuardianSection';
 import { HotkeysSection } from './sections/HotkeysSection';
@@ -33,6 +34,7 @@ const SECTION_VIEWS: Record<SettingsPage, ComponentType> = {
   ai: AiSection,
   memory: MemorySection,
   privacy: PrivacySection,
+  doctor: DoctorSection,
   guardian: GuardianSection,
   updates: UpdatesSection,
   about: AboutSection,

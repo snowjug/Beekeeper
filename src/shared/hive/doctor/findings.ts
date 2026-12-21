@@ -7,7 +7,7 @@ export const SEVERITIES = ['info', 'warning', 'problem'] as const;
 export type Severity = (typeof SEVERITIES)[number];
 
 /** The rules of the doctor: a closed list that grows with its slices. */
-export const RULES = ['memory-full', 'cpu-busy'] as const;
+export const RULES = ['memory-full', 'cpu-busy', 'disk-low', 'restart-due'] as const;
 export type RuleId = (typeof RULES)[number];
 
 export function severityRank(severity: Severity): number {
