@@ -507,6 +507,21 @@ architecture is built around "renderers cannot do anything the main process has 
   what is found is told to the AI model that plans the task) and is
   asked of the gate like any other look. The plain figures of "system info" and "battery" (`system.info`) need none. A change of the
   permission is written to the audit log with the others.
+- **The PC doctor reads numbers, and closes only what it measured.** Its helper scripts (`resources/scripts/doctor-*.ps1`) are ASCII, read the processors and the
+  processes from WMI classes (which are called the same in every language of Windows), and print numbers and, for what they could not read, one word of a closed
+  list (denied, unavailable, timeout, ...), never the text of an error, which can hold a path or a name. Each reply is held to a strict shape before anything is made
+  of it (a field that is not named is refused), and the name of a program is used only when it is a plain name (letters, digits, blanks and a few marks, on one
+  line, at most 60 characters, nothing that cannot be seen or that turns the text round). The doctor may do one thing to a program: ask it to close, or, as a second
+  question, end it by force. Each is a step of Guardian of its own kind (`app.close`, `app.forceClose`), always asked, with the program named in the target so that the
+  rules for apps hold; the question is made from the offer that was made when the PC was measured, and a model can only name an offer by its number (`^f\d{1,4}$`):
+  it can not name a program, a process or a way. An offer belongs to one task, can be taken up once, stays good for half an hour, is void when a newer check is
+  made or the doctor is switched off, and only one fix runs at a time in the whole program. The closing script holds each process to what was measured: its id, its
+  name (sent as hexadecimal, so that no name can be read as a part of the command line) and the moment that it began; a process that is not that (Windows uses
+  an id again) is left alone, and the script never closes itself. The programs that the commands never close (Windows, its security, Beekeeper) are never offered, and
+  are refused again before the script is started, whoever asks; the desktop shell (File Explorer) is among them, though a command may be told to close it: a program that
+  the doctor picked by a figure is not a program that you named. The audit log says what kind of step
+  it was in fixed words and never names the program. What was found is kept in memory for the task and forgotten when it ends, when the doctor is switched off and
+  when Beekeeper ends.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

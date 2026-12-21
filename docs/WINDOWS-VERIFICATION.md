@@ -1248,6 +1248,75 @@ with about ten memories (`remember that plant 1 is a fern`, `remember that plant
    (`remember that <b>x</b> is bold`) are shown as typed.
 5. Write down what the page lacks that you looked for (a search box, groups, an export): none of those is built.
 
+## HiveDoctor
+
+The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its
+default level, "Ask every time". The doctor is off at a fresh install: turn on Settings > **Doctor** > **Let tasks check this PC**. Open Task Manager (Ctrl+Shift+Esc, the
+Processes tab sorted by Memory) to compare its figures with what Beekeeper says. `npm run verify:windows` reads the real PC with the helper scripts under Windows PowerShell 5.1
+(the processors, the memory, the drives, the programs, and the time that each process began) and closes two windows of its own with the closing script, one politely and one by
+force, and checks that a window of a process that began at another moment is left alone; what only a person can look at is below.
+
+### DO-06: Identify resource-intensive applications
+
+Set-up: open a browser with many tabs, or any program that holds a few gigabytes, and leave Task Manager on the Processes tab.
+
+1. Ask `my computer feels slow, why?`. Guardian asks "Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model
+   that plans it what it finds?" Press **Allow**. The task shows a step "Check this PC for what slows it down" that ends with a line such as "1 problem: memory is almost full"
+   (or "nothing looks wrong" when the PC is fine), and the answer names the program that holds the most memory and says how much.
+2. Compare with Task Manager: expand the program there and add up its processes, in the Memory column. The figure is within about 10% (Beekeeper counts the memory that a
+   program holds for itself, which is what that column shows, and not the memory that programs share).
+3. In the same task say `check again`: Guardian does not ask for the permission again. Start a new task: it asks again (**Ask for each task** is the default). Set Settings >
+   Guardian > **What runs on this PC** to **Never**: the step says "Not allowed" and nothing was read; to **Always**: no question is asked; then put it back to **Ask for each task**.
+4. Make the processor busy (a video encode, or a loop in two or three PowerShell windows, `while ($true) { }`) and ask again: the answer says that the processor is busy, with
+   the percentage, and names the program that uses the most of it (its share of the whole processor, not of one core). Close it. A program that has no window of its own (a loop
+   in a console) is named but is not offered for closing: only a program with a window can be asked to close.
+5. When the program that uses the most is part of Windows itself, of its security or the Beekeeper program (Antimalware Service Executable, the Desktop Window Manager, File
+   Explorer), the answer says that it is a program that it leaves alone, and offers nothing to close for it.
+6. Switch off Settings > Doctor > **Let tasks check this PC** and ask again: the planner has no tool for it and answers in words. Switch it on again.
+
+### DO-12: Recommend evidence-based solutions
+
+1. After step 1 of DO-06, ask `what is that based on?`: the answer names the figures that were read (the memory in use, the biggest program), and they are what Task Manager's
+   Performance tab shows at that moment, within a few points. It states no number that was not read.
+2. On a PC that is fine (nothing big open), `my computer is slow` ends with "nothing looks wrong" and the figures that were looked at (the memory in use, the processor, the room on the
+   drives, how long it has been since a restart); it offers nothing to close and does not make a problem up.
+3. On a PC with a drive that has under 10% and under 25 GB free (or fill a small virtual drive): the answer says "Drive D: is getting full" with the free space and points to
+   Settings > System > Storage. It offers to delete nothing.
+4. On a PC that was not restarted for two weeks or more (a shutdown with fast startup does not count as a restart: Task Manager > Performance > CPU shows "Up time"): the answer says that it has
+   not been restarted for a while, with the same time as Task Manager.
+5. Every offer reads as what it would do, and what it may cost, in words that you could say yourself ("Asks chrome to close, the way the X button of its window does ... Anything in it that
+   is not saved may be lost."): nothing in a question is a sentence that a model wrote.
+
+### DO-13: Execute approved troubleshooting actions
+
+Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least about a twelfth of it) and has a window: a browser with many tabs does.
+
+1. Ask `my computer is slow`, allow the look. The planner offers to close the program: the question is red and reads "Close chrome", "Asks chrome to close, the way the X button of its
+   window does. Memory in use would come down by about N GB. Anything in it that is not saved may be lost." Press **No**: nothing is closed, the task says that you said no, and it does
+   not ask for the same thing again.
+2. Ask again in a new task and press **Allow**: every window of the program closes as if you had pressed X on each, and the step says what came of it (see DO-14).
+3. Open a program that asks before it closes (Notepad with unsaved text, or a browser that asks "Leave site?") and let it be the one that is offered (it must hold enough of the memory;
+   a browser with a page that asks does): after **Allow** the program stays open, the step ends as failed with "it did not work. The program is still running", and a second question is
+   offered on its own, "Force chrome to close", "Ends chrome at once, as Task Manager does. Anything in it that is not saved is lost." Press **No**: the program stays. Do it again and
+   press **Allow** to the second question: the program ends at once, and what was not saved is lost.
+4. Press Esc while a program is still closing (after **Allow**, in the few seconds that it takes): the task stops and nothing more is done.
+5. Switch on **Read-only mode** (Settings > Guardian): the look still works, and the close is refused with "Read-only mode is on". Switch it off. Give the program the rule **Never touch**
+   (Settings > Guardian, the rules for apps): the close is refused, "Not allowed". Remove the rule.
+6. Settings > Guardian > Audit log (press Refresh): the entries read "Check this PC for what slows it down" and "Close a program that the PC doctor found using a lot of the PC"; neither names the program.
+7. Start a program **as administrator** (right-click, Run as administrator) that holds a lot of memory or of the processor, and ask while it is the biggest: the doctor may offer to close it; after
+   **Allow** it does not close (Windows does not let a program that has fewer rights close one that has more), and the step says that it did not work; the force question, if you allow it, ends
+   with "Windows did not let Beekeeper do that ... so nothing was changed". Close it yourself.
+
+### DO-14: Verify whether a fix worked
+
+1. After **Allow** in DO-13 step 2, the step reads "Close chrome: done. Memory in use went from A% to B%.", and A and B are what Task Manager's Performance > Memory "In use" showed before and a
+   few seconds after, within a few points. The answer of the task says the same and no more.
+2. Close the program yourself while the question is open, then press **Allow**: the step says that it had already ended, and the answer does not say that closing it helped.
+3. Make the processor busy with a program that has a window (a video encode, a heavy page) and let it be the one that is offered for the processor: after **Allow** the step reads
+   "Processor busy went from X% to Y%." with what Task Manager's Performance > CPU showed, within about ten points (the processor moves by itself from one second to the next, so a
+   small change is told as no change).
+4. Stop (Esc) after the program was asked to close and before it ended: the step says that the fix may have been done in part, and it is not tried again by itself.
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators

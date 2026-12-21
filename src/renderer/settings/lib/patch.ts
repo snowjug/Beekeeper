@@ -15,6 +15,7 @@ const PATCH_SECTIONS = [
   'updates',
   'onboarding',
   'memory',
+  'doctor',
 ] as const satisfies readonly PatchSection[];
 
 function assignPatch<S extends PatchSection>(

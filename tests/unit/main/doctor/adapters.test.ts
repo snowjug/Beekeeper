@@ -180,6 +180,7 @@ describe('the fix', () => {
     ['a program that is Beekeeper, whatever the case', request({ name: 'BEEKEEPER' })],
     ['a process of this program', request({ members: [{ pid: 43, startedAt: 5 }] })],
     ['a force of the shell', request({ name: 'explorer', mode: 'force' })],
+    ['the shell, asked politely', request({ name: 'Explorer', mode: 'polite' })],
     ['no process', request({ members: [] })],
     [
       'more processes than a reading holds',
@@ -205,7 +206,7 @@ describe('the fix', () => {
     expect(logger.warn).toHaveBeenCalled();
   });
 
-  it('may ask the shell to close politely: only ending it by force is refused', async () => {
+  it('does not ask the shell to close either, though the commands may: what the doctor found by a figure is not what the user said', async () => {
     const { runner, calls } = fakeRunner(() => ({
       verified: 1,
       ended: 1,
@@ -214,10 +215,12 @@ describe('the fix', () => {
       gone: 0,
     }));
     const ports = createFixPorts({ runner, policy, logger: createFakeLogger() });
-    expect(
-      await ports.closePrograms(request({ name: 'explorer', mode: 'polite' }), signal()),
-    ).toEqual({ status: 'closed' });
-    expect(calls).toHaveLength(1);
+    for (const mode of ['polite', 'force'] as const) {
+      expect(await ports.closePrograms(request({ name: 'explorer', mode }), signal())).toEqual({
+        status: 'denied',
+      });
+    }
+    expect(calls).toEqual([]);
   });
 
   it('is told as nothing done where PowerShell cannot run, and as not known for any other failure, so that the doctor says so', async () => {
@@ -256,8 +259,9 @@ describe('the rules for what may be done to a program', () => {
     }
   });
 
-  it('let the shell be asked to close but never ended by force', () => {
-    expect(policy.protectedName('explorer')).toBe(false);
+  it('keep the desktop shell out of what is offered at all, and never let it be ended by force', () => {
+    expect(policy.protectedName('explorer')).toBe(true);
+    expect(policy.protectedName('Explorer')).toBe(true);
     expect(policy.noForce('Explorer')).toBe(true);
     expect(policy.noForce('chrome')).toBe(false);
   });

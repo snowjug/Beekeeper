@@ -43,7 +43,7 @@ describe('Settings window', () => {
     renderWithController(<App />, controller);
 
     expect(screen.getByRole('status', { name: 'Loading settings' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(12);
+    expect(screen.getAllByRole('tab')).toHaveLength(13);
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
 
     open();

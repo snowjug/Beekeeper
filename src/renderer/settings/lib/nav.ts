@@ -81,6 +81,14 @@ export const SECTIONS: readonly SectionMeta[] = [
     icon: 'shield',
   },
   {
+    id: 'doctor',
+    label: 'Doctor',
+    title: 'PC doctor',
+    description:
+      'Find out why your PC feels slow, with the figures to show for it, and fix it with your say-so.',
+    icon: 'cpu',
+  },
+  {
     id: 'guardian',
     label: 'Guardian',
     title: 'Guardian',

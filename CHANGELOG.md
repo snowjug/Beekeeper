@@ -254,7 +254,17 @@ All notable changes to Beekeeper are documented here. The format follows
   the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
   or **Always**. The question says that what is found is told to the AI model that plans the task. The plain figures that "system info" and
   "battery" give need none. The audit log records a change of it like the others.
-  or **Always**. The plain figures that "system info" and "battery" give need none. The audit log records a change of it like the others.
+- **The PC doctor (Settings > Doctor, off until you turn it on).** When you say that your PC is slow, a task can check it (after Guardian has asked, once, for what
+  runs on this PC) with two tools of the planner. It reads how busy the processors are, the memory in use, the room on your drives, how long it has been since a
+  restart and which programs use the most (what each holds in memory, as Task Manager shows it under Memory, and its share of the processors), and says what looks
+  wrong with the figures that it stands on: memory almost full, the processor busy, a drive almost full, a PC that was not restarted for weeks. Each finding names
+  its evidence (`mem.used`, `prog.chrome`, `disk.c`). Where closing a program would help it offers to, and the question that you answer is made from what was
+  measured (the program, what it would do, what it may cost) and not from anything that a model wrote: a model can only take an offer up by its number. The program
+  is asked to close the way its own window does; when it does not, ending it by force is a second question of its own. After a fix the PC is given a moment and
+  measured again, and the answer says whether the figures moved, or that it cannot tell; a fix that did not work or was cut off is said so, and is not tried again.
+  Windows itself, its security, the desktop and Beekeeper are never offered and never closed. Built and tested against fakes and, for the helper scripts, a real
+  PowerShell 7 that is not Windows (the closing script was run against real processes, and leaves alone any process that is not the one that was measured); none of
+  it has run on Windows: see DO-06, DO-12, DO-13 and DO-14 in `docs/WINDOWS-VERIFICATION.md`.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**

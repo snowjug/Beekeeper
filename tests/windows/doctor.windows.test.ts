@@ -1,0 +1,158 @@
+/**
+ * The PC doctor's helper scripts and readers, run on the real PC with Windows PowerShell 5.1 (the shell that the app uses): what is read of the processors, the memory,
+ * the disks and the programs is real, and the helper that closes a program is tried on windows of our own (the throw-away form), never on a program of the user's.
+ * Switched on by `npm run verify:windows`. What a person must still do is in docs/WINDOWS-VERIFICATION.md.
+ */
+import { cpus, totalmem } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { silentLogger } from '@shared/logger';
+import { createCollectors } from '@main/doctor/collectors';
+import { createFixPorts } from '@main/doctor/fixes';
+import { createProgramPolicy } from '@main/doctor/policy';
+import { defaultExecFile } from '@main/system/exec';
+import { createPowerShellRunner } from '@main/system/powershell';
+import { HELPER_EXPECTATIONS, runHelperCases } from '../unit/support/doctorScriptDriver';
+import { lazy } from './support/lazy';
+import {
+  WINDOWS_POWERSHELL,
+  WINDOWS_POWERSHELL_FLAGS,
+  windowsPrivateEnv,
+} from './support/powershell';
+import { startThrowawayWindow, type ThrowawayWindow } from './support/throwawayWindow';
+
+const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
+const GIB = 1024 ** 3;
+const signal = new AbortController().signal;
+
+describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () => {
+  const runner = createPowerShellRunner({
+    exec: defaultExecFile,
+    powershellPath: WINDOWS_POWERSHELL,
+    scriptsDir: join(process.cwd(), 'resources', 'scripts'),
+    platform: 'win32',
+    logger: silentLogger,
+  });
+  const collectors = createCollectors({ runner, now: Date.now, selfPid: process.pid });
+  const policy = createProgramPolicy({ selfPids: () => [process.pid], selfName: 'Beekeeper' });
+  const fixes = createFixPorts({ runner, policy, logger: silentLogger });
+  const forms = lazy(() => startThrowawayWindow());
+  const spare = lazy(() => startThrowawayWindow());
+  const opened: ThrowawayWindow[] = [];
+
+  beforeAll(() => undefined);
+  afterAll(async () => {
+    for (const form of [await forms.made(), await spare.made()]) await form?.stop();
+    for (const form of opened) await form.stop();
+  });
+
+  /** When the process of a form began, as the helper that reads the programs says it (the number that the helper that closes is held to). */
+  async function startedAt(pid: number): Promise<number> {
+    const data = (await runner.run(
+      'doctor-programs',
+      { SampleMs: 200, SkipPid: process.pid },
+      { signal, timeoutMs: 60_000 },
+    )) as { processes: Array<{ pid: number; start: number | null }> };
+    const row = data.processes.find((one) => one.pid === pid);
+    if (row?.start == null)
+      throw new Error(`The helper does not give when process ${String(pid)} began.`);
+    return row.start;
+  }
+
+  it('[WIN-HELPERS] reads how the PC is doing: the processors, the memory, the drives and how long it has been on, from the real counters', async () => {
+    const reading = await collectors.health(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { cpu, memory, disks, uptimeSeconds, gaps } = reading.data;
+    expect(gaps, 'a part of the PC could not be read').toEqual([]);
+    expect(cpu?.percent).toBeGreaterThanOrEqual(0);
+    expect(cpu?.percent).toBeLessThanOrEqual(100);
+    expect(cpu?.cores).toBeGreaterThanOrEqual(1);
+    expect(cpu?.cores).toBeLessThanOrEqual(cpus().length);
+    expect(cpu?.windowMs).toBeGreaterThan(500);
+    // What Windows keeps for itself is not visible: the total is a little less than the memory that is fitted.
+    expect(memory?.totalBytes).toBeGreaterThan(totalmem() * 0.7);
+    expect(memory?.totalBytes).toBeLessThanOrEqual(totalmem());
+    expect(memory?.availableBytes).toBeLessThan(memory?.totalBytes ?? 0);
+    expect(memory?.usedPercent).toBeGreaterThan(0);
+    expect(memory?.usedPercent).toBeLessThan(100);
+    const system = (process.env['SystemDrive'] ?? 'C:').toUpperCase();
+    expect(disks.map((disk) => disk.drive)).toContain(system);
+    expect(disks.find((disk) => disk.drive === system)?.totalBytes).toBeGreaterThan(GIB);
+    expect(uptimeSeconds).toBeGreaterThan(0);
+  }, 120_000);
+
+  it('[WIN-HELPERS] reads the programs that use the PC: grouped by name, with when each process began, without the program that asked', async () => {
+    const reading = await collectors.programs(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { programs, cores, totalMemoryBytes, gaps } = reading.data;
+    expect(gaps, 'the programs could not be read').toEqual([]);
+    expect(programs.length).toBeGreaterThan(3);
+    expect(cores).toBeGreaterThanOrEqual(1);
+    expect(totalMemoryBytes).toBeGreaterThan(GIB);
+    expect(programs.some((use) => use.members.some((member) => member.pid === process.pid))).toBe(
+      false,
+    );
+    const held = programs.reduce((sum, use) => sum + (use.workingSetBytes ?? 0), 0);
+    expect(held).toBeGreaterThan(100 * 1024 ** 2);
+    expect(held).toBeLessThan(totalMemoryBytes);
+    // A person is at the desktop: the shell is there, with its windows, and a process of the user has its start time read.
+    expect(programs.some((use) => use.hasWindow)).toBe(true);
+    expect(programs.flatMap((use) => use.members).some((member) => member.startedAt !== null)).toBe(
+      true,
+    );
+    for (const use of programs) {
+      expect(use.count).toBeGreaterThanOrEqual(use.members.length);
+      expect(use.cpuPercent ?? 0).toBeLessThanOrEqual(100);
+    }
+  }, 120_000);
+
+  it('[WIN-HELPERS] says the same of the helpers that the scripts share under Windows PowerShell 5.1 as under PowerShell 7: numbers with a point, one word for why, a name as hexadecimal', () => {
+    const out = runHelperCases({
+      executable: WINDOWS_POWERSHELL,
+      flags: WINDOWS_POWERSHELL_FLAGS,
+      env: windowsPrivateEnv,
+    });
+    for (const expectation of HELPER_EXPECTATIONS) expectation.check(out, Date.now());
+  }, 120_000);
+
+  it('[WIN-HELPERS] asks a window of our own to close, the way the X button does, and says that the process that was measured has ended', async () => {
+    const form = await forms.get();
+    const began = await startedAt(form.pid);
+    const outcome = await fixes.closePrograms(
+      { name: 'powershell', members: [{ pid: form.pid, startedAt: began }], mode: 'polite' },
+      signal,
+    );
+    expect(outcome).toEqual({ status: 'closed' });
+  }, 180_000);
+
+  it('[WIN-HELPERS] leaves a window alone that is of a process that began at another moment than the one that was measured, and says that nothing was running as measured', async () => {
+    const form = await spare.get();
+    const began = await startedAt(form.pid);
+    for (const mode of ['polite', 'force'] as const) {
+      const outcome = await fixes.closePrograms(
+        { name: 'powershell', members: [{ pid: form.pid, startedAt: began + 60_000 }], mode },
+        signal,
+      );
+      expect(outcome, mode).toEqual({ status: 'not-running' });
+    }
+    // The window is still there: asking again with what was measured closes it, by force this time.
+    const forced = await fixes.closePrograms(
+      { name: 'powershell', members: [{ pid: form.pid, startedAt: began }], mode: 'force' },
+      signal,
+    );
+    expect(forced).toEqual({ status: 'closed' });
+  }, 240_000);
+
+  it('[WIN-HELPERS] never asks the helper to close what the doctor does not close, and the helper is not started', async () => {
+    const outcome = await fixes.closePrograms(
+      { name: 'explorer', members: [{ pid: 4, startedAt: Date.now() }], mode: 'force' },
+      signal,
+    );
+    expect(outcome).toEqual({ status: 'denied' });
+    const own = await fixes.closePrograms(
+      { name: 'node', members: [{ pid: process.pid, startedAt: Date.now() }], mode: 'force' },
+      signal,
+    );
+    expect(own).toEqual({ status: 'denied' });
+  });
+});

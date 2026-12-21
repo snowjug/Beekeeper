@@ -304,9 +304,176 @@ describe('a processor that is busy', () => {
   });
 });
 
+describe('a drive that is running out of room', () => {
+  const withDrives = (...drives: Array<[string, number, number]>): HealthReading => ({
+    ...healthOf(machine({ programs: [] }), START),
+    disks: drives.map(([drive, freeGiB, totalGiB]) => ({
+      drive,
+      freeBytes: freeGiB * GIB,
+      totalBytes: totalGiB * GIB,
+    })),
+  });
+  const severity = (free: number, total: number): string | undefined =>
+    analyze({
+      health: withDrives(['C:', free, total]),
+      programs: null,
+      policy,
+      book: new EvidenceBook(),
+    }).filter((output) => output.finding.rule === 'disk-low')[0]?.finding.severity;
+
+  it.each([
+    // A big drive that is nearly full in percent still has room: both the percent and the gigabytes must be low.
+    [200, 2000, undefined],
+    [150, 2000, undefined],
+    [24, 500, 'warning'],
+    [26, 500, undefined],
+    [51, 500, undefined],
+    [49, 500, undefined],
+    [11, 500, 'warning'],
+    [9, 500, 'problem'],
+    [19, 200, 'warning'],
+    [20, 200, undefined],
+    [9.5, 100, 'warning'],
+    [4, 100, 'problem'],
+    // A small drive that is down to a couple of gigabytes is in a bad way, though it is a few percent of it.
+    [1.9, 30, 'problem'],
+    [2.1, 30, 'warning'],
+    [2.1, 4000, 'problem'],
+  ])('is judged on the room that is left: %s GB of %s GB free is %s', (free, total, expected) => {
+    expect(severity(free, total)).toBe(expected);
+  });
+
+  it('says how much is left, that the user is to look at what takes the room, and offers nothing', () => {
+    const book = new EvidenceBook();
+    const outputs = analyze({
+      health: withDrives(['C:', 12, 476]),
+      programs: null,
+      policy,
+      book,
+    });
+    expect(book.get('disk.c')).toMatchObject({
+      kind: 'metric',
+      label: 'Drive C: free space',
+      value: '12 GB of 476 GB (3%)',
+    });
+    const { finding, drafts } = only(outputs, 'disk-low');
+    expect(drafts).toEqual([]);
+    expect(finding).toMatchObject({
+      id: 'disk-low.c',
+      severity: 'warning',
+      title: 'Drive C: is getting full',
+      evidence: ['disk.c'],
+    });
+    expect(finding.summary).toContain('Only 12 GB of 476 GB is free (3%).');
+    expect(finding.summary).toContain('Settings > System > Storage');
+    expect(finding.spoken).toBe('Drive C: is getting full: 3 percent is free on drive C.');
+  });
+
+  it('is one finding for each drive that is low, with an id of its own, and a record of every drive that was read', () => {
+    const book = new EvidenceBook();
+    const outputs = analyze({
+      health: withDrives(['C:', 6, 476], ['D:', 900, 1000], ['E:', 1, 2000]),
+      programs: null,
+      policy,
+      book,
+    });
+    const found = outputs.filter((output) => output.finding.rule === 'disk-low');
+    expect(found.map((output) => [output.finding.id, output.finding.severity])).toEqual([
+      ['disk-low.c', 'problem'],
+      ['disk-low.e', 'problem'],
+    ]);
+    expect(book.get('disk.d')).toMatchObject({
+      kind: 'metric',
+      label: 'Drive D: free space',
+      value: '900 GB of 1000 GB (90%)',
+    });
+    expect(found[0]?.finding.title).toBe('Drive C: is almost full');
+  });
+
+  it('leaves out a drive that has nothing in it, or a name that is not a letter, and does not take a number that is not one for a measurement', () => {
+    const health: HealthReading = {
+      ...withDrives(['C:', 100, 500]),
+      disks: [
+        { drive: 'C:', freeBytes: Number.NaN, totalBytes: 500 * GIB },
+        { drive: 'D:', freeBytes: 0, totalBytes: 0 },
+        { drive: '1:', freeBytes: 1, totalBytes: 100 * GIB },
+        { drive: '', freeBytes: 1, totalBytes: 100 * GIB },
+      ],
+    };
+    const book = new EvidenceBook();
+    expect(
+      analyze({ health, programs: null, policy, book }).filter(
+        (one) => one.finding.rule === 'disk-low',
+      ),
+    ).toEqual([]);
+    expect(book.has('disk.c')).toBe(false);
+    expect(book.has('disk.d')).toBe(false);
+  });
+});
+
+describe('a PC that has not been restarted', () => {
+  const after = (seconds: number | null): { rule: string; severity: string }[] => {
+    const health: HealthReading = {
+      ...healthOf(machine({ programs: [] }), START),
+      uptimeSeconds: seconds,
+    };
+    return analyze({ health, programs: null, policy, book: new EvidenceBook() })
+      .filter((output) => output.finding.rule === 'restart-due')
+      .map((output) => ({ rule: output.finding.rule, severity: output.finding.severity }));
+  };
+
+  it('is told at the edges of the limits, and not a second before', () => {
+    expect(after(THRESHOLDS.uptime.note - 1)).toEqual([]);
+    expect(after(THRESHOLDS.uptime.note)).toEqual([{ rule: 'restart-due', severity: 'info' }]);
+    expect(after(THRESHOLDS.uptime.warn - 1)).toEqual([{ rule: 'restart-due', severity: 'info' }]);
+    expect(after(THRESHOLDS.uptime.warn)).toEqual([{ rule: 'restart-due', severity: 'warning' }]);
+  });
+
+  it('says how long, that a shutdown that is fast is no restart, and offers nothing', () => {
+    const book = new EvidenceBook();
+    const outputs = analyze({
+      health: { ...healthOf(machine({ programs: [] }), START), uptimeSeconds: 21 * 86_400 },
+      programs: null,
+      policy,
+      book,
+    });
+    const { finding, drafts } = only(outputs, 'restart-due');
+    expect(drafts).toEqual([]);
+    expect(finding.evidence).toEqual(['sys.uptime']);
+    expect(finding.summary).toContain('on for 21 days without a restart');
+    expect(finding.summary).toContain('A shutdown that is fast does not count as one.');
+    expect(book.get('sys.uptime')).toMatchObject({
+      kind: 'metric',
+      value: '21 days since the last restart',
+    });
+  });
+
+  it('records how long it has been on also when that is nothing to speak of, and says nothing when it is not known', () => {
+    const book = new EvidenceBook();
+    expect(
+      analyze({
+        health: { ...healthOf(machine({ programs: [] }), START), uptimeSeconds: 3 * 3600 },
+        programs: null,
+        policy,
+        book,
+      }).filter((output) => output.finding.rule === 'restart-due'),
+    ).toEqual([]);
+    expect(book.get('sys.uptime')?.value).toBe('3 hours since the last restart');
+    expect(after(null)).toEqual([]);
+    expect(after(-5)).toEqual([]);
+    expect(after(Number.NaN)).toEqual([]);
+  });
+});
+
 describe('what could not be read', () => {
   it('gives no finding for a part that is not known, and does not take it for a bad one', () => {
-    const health: HealthReading = { ...healthOf(machine(), START), cpu: null, memory: null };
+    const health: HealthReading = {
+      ...healthOf(machine(), START),
+      cpu: null,
+      memory: null,
+      disks: [],
+      uptimeSeconds: null,
+    };
     const book = new EvidenceBook();
     expect(analyze({ health, programs: programsOf(machine(), START), policy, book })).toEqual([]);
     expect(book.size).toBe(0);

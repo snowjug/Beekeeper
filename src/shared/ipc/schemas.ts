@@ -78,6 +78,7 @@ export const SETTINGS_PAGES = [
   'ai',
   'memory',
   'privacy',
+  'doctor',
   'guardian',
   'updates',
   'about',

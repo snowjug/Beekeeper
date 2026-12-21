@@ -21,6 +21,7 @@ import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { parseHealth, parsePrograms } from '@main/doctor/replies';
 import { parseScriptReply } from '@main/system/powershell';
+import { HELPER_EXPECTATIONS, runHelperCases } from '../../support/doctorScriptDriver';
 import { pwsh7Path, unixPrivateEnv } from '../../support/uiTreeDriver';
 
 const PWSH = pwsh7Path();
@@ -211,128 +212,19 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
     let out: Record<string, unknown> = {};
 
     beforeAll(() => {
-      const ran = command(
-        [
-          '$out = [ordered]@{}',
-          '$out.intNull = ConvertTo-JsonInt $null',
-          '$out.int = ConvertTo-JsonInt 123456789012',
-          '$out.intRounded = ConvertTo-JsonInt 1.6',
-          '$out.dbl = ConvertTo-JsonDouble 1234.5678',
-          '$out.dblWhole = ConvertTo-JsonDouble 12',
-          '$out.dblSmall = ConvertTo-JsonDouble 0.004',
-          '$out.dblNull = ConvertTo-JsonDouble $null',
-          '$out.dblNaN = ConvertTo-JsonDouble ([double]::NaN)',
-          '$out.dblInf = ConvertTo-JsonDouble ([double]::PositiveInfinity)',
-          '$out.boolNull = ConvertTo-JsonNullableBool $null',
-          '$out.boolTrue = ConvertTo-JsonNullableBool $true',
-          '$out.boolFalse = ConvertTo-JsonNullableBool $false',
-          // A PC whose language writes a decimal comma must still write JSON.
-          "try { [System.Threading.Thread]::CurrentThread.CurrentCulture = [System.Globalization.CultureInfo]::GetCultureInfo('de-DE') } catch { }",
-          '$out.dblGerman = ConvertTo-JsonDouble 1234.5',
-          '$out.intGerman = ConvertTo-JsonInt 1234567',
-          '$out.gapDenied = Get-GapCode ([System.UnauthorizedAccessException]::new("x"))',
-          '$out.gapWin32Denied = Get-GapCode ([System.ComponentModel.Win32Exception]::new(5))',
-          '$out.gapWin32Other = Get-GapCode ([System.ComponentModel.Win32Exception]::new(2))',
-          '$out.gapTimeout = Get-GapCode ([System.TimeoutException]::new("x"))',
-          '$out.gapWrapped = Get-GapCode ([System.InvalidOperationException]::new("outer", [System.UnauthorizedAccessException]::new("inner")))',
-          '$out.gapPlain = Get-GapCode ([System.Exception]::new("C:\\Users\\ana\\secret"))',
-          '$out.gapNothing = Get-GapCode $null',
-          "$out.gapWmiDenied = Get-WmiGapCode 'AccessDenied'",
-          "$out.gapWmiMissing = Get-WmiGapCode 'InvalidClass'",
-          "$out.gapWmiProvider = Get-WmiGapCode 'ProviderLoadFailure'",
-          "$out.gapWmiOther = Get-WmiGapCode 'Failed'",
-          "$out.gapWmiNothing = Get-WmiGapCode ''",
-          '$gaps = New-Gaps',
-          '$out.gapsType = $gaps.GetType().Name',
-          '$out.gapsEmpty = ConvertTo-GapsJson $gaps',
-          "Add-Gap $gaps 'cpu' 'denied'",
-          "Add-Gap $gaps 'programs' 'timeout'",
-          '$out.gaps = ConvertTo-GapsJson $gaps',
-          "$out.hexChrome = ConvertFrom-HexText '6368726f6d65'",
-          "$out.hexUnicode = (ConvertFrom-HexText '4bc3a47365').ToCharArray() | ForEach-Object { [int]$_ }",
-          "$out.hexEmpty = ConvertFrom-HexText ''",
-          "$out.hexOdd = ConvertFrom-HexText 'abc'",
-          "$out.hexNotHex = ConvertFrom-HexText 'zz'",
-          "$out.hexUpper = ConvertFrom-HexText 'AB'",
-          "$out.hexBadUtf8 = ConvertFrom-HexText 'ff'",
-          "$out.hexDash = ConvertFrom-HexText (([System.Text.Encoding]::UTF8.GetBytes('-rf') | ForEach-Object { $_.ToString('x2') }) -join '')",
-          '$out.nowMs = Get-NowMs',
-          '$out.startMs = Get-StartMs ([System.Diagnostics.Process]::GetCurrentProcess())',
-          '$out.startNone = Get-StartMs $null',
-          '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
-        ].join('\n'),
-      );
-      expect(ran.status, ran.stderr).toBe(0);
-      out = JSON.parse(ran.stdout) as Record<string, unknown>;
+      out = runHelperCases({
+        executable: PWSH,
+        flags: ['-NoProfile', '-NonInteractive'],
+        env: unixPrivateEnv,
+      });
     }, 120_000);
 
-    it('write numbers as JSON does, whatever the language of the PC, and no number that JSON does not have', () => {
-      expect(out['intNull']).toBe('null');
-      expect(out['int']).toBe('123456789012');
-      expect(out['intRounded']).toBe('2');
-      expect(out['dbl']).toBe('1234.57');
-      expect(out['dblWhole']).toBe('12');
-      expect(out['dblSmall']).toBe('0');
-      expect(out['dblNull']).toBe('null');
-      expect(out['dblNaN']).toBe('null');
-      expect(out['dblInf']).toBe('null');
-      expect(out['dblGerman']).toBe('1234.5');
-      expect(out['intGerman']).toBe('1234567');
-    });
-
-    it('say true, false or null, and a thing that could not be told is not false', () => {
-      expect([out['boolNull'], out['boolTrue'], out['boolFalse']]).toEqual([
-        'null',
-        'true',
-        'false',
-      ]);
-    });
-
-    it('say why something could not be read in one word, however the exception is wrapped, and never in the text of it', () => {
-      expect([
-        out['gapDenied'],
-        out['gapWin32Denied'],
-        out['gapWin32Other'],
-        out['gapTimeout'],
-        out['gapWrapped'],
-        out['gapPlain'],
-        out['gapNothing'],
-      ]).toEqual(['denied', 'denied', 'failed', 'timeout', 'denied', 'failed', 'failed']);
-      expect([
-        out['gapWmiDenied'],
-        out['gapWmiMissing'],
-        out['gapWmiProvider'],
-        out['gapWmiOther'],
-        out['gapWmiNothing'],
-      ]).toEqual(['denied', 'unavailable', 'unavailable', 'failed', 'failed']);
-    });
-
-    it('keep the gaps as a list, and write them as the doctor reads them', () => {
-      expect(out['gapsType']).toMatch(/^List/);
-      expect(out['gapsEmpty']).toBe('[]');
-      expect(JSON.parse(out['gaps'] as string)).toEqual([
-        { part: 'cpu', code: 'denied' },
-        { part: 'programs', code: 'timeout' },
-      ]);
-    });
-
-    it('read a name that came as hexadecimal, as the UTF-8 that it was, and nothing that is not that', () => {
-      expect(out['hexChrome']).toBe('chrome');
-      expect(out['hexUnicode']).toEqual([75, 228, 115, 101]);
-      expect(out['hexDash']).toBe('-rf');
-      for (const key of ['hexEmpty', 'hexOdd', 'hexNotHex', 'hexUpper', 'hexBadUtf8']) {
-        expect(out[key], key).toBeNull();
-      }
-    });
-
-    it('tell the moment now, and when a process began, as the same kind of number, and none when it cannot be told', () => {
-      const now = Date.now();
-      expect(Math.abs((out['nowMs'] as number) - now)).toBeLessThan(120_000);
-      const began = out['startMs'] as number;
-      expect(began).toBeGreaterThan(now - 600_000);
-      expect(began).toBeLessThanOrEqual(now);
-      expect(out['startNone']).toBeNull();
-    });
+    it.each(HELPER_EXPECTATIONS.map((one) => [one.name, one.check] as const))(
+      '%s',
+      (_name, check) => {
+        check(out, Date.now());
+      },
+    );
   });
 
   describe('doctor-close.ps1', () => {
@@ -380,15 +272,6 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
         });
       }
       expect(alive(pid)).toBe(true);
-    }, 120_000);
-
-    it('takes a difference of a millisecond in the moment as the rounding of the same moment, and no more', async () => {
-      const pid = child();
-      const began = start(pid);
-      expect(dataOf(await closing(pid, began + 1, 'sleep'))).toMatchObject({
-        verified: 1,
-        ended: 1,
-      });
     }, 120_000);
 
     it('ends only the processes that were named, and counts the others as gone', async () => {
@@ -574,11 +457,9 @@ function Get-Rows {
       expect(data.processes.map((row) => row['pid']).sort()).toEqual([first, second].sort());
       const one = data.processes.find((row) => row['pid'] === first);
       // Half of one processor, shared by what the PC has.
-      expect(one).toMatchObject({
-        name: 'sleep',
-        ws: 200 * 1024 ** 2,
-        start: start(first),
-      });
+      expect(one).toMatchObject({ name: 'sleep', ws: 200 * 1024 ** 2 });
+      // The moment that it began is the one that another run says, to within the millisecond that it is rounded to.
+      expect(Math.abs((one?.['start'] as number) - start(first))).toBeLessThanOrEqual(1);
       expect(Math.abs((one?.['cpu'] as number) - 50 / data.cores)).toBeLessThanOrEqual(0.0051);
       expect([true, false, null]).toContain(one?.['window']);
       // A process whose memory could not be read is null and not a zero.

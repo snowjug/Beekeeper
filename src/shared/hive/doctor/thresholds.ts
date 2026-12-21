@@ -5,11 +5,27 @@
  */
 import type { MetricKey } from './readings';
 
+const GIB = 1024 ** 3;
+const DAY = 86_400;
+
 export const THRESHOLDS = {
   /** How much of the memory is in use, in percent: a note, and a problem. */
   memory: { warn: 85, problem: 93 },
   /** How busy the processors are, in percent over the sampling window: a note, and a problem. */
   cpu: { warn: 80, problem: 92 },
+  /**
+   * How little room a drive has left. A drive is low when it has less free than `warnPercent` of what it holds and less than `warnBytes` (a big drive that is 8% free still has
+   * a lot of room), and in a bad way when it is down to `problemPercent` and `problemBytes`, or to `criticalBytes` whatever its size.
+   */
+  disk: {
+    warnPercent: 10,
+    warnBytes: 25 * GIB,
+    problemPercent: 5,
+    problemBytes: 10 * GIB,
+    criticalBytes: 2 * GIB,
+  },
+  /** How long the PC has been on without a restart, in seconds: a note, and a warning. A restart clears what builds up, and Windows does not restart on a shutdown that is fast. */
+  uptime: { note: 14 * DAY, warn: 45 * DAY },
   /** How far a metric moves by itself between two readings a few seconds apart, in its own unit: a change that is no larger than this is no change. */
   noise: { 'memory-used-percent': 3, 'cpu-percent': 10 } satisfies Record<MetricKey, number>,
   /** The smallest share of all the memory that a program must hold to be offered for closing. */
