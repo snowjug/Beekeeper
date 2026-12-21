@@ -14,6 +14,7 @@ export const GAP_CODES = [
   'failed',
   'invalid',
   'stopped',
+  'partial',
 ] as const;
 export type GapCode = (typeof GAP_CODES)[number];
 
@@ -30,6 +31,7 @@ export const GAP_PARTS = [
   'proxy',
   'probes',
   'system-log',
+  'startup',
 ] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
 
@@ -237,6 +239,44 @@ export interface EventsReading {
   groups: EventGroup[];
   /** The providers of the table whose records could not be read (a gap says why): what they would say is not known, and is never taken for nothing. */
   unread: string[];
+  gaps: Gap[];
+}
+
+/** Where the programs that start with Windows are read from: the Run keys (of the account, of all accounts, and of all accounts for 32-bit programs) and the two Startup folders. */
+export const STARTUP_SOURCES = [
+  'run-user',
+  'run-machine',
+  'run-machine32',
+  'folder-user',
+  'folder-common',
+] as const;
+export type StartupSource = (typeof STARTUP_SOURCES)[number];
+
+/** Whether an entry is on, as Windows keeps it (the approval that Task Manager writes): on, off, or not known (a value that cannot be told, or a key that could not be read). */
+export const STARTUP_STATES = ['on', 'off', 'unknown'] as const;
+export type StartupState = (typeof STARTUP_STATES)[number];
+
+export interface StartupItem {
+  source: StartupSource;
+  /** What the entry is called, when that is a plain name (the name of the value of a Run key, the name of a file of a Startup folder); null when it is not one, or too long. */
+  name: string | null;
+  /** The program that the entry starts: its image name (a plain name, no path, no arguments, no ".exe"); null when the command was not understood, or starts another program (a launcher), or is a folder item. */
+  program: string | null;
+  state: StartupState;
+}
+
+/** What a source of entries that start with Windows may hold at most, and what a reading of all five may hold at most (a reply that has more is wrong, and is no reading). */
+export const MAX_STARTUP_PER_SOURCE = 40;
+export const MAX_STARTUP_ITEMS = STARTUP_SOURCES.length * MAX_STARTUP_PER_SOURCE;
+
+export interface StartupReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  items: StartupItem[];
+  /** The sources that have more entries than were read. */
+  cut: StartupSource[];
+  /** The sources that could not be read (a gap says why): what they hold is not known, and is never taken for nothing. */
+  unread: StartupSource[];
   gaps: Gap[];
 }
 

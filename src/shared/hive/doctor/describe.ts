@@ -21,6 +21,7 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   proxy: 'the proxy settings',
   probes: 'the internet checks',
   'system-log': 'the system log',
+  startup: 'the programs that start with Windows',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
@@ -31,6 +32,7 @@ const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
   failed: 'it did not work',
   invalid: 'Windows gave an answer that could not be used',
   stopped: 'it was stopped',
+  partial: 'only part of it could be read',
 };
 
 export function describeGap(gap: Gap): string {
@@ -115,6 +117,14 @@ const SUBJECTS = {
     clear: `nothing that I recognise in the system log of the last ${THRESHOLDS.events.windowDays.toString()} days`,
     quiet: `I found nothing that I recognise in the system log of the last ${THRESHOLDS.events.windowDays.toString()} days. That is about the past, and I did not read the Application log.`,
   },
+  startup: {
+    heading: 'Startup check',
+    figures: ['startup'],
+    whole: 'what starts with Windows',
+    clear: 'nothing that I would suggest turning off',
+    quiet:
+      'I found nothing among what starts with Windows that I would suggest turning off. I read only the startup lists and the Startup folders.',
+  },
 } as const satisfies Record<
   string,
   {
@@ -198,6 +208,15 @@ export function describeNoCheck(reason: 'off' | 'stopped' | 'internet-off'): str
     case 'stopped':
       return 'The check was stopped before it was done, so nothing was read.';
   }
+}
+
+/**
+ * What a check of the startup entries did not read, for the model that tells the user: the scheduled tasks and the services that start with Windows, the apps of the Microsoft Store that
+ * start with it (the new Teams is one), the entries that a policy sets, and the entries of other accounts. Said at the end of the check, so that a model does not say that nothing starts
+ * with Windows, or that a program cannot start, on what is a part of the places that Windows has.
+ */
+export function describeNotReadStartup(): string {
+  return 'Not read by this check: scheduled tasks and services that start with Windows, apps of the Microsoft Store that start with it, entries that a policy sets, and the entries of other accounts. Only the startup lists of this account and of all accounts and the two Startup folders were read, and of each entry only its name, the program that it starts when that is certain, and whether it is on. A program that is not listed may still start in one of the ways that were not read.';
 }
 
 /**

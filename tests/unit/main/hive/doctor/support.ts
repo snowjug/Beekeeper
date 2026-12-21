@@ -15,6 +15,8 @@ import type {
   ProgramReading,
   ProgramUse,
   Reading,
+  StartupItem,
+  StartupReading,
 } from '@shared/hive/doctor/readings';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import type {
@@ -210,6 +212,7 @@ export interface FakeWorld {
     programs?: Reading<ProgramReading>;
     network?: Reading<NetworkReading>;
     events?: Reading<EventsReading>;
+    startup?: Reading<StartupReading>;
   };
   /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
   closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
@@ -288,6 +291,26 @@ export function eventsOf(
   };
 }
 
+/** One entry that starts with Windows, as a test says it: of the user's own list, on, and called by the name of the program. */
+export function startupItem(program: string | null, extra: Partial<StartupItem> = {}): StartupItem {
+  return {
+    source: 'run-user',
+    name: program,
+    program,
+    state: 'on',
+    ...extra,
+  };
+}
+
+/** What starts with Windows on a PC, as a test says it (nothing by default), read in full. */
+export function startupOf(
+  items: StartupItem[] = [],
+  overrides: Partial<StartupReading> = {},
+  at = START,
+): StartupReading {
+  return { at, items, cut: [], unread: [], gaps: [], ...overrides };
+}
+
 export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeWorld {
   const state: FakeWorld = {
     world: initial,
@@ -324,6 +347,13 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
         if (signal.aborted) return Promise.resolve(gap('system-log', 'stopped'));
         return Promise.resolve(
           state.override.events ?? { status: 'ok', data: eventsOf([], {}, clock.now) },
+        );
+      },
+      startup: (signal) => {
+        state.reads.push('startup');
+        if (signal.aborted) return Promise.resolve(gap('startup', 'stopped'));
+        return Promise.resolve(
+          state.override.startup ?? { status: 'ok', data: startupOf([], {}, clock.now) },
         );
       },
     },

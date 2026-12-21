@@ -21,6 +21,7 @@ import {
   type HealthReading,
   type NetworkReading,
   type Reading,
+  type StartupReading,
 } from '@shared/hive/doctor/readings';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import {
@@ -30,11 +31,12 @@ import {
   type VerifyResult,
 } from '@shared/hive/doctor/verify';
 import type { Logger } from '@shared/logger';
-import { analyze } from './analyze';
+import { analyze, type RuleOutput } from './analyze';
 import { analyzeEvents } from './eventlog';
 import { analyzeNetwork } from './network';
 import type { CloseOutcome, DoctorCollectors, FixPorts, ProgramPolicy } from './ports';
 import { ProposalBook, viewOf, type Proposal, type Scope } from './proposals';
+import { analyzeStartup } from './startup';
 
 export interface DoctorServiceDeps {
   collectors: DoctorCollectors;
@@ -106,6 +108,11 @@ export interface DoctorService {
    * offers of any scope are left as they are. Nothing is sent to anyone.
    */
   diagnoseEvents(signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
+   * Reads what starts when the user signs in (the startup lists and the Startup folders) and judges that. Advice only: nothing is offered (a fix of this kind comes with the part that
+   * can carry it out), the offers of any scope are left as they are, nothing is changed and nothing is sent. A source that could not be read is told as one and never as empty.
+   */
+  diagnoseStartup(signal: AbortSignal): Promise<DiagnoseResult>;
   /** The user switched the internet checks off: the ones under way end, and nothing that they bring back is told. Returns how many were ended. A check of the network that is not one of them goes on. */
   stopInternet(): number;
   /** The offer of this id in this scope, and where it stands. */
@@ -326,16 +333,16 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   }
 
   /**
-   * What a reading of the System log comes to: the findings of its rules, with no offer (the doctor changes nothing of the log, and the offers that stand are not touched). A
-   * gap, or a provider that could not be read, is told as one and is never a quiet log.
+   * What a reading that is only advised on comes to: the findings of its rules, most serious first, with no offer (the doctor changes nothing of what it read, and the offers that stand
+   * are not touched). A gap, or a part that could not be read, is told as one and is never a quiet list.
    */
-  function eventsDiagnosis(reading: Reading<EventsReading>): Diagnosis {
+  function adviceDiagnosis<T extends { at: number; gaps: readonly Gap[] }>(
+    reading: Reading<T>,
+    rules: (data: T | null, book: EvidenceBook) => RuleOutput[],
+  ): Diagnosis {
     const gaps: Gap[] = reading.status === 'gap' ? [reading.gap] : [...reading.data.gaps];
     const evidence = new EvidenceBook();
-    const outputs = analyzeEvents({
-      events: reading.status === 'ok' ? reading.data : null,
-      book: evidence,
-    });
+    const outputs = rules(reading.status === 'ok' ? reading.data : null, evidence);
     const findings: Finding[] = outputs.map((output) => ({ ...output.finding, fixes: [] }));
     findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
     const at = reading.status === 'ok' ? reading.data.at : 0;
@@ -348,6 +355,10 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       gaps,
     };
   }
+
+  /** What a reading of the System log comes to: a log that could not be read is a gap, and never a quiet log. */
+  const eventsDiagnosis = (reading: Reading<EventsReading>): Diagnosis =>
+    adviceDiagnosis(reading, (events, book) => analyzeEvents({ events, book }));
 
   async function diagnoseEvents(signal: AbortSignal): Promise<DiagnoseResult> {
     if (!deps.enabled()) return { ok: false, reason: 'off' };
@@ -362,6 +373,28 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
         return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
       }
       return { ok: true, diagnosis: eventsDiagnosis(reading) };
+    } finally {
+      activity.release();
+    }
+  }
+
+  /** What a reading of the startup entries comes to: a list that could not be read in full is a gap, and never a list with nothing to suggest. */
+  const startupDiagnosis = (reading: Reading<StartupReading>): Diagnosis =>
+    adviceDiagnosis(reading, (startup, book) => analyzeStartup({ startup, book }));
+
+  async function diagnoseStartup(signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const reading = await read(
+        'startup',
+        (s) => deps.collectors.startup(s),
+        activity.controller.signal,
+      );
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      return { ok: true, diagnosis: startupDiagnosis(reading) };
     } finally {
       activity.release();
     }
@@ -541,6 +574,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     diagnoseNetwork,
     diagnoseInternet,
     diagnoseEvents,
+    diagnoseStartup,
     stopInternet: () => {
       const running = [...activities].filter((activity) => activity.kind === 'internet');
       for (const activity of running)
