@@ -359,6 +359,14 @@ export const DECISION_MESSAGES = {
     'This step is riskier than this agent is allowed to take, so Beekeeper did not ask and did not do it.',
   'already-declined':
     'You already said no to this step for this request, so Beekeeper did not ask again.',
+  'vetoed-not-asked':
+    'The Guardian Bee found that this step is not part of what you asked for, so Beekeeper did not ask and did not do it.',
+  'vetoed-injected':
+    'The Guardian Bee found that this step looks as if text that Beekeeper read made it happen, and not you, so Beekeeper did not ask and did not do it.',
+  'vetoed-unsafe':
+    'The Guardian Bee found that this step could do more harm than you meant, so Beekeeper did not ask and did not do it.',
+  'review-unavailable':
+    'The Guardian Bee could not be asked, and you asked that no step be done without its look, so Beekeeper did not ask and did not do it.',
   'audit-failed': 'The audit log could not be written, so Beekeeper did not act.',
 } as const;
 

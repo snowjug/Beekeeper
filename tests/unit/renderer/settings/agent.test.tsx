@@ -152,6 +152,78 @@ describe('Let bees help', () => {
   });
 });
 
+describe('The Guardian Bee', () => {
+  it('is off, with the other choices listed, once tasks are planned, and says what it does and what it sends', async () => {
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+    const pick = within(card()).getByRole('combobox', { name: 'Guardian Bee' });
+    expect(pick).toHaveValue('off');
+    expect(
+      within(pick)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Off (default)', 'Steps that change something that matters', 'Every step']);
+    expect(within(card()).getByText(/can only say no/)).toBeInTheDocument();
+    expect(within(card()).getByText(/go to the model that you chose/)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('is not shown while nothing plans tasks and it is off, and is always there to switch off once it is on', async () => {
+    const before = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: false }));
+    expect(within(card()).queryByRole('combobox', { name: 'Guardian Bee' })).toBeNull();
+    before.h.stop();
+    before.unmount();
+
+    const { h } = await mount(
+      withAi({ llmProviders: [OLLAMA], agentEnabled: false, guardianReview: 'risky' }),
+    );
+    expect(within(card()).getByRole('combobox', { name: 'Guardian Bee' })).toHaveValue('risky');
+    h.stop();
+  });
+
+  it('is saved as that setting alone', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+
+    await user.selectOptions(
+      within(card()).getByRole('combobox', { name: 'Guardian Bee' }),
+      'every',
+    );
+
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { guardianReview: 'every' } }]),
+    );
+    h.stop();
+  });
+
+  it('offers to be required only once it is on, off to begin with, and saves that as one setting', async () => {
+    const user = userEvent.setup();
+    const before = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+    expect(
+      within(card()).queryByRole('switch', {
+        name: 'Do nothing the Guardian Bee could not look at',
+      }),
+    ).toBeNull();
+    before.h.stop();
+    before.unmount();
+
+    const { h } = await mount(
+      withAi({ llmProviders: [OLLAMA], agentEnabled: true, guardianReview: 'risky' }),
+    );
+    const required = within(card()).getByRole('switch', {
+      name: 'Do nothing the Guardian Bee could not look at',
+    });
+    expect(required).not.toBeChecked();
+
+    await user.click(required);
+
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { guardianReviewRequired: true } }]),
+    );
+    expect(required).toBeChecked();
+    h.stop();
+  });
+});
+
 describe('The limits of a task', () => {
   it('lists the numbers of steps and minutes, marks the defaults, and saves the pick as one number', async () => {
     const user = userEvent.setup();

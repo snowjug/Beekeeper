@@ -27,11 +27,19 @@ import {
   type GuardianSettings,
 } from '@shared/guardian/policy';
 import { undoSentence } from '@shared/guardian/rollback';
+import { REVIEW_REASONS, type ReviewMode, type ReviewReason } from '@shared/guardian/review';
 import { hasUnseen, singleLine, singleLineCut, singleLineEnds } from '@shared/guardian/text';
 import { canonicalJson } from '@shared/hive/workflow';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { AuditSink } from './audit';
 import { decide } from './policy';
+import {
+  REVIEW_MS,
+  reviewDue,
+  type ReviewVerdict,
+  type StepReview,
+  type StepReviewer,
+} from './review';
 import type { EmergencyStop, StopScope, StopSource } from './stop';
 import { TaskTree } from './tree';
 import {
@@ -99,6 +107,15 @@ export interface GuardianDeps {
   newNonce?: () => string;
   /** Milliseconds clock for the duration of a step. Default Date.now. */
   now?: () => number;
+  /**
+   * The Guardian Bee (AG-08): a second look at a step that the policy lets through or asks about, before anyone is asked. It can only say no, in one of three reasons that
+   * are ours (see `review.ts`). Without it, or while `reviewMode` says off, no step is looked at.
+   */
+  reviewer?: StepReviewer;
+  /** Which steps the Guardian Bee looks at, asked at every step so that a change in Settings takes effect at once. Default off. */
+  reviewMode?: () => ReviewMode;
+  /** The Guardian Bee is required: a step that it was to look at and could not is refused (`review-unavailable`) instead of going on without it. Asked at every step. Default no. */
+  reviewRequired?: () => boolean;
   logger?: Logger;
 }
 
@@ -142,6 +159,11 @@ export interface TaskInfo {
    * that handed it the step, as they were when it did.
    */
   grants?: readonly Capability[];
+  /**
+   * What the user asked for, as they said it and with what they said since: read when a step is looked at by the Guardian Bee, to hold the step against. Never written to the audit log.
+   * A task that has none (a workflow, which the user approved as a whole) is not looked at.
+   */
+  request?: () => string;
 }
 
 export interface GuardTask {
@@ -235,6 +257,26 @@ function whenAborted(signal: AbortSignal): { promise: Promise<typeof STOPPED>; d
 
 function synthetic(code: DecisionCode, risk: Decision['risk'] = 'forbidden'): Decision {
   return { verdict: 'deny', code, message: DECISION_MESSAGES[code], risk, warnings: [] };
+}
+
+/** The refusal of the gate for each reason that the Guardian Bee may give. */
+const VETO_CODES: Readonly<Record<ReviewReason, DecisionCode>> = {
+  'not-asked': 'vetoed-not-asked',
+  injected: 'vetoed-injected',
+  unsafe: 'vetoed-unsafe',
+};
+
+const REVIEW_GAP_NOTE =
+  'The Guardian Bee could not be asked, so the steps went on without its look.';
+
+/** Whether what came back from a Guardian Bee is a verdict of ours: a yes, or a no with a reason that is on the list. Anything else is no answer at all. */
+function isVerdict(value: unknown): value is ReviewVerdict {
+  if (typeof value !== 'object' || value === null) return false;
+  const { ok, why } = value as { ok?: unknown; why?: unknown };
+  return (
+    ok === true ||
+    (ok === false && typeof why === 'string' && (REVIEW_REASONS as readonly string[]).includes(why))
+  );
 }
 
 /**
@@ -362,6 +404,8 @@ class Task implements GuardTask {
   readonly taskId: string;
   readonly tree: TaskTree;
   private readonly granted = new Set<Capability>();
+  /** The audit log was told that the Guardian Bee could not be asked: once for the task, whatever the number of steps. */
+  private reviewGapNoted = false;
   /** The limits of the agent that this is the task of, as a frozen copy; none for the Queen, whose steps only the policy decides. */
   private readonly limits: AgentLimits | undefined;
   private isTainted = false;
@@ -478,19 +522,7 @@ class Task implements GuardTask {
       taskId: this.taskId,
     };
 
-    const decided = this.decide(action);
-    // A step of a workflow runs under the ceiling that the workflow gave it: what the policy would allow or ask about, above that risk, is refused here, before anyone is asked.
-    // A refusal that the policy already gives keeps its own reason.
-    const overCeiling =
-      decided.verdict !== 'deny' &&
-      action.ceiling !== undefined &&
-      riskRank(decided.risk) > riskRank(action.ceiling);
-    const decision = overCeiling ? synthetic('above-the-ceiling', decided.risk) : decided;
-    // What the user already said no to, to another task of this request, is not asked again of this one: the answer is refused, and nobody is pestered.
-    const settled =
-      decision.verdict === 'ask' && this.tree.declinedByOther(effectOf(action), this.taskId)
-        ? synthetic('already-declined', decision.risk)
-        : decision;
+    const settled = await this.reviewed(action, this.settle(action));
     const audited = this.recordDecision(action, settled);
     // No audit, no action: a step that cannot be written down does not happen.
     if (!audited) return { status: 'denied', decision: synthetic('audit-failed', settled.risk) };
@@ -555,6 +587,99 @@ class Task implements GuardTask {
     } finally {
       aborted.dispose();
     }
+  }
+
+  /**
+   * What is decided of a step before anyone is asked: the policy and the limits of the agent, then the ceiling that a workflow gave the step, then what the user already said no to.
+   * A step of a workflow runs under that ceiling: what the policy would allow or ask about, above that risk, is refused here, before anyone is asked, and a refusal that the policy
+   * already gives keeps its own reason. What the user declined to another task of this request is not asked again of this one: it is refused, and nobody is pestered.
+   */
+  private settle(action: ActionRequest): Decision {
+    const decided = this.decide(action);
+    const overCeiling =
+      decided.verdict !== 'deny' &&
+      action.ceiling !== undefined &&
+      riskRank(decided.risk) > riskRank(action.ceiling);
+    const decision = overCeiling ? synthetic('above-the-ceiling', decided.risk) : decided;
+    return decision.verdict === 'ask' && this.tree.declinedByOther(effectOf(action), this.taskId)
+      ? synthetic('already-declined', decision.risk)
+      : decision;
+  }
+
+  /**
+   * The Guardian Bee's second look at a step that the policy lets through or asks about (see `review.ts`): a no turns it into a refusal of ours, and a yes changes nothing. When it
+   * could not be had the step goes on as it would without it, unless the user asked that the Guardian Bee be required (`reviewRequired`), and then it is refused. The look takes time,
+   * so the step is decided again after it, and a hard no that came meanwhile (a stop, read-only mode, a rule) wins over all of it.
+   */
+  private async reviewed(action: ActionRequest, decision: Decision): Promise<Decision> {
+    const { reviewer } = this.deps;
+    const request = this.info.request?.() ?? '';
+    if (
+      reviewer === undefined ||
+      decision.verdict === 'deny' ||
+      request === '' ||
+      !isActionKind(action.kind) ||
+      !reviewDue(this.deps.reviewMode?.() ?? 'off', decision.risk, this.tainted)
+    ) {
+      return decision;
+    }
+    const verdict = await this.askReviewer(reviewer, {
+      agent: this.limits?.name ?? 'Queen',
+      kind: action.kind,
+      risk: decision.risk,
+      summary: action.summary,
+      ...(action.detail === undefined ? {} : { detail: action.detail }),
+      request,
+      tainted: this.tainted,
+      ...(this.tree.memoryBlock === null ? {} : { derived: this.tree.memoryBlock }),
+    });
+    const again = this.settle(action);
+    if (again.verdict === 'deny') return again;
+    if (verdict === null) {
+      // It could not be had: the step goes on as it would without it, unless the user asked that no step be done without its look.
+      return this.deps.reviewRequired?.() === true
+        ? synthetic('review-unavailable', again.risk)
+        : again;
+    }
+    return verdict.ok ? again : synthetic(VETO_CODES[verdict.why], again.risk);
+  }
+
+  /**
+   * What the Guardian Bee says of a step, or null when it says nothing that can be used: a failure, an answer that is not one of ours, a stop or no answer in `REVIEW_MS`. The
+   * reviewer is told to stop at a stop and at the end of the time. The first time in a task that it could not be had is written to the audit log.
+   */
+  private async askReviewer(
+    reviewer: StepReviewer,
+    step: StepReview,
+  ): Promise<ReviewVerdict | null> {
+    if (this.signal.aborted) return null;
+    const own = new AbortController();
+    const cut = whenAborted(own.signal);
+    const stop = (): void => own.abort(this.signal.reason);
+    this.signal.addEventListener('abort', stop, { once: true });
+    const timer = setTimeout(
+      () => own.abort(new Error('The Guardian Bee took too long.')),
+      REVIEW_MS,
+    );
+    let verdict: unknown = null;
+    try {
+      const said: unknown = await Promise.race([reviewer.review(step, own.signal), cut.promise]);
+      verdict = said === STOPPED ? null : said;
+    } catch (error) {
+      this.logger.warn('The Guardian Bee could not be asked', failureForLog(error));
+    } finally {
+      clearTimeout(timer);
+      cut.dispose();
+      this.signal.removeEventListener('abort', stop);
+      // Whatever is still working for it (a model that is being asked) is told that it is not needed any more.
+      own.abort();
+    }
+    if (isVerdict(verdict)) return verdict;
+    if (!this.signal.aborted && !this.reviewGapNoted) {
+      this.reviewGapNoted = true;
+      this.record({ type: 'task', note: REVIEW_GAP_NOTE });
+    }
+    return null;
   }
 
   /** What the policy says of a step, and then what the limits of the agent make of it: the policy decides every step that the limits let through. */

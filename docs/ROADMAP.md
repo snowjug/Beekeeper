@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **61** built, **25** with a foundation, **52** planned.
+**179 requirements** in 11 pillars: **41** shipped, **62** built, **24** with a foundation, **52** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -43,11 +43,11 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        5 |             4 |          8 |      17 |
 | HiveTools                    |          4 |        1 |             2 |         12 |      19 |
-| The Hive                     |          0 |        6 |             4 |          7 |      17 |
+| The Hive                     |          0 |        7 |             3 |          7 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        7 |             1 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **61** |        **25** |     **52** | **179** |
+| **All pillars**              |     **41** |   **62** |        **24** |     **52** | **179** |
 
 <!-- snapshot:end -->
 
@@ -211,7 +211,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | AG-05 | **Memory Bee**: remembers context, preferences and past experiences      |   🧪   | The Memory Bee tells the Queen what the memories you asked Beekeeper to keep say about its part: it is given them and has no tool, and is not asked when none match. Built with fakes, never run on Windows.         |
 | AG-06 | **Doctor Bee**: diagnoses and troubleshoots computer problems            |   🧪   | The Doctor Bee looks at the PC for the Queen (what is busy, what is wrong, with the evidence) and names the fixes it found; the Queen puts a fix to you. Needs the PC doctor on. Fakes only, never run on Windows.   |
 | AG-07 | **Developer Bee**: assists with coding, debugging and development        |   🔜   | Terminal, editor and Git helpers behind Guardian rules.                                                                                                                                                              |
-| AG-08 | **Guardian Bee**: enforces permissions, privacy and execution safety     |   🟡   | Role-checked IPC, confirmations, path guards and encrypted keys ship; a policy engine over agent actions is new.                                                                                                     |
+| AG-08 | **Guardian Bee**: enforces permissions, privacy and execution safety     |   🧪   | The Guardian Bee gives each step a second look before you are asked: a quick model that can only say no (not asked for, looks injected, unsafe). Settings > AI, off by default. Fakes only, never run on Windows.    |
 | AG-09 | Intelligent task delegation                                              |   🧪   | The Queen hands a part to a bee with one tool, one at a time (six at most), within her own steps and time; the card shows each bee. The model per bee comes with AI-05. Fakes only, never run on Windows.            |
 | AG-10 | Collaboration between specialized agents                                 |   🔜   | Agents hand results to each other through a shared task context.                                                                                                                                                     |
 | AG-11 | Parallel execution of independent tasks                                  |   🔜   | Limited by one desktop and one mouse: parallel work is for non-GUI steps.                                                                                                                                            |
