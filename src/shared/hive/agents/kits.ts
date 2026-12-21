@@ -1,0 +1,174 @@
+/**
+ * The tools of the Hive, in kits. A role (see `roles.ts`) is given the kits that its job needs and nothing else: a tool that is in no kit is in no role's toolbox (deny by
+ * default, and a test fails for a tool that nobody classed), and what a kit may ask of Guardian is a closed list of kinds of step, so that a tool that is later added to a kit
+ * cannot ask for more than the kit was given. The Queen is not a role: she keeps every tool that she has, and the kits only say what a bee that she hands a step to may use.
+ *
+ * The kits are cut by what a tool touches, and not by how it is named: a bee that looks things up on the internet (`web-lookup`) is never given what reads the user's own
+ * notes, files or timers (`local-info`), so that what it learns from outside and what it knows of the user are never in the same place. And they are cut by risk, so that a
+ * role whose ceiling is lower than what a kit may ask is not shown a tool that Guardian would always refuse.
+ *
+ * (A "family" is something else: a bundle of tools that another part of the app puts together and hands to the Queen, see `src/main/hive/tools/family.ts`.)
+ */
+import type { ActionKind } from '../../guardian/actions';
+
+export const TOOL_KITS = [
+  'calc',
+  'web-lookup',
+  'local-info',
+  'launch',
+  'close',
+  'timers',
+  'notes',
+  'erase',
+  'settings',
+  'power',
+  'mail',
+  'screen',
+  'window',
+  'web',
+  'memory',
+  'doctor',
+  'developer',
+] as const;
+export type ToolKit = (typeof TOOL_KITS)[number];
+
+export interface KitSpec {
+  /** The names of the tools, as a model calls them. */
+  readonly tools: readonly string[];
+  /** Every kind of step that a tool of the kit may ask Guardian for (what a command asks in the course of the step included). */
+  readonly kinds: readonly ActionKind[];
+  /** What it is, for a person: shown where a role is described. */
+  readonly words: string;
+}
+
+export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
+  calc: {
+    tools: ['calculate', 'convert_units', 'get_time'],
+    kinds: ['info.query'],
+    words: 'sums, units and the time',
+  },
+  'web-lookup': {
+    tools: ['get_weather', 'define_word'],
+    kinds: ['info.query', 'info.lookup'],
+    words:
+      'the weather and the dictionary, which send a place or a word to a service on the internet',
+  },
+  'local-info': {
+    tools: [
+      'get_battery',
+      'get_system_info',
+      'daily_briefing',
+      'list_timers',
+      'list_notes',
+      'find_files',
+    ],
+    kinds: ['system.info', 'info.query', 'file.list'],
+    words: 'what this PC, the notes, the timers and the folders of documents hold',
+  },
+  launch: {
+    tools: [
+      'open_app',
+      'open_website',
+      'search_web',
+      'play_youtube',
+      'open_windows_settings',
+      'open_file',
+    ],
+    kinds: ['app.open'],
+    words: 'opening apps, sites, settings and files',
+  },
+  close: {
+    tools: ['close_app'],
+    kinds: ['app.close', 'app.forceClose'],
+    words: 'closing apps',
+  },
+  timers: {
+    tools: ['start_timer', 'set_alarm', 'set_reminder', 'cancel_timers'],
+    kinds: ['timer.set'],
+    words: 'timers, alarms and reminders',
+  },
+  notes: {
+    tools: ['add_note', 'delete_last_note'],
+    kinds: ['note.write', 'note.delete'],
+    words: 'writing a note and deleting the latest one',
+  },
+  erase: {
+    tools: ['clear_notes'],
+    kinds: ['note.clear'],
+    words: 'deleting all the notes',
+  },
+  settings: {
+    tools: ['set_volume', 'set_brightness', 'set_dark_mode'],
+    kinds: ['system.info', 'system.volume', 'system.brightness', 'system.theme'],
+    words: 'the volume, the brightness and dark mode',
+  },
+  power: {
+    tools: ['lock_pc', 'power', 'empty_recycle_bin'],
+    kinds: ['power.lock', 'power.sleep', 'power.restart', 'power.shutdown', 'trash.empty'],
+    words: 'locking, sleeping, restarting, shutting down and emptying the Recycle Bin',
+  },
+  mail: {
+    tools: ['compose_email'],
+    kinds: ['message.compose'],
+    words: 'writing e-mail drafts',
+  },
+  screen: {
+    tools: [
+      'use_screen',
+      'look_at_screen',
+      'click',
+      'move_pointer',
+      'scroll',
+      'drag',
+      'type_text',
+      'press_keys',
+      'wait',
+      'point_at',
+    ],
+    kinds: [
+      'task.screen',
+      'screen.capture',
+      'screen.read',
+      'window.list',
+      'screen.annotate',
+      'task.wait',
+      'input.click',
+      'input.move',
+      'input.scroll',
+      'input.drag',
+      'input.type',
+      'input.key',
+      'input.delete',
+      'clipboard.paste',
+      'message.send',
+      'app.close',
+    ],
+    words: 'looking at the screen and working it',
+  },
+  window: {
+    tools: ['read_window', 'highlight_control', 'wait_for_change'],
+    kinds: ['screen.read', 'screen.annotate', 'task.wait', 'window.list'],
+    words: 'reading a window and pointing at its controls',
+  },
+  web: { tools: [], kinds: [], words: 'reading web pages' },
+  memory: { tools: [], kinds: [], words: 'what Beekeeper remembers' },
+  doctor: { tools: [], kinds: [], words: 'finding out what is wrong with the PC' },
+  developer: { tools: [], kinds: [], words: 'reading and editing the files of one project' },
+};
+
+/** The tools that the planner answers itself, and that no bee is ever given: it asks the user, and it hands steps to the bees. */
+export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate'];
+
+const KIT_OF_TOOL: ReadonlyMap<string, ToolKit> = new Map(
+  TOOL_KITS.flatMap((kit) => KITS[kit].tools.map((tool): [string, ToolKit] => [tool, kit])),
+);
+
+/** The kit that a tool is in, or null for a tool that is in none (a planner's own tool, or one that nobody classed): such a tool is in no role's toolbox. */
+export function kitOfTool(tool: string): ToolKit | null {
+  return KIT_OF_TOOL.get(tool) ?? null;
+}
+
+/** Every kind of step that the tools of these kits may ask for, each once, in the order of the kits. */
+export function kindsOfKits(kits: readonly ToolKit[]): ActionKind[] {
+  return [...new Set(kits.flatMap((kit) => KITS[kit].kinds))];
+}
