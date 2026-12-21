@@ -1153,6 +1153,53 @@ by itself are not built. A default browser of Windows that is not Edge, and Memo
    the cloud is given what is spoken. The same when the browser is not installed (the voice says "I couldn't find your browser") and when
    two are remembered (it says "Which browser? I remember more than one."). Write down what the voice said.
 
+### ME-04: Remember successful and failed tasks
+
+What is built: how each task of the Queen ends is kept, and nothing that it was about, while **Learn from how I use Beekeeper** (Settings > Memory, below the list of memories) is on. It
+is off after an install. The Queen must be on (Settings > AI) with a model that can use tools. The file is in `%APPDATA%\Beekeeper\learned`. `npm run verify:windows` runs three checks
+of that file against the real file system of Windows and lists the manual check of step 8 under "Manual checks".
+
+1. With the switch off, ask the bar for something that needs a task (`what is my battery level, and then the time`) and let it end. Look in `%APPDATA%\Beekeeper`: there is no folder
+   `learned`. Settings > Memory says "Learning is off", and lists nothing until you press **Show what was learned**.
+2. Turn the switch on and ask for the same task again. When its card says that it ended, Settings > Memory lists "1 task: 1 worked", the kind of work in words ("what this PC, the notes,
+   the timers and the folders of documents hold") and a line like "... worked, 2 steps, just now". No word of what you asked is on the page.
+3. Open `%APPDATA%\Beekeeper\learned`: `memory.key` and `memory.bin` and nothing else. Open `memory.bin` in Notepad: it is bytes, and neither "battery" nor "worked" is in it.
+4. Ask for a task and press **Cancel** on its card before it ends: the list counts "1 was stopped". Ask for something that no tool can do: a task that ends with the Queen saying that she could
+   not is counted as "did not work" only when the task itself failed, so write down what the list says for it.
+5. Start a private session (Settings > Guardian), ask for a task and let it end, then end the session: the list has not changed. Ask for a task and, while it runs, start and end a private
+   session: that task is not listed either.
+6. Press **Forget how my tasks ended**: it asks first, and after the yes the list says "No task has ended since Beekeeper began to learn." Switch learning off: the list can still be looked
+   at (**Show what was learned**) and forgotten, and a task that ends adds nothing.
+7. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the request that you made: it is not there. What was learned is in no log, no audit entry and no history.
+8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-04 (the key is sealed by Windows and opened again after a restart; nothing is kept in a private session): do it
+   as its text says.
+
+### ME-05: Remember project locations and frequently used applications
+
+What is built: while **Learn from how I use Beekeeper** (Settings > Memory) is on, Beekeeper counts the apps that you ask the bar to open, the words that you said when it asked "Which one did you mean?" together
+with the app that you pressed, and the folders of your Documents, Desktop, Downloads and Pictures that hold the files that it opens or shows. The counts are kept in the same sealed file as ME-04
+(`%APPDATA%\Beekeeper\learned`) and are listed in Settings > Memory, where every app and folder has a **Forget** button and **Forget what Beekeeper counted** forgets them all. They are used for one thing: when
+Beekeeper asks which app you meant, the app that you opened most (at least twice) is listed first, and the order of the rest is kept. Nothing is chosen or opened for you, a task of the Queen neither counts an app
+nor gets its choices in another order, and the folders are only listed. `npm run verify:windows` runs two checks of the file against the real file system of Windows and lists the manual check of step 10 under
+"Manual checks".
+
+1. With the switch off, say `open notepad`. Settings > Memory lists no app until you press **Show what was learned**, and then lists none.
+2. Turn the switch on. Say `open notepad` three times, closing Notepad between. "Apps that you open" says "Notepad: 3 times, last just now."
+3. Say `open micro` (or the first letters of two apps of this PC that begin alike). The card "Which one did you mean?" lists them. Press the one that is not first, and say the same words and press it again, three times
+   in all. The list now says "Picked when you said "micro": 3 times" under that app, and the next time that you say `open micro` the card asks again with that app first. Write down the order that it gave.
+4. With the Queen on (Settings > AI), ask for a task that opens an app (`open the calculator, and then notepad`): the counts of the list do not change. If the task asks which app you meant, the buttons are in the order that
+   Windows search gave, and not in the order of what you use.
+5. Switch **Look for files and folders** on in Settings > Tools. Say `find budget` (or the name of a file that is in a folder of your Documents) and then `open 1`. "Folders that hold the files that you open" lists
+   "Documents › the folder: once". Do the same for a file of your Downloads, and say `show 1 in explorer` for one on your Desktop. If your Documents folder is kept on OneDrive or on a network share, the words are the
+   same: OneDrive is not in them, and nothing on the page begins with `C:\Users`.
+6. Open a file of a drive that is not one of those places (a USB stick, or `D:\`) in the same way: no folder is counted.
+7. Press **Forget** by one app: its row, and the words that it was picked for, are gone, and the others are not. Press **Forget what Beekeeper counted**: it asks first, and after the yes both lists are empty. The list of how
+   tasks ended is not changed.
+8. Start a private session (Settings > Guardian), open an app and a file: nothing is counted, and every **Forget** button is off, with the notice. End the session: what happened in it is not counted either.
+9. Open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: it is bytes, and no name of an app or of a folder is in it. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the name of the app and of the
+   folder: they are not there. The history of the bar does not say what was counted either.
+10. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-05 (the folders are found where Windows keeps them, on OneDrive or on a share too): do it as its text says.
+
 ### ME-08: Contextual memory retrieval during execution
 
 Needs what the Queen needs (see "HiveDrive: tasks of the Queen"): a model that can use tools, and **Plan tasks** on.

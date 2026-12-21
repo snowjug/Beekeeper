@@ -8,6 +8,15 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,
+  did not work or was stopped, the kinds of work its steps were of, the tools that were done, how many steps and how many did not work, whether it asked you or used the
+  screen, how many bees and how long it took. Never what you asked, what an answer said, a model's name or a name that a model wrote. It is sealed like the memory (AES-256-GCM,
+  the key sealed by Windows) in `%APPDATA%\Beekeeper\learned`, 300 at most, kept in no private session (nor for a task that one overlapped), sent nowhere, given to no model,
+  and listed in Settings > Memory, where it is forgotten at any time, also while the switch is off. Unit-tested end to end with the real Queen and the real router, never run on Windows.
+- **Beekeeper counts the apps and the folders that you use (ME-05, with the same switch).** With "Learn from how I use Beekeeper" on, it counts the apps that you ask the bar to open, the words that you said
+  when it asked which one you meant with the app that you pressed, and the folders of your Documents, Desktop, Downloads and Pictures that hold the files that it opened or showed (by their names below the place,
+  never a path). The next time it asks which app you meant, the app that you open most is first; nothing else is chosen or opened for you, and a task of the Queen neither counts an app nor gets its choices in another
+  order. Settings > Memory lists the counts, and each app, each folder or all of them can be forgotten. They are in the same sealed file, never kept in a private session and sent nowhere. Unit-tested, never run on Windows.
 - **One emergency stop (Guardian).** Everything that runs on your behalf now registers with a single stop: a
   pending confirmation, a streamed answer and speech today, and the agent tasks the next versions add. Esc in the
   assistant bar and the `stop` command both trigger it, it never asks a model and never waits for anything to

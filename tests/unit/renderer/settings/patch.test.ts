@@ -76,10 +76,10 @@ describe('applyPatch', () => {
   it('applies a patch of the memory, one switch at a time', () => {
     const view = makeView();
     const on = applyPatch(view, patchOf('memory', 'enabled', true));
-    expect(on.memory).toEqual({ enabled: true, useWithCloud: false });
+    expect(on.memory).toEqual({ enabled: true, useWithCloud: false, learn: false });
     const cloud = applyPatch(on, patchOf('memory', 'useWithCloud', true));
-    expect(cloud.memory).toEqual({ enabled: true, useWithCloud: true });
-    expect(view.memory).toEqual({ enabled: false, useWithCloud: false });
+    expect(cloud.memory).toEqual({ enabled: true, useWithCloud: true, learn: false });
+    expect(view.memory).toEqual({ enabled: false, useWithCloud: false, learn: false });
   });
 });
 
