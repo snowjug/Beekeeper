@@ -317,6 +317,23 @@ describe('a step the policy allows', () => {
       '  Authorization: Hawk id="x",\n      mac="FakeMac987"\n  Authorization: Token FakeTk987',
       'FakeTk987',
     ],
+    // c-cor 042713 F1 (P0): a credential that was wrapped as far in as the line of its header was taken for the next header of the block, and its tail was written into the log.
+    [
+      'of Basic, wrapped as far in as its header',
+      '  Authorization: Basic YWxp\n  OnB3c2VjcmV0',
+      'OnB3c2VjcmV0',
+    ],
+    [
+      'of a Digest header, in a line that is as far in as its header',
+      '  Authorization: Digest username="alice",\n  response="a3f5b7c9d1e3f50718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9"',
+      'a3f5b7c9d1e3f507',
+    ],
+    // c-sec 044119 F1 (P0), the same fault: the head of a token that ends the line and its tail on the line below, as far in as the header.
+    [
+      'of a token whose head ends its line, and whose tail is as far in as the header',
+      '  Authorization: Bearer sk-\n  FakeOpaqueCredentialTail789',
+      'FakeOpaqueCredentialTail789',
+    ],
   ])(
     'does not write a credential %s of an Authorization header into the audit log from the instruction of a task',
     (_what, instruction, secret) => {

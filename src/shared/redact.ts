@@ -45,7 +45,7 @@ const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
  * nothing but blanks is one of them, and a line of nothing at all ends the headers). A scheme that has parameters (`Digest username="...", response="..."`) stays, and what follows it
  * is hidden: the rest of its line; its first parameter may be on the line below it. The lines that a header is folded over below its value are hidden whatever the scheme is (a credential
  * may be folded too, and the second half of it stands on the line below): every line that a blank begins, whatever it holds (a comma, the second half of a value in quotes), as far as a line
- * that begins with the very blanks that the line of the header begins with, which is the next header of a block that is indented and is read in its turn (see `foldedLength`). Any other
+ * that begins with the very blanks that the line of the header begins with and begins a header, which is the next header of a block that is indented and is read in its turn (see `foldedLength`). Any other
  * value, a credential with no scheme or a scheme that is not known, is all of it hidden as far as a quote or the end of the line. A scheme of a token that no credential follows (a blank
  * line, or nothing, comes after it) is left to `BEARER`.
  */
@@ -80,7 +80,12 @@ const AUTHORIZATION_HEADER = new RegExp(
  * A line that a blank begins, after the end of a header (blanks that stand at the end of the header's own line may come first): the lines that a header is folded over. They are read
  * one by one outside of the pattern, for what stands in them is not known before the blanks that the line of the header begins with are.
  */
-const FOLDED_LINE = new RegExp(String.raw`${HSPACE}*${LINE_BREAK}(${HSPACE}+)[^\r\n]*`, 'y');
+const FOLDED_LINE = new RegExp(String.raw`${HSPACE}*${LINE_BREAK}(${HSPACE}+)([^\r\n]*)`, 'y');
+/**
+ * What a line that begins a header is like once its blanks are taken off: a name, as the names of headers are written (a letter, then letters, digits, `_`, `.` and `-`), blanks that
+ * may pad it, a colon, and then a blank or the end of the line. The blank after the colon is what a header has and a credential that was wrapped has not (`id:secret` is a part of one).
+ */
+const STARTS_A_HEADER = new RegExp(String.raw`^[A-Za-z][\w.-]*${HSPACE}*:(?:${HSPACE}|$)`);
 
 /** The blanks that the line that holds `offset` begins with, as far as `offset`: what the lines of the block that the header is in begin with. */
 function blanksBefore(text: string, offset: number): string {
@@ -93,16 +98,19 @@ function blanksBefore(text: string, offset: number): string {
 
 /**
  * How much of what follows `from`, where a header ends, is the lines that it is folded over: every line that a blank begins, as far as one that begins with the very blanks that the
- * line of the header itself begins with (`blanks`): that is the next header of a block that is indented, and it is not a part of this one. A fold that is deeper, shallower or made of
- * other blanks than the line of the header (a tab for the header and a space for the fold) is a fold, whatever it holds: a comma, the second half of a value in quotes, the rest of a
- * credential. An empty line, and a line that no blank begins, end the headers.
+ * line of the header itself begins with (`blanks`) and begins a header: that is the next header of a block that is indented, and it is not a part of this one. A fold that is deeper,
+ * shallower or made of other blanks than the line of the header (a tab for the header and a space for the fold) is a fold, whatever it holds: a comma, the second half of a value in
+ * quotes, the rest of a credential. So is a line that stands as far in as the header and begins no header: a value that was wrapped keeps the depth of its line (the tail of a Basic
+ * credential, the next parameter of a Digest header). An empty line, and a line that no blank begins, end the headers.
  */
 function foldedLength(text: string, from: number, blanks: string): number {
   let end = from;
   for (;;) {
     FOLDED_LINE.lastIndex = end;
     const line = FOLDED_LINE.exec(text);
-    if (line === null || line[1] === blanks) return end - from;
+    if (line === null || (line[1] === blanks && STARTS_A_HEADER.test(line[2] ?? ''))) {
+      return end - from;
+    }
     end = FOLDED_LINE.lastIndex;
   }
 }

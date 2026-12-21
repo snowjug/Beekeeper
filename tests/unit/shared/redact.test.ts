@@ -2042,6 +2042,107 @@ describe('redactString, against a credential that is folded, quoted or has a bac
     expect(redactString(text)).not.toMatch(/FakeMac987|FakeTail654|a3f5b7c9/);
   });
 
+  // c-cor 042713 F1 (P0): a line that stands as far in as the line of the header was taken for the next header of the block, whatever it held. A value that was wrapped keeps the
+  // depth of its line (the tail of a Basic credential, the next parameter of a Digest header), and it went into the audit log: only a line that begins a header ends the fold.
+  it.each([
+    [
+      'the tail of a Basic credential',
+      '  Authorization: Basic YWxp\n  OnB3c2VjcmV0',
+      '  Authorization: Basic [redacted]',
+      'OnB3c2VjcmV0',
+    ],
+    [
+      'the response of a Digest header',
+      `  Authorization: Digest username="alice",\n  response="${SHA256}"`,
+      '  Authorization: Digest [redacted]',
+      SHA256.slice(0, 16),
+    ],
+    [
+      'a Hawk header with a tab for both lines, and the header that follows it',
+      '\tAuthorization: Hawk id="x",\n\tmac="FakeMac987"\n\tHost: example.com',
+      '\tAuthorization: Hawk [redacted]\n\tHost: example.com',
+      'FakeMac987',
+    ],
+    [
+      'a Bearer credential that is wrapped three times',
+      '    Authorization: Bearer FakeCred987\n    FakeA111\n    FakeB222\n    FakeC333\n    Host: x',
+      '    Authorization: Bearer [redacted]\n    Host: x',
+      'FakeC333',
+    ],
+    [
+      'a tail that has a colon in it that no blank follows',
+      '  Authorization: ApiKey FakeId111\n  id:FakeSecret987\n  Host: x',
+      '  Authorization: ApiKey [redacted]\n  Host: x',
+      'FakeSecret987',
+    ],
+    [
+      'a tail that begins with a number and a colon',
+      '  Authorization: Bearer FakeCred987\n  12: FakeTail654\n  Host: x',
+      '  Authorization: Bearer [redacted]\n  Host: x',
+      'FakeTail654',
+    ],
+    [
+      'a line that ends with a carriage return alone',
+      '  Authorization: Basic YWxp\r  OnB3c2VjcmV0\r  Host: x',
+      '  Authorization: Basic [redacted]\r  Host: x',
+      'OnB3c2VjcmV0',
+    ],
+    [
+      'the header of the proxy, and a credential in the header that follows the tail',
+      '  Proxy-Authorization: Basic YWxp\n  OnB3c2VjcmV0\n  Authorization: Token FakeTk987',
+      '  Proxy-Authorization: Basic [redacted]\n  Authorization: Token [redacted]',
+      'OnB3c2VjcmV0',
+    ],
+    [
+      'a line that is blanks and nothing else between the credential and its tail',
+      '  Authorization: Basic YWxp\n  \n  OnB3c2VjcmV0',
+      '  Authorization: Basic [redacted]',
+      'OnB3c2VjcmV0',
+    ],
+    [
+      'a parameter line that has a colon and a blank later in it',
+      '  Authorization: Hawk id="x",\n  mac="FakeMac987", ext: a\n  Host: x',
+      '  Authorization: Hawk [redacted]\n  Host: x',
+      'FakeMac987',
+    ],
+    [
+      'a line that is deeper than the header and looks like one',
+      '  Authorization: Basic YWxp\n    tail: FakeTail654\n  Host: x',
+      '  Authorization: Basic [redacted]\n  Host: x',
+      'FakeTail654',
+    ],
+    // c-sec 044119 F1 (P0), the same fault: the head of a token that ends the line and its tail on the line below, as far in as the header.
+    [
+      'a token whose head ends its line, and its tail as far in as the header',
+      '  Authorization: Bearer sk-\n  FakeOpaqueCredentialTail789',
+      '  Authorization: Bearer [redacted]',
+      'FakeOpaqueCredentialTail789',
+    ],
+  ])(
+    'hides a line of a value that was wrapped, and that begins no header of the block: %s',
+    (_what, text, hidden, secret) => {
+      expect(redactString(text)).toBe(hidden);
+      expect(redactString(text)).not.toContain(secret);
+    },
+  );
+
+  it.each([
+    ['a name with a dash', '  Authorization: Basic YWxp\n  Content-Type: application/json'],
+    [
+      'a name with a digit, a dot and an underscore',
+      '  Authorization: Basic YWxp\n  X_Trace.Id2: 7',
+    ],
+    [
+      'a name that is padded to align the colons',
+      '  Authorization: Basic YWxp\n  Accept       : */*',
+    ],
+    ['a tab after the colon', '  Authorization: Basic YWxp\n  Accept:\t*/*'],
+    ['no value', '  Authorization: Basic YWxp\n  Accept:'],
+  ])('leaves a line that stands as far in as the header and begins a header: %s', (_what, text) => {
+    const next = text.split('\n')[1];
+    expect(redactString(text)).toBe(`  Authorization: Basic [redacted]\n${next}`);
+  });
+
   // c-cor 032508 F1 (P0): the lines that were not hidden (those of the headers around it) were put back as they were, and the replacement was not read again: a second header
   // of the same block that carries a credential (a Token, a short Basic, another Digest) went into the audit log with its credential.
   it.each([
