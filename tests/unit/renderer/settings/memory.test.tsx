@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -81,6 +81,18 @@ function holding(items: MemoryItem[], overrides: Partial<MemoryView> = {}) {
       main.view = { ...main.view, items: main.view.items.filter((one) => one.id !== id) };
       return done();
     },
+    // As the main process does: the words are changed only while the memory holds the version that the page saw, and what was edited is the newest.
+    'memory:edit': ({ id, version, text }) => {
+      const found = main.view.items.find((one) => one.id === id);
+      if (found === undefined) return { ok: false, reason: 'not-found' };
+      if (found.version !== version) return { ok: false, reason: 'stale' };
+      const edited: MemoryItem = { ...found, version: version + 1, text, updatedAt: Date.now() };
+      main.view = {
+        ...main.view,
+        items: main.view.items.map((one) => (one.id === id ? edited : one)),
+      };
+      return { ok: true, item: edited };
+    },
     // As the main process does: it forgets all of the list that the page confirmed, and of no other.
     'memory:forgetAll': ({ snapshot }) => {
       if (snapshot !== snapshotOf(main.view.items)) return { ok: false, reason: 'stale' };
@@ -156,6 +168,11 @@ const rowOf = (text: string): HTMLElement => {
   return row;
 };
 const forgetButton = (text: string) => screen.getByRole('button', { name: `Forget: ${text}` });
+const editButton = (text: string) => screen.getByRole('button', { name: `Edit: ${text}` });
+const FIELD = 'Edit what Beekeeper remembers';
+const field = () => screen.getByRole('textbox', { name: FIELD });
+const saveButton = () => screen.getByRole('button', { name: /^Save/ });
+const cancelButton = () => screen.getByRole('button', { name: 'Cancel' });
 const switchNamed = (name: string) => screen.getByRole('switch', { name });
 /** The switches and alerts of the page in the order of the page, to tell what is next to what. */
 const switchesAndAlerts = (): Array<string | null> =>
@@ -622,7 +639,7 @@ describe('Memory page: read-only mode', () => {
 });
 
 describe('Memory page: the list', () => {
-  it('lists what Beekeeper remembers, newest first, each with its age and a Forget button that names it', async () => {
+  it('lists what Beekeeper remembers, newest first, each with its age and an Edit and a Forget button that name it', async () => {
     const h = await mount({ handlers: holding([CAT, BUS, TEA]).handlers });
 
     const list = await screen.findByRole('list', { name: 'What Beekeeper remembers' });
@@ -633,8 +650,11 @@ describe('Memory page: the list', () => {
         .getAllByRole('button')
         .map((button) => button.getAttribute('aria-label')),
     ).toEqual([
+      'Edit: I take tea without sugar',
       'Forget: I take tea without sugar',
+      'Edit: my cat is Mo',
       'Forget: my cat is Mo',
+      'Edit: my bus is the 42',
       'Forget: my bus is the 42',
     ]);
     expect(within(rows[0] as HTMLElement).getByText('5 minutes ago')).toBeInTheDocument();
@@ -696,7 +716,11 @@ describe('Memory page: the list', () => {
       expect(shown).toHaveClass('[overflow-wrap:anywhere]', 'whitespace-pre-wrap');
       expect(shown).toHaveAttribute('dir', 'auto');
       expect(row.querySelector('b, strong, em, a, img, script')).toBeNull();
-      expect(within(row).getByRole('button')).toHaveAttribute('aria-label', `Forget: ${text}`);
+      expect(
+        within(row)
+          .getAllByRole('button')
+          .map((button) => button.getAttribute('aria-label')),
+      ).toEqual([`Edit: ${text}`, `Forget: ${text}`]);
     });
     expect(screen.queryByRole('link')).toBeNull();
     h.stop();
@@ -1576,8 +1600,721 @@ describe('Memory page: a memory that cannot be shown', () => {
   });
 });
 
+/** The edit of `held`, answered when `wait` is over: a main process that is slow. */
+function slowEdit(held: ReturnType<typeof holding>, wait: Promise<void>): Handlers {
+  const edit = held.handlers['memory:edit'];
+  if (edit === undefined) throw new Error('holding() has no edit');
+  return {
+    ...held.handlers,
+    'memory:edit': async (input) => {
+      await wait;
+      return edit(input);
+    },
+  };
+}
+
+/** The row of the words, once the form is gone: while it is open its field holds them as text too, and a look that is too early finds the field. */
+async function rowSaying(text: string): Promise<HTMLElement> {
+  await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+  return screen.getByText(text);
+}
+
+/** The page over a memory of three, with the form of the memory of `text` open. */
+async function editing(text: string, handlers?: (held: ReturnType<typeof holding>) => Handlers) {
+  const user = userEvent.setup();
+  const held = holding([TEA, CAT, BUS]);
+  const h = await mount({ handlers: handlers === undefined ? held.handlers : handlers(held) });
+  await screen.findByText(text);
+  await user.click(editButton(text));
+  return { user, held, h };
+}
+
+const TOO_LONG = 'Keep it to one line of 300 characters at most.';
+
+describe('Memory page: editing one memory', () => {
+  it('turns the row into a form that holds its words, with the focus in the field after them, and Save and Cancel, and the other rows as they were', async () => {
+    const caret = vi.spyOn(HTMLTextAreaElement.prototype, 'setSelectionRange');
+    const { h } = await editing('my cat is Mo');
+
+    expect(field()).toHaveValue('my cat is Mo');
+    expect(field()).toHaveFocus();
+    // jsdom puts the caret after the words by itself; a browser puts it at the beginning of a field that it did not just fill.
+    expect(caret).toHaveBeenCalledWith('my cat is Mo'.length, 'my cat is Mo'.length);
+    const row = field().closest('li') as HTMLElement;
+    expect(within(row).getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Cancel' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Edit: my cat is Mo' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forget: my cat is Mo' })).toBeNull();
+    expect(screen.getByText('I take tea without sugar')).toBeInTheDocument();
+    expect(editButton('my bus is the 42')).toBeEnabled();
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    h.stop();
+  });
+
+  it('is done with the keyboard alone: Tab to Edit, Enter, type, Enter, and the focus is on the Edit button of the row, which names the new words', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([TEA, CAT, BUS]).handlers });
+    await screen.findByText('my cat is Mo');
+
+    // The two switches, the Edit and the Forget button of the first row, then the Edit button of the cat.
+    for (let step = 0; step < 5; step += 1) await user.tab();
+    expect(editButton('my cat is Mo')).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(field()).toHaveFocus();
+    await user.keyboard(', and he is old');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(editButton('my cat is Mo, and he is old')).toHaveFocus());
+    expect(h.inputsOf('memory:edit')).toEqual([
+      { id: 'mem-cat-0001', version: 7, text: 'my cat is Mo, and he is old' },
+    ]);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    h.stop();
+  });
+
+  it('sends the id, the version that the row was shown with and the words without the blanks at their ends', async () => {
+    const { user, h } = await editing('my cat is Mo');
+
+    await user.clear(field());
+    await user.type(field(), '  my cat is Mo, the old one  ');
+    await user.click(saveButton());
+
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(h.inputsOf('memory:edit')).toEqual([
+      { id: 'mem-cat-0001', version: 7, text: 'my cat is Mo, the old one' },
+    ]);
+    h.stop();
+  });
+
+  it('shows the new words, says "Saved." without any of them, and puts the focus on the Edit button of that row', async () => {
+    const { user, h } = await editing('my cat is Mo');
+
+    await user.type(field(), ', the old one');
+    await user.click(saveButton());
+
+    expect(await rowSaying('my cat is Mo, the old one')).toBeInTheDocument();
+    expect(screen.queryByText('my cat is Mo')).toBeNull();
+    const said = screen.getByText('Saved.');
+    expect(said.closest('[role="status"]')).not.toBeNull();
+    for (const region of screen.getAllByRole('status')) {
+      expect(region).not.toHaveTextContent('my cat');
+    }
+    await waitFor(() => expect(editButton('my cat is Mo, the old one')).toHaveFocus());
+    expect(h.inputsOf('memory:view')).toHaveLength(2);
+    h.stop();
+  });
+
+  it('says "Saved." again for the next memory that is saved', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.type(field(), '!');
+    await user.click(saveButton());
+    const first = await screen.findByText('Saved.');
+
+    await user.click(editButton('my bus is the 42'));
+    await user.type(field(), '!');
+    await user.click(saveButton());
+
+    await waitFor(() => expect(screen.getByText('my bus is the 42!')).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText('Saved.')).not.toBe(first));
+    h.stop();
+  });
+
+  it('gives the edit up on Escape: nothing is sent, the row has its words, and the focus is on its Edit button', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.type(field(), ' and more');
+
+    await user.keyboard('{Escape}');
+
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('my cat is Mo')).toBeInTheDocument();
+    await waitFor(() => expect(editButton('my cat is Mo')).toHaveFocus());
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    h.stop();
+  });
+
+  it('gives the edit up on Cancel, in the same way', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.type(field(), ' and more');
+
+    await user.click(cancelButton());
+
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.getByText('my cat is Mo')).toBeInTheDocument();
+    await waitFor(() => expect(editButton('my cat is Mo')).toHaveFocus());
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    h.stop();
+  });
+
+  it('gives the edit up on Escape from Save and from Cancel, too', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.tab();
+    expect(saveButton()).toHaveFocus();
+    await user.keyboard('{Escape}');
+    await waitFor(() => expect(editButton('my cat is Mo')).toHaveFocus());
+
+    await user.click(editButton('my cat is Mo'));
+    await user.tab();
+    await user.tab();
+    expect(cancelButton()).toHaveFocus();
+    await user.keyboard('{Escape}');
+
+    await waitFor(() => expect(editButton('my cat is Mo')).toHaveFocus());
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    h.stop();
+  });
+
+  it('saves on Enter, and does nothing on Shift+Enter or Ctrl+Enter, since the words are one line', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.type(field(), '!');
+
+    await user.keyboard('{Shift>}{Enter}{/Shift}');
+    await user.keyboard('{Control>}{Enter}{/Control}');
+
+    expect(field()).toHaveValue('my cat is Mo!');
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(h.inputsOf('memory:edit')).toHaveLength(1));
+    h.stop();
+  });
+
+  it('neither saves nor gives up while a word is still being composed: Enter and Escape belong to the composition then', async () => {
+    const { h } = await editing('my cat is Mo');
+
+    fireEvent.keyDown(field(), { key: 'Enter', isComposing: true });
+    fireEvent.keyDown(field(), { key: 'Escape', isComposing: true });
+
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    expect(field()).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('keeps the words on one line: a line break that is pasted is a space', async () => {
+    const { user, h } = await editing('my cat is Mo');
+
+    await user.clear(field());
+    await user.paste('my cat\nis Mo\r\n\r\nand old');
+
+    expect(field()).toHaveValue('my cat is Mo and old');
+    h.stop();
+  });
+
+  it('shows words that hold markup, a link or marks of direction as they are, in the field', async () => {
+    const odd = '<b>cat</b> **is** [Mo](javascript:alert(1)) \u202eoM';
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([item('mem-odd-0009', odd)]).handlers });
+    await screen.findByText(odd);
+
+    await user.click(editButton(odd));
+
+    expect(field()).toHaveValue(odd);
+    expect(document.querySelector('b')).toBeNull();
+    h.stop();
+  });
+
+  it('sends nothing when the words are the same once the blanks at their ends are cut: the form closes, and nothing is said to have been saved', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.type(field(), '   ');
+
+    await user.click(saveButton());
+
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await waitFor(() => expect(editButton('my cat is Mo')).toHaveFocus());
+    expect(screen.queryByText('Saved.')).toBeNull();
+    h.stop();
+  });
+
+  it('does not let empty or blank words be saved: Save is disabled, and Enter sends nothing', async () => {
+    const { user, h } = await editing('my cat is Mo');
+
+    await user.clear(field());
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByText('0 / 300')).toBeInTheDocument();
+    await user.type(field(), '   ');
+    expect(saveButton()).toBeDisabled();
+    await user.keyboard('{Enter}');
+
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    expect(field()).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('counts the characters as a person counts them: 300 emoji fit, and 301 do not, and Save and Enter do nothing then', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.clear(field());
+
+    await user.paste('😀'.repeat(300));
+    expect(screen.getByText('300 / 300')).toBeInTheDocument();
+    expect(screen.getByText('300 of 300 characters')).toBeInTheDocument();
+    expect(saveButton()).toBeEnabled();
+    expect(screen.queryByText(TOO_LONG)).toBeNull();
+    expect(field()).toBeValid();
+
+    await user.paste('😀');
+    expect(screen.getByText('301 / 300')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(TOO_LONG);
+    expect(saveButton()).toBeDisabled();
+    expect(field()).toBeInvalid();
+    await user.keyboard('{Enter}');
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+
+    await user.clear(field());
+    await user.paste('😀'.repeat(300));
+    expect(screen.queryByText(TOO_LONG)).toBeNull();
+    expect(field()).toBeValid();
+    expect(saveButton()).toBeEnabled();
+    h.stop();
+  });
+
+  it('counts the words that will be kept: the blanks at their ends are not counted', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.clear(field());
+
+    await user.paste(`  ${'a'.repeat(300)}  `);
+
+    expect(screen.getByText('300 / 300')).toBeInTheDocument();
+    expect(saveButton()).toBeEnabled();
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(h.inputsOf('memory:edit')).toHaveLength(1));
+    expect(h.inputsOf('memory:edit')).toEqual([
+      { id: 'mem-cat-0001', version: 7, text: 'a'.repeat(300) },
+    ]);
+    h.stop();
+  });
+
+  it('shows that it is saving while it waits: the field is read-only, a second Save sends nothing, and the Edit buttons of the other rows can still be used', async () => {
+    const release = gate();
+    const { user, h } = await editing('my cat is Mo', (held) => slowEdit(held, release.promise));
+    await user.type(field(), '!');
+
+    await user.click(saveButton());
+
+    expect(field()).toHaveAttribute('readonly');
+    const busy = screen.getByRole('button', { name: 'Saving...' });
+    expect(busy).toHaveAttribute('aria-disabled', 'true');
+    expect(cancelButton()).toHaveAttribute('aria-disabled', 'true');
+    expect(editButton('I take tea without sugar')).toBeEnabled();
+    await user.click(busy);
+    await user.keyboard('{Enter}');
+    expect(h.inputsOf('memory:edit')).toHaveLength(1);
+
+    release.open();
+    expect(await rowSaying('my cat is Mo!')).toBeInTheDocument();
+    expect(h.inputsOf('memory:edit')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('does not give the edit up while it is being saved: Escape and Cancel wait for the answer', async () => {
+    const release = gate();
+    const { user, h } = await editing('my cat is Mo', (held) => slowEdit(held, release.promise));
+    await user.type(field(), '!');
+    await user.click(saveButton());
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.keyboard('{Escape}');
+
+    expect(field()).toBeInTheDocument();
+    release.open();
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(h.inputsOf('memory:edit')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('is walked by Tab through the field, Save and Cancel, and then the Edit button of the next row', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    expect(field()).toHaveFocus();
+
+    await user.tab();
+    expect(saveButton()).toHaveFocus();
+    await user.tab();
+    expect(cancelButton()).toHaveFocus();
+    await user.tab();
+    expect(editButton('my bus is the 42')).toHaveFocus();
+    await user.tab({ shift: true });
+    await user.tab({ shift: true });
+    expect(saveButton()).toHaveFocus();
+    h.stop();
+  });
+
+  it('names its field and its count, describes the field by the count, and uses no id twice', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.type(field(), '!');
+
+    expect(field()).toHaveAccessibleDescription(/13 of 300 characters/);
+    for (const control of [...screen.getAllByRole('button'), ...screen.getAllByRole('textbox')]) {
+      expect(control).toHaveAccessibleName();
+    }
+    const ids = Array.from(document.querySelectorAll('[id]')).map((element) => element.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const element of document.querySelectorAll('[aria-describedby]')) {
+      for (const id of (element.getAttribute('aria-describedby') ?? '')
+        .split(' ')
+        .filter(Boolean)) {
+        expect(document.getElementById(id)).not.toBeNull();
+      }
+    }
+    h.stop();
+  });
+});
+
+describe('Memory page: an edit that is not saved', () => {
+  /** The refusals that have a sentence of their own; each of the others that the memory can give has the one that says only that it was not done. */
+  const OWN_WORDS = new Map<MemoryRefusal, string>([
+    [
+      'secret',
+      'That looks like a password, a PIN or a key. Beekeeper does not keep those, so nothing was changed. Take it out of the words and save again.',
+    ],
+    ['invalid', 'Keep it to one line of 300 characters at most.'],
+    ['full', 'The memory file is full. Forget something first.'],
+    ['private', 'Nothing is changed in a private session. Try again when it ends.'],
+    [
+      'read-only',
+      'Read-only mode is on (Settings > Guardian), so nothing was changed. Turn it off there and try again.',
+    ],
+    ['locked', 'Beekeeper cannot open its memory, so nothing was changed.'],
+    ['damaged', 'The memory file is damaged, so nothing was changed.'],
+    [
+      'unavailable',
+      'Another program may be using the memory file, so nothing was changed. Try again in a moment.',
+    ],
+    [
+      'write-failed',
+      'The memory could not be saved, so nothing was changed. Try again in a moment.',
+    ],
+    ['unknown-outcome', 'I am not sure that was saved. Check the list.'],
+  ]);
+  /** The reasons after which the form stays: the two after which it closes have a test of their own. */
+  const REFUSALS = MEMORY_REFUSALS.filter(
+    (reason) => reason !== 'stale' && reason !== 'not-found',
+  ).map((reason): [MemoryRefusal, string] => [
+    reason,
+    OWN_WORDS.get(reason) ?? 'That could not be done. Check the list.',
+  ]);
+
+  it.each(REFUSALS)(
+    'keeps the form and the words of the user when the reason is %s, says why under the field, asks the list again and does not say "Saved."',
+    async (reason, words) => {
+      const { user, h } = await editing('my cat is Mo', (held) => ({
+        ...held.handlers,
+        'memory:edit': () => ({ ok: false, reason }),
+      }));
+      await user.clear(field());
+      await user.type(field(), 'my pin is 4921');
+
+      await user.keyboard('{Enter}');
+
+      const said = await screen.findByText(words);
+      expect(said.closest('li')).toBe(field().closest('li'));
+      expect(said.closest('[role="alert"]')).not.toBeNull();
+      expect(field()).toHaveValue('my pin is 4921');
+      expect(field()).toHaveFocus();
+      if (reason === 'secret' || reason === 'invalid') expect(field()).toBeInvalid();
+      else expect(field()).toBeValid();
+      await waitFor(() => expect(h.inputsOf('memory:view')).toHaveLength(2));
+      expect(screen.queryByText('Saved.')).toBeNull();
+      expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled();
+      for (const alert of screen.getAllByRole('alert')) expect(alert).not.toHaveTextContent('4921');
+      for (const region of screen.getAllByRole('status')) {
+        expect(region).not.toHaveTextContent('4921');
+        expect(region).not.toHaveTextContent('my cat');
+      }
+      h.stop();
+    },
+  );
+
+  it('puts the focus back in the field after a refusal, also when Save was pressed with the pointer', async () => {
+    const { user, h } = await editing('my cat is Mo', (held) => ({
+      ...held.handlers,
+      'memory:edit': () => ({ ok: false, reason: 'secret' }),
+    }));
+    await user.type(field(), ' pin 4921');
+
+    await user.click(saveButton());
+
+    await screen.findByText(/That looks like a password/);
+    expect(field()).toHaveFocus();
+    h.stop();
+  });
+
+  it('describes the field by the words that say why, and saves again when the words are changed', async () => {
+    let refuse = true;
+    const { user, h } = await editing('my cat is Mo', (held) => {
+      const edit = held.handlers['memory:edit'];
+      return {
+        ...held.handlers,
+        'memory:edit': (input) => {
+          if (refuse && edit !== undefined) {
+            refuse = false;
+            return { ok: false, reason: 'secret' };
+          }
+          return edit === undefined ? { ok: false, reason: 'invalid' } : edit(input);
+        },
+      };
+    });
+    await user.clear(field());
+    await user.type(field(), 'my pin is 4921');
+    await user.keyboard('{Enter}');
+    await screen.findByText(/That looks like a password/);
+    expect(field()).toHaveAccessibleDescription(/That looks like a password/);
+
+    await user.clear(field());
+    await user.type(field(), 'my cat is called Mo');
+    await user.keyboard('{Enter}');
+
+    expect(await rowSaying('my cat is called Mo')).toBeInTheDocument();
+    expect(screen.queryByText(/That looks like a password/)).toBeNull();
+    expect(h.inputsOf('memory:edit')).toHaveLength(2);
+    h.stop();
+  });
+
+  it('closes the form after a stale answer, says so, shows the list as it is now, and puts the focus on the Edit button of the row; the next edit is of the version that it shows', async () => {
+    let stale = true;
+    const { user, h } = await editing('my cat is Mo', (held) => {
+      const edit = held.handlers['memory:edit'];
+      return {
+        ...held.handlers,
+        'memory:edit': (input) => {
+          if (!stale && edit !== undefined) return edit(input);
+          stale = false;
+          // Somebody changed the words meanwhile: the memory has a new version.
+          held.main.view = view({
+            items: [TEA, { ...CAT, version: 8, text: 'my cat is Mo, and he is old' }, BUS],
+          });
+          return { ok: false, reason: 'stale' };
+        },
+      };
+    });
+    await user.type(field(), '!');
+
+    await user.keyboard('{Enter}');
+
+    expect(
+      await screen.findByText('That changed in the meantime. The list is up to date now.'),
+    ).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(await screen.findByText('my cat is Mo, and he is old')).toBeInTheDocument();
+    await waitFor(() => expect(editButton('my cat is Mo, and he is old')).toHaveFocus());
+    expect(screen.queryByText('Saved.')).toBeNull();
+
+    await user.click(editButton('my cat is Mo, and he is old'));
+    expect(
+      screen.queryByText('That changed in the meantime. The list is up to date now.'),
+    ).toBeNull();
+    await user.type(field(), '!');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(h.inputsOf('memory:edit')).toHaveLength(2));
+    expect(h.inputsOf('memory:edit')).toEqual([
+      { id: 'mem-cat-0001', version: 7, text: 'my cat is Mo!' },
+      { id: 'mem-cat-0001', version: 8, text: 'my cat is Mo, and he is old!' },
+    ]);
+    h.stop();
+  });
+
+  it('closes the form after "not found", says that it was already forgotten, and moves the focus to the row that takes its place', async () => {
+    const { user, h } = await editing('my cat is Mo', (held) => ({
+      ...held.handlers,
+      'memory:edit': () => {
+        held.main.view = {
+          ...held.main.view,
+          items: held.main.view.items.filter((one) => one.id !== 'mem-cat-0001'),
+        };
+        return { ok: false, reason: 'not-found' };
+      },
+    }));
+    await user.type(field(), '!');
+
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByText('That was already forgotten.')).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByText('my cat is Mo')).toBeNull());
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await waitFor(() => expect(rowOf('my bus is the 42')).toHaveFocus());
+    // No form is left open where it cannot be seen: another memory can be edited at once, and nothing says that an edit is open.
+    await user.click(editButton('my bus is the 42'));
+    expect(field()).toHaveValue('my bus is the 42');
+    expect(screen.queryByText('Save or cancel the edit that is open first.')).toBeNull();
+    h.stop();
+  });
+
+  it('says that it is not sure when the request itself fails, keeps the form and the words, asks the list again and logs the kind of failure and not a word', async () => {
+    const { user, h } = await editing('my cat is Mo', (held) => ({
+      ...held.handlers,
+      'memory:edit': () => {
+        throw new Error('Error: the memory said my cat is Mo and then stopped');
+      },
+    }));
+    await user.type(field(), ' and more');
+
+    await user.keyboard('{Enter}');
+
+    expect(
+      await screen.findByText('I am not sure that was saved. Check the list.'),
+    ).toBeInTheDocument();
+    expect(field()).toHaveValue('my cat is Mo and more');
+    await waitFor(() => expect(h.inputsOf('memory:view')).toHaveLength(2));
+    expect(h.inputsOf('app:log')).toHaveLength(1);
+    expect(JSON.stringify(h.inputsOf('app:log'))).not.toContain('my cat');
+    h.stop();
+  });
+});
+
+describe('Memory page: one form at a time, and a memory that goes', () => {
+  it('closes a form that nothing was typed in when the Edit button of another row is pressed, and opens that one', async () => {
+    const { user, h } = await editing('my cat is Mo');
+
+    await user.click(editButton('my bus is the 42'));
+
+    const fields = screen.getAllByRole('textbox');
+    expect(fields).toHaveLength(1);
+    expect(field()).toHaveValue('my bus is the 42');
+    expect(field()).toHaveFocus();
+    expect(editButton('my cat is Mo')).toBeInTheDocument();
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    h.stop();
+  });
+
+  it('keeps a form that words were typed in, says so under its field, and puts the focus back in it, when the Edit button of another row is pressed', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.type(field(), '!');
+
+    await user.click(editButton('my bus is the 42'));
+
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    expect(field()).toHaveValue('my cat is Mo!');
+    expect(field()).toHaveFocus();
+    const said = screen.getByText('Save or cancel the edit that is open first.');
+    expect(said.closest('li')).toBe(field().closest('li'));
+    expect(said.closest('[role="status"]')).not.toBeNull();
+    expect(editButton('my bus is the 42')).toBeInTheDocument();
+
+    await user.click(cancelButton());
+    await user.click(editButton('my bus is the 42'));
+    expect(field()).toHaveValue('my bus is the 42');
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    h.stop();
+  });
+
+  it('keeps a form whose words are being saved, in the same way, and the save goes on', async () => {
+    const release = gate();
+    const { user, h } = await editing('my cat is Mo', (held) => slowEdit(held, release.promise));
+    await user.type(field(), '!');
+    await user.click(saveButton());
+
+    await user.click(editButton('my bus is the 42'));
+
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
+    expect(screen.getByText('Save or cancel the edit that is open first.')).toBeInTheDocument();
+    release.open();
+    expect(await rowSaying('my cat is Mo!')).toBeInTheDocument();
+    expect(h.inputsOf('memory:edit')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('shows the list as the memory tells it while a form is open, keeps the words in the field, and sends the version that the form was opened with', async () => {
+    const { user, held, h } = await editing('my cat is Mo');
+    await user.type(field(), '!');
+
+    held.main.view = view({
+      items: [
+        TEA,
+        { ...CAT, version: 8, text: 'my cat is Mo (new)' },
+        { ...BUS, text: 'my bus is the 43' },
+      ],
+    });
+    h.emit('memory:changed', held.main.view);
+
+    expect(await screen.findByText('my bus is the 43')).toBeInTheDocument();
+    expect(field()).toHaveValue('my cat is Mo!');
+    await user.keyboard('{Enter}');
+
+    expect(
+      await screen.findByText('That changed in the meantime. The list is up to date now.'),
+    ).toBeInTheDocument();
+    expect(h.inputsOf('memory:edit')).toEqual([
+      { id: 'mem-cat-0001', version: 7, text: 'my cat is Mo!' },
+    ]);
+    expect(await screen.findByText('my cat is Mo (new)')).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('closes the form when the memory that is edited is forgotten somewhere else, says so, and moves the focus to the heading', async () => {
+    const { user, h } = await editing('my cat is Mo');
+    await user.type(field(), '!');
+
+    h.emit('memory:changed', view({ items: [TEA, BUS] }));
+
+    await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
+    expect(screen.getByText('That was already forgotten.')).toBeInTheDocument();
+    expect(heading()).toHaveFocus();
+    expect(h.inputsOf('memory:edit')).toEqual([]);
+    // No form is left open where it cannot be seen: another memory can be edited at once, and nothing says that an edit is open.
+    await user.click(editButton('my bus is the 42'));
+    expect(field()).toHaveValue('my bus is the 42');
+    expect(screen.queryByText('Save or cancel the edit that is open first.')).toBeNull();
+    h.stop();
+  });
+
+  it('closes the form without that notice when nothing is left to be forgotten, since the list says that it is empty', async () => {
+    const { h } = await editing('my cat is Mo');
+
+    h.emit('memory:changed', view({ items: [] }));
+
+    expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(screen.queryByText('That was already forgotten.')).toBeNull();
+    expect(heading()).toHaveFocus();
+    h.stop();
+  });
+});
+
+describe('Memory page: when editing is not possible, and when it is', () => {
+  it('has its Edit buttons disabled in a private session, as the Forget buttons are, under the note that says why', async () => {
+    const h = await mount({ handlers: holding([CAT, TEA], { private: true }).handlers });
+
+    expect(
+      await screen.findByText(
+        'A private session is on: nothing is remembered or forgotten until it ends.',
+      ),
+    ).toBeInTheDocument();
+    expect(editButton('my cat is Mo')).toBeDisabled();
+    expect(editButton('I take tea without sugar')).toBeDisabled();
+    expect(forgetButton('my cat is Mo')).toBeDisabled();
+    h.stop();
+  });
+
+  it('follows a private session that begins and ends while the page is open', async () => {
+    const h = await mount({ handlers: holding([CAT]).handlers });
+    await screen.findByText('my cat is Mo');
+    expect(editButton('my cat is Mo')).toBeEnabled();
+
+    h.emit('guardian:state', { privateSession: true });
+    await waitFor(() => expect(editButton('my cat is Mo')).toBeDisabled());
+    h.emit('guardian:state', { privateSession: false });
+
+    await waitFor(() => expect(editButton('my cat is Mo')).toBeEnabled());
+    h.stop();
+  });
+
+  it('is not refused when the memory is off: what is kept can still be corrected, and the switch stays off', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ on: false, handlers: holding([CAT]).handlers });
+    await user.click(screen.getByRole('button', { name: 'Show what is kept' }));
+    await user.click(await screen.findByRole('button', { name: 'Edit: my cat is Mo' }));
+    await user.type(field(), '!');
+
+    await user.keyboard('{Enter}');
+
+    expect(await rowSaying('my cat is Mo!')).toBeInTheDocument();
+    expect(h.inputsOf('memory:edit')).toHaveLength(1);
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'false');
+    h.stop();
+  });
+});
+
 describe('Memory page: what is never shown or written', () => {
-  it('keeps the text of a memory to its row and to the name of its Forget button, and writes none of it to the console or the log', async () => {
+  it('keeps the text of a memory to its row and to the names of its Edit and Forget buttons, and writes none of it to the console or the log', async () => {
     const user = userEvent.setup();
     const consoles = (['log', 'info', 'warn', 'error', 'debug'] as const).map((method) =>
       vi.spyOn(console, method).mockImplementation(() => undefined),
@@ -1593,7 +2330,11 @@ describe('Memory page: what is never shown or written', () => {
     expect(document.title).not.toContain('cat');
     expect(window.location.href).not.toContain('cat');
     const named = Array.from(document.querySelectorAll('[aria-label*="my cat"]'));
-    expect(named.map((element) => element.tagName)).toEqual(['BUTTON']);
+    expect(named.map((element) => element.getAttribute('aria-label'))).toEqual([
+      'Edit: my cat is Mo',
+      'Forget: my cat is Mo',
+    ]);
+    expect(named.map((element) => element.tagName)).toEqual(['BUTTON', 'BUTTON']);
     expect(document.querySelector('[title*="my cat"], [aria-description*="my cat"]')).toBeNull();
     for (const region of screen.getAllByRole('status')) {
       expect(region).not.toHaveTextContent('my cat is Mo');
@@ -1632,13 +2373,13 @@ describe('Memory page: for the keyboard and a screen reader', () => {
     h.stop();
   });
 
-  it('is walked by Tab through the two switches, each Forget button in the order of the list, and Forget all, and not through a row or a heading', async () => {
+  it('is walked by Tab through the two switches, the Edit and Forget buttons of each row in the order of the list, and Forget all, and not through a row or a heading', async () => {
     const user = userEvent.setup();
     const h = await mount({ handlers: holding([CAT, BUS, TEA]).handlers });
     await screen.findByText('my cat is Mo');
 
     const stops: Array<string | null> = [];
-    for (let step = 0; step < 6; step += 1) {
+    for (let step = 0; step < 9; step += 1) {
       await user.tab();
       stops.push(
         document.activeElement?.getAttribute('aria-label') ??
@@ -1650,8 +2391,11 @@ describe('Memory page: for the keyboard and a screen reader', () => {
     expect(stops).toEqual([
       SWITCH,
       CLOUD,
+      'Edit: I take tea without sugar',
       'Forget: I take tea without sugar',
+      'Edit: my cat is Mo',
       'Forget: my cat is Mo',
+      'Edit: my bus is the 42',
       'Forget: my bus is the 42',
       'Forget all',
     ]);

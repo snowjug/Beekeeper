@@ -35,6 +35,19 @@ export function newestFirst(items: readonly MemoryItem[]): MemoryItem[] {
 }
 
 /**
+ * How many characters the words are, as a person counts them and as the memory counts them: a character outside the Basic Multilingual Plane (an
+ * emoji, for one) is one, though a string holds two units for it. It is the number of code points: a letter and the mark after it are two.
+ */
+export function countCharacters(text: string): number {
+  return Array.from(text).length;
+}
+
+/** The words on one line: a line break that was pasted into the field, of any kind, is one space. */
+export function oneLine(text: string): string {
+  return text.replace(/[\r\n\u2028\u2029]+/g, ' ');
+}
+
+/**
  * What the page tells the user when a request to forget (one memory, or all of them) was not done. The reasons that the page is never
  * refused with (the memory is off or full, the request was not valid, a change of the assistant was stopped) and any that is added to
  * the memory later have one sentence, which says only that it was not done.

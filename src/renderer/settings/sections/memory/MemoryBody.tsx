@@ -1,11 +1,12 @@
 import { motion, type Variants } from 'framer-motion';
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { MemoryItem } from '@shared/memory/types';
 import { spring } from '@renderer/motion/tokens';
 import { useController } from '../../context';
 import { useMemoryView } from '../../hooks/useMemoryView';
 import { pluralize } from '../../lib/format';
 import {
+  editRefusal,
   FORGET_ALL_WITHDRAWN,
   forgetAllRefusal,
   forgetRefusal,
@@ -15,6 +16,7 @@ import {
 } from '../../lib/memory';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { InlineConfirm } from './InlineConfirm';
+import { MemoryEditForm, type EditMessage } from './MemoryEditForm';
 import { MemoryProblem } from './MemoryProblem';
 import { MemoryRow } from './MemoryRow';
 
@@ -31,6 +33,22 @@ interface FocusPlan {
   /** The request was answered: a list that still holds `gone` then is a list where nothing was forgotten. */
   answered: boolean;
 }
+
+/** The form that is open: for which memory and which of its versions, and what is said under its field. */
+interface Edit {
+  id: string;
+  /** The version that the row showed when the form was opened: what the user types is their change of that one, and the memory refuses it if it moved. */
+  version: number;
+  /** The words that the row showed then. */
+  original: string;
+  /** The words in the field are other than `original`. */
+  dirty: boolean;
+  /** The words are being saved. */
+  busy: boolean;
+  message: EditMessage | null;
+}
+
+const OPEN_FIRST = 'Save or cancel the edit that is open first.';
 
 /** The time, brought up to date every minute so that "2 hours ago" does not stay what it was when the page opened. */
 function useNow(everyMs: number): number {
@@ -61,6 +79,11 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
   const takesFocus = useRef(focusOnMount);
   const [problem, setProblem] = useState<string | null>(null);
   const [announcement, setAnnouncement] = useState<{ n: number; text: string } | null>(null);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const saving = useRef(false);
+  const afterEdit = useRef<string | null>(null);
+  const editButtons = useRef(new Map<string, HTMLButtonElement>());
+  const said = useRef(0);
   const now = useNow(60_000);
 
   const items = useMemo(() => (view === null ? [] : newestFirst(view.items)), [view]);
@@ -82,6 +105,24 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
     (next ?? heading.current)?.focus();
   }, [items]);
 
+  // The form is closed: the focus goes to the Edit button of its row, which the row has again.
+  useEffect(() => {
+    if (edit !== null || afterEdit.current === null) return;
+    const id = afterEdit.current;
+    afterEdit.current = null;
+    editButtons.current.get(id)?.focus();
+  }, [edit]);
+
+  // The memory that is being edited is not on the list any more (it was forgotten somewhere else): the form goes with it, and the focus to where the
+  // list begins. It is said so, unless the list is empty, which says it better.
+  useEffect(() => {
+    if (edit === null || edit.busy || view === null) return;
+    if (items.some((item) => item.id === edit.id)) return;
+    setEdit(null);
+    if (items.length > 0) setProblem(editRefusal('not-found'));
+    heading.current?.focus();
+  }, [edit, items, view]);
+
   // The list that answers "Try again" takes the place of the button that was pressed: the focus goes to where the list begins.
   useEffect(() => {
     if (!retried.current || view === null) return;
@@ -97,6 +138,97 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
   /** Said to a screen reader; each call is a new node, so that the same words are heard again. */
   const announce = (text: string): void =>
     setAnnouncement((previous) => ({ n: (previous?.n ?? 0) + 1, text }));
+
+  /** Said under the field of the form: another number each time, so that the same words are said again. */
+  const say = (kind: EditMessage['kind'], text: string): EditMessage => {
+    said.current += 1;
+    return { n: said.current, kind, text };
+  };
+
+  /** Opens the form of a memory, unless another is open with words in it that would be lost (or are being saved): that one is kept, and the user is told. */
+  const openEdit = (item: MemoryItem): void => {
+    if (edit !== null && edit.dirty) {
+      const message = say('note', OPEN_FIRST);
+      setEdit((current) => (current === null ? current : { ...current, message }));
+      return;
+    }
+    setProblem(null);
+    setEdit({
+      id: item.id,
+      version: item.version,
+      original: item.text,
+      dirty: false,
+      busy: false,
+      message: null,
+    });
+  };
+
+  const markDirty = useCallback((dirty: boolean): void => {
+    setEdit((current) =>
+      current === null || current.dirty === dirty ? current : { ...current, dirty },
+    );
+  }, []);
+
+  /** Closes the form; the focus goes to the Edit button of the row, once the row has it again. */
+  const closeEdit = (id: string): void => {
+    afterEdit.current = id;
+    setEdit(null);
+  };
+
+  const cancelEdit = (): void => {
+    if (edit !== null && !edit.busy) closeEdit(edit.id);
+  };
+
+  const saveEdit = async (words: string): Promise<void> => {
+    const form = edit;
+    if (form === null || saving.current) return;
+    // The same words, once the blanks at their ends are cut: nothing to save, and nothing is asked of the memory.
+    if (words === form.original) {
+      closeEdit(form.id);
+      return;
+    }
+    saving.current = true;
+    setEdit({ ...form, busy: true, message: null });
+    const keepOpen = (message: EditMessage): void =>
+      setEdit((current) => (current === null ? current : { ...current, busy: false, message }));
+    try {
+      const result = await controller.bridge.invoke('memory:edit', {
+        id: form.id,
+        version: form.version,
+        text: words,
+      });
+      if (result.ok) {
+        // The list as the memory has it now, so that the row shows the new words when the form is gone.
+        await refresh();
+        announce('Saved.');
+        closeEdit(form.id);
+      } else if (result.reason === 'stale') {
+        setProblem(editRefusal('stale'));
+        closeEdit(form.id);
+        await refresh();
+      } else if (result.reason === 'not-found') {
+        const at = items.findIndex((one) => one.id === form.id);
+        plan.current = {
+          gone: form.id,
+          next: items[at + 1]?.id ?? items[at - 1]?.id ?? null,
+          answered: true,
+        };
+        setProblem(editRefusal('not-found'));
+        setEdit(null);
+        await refresh();
+      } else {
+        const about = result.reason === 'secret' || result.reason === 'invalid' ? 'words' : 'other';
+        keepOpen(say(about, editRefusal(result.reason)));
+        await refresh();
+      }
+    } catch (error) {
+      controller.report('memory:edit', error);
+      keepOpen(say('other', editRefusal('unknown-outcome')));
+      await refresh();
+    } finally {
+      saving.current = false;
+    }
+  };
 
   const forget = async (item: MemoryItem): Promise<void> => {
     if (forgetting.current) return;
@@ -194,6 +326,23 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
                 now={now}
                 disabled={inPrivateSession}
                 onForget={(one) => void forget(one)}
+                onEdit={openEdit}
+                editRef={(node) => {
+                  if (node) editButtons.current.set(item.id, node);
+                  else editButtons.current.delete(item.id);
+                }}
+                form={
+                  edit !== null && edit.id === item.id ? (
+                    <MemoryEditForm
+                      original={edit.original}
+                      busy={edit.busy}
+                      message={edit.message}
+                      onSave={(words) => void saveEdit(words)}
+                      onCancel={cancelEdit}
+                      onDirty={markDirty}
+                    />
+                  ) : null
+                }
               />
             ))}
           </ul>

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MEMORY_REFUSALS, type MemoryItem, type MemoryRefusal } from '@shared/memory/types';
 import {
+  countCharacters,
   editRefusal,
   FORGET_ALL_WITHDRAWN,
   forgetAllRefusal,
@@ -9,6 +10,7 @@ import {
   isoOf,
   leftoverWarning,
   newestFirst,
+  oneLine,
   startFreshRefusal,
 } from '@renderer/settings/lib/memory';
 
@@ -209,5 +211,36 @@ describe('the words of a change that left an older copy of the memory file on th
       expect(words.startsWith(`${done}, but an older copy`)).toBe(true);
       expect(words).not.toMatch(/fail|could not (forget|save)|not forgotten|not saved/i);
     }
+  });
+});
+
+describe('countCharacters', () => {
+  it.each([
+    ['', 0],
+    ['my cat', 6],
+    ['😀', 1],
+    ['😀😀😀', 3],
+    ['नमस्ते', 6],
+    ['\u00e9', 1],
+    ['e\u0301', 2],
+  ])(
+    'counts %j as %d characters: each code point is one, though a string may hold two units for it',
+    (text, count) => {
+      expect(countCharacters(text)).toBe(count);
+    },
+  );
+});
+
+describe('oneLine', () => {
+  it.each([
+    ['my cat is Mo', 'my cat is Mo'],
+    ['my cat\nis Mo', 'my cat is Mo'],
+    ['my cat\r\nis Mo', 'my cat is Mo'],
+    ['my cat\ris Mo', 'my cat is Mo'],
+    ['my cat\n\n\nis Mo', 'my cat is Mo'],
+    ['my cat\u2028is Mo\u2029and old', 'my cat is Mo and old'],
+    ['\nmy cat\n', ' my cat '],
+  ])('writes %j as %j', (text, line) => {
+    expect(oneLine(text)).toBe(line);
   });
 });
