@@ -3,7 +3,14 @@
  * leave a record of what they did that is written even when they are stopped.
  */
 import { win32 } from 'node:path';
-import { folderStaysInside, protectedFolder, sameFile, samePath, type Places } from './guard';
+import {
+  checkRoot,
+  folderStaysInside,
+  protectedFolder,
+  sameFile,
+  samePath,
+  type Places,
+} from './guard';
 import type { JournalOrigin, UndoJournal } from './journal';
 import type { FileOpsPort } from './ports';
 import type { FilePlan, RecordedMove, UndoBatch } from './types';
@@ -85,11 +92,14 @@ export async function applyOrganizePlan(
           refused.add(folder.name.toLowerCase());
           break;
         }
-        // A folder inside another is made only while the one above it is still a plain folder of the sorted one: it may have been made a link since it was looked at.
-        if (
-          depth > 1 &&
-          !(await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(path)))
-        ) {
+        // The folder that this one is made in is looked at as it is now, right before it is made, and not as it was when the sorted folder was checked: the sorted folder itself for a folder of
+        // the first level (it may have been made a link to another place while the record was written, and Windows makes the folder in the place that the link leads to), and a plain
+        // folder of the sorted one for a folder inside another (it may have been made a link since it was made).
+        const parentStays =
+          depth === 1
+            ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
+            : await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(path));
+        if (!parentStays) {
           refused.add(folder.name.toLowerCase());
           break;
         }
