@@ -25,7 +25,7 @@ import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
 import type { ToolCall } from '../../ai/chat';
 import type { GuardTask, TaskInfo } from '../../guardian/gate';
-import { DELEGATE } from '../agents/delegate';
+import { DELEGATE, DELEGATE_MANY } from '../agents/delegate';
 import type { AgentRuntime } from '../agents/runtime';
 import { ASK_USER, createAskUser } from '../tools/askUser';
 import type { StepOutcome } from '../tools/executor';
@@ -165,10 +165,10 @@ export interface TaskManagerDeps {
     recording?: () => ((run: RunInput) => void) | null;
   };
   /**
-   * The runtime of the bees, when the Queen may hand parts of a task to them: it makes the handler of `delegate` for each task of the Queen (see `AgentRuntime.forRun`). Without it the
-   * Queen has no `delegate` of her own to answer, and no task has a bee.
+   * The runtime of the bees, when the Queen may hand parts of a task to them: it makes the handlers of `delegate` and `delegate_many` for each task of the Queen (see
+   * `AgentRuntime.handlersFor`). Without it the Queen has no such tools of her own to answer, and no task has a bee.
    */
-  agents?: Pick<AgentRuntime, 'forRun'>;
+  agents?: Pick<AgentRuntime, 'handlersFor'>;
 }
 
 export type StartResult =
@@ -644,6 +644,28 @@ export class TaskManager {
     const budget = this.deps.budget();
     const remember: PlanInput['memory'] =
       memory === undefined ? undefined : () => memory(run.said.join('\n'));
+    // The handlers with which the Queen hands parts to bees, one part or two or three at once, made for this run: they keep what is counted for it, and nothing outlives it.
+    const bees = agents?.handlersFor({
+      task: run.task,
+      request: () => this.requestOf(run),
+      control,
+      budget,
+      spent: () => run.queenCalls,
+      emit: (event) => this.apply(run, event),
+      amendmentsFrom: () => this.amendmentsFrom(run),
+      ...(remember === undefined ? {} : { memory: remember }),
+      onOrders: () => {
+        run.readOrders = true;
+      },
+      onWaiting: (waiting) => {
+        run.childWaiting = waiting;
+        this.tick(run);
+      },
+      // What a bee did is not in the record of the calls that the Queen made: a task that handed a part over cannot be saved as a workflow, which would leave it out.
+      onDelegated: () => {
+        run.captures = false;
+      },
+    });
     run.said.push(instruction);
     try {
       result = await runPlan(
@@ -663,32 +685,10 @@ export class TaskManager {
           logger: this.deps.logger,
           own: {
             [ASK_USER]: createAskUser(this.questionsFor(run)),
-            // The Queen hands a part of the task to a bee through a tool that she answers herself, as she asks the user: it is there for a task only when the runtime of the bees is.
-            ...(agents === undefined
+            // The Queen hands parts of the task to bees through tools that she answers herself, as she asks the user: they are there for a task only when the runtime of the bees is.
+            ...(bees === undefined
               ? {}
-              : {
-                  [DELEGATE]: agents.forRun({
-                    task: run.task,
-                    request: () => this.requestOf(run),
-                    control,
-                    budget,
-                    spent: () => run.queenCalls,
-                    emit: (event) => this.apply(run, event),
-                    amendmentsFrom: () => this.amendmentsFrom(run),
-                    ...(remember === undefined ? {} : { memory: remember }),
-                    onOrders: () => {
-                      run.readOrders = true;
-                    },
-                    onWaiting: (waiting) => {
-                      run.childWaiting = waiting;
-                      this.tick(run);
-                    },
-                    // What a bee did is not in the record of the calls that the Queen made: a task that handed a part over cannot be saved as a workflow, which would leave it out.
-                    onDelegated: () => {
-                      run.captures = false;
-                    },
-                  }),
-                }),
+              : { [DELEGATE]: bees.delegate, [DELEGATE_MANY]: bees.delegateMany }),
           },
         },
         run.task,
@@ -907,7 +907,9 @@ export class TaskManager {
           summary:
             event.tool === DELEGATE
               ? 'Handing a part to a bee\u2026'
-              : `${words.charAt(0).toUpperCase()}${words.slice(1)}\u2026`,
+              : event.tool === DELEGATE_MANY
+                ? 'Handing parts to bees\u2026'
+                : `${words.charAt(0).toUpperCase()}${words.slice(1)}\u2026`,
           state: 'running',
           at: this.deps.now(),
           ...(event.agent === undefined ? {} : { agent: event.agent }),

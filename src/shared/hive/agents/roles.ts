@@ -132,7 +132,7 @@ export function toolNamesOf(role: AgentRole): string[] {
  * Whether the bee may work beside others: it changes nothing and takes nothing from the one screen and the one mouse. A bee that changes things on the PC, or works the screen,
  * is asked for one at a time, so that two bees never act on the same thing at once.
  */
-export function mayRunBeside(role: AgentRole): boolean {
+export function mayRunBeside(role: Pick<AgentRole, 'ceiling' | 'kits'>): boolean {
   return (
     riskRank(role.ceiling) <= riskRank('observe') &&
     !role.kits.includes('screen') &&

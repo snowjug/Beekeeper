@@ -1321,6 +1321,9 @@ Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model
 10. (AG-10.) Ask `check the weather in Paris and set a reminder for 8:00 that says what it is`. The card lists the Scout Bee and then the Worker Bee; the reminder (ask `list my
 reminders`) says the weather that the Scout Bee found, in its words. Ask `look up the weather where my files say that I live`: the Queen does not hand what the Worker Bee found
     to the Scout Bee (the step "refused" on the card, with the Queen's own answer), and no file name goes to the weather service.
+11. (AG-11.) Ask `compare the weather in Paris and in Rome`. The card shows the two Scout Bees at work at the same time (both marked as working before either is done) and their steps
+    side by side, and the Queen's one step "Handing parts to bees..." becomes "2 bees finished". Then ask `check the weather in Paris and set an alarm for 7:30`: the alarm is set by
+    the Worker Bee alone, after or before the lookup, never at the same moment as another bee. Press Esc twice while the two work: both stop and nothing more is asked of any model.
 
 ### AG-08: The Guardian Bee gives each step a second look
 
