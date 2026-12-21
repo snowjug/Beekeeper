@@ -45,6 +45,8 @@ export interface AppliedFix {
   verify: VerifyResult | null;
   /** The work was cut off, or its end could not be read: it may be done in part. */
   partly: boolean;
+  /** Some of the processes of the program ended and some are still running: the change was made in part, which is known, and is no change that did not happen. */
+  someEnded?: true;
   /** An offer that follows from what happened (forcing a program that did not close), as a new offer of the same scope. */
   followUp: ProposalView | null;
 }

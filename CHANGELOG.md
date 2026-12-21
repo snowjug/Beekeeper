@@ -389,6 +389,14 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   takes hold of each process by a handle of its own before it reads who it is, and keeps it until the end: Windows gives a process id to another program only when no handle to the
   first is open, so a program that began after the check cannot receive the request that was meant for the one that was checked. A process that the helper cannot hold (one that runs with
   more rights) is left alone, and told as one that Windows did not let it end.
+- **The PC doctor tells more of what it found, and less of what is not so.** A check at an ordinary load still says which programs use the most memory and the most of the processor
+  ("what is using my memory?"), not only a check that found something wrong. A force that ended some processes of a program and was refused for the rest is told as part of it
+  closed, and no longer as "nothing was changed". Esc while a fix is being carried out says that it may be done in part, and that it is not tried again (before, the user was told
+  only that the task was stopped). The check of the network no longer says that "the network did not give this PC an address" while Windows says that the internet is reached (a
+  virtual switch or a PPP link is not listed), no longer says that "no DNS server is set" because one of two connections has none, and does not tell an outage that its own test has just
+  contradicted: when a page of Microsoft came and Windows says that the internet is not reached, it says that the two do not agree. What the doctor offered (the name of a program,
+  the ids and start times of its processes) is let go when its time is over, a newer reading voids it, the doctor is switched off or the fix is done, and not only marked as over;
+  and the Doctor page and PRIVACY.md say that what the answer of a task says of it stays with the finished task, in memory only, as any answer does.
 - What you forgot, or switched off, is not sent to a model afterwards, and that holds for a task that is under way. Forgetting a memory,
   forgetting all of them, starting afresh, switching Memory off or beginning a private session now holds for the very next request of the
   task. Before, a model on this PC that was slow to fail could hand the task to a model in the cloud with the memories as they were when the

@@ -80,7 +80,7 @@ function findingLines(
 
 /** What a check is about: the words of its heading, which records are the figures that it looked at, and how it speaks of what it looked at. */
 const SUBJECTS = {
-  pc: { heading: 'PC check', figures: ['metric'], whole: 'this PC' },
+  pc: { heading: 'PC check', figures: ['metric', 'program'], whole: 'this PC' },
   network: { heading: 'Network check', figures: ['network', 'probe'], whole: 'the network' },
   internet: {
     heading: 'Internet check',
@@ -211,8 +211,13 @@ export function describeApplied(fix: AppliedFix): { text: string; note: string }
     );
     note = 'cut off: it may be done in part';
   } else if (fix.completion === 'not-confirmed') {
-    lines.push(`${title}: it did not work. The program is still running.`);
-    note = 'it did not work';
+    if (fix.someEnded === true) {
+      lines.push(`${title}: part of it closed, but it is still running.`);
+      note = 'part of it closed, but it is still running';
+    } else {
+      lines.push(`${title}: it did not work. The program is still running.`);
+      note = 'it did not work';
+    }
   } else {
     const done =
       fix.completion === 'already'

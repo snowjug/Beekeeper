@@ -16,7 +16,7 @@ import {
   describeRefusal,
 } from '@shared/hive/doctor/describe';
 import { FIX_KINDS, FIX_SPECS } from '@shared/hive/doctor/fixes';
-import { wantsDoctor } from '@shared/hive/doctor/intent';
+import { asksWhatUses, wantsDoctor } from '@shared/hive/doctor/intent';
 import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { statusCard } from '../../commands/lib/status';
@@ -277,6 +277,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     modules,
     // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools.
     takes: (text) => enabled() && wantsDoctor(text),
+    // "What is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it: with the doctor on, that question is for these tools.
+    claims: (text, commandId) => enabled() && commandId === 'system-info' && asksWhatUses(text),
     visible: (tool, scope) => {
       if (!enabled()) return false;
       // The tool that asks the internet is there only while the user has the internet checks on: a switch in Settings takes effect on the very next look-up.

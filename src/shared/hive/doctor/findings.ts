@@ -23,6 +23,7 @@ export const RULES = [
   'net-dns-failing',
   'net-web-failed',
   'net-slow',
+  'net-verdict-differs',
 ] as const;
 export type RuleId = (typeof RULES)[number];
 

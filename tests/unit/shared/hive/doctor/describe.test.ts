@@ -113,6 +113,9 @@ describe('the words of a check', () => {
     ]);
     expect(said.note).toBe('nothing looks wrong');
     expect(said.speech).toBe('Nothing looks wrong with this PC right now.');
+    // c-wire F3: the programs that use the most are among the figures of a check at an ordinary load, so that "what is using my memory?" is answered.
+    const figures = said.text.split('\n\nEvidence:')[0] ?? '';
+    expect(figures).toContain('chrome: 9.8 GB in 3 processes, 4% of the processors.');
   });
 
   it('does not call a PC fine that it could not read', () => {
@@ -447,5 +450,20 @@ describe('the words of a fix that was applied', () => {
     const said = describeApplied(fix({ partly: true, completion: 'unknown', verify: null }));
     expect(said.text).toMatch(/may have been done in part\. It was not tried again\./);
     expect(said.note).toBe('cut off: it may be done in part');
+  });
+
+  // c-win F2, c-cor F1 (P1): some of the processes of the program ended and some did not: that is known, and it is no "it did not work" and no "nothing was changed".
+  it('says that part of a program closed and the rest is still running, and not that it did not work', () => {
+    const said = describeApplied(
+      fix({
+        completion: 'not-confirmed',
+        someEnded: true,
+        proposal: view('failed'),
+        verify: null,
+      }),
+    );
+    expect(said.text).toBe('Close chrome: part of it closed, but it is still running.');
+    expect(said.note).toBe('part of it closed, but it is still running');
+    expect(said.text).not.toMatch(/did not work|nothing was changed/);
   });
 });

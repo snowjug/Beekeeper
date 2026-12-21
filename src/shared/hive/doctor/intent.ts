@@ -63,6 +63,26 @@ const RESOURCE_COMPLAINTS: readonly RegExp[] = [
   /\bno (?:disk |drive |storage )?space left\b/,
 ];
 
+const USING =
+  '(?:using|uses?|eating|hogging|taking up|using up|slowing(?: down)?|clogging)(?: up)?';
+const PROGRAMS = 'program|programs|app|apps|application|applications|process|processes|software';
+
+/**
+ * What is asked of which program, or which processes, use the memory, the processor or the room: the questions that a command which knows the figure of the whole PC
+ * (`system-info`) cannot answer. "what is using my memory", "which program is eating my ram".
+ */
+const ATTRIBUTION: readonly RegExp[] = [
+  new RegExp(
+    `\\bwhat(?:'s| is| are| has been)? (?:is |are )?${USING} (?:all |most of |so much |too much )?(?:of )?(?:my |the )?(?:${RESOURCES}|disk space|space|resources|${MACHINES})\\b`,
+  ),
+  new RegExp(
+    `\\b(?:which|what) (?:${PROGRAMS}) (?:is |are |has been )?${USING} (?:all |most of |so much |too much |the most )?(?:of )?(?:my |the )?(?:${RESOURCES}|disk space|space|resources|${MACHINES})\\b`,
+  ),
+  new RegExp(
+    `\\b(?:which|what) (?:${PROGRAMS}) (?:is |are |has been )?${USING} (?:the most|most|a lot)\\b`,
+  ),
+];
+
 /** What is asked outright: to check, to diagnose, to find what uses the PC, to speed it up. */
 const ASKS: readonly RegExp[] = [
   new RegExp(
@@ -71,9 +91,7 @@ const ASKS: readonly RegExp[] = [
   new RegExp(`\\b(?:${MACHINES}|system|windows) health\\b`),
   /\bhealth ?check(?:up)?\b/,
   /\b(?:run|do|start|give me|perform) (?:a |an |the )?(?:pc |computer |system |performance )?(?:diagnostics?|diagnosis|performance check|health check|health report|checkup|check up)\b/,
-  new RegExp(
-    `\\bwhat(?:'s| is| are| has been)? (?:is |are )?(?:using|eating|hogging|taking up|using up|slowing(?: down)?|clogging)(?: up)? (?:all |most of |so much |too much )?(?:of )?(?:my |the )?(?:${RESOURCES}|disk space|space|resources|${MACHINES})\\b`,
-  ),
+  ...ATTRIBUTION,
   new RegExp(`\\bspeed up (?:my|the|this) (?:${MACHINES}|windows)\\b`),
   new RegExp(
     `\\bmake (?:my|the|this) (?:${MACHINES}|windows)(?: run)? (?:faster|quicker|snappier)\\b`,
@@ -158,6 +176,19 @@ export function wantsDoctor(text: string): boolean {
   if (ASKS.some((pattern) => pattern.test(flat))) return true;
   if (RESOURCE_COMPLAINTS.some((pattern) => pattern.test(flat))) return true;
   return troubleOf(spoken) || networkTroubleOf(flat);
+}
+
+/**
+ * Whether the request asks which program, or which processes, use the memory, the processor or the room ("what is using my memory", "which program uses the most"): the question
+ * that a command which knows only the figure of the whole PC cannot answer, and that is for the doctor's tools when they are on. A question of a figure ("how much RAM do I have",
+ * "what is my cpu usage") is not one of these.
+ */
+export function asksWhatUses(text: string): boolean {
+  const spoken = words(text);
+  if (spoken.length === 0 || spoken.length > MAX_WORDS) return false;
+  if (spoken.some((word) => ANOTHER_JOB.has(word))) return false;
+  const flat = spoken.join(' ');
+  return ATTRIBUTION.some((pattern) => pattern.test(flat));
 }
 
 /**
