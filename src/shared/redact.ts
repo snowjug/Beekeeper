@@ -43,10 +43,11 @@ const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
  * folded as HTTP folds one, or with nothing after it when a text was wrapped), it may be in quotes, which stay, and a backslash is a part of it unless it writes an escaped quote.
  * A header whose value begins on the line below its name (a fold) is read as one that has it on the same line, and a header may be folded over any number of lines (`FOLD`: a line of
  * nothing but blanks is one of them, and a line of nothing at all ends the headers). A scheme that has parameters (`Digest username="...", response="..."`) stays, and what follows it
- * is hidden: the rest of its line, and every line below it that is indented deeper than the line that the header is on (a fold, whatever it holds: a comma, the second half of a
- * value in quotes), but not a line of the headers around it, which stand as far in; its first parameter may be on the line below it. Any other value, a credential with no scheme or a
- * scheme that is not known, is all of it hidden as far as a quote or the end of the line. A scheme of a token that no credential follows (a blank line, or nothing, comes after it) is
- * left to `BEARER`.
+ * is hidden: the rest of its line; its first parameter may be on the line below it. The lines that a header is folded over below its value are hidden whatever the scheme is (a credential
+ * may be folded too, and the second half of it stands on the line below): every line that a blank begins, whatever it holds (a comma, the second half of a value in quotes), as far as a line
+ * that begins with the very blanks that the line of the header begins with, which is the next header of a block that is indented and is read in its turn (see `foldedLength`). Any other
+ * value, a credential with no scheme or a scheme that is not known, is all of it hidden as far as a quote or the end of the line. A scheme of a token that no credential follows (a blank
+ * line, or nothing, comes after it) is left to `BEARER`.
  */
 const HEADER_QUOTE = String.raw`["'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]`;
 /** A space of any kind that is no line break (`\s` is every space of Unicode, and the separators of lines and of paragraphs among them), and a line break: CR, LF or both. */
@@ -71,48 +72,69 @@ const TOKEN_SCHEMES = 'Bearer|Basic|Token|ApiKey|Api-Key|Bot|NTLM|Negotiate';
 const AUTHORIZATION_HEADER = new RegExp(
   String.raw`\b(Authorization${HEADER_QUOTE}*${HSPACE}*[:=]${FOLD}*${HEADER_QUOTE}*)` +
     String.raw`(?:(${TOKEN_SCHEMES})(${GAP}${HEADER_QUOTE}*)${CREDENTIAL_CHAR}+` +
-    String.raw`|(Digest|Hawk|OAuth|AWS4-HMAC-SHA256)(${HSPACE}+|${GAP}(?=${FIRST_PARAMETER}))[^\r\n]+((?:${LINE_BREAK}${HSPACE}+[^\r\n]*)*)` +
+    String.raw`|(Digest|Hawk|OAuth|AWS4-HMAC-SHA256)(${HSPACE}+|${GAP}(?=${FIRST_PARAMETER}))[^\r\n]+` +
     String.raw`|(?!(?:${TOKEN_SCHEMES})\s)${CREDENTIAL_CHAR}${VALUE_CHAR}*)`,
   'gi',
 );
-const FOLDED_LINES = new RegExp(String.raw`${LINE_BREAK}(${HSPACE}+)[^\r\n]*`, 'g');
+/**
+ * A line that a blank begins, after the end of a header (blanks that stand at the end of the header's own line may come first): the lines that a header is folded over. They are read
+ * one by one outside of the pattern, for what stands in them is not known before the blanks that the line of the header begins with are.
+ */
+const FOLDED_LINE = new RegExp(String.raw`${HSPACE}*${LINE_BREAK}(${HSPACE}+)[^\r\n]*`, 'y');
 
-/** How many blanks the line that holds `offset` begins with. */
-function indentationBefore(text: string, offset: number): number {
+/** The blanks that the line that holds `offset` begins with, as far as `offset`: what the lines of the block that the header is in begin with. */
+function blanksBefore(text: string, offset: number): string {
   let start = offset;
   while (start > 0 && text[start - 1] !== '\n' && text[start - 1] !== '\r') start -= 1;
   let end = start;
   while (end < offset && /[^\S\r\n]/.test(text[end] ?? '')) end += 1;
-  return end - start;
+  return text.slice(start, end);
 }
 
-/** How much of `folded` (lines that a blank begins) is indented deeper than `indentation`: the lines of a header that is folded, as far as a line of the same depth as its own. */
-function lengthFoldedUnder(folded: string, indentation: number): number {
-  let length = 0;
-  for (const line of folded.matchAll(FOLDED_LINES)) {
-    if ((line[1] ?? '').length <= indentation) break;
-    length = line.index + line[0].length;
+/**
+ * How much of what follows `from`, where a header ends, is the lines that it is folded over: every line that a blank begins, as far as one that begins with the very blanks that the
+ * line of the header itself begins with (`blanks`): that is the next header of a block that is indented, and it is not a part of this one. A fold that is deeper, shallower or made of
+ * other blanks than the line of the header (a tab for the header and a space for the fold) is a fold, whatever it holds: a comma, the second half of a value in quotes, the rest of a
+ * credential. An empty line, and a line that no blank begins, end the headers.
+ */
+function foldedLength(text: string, from: number, blanks: string): number {
+  let end = from;
+  for (;;) {
+    FOLDED_LINE.lastIndex = end;
+    const line = FOLDED_LINE.exec(text);
+    if (line === null || line[1] === blanks) return end - from;
+    end = FOLDED_LINE.lastIndex;
   }
-  return length;
 }
 
 /** What the header is made of, with the credential hidden: the name and what stands before the value as they were written, the scheme when there is one, and a mark. */
-function hideAuthorization(
-  _match: string,
-  head: string,
-  tokenScheme: string | undefined,
-  tokenSpace: string | undefined,
-  paramScheme: string | undefined,
-  paramSpace: string | undefined,
-  folded: string | undefined,
-  offset: number,
-  text: string,
-): string {
+function hideAuthorization(found: RegExpExecArray): string {
+  const [, head = '', tokenScheme, tokenSpace, paramScheme, paramSpace] = found;
   if (tokenScheme !== undefined) return `${head}${tokenScheme}${tokenSpace ?? ' '}${MARKED}`;
   if (paramScheme === undefined) return `${head}${MARKED}`;
-  const lines = folded ?? '';
-  const hidden = lines === '' ? 0 : lengthFoldedUnder(lines, indentationBefore(text, offset));
-  return `${head}${paramScheme}${paramSpace ?? ' '}${MARKED}${lines.slice(hidden)}`;
+  return `${head}${paramScheme}${paramSpace ?? ' '}${MARKED}`;
+}
+
+/**
+ * Every Authorization header of the text with its credential hidden, and the lines that it is folded over after its value (a credential may be folded as well, and the second half
+ * of it stands on the line below). What a header leaves of the lines below it (the next header of its block) is read again, from where it begins: it may be a credential too.
+ */
+function hideAuthorizationHeaders(input: string): string {
+  let output = '';
+  let copied = 0;
+  AUTHORIZATION_HEADER.lastIndex = 0;
+  for (
+    let found = AUTHORIZATION_HEADER.exec(input);
+    found !== null;
+    found = AUTHORIZATION_HEADER.exec(input)
+  ) {
+    const end = found.index + found[0].length;
+    const stop = end + foldedLength(input, end, blanksBefore(input, found.index));
+    output += input.slice(copied, found.index) + hideAuthorization(found);
+    copied = stop;
+    AUTHORIZATION_HEADER.lastIndex = stop;
+  }
+  return output + input.slice(copied);
 }
 /**
  * What may stand between the two words of the name of a credential (`API key`, `api-key`, `api_key`, `api.key`): any run of what is no letter
@@ -364,8 +386,7 @@ function redactNamed(input: string): string {
  * anything else.
  */
 function redactPlain(input: string): string {
-  const shaped = input
-    .replace(AUTHORIZATION_HEADER, hideAuthorization)
+  const shaped = hideAuthorizationHeaders(input)
     .replace(BEARER, (_match, scheme: string) => `${scheme} ${MARKED}`)
     .replace(OPENAI_STYLE, MARKED)
     .replace(KNOWN_TOKEN, MARKED)

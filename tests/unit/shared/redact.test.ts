@@ -1881,8 +1881,9 @@ describe('redactString, against a credential that is folded, quoted or has a bac
   });
 
   it('does not take the line below a scheme for its parameters when it holds none, and does not read past the empty line that ends the headers', () => {
+    // A line that a blank begins below a header is a fold of it (c-sec 032628 F1: the credential itself may be folded), and so is hidden, whatever it holds.
     expect(redactString('Authorization: Hawk\r\n  Host: example.com')).toBe(
-      'Authorization: [redacted]\r\n  Host: example.com',
+      'Authorization: [redacted]',
     );
     expect(redactString('headers:\n  Authorization: Digest\n  Host: example.com')).toBe(
       'headers:\n  Authorization: [redacted]\n  Host: example.com',
@@ -1944,6 +1945,161 @@ describe('redactString, against a credential that is folded, quoted or has a bac
       ),
     ).toBe("curl -H 'Authorization: Digest [redacted]");
   });
+
+  // c-sec 032628 F1 (P0): a credential that is itself folded (HTTP folds a value over lines that a blank begins): Basic and Bearer hid the part of it on the line of the scheme, and the
+  // rest of it, on the lines below, stayed in the audit log. The lines that a header is folded over are hidden whatever the scheme (or none) is.
+  it.each([
+    [
+      'a Basic credential',
+      'Authorization: Basic YWxp\n OnB3c2VjcmV0\nHost: x',
+      'Authorization: Basic [redacted]\nHost: x',
+      'OnB3c2VjcmV0',
+    ],
+    [
+      'a Bearer token that is a JWT',
+      'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY\n 3ODkwIn0.FakeSig987\nHost: x',
+      'Authorization: Bearer [redacted]\nHost: x',
+      '3ODkwIn0',
+    ],
+    [
+      'a Bearer token with a 64-hex tail, in three parts, with CRLF and a tab',
+      `Authorization: Bearer ${SHA256.slice(0, 8)}\r\n\t${SHA256.slice(8, 40)}\r\n ${SHA256.slice(40)}\r\nHost: x`,
+      'Authorization: Bearer [redacted]\r\nHost: x',
+      SHA256.slice(40),
+    ],
+    [
+      'the credential of the proxy',
+      'Proxy-Authorization: Basic YWxp\n OnB3c2VjcmV0\nHost: x',
+      'Proxy-Authorization: Basic [redacted]\nHost: x',
+      'OnB3c2VjcmV0',
+    ],
+    [
+      'a scheme that is not known',
+      'Authorization: Foo FakeCred987\n FakeTail654\nHost: x',
+      'Authorization: [redacted]\nHost: x',
+      'FakeTail654',
+    ],
+    [
+      'a value with no scheme',
+      'Authorization: FakeCred987\n FakeTail654\nHost: x',
+      'Authorization: [redacted]\nHost: x',
+      'FakeTail654',
+    ],
+    [
+      'a credential in quotes that is folded',
+      'Authorization: Bearer "FakeCred987\n FakeTail654"\nHost: x',
+      'Authorization: Bearer "[redacted]\nHost: x',
+      'FakeTail654',
+    ],
+    [
+      'blanks after the credential, before the fold',
+      'Authorization: Basic YWxp  \n OnB3c2VjcmV0\nHost: x',
+      'Authorization: Basic [redacted]\nHost: x',
+      'OnB3c2VjcmV0',
+    ],
+  ])('hides what is left of a folded credential: %s', (_what, text, hidden, tail) => {
+    expect(redactString(text)).toBe(hidden);
+    expect(redactString(text)).not.toContain(tail);
+  });
+
+  it('does not hide what comes after the empty line that ends the headers, or a line that no blank begins, after a credential that is not folded', () => {
+    expect(redactString('Authorization: Bearer t0ken\n\n  body of the request')).toBe(
+      'Authorization: Bearer [redacted]\n\n  body of the request',
+    );
+    expect(redactString('Authorization: Bearer t0ken\nHost: x\n  deeper')).toBe(
+      'Authorization: Bearer [redacted]\nHost: x\n  deeper',
+    );
+    expect(redactString('Authorization: Basic YWxpOnB3\r\nAccept: */*')).toBe(
+      'Authorization: Basic [redacted]\r\nAccept: */*',
+    );
+  });
+
+  // c-sec 032628 F2 (P0): a fold that is not deeper than the line of the header was put back with the header's own hidden credential: a tab for the header and a space for the fold, or
+  // a fold that is shallower. A line that begins with the very blanks that the header's line begins with is the next header of the block, and only that one is left.
+  it.each([
+    [
+      'a tab for the header and a space for the fold',
+      `\tAuthorization: Digest username="alice",\n response="${SHA256}"`,
+      '\tAuthorization: Digest [redacted]',
+    ],
+    [
+      'four spaces for the header and one for the fold',
+      `    Authorization: Digest username="alice",\n response="${SHA256}"\n    Host: x`,
+      '    Authorization: Digest [redacted]\n    Host: x',
+    ],
+    [
+      'two spaces for the header and a tab for the fold',
+      '  Authorization: Hawk id="x",\n\tmac="FakeMac987"\n  Host: example.com',
+      '  Authorization: Hawk [redacted]\n  Host: example.com',
+    ],
+    [
+      'a credential of a token scheme, a space for the fold and a tab for the header',
+      '\tAuthorization: Bearer FakeCred987\n FakeTail654\n\tHost: x',
+      '\tAuthorization: Bearer [redacted]\n\tHost: x',
+    ],
+  ])('hides a fold that is not deeper than the line of the header: %s', (_what, text, hidden) => {
+    expect(redactString(text)).toBe(hidden);
+    expect(redactString(text)).not.toMatch(/FakeMac987|FakeTail654|a3f5b7c9/);
+  });
+
+  // c-cor 032508 F1 (P0): the lines that were not hidden (those of the headers around it) were put back as they were, and the replacement was not read again: a second header
+  // of the same block that carries a credential (a Token, a short Basic, another Digest) went into the audit log with its credential.
+  it.each([
+    [
+      'a Token',
+      `  Authorization: Digest username="alice",\n    response="${SHA256}"\n  Authorization: Token s3cr3t\n  Host: x`,
+      '  Authorization: Digest [redacted]\n  Authorization: Token [redacted]\n  Host: x',
+      's3cr3t',
+    ],
+    [
+      'a short Basic',
+      '  Authorization: Hawk id="x",\n      mac="FakeMac987"\n  Authorization: Basic YWxpOnB3',
+      '  Authorization: Hawk [redacted]\n  Authorization: Basic [redacted]',
+      'YWxpOnB3',
+    ],
+    [
+      'another Digest with a response of its own',
+      `  Authorization: Digest username="a",\n    response="${SHA256}"\n  Authorization: Digest username="b",\n    response="${SHA256.replaceAll('a', 'b')}"\n  Host: x`,
+      '  Authorization: Digest [redacted]\n  Authorization: Digest [redacted]\n  Host: x',
+      SHA256.replaceAll('a', 'b').slice(0, 20),
+    ],
+    [
+      'the header of the proxy, behind a header that is not a credential',
+      `\tAuthorization: Digest username="a",\n\t response="${SHA256}"\n\tAccept: */*\n\tProxy-Authorization: Bearer t0ken`,
+      '\tAuthorization: Digest [redacted]\n\tAccept: */*\n\tProxy-Authorization: Bearer [redacted]',
+      't0ken',
+    ],
+    [
+      'three of them in a row',
+      'x\n  Authorization: Token one11\n  Authorization: Token two22\n  Authorization: Token thr33',
+      'x\n  Authorization: Token [redacted]\n  Authorization: Token [redacted]\n  Authorization: Token [redacted]',
+      'thr33',
+    ],
+    [
+      'a header that stands in a fold of the first, which is hidden with it and is not said twice',
+      'Authorization: Digest username="a",\n Authorization: Token s3cr3t\nHost: x',
+      'Authorization: Digest [redacted]\nHost: x',
+      's3cr3t',
+    ],
+    [
+      'a header that stands in a fold of a credential of a token scheme, which is hidden with it and is not said twice',
+      'Authorization: Bearer FakeCred987\n Authorization: Token s3cr3t\nHost: x',
+      'Authorization: Bearer [redacted]\nHost: x',
+      's3cr3t',
+    ],
+    [
+      'a credential that is folded over four lines (the text is read again, and a mark that was left is not a reason to stop at the second)',
+      'Authorization: Bearer FakeCred987\n FakeA111\n FakeB222\n FakeC333\nHost: x',
+      'Authorization: Bearer [redacted]\nHost: x',
+      'FakeC333',
+    ],
+  ])(
+    'reads the headers that stand as far in as a credential again: %s',
+    (_what, text, hidden, secret) => {
+      expect(redactString(text)).toBe(hidden);
+      expect(redactString(text)).not.toContain(secret);
+    },
+  );
 
   // The security review and c-sec 020336 F1 (P0): a header that is folded over more than one line before its scheme or before its credential (a line of blanks is a fold, too).
   it.each([

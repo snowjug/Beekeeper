@@ -304,6 +304,19 @@ describe('a step the policy allows', () => {
       'Proxy-Authorization: Bearer\r\n \r\n \r\n FakeTk987',
       'FakeTk987',
     ],
+    // c-sec 032628 F1 and F2, and c-cor 032508 F1 (P0): a credential that is folded in two parts, the response of a Digest header in a fold that is not deeper than its line, and a
+    // second header that stands as far in as the first.
+    ['folded in two parts', 'Authorization: Basic YWxp\r\n OnB3c2VjcmV0', 'OnB3c2VjcmV0'],
+    [
+      'of a Digest header, in a fold that is not deeper than its line',
+      '\tAuthorization: Digest username="alice",\n response="a3f5b7c9d1e3f50718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9"',
+      'a3f5b7c9d1e3f507',
+    ],
+    [
+      'of a second header that stands as far in as the first',
+      '  Authorization: Hawk id="x",\n      mac="FakeMac987"\n  Authorization: Token FakeTk987',
+      'FakeTk987',
+    ],
   ])(
     'does not write a credential %s of an Authorization header into the audit log from the instruction of a task',
     (_what, instruction, secret) => {
