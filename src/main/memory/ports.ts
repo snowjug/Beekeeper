@@ -31,8 +31,11 @@ export interface MemoryFiles {
   /**
    * Replaces the file with these bytes, so that a reader sees either the old file or the new one and never a part: a temporary
    * file is written and flushed, and then put in place; the old file is never deleted first. It is bounded in time.
+   * `mayReplace` is asked right before each try to put the file in place (the first, and every one that follows a wait for a program that has the old file open,
+   * which can take more than a second): when it says no, nothing is put in place, the temporary file is removed and the write ends with a `MemoryWriteError`
+   * of the kind `refused`.
    */
-  write(name: MemoryFileName, data: Uint8Array): Promise<void>;
+  write(name: MemoryFileName, data: Uint8Array, mayReplace?: () => boolean): Promise<void>;
   /** Puts the whole folder of the memory aside under a name that holds the time, in one step. Nothing is deleted. */
   moveAside(): void;
   /** Removes the temporary files that a write that was cut off left behind. */
@@ -50,10 +53,13 @@ export type MemoryLoad =
   | { state: 'damaged'; reason: MemoryDamage }
   | { state: 'unavailable' };
 
-/** A write that failed, or whose outcome is not known (it failed after the file was put in place). */
+/**
+ * A write that failed, or whose outcome is not known (it failed after the file was put in place), or that the one who changes the memory refused before the file was
+ * put in place (`refused`: a private session began meanwhile; nothing was put in place).
+ */
 export class MemoryWriteError extends Error {
   constructor(
-    readonly kind: 'sealing' | 'io' | 'unknown-outcome',
+    readonly kind: 'sealing' | 'io' | 'unknown-outcome' | 'refused',
     message: string,
   ) {
     super(message);
@@ -67,8 +73,11 @@ export class MemoryWriteError extends Error {
  */
 export interface MemoryFileApi {
   load(): MemoryLoad;
-  /** Seals these items and puts them in place of the file, after the key if there was none. */
-  commit(items: readonly MemoryItem[]): Promise<void>;
+  /**
+   * Seals these items and puts them in place of the file, after the key if there was none. `mayReplace` is asked right before each file is put in place (see
+   * `MemoryFiles.write`): a no puts nothing in place, the key included, and the write throws a `MemoryWriteError` of the kind `refused`.
+   */
+  commit(items: readonly MemoryItem[], mayReplace?: () => boolean): Promise<void>;
   /** Puts the files aside (never deletes them); the next `load` finds nothing. */
   startFresh(): void;
   /**

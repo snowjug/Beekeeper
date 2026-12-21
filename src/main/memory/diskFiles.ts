@@ -51,6 +51,9 @@ export interface DiskDeps {
 
 const noop = (): void => undefined;
 
+/** What `replace` throws when the one who writes says no right before the file would be put in place: it is not a failure of the disk. */
+class NotReplaced extends Error {}
+
 function codeOf(error: unknown): string {
   if (typeof error === 'object' && error !== null && 'code' in error) {
     const { code } = error;
@@ -113,7 +116,7 @@ class DiskMemoryFiles implements MemoryFiles {
     }
   }
 
-  async write(name: MemoryFileName, data: Uint8Array): Promise<void> {
+  async write(name: MemoryFileName, data: Uint8Array, mayReplace?: () => boolean): Promise<void> {
     const temp = join(
       this.folder,
       `${name}.${Buffer.from(this.deps.random(6)).toString('hex')}.tmp`,
@@ -122,8 +125,11 @@ class DiskMemoryFiles implements MemoryFiles {
     try {
       await this.deps.fs.mkdir(this.folder, { recursive: true, mode: FOLDER_MODE });
       await this.stage(temp, data);
-      await this.replace(temp, target);
+      await this.replace(temp, target, mayReplace);
     } catch (error) {
+      if (error instanceof NotReplaced) {
+        throw new MemoryWriteError('refused', `${name} was not put in place: it was refused`);
+      }
       throw new MemoryWriteError(
         'io',
         `${name} could not be written (${codeOf(error) || 'no code'})`,
@@ -201,11 +207,18 @@ class DiskMemoryFiles implements MemoryFiles {
     }
   }
 
-  /** Puts the file in place over the old one, trying again while Windows says that a program has it open. */
-  private async replace(temp: string, target: string): Promise<void> {
+  /**
+   * Puts the file in place over the old one, trying again while Windows says that a program has it open. The one who writes is asked right before each try, the
+   * first included: a private session can begin during the waits (they come to 1.26 s), and nothing is put in place after it. A no ends the write, and the temporary
+   * file goes with it.
+   */
+  private async replace(temp: string, target: string, mayReplace?: () => boolean): Promise<void> {
     const { fs } = this.deps;
     try {
-      await this.whileBusy(() => fs.rename(temp, target));
+      await this.whileBusy(() => {
+        if (mayReplace?.() === false) throw new NotReplaced();
+        return fs.rename(temp, target);
+      });
     } catch (error) {
       await fs.unlink(temp).catch(noop);
       throw error;

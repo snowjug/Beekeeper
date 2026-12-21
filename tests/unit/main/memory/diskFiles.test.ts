@@ -564,6 +564,67 @@ describe('createDiskMemoryFiles', () => {
       });
     });
 
+    // p5 delta code review, #6 (P1): a private session keeps nothing and forgets nothing, but the check was made before the file was staged, and a
+    // rename that is tried again while a program has the old file open can take more than a second: a private session that began meanwhile
+    // saw the file replaced. The one who writes is asked right before each try to put the file in place.
+    describe('when the one who writes says no before the file is put in place', () => {
+      const attempts = (fs: FakeFs): number =>
+        fs.log.filter((line) => line.startsWith('rename ')).length;
+
+      it('asks before the first try, puts nothing in place, removes the temporary file and leaves the old file as it was', async () => {
+        const { fs, files, sleeps } = make();
+        fs.seed('memory.bin', 'the old');
+        const error = await rejection(files.write('memory.bin', utf8('the new'), () => false));
+        expect(error).toBeInstanceOf(MemoryWriteError);
+        expect(error).toMatchObject({ kind: 'refused' });
+        expect(attempts(fs)).toBe(0);
+        expect(sleeps).toEqual([]);
+        expect(fs.log.filter((line) => line.startsWith('unlink'))).toEqual([
+          `unlink ${temp('memory.bin')}`,
+        ]);
+        expect(fs.names()).toEqual(['memory.bin']);
+        expect(fs.content('memory.bin')).toBe('the old');
+        expect(fs.log).not.toContain('syncFolder .');
+      });
+
+      it('asks again before every try that follows a wait, and does not try again once it said no', async () => {
+        const { fs, files, sleeps } = make();
+        fs.seed('memory.bin', 'the old');
+        fs.fail('rename', errno('EBUSY'), { times: 5 });
+        let asked = 0;
+        const error = await rejection(
+          files.write('memory.bin', utf8('the new'), () => {
+            asked += 1;
+            return asked < 3;
+          }),
+        );
+        expect(error).toMatchObject({ kind: 'refused' });
+        expect(asked).toBe(3);
+        expect(attempts(fs)).toBe(2);
+        expect(sleeps).toEqual([20, 40]);
+        expect(fs.names()).toEqual(['memory.bin']);
+        expect(fs.content('memory.bin')).toBe('the old');
+        expect(fs.log.filter((line) => line.startsWith('unlink'))).toEqual([
+          `unlink ${temp('memory.bin')}`,
+        ]);
+      });
+
+      it('is asked once for every try, and puts the file in place when it keeps saying yes', async () => {
+        const { fs, files } = make();
+        fs.seed('memory.bin', 'the old');
+        fs.fail('rename', errno('EBUSY'), { times: 2 });
+        let asked = 0;
+        await files.write('memory.bin', utf8('the new'), () => {
+          asked += 1;
+          return true;
+        });
+        expect(asked).toBe(3);
+        expect(attempts(fs)).toBe(3);
+        expect(fs.content('memory.bin')).toBe('the new');
+        expect(fs.names()).toEqual(['memory.bin']);
+      });
+    });
+
     describe('when it fails after the file is put in place', () => {
       it('says that it is not known whether it is kept, when the folder cannot be flushed, and the file is in place', async () => {
         const { fs, files } = make();

@@ -106,6 +106,8 @@ class FakeFiles implements MemoryFiles {
   staleError: unknown = null;
   moveAsideError: unknown = null;
   staleCalls = 0;
+  /** The files whose write asked whether it may put the file in place, in the order of the questions. */
+  readonly asked: MemoryFileName[] = [];
   active = 0;
   maxActive = 0;
   private readonly plans = new Map<MemoryFileName, Plan[]>();
@@ -121,11 +123,16 @@ class FakeFiles implements MemoryFiles {
     return bytes === undefined ? null : new Uint8Array(bytes);
   }
 
-  async write(name: MemoryFileName, data: Uint8Array): Promise<void> {
+  async write(name: MemoryFileName, data: Uint8Array, mayReplace?: () => boolean): Promise<void> {
     this.log.push(`write ${name}`);
     this.active += 1;
     this.maxActive = Math.max(this.maxActive, this.active);
     try {
+      // As the disk adapter does: the one who writes is asked right before the file is put in place, and a no puts nothing in place.
+      this.asked.push(name);
+      if (mayReplace?.() === false) {
+        throw new MemoryWriteError('refused', `${name} was not put in place`);
+      }
       const plan = this.plans.get(name)?.shift() ?? 'ok';
       const replace = (): void => {
         this.stored.set(name, new Uint8Array(data));
@@ -1177,6 +1184,44 @@ describe('MemoryFile', () => {
         await made.file.commit([item(1)]);
         expect(made.draws.keys()).toHaveLength(2);
         expect(decrypt(binOf(made), keyOf(made))).toEqual({ version: 1, items: [item(1)] });
+      });
+    });
+
+    // p5 delta code review, #6 (P1): the one who changes the memory is asked right before each file is put in place, so that a private session that began
+    // while the write waited for a program that has the file open does not see the file replaced. A no puts nothing in place, the key included.
+    describe('when the one who changes the memory says no before a file is put in place', () => {
+      it('asks before the key and before the memory, and puts them in place when it says yes', async () => {
+        const made = world();
+        await made.file.commit([item(1)], () => true);
+        expect(made.files.asked).toEqual(['memory.key', 'memory.bin']);
+        expect(made.files.writes()).toEqual([
+          'write memory.key',
+          'replaced memory.key',
+          'write memory.bin',
+          'replaced memory.bin',
+        ]);
+      });
+
+      it('puts nothing in place for a memory that was never kept, not even the key, and says that it was refused', async () => {
+        const made = world();
+        expect(await rejection(made.file.commit([item(1)], () => false))).toMatchObject({
+          kind: 'refused',
+        });
+        expect(made.files.stored.size).toBe(0);
+        expect(made.files.asked).toEqual(['memory.key']);
+        expect(made.file.load()).toEqual({ state: 'absent' });
+      });
+
+      it('leaves the memory that is kept as it was, and writes again when it is asked again', async () => {
+        const made = await committed([item(1)]);
+        const before = binOf(made);
+        expect(await rejection(made.file.commit([item(1), item(2)], () => false))).toMatchObject({
+          kind: 'refused',
+        });
+        expect(binOf(made)).toEqual(before);
+        expect(made.open().load()).toEqual({ state: 'ready', items: [item(1)] });
+        await made.file.commit([item(1), item(2)], () => true);
+        expect(made.open().load()).toEqual({ state: 'ready', items: [item(1), item(2)] });
       });
     });
 

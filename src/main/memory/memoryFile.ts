@@ -129,9 +129,9 @@ export class MemoryFile implements MemoryFileApi {
   }
 
   /** The memory is checked when it is asked to be kept, and refused then, so that a memory that waits is not one that can be refused. */
-  async commit(items: readonly MemoryItem[]): Promise<void> {
+  async commit(items: readonly MemoryItem[], mayReplace?: () => boolean): Promise<void> {
     const plain = encode(items);
-    const turn = this.queue.then(() => this.put(plain));
+    const turn = this.queue.then(() => this.put(plain, mayReplace));
     this.queue = turn.then(noop, noop);
     await turn;
   }
@@ -201,7 +201,7 @@ export class MemoryFile implements MemoryFileApi {
     }
   }
 
-  private async put(plain: Buffer): Promise<void> {
+  private async put(plain: Buffer, mayReplace?: () => boolean): Promise<void> {
     this.removeLeftovers();
     const known = this.known ?? this.look();
     if (known.load.state !== 'absent' && known.load.state !== 'ready') {
@@ -209,18 +209,22 @@ export class MemoryFile implements MemoryFileApi {
     }
     let key = known.key;
     if (key === null) {
-      key = await this.makeKey();
+      key = await this.makeKey(mayReplace);
       this.known = { load: known.load, key };
     }
     const nonce = this.draw(NONCE_BYTES);
     const cipher = createCipheriv('aes-256-gcm', key, nonce, { authTagLength: TAG_BYTES });
     cipher.setAAD(HEADER);
     const body = Buffer.concat([cipher.update(plain), cipher.final()]);
-    await this.write('memory.bin', Buffer.concat([HEADER, nonce, body, cipher.getAuthTag()]));
+    await this.write(
+      'memory.bin',
+      Buffer.concat([HEADER, nonce, body, cipher.getAuthTag()]),
+      mayReplace,
+    );
   }
 
   /** The key is sealed and in place before anything is sealed with it. */
-  private async makeKey(): Promise<Buffer> {
+  private async makeKey(mayReplace?: () => boolean): Promise<Buffer> {
     const key = this.draw(KEY_BYTES);
     let sealed: string;
     try {
@@ -228,7 +232,7 @@ export class MemoryFile implements MemoryFileApi {
     } catch {
       throw new MemoryWriteError('sealing', 'the key of the memory could not be sealed');
     }
-    await this.write('memory.key', Buffer.from(sealed, 'utf8'));
+    await this.write('memory.key', Buffer.from(sealed, 'utf8'), mayReplace);
     return key;
   }
 
@@ -244,9 +248,13 @@ export class MemoryFile implements MemoryFileApi {
   }
 
   /** What the files said is not passed on; a write whose outcome is not known makes the file look at the files again. */
-  private async write(name: MemoryFileName, data: Uint8Array): Promise<void> {
+  private async write(
+    name: MemoryFileName,
+    data: Uint8Array,
+    mayReplace?: () => boolean,
+  ): Promise<void> {
     try {
-      await this.deps.files.write(name, data);
+      await this.deps.files.write(name, data, mayReplace);
     } catch (error) {
       // A write that failed may have left a temporary file that it could not remove itself: the next look or write looks through the folder again.
       this.cleaned = false;

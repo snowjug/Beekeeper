@@ -355,7 +355,9 @@ export class MemoryStore implements MemoryStorePort {
     removes = false,
   ): Promise<MemoryResult<Done & MemoryRemoval>> {
     try {
-      await this.deps.file.commit(items);
+      // A private session keeps nothing and forgets nothing: it is asked again right before the file is put in place (not only at the turn of the change), for a write
+      // that waits for a program that has the old file open can take more than a second.
+      await this.deps.file.commit(items, () => !this.deps.isPrivate());
     } catch (error) {
       if (error instanceof MemoryWriteError && error.kind === 'unknown-outcome') {
         // The file may or may not have been replaced: it is read again the next time, and what it holds is what is.
@@ -363,6 +365,8 @@ export class MemoryStore implements MemoryStorePort {
         this.notice();
         return refused('unknown-outcome');
       }
+      // Nothing was put in place: the memory is as it was, and nobody is told that it changed.
+      if (error instanceof MemoryWriteError && error.kind === 'refused') return refused('private');
       return refused('write-failed');
     }
     this.current = { state: 'ready', items: [...items] };

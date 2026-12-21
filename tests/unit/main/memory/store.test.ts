@@ -34,6 +34,10 @@ class FakeFile implements MemoryFileApi {
   mostActive = 0;
   /** A hook that runs as a commit begins. */
   onCommit: (() => void) | null = null;
+  /** A hook that runs right before the file would be put in place, after whatever the commit waited for. */
+  beforeReplace: (() => void) | null = null;
+  /** A hook that runs right after the file was put in place. */
+  afterReplace: (() => void) | null = null;
   /** A commit that begins waits for this to be settled before the file is replaced: a change that is queued behind it waits too. */
   held: Promise<void> | null = null;
 
@@ -43,7 +47,7 @@ class FakeFile implements MemoryFileApi {
     return this.stored === null ? { state: 'absent' } : { state: 'ready', items: [...this.stored] };
   }
 
-  async commit(items: readonly MemoryItem[]): Promise<void> {
+  async commit(items: readonly MemoryItem[], mayReplace?: () => boolean): Promise<void> {
     this.active += 1;
     this.mostActive = Math.max(this.mostActive, this.active);
     try {
@@ -54,7 +58,11 @@ class FakeFile implements MemoryFileApi {
       if (this.delay > 0) await new Promise((resolve) => setTimeout(resolve, this.delay));
       if (fate === 'io') throw new MemoryWriteError('io', 'disk full');
       if (fate === 'sealing') throw new MemoryWriteError('sealing', 'no sealing');
+      // As the file does: right before the file is put in place the one who changes the memory is asked, and a no puts nothing in place.
+      this.beforeReplace?.();
+      if (mayReplace?.() === false) throw new MemoryWriteError('refused', 'not put in place');
       this.stored = [...items];
+      this.afterReplace?.();
       this.load_ = null;
       if (this.staleAfterCommit !== null) this.stale = this.staleAfterCommit;
       if (fate === 'unknown-outcome') throw new MemoryWriteError('unknown-outcome', 'maybe');
@@ -760,6 +768,66 @@ async function keep(world: World, ...texts: string[]): Promise<MemoryItem[]> {
 
 const idOf = (item: MemoryItem | undefined): string => item?.id ?? '';
 const textsOf = (store: MemoryStore): string[] => store.view().items.map((item) => item.text);
+
+// p5 delta code review, #6 (P1): a private session keeps nothing and forgets nothing, and the check was made when the turn of a change came, before the file was staged. A write whose
+// rename is tried again while a program has the old file open can take more than a second, and a private session that began meanwhile saw the file replaced. The store asks the file
+// to ask it again right before the file is put in place, and a change that is refused then is a change of nothing: the memory is as it was, and nobody is told that it changed.
+describe('MemoryStore: a private session that begins while the file is being written', () => {
+  async function withTwo() {
+    const world = setup();
+    const kept = await keep(world, 'one', 'two');
+    return { ...world, kept };
+  }
+  const changes: Array<[string, (store: MemoryStore, kept: MemoryItem[]) => Promise<unknown>]> = [
+    ['remember', (store) => store.remember('three')],
+    ['forget', (store, kept) => store.forget(idOf(kept[0]), 1)],
+    ['forget all', (store) => store.forgetAll()],
+    ['edit', (store, kept) => store.edit(idOf(kept[0]), 1, 'one, edited')],
+  ];
+
+  it.each(changes)(
+    'refuses %s as private and leaves the memory as it was, when the session begins right before the file is put in place',
+    async (_what, change) => {
+      const { store, file, mode, kept, changes: told } = await withTwo();
+      const before = textsOf(store);
+      file.beforeReplace = () => {
+        mode.isPrivate = true;
+      };
+      expect(await change(store, kept)).toEqual({ ok: false, reason: 'private' });
+      expect(file.stored?.map((item) => item.text)).toEqual(before);
+      expect(textsOf(store)).toEqual(before);
+      expect(told).toHaveLength(0);
+    },
+  );
+
+  it.each(changes)(
+    'puts the file in place as it did for %s when no session begins',
+    async (_what, change) => {
+      const { store, file, kept } = await withTwo();
+      const answer = await change(store, kept);
+      expect(answer).toMatchObject({ ok: true });
+      expect(file.commits).toHaveLength(1);
+    },
+  );
+
+  it('asks whether the session is on at the moment that it is asked, and not when the change began', async () => {
+    const { store, file, mode, kept } = await withTwo();
+    const answers: boolean[] = [];
+    const commit = file.commit.bind(file);
+    file.commit = (items, mayReplace) =>
+      commit(items, () => {
+        const answer = mayReplace?.() ?? true;
+        answers.push(answer);
+        return answer;
+      });
+    await store.forget(idOf(kept[0]), 1);
+    file.beforeReplace = () => {
+      mode.isPrivate = true;
+    };
+    await store.forget(idOf(kept[1]), 1);
+    expect(answers).toEqual([true, false]);
+  });
+});
 
 // p5-code-review P1 (CR5-7), the second half: an older copy of the file (a temporary file of a write that was cut off, sealed with the key that is still in place) that could not be removed
 // is said in the answer to a change that takes something out of the memory: a forget, forgetting all, an edit. None of them is refused for it (a file that another program holds for good
@@ -1544,11 +1612,29 @@ describe('MemoryStore: editing, one change at a time', () => {
     const slow = store.remember('four');
     const waiting = store.edit(idOf(kept[0]), 1, 'edited');
     await flush();
-    mode.isPrivate = true;
+    // The session begins when the file of the one that is under way has been put in place, and before the turn of the one that waits behind it.
+    file.afterReplace = () => {
+      mode.isPrivate = true;
+    };
     release();
     expect(await slow).toMatchObject({ ok: true });
     expect(await waiting).toEqual({ ok: false, reason: 'private' });
     expect(file.stored?.map((item) => item.text)).toEqual(['one', 'two', 'three', 'four']);
+  });
+
+  // p5 delta code review, #6: the same session, begun before the file of the one that is under way is put in place, is refused for that one too (see 'a private session that begins
+  // while the file is being written'): a change that was not put in place is not one that the one who waits behind it has to wait for.
+  it('refuses the one that is under way as well when the session begins before its file is put in place', async () => {
+    const { store, file, mode, kept } = await withThree();
+    const release = holdCommits(file);
+    const slow = store.remember('four');
+    const waiting = store.edit(idOf(kept[0]), 1, 'edited');
+    await flush();
+    mode.isPrivate = true;
+    release();
+    expect(await slow).toEqual({ ok: false, reason: 'private' });
+    expect(await waiting).toEqual({ ok: false, reason: 'private' });
+    expect(file.stored?.map((item) => item.text)).toEqual(['one', 'two', 'three']);
   });
 });
 
@@ -2314,7 +2400,10 @@ describe('MemoryStore: an edit that waits', () => {
     const ahead = store.remember('three');
     await vi.waitFor(() => expect(file.commits).toHaveLength(1));
     const editing = store.edit(id, 1, 'one, edited');
-    mode.isPrivate = true;
+    // The session begins when the file of the one that is under way has been put in place, and before the turn of the edit.
+    file.afterReplace = () => {
+      mode.isPrivate = true;
+    };
     expect(usedTexts(store)).toEqual(['two']);
     release();
     await ahead;

@@ -2,7 +2,7 @@ import { createDecipheriv } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { Card, StatusCard } from '@shared/cards';
 import { SettingsSchema } from '@shared/settings';
-import type { MemoryView } from '@shared/memory/types';
+import type { MemoryItem, MemoryView } from '@shared/memory/types';
 import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
@@ -42,6 +42,8 @@ class FakeFiles implements MemoryFiles {
 
   /** When it is set, a write waits for it before it is made: the file is held, as it is by an antivirus that has it open. */
   held: Promise<void> | null = null;
+  /** How many writes have begun to wait for `held`. */
+  waiting = 0;
 
   /** How many times the files were read and cleaned: what is said to a memory that is off must not do either. */
   reads = 0;
@@ -62,8 +64,15 @@ class FakeFiles implements MemoryFiles {
     return this.bytes.get(name) ?? null;
   }
 
-  async write(name: MemoryFileName, data: Uint8Array): Promise<void> {
-    if (this.held !== null) await this.held;
+  async write(name: MemoryFileName, data: Uint8Array, mayReplace?: () => boolean): Promise<void> {
+    if (this.held !== null) {
+      this.waiting += 1;
+      await this.held;
+    }
+    // As the disk adapter does: right before the file is put in place the one who writes is asked, and a no puts nothing in place.
+    if (mayReplace?.() === false) {
+      throw new MemoryWriteError('refused', 'The file was not put in place.');
+    }
     const failing = name === 'memory.bin' ? this.failNext : null;
     if (failing === 'io') {
       this.failNext = null;
@@ -1533,5 +1542,67 @@ describe('the memory as the application puts it together: "forget that" after th
     await made.say('remember that my cat is Mo');
     expect(titleOf(await made.say('forget that'))).toBe('Forgotten');
     expect(made.memory.store.view().items).toEqual([]);
+  });
+});
+
+// p5 delta code review, #6 (P1): a private session keeps nothing and forgets nothing. The check was made when the turn of a change came, and a write that waits for
+// a program that has the file open (the rename is tried again for more than a second) was put in place after a private session had begun. The file is not put in place then.
+describe('the memory as the application puts it together: a private session that begins while a change waits for the file', () => {
+  const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+  type Store = Memory['store'];
+  const changes: Array<[string, (store: Store, one: MemoryItem) => Promise<unknown>]> = [
+    ['a forget', (store, one) => store.forget(one.id, one.version)],
+    ['an edit', (store, one) => store.edit(one.id, one.version, 'my cat is Maya')],
+    ['forgetting all of it', (store) => store.forgetAll()],
+    ['a new memory', (store) => store.remember('my dog is Bo')],
+  ];
+
+  it.each(changes)(
+    'does not put the file in place for %s, says that it is a private session, and leaves the memory as it was',
+    async (_what, change) => {
+      const made = world();
+      made.state.enabled = true;
+      await made.say('remember that my cat is Mo');
+      const bytes = made.files.everything();
+      const told = made.told.length;
+      const [kept] = made.memory.store.view().items;
+      if (kept === undefined) throw new Error('a memory was kept');
+      let release: () => void = () => undefined;
+      made.files.held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const pending = change(made.memory.store, kept);
+      await flush();
+      // The turn of the change has come and its write waits for the file: the session begins now.
+      expect(made.files.waiting).toBe(1);
+      made.state.isPrivate = true;
+      made.files.held = null;
+      release();
+      expect(await pending).toEqual({ ok: false, reason: 'private' });
+      expect(made.files.everything()).toBe(bytes);
+      expect(made.memory.store.view().items.map((one) => one.text)).toEqual(['my cat is Mo']);
+      // Nobody is told that the memory changed: it did not.
+      expect(made.told).toHaveLength(told);
+    },
+  );
+
+  it('puts the file in place as it did when no session begins while the change waits', async () => {
+    const made = world();
+    made.state.enabled = true;
+    await made.say('remember that my cat is Mo');
+    let release: () => void = () => undefined;
+    made.files.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = made.memory.store.remember('my dog is Bo');
+    await flush();
+    expect(made.files.waiting).toBe(1);
+    made.files.held = null;
+    release();
+    expect(await pending).toMatchObject({ ok: true });
+    expect(made.memory.store.view().items.map((one) => one.text)).toEqual([
+      'my cat is Mo',
+      'my dog is Bo',
+    ]);
   });
 });
