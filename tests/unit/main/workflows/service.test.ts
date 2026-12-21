@@ -1,0 +1,738 @@
+import { describe, expect, it, vi } from 'vitest';
+import type { TaskView } from '@shared/hive/task';
+import type { WorkflowSaveTaskRefusal } from '@shared/hive/workflowPage';
+import type { SaveOutcome } from '@shared/hive/workflowStore';
+import { commandToolbox } from '@main/hive/tools/toolbox';
+import type { WorkflowStartResult } from '@main/hive/queen/manager';
+import { WorkflowApprovals, type ApprovedRun } from '@main/hive/workflows/approvals';
+import type { TaskRecord } from '@main/hive/workflows/collect';
+import { toolboxDescriber } from '@main/hive/workflows/describe';
+import type { ConfirmPage } from '@main/workflows/confirmation';
+import { Confirmer, type ConfirmOwner, type ConfirmPort } from '@main/workflows/confirmer';
+import { WorkflowFile } from '@main/workflows/file';
+import { WorkflowService } from '@main/workflows/service';
+import { WorkflowStore } from '@main/workflows/store';
+import { createFakeLogger, loggedText } from '../commands/helpers';
+import { FakeWorkflowFiles, flush, idOf, NOW, sha256, workflowOf } from './support';
+
+// Phase 6, P6-F: the service that runs a workflow and keeps a task as one, on the user's yes in a native window, and follows the mode.
+
+const toolbox = commandToolbox();
+const describeStep = toolboxDescriber({ toolbox, now: () => new Date(NOW) });
+
+interface Opened {
+  page: ConfirmPage;
+  owner: ConfirmOwner;
+  signal: AbortSignal;
+}
+
+/** A native window that stays open until the test presses a button or the signal closes it, as a real one does. */
+function fakeWindows() {
+  const opened: Opened[] = [];
+  const presses: Array<(pressed: boolean) => void> = [];
+  const port: ConfirmPort = {
+    ask: (page, owner, signal) =>
+      new Promise<boolean>((resolve) => {
+        opened.push({ page, owner, signal });
+        presses.push(resolve);
+        signal.addEventListener('abort', () => resolve(false), { once: true });
+      }),
+  };
+  const press = (index: number, pressed: boolean): void => {
+    const resolve = presses[index];
+    if (resolve === undefined) throw new Error(`no window ${index}`);
+    resolve(pressed);
+  };
+  return { port, opened, press };
+}
+
+const taskView = (id: string): TaskView => ({
+  id,
+  instruction: 'x',
+  state: 'running',
+  steps: [],
+  startedAt: NOW,
+});
+
+function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
+  const mode = { enabled: start.enabled ?? true, isPrivate: start.isPrivate ?? false };
+  const files = new FakeWorkflowFiles();
+  const file = new WorkflowFile({ files, sha256, pause: () => undefined });
+  let ids = 0;
+  const realStore = new WorkflowStore({
+    file,
+    sha256,
+    newId: () => idOf((ids += 1)),
+    now: () => NOW,
+    enabled: () => mode.enabled,
+    isPrivate: () => mode.isPrivate,
+  });
+  const modeChanged = vi.fn(() => realStore.modeChanged());
+  const saving: { override: (() => Promise<SaveOutcome>) | null } = { override: null };
+  const store = {
+    view: () => realStore.view(),
+    get: (id: string) => realStore.get(id),
+    get generation() {
+      return realStore.generation;
+    },
+    save: (workflow: Parameters<WorkflowStore['save']>[0]) =>
+      saving.override === null ? realStore.save(workflow) : saving.override(),
+    modeChanged,
+  };
+  let tokens = 0;
+  const approvals = new WorkflowApprovals({
+    now: () => NOW,
+    newToken: () => `token-${(tokens += 1)}-${'x'.repeat(40)}`,
+    isPrivate: () => mode.isPrivate,
+  });
+  const withdraw = vi.spyOn(approvals, 'withdraw');
+  const records = new Map<string, TaskRecord>();
+  const running: { view: TaskView | null } = { view: null };
+  const started: ApprovedRun[] = [];
+  const startResult: { next: WorkflowStartResult | null } = { next: null };
+  const manager = {
+    startWorkflow: vi.fn((approved: ApprovedRun): WorkflowStartResult => {
+      started.push(approved);
+      return startResult.next ?? { ok: true, view: taskView('task-1') };
+    }),
+    recordOf: vi.fn((id: string) => records.get(id) ?? null),
+    cancelWorkflow: vi.fn(() => true),
+    captureChanged: vi.fn(),
+    current: vi.fn(() => running.view),
+  };
+  const windows = fakeWindows();
+  const confirmer = new Confirmer(windows.port);
+  const logger = createFakeLogger();
+  const service = new WorkflowService({
+    store,
+    approvals,
+    manager,
+    describe: describeStep,
+    schemaOf: (tool) => toolbox.get(tool)?.args,
+    confirmer,
+    enabled: () => mode.enabled,
+    isPrivate: () => mode.isPrivate,
+    logger,
+  });
+  const keep = async (n: number, change?: Parameters<typeof workflowOf>[1]): Promise<string> => {
+    const outcome = await realStore.save(workflowOf(n, change));
+    if (outcome.outcome !== 'saved') throw new Error(`not saved: ${outcome.outcome}`);
+    return outcome.id;
+  };
+  return {
+    service,
+    store: realStore,
+    mode,
+    manager,
+    started,
+    startResult,
+    running,
+    records,
+    windows,
+    confirmer,
+    approvals,
+    withdraw,
+    modeChanged,
+    saving,
+    logger,
+    keep,
+  };
+}
+
+const DONE = (tool: string, args: unknown) => ({
+  tool,
+  arguments: JSON.stringify(args),
+  status: 'done' as const,
+});
+
+const taskRecord = (over: Partial<TaskRecord> = {}): TaskRecord => ({
+  instruction: 'open notepad',
+  memoriesGiven: false,
+  words: [],
+  calls: [DONE('open_app', { name: 'notepad' })],
+  ...over,
+});
+
+describe('running a workflow', () => {
+  it('shows the review in a native window over the window that asked, and starts the run on a yes, with the id, the digest and the values that were confirmed', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    expect(w.windows.opened).toHaveLength(1);
+    expect(w.windows.opened[0]?.owner).toBe('settings');
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Run this workflow?',
+      ok: 'Run workflow',
+    });
+    expect(w.windows.opened[0]?.page.detail).toContain('| Workflow 1');
+    expect(w.windows.opened[0]?.page.detail).toContain('| Open app-1');
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: true, taskId: 'task-1' });
+    expect(w.started).toHaveLength(1);
+    expect(w.started[0]).toMatchObject({
+      workflowId: id,
+      digest: w.store.get(id)?.digest,
+      values: {},
+      semantics: 1,
+    });
+    expect(w.started[0]?.workflow).toBe(w.store.get(id)?.workflow);
+    expect(w.confirmer.busy).toBe(false);
+  });
+
+  it('puts the values of the parameters in the review that is shown and in the run, and uses the default of a parameter that was not given', async () => {
+    const w = world();
+    const id = await w.keep(2, (draft) => {
+      draft['params'] = [
+        { name: 'who', label: 'Whom', type: 'text' },
+        { name: 'times', label: 'How many', type: 'number', default: 3 },
+      ];
+      draft['steps'] = [
+        {
+          id: 's1',
+          tool: 'add_note',
+          args: { text: { param: 'who' } },
+          intent: '',
+          maxRisk: 'low',
+          derived: [],
+        },
+        {
+          id: 's2',
+          tool: 'set_volume',
+          args: { action: 'set', percent: { param: 'times' } },
+          intent: '',
+          maxRisk: 'low',
+          derived: [],
+        },
+      ];
+    });
+    const given = { who: 'Maya' };
+    const run = w.service.run(id, given, 'settings');
+    await flush();
+    expect(w.windows.opened[0]?.page.detail).toContain('| Maya');
+    expect(w.windows.opened[0]?.page.detail).toContain('percent: 3');
+    w.windows.press(0, true);
+    await run;
+    expect(w.started[0]?.values).toEqual({ who: 'Maya', times: 3 });
+    expect(w.started[0]?.values).not.toBe(given);
+  });
+
+  it('does not start anything when the user does not go on, and is free for the next question', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    w.windows.press(0, false);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    const again = w.service.run(id, {}, 'settings');
+    await flush();
+    expect(w.windows.opened).toHaveLength(2);
+    w.windows.press(1, true);
+    await expect(again).resolves.toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ['the switch is off', { enabled: false }, 'off'],
+    ['a private session is on', { isPrivate: true }, 'private'],
+  ] as const)('shows no window and runs nothing when %s', async (_what, mode, reason) => {
+    const w = world();
+    const id = await w.keep(1);
+    Object.assign(w.mode, mode);
+    await expect(w.service.run(id, {}, 'settings')).resolves.toEqual({ ok: false, reason });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('shows no window while a task runs, and shows none for a second question while a window is open', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.running.view = taskView('task-9');
+    await expect(w.service.run(id, {}, 'settings')).resolves.toEqual({ ok: false, reason: 'busy' });
+    w.running.view = null;
+    const first = w.service.run(id, {}, 'settings');
+    await flush();
+    await expect(w.service.run(id, {}, 'assistant')).resolves.toEqual({
+      ok: false,
+      reason: 'busy',
+    });
+    expect(w.windows.opened).toHaveLength(1);
+    w.windows.press(0, false);
+    await first;
+  });
+
+  it.each([
+    ['an id that no workflow has', 'wf-999999'],
+    ['an id that is not one', '../../etc/passwd'],
+    ['an id with a hidden character in it', 'wf-000001\u200b'],
+    ['an id that is not a text', 42],
+  ])('answers missing, with no window, for %s', async (_what, id) => {
+    const w = world();
+    await w.keep(1);
+    await expect(w.service.run(id as string, {}, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it.each([
+    ['a name that the workflow does not have', { nope: 'x' }],
+    ['a value of the wrong type', { who: 5 }],
+    ['no value for a parameter that has no default', {}],
+  ])('answers values, with no window and none of what was sent, for %s', async (_what, given) => {
+    const w = world();
+    const id = await w.keep(3, (draft) => {
+      draft['params'] = [{ name: 'who', label: 'Whom', type: 'text' }];
+      draft['steps'] = [
+        {
+          id: 's1',
+          tool: 'add_note',
+          args: { text: { param: 'who' } },
+          intent: '',
+          maxRisk: 'low',
+          derived: [],
+        },
+      ];
+    });
+    const answer = await w.service.run(id, given, 'settings');
+    expect(answer).toEqual({ ok: false, reason: 'values' });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('answers not-runnable, with no window, for a workflow with a step that is not allowed in a workflow', async () => {
+    const w = world();
+    const id = await w.keep(4, (draft) => {
+      draft['steps'] = [
+        {
+          id: 's1',
+          tool: 'close_app',
+          args: { name: 'x' },
+          intent: '',
+          maxRisk: 'low',
+          derived: [],
+        },
+      ];
+    });
+    await expect(w.service.run(id, {}, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'not-runnable',
+    });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('answers too-long, with no window, for a workflow that would take more windows than are shown, and shows a long one in several', async () => {
+    const w = world();
+    const note = (n: number) => ({
+      id: `s${n}`,
+      tool: 'add_note',
+      args: { text: `${'word '.repeat(196)}${n}` },
+      intent: '',
+      maxRisk: 'low',
+      derived: [],
+    });
+    const long = await w.keep(5, (draft) => {
+      draft['steps'] = Array.from({ length: 12 }, (_, index) => note(index + 1));
+    });
+    await expect(w.service.run(long, {}, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'too-long',
+    });
+    expect(w.windows.opened).toHaveLength(0);
+    const several = await w.keep(6, (draft) => {
+      draft['steps'] = [note(1), note(2)];
+    });
+    const run = w.service.run(several, {}, 'settings');
+    await flush();
+    let index = 0;
+    while (w.windows.opened[index]?.page.ok === 'Next') {
+      w.windows.press(index, true);
+      index += 1;
+      await flush();
+    }
+    expect(index).toBeGreaterThan(0);
+    expect(w.windows.opened[index]?.page.ok).toBe('Run workflow');
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    w.windows.press(index, true);
+    await expect(run).resolves.toMatchObject({ ok: true });
+  });
+
+  it('does not run what was shown when the workflow was deleted while the window was open', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    await w.store.delete(id);
+    expect(w.windows.opened[0]?.signal.aborted).toBe(false);
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('does not run what was shown when the workflows were cleared, and another one was kept in its place, while the window was open', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    await w.store.clear();
+    await w.keep(1);
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('does not run what was shown when the workflow under the id is another one after the window', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const other = await w.keep(2);
+    const otherRecord = w.store.get(other);
+    const original = w.store.get.bind(w.store);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    vi.spyOn(w.store, 'get').mockImplementation((asked) =>
+      asked === id ? otherRecord : original(asked),
+    );
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing when the window answers busy, and nothing when no approval can be made', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const ask = vi.spyOn(w.confirmer, 'ask').mockResolvedValue('busy');
+    await expect(w.service.run(id, {}, 'settings')).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    ask.mockResolvedValue('yes');
+    vi.spyOn(w.approvals, 'issue').mockReturnValue(null);
+    await expect(w.service.run(id, {}, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'changed',
+    });
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the switch is turned off', { enabled: false }],
+    ['a private session begins', { isPrivate: true }],
+  ] as const)(
+    'closes the window and runs nothing when %s while it is open',
+    async (_what, change) => {
+      const w = world();
+      const id = await w.keep(1);
+      const run = w.service.run(id, {}, 'settings');
+      await flush();
+      Object.assign(w.mode, change);
+      w.service.modeChanged();
+      expect(w.windows.opened[0]?.signal.aborted).toBe(true);
+      await expect(run).resolves.toEqual({ ok: false, reason: 'changed' });
+      expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    },
+  );
+
+  it('does not run what was shown when a private session began and ended while the window was open, whatever the user pressed', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    w.mode.isPrivate = true;
+    w.store.view();
+    w.mode.isPrivate = false;
+    w.store.view();
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('runs nothing when a stop comes while the window is open, and when it comes right after the yes', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    expect(w.service.stopped()).toBe(0);
+    const first = w.service.run(id, {}, 'settings');
+    await flush();
+    expect(w.service.stopped()).toBe(1);
+    expect(w.windows.opened[0]?.signal.aborted).toBe(true);
+    await expect(first).resolves.toEqual({ ok: false, reason: 'declined' });
+    const second = w.service.run(id, {}, 'settings');
+    await flush();
+    w.windows.press(1, true);
+    w.service.stopped();
+    await expect(second).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    expect(w.withdraw).toHaveBeenCalledTimes(3);
+  });
+
+  it('says busy when a task began while the window was open, and the manager refused the run', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    w.startResult.next = { ok: false, reason: 'busy', message: 'busy' };
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'busy' });
+  });
+
+  it('never throws, answers unavailable, and logs by the kind of failure, never by its words', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    vi.spyOn(w.store, 'get').mockImplementation(() => {
+      throw new Error('disk gone: C:\\Users\\Priya\\workflows.json');
+    });
+    await expect(w.service.run(id, {}, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(loggedText(w.logger)).toContain('could not be run');
+    expect(loggedText(w.logger)).not.toContain('Priya');
+  });
+});
+
+describe('what the page is told of the workflows', () => {
+  it('is the summary of each workflow and what its parameters ask for, never a step, and whether a window is open', async () => {
+    const w = world();
+    const id = await w.keep(2, (draft) => {
+      draft['params'] = [{ name: 'who', label: 'Whom', type: 'text', default: 'Maya' }];
+      draft['steps'] = [
+        {
+          id: 's1',
+          tool: 'add_note',
+          args: { text: { param: 'who' } },
+          intent: 'SECRET-INTENT',
+          maxRisk: 'low',
+          derived: [],
+        },
+      ];
+    });
+    const view = w.service.view();
+    expect(view).toMatchObject({
+      state: 'ready',
+      enabled: true,
+      private: false,
+      confirming: false,
+      workflows: [
+        {
+          id,
+          name: 'Workflow 2',
+          stepCount: 1,
+          paramCount: 1,
+          params: [{ name: 'who', label: 'Whom', type: 'text', default: 'Maya' }],
+        },
+      ],
+    });
+    const text = JSON.stringify(view);
+    expect(text).not.toContain('SECRET-INTENT');
+    expect(text).not.toContain('add_note');
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    expect(w.service.view().confirming).toBe(true);
+    w.windows.press(0, false);
+    await run;
+    expect(w.service.view().confirming).toBe(false);
+  });
+});
+
+describe('keeping a task as a workflow', () => {
+  it('shows the draft in a native window over the assistant and keeps it on a yes, and tells the page the id and nothing of the draft', async () => {
+    const w = world();
+    w.records.set('task-9', taskRecord());
+    const save = w.service.saveTask('task-9');
+    await flush();
+    expect(w.windows.opened[0]?.owner).toBe('assistant');
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Save this workflow?',
+      ok: 'Save workflow',
+    });
+    expect(w.windows.opened[0]?.page.detail).toContain('| open notepad');
+    expect(w.windows.opened[0]?.page.detail).toContain('| Open notepad');
+    expect(w.store.list()).toHaveLength(0);
+    w.windows.press(0, true);
+    const answer = await save;
+    expect(answer).toMatchObject({ ok: true, kept: 'saved' });
+    expect(Object.keys(answer).sort()).toEqual(['id', 'kept', 'ok']);
+    const [kept] = w.store.list();
+    expect(kept).toMatchObject({ name: 'open notepad', source: 'saved-task', stepCount: 1 });
+    expect((answer as { id: string }).id).toBe(kept?.id);
+  });
+
+  it('says that the same workflow is already kept, and writes nothing again', async () => {
+    const w = world();
+    w.records.set('task-9', taskRecord());
+    const first = w.service.saveTask('task-9');
+    await flush();
+    w.windows.press(0, true);
+    await first;
+    const second = w.service.saveTask('task-9');
+    await flush();
+    w.windows.press(1, true);
+    await expect(second).resolves.toMatchObject({ ok: true, kept: 'unchanged' });
+    expect(w.store.list()).toHaveLength(1);
+  });
+
+  it('says in the window how many steps of the task are left out', async () => {
+    const w = world();
+    w.records.set(
+      'task-9',
+      taskRecord({
+        calls: [
+          DONE('open_app', { name: 'notepad' }),
+          { tool: 'open_app', arguments: '{"name":"x"}', status: 'failed' },
+          DONE('close_app', { name: 'notepad' }),
+        ],
+      }),
+    );
+    const save = w.service.saveTask('task-9');
+    await flush();
+    expect(w.windows.opened[0]?.page.detail).toContain(
+      '2 steps of the task cannot be in a workflow, and were left out.',
+    );
+    w.windows.press(0, false);
+    await save;
+  });
+
+  it('keeps nothing when the window answers busy', async () => {
+    const w = world();
+    w.records.set('task-9', taskRecord());
+    vi.spyOn(w.confirmer, 'ask').mockResolvedValue('busy');
+    await expect(w.service.saveTask('task-9')).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.store.list()).toHaveLength(0);
+  });
+
+  it('keeps nothing when the user does not go on', async () => {
+    const w = world();
+    w.records.set('task-9', taskRecord());
+    const save = w.service.saveTask('task-9');
+    await flush();
+    w.windows.press(0, false);
+    await expect(save).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.store.list()).toHaveLength(0);
+  });
+
+  it.each([
+    ['the switch is off', { enabled: false }, 'off'],
+    ['a private session is on', { isPrivate: true }, 'private'],
+  ] as const)('shows no window and keeps nothing when %s', async (_what, mode, reason) => {
+    const w = world();
+    w.records.set('task-9', taskRecord());
+    Object.assign(w.mode, mode);
+    await expect(w.service.saveTask('task-9')).resolves.toEqual({ ok: false, reason });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('shows no window for a task that is not there, for one with nothing that can be in a workflow, and while a window is open', async () => {
+    const w = world();
+    await expect(w.service.saveTask('task-404')).resolves.toEqual({
+      ok: false,
+      reason: 'no-task',
+    });
+    w.records.set(
+      'task-8',
+      taskRecord({ calls: [{ tool: 'open_app', arguments: '{"name":"x"}', status: 'failed' }] }),
+    );
+    await expect(w.service.saveTask('task-8')).resolves.toEqual({
+      ok: false,
+      reason: 'nothing',
+    });
+    expect(w.windows.opened).toHaveLength(0);
+    w.records.set('task-9', taskRecord());
+    const first = w.service.saveTask('task-9');
+    await flush();
+    w.manager.recordOf.mockClear();
+    await expect(w.service.saveTask('task-9')).resolves.toEqual({ ok: false, reason: 'busy' });
+    // Busy is the answer before any work is done for the task.
+    expect(w.manager.recordOf).not.toHaveBeenCalled();
+    w.windows.press(0, false);
+    await first;
+  });
+
+  it('keeps nothing when the record of the task was let go of while the window was open (the switch or a private session changed)', async () => {
+    const w = world();
+    w.records.set('task-9', taskRecord());
+    const save = w.service.saveTask('task-9');
+    await flush();
+    w.records.delete('task-9');
+    w.windows.press(0, true);
+    await expect(save).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.store.list()).toHaveLength(0);
+  });
+
+  it.each([
+    ['the switch is turned off', { enabled: false }],
+    ['a private session begins', { isPrivate: true }],
+  ] as const)(
+    'closes the window and keeps nothing when %s while it is open',
+    async (_what, change) => {
+      const w = world();
+      w.records.set('task-9', taskRecord());
+      const save = w.service.saveTask('task-9');
+      await flush();
+      Object.assign(w.mode, change);
+      w.service.modeChanged();
+      expect(w.windows.opened[0]?.signal.aborted).toBe(true);
+      await expect(save).resolves.toEqual({ ok: false, reason: 'changed' });
+      expect(w.store.list()).toHaveLength(0);
+    },
+  );
+
+  it.each([
+    ['private', 'private'],
+    ['full', 'full'],
+    ['unreadable', 'unreadable'],
+    ['failed', 'failed'],
+    ['unknown', 'unknown'],
+    ['invalid', 'unavailable'],
+  ] as const)(
+    'says %s, as %s, when the store says that it did not keep it',
+    async (outcome, reason) => {
+      const w = world();
+      w.records.set('task-9', taskRecord());
+      w.saving.override = () => Promise.resolve({ outcome } as SaveOutcome);
+      const save = w.service.saveTask('task-9');
+      await flush();
+      w.windows.press(0, true);
+      const expected: WorkflowSaveTaskRefusal = reason;
+      await expect(save).resolves.toEqual({ ok: false, reason: expected });
+    },
+  );
+
+  it('never throws, answers unavailable, and logs by the kind of failure, never by its words', async () => {
+    const w = world();
+    w.records.set('task-9', taskRecord());
+    w.manager.recordOf.mockImplementation(() => {
+      throw new Error('boom: C:\\Users\\Priya\\notes.txt');
+    });
+    await expect(w.service.saveTask('task-9')).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(loggedText(w.logger)).toContain('could not be kept as a workflow');
+    expect(loggedText(w.logger)).not.toContain('Priya');
+  });
+});
+
+describe('the mode of the workflows', () => {
+  it('closes the window that is open, takes back what waits for a click, and tells the manager and the store, whatever changed', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    w.service.modeChanged();
+    expect(w.windows.opened[0]?.signal.aborted).toBe(true);
+    await run;
+    expect(w.withdraw).toHaveBeenCalledTimes(1);
+    expect(w.manager.captureChanged).toHaveBeenCalledTimes(1);
+    expect(w.modeChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends the run of a workflow that is under way when workflows are not allowed any more, and only then', () => {
+    const w = world();
+    w.service.modeChanged();
+    expect(w.manager.cancelWorkflow).not.toHaveBeenCalled();
+    w.mode.enabled = false;
+    w.service.modeChanged();
+    expect(w.manager.cancelWorkflow).toHaveBeenCalledTimes(1);
+    w.mode.enabled = true;
+    w.mode.isPrivate = true;
+    w.service.modeChanged();
+    expect(w.manager.cancelWorkflow).toHaveBeenCalledTimes(2);
+  });
+});
