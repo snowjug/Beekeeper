@@ -4,6 +4,7 @@ import type { ConfirmCard } from '../../cards';
 import { ACTION_KINDS } from '../../guardian/actions';
 import type { AuditEntry, AuditStatus, AuditVerification } from '../../guardian/audit';
 import { ActionTargetSchema, type Decision } from '../../guardian/policy';
+import type { RollbackView, UndoResult } from '../../guardian/rollback';
 
 const out = <T>() => z.custom<T>();
 
@@ -56,9 +57,15 @@ export const guardianInvokeSchemas = {
     input: z.object({ on: z.boolean() }).strict(),
     output: out<GuardianState>(),
   },
+  'guardian:rollbacks': { input: z.void(), output: out<RollbackView[]>() },
+  'guardian:undo': {
+    input: z.object({ id: z.string().min(1).max(120) }).strict(),
+    output: out<UndoResult>(),
+  },
 };
 
 export const guardianEventSchemas = {
   'guardian:state': out<GuardianState>(),
   'guardian:approval': out<GuardianApproval>(),
+  'guardian:rollbacksChanged': out<RollbackView[]>(),
 };

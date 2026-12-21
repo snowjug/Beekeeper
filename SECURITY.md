@@ -784,6 +784,20 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.
+- **What Beekeeper can put back is a closed register, and only you ask for the undo (GU-18).** `src/shared/guardian/rollback.ts` lists, as the catalogue of the
+  kinds of step is listed, what can be undone and how: a kind that is not there cannot be recorded, so no tool promises an undo that nothing carries out. What it
+  takes to put each thing back is a strict schema of numbers, ids and paths (never a word of a person), checked when it is recorded and again when it is read.
+  The register (`src/main/guardian/rollback.ts`) keeps at most 50 changes in memory, none of them on the disk, and answers the Settings window only: the channels
+  `guardian:rollbacks` and `guardian:undo` are for no other window and take nothing but the id of one change; there is no tool of a model for it, so injected text
+  can never put anything back, nor make Beekeeper do it. An undo is a change like any other: refused in read-only mode, held to the places that Guardian protects
+  (both ends of a moved file), written to the audit log before anything is done ("no audit, no action"; nothing is written of what it was about in a private
+  session), run under the emergency stop, one at a time, and once. Before it changes anything it asks the thing whether it is as the step left it (the volume and
+  the mute, the brightness, that the note is still the newest, that the timer still runs, and for a moved file that the file at its new place is the same size and
+  has the same time of change, and that the old place is empty) and leaves it alone when it is not. What it says of a failure is fixed words, never the words of the
+  error. The sentence "You can undo this afterwards" is the word of the tool for that one step, made only after it read the state before the step, and never
+  because of the kind of step (a timer is set and cancelled by one kind); the sentence "This cannot be undone" comes from a table that has a reason for every kind
+  that is never undone (a test fails for a kind that has none). What it does not do: it keeps nothing across a restart; it cannot undo what a program did after a
+  click or a key; it does not put back the theme (Beekeeper cannot read it), a deleted file or a sent message.
 
 ## Dependencies
 

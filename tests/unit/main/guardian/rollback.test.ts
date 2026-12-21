@@ -6,8 +6,8 @@ import { EmergencyStop } from '@main/guardian/stop';
 import { createFakeLogger } from '../commands/helpers';
 
 const VOLUME: RollbackDataByKind['volume'] = {
-  before: { level: 65, muted: false },
-  after: { level: 40, muted: false },
+  before: { percent: 65, muted: false },
+  after: { percent: 40, muted: false },
 };
 const MOVED: RollbackDataByKind['file-moved'] = {
   from: 'C:\\Users\\me\\Documents\\a.txt',

@@ -18,9 +18,8 @@ import { property } from '../../support/property';
 
 /** Data that each kind accepts, written out here and not made from the schemas under test. */
 const SAMPLES: { [K in RollbackKind]: RollbackDataByKind[K] } = {
-  volume: { before: { level: 65, muted: false }, after: { level: 40, muted: false } },
+  volume: { before: { percent: 65, muted: false }, after: { percent: 40, muted: false } },
   brightness: { before: 70, after: 30 },
-  theme: { before: 'light', after: 'dark' },
   'note-added': { noteId: 'note-1' },
   'note-removed': { text: 'buy milk' },
   'timer-started': { timerId: 'timer-1' },
@@ -83,8 +82,8 @@ describe('the register of what can be put back', () => {
     expect(describeUndone('volume', SAMPLES.volume)).toBe('The volume was put back to 65%');
     expect(
       describeRollback('volume', {
-        before: { level: 20, muted: true },
-        after: { level: 20, muted: false },
+        before: { percent: 20, muted: true },
+        after: { percent: 20, muted: false },
       }),
     ).toBe('The volume was changed from muted at 20% to 20%');
   });
@@ -93,7 +92,12 @@ describe('the register of what can be put back', () => {
     expect(describeRollback('volume', SAMPLES.brightness)).toBeNull();
     expect(describeRollback('brightness', { before: 101, after: 1 })).toBeNull();
     expect(describeRollback('brightness', { before: 1.5, after: 1 })).toBeNull();
-    expect(describeRollback('theme', { before: 'blue', after: 'dark' })).toBeNull();
+    expect(
+      describeRollback('volume', {
+        before: { level: 5, muted: false },
+        after: SAMPLES.volume.after,
+      }),
+    ).toBeNull();
     expect(describeRollback('note-added', { noteId: '' })).toBeNull();
     expect(
       describeRollback('file-moved', { from: 'a.txt', to: 'b.txt', size: 1, modifiedMs: 1 }),
@@ -132,7 +136,7 @@ describe('the register of what can be put back', () => {
         { noteId: random.text(0, 10) },
         { from: random.text(0, 12), to: random.text(0, 12) },
         { timerId: random.text(0, 200) },
-        { before: { level: random.int(-5, 150), muted: random.chance() }, after: {} },
+        { before: { percent: random.int(-5, 150), muted: random.chance() }, after: {} },
       ];
       const data = random.chance(0.1) ? undefined : random.pick(junk);
       const kind = random.pick(ROLLBACK_KINDS);
@@ -193,20 +197,30 @@ describe('what each kind of step comes to', () => {
   });
 
   it('puts one sentence on the question of a step where it is worth saying', () => {
-    expect(undoSentence('system.volume')).toBe(
+    // A step is said to be undoable only when the tool that asks holds what it takes to put it back, and never by its kind alone.
+    expect(undoSentence('system.volume', { recorded: true })).toBe(
       'You can undo this afterwards in Settings > Guardian.',
     );
-    expect(undoSentence('file.move')).toBe('You can undo this afterwards in Settings > Guardian.');
+    expect(undoSentence('file.move', { recorded: true })).toBe(
+      'You can undo this afterwards in Settings > Guardian.',
+    );
+    expect(undoSentence('system.volume')).toBeNull();
+    expect(undoSentence('timer.set')).toBeNull();
+    // A kind that nothing puts back is not said to be undoable, whatever a tool says.
+    expect(undoSentence('input.click', { recorded: true })).toBeNull();
     expect(undoSentence('message.send')).toBe(
       'This cannot be undone. A message that was sent cannot be taken back.',
     );
     expect(undoSentence('trash.empty')).toMatch(/^This cannot be undone\. .*for good\.$/);
-    // A small step that cannot be undone (a program that is started) is not worth a line on every question.
+    // A small step that cannot be undone, and one of the middle that is only a click or a key, is not worth a line on every question.
     expect(undoSentence('app.open')).toBeNull();
-    expect(undoSentence('input.click')).toMatch(/^This cannot be undone\./);
+    expect(undoSentence('input.click')).toBeNull();
+    expect(undoSentence('file.write')).toBeNull();
     for (const kind of ACTION_KINDS) {
-      const sentence = undoSentence(kind);
-      if (sentence !== null) expect(sentence, kind).toMatch(/^[A-Z][^\n]*[.]$/);
+      for (const recorded of [false, true]) {
+        const sentence = undoSentence(kind, { recorded });
+        if (sentence !== null) expect(sentence, kind).toMatch(/^[A-Z][^\n]*[.]$/);
+      }
     }
   });
 });

@@ -287,6 +287,12 @@ const requestShape = {
    */
   detailIsWhole: z.literal(true).optional(),
   /**
+   * Set by a tool that holds what it takes to put the step back (it read the state that the step changes, before the step, and will keep a receipt of it in the register of what
+   * can be undone): the question then says that the step can be undone afterwards. It is the tool's word for this one step and never the kind's (a timer is set and cancelled by
+   * kinds that are one), and the question says it only for a kind that something puts back (`undoSentence`).
+   */
+  undoable: z.literal(true).optional(),
+  /**
    * The highest risk that the step may be decided at: a step of a workflow runs under the `maxRisk` that the workflow gave it, and a step whose decided risk is above it is
    * refused (`above-the-ceiling`) and audited before anyone is asked, whatever the policy would have said of it. A refusal that the policy gives for another reason is kept.
    */
