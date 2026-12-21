@@ -127,6 +127,41 @@ describe('open_app, for the browser of the user, as the Queen runs it', () => {
     },
   );
 
+  // The code review of the phase 5 delta, P0 #2: which browser the memory says is for the user, whom the cards of the step tell. A model is not told it (a model in the cloud is given
+  // the memories only when the user allows that, in a block that is made for it, and the result of a step is not such a block): it is told what came of the step.
+  it("tells the model that the user's browser was opened, and not which one, while the card for the user says which", async () => {
+    const { run, task, call } = setup({ memory: remembers({ state: 'known', browser: 'Edge' }) });
+    const outcome = await run(call('open_app', { name: 'my browser' }), task);
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toContain("Opened the user's browser.");
+    expect(outcome.observation).not.toMatch(/edge/i);
+    expect(JSON.stringify(outcome.cards)).toContain('Opening Microsoft Edge');
+  });
+
+  it('tells the model that the user was asked which browser, and not which: the two that the memory keeps are on the card for the user, with a button for each', async () => {
+    const memory = remembers({ state: 'conflict', browsers: ['Chrome', 'Edge'] });
+    const { run, task, call, launchApp, openExternal } = setup({ memory });
+    const outcome = await run(call('open_app', { name: 'my browser' }), task);
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain(
+      'Nothing was opened: it is not known which browser the user wants, and they were asked.',
+    );
+    expect(outcome.observation).not.toMatch(/chrome|edge|remember/i);
+    const [card] = outcome.cards;
+    expect(card).toMatchObject({
+      kind: 'status',
+      title: 'Which browser?',
+      detail: expect.stringContaining('I remember Chrome and Edge as your browser') as string,
+    });
+    expect(card?.kind === 'status' ? card.actions?.map((action) => action.label) : []).toEqual([
+      'Open Chrome',
+      'Open Edge',
+    ]);
+    expect(launchApp).not.toHaveBeenCalled();
+    expect(openExternal).not.toHaveBeenCalled();
+    expect(memory.asked).toBe(1);
+  });
+
   it('holds the step to the rules of the user for the browser that it is, and opens nothing when it is never touched', async () => {
     const { run, task, call, launchApp, approvals } = setup({
       memory: remembers({ state: 'known', browser: 'Edge' }),
@@ -156,12 +191,6 @@ describe('open_app, for the browser of the user, as the Queen runs it', () => {
       { state: 'unavailable' } as const,
       'I do not know which browser to open',
       'I cannot read my memory',
-    ],
-    [
-      'two browsers are remembered',
-      { state: 'conflict', browsers: ['Chrome', 'Edge'] } as const,
-      'Which browser?',
-      'I remember Chrome and Edge as your browser',
     ],
   ])(
     'opens nothing, and says why, as the command says it, when %s: the model is told to ask for the name',
@@ -201,14 +230,16 @@ describe('open_app, for the browser of the user, as the Queen runs it', () => {
       opaque: false,
     });
 
-    it('opens nothing for Chrome when only Chrome Remote Desktop is installed, and says that Chrome is not', async () => {
+    it('opens nothing for Chrome when only Chrome Remote Desktop is installed, and says that Chrome is not to the user, and that the browser could not be opened to the model', async () => {
       const { run, task, call, launchApp } = setup({
         memory: remembers({ state: 'known', browser: 'Chrome' }),
         apps: [shortcut('Chrome Remote Desktop')],
       });
       const outcome = await run(call('open_app', { name: 'my browser' }), task);
       expect(outcome.status).toBe('failed');
-      expect(outcome.observation).toContain("I couldn't find Chrome");
+      expect(JSON.stringify(outcome.cards)).toContain("I couldn't find Chrome");
+      expect(outcome.observation).toContain("The user's browser could not be opened.");
+      expect(outcome.observation).not.toMatch(/chrome/i);
       expect(launchApp).not.toHaveBeenCalled();
     });
 
@@ -244,7 +275,8 @@ describe('open_app, for the browser of the user, as the Queen runs it', () => {
       });
       const outcome = await run(call('open_app', { name: 'my browser' }), task);
       expect(outcome.status).toBe('failed');
-      expect(outcome.observation).toContain("I couldn't find Chrome");
+      expect(JSON.stringify(outcome.cards)).toContain("I couldn't find Chrome");
+      expect(outcome.observation).toContain("The user's browser could not be opened.");
       expect(approvals.asked).toHaveLength(1);
       expect(launchApp).not.toHaveBeenCalled();
     });
@@ -257,6 +289,8 @@ describe('open_app, for the browser of the user, as the Queen runs it', () => {
       const outcome = await run(call('open_app', { name: 'chrome remote desktop' }), task);
       expect(outcome.status).toBe('done');
       expect(launchApp.mock.calls[0]?.[0]).toMatchObject({ name: 'Chrome Remote Desktop' });
+      // An app that the model named is no memory: it is told as any app is told.
+      expect(outcome.observation).toContain('Opening Chrome Remote Desktop');
     });
   });
 

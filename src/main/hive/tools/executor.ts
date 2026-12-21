@@ -269,6 +269,24 @@ function browserNamed(query: string, memory: MemoryService | undefined): AppAske
 }
 
 /**
+ * What a model is told of a step that was for the browser that the memory says (`remembered`), or that opened nothing because the memory says more than one
+ * browser (`said`): what came of it, and not which browser. The cards of the step say which, and they are for the user; the memories go to a model in the cloud
+ * only when the user allows that, in the block that is made for it (`memoryBlock`), and the result of a step is not that block. Nothing for any other step: an
+ * app that the model named, or a browser that the memory could not say, tells nothing that the memory holds.
+ */
+function browserFromTheMemory(slots: unknown, status: StepStatus): string | null {
+  if (typeof slots !== 'object' || slots === null) return null;
+  const { remembered, said } = slots as { remembered?: unknown; said?: { state?: unknown } | null };
+  if (said?.state === 'conflict') {
+    return 'Nothing was opened: it is not known which browser the user wants, and they were asked.';
+  }
+  if (remembered !== true) return null;
+  return status === 'done'
+    ? "Opened the user's browser."
+    : "The user's browser could not be opened.";
+}
+
+/**
  * What Guardian is asked about a step, and what the command is told to do. A step that hands something to Windows, to
  * be opened in the program that the user chose for it, is about that program: it is added to the step, so that the rules
  * for apps hold for it as they do for an app that is named. So is a step that starts the app that a name comes closest
@@ -573,7 +591,9 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
       }
     }
 
-    const text = observationOf({ ...result, cards });
+    // The cards tell the user which browser the memory said (the one that was opened, the ones that it keeps when it keeps more than one); a model is told what
+    // came of the step, and not which.
+    const text = browserFromTheMemory(slots, status) ?? observationOf({ ...result, cards });
     const pictures = result.pictures ?? [];
     // Pictures that were handed over without their words read are as good as ones that said something: the task
     // does not go on unasked.
