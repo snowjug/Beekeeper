@@ -2540,6 +2540,42 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
         expect(manager.recordOf(id)).not.toBeNull();
       });
 
+      it('no more once its record is let go of (a private session, the switch turned off): the card is told, and the list does not offer it either', async () => {
+        const { manager, heldAt, id, views } = await finished();
+        heldAt(0).release();
+        await manager.idle();
+        expect(manager.list()[0]).toMatchObject({ id, saveable: true });
+        const told = views.length;
+
+        manager.captureChanged();
+
+        expect(manager.recordOf(id)).toBeNull();
+        expect(manager.list()[0]?.saveable).toBeUndefined();
+        expect(manager.list()[0]).toMatchObject({ id, state: 'succeeded' });
+        // The card is given the view as it is now, without the button, once.
+        expect(views).toHaveLength(told + 1);
+        expect(views.at(-1)).toMatchObject({ id, state: 'succeeded' });
+        expect(views.at(-1)?.saveable).toBeUndefined();
+        // A change that comes again has nothing more to take back.
+        manager.captureChanged();
+        expect(views).toHaveLength(told + 1);
+      });
+
+      it('tells no card, when the record is let go of, of a task that was not offered', async () => {
+        const failing = setup({
+          turns: [[call('open_app', {}, 'a'), done]],
+          runTool: () => Promise.reject(new Error('it broke')),
+        });
+        failing.begin('open word');
+        await failing.manager.idle();
+        const told = failing.views.length;
+
+        failing.manager.captureChanged();
+
+        expect(failing.views).toHaveLength(told);
+        expect(failing.manager.list()[0]).toMatchObject({ state: 'failed' });
+      });
+
       it.each([
         ['admitted while workflows were off', { capture: false }],
         ['in a manager that is not told about workflows', { capture: 'unwired' }],
