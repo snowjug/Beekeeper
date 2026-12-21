@@ -29,9 +29,11 @@ export interface OpenAppSlots {
   expectOpaque?: boolean;
   /**
    * What the user had said when this app was one of a few that were offered ("which one did you mean?") and they chose it by pressing its button: the question put its words in the context of the
-   * turn, and the press is about one of its choices. It is counted with the app (ME-05) and changes nothing of what is opened.
+   * turn, and the press is about one of its choices. It is counted with the app (ME-05).
    */
   from?: string;
+  /** With `from`: the key of the app that the button named, when one did (a key may begin with an article, which the words of the request lose). It is the app that is opened, and no other that comes as close. */
+  pick?: string;
   /**
    * With `expect`: where the app that was checked is (its shortcut file, its packaged name), which is not told by its name:
    * another app of the same name is not opened.
@@ -135,9 +137,10 @@ const QUESTION_WINDOW_MS = 10 * 60_000;
 
 /**
  * The slots of a request that is the answer to the last question, when it is one: the previous turn offered a few apps ("which one did you mean?") for some words, a short while ago, and this
- * request names one of them (which is what the buttons say). Anything else is a request of its own, and is not about the question.
+ * request names one of them (which is what the buttons say: "open" and the key of the app). `said` is what came after the verb, as it was said: the key of an app may begin with an article that
+ * the words of the request lose (`the clock`), so the app is the key that was said, or else the only key that comes to the same words. Anything else is a request of its own.
  */
-function afterQuestion(slots: OpenAppSlots, ctx: ParseContext): OpenAppSlots {
+function afterQuestion(slots: OpenAppSlots, said: string, ctx: ParseContext): OpenAppSlots {
   const last = ctx.turns.at(-1);
   if (last?.commandId !== 'open-app' || ctx.now.getTime() - last.at > QUESTION_WINDOW_MS) {
     return slots;
@@ -145,10 +148,12 @@ function afterQuestion(slots: OpenAppSlots, ctx: ParseContext): OpenAppSlots {
   const offered: unknown = last.context?.['chooseFrom'];
   if (typeof offered !== 'object' || offered === null) return slots;
   const { query, keys } = offered as { query?: unknown; keys?: unknown };
-  if (typeof query !== 'string' || !Array.isArray(keys) || !keys.includes(slots.query)) {
-    return slots;
-  }
-  return { ...slots, from: query };
+  if (typeof query !== 'string' || !Array.isArray(keys)) return slots;
+  const names = keys.filter((key): key is string => typeof key === 'string');
+  const same = names.filter((key) => cleanQuery(key) === slots.query);
+  if (same.length === 0) return slots;
+  const pick = names.includes(said) ? said : same.length === 1 ? same[0] : undefined;
+  return pick === undefined ? { ...slots, from: query } : { ...slots, from: query, pick };
 }
 
 export const openAppCommand = defineCommand<OpenAppSlots>({
@@ -181,7 +186,7 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     const known = matchAliases(queryVariants(query)).length > 0 || findKnownSite(query) !== null;
     // "my browser" names no app: it is the browser that the user told about, which is looked up when the command runs.
     const certain = known || isBrowserRequest(query);
-    const hit = (score: number) => ({ slots: afterQuestion({ query }, ctx), score });
+    const hit = (score: number) => ({ slots: afterQuestion({ query }, verb.rest, ctx), score });
     if (!verb.exact) return certain ? hit(0.85) : null;
     if (certain) return hit(0.93);
     if (!AMBIGUOUS_VERBS.has(verb.verb)) return hit(0.62);
@@ -306,7 +311,7 @@ function browserNotChecked(ctx: RunContext, said: BrowserPreference | undefined)
 }
 
 async function openNamed(
-  { query, expect, expectProgram, expectOpaque, expectTarget, from }: OpenAppSlots,
+  { query, expect, expectProgram, expectOpaque, expectTarget, from, pick }: OpenAppSlots,
   ctx: RunContext,
   { remembered = false }: { remembered?: boolean } = {},
 ): Promise<CommandResult> {
@@ -323,6 +328,10 @@ async function openNamed(
   if (ctx.signal.aborted) return { cards: [] };
   // The browser that the memory says is opened as that browser, and not as an app that only comes close to its name.
   if (remembered) matches = browserMatches(query, matches);
+
+  // The answer to a question is the app that its button names: the words are looked up again, and they may be as close to another app as they are to this one (and a key that begins with an article is not the words).
+  const answer = pick === undefined ? undefined : matches.find(({ app }) => app.key === pick);
+  if (answer !== undefined) return launch(ctx, answer, remembered, from);
 
   const decision = decideLaunch(query, matches);
   switch (decision.kind) {

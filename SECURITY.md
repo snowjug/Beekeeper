@@ -119,8 +119,9 @@ architecture is built around "renderers cannot do anything the main process has 
   changes (`record`) are refused while the switch is off or a private session is on; the page's (`edit`: forget) are refused in a private session and not when the switch is off. The
   four channels (`learned:view`, `learned:forget`, `learned:forgetItem`, `learned:startFresh`) are answered for the Settings window only, with the payload checked by the router and a refused payload or a
   failure answered with one fixed sentence, and only the Settings window is told of a change (`learned:changed`); the page shows the kinds of work in the words of the kits and
-  everything else as numbers, and a name that is not a kit is shown as "something else". The end of the program waits at most a second and a half for a change that was asked for
-  (`holdQuitForStores`), never ahead of the screen engine. What is limited: the folder is the user's own, so a program that runs as the same user of Windows can ask Windows to open the
+  everything else as numbers, and a name that is not a kit is shown as "something else". The end of the program waits at most a second and a half for a change that was asked for, and for
+  the task that the stop of the quit ends (its record is asked for a moment after the stop), after the screen engine, which has its own hold, and looks again when the engine is over
+  (`holdQuit`). What is limited: the folder is the user's own, so a program that runs as the same user of Windows can ask Windows to open the
   key as the app does (as for the memory), and a restored backup of the folder brings back what it held; the file that a private session was begun over may have been staged
   (encrypted) a moment before the write was refused, and is removed. Not run on Windows (see ME-04 in `docs/WINDOWS-VERIFICATION.md`).
 - **What Beekeeper counts of the apps and the folders is a bounded list of cleaned names in the same sealed document, counted for the user's own requests, and read for one thing: the order of a question's choices.**

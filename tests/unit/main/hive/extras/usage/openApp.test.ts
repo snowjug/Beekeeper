@@ -200,11 +200,37 @@ describe('open-app: a press of a button of the question is the answer to it', ()
     expect(slotsFor('open visual studio code', after(OFFERED))).toEqual({
       query: 'visual studio code',
       from: 'code',
+      pick: 'visual studio code',
     });
     expect(slotsFor('open visual studio', after(OFFERED))).toEqual({
       query: 'visual studio',
       from: 'code',
+      pick: 'visual studio',
     });
+  });
+
+  it('names the app that the button named when its key begins with an article, which the words of the request lose', () => {
+    const clocks = { query: 'time', keys: ['the clock', 'clock'] };
+    expect(slotsFor('open the clock', after(clocks))).toEqual({
+      query: 'clock',
+      from: 'time',
+      pick: 'the clock',
+    });
+    expect(slotsFor('open clock', after(clocks))).toEqual({
+      query: 'clock',
+      from: 'time',
+      pick: 'clock',
+    });
+    // Only one key comes to the words: it is the app, though the words were not its key.
+    expect(
+      slotsFor('open my clock', after({ query: 'time', keys: ['the clock', 'notes'] })),
+    ).toEqual({ query: 'clock', from: 'time', pick: 'the clock' });
+  });
+
+  it('names the words but no app when two of the keys that were offered come to the words that were said and none is what was said', () => {
+    expect(
+      slotsFor('open my clock', after({ query: 'time', keys: ['the clock', 'a clock'] })),
+    ).toEqual({ query: 'clock', from: 'time' });
   });
 
   it.each([
@@ -248,5 +274,66 @@ describe('open-app: a press of a button of the question is the answer to it', ()
     expect(slotsFor('open visual studio code', { now: NOW, turns: [] })).toEqual({
       query: 'visual studio code',
     });
+  });
+});
+
+describe('open-app: the answer to a question is the app that its button named', () => {
+  it('opens that app, though the words come as close to another one that the question would be asked again, and counts the choice with it', async () => {
+    const { usage, appOpened } = fakeUsage();
+    const h = harness([hit('Visual Studio', 0.8), hit('Visual Studio Code', 0.79)], usage);
+    // Without the answer, the same words ask the same question again.
+    const asked = await openAppCommand.run(
+      { query: 'visual studio' },
+      harness([hit('Visual Studio', 0.8), hit('Visual Studio Code', 0.79)]).ctx,
+    );
+    expect(asked.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
+
+    const result = await openAppCommand.run(
+      { query: 'visual studio', from: 'code', pick: 'visual studio' },
+      h.ctx,
+    );
+    expect(result.cards[0]).toMatchObject({ title: 'Opening Visual Studio' });
+    expect(h.system.launchApp).toHaveBeenCalledTimes(1);
+    expect(h.system.launchApp).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'visual studio' }),
+      expect.anything(),
+    );
+    expect(appOpened).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ key: 'visual studio' }),
+      'code',
+    );
+  });
+
+  it('opens the app whose key begins with an article, and not the one that has the words as its name', async () => {
+    const { usage, appOpened } = fakeUsage();
+    const h = harness([hit('Clock', 0.95), hit('The Clock', 0.9)], usage);
+    const result = await openAppCommand.run(
+      { query: 'clock', from: 'time', pick: 'the clock' },
+      h.ctx,
+    );
+    expect(result.cards[0]).toMatchObject({ title: 'Opening The Clock' });
+    expect(h.system.launchApp).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'the clock' }),
+      expect.anything(),
+    );
+    expect(appOpened).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ key: 'the clock' }),
+      'time',
+    );
+  });
+
+  it('decides as it always did when the app that the button named is not among what was found, and when no button was pressed', async () => {
+    const missing = harness([hit('Notepad', 1)]);
+    const result = await openAppCommand.run(
+      { query: 'notepad', from: 'note', pick: 'the notes' },
+      missing.ctx,
+    );
+    expect(result.cards[0]).toMatchObject({ title: 'Opening Notepad' });
+    const none = harness(CLOSE);
+    const asked = await openAppCommand.run({ query: 'code' }, none.ctx);
+    expect(asked.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
+    expect(none.system.launchApp).not.toHaveBeenCalled();
   });
 });

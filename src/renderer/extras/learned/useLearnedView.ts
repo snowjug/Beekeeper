@@ -15,7 +15,8 @@ export interface LearnedScreen {
 
 /**
  * What was learned, as the main process says it: asked for when this is first used, and taken from every `learned:changed` that follows, and the private session as it is
- * said on `guardian:state`. The page uses it only while learning is on, or when the user asks to look at what was kept. Each answer replaces the last.
+ * said on `guardian:state`. The page uses it only while learning is on, or when the user asks to look at what was kept. Each answer replaces the last, and an answer to a question that
+ * was asked before a newer view came (one that the main process pushed, or one that was asked for later) is not shown: it is older than what is shown.
  */
 export function useLearnedView(): LearnedScreen {
   const controller = useController();
@@ -23,21 +24,29 @@ export function useLearnedView(): LearnedScreen {
   const [live, setLive] = useState<boolean | null>(null);
   const [failed, setFailed] = useState(false);
   const mounted = useRef(true);
+  /** Counts the views that were pushed and the questions that were asked: an answer is shown only when nothing newer came while it was on its way. */
+  const newest = useRef(0);
 
   const take = useCallback((next: LearnedView): void => {
     if (!mounted.current) return;
+    newest.current += 1;
     setView(next);
     setFailed(false);
   }, []);
 
   const refresh = useCallback(async (): Promise<void> => {
+    newest.current += 1;
+    const asked = newest.current;
     try {
-      take(await controller.bridge.invoke('learned:view'));
+      const next = await controller.bridge.invoke('learned:view');
+      if (!mounted.current || newest.current !== asked) return;
+      setView(next);
+      setFailed(false);
     } catch (error) {
       controller.report('learned:view', error);
-      if (mounted.current) setFailed(true);
+      if (mounted.current && newest.current === asked) setFailed(true);
     }
-  }, [controller, take]);
+  }, [controller]);
 
   useEffect(() => {
     mounted.current = true;
