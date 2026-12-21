@@ -1982,6 +1982,201 @@ describe('MemoryStore: a forget that waits', () => {
   });
 });
 
+// An edit that waits behind another change (a file that is held, an antivirus that has it open) has not been made either, and the memory that it is
+// about is not used meanwhile, as one whose forget waits is not: its old words are what the user asked to change, and its new ones are not yet kept.
+// The epoch goes up when the edit is asked for, so that a block that was made from the old words is not good from then on; and the memory is used
+// again when the edit is over, with its new words if it was made and with its old ones if it was not.
+describe('MemoryStore: an edit that waits', () => {
+  async function waiting() {
+    const world = setup();
+    const kept = await keep(world, 'one', 'two');
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return {
+      ...world,
+      kept,
+      id: idOf(kept[0]),
+      hold: () => {
+        world.file.held = gate;
+      },
+      release: () => {
+        world.file.held = null;
+        open();
+      },
+    };
+  }
+  const usedTexts = (store: MemoryStore): string[] => store.forUse().items.map((item) => item.text);
+
+  it('goes up the moment that an edit is asked for, and not only when its turn comes, as the generation does', async () => {
+    const { store, id, hold, release } = await waiting();
+    const epoch = store.epoch;
+    const generation = store.generation;
+    hold();
+    const editing = store.edit(id, 1, 'one, edited');
+    expect(store.epoch).toBe(epoch + 1);
+    expect(store.generation).toBe(generation);
+    release();
+    expect(await editing).toMatchObject({ ok: true });
+    expect(store.generation).toBe(generation + 1);
+  });
+
+  it('goes up for an edit that is refused too, which it cannot know yet, and not with the generation', async () => {
+    const { store } = await waiting();
+    const epoch = store.epoch;
+    const generation = store.generation;
+    expect(await store.edit('memory-nothing', 1, 'x')).toEqual({ ok: false, reason: 'not-found' });
+    expect(store.epoch).toBe(epoch + 1);
+    expect(store.generation).toBe(generation);
+  });
+
+  it('leaves out of what is given for use the memory whose edit is asked for, though the memory still holds its words for the page, and gives it with its new words when the edit was made', async () => {
+    const { store, id, hold, release } = await waiting();
+    hold();
+    const editing = store.edit(id, 1, 'one, edited');
+    expect(textsOf(store)).toEqual(['one', 'two']);
+    expect(usedTexts(store)).toEqual(['two']);
+    release();
+    expect(await editing).toMatchObject({ ok: true, item: { text: 'one, edited', version: 2 } });
+    expect(usedTexts(store)).toEqual(['one, edited', 'two']);
+    expect(store.forUse()).toEqual(store.view());
+  });
+
+  it('leaves it out while the edit waits for its turn behind another change, and not only while the file is written', async () => {
+    const { store, id, hold, release } = await waiting();
+    hold();
+    const ahead = store.remember('three');
+    const editing = store.edit(id, 1, 'one, edited');
+    expect(usedTexts(store)).toEqual(['two']);
+    release();
+    expect(await ahead).toMatchObject({ ok: true });
+    expect(await editing).toMatchObject({ ok: true });
+    expect(usedTexts(store)).toEqual(['one, edited', 'two', 'three']);
+  });
+
+  it('leaves out the memory that is being edited, and no other', async () => {
+    const { store, kept, hold, release } = await waiting();
+    hold();
+    const editing = store.edit(idOf(kept[1]), 1, 'two, edited');
+    expect(usedTexts(store)).toEqual(['one']);
+    release();
+    await editing;
+    expect(usedTexts(store)).toEqual(['one', 'two, edited']);
+  });
+
+  // The edits wait behind a write that is held, which is why they are refused or made only after the file is let go.
+  it.each([
+    ['its version is not the one that was seen', 9, 'one, edited'],
+    ['its words are not one line', 1, 'one\ntwo'],
+    ['its words look like a secret', 1, 'my password is hunter2'],
+  ])(
+    'gives the memory back, with its old words, when the edit is refused because %s',
+    async (_why, version, words) => {
+      const { store, id, hold, release } = await waiting();
+      hold();
+      const ahead = store.remember('three');
+      const editing = store.edit(id, version, words);
+      expect(usedTexts(store)).toEqual(['two']);
+      release();
+      await ahead;
+      expect(await editing).toMatchObject({ ok: false });
+      expect(usedTexts(store)).toEqual(['one', 'two', 'three']);
+      expect(store.forUse()).toEqual(store.view());
+    },
+  );
+
+  it('gives the memory back, with its old words, when the edit is refused in a private session', async () => {
+    const { store, file, id, mode, hold, release } = await waiting();
+    hold();
+    const ahead = store.remember('three');
+    await vi.waitFor(() => expect(file.commits).toHaveLength(1));
+    const editing = store.edit(id, 1, 'one, edited');
+    mode.isPrivate = true;
+    expect(usedTexts(store)).toEqual(['two']);
+    release();
+    await ahead;
+    expect(await editing).toEqual({ ok: false, reason: 'private' });
+    expect(usedTexts(store)).toEqual(['one', 'two', 'three']);
+  });
+
+  it('gives the memory back, with its old words, when the file could not be written', async () => {
+    const { store, file, id, hold, release } = await waiting();
+    file.script = ['io'];
+    hold();
+    const editing = store.edit(id, 1, 'one, edited');
+    expect(usedTexts(store)).toEqual(['two']);
+    release();
+    expect(await editing).toEqual({ ok: false, reason: 'write-failed' });
+    expect(usedTexts(store)).toEqual(['one', 'two']);
+    expect(store.view().items[0]).toMatchObject({ text: 'one', version: 1 });
+  });
+
+  it('uses what the file holds when it is not known whether the file was replaced', async () => {
+    const { store, file, id, hold, release } = await waiting();
+    file.script = ['unknown-outcome'];
+    hold();
+    const editing = store.edit(id, 1, 'one, edited');
+    expect(usedTexts(store)).toEqual(['two']);
+    release();
+    expect(await editing).toEqual({ ok: false, reason: 'unknown-outcome' });
+    expect(usedTexts(store)).toEqual(['one, edited', 'two']);
+    expect(store.forUse()).toEqual(store.view());
+  });
+
+  it('holds the memory out for an edit of the words that it has only while its turn is waited for, and gives it back as it was', async () => {
+    const { store, kept, id, file, hold, release } = await waiting();
+    hold();
+    const ahead = store.remember('three');
+    const editing = store.edit(id, 1, '  one ');
+    expect(usedTexts(store)).toEqual(['two']);
+    release();
+    await ahead;
+    expect(await editing).toEqual({ ok: true, item: kept[0] });
+    // Nothing was written for it but the thing that was kept ahead of it, and nothing is held out any more.
+    expect(file.commits).toHaveLength(1);
+    expect(usedTexts(store)).toEqual(['one', 'two', 'three']);
+    expect(store.forUse()).toEqual(store.view());
+  });
+
+  it('keeps a memory out of what is given for use until the last of the edits that were asked for it is over', async () => {
+    const { store, file, id } = await waiting();
+    file.script = ['io', 'none'];
+    let commits = 0;
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    // The second edit reaches the file after the first was refused, and waits there.
+    file.onCommit = () => {
+      commits += 1;
+      if (commits === 2) file.held = gate;
+    };
+    const first = store.edit(id, 1, 'first');
+    const second = store.edit(id, 1, 'second');
+    expect(await first).toEqual({ ok: false, reason: 'write-failed' });
+    await vi.waitFor(() => expect(commits).toBe(2));
+    expect(usedTexts(store)).toEqual(['two']);
+    open();
+    expect(await second).toMatchObject({ ok: true, item: { version: 2 } });
+    expect(usedTexts(store)).toEqual(['second', 'two']);
+  });
+
+  it('leaves nothing held out when a forget and an edit of the same memory both waited, and one was made and the other was refused', async () => {
+    const { store, file, id, hold, release } = await waiting();
+    file.script = ['none', 'io'];
+    hold();
+    const forgetting = store.forget(id, 1);
+    const editing = store.edit(id, 1, 'one, edited');
+    expect(usedTexts(store)).toEqual(['two']);
+    release();
+    expect(await forgetting).toEqual({ ok: true });
+    expect(await editing).toEqual({ ok: false, reason: 'not-found' });
+    expect(usedTexts(store)).toEqual(['two']);
+    expect(store.forUse()).toEqual(store.view());
+  });
+});
+
 /** A generator of numbers from a seed, so that a failure can be run again. */
 function seeded(seed: number): () => number {
   let state = seed >>> 0;

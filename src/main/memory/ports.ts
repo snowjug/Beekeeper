@@ -122,7 +122,10 @@ export interface MemoryStorePort {
    * remember. Also refused with `private` (a private session changes nothing), `locked`, `damaged`, `unavailable`, `not-found` (it is gone), `stale`
    * (it was edited since it was seen), `write-failed`, and `unknown-outcome` when the file may or may not have been replaced. It is not refused when
    * the switch is off, as a forget is not: the page is the user, and may correct what the assistant no longer uses. It goes up in `generation` before
-   * the file is changed, and the page is told once, after.
+   * the file is changed, and the page is told once, after. From the moment that an edit is asked for, and not from its turn, the memory is not
+   * used (given to a planner, read for the browser) until the edit is over, as one whose forget waits is not: its old words are what the user
+   * asked to change, and its new ones are not kept yet. It is used again with its new words when the edit was made, and with its old ones when it
+   * was refused or could not be written; the page, which shows what the memory holds, is not changed by it.
    *
    * It has no guard and is no stop operation: the assistant has no edit (an edit by words has no stable target, and is the way in that no
    * model-callable write was left to be), so nothing that stops what the assistant changes (read-only mode of Guardian, the stop of what it is

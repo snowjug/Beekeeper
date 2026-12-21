@@ -798,6 +798,93 @@ describe('the memory as the application puts it together: what is asked to be fo
   });
 });
 
+// The same for an edit that waits: the memory that it is about is not used while it waits, and is used with its new words when it is made.
+describe('the memory as the application puts it together: what is being edited is not used while the edit waits', () => {
+  /** A memory with a sister and a browser in it, and a way to hold the file, as an antivirus that has it open does. */
+  async function holdable() {
+    const made = world();
+    made.state.enabled = true;
+    await made.say('remember that my sister is called Maya');
+    await made.say('remember that my browser is Edge');
+    let open: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    const itemAbout = (word: string): { id: string; version: number } => {
+      const found = made.memory.store.view().items.find((item) => item.text.includes(word));
+      if (found === undefined) throw new Error(`nothing is kept about ${word}`);
+      return { id: found.id, version: found.version };
+    };
+    return {
+      ...made,
+      itemAbout,
+      hold: () => {
+        made.files.held = gate;
+      },
+      release: () => {
+        made.files.held = null;
+        open();
+      },
+    };
+  }
+
+  it('does not give a planner the memory that is being edited, from the moment that the edit is asked for until it is made, and gives it with its new words after', async () => {
+    const made = await holdable();
+    const maya = made.itemAbout('Maya');
+    expect(made.memory.forPlanner('text my sister')).toContain('Maya');
+    made.hold();
+    const editing = made.memory.store.edit(maya.id, maya.version, 'my sister is called Mia');
+    // The file has not been written, and the memory still holds its old words for the page: they are only not used.
+    expect(made.memory.store.view().items.map((item) => item.text)).toContain(
+      'my sister is called Maya',
+    );
+    expect(made.memory.forPlanner('text my sister')).toBeUndefined();
+    made.release();
+    expect(await editing).toMatchObject({ ok: true, item: { version: 2 } });
+    const block = made.memory.forPlanner('text my sister') ?? '';
+    expect(block).toContain('Mia');
+    expect(block).not.toContain('Maya');
+  });
+
+  it('does not vouch for a block that was given before the edit was asked for, from the moment that it was asked for, and does for the one that is given after it', async () => {
+    const made = await holdable();
+    const block = made.memory.forPlanner('text my sister') ?? '';
+    expect(made.memory.isLive(block)).toBe(true);
+    const maya = made.itemAbout('Maya');
+    made.hold();
+    const editing = made.memory.store.edit(maya.id, maya.version, 'my sister is called Mia');
+    expect(made.memory.isLive(block)).toBe(false);
+    made.release();
+    await editing;
+    expect(made.memory.isLive(block)).toBe(false);
+    const later = made.memory.forPlanner('text my sister') ?? '';
+    expect(later).toContain('Mia');
+    expect(made.memory.isLive(later)).toBe(true);
+  });
+
+  it('gives it again, with its old words, when the edit could not be made', async () => {
+    const made = await holdable();
+    const maya = made.itemAbout('Maya');
+    made.state.isPrivate = true;
+    const editing = made.memory.store.edit(maya.id, maya.version, 'my sister is called Mia');
+    expect(made.memory.forPlanner('text my sister')).toBeUndefined();
+    expect(await editing).toEqual({ ok: false, reason: 'private' });
+    expect(made.memory.forPlanner('text my sister')).toContain('Maya');
+  });
+
+  it('does not give the browser that is being edited, from the moment that the edit is asked for, and gives the one that the new words say', async () => {
+    const made = await holdable();
+    const edge = made.itemAbout('Edge');
+    expect(made.memory.commands.browser()).toEqual({ state: 'known', browser: 'Edge' });
+    made.hold();
+    const editing = made.memory.store.edit(edge.id, edge.version, 'my browser is Chrome');
+    expect(made.memory.commands.browser()).toEqual({ state: 'unknown' });
+    made.release();
+    expect(await editing).toMatchObject({ ok: true });
+    expect(made.memory.commands.browser()).toEqual({ state: 'known', browser: 'Chrome' });
+  });
+});
+
 describe('the memory as the application puts it together: the browser of the user, from what is said to the app that opens', () => {
   // p5-code-review P1: two teachings that are made together both look at what is kept before either is kept: the store looks again at the turn of
   // the change, and the one that comes second is told that a different browser is kept.

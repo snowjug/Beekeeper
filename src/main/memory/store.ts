@@ -77,9 +77,9 @@ export class MemoryStore implements MemoryStorePort {
   /** The end of the operations that are queued: the next one begins when it is over, whatever came of it. */
   private queue: Promise<unknown> = Promise.resolve();
   private changes = 0;
-  /** How many forgets (of one memory or of all of them) were asked for: they count from the moment that they are asked for, and not from the turn of the change. */
+  /** How many forgets (of one memory or of all of them) and edits were asked for: they count from the moment that they are asked for, and not from the turn of the change. */
   private asked = 0;
-  /** The memories that are asked to be forgotten and are not forgotten yet, with how many forgets wait for each. */
+  /** The memories that are asked to be forgotten, or to be edited, and are not yet, with how many such changes wait for each. */
   private readonly forgetting = new Map<string, number>();
   /** How many forgets of all of the memories wait. */
   private forgettingAll = 0;
@@ -93,9 +93,9 @@ export class MemoryStore implements MemoryStorePort {
   }
 
   /**
-   * Goes up with everything that makes the generation go up, and also at the moment that a forget is asked for, which the generation does not
-   * mark until the turn of the forget comes: a block that was made from the memory before is not what the memory is made of any more once what
-   * it holds may be forgotten, and it is not good under a later epoch.
+   * Goes up with everything that makes the generation go up, and also at the moment that a forget or an edit is asked for, which the generation does
+   * not mark until the turn of the change comes: a block that was made from the memory before is not what the memory is made of any more once what
+   * it holds may be forgotten or edited, and it is not good under a later epoch.
    */
   get epoch(): number {
     return this.generation + this.asked;
@@ -116,8 +116,9 @@ export class MemoryStore implements MemoryStorePort {
 
   /**
    * What the memory holds, to be used (given to a planner, read for the browser) and not shown: without the memories that are asked to be
-   * forgotten and are not forgotten yet, and with none when all of them are. A forget that waits behind another change has not been made, but
-   * what it is about is not used while it waits; if it is refused the memories are back.
+   * forgotten or to be edited and are not yet, and with none when all of them are to be forgotten. A forget or an edit that waits behind another
+   * change has not been made, but what it is about is not used while it waits; if it is refused the memories are back, and if an edit is made the
+   * memory is used again with its new words.
    */
   forUse(): MemoryView {
     const view = this.view();
@@ -202,42 +203,61 @@ export class MemoryStore implements MemoryStorePort {
     }
   }
 
-  edit(id: string, version: number, text: string): Promise<MemoryResult<{ item: MemoryItem }>> {
-    return this.locked(async (): Promise<MemoryResult<{ item: MemoryItem }>> => {
-      // No guard, and not refused when the switch is off: see `MemoryStorePort.edit`.
-      if (this.deps.isPrivate()) return refused('private');
-      const items = this.itemsToChange();
-      if ('reason' in items) return items;
-      const found = items.find((item) => item.id === id);
-      if (found === undefined) return refused('not-found');
-      if (found.version !== version) return refused('stale');
-      const shown = cleaned(text);
-      // A secret is told first, as it is for what is said to remember: it is what must not be kept, and whatever else is wrong with the words comes second.
-      if (namesSecret(shown) || redactString(shown) !== shown) return refused('secret');
-      // The words that it has already: nothing to change, nothing to write, no version to move, nobody to tell.
-      if (shown === found.text) return { ok: true, item: found };
-      // A typed memory is only as good as its words: what its new words still state is read again, and what they do not state is not kept.
-      // A memory that was not typed stays as it is, whatever its new words say.
-      const typed = found.key === undefined ? null : typedMemoryOf(shown);
-      const { key: _key, value: _value, ...plain } = found;
-      const item: MemoryItem = {
-        ...plain,
-        version: found.version + 1,
-        text: shown,
-        updatedAt: this.deps.now(),
-        ...(typed !== null && typed.key === found.key
-          ? { key: typed.key, value: typed.value }
-          : {}),
-      };
-      // What the file will hold is what the file accepts: the words are one line of 300 characters at most, as the words of a new memory are, and
-      // the version is one that it takes (that of a memory that has been edited a million times is not).
-      if (!MemoryItemSchema.safeParse(item).success) return refused('invalid');
-      const next = items.map((one) => (one === found ? item : one));
-      if (sizeOf(next) > MEMORY_LIMITS.fileBytes) return refused('full');
-      // Whatever was made from the old words and is still under way is no longer good, so that is said before the file is changed.
-      this.changes += 1;
-      return this.put(next, { ok: true, item });
-    });
+  async edit(
+    id: string,
+    version: number,
+    text: string,
+  ): Promise<MemoryResult<{ item: MemoryItem }>> {
+    // From now on, and not from the turn of the change, as for a forget: what is asked to be edited is not used while the change waits, and is used
+    // again when it is over, with its new words if the edit was made and with its old ones if it was not.
+    this.asked += 1;
+    this.forgetting.set(id, (this.forgetting.get(id) ?? 0) + 1);
+    try {
+      return await this.locked(() => this.edited(id, version, text));
+    } finally {
+      const waiting = (this.forgetting.get(id) ?? 1) - 1;
+      if (waiting > 0) this.forgetting.set(id, waiting);
+      else this.forgetting.delete(id);
+    }
+  }
+
+  /** What an edit does when its turn comes. */
+  private async edited(
+    id: string,
+    version: number,
+    text: string,
+  ): Promise<MemoryResult<{ item: MemoryItem }>> {
+    // No guard, and not refused when the switch is off: see `MemoryStorePort.edit`.
+    if (this.deps.isPrivate()) return refused('private');
+    const items = this.itemsToChange();
+    if ('reason' in items) return items;
+    const found = items.find((item) => item.id === id);
+    if (found === undefined) return refused('not-found');
+    if (found.version !== version) return refused('stale');
+    const shown = cleaned(text);
+    // A secret is told first, as it is for what is said to remember: it is what must not be kept, and whatever else is wrong with the words comes second.
+    if (namesSecret(shown) || redactString(shown) !== shown) return refused('secret');
+    // The words that it has already: nothing to change, nothing to write, no version to move, nobody to tell.
+    if (shown === found.text) return { ok: true, item: found };
+    // A typed memory is only as good as its words: what its new words still state is read again, and what they do not state is not kept.
+    // A memory that was not typed stays as it is, whatever its new words say.
+    const typed = found.key === undefined ? null : typedMemoryOf(shown);
+    const { key: _key, value: _value, ...plain } = found;
+    const item: MemoryItem = {
+      ...plain,
+      version: found.version + 1,
+      text: shown,
+      updatedAt: this.deps.now(),
+      ...(typed !== null && typed.key === found.key ? { key: typed.key, value: typed.value } : {}),
+    };
+    // What the file will hold is what the file accepts: the words are one line of 300 characters at most, as the words of a new memory are, and
+    // the version is one that it takes (that of a memory that has been edited a million times is not).
+    if (!MemoryItemSchema.safeParse(item).success) return refused('invalid');
+    const next = items.map((one) => (one === found ? item : one));
+    if (sizeOf(next) > MEMORY_LIMITS.fileBytes) return refused('full');
+    // Whatever was made from the old words and is still under way is no longer good, so that is said before the file is changed.
+    this.changes += 1;
+    return this.put(next, { ok: true, item });
   }
 
   async forgetAll(snapshot?: string): Promise<MemoryResult> {
