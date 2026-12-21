@@ -332,8 +332,13 @@ export class AgentRuntime {
     const { jobs } = parsed.data;
     const pending: Pending = { delegations: 0, calls: 0 };
     const planned: Array<Draft | StepOutcome> = [];
+    // The tool calls that are left are shared between the parts that can use them: a bee that has no tool (the Memory Bee) takes none, and is not among those that share, whatever its place in the call.
+    const roles = this.deps.roles();
+    const usesCalls = (job: DelegateArgs): boolean =>
+      roles.some((role) => role.id === job.bee && role.budget.maxToolCalls > 0);
     for (const [at, job] of jobs.entries()) {
-      const made = await this.plan(run, counted, job, signal, pending, jobs.length - at, true);
+      const share = Math.max(1, jobs.slice(at).filter(usesCalls).length);
+      const made = await this.plan(run, counted, job, signal, pending, share, true);
       // A part that cannot be handed over, or that was stopped, ends the call before anything has begun. One that needs no bee (the Memory Bee with nothing to say) is answered already.
       if ('status' in made && made.status !== 'done') return made;
       planned.push(made);
@@ -464,7 +469,7 @@ export class AgentRuntime {
       }
       if (!mayRead(role, found)) {
         return refused(
-          `The ${role.name} works with the internet, so it is not given what another bee found on this PC. Say what it needs in the note, in your own words.`,
+          `The ${role.name} works with the internet, so what another bee found on this PC cannot be passed to it by name. Hand that part to a bee that stays on this PC, or do it yourself.`,
         );
       }
       results.push(found);

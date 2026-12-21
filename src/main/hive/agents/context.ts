@@ -4,8 +4,10 @@
  * exactly what the first one said, as data in a block of its own, and not what the Queen made of it. It is made for one run of the Queen and kept in memory only: it holds no
  * words but those of the answers (already cut and cleaned of hidden characters), and it is gone when the task is.
  *
- * Who may be given what is decided here, in code: a bee that goes on the internet is never given what a bee that does not found out on this PC (its files, its notes, what runs on
- * it, what the user asked Beekeeper to remember), because what such a bee asks of a service on the internet must not be able to carry it. Everything else may be passed on.
+ * Who may be given what is decided here, in code: a bee that goes on the internet is never handed, by name, what a bee that does not found out on this PC (its files, its notes, what runs on
+ * it, what the user asked Beekeeper to remember), because what such a bee asks of a service on the internet must not be able to carry it. Everything else may be passed on. This is the
+ * wall of the named channel and no more: the note of the planning model is its own words, and the same model holds the answers and has the same tools on the internet itself, so a note is
+ * not checked against what the bees found (it is scanned for orders like any text that a model writes).
  */
 import type { AgentRole, RoleId } from '@shared/hive/agents/roles';
 

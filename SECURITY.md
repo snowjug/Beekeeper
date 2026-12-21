@@ -887,7 +887,7 @@ architecture is built around "renderers cannot do anything the main process has 
   `guardian:rollbacks` and `guardian:undo` are for no other window and take nothing but the id of one change; there is no tool of a model for it, so injected text
   can never put anything back, nor make Beekeeper do it. An undo is a change like any other: refused in read-only mode (looked at when it is asked for, again when its
   turn comes, again after the thing was looked at, and at each call that it makes, so that a mode that comes on while the volume is being put back ends it there and says
-  that only part of it may be back), held to the places that Guardian protects
+  that only part of it may be back; a volume that was put back only part of the way, the level and not yet the mute, counts as still to be finished, and the second try sets the mute and not the level again), held to the places that Guardian protects
   (both ends of a moved file), written to the audit log before anything is done ("no audit, no action"; nothing is written of what it was about in a private
   session), run under the emergency stop from the moment that it is asked for (a stop reaches an undo that waits behind another, and the changes of a task that were
   not begun yet), one at a time, and once. Before it changes anything it asks the thing whether it is as the step left it (the volume and
@@ -930,7 +930,7 @@ architecture is built around "renderers cannot do anything the main process has 
   most that a task may call, so that what the bees used is not there for her to use again; its time never past what is
   left of hers) and the time that it waits for you is not the task's. A task that handed a part over keeps nothing for the draft of a workflow, which would leave the part out.
   What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: a bee
-  does not work the screen yet (no screen tool is in any bee's kit), the bees do not run beside each other, and a bee's answer is data for the Queen to weigh and not proof
+  does not work the screen yet (no screen tool is in any bee's kit), only the bees that look and change nothing run beside each other (AG-11: a ceiling of "look only" and no screen kit), and a bee's answer is data for the Queen to weigh and not proof
   that the thing was done.
 - **The tools of the families reach a bee only through its kits, and the one fix of the PC doctor is the Queen's (AG-06).** The PC doctor and the tools of this PC are families of
   tools that other parts of the app hand to the Queen. A tool is in a bee's hands only when a kit names it (`src/shared/hive/agents/kits.ts`: deny by default, and a test fails
@@ -961,8 +961,10 @@ architecture is built around "renderers cannot do anything the main process has 
   used for nothing else), and a bee is given the answer that a name stands for in a block that its own task made (a random boundary, the same scan for orders as for any text that
   a bee reads, a finding taints the whole request) under words that say that it is data; what a bee that was stopped had not finished saying is not kept. The rule that keeps what
   is learned outside apart from what is known on this PC (no bee has both kits) holds here too, in code: a bee whose role has the internet is given only what a bee that has it found
-  (`mayRead`), so the Scout Bee cannot be handed the Worker Bee's file names or the Memory Bee's memories whatever the Queen asks, and the refusal is in words of ours and says nothing
-  of what was found. Nothing is passed unless the Queen names it, and nothing outside the task can be named.
+  (`mayRead`), so the Scout Bee cannot be handed the Worker Bee's file names or the Memory Bee's memories by name whatever the Queen asks, and the refusal is in words of ours (it does not tell the Queen to carry the answer across in her own words) and says nothing
+  of what was found. Nothing is passed unless the Queen names it, and nothing outside the task can be named. What the wall does not do: the note of the planning model is its own words, and
+  the same model holds the answers and has the same tools on the internet itself, so a note is not checked against what the bees found (it is scanned for orders, like any text that a model
+  writes, and the tool tells the Queen not to put what was found on this PC in the note of a bee that uses the internet).
 - **Bees work at the same time only when they look and change nothing, and a call is checked whole before any of them begins (AG-11).** `delegate_many` hands two or three parts over (the
   schema takes no fewer and no more, and the same part schema as `delegate`). `mayRunBeside` (a ceiling of "look only" and no screen kit) is the rule, held in the runtime and not only in
   what the tool offers: one desktop and one mouse, so a bee that changes things on the PC or works the screen is refused beside another, whatever the Queen's model sends. Every part is

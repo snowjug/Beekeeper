@@ -526,6 +526,88 @@ describe('putting a change back', () => {
     ]);
   });
 
+  it('forgets a private change whose undo waits for its turn or is under way when the session ends, as soon as that undo is over, however it ends', async () => {
+    const note = {
+      verify: vi.fn<VerifyFn>(() => Promise.resolve('as-left')),
+      undo: vi.fn<UndoFn>(() => Promise.resolve()),
+    };
+    const { registry, volume, state, stop } = harness({
+      handlers: (base) => ({ ...base, 'note-added': note }),
+    });
+    registry.record({ kind: 'note-added', data: { noteId: 'public' } });
+    state.isPrivate = true;
+    registry.record({ kind: 'volume', data: VOLUME });
+    registry.record({ kind: 'note-added', data: { noteId: 'private' } });
+    state.isPrivate = false;
+    let release: (verdict: Verdict) => void = () => undefined;
+    volume.verify.mockImplementationOnce(
+      () =>
+        new Promise<Verdict>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const running = registry.undo('r2');
+    const waiting = registry.undo('r3');
+    await vi.waitFor(() => expect(volume.verify).toHaveBeenCalled());
+
+    // The private session ends while the one is looked at and the other waits: neither is taken from under the undo, and both are to go.
+    registry.forgetPrivate();
+    expect(registry.list().map((view) => [view.id, view.state])).toEqual([
+      ['r3', 'undoing'],
+      ['r2', 'undoing'],
+      ['r1', 'ready'],
+    ]);
+    stop.trigger('esc');
+    release('as-left');
+    expect(await running).toMatchObject({ ok: false, reason: 'stopped' });
+    expect(await waiting).toMatchObject({ ok: false, reason: 'stopped' });
+
+    // Neither stays on the list, and nothing of it can be asked for again; a change that was not private is as it was.
+    expect(registry.list().map((view) => view.id)).toEqual(['r1']);
+    expect(await registry.undo('r3')).toMatchObject({ ok: false, reason: 'unknown' });
+    expect(note.undo).not.toHaveBeenCalled();
+  });
+
+  it('forgets a private change that is put back after its session has ended: it is not left on the list as undone', async () => {
+    const { registry, volume, state } = harness();
+    state.isPrivate = true;
+    registry.record({ kind: 'volume', data: VOLUME });
+    state.isPrivate = false;
+    let release: () => void = () => undefined;
+    volume.undo.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const running = registry.undo('r1');
+    await vi.waitFor(() => expect(volume.undo).toHaveBeenCalled());
+    registry.forgetPrivate();
+    release();
+
+    expect(await running).toMatchObject({ ok: true });
+    expect(registry.list()).toEqual([]);
+  });
+
+  it('leaves a change that is not private on the list when an undo of it is under way as the session ends', async () => {
+    const { registry, volume } = harness();
+    registry.record({ kind: 'volume', data: VOLUME });
+    let release: () => void = () => undefined;
+    volume.undo.mockImplementationOnce(
+      () =>
+        new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+    );
+    const running = registry.undo('r1');
+    await vi.waitFor(() => expect(volume.undo).toHaveBeenCalled());
+    registry.forgetPrivate();
+    release();
+
+    expect(await running).toMatchObject({ ok: true });
+    expect(registry.list().map((view) => [view.id, view.state])).toEqual([['r1', 'undone']]);
+  });
+
   it('says that the same change is not put back twice at once', async () => {
     const { registry, volume } = harness();
     registry.record({ kind: 'volume', data: VOLUME });

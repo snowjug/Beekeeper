@@ -135,6 +135,9 @@ describe('what one bee hands to the next', () => {
     expect(outcome.status).toBe('refused');
     expect(outcome.observation).toContain('works with the internet');
     expect(outcome.observation).not.toContain('buy milk');
+    // It does not tell the Queen to carry the answer across in her own words: a note is hers, and is not checked against what the bees found.
+    expect(outcome.observation).not.toContain('own words');
+    expect(outcome.observation).toContain('stays on this PC');
     expect(w.begun).toHaveLength(before);
     expect(w.requests).toHaveLength(1);
   });
