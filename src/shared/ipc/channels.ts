@@ -11,6 +11,7 @@ import { HIVE_EVENTS, HIVE_INVOKE } from './areas/hive.channels';
 import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
+import { WORKFLOWS_EVENTS, WORKFLOWS_INVOKE } from './areas/workflows.channels';
 
 type Roles = readonly WindowRole[];
 
@@ -39,6 +40,7 @@ export const INVOKE_CHANNELS = {
   ...HIVE_INVOKE,
   ...DRIVE_INVOKE,
   ...MEMORY_INVOKE,
+  ...WORKFLOWS_INVOKE,
 
   // app
   'app:info': ALL,
@@ -128,6 +130,7 @@ export const EVENT_CHANNELS = {
   ...HIVE_EVENTS,
   ...DRIVE_EVENTS,
   ...MEMORY_EVENTS,
+  ...WORKFLOWS_EVENTS,
 
   'theme:changed': ALL,
   'settings:changed': SETTINGS_READERS,

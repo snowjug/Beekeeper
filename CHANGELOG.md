@@ -249,6 +249,20 @@ All notable changes to Beekeeper are documented here. The format follows
   see. A memory that sets something (`my browser is Edge`) says so under its words, and when the new words no longer say it the page says that the
   memory is no longer used for that. The buttons are off in a private session. Built and tested against a simulated page: the look, an input
   method and a screen reader are for Windows, see ME-10 and UX-12 in `docs/WINDOWS-VERIFICATION.md`.
+- **Workflows: steps that you keep from a task, and that run only when you confirm them (Settings > Workflows, off until you turn it on).** When a task
+  goes well, the button **Keep as a workflow** on its card keeps the steps of it that can be in a workflow (opening an app or a site, a search, the volume
+  and the brightness, a timer, a note, a sum and a few more: nothing that works the screen, closes or removes something, or sends a word that a model
+  wrote), after a window of Windows has shown each of them with the name that the workflow will have and how many steps of the task were left out. The
+  page has a **Run** button for each workflow (with fields for what its parameters ask), and pressing it opens a window of Windows that shows every step as
+  its tool says it, in as many pages as it takes and without cutting any of it (a workflow that would take more than twelve pages is not run), with
+  **Cancel** as the button that Enter, Esc and the close box press: only the button that does the thing, in the last page, starts it. What the workflow
+  wrote (its name, a note, an address) is shown on lines that begin with `| `, so that it cannot be mistaken for what Beekeeper says. One such window is
+  open at a time for the whole app; Esc, `stop`, a private session or turning the workflows off closes it, and a workflow that was changed or deleted
+  meanwhile is not run: what was shown is compared with what is there in the same instant in which the run begins. Every step then goes through Guardian
+  as any other step does, under the ceiling of the workflow, and the audit log says only the id of the workflow and "Workflow step 3: set_volume". A
+  history of the runs (which workflow, when, how long, how each step went, and no word of what a step said) is kept only if you turn it on, and none of it
+  is kept or run in a private session. Nothing runs by itself. The window itself, its size and its default button are for Windows to show: see LE-03 in
+  `docs/WINDOWS-VERIFICATION.md`.
 - **Look for files and folders in plain words (Settings > Tools, off until you turn it on).** Say or type "find PDFs about taxes from last month in my
   downloads", "find large videos", "find files named budget" or "where are my tax documents": Beekeeper reads the words by rules (no model, no network:
   the name, a kind of file such as photos, spreadsheets or PDFs, when it changed, how big it is, and which of your Documents, Desktop, Downloads and
@@ -321,9 +335,10 @@ All notable changes to Beekeeper are documented here. The format follows
   hidden or look-alike characters, accents and `\u` escapes in the name. Not read, and said in SECURITY.md: the anchor, the tag or the header of a block that stands before the value of a name whose
   value has to be six characters (`api_key: |` and the lines below it). Nothing is kept through this test, so what it misses is not in a log: that is the job of the plain-words rule above.
 - **"Forget that" after an answer about nothing forgets nothing.** With one memory kept, "what do you remember", then "remember that" with nothing after it (or words that the memory
-  refused, or a secret), then "forget that" forgot the memory of the list. After an answer that is about no memory (words that were not understood or refused, read-only mode, a
-  private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it) "that" is nothing, and the numbers of the list that was shown
-  are still its numbers ("forget number 1"); asking what you remember again makes the list "that" again.
+  refused, or a secret), then "forget that" forgot the memory of the list. After an answer that is about no memory (words that were not understood or refused, a number that is not on the
+  list or that has no list, a forget that read-only mode refused, a private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it)
+  "that" is nothing, and the numbers of the list that was shown are still its numbers ("forget number 1"); asking what you remember again makes the list "that" again. This is made
+  for every answer in one place, so that an answer added later cannot leave "that" as an earlier one made it, and an answer that changes nothing no longer tells Esc that a change has begun.
 - **Circle to Search says when another model took over.** When a model in the cloud answers a circled picture because the model on this PC failed, the overlay says so, in the words
   of the bar and before the answer, with the two models by their names and the reason. It still does not say which model answered when none took over, and never shows a model name, an address or a key.
 - The log no longer repeats what a request was about. A command that failed used to write the name, the address, the

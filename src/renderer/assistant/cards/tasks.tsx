@@ -10,6 +10,7 @@ import {
   type TaskState,
   type TaskView,
 } from '@shared/hive/task';
+import type { WorkflowSaveTaskRefusal } from '@shared/hive/workflowPage';
 import { Button } from '@renderer/components/Button';
 import { Icon, type IconName } from '@renderer/components/Icon';
 import { useController } from '../context';
@@ -276,6 +277,95 @@ function Question({
   );
 }
 
+/**
+ * What the card says of a task that was not kept as a workflow, for each answer of the closed list. Nothing is said when the user did not go on in the window of Windows: they pressed Cancel and know it.
+ * None of it repeats a word that the task or a failure wrote.
+ */
+export const KEEP_WORDS: Readonly<Record<WorkflowSaveTaskRefusal, string | null>> = {
+  off: 'Workflows are off, so the task was not kept. Turn them on in Settings > Workflows.',
+  private: 'A private session is on, so the task was not kept.',
+  busy: 'A window that asks you something is open already, so the task was not kept.',
+  'no-task': 'This task can no longer be kept as a workflow.',
+  nothing: 'Nothing that this task did can be in a workflow.',
+  'not-runnable': 'This task would not run as a workflow, so it was not kept.',
+  'too-long': 'This workflow is too long to confirm in the windows of Windows, so it was not kept.',
+  declined: null,
+  changed: 'What you were asked about is not what is there any more, so the task was not kept.',
+  full: 'You have as many workflows as Beekeeper keeps. Delete one in Settings > Workflows first.',
+  unreadable: 'The file of your workflows cannot be read right now, so the task was not kept.',
+  failed: 'The task could not be written to your disk, so it was not kept.',
+  unknown: 'It is not known whether the task was kept. Look in Settings > Workflows.',
+  unavailable: 'Something went wrong, so the task was not kept.',
+};
+
+/**
+ * Keeps a task that went well as a workflow. The card only names itself: the main process makes the draft from what it kept of the task, shows every step in a window of Windows and keeps it only when the
+ * user confirms there, so this card says that the window is waiting, and afterwards whether it was kept. It has the button only for a task that the main process says can be kept (`saveable`).
+ */
+function KeepAsWorkflow({ taskId }: { taskId: string }) {
+  const controller = useController();
+  const [waiting, setWaiting] = useState(false);
+  const [kept, setKept] = useState(false);
+  const [said, setSaid] = useState<string | null>(null);
+  const [back, setBack] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+
+  // The window of Windows had the focus while it was open: it goes back to the button once the card has drawn it enabled again (a disabled button cannot take it).
+  useEffect(() => {
+    if (!back) return;
+    const target = button.current;
+    if (target !== null && !target.disabled) target.focus();
+    setBack(false);
+  }, [back]);
+
+  const keep = async (): Promise<void> => {
+    setWaiting(true);
+    setSaid(null);
+    try {
+      const answer = await controller.keepTask(taskId);
+      if (answer.ok) setKept(true);
+      else setSaid(KEEP_WORDS[answer.reason]);
+    } finally {
+      setWaiting(false);
+      setBack(true);
+    }
+  };
+
+  return (
+    <div className="mt-2.5 flex flex-col gap-1.5">
+      {kept ? null : (
+        <div className="flex">
+          <Button
+            ref={button}
+            size="sm"
+            variant="ghost"
+            icon="bolt"
+            disabled={waiting}
+            onClick={() => void keep()}
+          >
+            Keep as a workflow
+          </Button>
+        </div>
+      )}
+      {waiting ? (
+        <p role="status" className="text-[12px] text-fg-muted">
+          Waiting for you in the window of Windows that shows the steps.
+        </p>
+      ) : null}
+      {kept ? (
+        <p role="status" className="text-[12.5px] text-fg-muted">
+          Kept as a workflow. You find it in Settings &gt; Workflows.
+        </p>
+      ) : null}
+      {said === null || waiting ? null : (
+        <p role="status" className="text-[12.5px] text-fg-muted">
+          {said}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /** Adds to the request while the task runs; the Queen reads it before her next move. */
 function ChangeRequest({ taskId }: { taskId: string }) {
   const controller = useController();
@@ -429,6 +519,7 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
           <ChangeRequest taskId={task.id} />
         </div>
       )}
+      {finished && task.saveable === true ? <KeepAsWorkflow taskId={task.id} /> : null}
       {task.model === undefined ? null : (
         <p className="mt-2 text-[12px] text-fg-faint [overflow-wrap:anywhere]">
           Planned by {task.model}

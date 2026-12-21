@@ -5,8 +5,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LlmProviderSchema } from '@shared/ai/settings';
 import type { Card, ConfirmCard, StatusCard } from '@shared/cards';
 import { taskCardOf, type TaskView, type TimelineStep } from '@shared/hive/task';
+import type { WorkflowSaveTaskAnswer } from '@shared/hive/workflowPage';
 import { App } from '@renderer/assistant/App';
-import { TaskCardView, elapsedText, statusLine } from '@renderer/assistant/cards/tasks';
+import { KEEP_WORDS, TaskCardView, elapsedText, statusLine } from '@renderer/assistant/cards/tasks';
 import { ControllerContext } from '@renderer/assistant/context';
 import { AssistantController } from '@renderer/assistant/controller';
 import { describeCard, useAssistantStore } from '@renderer/assistant/store';
@@ -508,8 +509,14 @@ describe('a bar that comes back while a task went on', () => {
   });
 });
 
-function renderCard(task: TaskView, taken: () => boolean = () => true) {
+function renderCard(
+  task: TaskView,
+  taken: () => boolean = () => true,
+  keep: (taskId: string) => Promise<WorkflowSaveTaskAnswer> = () =>
+    Promise.resolve({ ok: true, id: 'wf-000001', kept: 'saved' }),
+) {
   const controller = {
+    keepTask: vi.fn(keep),
     controlTask: vi.fn(() => Promise.resolve()),
     amendTask: vi.fn((_id: string, _text: string) => Promise.resolve(true)),
     answerTask: vi.fn((_id: string, _questionId: number, _text: string | null) =>
@@ -1092,5 +1099,111 @@ describe('the words of a task', () => {
     ).toBe('Open app\u2026');
     expect(statusLine(view({ question: 'Which?' }))).toBe('Waiting for your answer');
     expect(statusLine(view({ state: 'succeeded' }))).toBe('');
+  });
+});
+
+describe('the card of a task that went well, and the button that keeps it as a workflow', () => {
+  const DONE = view({ state: 'succeeded', answer: 'Done.', endedAt: START + 9 });
+  const BUTTON = 'Keep as a workflow';
+
+  it('has the button only for a finished task that the main process says can be kept', () => {
+    renderCard({ ...DONE, saveable: true });
+    expect(screen.getByRole('button', { name: BUTTON })).toBeEnabled();
+  });
+
+  it.each([
+    ['a task that was not told to be saveable', DONE],
+    ['a task that runs, whatever it is told', view({ saveable: true })],
+    ['a task that did not go well', view({ state: 'failed', endedAt: START + 9 })],
+  ])('has no button for %s', (_what, task) => {
+    renderCard(task);
+    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+  });
+
+  it('names the card and nothing else, says that a window of Windows is waiting, and says that the task was kept when the main process says so', async () => {
+    const user = userEvent.setup();
+    let answer: (value: WorkflowSaveTaskAnswer) => void = () => undefined;
+    const controller = renderCard(
+      { ...DONE, saveable: true },
+      () => true,
+      () => new Promise<WorkflowSaveTaskAnswer>((resolve) => (answer = resolve)),
+    );
+    await user.click(screen.getByRole('button', { name: BUTTON }));
+    expect(controller.keepTask).toHaveBeenCalledTimes(1);
+    expect(controller.keepTask).toHaveBeenCalledWith('t1');
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Waiting for you in the window of Windows that shows the steps.',
+    );
+    expect(screen.getByRole('button', { name: BUTTON })).toBeDisabled();
+    act(() => answer({ ok: true, id: 'wf-000001', kept: 'saved' }));
+    expect(
+      await screen.findByText('Kept as a workflow. You find it in Settings > Workflows.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: BUTTON })).toBeNull();
+  });
+
+  it('says nothing when the user did not go on, and the button is there for another try, with the focus put back on it once the window of Windows is closed', async () => {
+    const user = userEvent.setup();
+    let answer: (value: WorkflowSaveTaskAnswer) => void = () => undefined;
+    renderCard(
+      { ...DONE, saveable: true },
+      () => true,
+      () => new Promise<WorkflowSaveTaskAnswer>((resolve) => (answer = resolve)),
+    );
+    await user.click(screen.getByRole('button', { name: BUTTON }));
+    // The window of Windows has the focus while it is open. A button that was disabled cannot be blurred in jsdom, so another element takes it.
+    const elsewhere = document.createElement('button');
+    document.body.append(elsewhere);
+    elsewhere.focus();
+    expect(screen.getByRole('button', { name: BUTTON })).not.toHaveFocus();
+    act(() => answer({ ok: false, reason: 'declined' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: BUTTON })).toBeEnabled());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.getByRole('button', { name: BUTTON })).toHaveFocus();
+    elsewhere.remove();
+  });
+
+  it.each(
+    (Object.entries(KEEP_WORDS) as Array<[keyof typeof KEEP_WORDS, string | null]>).filter(
+      ([, words]) => words !== null,
+    ),
+  )('says in words why the task was not kept when the answer is %s', async (reason, words) => {
+    const user = userEvent.setup();
+    renderCard(
+      { ...DONE, saveable: true },
+      () => true,
+      () => Promise.resolve({ ok: false, reason }),
+    );
+    await user.click(screen.getByRole('button', { name: BUTTON }));
+    expect(await screen.findByText(words as string)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: BUTTON })).toBeEnabled();
+  });
+});
+
+describe('asking the main process to keep a task', () => {
+  it('names the task of the card in the channel for it, and nothing else', async () => {
+    const bar = await startBar({
+      'workflows:saveTask': () => ({ ok: true, id: 'wf-000001', kept: 'saved' }),
+    });
+    await expect(bar.controller.keepTask('t1')).resolves.toEqual({
+      ok: true,
+      id: 'wf-000001',
+      kept: 'saved',
+    });
+    expect(bar.inputsOf('workflows:saveTask')).toEqual([{ taskId: 't1' }]);
+    bar.stop();
+  });
+
+  it('answers that something went wrong, and does not throw, when the request fails', async () => {
+    const bar = await startBar({
+      'workflows:saveTask': () => {
+        throw new Error('The workflows could not do that.');
+      },
+    });
+    await expect(bar.controller.keepTask('t1')).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    bar.stop();
   });
 });
