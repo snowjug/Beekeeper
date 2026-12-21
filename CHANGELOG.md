@@ -249,10 +249,33 @@ All notable changes to Beekeeper are documented here. The format follows
   see. A memory that sets something (`my browser is Edge`) says so under its words, and when the new words no longer say it the page says that the
   memory is no longer used for that. The buttons are off in a private session. Built and tested against a simulated page: the look, an input
   method and a screen reader are for Windows, see ME-10 and UX-12 in `docs/WINDOWS-VERIFICATION.md`.
+- **Look for files and folders in plain words (Settings > Tools, off until you turn it on).** Say or type "find PDFs about taxes from last month in my
+  downloads", "find large videos", "find files named budget" or "where are my tax documents": Beekeeper reads the words by rules (no model, no network:
+  the name, a kind of file such as photos, spreadsheets or PDFs, when it changed, how big it is, and which of your Documents, Desktop, Downloads and
+  Pictures folders), says back what it understood, and lists the files and folders that match, the closest name first. "Open 2" opens the second one
+  (a document, a picture, sound or video: never a program) and "show 3 in explorer" shows it, or a folder, in File Explorer. It reads names, sizes and
+  dates only, builds no index and keeps nothing; the folders are those that tasks may already look in, and a place that Guardian protects, a link, or
+  what Windows keeps out of sight is never listed. A task of the Queen has the same search as the tool `search_files`, which asks Guardian in words that
+  the code writes from the request. Search by what is inside a file is not built. Built and tested with a simulated disk, never run on Windows: see
+  TO-02 in `docs/WINDOWS-VERIFICATION.md`.
+- **A new page, Settings > Tools, for the everyday tools of this PC** (one switch so far, for files; each tool has its own, and every one is off), and a
+  seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
   the network or the error log of this PC (the PC doctor's reads, which come in the next versions) needs its own permission, like the screen,
   the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
-  or **Always**. The plain figures that "system info" and "battery" give need none. The audit log records a change of it like the others.
+  or **Always**. The question says that what is found is told to the AI model that plans the task. The plain figures that "system info" and
+  "battery" give need none. The audit log records a change of it like the others.
+- **The PC doctor (Settings > Doctor, off until you turn it on).** When you say that your PC is slow, a task can check it (after Guardian has asked, once, for what
+  runs on this PC) with two tools of the planner. It reads how busy the processors are, the memory in use, the room on your drives, how long it has been since a
+  restart and which programs use the most (what each holds in memory, as Task Manager shows it under Memory, and its share of the processors), and says what looks
+  wrong with the figures that it stands on: memory almost full, the processor busy, a drive almost full, a PC that was not restarted for weeks. Each finding names
+  its evidence (`mem.used`, `prog.chrome`, `disk.c`). Where closing a program would help it offers to, and the question that you answer is made from what was
+  measured (the program, what it would do, what it may cost) and not from anything that a model wrote: a model can only take an offer up by its number. The program
+  is asked to close the way its own window does; when it does not, ending it by force is a second question of its own. After a fix the PC is given a moment and
+  measured again, and the answer says whether the figures moved, or that it cannot tell; a fix that did not work or was cut off is said so, and is not tried again.
+  Windows itself, its security, the desktop and Beekeeper are never offered and never closed. Built and tested against fakes and, for the helper scripts, a real
+  PowerShell 7 that is not Windows (the closing script was run against real processes, and leaves alone any process that is not the one that was measured); none of
+  it has run on Windows: see DO-06, DO-12, DO-13 and DO-14 in `docs/WINDOWS-VERIFICATION.md`.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**

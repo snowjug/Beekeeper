@@ -503,9 +503,25 @@ architecture is built around "renderers cannot do anything the main process has 
   do, the new request may need it, so it may be asked once more), and only one task runs at a time.
 - **What runs on this PC has a permission of its own.** The look of a task at the programs that run, the startup items, the
   services, the network and the error log (the PC doctor, which comes in the next versions) is the step kind `system.inspect`, which
-  needs the permission **What runs on this PC** (Settings > Guardian: never, ask for each task, always; it asks by default) and is
+  needs the permission **What runs on this PC** (Settings > Guardian: never, ask for each task, always; it asks by default; the question says that
+  what is found is told to the AI model that plans the task) and is
   asked of the gate like any other look. The plain figures of "system info" and "battery" (`system.info`) need none. A change of the
   permission is written to the audit log with the others.
+- **The PC doctor reads numbers, and closes only what it measured.** Its helper scripts (`resources/scripts/doctor-*.ps1`) are ASCII, read the processors and the
+  processes from WMI classes (which are called the same in every language of Windows), and print numbers and, for what they could not read, one word of a closed
+  list (denied, unavailable, timeout, ...), never the text of an error, which can hold a path or a name. Each reply is held to a strict shape before anything is made
+  of it (a field that is not named is refused), and the name of a program is used only when it is a plain name (letters, digits, blanks and a few marks, on one
+  line, at most 60 characters, nothing that cannot be seen or that turns the text round). The doctor may do one thing to a program: ask it to close, or, as a second
+  question, end it by force. Each is a step of Guardian of its own kind (`app.close`, `app.forceClose`), always asked, with the program named in the target so that the
+  rules for apps hold; the question is made from the offer that was made when the PC was measured, and a model can only name an offer by its number (`^f\d{1,4}$`):
+  it can not name a program, a process or a way. An offer belongs to one task, can be taken up once, stays good for half an hour, is void when a newer check is
+  made or the doctor is switched off, and only one fix runs at a time in the whole program. The closing script holds each process to what was measured: its id, its
+  name (sent as hexadecimal, so that no name can be read as a part of the command line) and the moment that it began; a process that is not that (Windows uses
+  an id again) is left alone, and the script never closes itself. The programs that the commands never close (Windows, its security, Beekeeper) are never offered, and
+  are refused again before the script is started, whoever asks; the desktop shell (File Explorer) is among them, though a command may be told to close it: a program that
+  the doctor picked by a figure is not a program that you named. The audit log says what kind of step
+  it was in fixed words and never names the program. What was found is kept in memory for the task and forgotten when it ends, when the doctor is switched off and
+  when Beekeeper ends.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -781,6 +797,25 @@ architecture is built around "renderers cannot do anything the main process has 
   main process and not in the window, so a window cannot lift any of them: it can only say yes to what was asked. A
   system dialog for every irreversible step would put even that yes out of the reach of a window, at the cost of a
   dialog for each of them; Beekeeper does not do that now, and says so here.
+- **Everyday tools (HiveTools): the search for files and folders.** It is off until you turn it on (Settings > Tools); the
+  switch is read again by the one service that the bar and the Queen both end in (the bar's "find ..." and the tool
+  `search_files`), so no way in can forget to ask, and so is Settings > Guardian > Your files: "never" is never, for the bar as
+  well as for a task. A request in plain words is read by rules, with no model (`parseFileQuery`: name words, kinds, a time, a
+  size, one of the folders), and is told back in words that the code writes from it; for a task, the question that Guardian
+  asks says that and not the words that a model sent, and the audit log gets "Look for files and folders" and not what was
+  looked for. The search is the walk of the file port that every file step uses (only your document folders, never a place
+  that Guardian protects, never a link, never what Windows keeps out of sight, at most five folders deep, 20,000 entries and
+  300 matches), with the same stop at every await; it reads names, sizes and dates and opens no file. Folders are listed as
+  well as files, and a folder is shown in File Explorer and never opened. "Show in Explorer" is checked by the port as "open"
+  is (the folder, the links, the places that Guardian protects, the hidden attribute, again, whatever it was told), and not
+  done once the task was stopped. What was found is shown as text and never as markup: every name and path is in a code span
+  (a name that reads as a link, a picture, a heading or `www.example.com` shows as the name, which a test holds to the library that
+  draws the cards), with what cannot be seen taken out of it. "open 2" and "show 3 in explorer" mean the numbers of the answer
+  right before them, for ten minutes, and the paths are taken from the list that the bar itself kept in memory, never from a
+  window: the bar does not hand a path to the main process. They are not claimed when the words are those of a task of the screen
+  ("show me where the File menu is"), nor of a search of the web ("search for pictures of cats"). The history keeps what was
+  asked and the first line of the answer ("Found 3 matches. PDF files named "taxes", in Downloads."), never a name of a file.
+  Read-only mode lets the search through (it changes nothing) and refuses "open N". Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

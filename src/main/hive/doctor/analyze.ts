@@ -14,6 +14,7 @@ import {
 } from '@shared/hive/doctor/readings';
 import {
   formatBytes,
+  formatDuration,
   formatPercent,
   programName,
   slug,
@@ -273,9 +274,94 @@ function cpuRule(input: AnalysisInput, cpuId: string): RuleOutput | null {
   };
 }
 
+/** A drive's room, as one finding: the drive is low when it has little left and little left of what it holds. */
+function diskSeverity(freeBytes: number, totalBytes: number): Severity | null {
+  const limits = THRESHOLDS.disk;
+  const freePercent = (freeBytes / totalBytes) * 100;
+  if (
+    freeBytes < limits.criticalBytes ||
+    (freePercent < limits.problemPercent && freeBytes < limits.problemBytes)
+  ) {
+    return 'problem';
+  }
+  if (freePercent < limits.warnPercent && freeBytes < limits.warnBytes) return 'warning';
+  return null;
+}
+
+/** "C:" as a person says it to a voice: "C". */
+const spokenDrive = (drive: string): string => drive.replace(':', '');
+
 /**
- * The findings of what was read, with the drafts of the fixes that would help. The figures that a person asks about (memory, processor) are recorded whether or
- * not anything is wrong with them, so that "nothing looks wrong" can say what it looked at.
+ * One finding for each drive that is running out of room, with the room as evidence for every drive that was read. Nothing is offered: what takes the room is for the
+ * user to look at (the doctor does not delete files), and the summary says where.
+ */
+function diskRules(input: AnalysisInput, at: number): RuleOutput[] {
+  const outputs: RuleOutput[] = [];
+  for (const disk of input.health?.disks ?? []) {
+    if (!finite(disk.totalBytes) || !finite(disk.freeBytes) || disk.totalBytes <= 0) continue;
+    const letter = disk.drive.slice(0, 1).toLowerCase();
+    if (!/^[a-z]$/.test(letter)) continue;
+    const freePercent = (disk.freeBytes / disk.totalBytes) * 100;
+    const evidenceId = input.book.cite({
+      id: `disk.${letter}`,
+      kind: 'metric',
+      label: `Drive ${disk.drive} free space`,
+      value: `${formatBytes(disk.freeBytes)} of ${formatBytes(disk.totalBytes)} (${formatPercent(freePercent)})`,
+      at,
+    });
+    const severity = diskSeverity(disk.freeBytes, disk.totalBytes);
+    if (severity === null) continue;
+    const title =
+      severity === 'problem'
+        ? `Drive ${disk.drive} is almost full`
+        : `Drive ${disk.drive} is getting full`;
+    outputs.push({
+      finding: {
+        id: `disk-low.${letter}`,
+        rule: 'disk-low',
+        severity,
+        title,
+        summary: `Only ${formatBytes(disk.freeBytes)} of ${formatBytes(disk.totalBytes)} is free (${formatPercent(freePercent)}). Windows needs room to work in, and a drive this full slows the PC down. What takes the room is for you to look at: Settings > System > Storage shows it.`,
+        spoken: `${title}: ${formatPercent(freePercent).replace('%', ' percent')} is free on drive ${spokenDrive(disk.drive)}.`,
+        evidence: [evidenceId],
+      },
+      drafts: [],
+    });
+  }
+  return outputs;
+}
+
+/** How long the PC has been on, as evidence, and a note when it has been on for a long time without a restart: a shutdown that is fast does not restart Windows. */
+function uptimeRule(input: AnalysisInput, at: number): RuleOutput | null {
+  const uptime = input.health?.uptimeSeconds;
+  if (!finite(uptime) || uptime < 0) return null;
+  const evidenceId = input.book.cite({
+    id: 'sys.uptime',
+    kind: 'metric',
+    label: 'On for',
+    value: `${formatDuration(uptime)} since the last restart`,
+    at,
+  });
+  if (uptime < THRESHOLDS.uptime.note) return null;
+  const severity: Severity = uptime >= THRESHOLDS.uptime.warn ? 'warning' : 'info';
+  const title = 'The PC has not been restarted for a while';
+  return {
+    finding: {
+      id: 'restart-due',
+      rule: 'restart-due',
+      severity,
+      title,
+      summary: `It has been on for ${formatDuration(uptime)} without a restart. A restart clears what builds up in the memory and lets updates finish. A shutdown that is fast does not count as one.`,
+      spoken: `${title}: it has been on for ${formatDuration(uptime)}.`,
+      evidence: [evidenceId],
+    },
+    drafts: [],
+  };
+}
+
+/**
+ * The findings of what was read, with the drafts of the fixes that would help. The figures that a person asks about (memory, processor, the room on the drives, how long the
+ * PC has been on) are recorded whether or not anything is wrong with them, so that "nothing looks wrong" can say what it looked at.
  */
 export function analyze(input: AnalysisInput): RuleOutput[] {
   const at = input.health?.at ?? 0;
@@ -313,5 +399,8 @@ export function analyze(input: AnalysisInput): RuleOutput[] {
     const found = cpuRule(input, cpuId);
     if (found !== null) outputs.push(found);
   }
+  outputs.push(...diskRules(input, at));
+  const restart = uptimeRule(input, at);
+  if (restart !== null) outputs.push(restart);
   return outputs;
 }

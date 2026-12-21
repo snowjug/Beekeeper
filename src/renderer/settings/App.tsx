@@ -3,6 +3,7 @@ import { useRef, type ComponentType } from 'react';
 import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { ToastHost } from '@renderer/components/Toast';
+import { ToolsSection } from '@renderer/tools/ToolsSection';
 import { useController, useSettingsStore } from './context';
 import { PANEL_ID, tabId, type SettingsPage } from './lib/nav';
 import { AboutSection } from './sections/AboutSection';
@@ -10,6 +11,7 @@ import { AiSection } from './sections/AiSection';
 import { CaptureSection } from './sections/CaptureSection';
 import { CircleSection } from './sections/CircleSection';
 import { DictationSection } from './sections/DictationSection';
+import { DoctorSection } from './sections/DoctorSection';
 import { GeneralSection } from './sections/GeneralSection';
 import { GuardianSection } from './sections/GuardianSection';
 import { HotkeysSection } from './sections/HotkeysSection';
@@ -28,9 +30,11 @@ const SECTION_VIEWS: Record<SettingsPage, ComponentType> = {
   circle: CircleSection,
   capture: CaptureSection,
   dictation: DictationSection,
+  tools: ToolsSection,
   ai: AiSection,
   memory: MemorySection,
   privacy: PrivacySection,
+  doctor: DoctorSection,
   guardian: GuardianSection,
   updates: UpdatesSection,
   about: AboutSection,

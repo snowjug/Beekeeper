@@ -9,12 +9,14 @@ const PATCH_SECTIONS = [
   'circle',
   'capture',
   'dictation',
+  'tools',
   'ai',
   'privacy',
   'guardian',
   'updates',
   'onboarding',
   'memory',
+  'doctor',
 ] as const satisfies readonly PatchSection[];
 
 function assignPatch<S extends PatchSection>(

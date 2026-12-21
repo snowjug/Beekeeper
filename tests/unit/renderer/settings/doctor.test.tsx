@@ -1,0 +1,170 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { LlmProvider } from '@shared/ai/settings';
+import { DoctorSection } from '@renderer/settings/sections/DoctorSection';
+import {
+  asPatch,
+  clearToasts,
+  makeView,
+  renderWithController,
+  startController,
+  type StartOptions,
+} from './support';
+
+afterEach(clearToasts);
+
+const TOOL_MODEL: LlmProvider = {
+  id: 'ollama',
+  label: 'Ollama',
+  baseUrl: 'http://localhost:11434/v1',
+  model: 'llama3.1',
+  tier: 'fast',
+  tools: true,
+  vision: false,
+  price: null,
+  enabled: true,
+};
+
+type View = Parameters<NonNullable<Parameters<typeof makeView>[0]>>[0];
+
+async function mount(configure: (view: View) => void = () => undefined, extra: StartOptions = {}) {
+  const h = await startController({ ...extra, view: makeView(configure), section: 'doctor' });
+  const ui = renderWithController(<DoctorSection />, h.controller);
+  return { h, ...ui };
+}
+
+const toggle = () => screen.getByRole('switch', { name: 'Let tasks check this PC' });
+
+describe('PC doctor page', () => {
+  it('is off at a fresh install, and says in plain words what it reads, what it asks, how it checks and what it never touches', async () => {
+    const { h } = await mount();
+    expect(toggle()).not.toBeChecked();
+    expect(screen.getByRole('heading', { level: 1, name: 'PC doctor' })).toBeInTheDocument();
+    for (const title of [
+      'What it reads',
+      'What it asks first',
+      'How it checks',
+      'What it never touches',
+      'Where what it finds goes',
+    ]) {
+      expect(screen.getByText(title)).toBeInTheDocument();
+    }
+    // The page does not promise what the doctor does not do: it says that it does not read files, the screen or what is typed.
+    expect(
+      screen.getByText(
+        /does not read your files, your screen, your browsing or anything that you type/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/cloud it leaves this PC/)).toBeInTheDocument();
+    // Nothing is said of a thing that is switched on while it is off.
+    expect(screen.queryByText(/Tasks are off, so this does nothing yet/)).toBeNull();
+    h.stop();
+  });
+
+  it('turns on with one key of one section, and nothing else is changed', async () => {
+    const { h } = await mount();
+    await userEvent.setup().click(toggle());
+    expect(h.inputsOf('settings:update').map(asPatch)).toEqual([{ doctor: { enabled: true } }]);
+    expect(h.main.view.doctor.enabled).toBe(true);
+    expect(toggle()).toBeChecked();
+    h.stop();
+  });
+
+  it('turns off the same way', async () => {
+    const { h } = await mount((view) => {
+      view.doctor.enabled = true;
+      view.ai.agentEnabled = true;
+      view.ai.llmProviders = [TOOL_MODEL];
+    });
+    expect(toggle()).toBeChecked();
+    await userEvent.setup().click(toggle());
+    expect(h.inputsOf('settings:update').map(asPatch)).toEqual([{ doctor: { enabled: false } }]);
+    h.stop();
+  });
+
+  it('says that it does nothing while tasks are off, with the way to turn them on', async () => {
+    const { h } = await mount((view) => {
+      view.doctor.enabled = true;
+      view.ai.agentEnabled = false;
+    });
+    expect(screen.getByText(/Tasks are off, so this does nothing yet/)).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open AI' }));
+    expect(h.controller.store.getState().section).toBe('ai');
+    h.stop();
+  });
+
+  it('says that there is no model to plan with when tasks are on and no model can use tools', async () => {
+    const { h } = await mount((view) => {
+      view.doctor.enabled = true;
+      view.ai.agentEnabled = true;
+      view.ai.llmProviders = [];
+    });
+    expect(screen.getByText(/No model that can use tools is switched on/)).toBeInTheDocument();
+    expect(screen.queryByText(/Tasks are off/)).toBeNull();
+    h.stop();
+  });
+
+  it('says nothing of tasks or of models when all is in order, and the doctor is on', async () => {
+    const { h } = await mount((view) => {
+      view.doctor.enabled = true;
+      view.ai.agentEnabled = true;
+      view.ai.llmProviders = [TOOL_MODEL];
+    });
+    expect(screen.queryByText(/Tasks are off/)).toBeNull();
+    expect(screen.queryByText(/No model that can use tools/)).toBeNull();
+    expect(screen.queryByText(/Guardian is set to Never/)).toBeNull();
+    expect(screen.queryByText(/Read-only mode is on/)).toBeNull();
+    h.stop();
+  });
+
+  it('says that a task cannot look at the PC when Guardian is set to Never for what runs on it, and goes to Guardian', async () => {
+    const { h } = await mount((view) => {
+      view.doctor.enabled = true;
+      view.ai.agentEnabled = true;
+      view.ai.llmProviders = [TOOL_MODEL];
+      view.guardian.diagnosticsAccess = 'deny';
+    });
+    expect(
+      screen.getByText(/Guardian is set to Never for “What runs on this PC”/),
+    ).toBeInTheDocument();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Open Guardian' }));
+    expect(h.controller.store.getState().section).toBe('guardian');
+    h.stop();
+  });
+
+  it('says that nothing will be closed when read-only mode is on, or when Guardian only suggests', async () => {
+    const readOnly = await mount((view) => {
+      view.doctor.enabled = true;
+      view.ai.agentEnabled = true;
+      view.ai.llmProviders = [TOOL_MODEL];
+      view.guardian.readOnly = true;
+    });
+    expect(screen.getByText(/Read-only mode is on in Guardian/)).toBeInTheDocument();
+    expect(screen.getByText(/it will not\s+close anything for you/)).toBeInTheDocument();
+    readOnly.h.stop();
+    readOnly.unmount();
+
+    const suggest = await mount((view) => {
+      view.doctor.enabled = true;
+      view.ai.agentEnabled = true;
+      view.ai.llmProviders = [TOOL_MODEL];
+      view.guardian.autonomy = 'suggest';
+    });
+    expect(screen.getByText(/“Suggest only” is on in Guardian/)).toBeInTheDocument();
+    suggest.h.stop();
+  });
+
+  it('shows none of these notices while it is off, whatever else is set', async () => {
+    const { h } = await mount((view) => {
+      view.doctor.enabled = false;
+      view.ai.agentEnabled = false;
+      view.guardian.diagnosticsAccess = 'deny';
+      view.guardian.readOnly = true;
+    });
+    for (const text of [/Tasks are off/, /Guardian is set to Never/, /Read-only mode is on/]) {
+      expect(screen.queryByText(text)).toBeNull();
+    }
+    h.stop();
+  });
+});

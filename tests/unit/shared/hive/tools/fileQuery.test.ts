@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   describeFileQuery,
   matchesFileQuery,
+  matchesName,
   parseFileQuery,
+  rankName,
+  refineFileQuery,
   type FileQuery,
 } from '@shared/hive/tools/fileQuery';
 import { extensionsOfKind, FILE_KIND_NAMES, kindOfFileName } from '@shared/hive/tools/fileKinds';
@@ -173,6 +176,21 @@ describe('what a request may come to at most', () => {
     for (const word of query.words) expect(word.length).toBeLessThanOrEqual(40);
   });
 
+  it('reads a word as it is seen: what cannot be seen in it is no part of it', () => {
+    expect(parse('bud\u200bget').words).toEqual(['budget']);
+    expect(parse('\u202ebudget\u2066').words).toEqual(['budget']);
+    expect(parse('fin\u00adal report').words).toEqual(['final', 'report']);
+  });
+
+  it('keeps a word of letters outside ASCII whole, in whichever case it was typed', () => {
+    expect(parse('Caf\u00C9 men\u00FC').words).toEqual(['caf\u00E9', 'men\u00FC']);
+    expect(parse('\u043E\u0442\u0447\u0451\u0442 2025').words).toEqual([
+      '\u043E\u0442\u0447\u0451\u0442',
+      '2025',
+    ]);
+    expect(parse('files named \u65E5\u672C\u8A9E').words).toEqual(['\u65E5\u672C\u8A9E']);
+  });
+
   it('is empty for words that say nothing, and does not throw for anything', () => {
     for (const text of [
       '',
@@ -220,6 +238,41 @@ describe('whether a file is what a request asks for', () => {
     expect(matchesFileQuery(query, entry('Final REPORT.docx'))).toBe(true);
     expect(matchesFileQuery(query, entry('report.docx'))).toBe(false);
     expect(matchesFileQuery(parse('docx'), entry('notes.docx'))).toBe(true);
+  });
+
+  it('does not tell a Latin letter from the same letter with an accent, in a name that is composed or in pieces', () => {
+    expect(matchesName(parse('cafe menu'), 'Caf\u00E9 Men\u00FC.txt')).toBe(true);
+    expect(matchesName(parse('caf\u00E9'), 'cafe.txt')).toBe(true);
+    expect(matchesName(parse('resume'), 'r\u00E9sum\u00E9 2026.pdf')).toBe(true);
+    // The name as some disks keep it: the e, and the accent after it.
+    expect(matchesName(parse('caf\u00E9'), 'Cafe\u0301 menu.txt')).toBe(true);
+    expect(matchesName(parse('cafe'), 'Cafe\u0301 menu.txt')).toBe(true);
+    expect(matchesName(parse('cafe'), 'cofe.txt')).toBe(false);
+  });
+
+  it('keeps the marks of letters that are not Latin: they make other letters and other words', () => {
+    expect(
+      matchesName(parse('\u043C\u043E\u0438'), '\u043C\u043E\u0439 \u0444\u0430\u0439\u043B.txt'),
+    ).toBe(false);
+    expect(
+      matchesName(parse('\u043C\u043E\u0439'), '\u041C\u043E\u0439 \u0444\u0430\u0439\u043B.txt'),
+    ).toBe(true);
+    // Hindi: \u0915\u093F (ki) and \u0915\u0940 (kee) are not one word.
+    expect(
+      matchesName(parse('\u0915\u093F\u0924\u093E\u092C'), '\u0915\u0940\u0924\u093E\u092C.txt'),
+    ).toBe(false);
+    expect(
+      matchesName(parse('\u0915\u093F\u0924\u093E\u092C'), '\u0915\u093F\u0924\u093E\u092C.txt'),
+    ).toBe(true);
+  });
+
+  it('ranks a name by the letters of the words, and a name that is the words with an accent is the whole name too', () => {
+    expect(rankName(parse('cafe'), 'Caf\u00E9.txt')).toBe(rankName(parse('cafe'), 'Cafe.txt'));
+    // The words as they were typed, accent and all, come to the same.
+    expect(rankName(parse('caf\u00E9'), 'Cafe.txt')).toBe(rankName(parse('cafe'), 'Cafe.txt'));
+    expect(rankName(parse('cafe'), 'Caf\u00E9.txt')).toBeGreaterThan(
+      rankName(parse('cafe'), 'My Caf\u00E9 menu.txt'),
+    );
   });
 
   it('holds a file to its kind, its time and its size, each end of them as written', () => {
@@ -283,5 +336,67 @@ describe('the kinds of file', () => {
         seen.set(extension, kind);
       }
     }
+  });
+});
+
+describe('a request that is given filters as well as words', () => {
+  it('adds the kind to the extensions that the words already asked for, and the folder replaces the one that the words named', () => {
+    const query = refineFileQuery(parse('pdfs in documents'), {
+      kind: 'image',
+      folder: 'downloads',
+    });
+    expect(query.kinds).toEqual(['image']);
+    expect(query.extensions).toEqual(['.pdf', ...extensionsOfKind('image')]);
+    expect(query.root).toBe('downloads');
+    expect(query.include).toBe('files');
+  });
+
+  it('takes a day as the start of that day in the time zone of the PC: changed after it, and before it', () => {
+    const query = refineFileQuery(parse('budget'), {
+      changedAfter: '2026-11-02',
+      changedBefore: '2026-11-09',
+    });
+    expect(query.modifiedAfter).toBe(day(2026, 11, 2));
+    expect(query.modifiedBefore).toBe(day(2026, 11, 9));
+    // What the filters say replaces what the words said.
+    expect(
+      refineFileQuery(parse('budget from last year'), { changedAfter: '2026-11-02' }).modifiedAfter,
+    ).toBe(day(2026, 11, 2));
+  });
+
+  it.each(['2026-02-31', '2026-13-01', 'yesterday', '', '2026-1-1', '20261102'])(
+    'ignores "%s", which is no day',
+    (text) => {
+      const query = refineFileQuery(parse('budget'), { changedAfter: text, changedBefore: text });
+      expect(query.modifiedAfter).toBeUndefined();
+      expect(query.modifiedBefore).toBeUndefined();
+    },
+  );
+
+  it('takes sizes in megabytes, and makes a request about a size one about files', () => {
+    const query = refineFileQuery(parse('budget'), { largerThanMB: 1.5, smallerThanMB: 20 });
+    expect(query.minBytes).toBe(Math.round(1.5 * MB));
+    expect(query.maxBytes).toBe(20 * MB);
+    expect(query.include).toBe('files');
+    expect(refineFileQuery(parse('budget'), { largerThanMB: 0 }).minBytes).toBe(0);
+  });
+
+  it('asks only for files or only for folders when told to, unless a kind or a size says that it is about files', () => {
+    expect(refineFileQuery(parse('budget'), { only: 'folders' }).include).toBe('folders');
+    expect(refineFileQuery(parse('budget'), { only: 'files' }).include).toBe('files');
+    expect(refineFileQuery(parse('budget'), { only: 'folders', kind: 'video' }).include).toBe(
+      'files',
+    );
+    expect(refineFileQuery(parse('budget'), { only: 'folders', smallerThanMB: 1 }).include).toBe(
+      'files',
+    );
+    expect(refineFileQuery(parse('budget'), {}).include).toBe('both');
+  });
+
+  it('leaves the request that it was given as it was', () => {
+    const query = parse('budget');
+    const before = JSON.stringify(query);
+    refineFileQuery(query, { kind: 'video', folder: 'desktop', largerThanMB: 5, only: 'files' });
+    expect(JSON.stringify(query)).toBe(before);
   });
 });

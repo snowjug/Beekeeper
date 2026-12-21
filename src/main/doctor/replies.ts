@@ -1,0 +1,258 @@
+/**
+ * What the helper scripts of the doctor say, checked before anything is made of it. A reply is data written by a script on the PC, and what a script read is data
+ * written by someone else (the name of a process): each reply is held to a strict shape (a field that is not named is refused, a number must be a number in the
+ * range that it can be), and a reply that does not fit is no reading, whatever else it says: it is a gap, told by one word. What is made of a good reply is made of
+ * numbers and of names that `programName` keeps, and of nothing else.
+ */
+import { z } from 'zod';
+import {
+  GAP_CODES,
+  GAP_PARTS,
+  MAX_MEMBERS,
+  MAX_PROGRAMS,
+  type Gap,
+  type HealthReading,
+  type ProgramMember,
+  type ProgramReading,
+  type ProgramUse,
+  type Reading,
+} from '@shared/hive/doctor/readings';
+import { programName } from '@shared/hive/doctor/text';
+import type { CloseOutcome } from '../hive/doctor/ports';
+
+const percent = z.number().min(0).max(100);
+const wholeNumber = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
+const epochMs = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
+const GapSchema = z.object({ part: z.enum(GAP_PARTS), code: z.enum(GAP_CODES) }).strict();
+const GapsSchema = z.array(GapSchema).max(10);
+
+const HealthReplySchema = z
+  .object({
+    takenAt: epochMs,
+    cpu: z
+      .object({
+        percent,
+        cores: z.number().int().min(1).max(4096),
+        windowMs: z.number().int().min(0).max(120_000),
+      })
+      .strict()
+      .nullable(),
+    memory: z
+      .object({
+        totalBytes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+        availableBytes: wholeNumber,
+        commitPercent: percent.nullable(),
+      })
+      .strict()
+      .nullable(),
+    disks: z
+      .array(
+        z
+          .object({
+            drive: z.string().regex(/^[A-Za-z]:$/),
+            totalBytes: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+            freeBytes: wholeNumber,
+          })
+          .strict(),
+      )
+      .max(26),
+    uptimeSeconds: z.number().int().min(0).max(3_153_600_000).nullable(),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+/** A clock that disagrees with this one by more than this is not trusted: the reading is stamped with the time here. */
+const CLOCK_SLACK_MS = 10 * 60_000;
+
+function stamp(takenAt: number, now: number): number {
+  return Math.abs(takenAt - now) <= CLOCK_SLACK_MS ? takenAt : now;
+}
+
+const invalid = (part: Gap['part']): Reading<never> => ({
+  status: 'gap',
+  gap: { part, code: 'invalid' },
+});
+
+/** The health of the PC, or why it could not be read. A part that the script could not read is null in it, and said in its gaps. */
+export function parseHealth(data: unknown, now: number): Reading<HealthReading> {
+  const parsed = HealthReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('health');
+  const reply = parsed.data;
+  const gaps: Gap[] = [...reply.gaps];
+
+  let memory: HealthReading['memory'] = null;
+  if (reply.memory !== null) {
+    const { totalBytes, availableBytes, commitPercent } = reply.memory;
+    if (availableBytes <= totalBytes) {
+      memory = {
+        totalBytes,
+        availableBytes,
+        usedPercent: ((totalBytes - availableBytes) / totalBytes) * 100,
+        commitPercent,
+      };
+    } else {
+      gaps.push({ part: 'memory', code: 'invalid' });
+    }
+  }
+
+  const disks = reply.disks.flatMap((disk) =>
+    disk.freeBytes <= disk.totalBytes
+      ? [
+          {
+            drive: disk.drive.toUpperCase(),
+            totalBytes: disk.totalBytes,
+            freeBytes: disk.freeBytes,
+          },
+        ]
+      : [],
+  );
+  if (disks.length < reply.disks.length) gaps.push({ part: 'disks', code: 'invalid' });
+
+  return {
+    status: 'ok',
+    data: {
+      at: stamp(reply.takenAt, now),
+      cpu: reply.cpu,
+      memory,
+      disks,
+      uptimeSeconds: reply.uptimeSeconds,
+      gaps,
+    },
+  };
+}
+
+const ProcessRowSchema = z
+  .object({
+    pid: z.number().int().positive().max(0xffffffff),
+    name: z.string().min(1).max(260),
+    cpu: percent.nullable(),
+    ws: wholeNumber.nullable(),
+    start: epochMs.nullable(),
+    window: z.boolean().nullable(),
+  })
+  .strict();
+
+const ProgramsReplySchema = z
+  .object({
+    takenAt: epochMs,
+    windowMs: z.number().int().min(0).max(120_000),
+    cores: z.number().int().min(1).max(4096),
+    totalMemoryBytes: wholeNumber,
+    processes: z.array(ProcessRowSchema).max(1500),
+    cut: z.boolean(),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+type ProcessRow = z.infer<typeof ProcessRowSchema>;
+
+const sumKnown = (values: ReadonlyArray<number | null>): number | null => {
+  const known = values.flatMap((value) => (value === null ? [] : [value]));
+  return known.length === 0 ? null : known.reduce((sum, value) => sum + value, 0);
+};
+
+/** One program of all the processes that run from one file, as the list shows it. Processes with a window come first among its members, then the biggest. */
+function programOf(name: string, rows: readonly ProcessRow[]): ProgramUse {
+  const ordered = [...rows].sort(
+    (a, b) =>
+      Number(b.window === true) - Number(a.window === true) ||
+      (b.ws ?? 0) - (a.ws ?? 0) ||
+      a.pid - b.pid,
+  );
+  const members: ProgramMember[] = ordered.slice(0, MAX_MEMBERS).map((row) => ({
+    pid: row.pid,
+    startedAt: row.start,
+    hasWindow: row.window === true,
+  }));
+  const cpu = sumKnown(rows.map((row) => row.cpu));
+  return {
+    name,
+    count: rows.length,
+    cpuPercent: cpu === null ? null : Math.min(100, cpu),
+    workingSetBytes: sumKnown(rows.map((row) => row.ws)),
+    hasWindow: rows.some((row) => row.window === true),
+    members,
+    membersCut: rows.length > MAX_MEMBERS,
+  };
+}
+
+/**
+ * The programs that use the PC: the processes grouped by the name of the file that they run from (a name that is not a plain name is no program that the doctor
+ * tells, and its processes are left out), the heaviest first, as many as a reading holds. The list holds the biggest users of the processor and then the biggest
+ * of the memory, so that what a rule looks for in either is in it.
+ */
+export function parsePrograms(data: unknown, now: number): Reading<ProgramReading> {
+  const parsed = ProgramsReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('programs');
+  const reply = parsed.data;
+
+  const groups = new Map<string, { name: string; rows: ProcessRow[] }>();
+  for (const row of reply.processes) {
+    const name = programName(row.name);
+    if (name === null) continue;
+    const key = name.toLowerCase();
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, { name, rows: [row] });
+    else group.rows.push(row);
+  }
+  const all = [...groups.values()].map(({ name, rows }) => programOf(name, rows));
+
+  const byMemory = [...all].sort((a, b) => (b.workingSetBytes ?? 0) - (a.workingSetBytes ?? 0));
+  const byCpu = [...all].sort((a, b) => (b.cpuPercent ?? 0) - (a.cpuPercent ?? 0));
+  const chosen = new Map<string, ProgramUse>();
+  const take = (use: ProgramUse | undefined): void => {
+    if (use !== undefined && chosen.size < MAX_PROGRAMS) chosen.set(use.name.toLowerCase(), use);
+  };
+  // The first half of the list is the processor's, the rest the memory's: whatever one of them holds, the other cannot push it out.
+  const half = Math.floor(MAX_PROGRAMS / 2);
+  byCpu.slice(0, half).forEach(take);
+  byMemory.forEach(take);
+  const programs = [...chosen.values()].sort(
+    (a, b) =>
+      (b.workingSetBytes ?? 0) - (a.workingSetBytes ?? 0) ||
+      (b.cpuPercent ?? 0) - (a.cpuPercent ?? 0) ||
+      a.name.localeCompare(b.name),
+  );
+
+  return {
+    status: 'ok',
+    data: {
+      at: stamp(reply.takenAt, now),
+      windowMs: reply.windowMs,
+      cores: reply.cores,
+      totalMemoryBytes: reply.totalMemoryBytes,
+      programs,
+      cut: reply.cut || all.length > programs.length,
+      gaps: reply.gaps,
+    },
+  };
+}
+
+const CloseReplySchema = z
+  .object({
+    verified: z.number().int().min(0).max(1000),
+    ended: z.number().int().min(0).max(1000),
+    remaining: z.number().int().min(0).max(1000),
+    denied: z.number().int().min(0).max(1000),
+    gone: z.number().int().min(0).max(1000),
+  })
+  .strict()
+  .refine(
+    (reply) => reply.ended + reply.remaining === reply.verified && reply.denied <= reply.verified,
+  );
+
+/**
+ * What came of a request to close, from what the script counted. A reply that does not add up is an answer that cannot be told: what was done is not known.
+ * Nothing was running as measured: nothing was done. Everything that was asked has ended: closed. A fix by force that Windows refused for all that were left:
+ * denied. Anything else that is still running: still running.
+ */
+export function parseClose(data: unknown, mode: 'polite' | 'force'): CloseOutcome {
+  const parsed = CloseReplySchema.safeParse(data);
+  if (!parsed.success) return { status: 'unknown' };
+  const { verified, remaining, denied } = parsed.data;
+  if (verified === 0) return { status: 'not-running' };
+  if (remaining === 0) return { status: 'closed' };
+  if (mode === 'force' && denied > 0 && denied >= remaining) return { status: 'denied' };
+  return { status: 'still-running' };
+}

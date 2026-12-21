@@ -1,0 +1,29 @@
+import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { useSetter, useView } from '@renderer/settings/context';
+import { SectionPage } from '@renderer/settings/ui/SectionPage';
+
+/** Settings > Tools: what the everyday tools of this PC may do. Every switch is off until it is turned on. */
+export function ToolsSection() {
+  const { tools } = useView();
+  const setTools = useSetter('tools');
+
+  return (
+    <SectionPage section="tools">
+      <SettingsGroup
+        title="Files and folders"
+        footer="Everything on this page is off until you turn it on. What a task may do is still decided by Settings > Guardian."
+      >
+        <ToggleRow
+          label="Look for files and folders"
+          description={
+            'Ask for them in plain words in the bar ("find PDFs about taxes from last month in downloads") or in a task. ' +
+            'It looks at the names in your Documents, Desktop, Downloads and Pictures folders, shows what it found and opens a file only when you say so. ' +
+            'Nothing leaves this PC.'
+          }
+          checked={tools.files}
+          onChange={(on) => setTools('files', on)}
+        />
+      </SettingsGroup>
+    </SectionPage>
+  );
+}

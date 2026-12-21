@@ -1,0 +1,76 @@
+/**
+ * The files tools as one service, which the commands of the bar and the tools of the Queen both end in. It is the one place that knows whether the
+ * feature may be used now (the switch of Settings > Tools, and the permission to read files of Settings > Guardian), so that no way in can forget to
+ * ask: a caller that is refused is told why, and the disk is not asked anything.
+ */
+import type { CapabilityMode } from '@shared/guardian/policy';
+import { describeFileQuery, type FileQuery } from '@shared/hive/tools/fileQuery';
+import { win32 } from 'node:path';
+import type { BeforeHandoff } from '../../../commands/types';
+import type { FileSearchPort } from '../ports';
+import type { FilesRefusal, SearchOutcome } from './present';
+
+export type { FilesRefusal, SearchOutcome } from './present';
+
+/** What a call comes to: its answer, or why the feature cannot be used now. */
+export type Attempt<T> = { ok: true; value: T } | { ok: false; reason: FilesRefusal };
+
+export interface FileToolsService {
+  /** Why the files tools cannot be used now, or null when they can. */
+  unavailable(): FilesRefusal | null;
+  /** The folders that are looked in, as full paths. */
+  roots(): readonly string[];
+  search(query: FileQuery, limit: number, signal: AbortSignal): Promise<Attempt<SearchOutcome>>;
+  /** Opens a file that a search found, with the program that Windows opens it in. False when it may not be, or could not. */
+  open(path: string, signal: AbortSignal, beforeHandoff?: BeforeHandoff): Promise<Attempt<boolean>>;
+  /** Shows a file or a folder that a search found in File Explorer. */
+  reveal(path: string, signal: AbortSignal): Promise<Attempt<boolean>>;
+}
+
+export interface FileToolsDeps {
+  files: FileSearchPort;
+  /** The switch of Settings > Tools. */
+  enabled: () => boolean;
+  /** What Settings > Guardian says of reading files: "deny" is no. */
+  fileAccess: () => CapabilityMode;
+}
+
+export function createFileToolsService(deps: FileToolsDeps): FileToolsService {
+  const unavailable = (): FilesRefusal | null =>
+    !deps.enabled() ? 'off' : deps.fileAccess() === 'deny' ? 'denied' : null;
+  const names = (): string[] => deps.files.roots().map((root) => win32.basename(root));
+
+  return {
+    unavailable,
+    roots: () => deps.files.roots(),
+
+    search: async (query, limit, signal) => {
+      const reason = unavailable();
+      if (reason !== null) return { ok: false, reason };
+      const result = await deps.files.search(query, limit, signal);
+      return {
+        ok: true,
+        value: {
+          query,
+          description: describeFileQuery(query),
+          found: result.found,
+          truncated: result.truncated,
+          searched: result.searched,
+          places: names(),
+        },
+      };
+    },
+
+    open: async (path, signal, beforeHandoff) => {
+      const reason = unavailable();
+      if (reason !== null) return { ok: false, reason };
+      return { ok: true, value: await deps.files.open(path, signal, beforeHandoff) };
+    },
+
+    reveal: async (path, signal) => {
+      const reason = unavailable();
+      if (reason !== null) return { ok: false, reason };
+      return { ok: true, value: await deps.files.reveal(path, signal) };
+    },
+  };
+}

@@ -36,6 +36,7 @@ const ADAPTER_FOLDERS = [
   'src/main/wake',
   'src/main/speech',
   'src/main/windows',
+  'src/main/doctor',
   'src/main/app',
   'src/main/index',
 ] as const;
