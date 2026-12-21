@@ -10,9 +10,9 @@ import { Guardian, type GateRequest, type GuardTask } from '@main/guardian/gate'
 import { EmergencyStop } from '@main/guardian/stop';
 import type { PlanControl, PlanEvent } from '@main/hive/queen/planner';
 import type { StepOutcome, ToolRunner } from '@main/hive/tools/executor';
-import { runWorkflow, WORKFLOW_ANSWERS } from '@main/hive/workflows/runner';
+import { runWorkflow, WORKFLOW_ANSWERS, type RunSummary } from '@main/hive/workflows/runner';
 import type { ApprovedRun } from '@main/hive/workflows/approvals';
-import { createFakeLogger } from '../../commands/helpers';
+import { createFakeLogger, loggedText } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
 
@@ -103,9 +103,13 @@ function setup(
     proceed?: () => Promise<boolean>;
     elapsed?: () => number;
     maxMillis?: number;
+    now?: () => number;
+    onEnd?: (summary: RunSummary) => void;
   } = {},
 ) {
   const calls: ToolCall[] = [];
+  const summaries: RunSummary[] = [];
+  const logger = createFakeLogger();
   const events: PlanEvent[] = [];
   const tasks: GuardTask[] = [];
   const runTool: ToolRunner = (call, task) => {
@@ -130,14 +134,19 @@ function setup(
       {
         runTool,
         newId: () => `call-${(ids += 1)}`,
-        logger: createFakeLogger(),
+        logger,
         maxMillis: options.maxMillis ?? 600_000,
         digestOf: (w) => workflowDigest(w, sha256),
+        ...(options.now === undefined ? {} : { now: options.now }),
+        onEnd: (summary) => {
+          summaries.push(summary);
+          options.onEnd?.(summary);
+        },
       },
       control,
       (event) => events.push(event),
     );
-  return { run, calls, events, tasks, task, controller, requests };
+  return { run, calls, events, tasks, task, controller, requests, summaries, logger };
 }
 
 describe('the run of a workflow', () => {
@@ -577,5 +586,186 @@ describe('the run of a workflow, with the real gate', () => {
     const written = JSON.stringify(audit.recent(20));
     expect(written).toContain('Workflow step 1: open_app');
     expect(written).not.toContain('with the plan');
+  });
+});
+
+// Phase 6, P6-C2: how a run ended and how each step went, in the words of the closed lists of the history, handed on once when the run is over.
+describe('the record that a run hands on when it is over', () => {
+  const three = (): Workflow =>
+    workflowOf([
+      step('a', 'open_app', { name: 'a' }),
+      step('b', 'open_app', { name: 'b' }),
+      step('c', 'open_app', { name: 'c' }),
+    ]);
+  const notReached = (...ids: string[]) =>
+    ids.map((stepId) => ({ stepId, result: 'not-reached', durationMs: 0 }));
+
+  it('says every step of a run that went well, with how long each took by the clock, and ends it as done', async () => {
+    let clock = 1_000;
+    const { run, summaries } = setup({
+      now: () => clock,
+      runTool: (call, _task, index) => {
+        clock += [5, 12.6, 30][index] ?? 0;
+        return Promise.resolve(outcome({ tool: call.name }));
+      },
+    });
+    await run(approved(three()));
+    expect(summaries).toEqual([
+      {
+        ending: 'done',
+        steps: [
+          { stepId: 'a', result: 'done', durationMs: 5 },
+          { stepId: 'b', result: 'done', durationMs: 13 },
+          { stepId: 'c', result: 'done', durationMs: 30 },
+        ],
+      },
+    ]);
+  });
+
+  it.each([
+    ['declined', 'declined', 'declined'],
+    ['denied', 'denied', 'refused'],
+    ['refused', 'refused', 'refused'],
+    ['failed', 'failed', 'failed'],
+    ['stopped', 'stopped', 'stopped'],
+  ] as const)(
+    'ends at the first step that is %s as a step that is %s, and a run that ended as %s, with the step after it not reached',
+    async (status, result, ending) => {
+      const { run, summaries } = setup({
+        runTool: (call, _task, index) =>
+          Promise.resolve(outcome({ tool: call.name, status: index === 1 ? status : 'done' })),
+      });
+      await run(approved(three()));
+      expect(summaries).toEqual([
+        {
+          ending,
+          steps: [
+            { stepId: 'a', result: 'done', durationMs: expect.any(Number) as number },
+            { stepId: 'b', result, durationMs: expect.any(Number) as number },
+            ...notReached('c'),
+          ],
+        },
+      ]);
+    },
+  );
+
+  it('says that a step whose tool threw failed, with no word of what was thrown', async () => {
+    const { run, summaries } = setup({
+      runTool: () => Promise.reject(new Error('boom: the secret in the message')),
+    });
+    await run(approved(three()));
+    expect(summaries[0]).toMatchObject({
+      ending: 'failed',
+      steps: [{ stepId: 'a', result: 'failed' }, ...notReached('b', 'c')],
+    });
+    expect(JSON.stringify(summaries)).not.toContain('secret');
+  });
+
+  it('ends as stopped when the wait at a pause ends in a cancel, and when the task was stopped meanwhile', async () => {
+    let proceeds = 0;
+    const waited = setup({
+      proceed: () => {
+        proceeds += 1;
+        return Promise.resolve(proceeds < 2);
+      },
+    });
+    await waited.run(approved(three()));
+    expect(waited.summaries[0]).toMatchObject({
+      ending: 'stopped',
+      steps: [{ stepId: 'a', result: 'done' }, ...notReached('b', 'c')],
+    });
+    const stopped = setup({
+      runTool: (call) => {
+        stopped.controller.abort();
+        return Promise.resolve(outcome({ tool: call.name }));
+      },
+    });
+    await stopped.run(approved(three()));
+    expect(stopped.summaries[0]).toMatchObject({
+      ending: 'stopped',
+      steps: [{ stepId: 'a', result: 'done' }, ...notReached('b', 'c')],
+    });
+  });
+
+  it('ends as too-long when the time that it was given is used up, before the next step', async () => {
+    let now = 0;
+    const { run, summaries } = setup({
+      maxMillis: 1_000,
+      elapsed: () => now,
+      runTool: (call) => {
+        now += 600;
+        return Promise.resolve(outcome({ tool: call.name }));
+      },
+    });
+    await run(approved(three()));
+    expect(summaries[0]).toMatchObject({
+      ending: 'too-long',
+      steps: [{ stepId: 'a', result: 'done' }, { stepId: 'b', result: 'done' }, ...notReached('c')],
+    });
+  });
+
+  it.each([
+    [
+      'not-allowed',
+      () => approved(workflowOf([step('a', 'open_app', { name: 'a' }), step('b', 'close_app')])),
+    ],
+    ['not-approved', () => ({ ...approved(three()), digest: 'f'.repeat(64) })],
+    ['not-approved', () => ({ ...approved(three()), semantics: 0 })],
+    [
+      'missing-value',
+      () => {
+        const wf = workflowOf([step('a', 'add_note', { text: { param: 'who' } })], {
+          params: [{ name: 'who', label: 'Whom', type: 'text' }],
+        });
+        return { ...approved(wf, { who: 'Maya' }), values: {} };
+      },
+    ],
+  ] as const)(
+    'ends as %s, with no step reached, for a run that does not begin',
+    async (ending, make) => {
+      const { run, calls, summaries } = setup();
+      const made = make();
+      await run(made);
+      expect(calls).toHaveLength(0);
+      expect(summaries).toEqual([
+        {
+          ending,
+          steps: notReached(...made.workflow.steps.map((one) => one.id)),
+        },
+      ]);
+    },
+  );
+
+  it('is handed on once for each run, and what it throws is of no concern to the run, which ends as it would and says so in the log', async () => {
+    const { run, summaries, logger } = setup({
+      onEnd: () => {
+        throw new Error('the history is gone: C:\\Users\\Priya\\history.json');
+      },
+    });
+    const result = await run(approved(three()));
+    expect(result).toEqual({
+      state: 'succeeded',
+      answer: WORKFLOW_ANSWERS.done(3),
+      steps: 3,
+      toolCalls: 3,
+    });
+    expect(summaries).toHaveLength(1);
+    expect(loggedText(logger)).toContain('could not be handed on');
+    expect(loggedText(logger)).not.toContain('Priya');
+  });
+
+  it('is made of the ids of the steps and the words of the lists, and nothing that the steps said or were given', async () => {
+    const { run, summaries } = setup({
+      runTool: (call) =>
+        Promise.resolve(
+          outcome({ tool: call.name, summary: 'Opened SECRET-NAME', observation: 'SECRET-SEEN' }),
+        ),
+    });
+    await run(
+      approved(
+        workflowOf([step('a', 'add_note', { text: 'SECRET-TEXT' })], { name: 'SECRET-WORKFLOW' }),
+      ),
+    );
+    expect(JSON.stringify(summaries)).not.toMatch(/SECRET/);
   });
 });
