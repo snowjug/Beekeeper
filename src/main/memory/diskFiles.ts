@@ -99,6 +99,8 @@ const realFs: DiskFs = {
  */
 class DiskMemoryFiles implements MemoryFiles {
   private readonly folder: string;
+  /** The names of the temporary files of the writes that are under way: the clean-up of leftovers does not take them for what a write that was cut off left behind. */
+  private readonly writing = new Set<string>();
 
   constructor(
     dir: string,
@@ -117,10 +119,25 @@ class DiskMemoryFiles implements MemoryFiles {
   }
 
   async write(name: MemoryFileName, data: Uint8Array, mayReplace?: () => boolean): Promise<void> {
-    const temp = join(
-      this.folder,
-      `${name}.${Buffer.from(this.deps.random(6)).toString('hex')}.tmp`,
-    );
+    const tempName = `${name}.${Buffer.from(this.deps.random(6)).toString('hex')}.tmp`;
+    // The name is kept from before the file is made to the end of the write, however it ends: a look at the memory that cleans up (`removeStale`) while the write waits, for a
+    // program that has a file open or for the next try of the rename, must not take its file for what a write that was cut off left behind.
+    this.writing.add(tempName);
+    try {
+      await this.putInPlace(name, tempName, data, mayReplace);
+    } finally {
+      this.writing.delete(tempName);
+    }
+  }
+
+  /** Writes the bytes to the temporary file, puts it in place over the file `name`, and keeps what was put in place. */
+  private async putInPlace(
+    name: MemoryFileName,
+    tempName: string,
+    data: Uint8Array,
+    mayReplace?: () => boolean,
+  ): Promise<void> {
+    const temp = join(this.folder, tempName);
     const target = join(this.folder, name);
     try {
       await this.deps.fs.mkdir(this.folder, { recursive: true, mode: FOLDER_MODE });
@@ -160,6 +177,11 @@ class DiskMemoryFiles implements MemoryFiles {
     }
   }
 
+  /**
+   * Removes the temporary files that a write that was cut off left behind (by another process, or by an earlier run), and not the ones of the writes that are under way here:
+   * the look at the memory that cleans up can come while a write waits for a program that has a file open. A file that cannot be removed does not keep the others from being
+   * tried, and the first failure is thrown after them, so that it is tried again at the next look.
+   */
   removeStale(): void {
     let names: string[];
     try {
@@ -169,7 +191,7 @@ class DiskMemoryFiles implements MemoryFiles {
       throw error;
     }
     let failure: { error: unknown } | null = null;
-    for (const name of names.filter((one) => STALE.test(one))) {
+    for (const name of names.filter((one) => STALE.test(one) && !this.writing.has(one))) {
       try {
         this.deps.fs.unlinkSync(join(this.folder, name));
       } catch (error) {

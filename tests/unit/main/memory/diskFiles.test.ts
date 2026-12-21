@@ -14,6 +14,7 @@ import { createMemoryCipher } from '@main/memory/cipher';
 import { createDiskMemoryFiles, type DiskFs, type DiskHandle } from '@main/memory/diskFiles';
 import { MemoryFile } from '@main/memory/memoryFile';
 import { MemoryWriteError, type MemoryFileName } from '@main/memory/ports';
+import { MemoryStore } from '@main/memory/store';
 import type { SecretCipher } from '@main/services/secureKeys';
 import type { MemoryItem } from '@shared/memory/types';
 
@@ -68,7 +69,18 @@ type Op =
 
 const short = (path: string): string => (path === DIR ? '.' : basename(path));
 
-/** A file system in memory that records what it is asked, and that fails where it is told to. */
+const noop = (): void => undefined;
+
+/** A call that waits when it is reached, until the test lets it go on: what a rename that a program that has the file open has not answered yet is. */
+interface Hold {
+  op: Op;
+  on: string | null;
+  reached: () => void;
+  gate: Promise<void>;
+  used: boolean;
+}
+
+/** A file system in memory that records what it is asked, and that fails (or waits) where it is told to. */
 class FakeFs implements DiskFs {
   readonly files = new Map<string, Uint8Array>();
   readonly folders = new Set<string>();
@@ -76,9 +88,37 @@ class FakeFs implements DiskFs {
   readonly made: Array<{ path: string; recursive: boolean; mode: number }> = [];
   private readonly failures: Array<{ op: Op; error: unknown; on: string | null; left: number }> =
     [];
+  private readonly holds: Hold[] = [];
 
   fail(op: Op, error: unknown, options: { on?: string; times?: number } = {}): void {
     this.failures.push({ op, error, on: options.on ?? null, left: options.times ?? Infinity });
+  }
+
+  /**
+   * The next call of `op` (on a path that holds `on`, when that is given) waits, once it was made and logged, until `release` is called; `reached` is settled
+   * when it waits. Only `writeFile`, `sync` and `rename` can wait.
+   */
+  hold(op: Op, on?: string): { reached: Promise<void>; release: () => void } {
+    let reach = noop;
+    let release = noop;
+    const reached = new Promise<void>((done) => {
+      reach = done;
+    });
+    const gate = new Promise<void>((done) => {
+      release = done;
+    });
+    this.holds.push({ op, on: on ?? null, reached: reach, gate, used: false });
+    return { reached, release };
+  }
+
+  private async waitIfHeld(op: Op, path: string): Promise<void> {
+    const hold = this.holds.find(
+      (one) => !one.used && one.op === op && (one.on === null || path.includes(one.on)),
+    );
+    if (hold === undefined) return;
+    hold.used = true;
+    hold.reached();
+    await hold.gate;
   }
 
   seed(name: string, value: string): void {
@@ -155,20 +195,27 @@ class FakeFs implements DiskFs {
       if (this.files.has(path)) throw errno('EEXIST');
       this.files.set(path, new Uint8Array());
       return {
+        // As a file that was removed while it is open: the bytes go where nobody finds them, and the name that is not there any more is the rename's to say.
         writeFile: (data: Uint8Array) =>
-          this.later(() => {
+          this.later(async () => {
             this.act('writeFile', path, `writeFile ${short(path)} ${data.length}`);
-            this.files.set(path, new Uint8Array(data));
+            await this.waitIfHeld('writeFile', path);
+            if (this.files.has(path)) this.files.set(path, new Uint8Array(data));
           }),
-        sync: () => this.later(() => this.act('sync', path, `sync ${short(path)}`)),
+        sync: () =>
+          this.later(async () => {
+            this.act('sync', path, `sync ${short(path)}`);
+            await this.waitIfHeld('sync', path);
+          }),
         close: () => this.later(() => this.act('close', path, `close ${short(path)}`)),
       };
     });
   }
 
   rename(from: string, to: string): Promise<void> {
-    return this.later(() => {
+    return this.later(async () => {
       this.act('rename', from, `rename ${short(from)} -> ${short(to)}`);
+      await this.waitIfHeld('rename', from);
       const bytes = this.files.get(from);
       if (bytes === undefined) throw errno('ENOENT');
       this.files.set(to, bytes);
@@ -195,7 +242,7 @@ class FakeFs implements DiskFs {
   }
 
   /** What a real call is: it is done when it is awaited, and its failure is a rejection and not a throw. */
-  private async later<T>(action: () => T): Promise<T> {
+  private async later<T>(action: () => T | Promise<T>): Promise<T> {
     await Promise.resolve();
     return action();
   }
@@ -224,7 +271,7 @@ class XorSafeStorage implements SecretCipher {
   }
 }
 
-function make(platform: NodeJS.Platform = 'linux') {
+function make(platform: NodeJS.Platform = 'linux', options: { onSleep?: () => void } = {}) {
   const fs = new FakeFs();
   const sleeps: number[] = [];
   let draws = 0;
@@ -232,6 +279,7 @@ function make(platform: NodeJS.Platform = 'linux') {
     fs,
     sleep: (ms) => {
       sleeps.push(ms);
+      options.onSleep?.();
       return Promise.resolve();
     },
     random: (bytes) => {
@@ -836,6 +884,190 @@ describe('createDiskMemoryFiles', () => {
       fs.seed(temp('memory.bin'), 'x');
       fs.fail('unlinkSync', errno('ENOENT'));
       expect(() => files.removeStale()).not.toThrow();
+    });
+  });
+
+  // c-cor 042713 F2 (P1): the look at the memory that cleans up (`store.view()` comes to `removeStale`) took every file that is named like a temporary file of the memory for
+  // what a write that was cut off left behind, the file of a write that waits for a program that has the old file open among them: the rename that came next found no file, and
+  // a write that was answered lost its bytes.
+  describe('while a write is under way', () => {
+    it('does not remove its temporary file, removes what a write that was cut off left behind, and the write puts its file in place when the rename goes on', async () => {
+      const { fs, files } = make();
+      fs.seed('memory.bin', 'the old');
+      fs.seed(temp('memory.bin', 255), 'what a write that was cut off left');
+      const held = fs.hold('rename');
+      const writing = files.write('memory.bin', utf8('the new'));
+      await held.reached;
+      files.removeStale();
+      expect(fs.names()).toEqual(['memory.bin', temp('memory.bin')].sort());
+      held.release();
+      await writing;
+      expect(fs.content('memory.bin')).toBe('the new');
+      expect(fs.names()).toEqual(['memory.bin']);
+    });
+
+    it('keeps the temporary files of two writes that are under way at once, and the end of one does not give back the name of the other', async () => {
+      const { fs, files } = make();
+      const keyHeld = fs.hold('rename', 'memory.key');
+      const binHeld = fs.hold('rename', 'memory.bin');
+      const writingKey = files.write('memory.key', utf8('the key'));
+      const writingBin = files.write('memory.bin', utf8('the memory'));
+      await Promise.all([keyHeld.reached, binHeld.reached]);
+      files.removeStale();
+      expect(fs.names()).toEqual([temp('memory.key', 1), temp('memory.bin', 2)].sort());
+
+      keyHeld.release();
+      await writingKey;
+      files.removeStale();
+      expect(fs.names()).toEqual(['memory.key', temp('memory.bin', 2)].sort());
+
+      binHeld.release();
+      await writingBin;
+      expect(fs.names()).toEqual(['memory.bin', 'memory.key']);
+      expect(fs.content('memory.key')).toBe('the key');
+      expect(fs.content('memory.bin')).toBe('the memory');
+
+      // Both writes are over: a file that has their names is a leftover now.
+      fs.seed(temp('memory.key', 1), 'a leftover');
+      fs.seed(temp('memory.bin', 2), 'a leftover');
+      files.removeStale();
+      expect(fs.names()).toEqual(['memory.bin', 'memory.key']);
+    });
+
+    it('does not remove the temporary file while the write waits to try the rename again, however often the memory is looked at', async () => {
+      let look = noop;
+      const { fs, files, sleeps } = make('linux', { onSleep: () => look() });
+      look = () => files.removeStale();
+      fs.seed('memory.bin', 'the old');
+      fs.fail('rename', errno('EBUSY'), { times: 3 });
+      await files.write('memory.bin', utf8('the new'));
+      expect(sleeps).toEqual([20, 40, 80]);
+      expect(fs.content('memory.bin')).toBe('the new');
+      expect(fs.names()).toEqual(['memory.bin']);
+    });
+
+    it.each(['writeFile', 'sync'] as const)(
+      'does not remove the temporary file while the write is at %s, before it comes to put the file in place',
+      async (op) => {
+        const { fs, files } = make();
+        const held = fs.hold(op);
+        const writing = files.write('memory.bin', utf8('the new'));
+        await held.reached;
+        files.removeStale();
+        expect(fs.names()).toEqual([temp('memory.bin')]);
+        held.release();
+        await writing;
+        expect(fs.content('memory.bin')).toBe('the new');
+        expect(fs.names()).toEqual(['memory.bin']);
+      },
+    );
+
+    it('does not try to remove the file of a write that is under way, and throws the first failure of the others after it tried them all', async () => {
+      const { fs, files } = make();
+      const stuck = temp('memory.bin', 250);
+      const gone = temp('memory.key', 251);
+      fs.seed(stuck, 'x');
+      fs.seed(gone, 'x');
+      const failure = errno('EBUSY');
+      fs.fail('unlinkSync', failure, { on: stuck });
+      const held = fs.hold('rename');
+      const writing = files.write('memory.bin', utf8('the new'));
+      await held.reached;
+      expect(raised(() => files.removeStale())).toBe(failure);
+      expect(fs.log.filter((line) => line.startsWith('unlinkSync'))).toEqual([
+        `unlinkSync ${stuck}`,
+        `unlinkSync ${gone}`,
+      ]);
+      expect(fs.names()).toEqual([stuck, temp('memory.bin')].sort());
+      held.release();
+      await writing;
+      expect(fs.names()).toEqual(['memory.bin', stuck].sort());
+    });
+
+    describe('gives the name of its temporary file back when it ends, however it ends, so that the next look removes what is left of the file', () => {
+      const ends: Array<[string, (fs: FakeFs) => void, string]> = [
+        ['the bytes cannot be written', (fs) => fs.fail('writeFile', errno('ENOSPC')), 'io'],
+        ['the file cannot be put in place', (fs) => fs.fail('rename', errno('ENOSPC')), 'io'],
+        [
+          'the file stays in use for all of the waits',
+          (fs) => fs.fail('rename', errno('EPERM')),
+          'io',
+        ],
+      ];
+
+      it.each(ends)('when %s', async (_what, setUp, kind) => {
+        const { fs, files } = make();
+        setUp(fs);
+        fs.fail('unlink', errno('EBUSY'));
+        expect(await rejection(files.write('memory.bin', utf8('x')))).toMatchObject({ kind });
+        expect(fs.names()).toEqual([temp('memory.bin')]);
+        files.removeStale();
+        expect(fs.names()).toEqual([]);
+      });
+
+      it('when the one who writes says no', async () => {
+        const { fs, files } = make();
+        fs.fail('unlink', errno('EBUSY'));
+        expect(await rejection(files.write('memory.bin', utf8('x'), () => false))).toMatchObject({
+          kind: 'refused',
+        });
+        expect(fs.names()).toEqual([temp('memory.bin')]);
+        files.removeStale();
+        expect(fs.names()).toEqual([]);
+      });
+    });
+
+    it('lets a write that waits for its rename end as it was answered when the memory is looked at meanwhile, and goes on trying a leftover that cannot be removed at every look', async () => {
+      const fs = new FakeFs();
+      const leftover = temp('memory.bin', 255);
+      fs.seed(leftover, 'an older memory, sealed with the key that is still in place');
+      fs.fail('unlinkSync', errno('EBUSY'), { on: leftover, times: 4 });
+      let draws = 0;
+      const file = new MemoryFile({
+        files: createDiskMemoryFiles(DIR, {
+          fs,
+          sleep: () => Promise.resolve(),
+          random: (bytes) => {
+            draws += 1;
+            return new Uint8Array(bytes).fill(draws);
+          },
+          now: () => NOW,
+          platform: 'linux',
+        }),
+        cipher: createMemoryCipher(new XorSafeStorage()),
+        random: (bytes) => randomBytes(bytes),
+      });
+      const store = new MemoryStore({
+        file,
+        newId: () => 'item-000001',
+        now: () => NOW,
+        enabled: () => true,
+        isPrivate: () => false,
+      });
+      const tried = (): number => fs.log.filter((line) => line === `unlinkSync ${leftover}`).length;
+
+      // The first look cannot remove the leftover (a program has it open), and says so.
+      expect(store.view()).toMatchObject({ state: 'absent' });
+      expect(tried()).toBe(1);
+      expect(file.leftover()).toBe(true);
+
+      // A write waits for the rename of its key, and the page looks at the memory.
+      const held = fs.hold('rename', 'memory.key');
+      const remembering = store.remember('I like tea');
+      await held.reached;
+      expect(store.view()).toMatchObject({ state: 'absent' });
+      held.release();
+
+      expect(await remembering).toMatchObject({ ok: true });
+      expect(fs.names()).toEqual(['memory.bin', 'memory.key', leftover].sort());
+      expect(tried()).toBe(4);
+      expect(file.leftover()).toBe(true);
+
+      // The next look finds the leftover let go of, and removes it.
+      expect(store.view().items.map((item) => item.text)).toEqual(['I like tea']);
+      expect(tried()).toBe(5);
+      expect(file.leftover()).toBe(false);
+      expect(fs.names()).toEqual(['memory.bin', 'memory.key']);
     });
   });
 

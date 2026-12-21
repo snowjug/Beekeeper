@@ -38,7 +38,7 @@ export interface MemoryFiles {
   write(name: MemoryFileName, data: Uint8Array, mayReplace?: () => boolean): Promise<void>;
   /** Puts the whole folder of the memory aside under a name that holds the time, in one step. Nothing is deleted. */
   moveAside(): void;
-  /** Removes the temporary files that a write that was cut off left behind. */
+  /** Removes the temporary files that a write that was cut off left behind. The temporary file of a write that is under way, which may be waiting for a program that has a file open, is not one of them. */
   removeStale(): void;
 }
 
