@@ -1162,7 +1162,7 @@ describe('the emergency stop', () => {
 });
 
 describe('a step that fails', () => {
-  it('is reported, with the reason cleaned up, and logged as failed', async () => {
+  it('is reported, with the reason cleaned up, and logged as failed with a note that says no word of what it threw', async () => {
     const { guardian, summary, entries } = setup(allowNotepad);
     const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
     const result = await task.run(click, () =>
@@ -1170,7 +1170,7 @@ describe('a step that fails', () => {
     );
     expect(result).toMatchObject({ status: 'failed', message: 'The window was closed' });
     expect(summary().at(-1)).toBe('result input.click failed');
-    expect(entries().at(-1)?.note).toBe('The window was closed');
+    expect(entries().at(-1)?.note).toBe('the step failed');
   });
 
   it('copes with a step that throws something that is not an error', async () => {

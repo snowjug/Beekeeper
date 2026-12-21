@@ -269,6 +269,9 @@ const VETO_CODES: Readonly<Record<ReviewReason, DecisionCode>> = {
 const REVIEW_GAP_NOTE =
   'The Guardian Bee could not be asked, so the steps went on without its look.';
 
+/** What the audit log says of a step that threw: that it failed, and no word of what it threw. */
+const FAILED_NOTE = 'the step failed';
+
 /** Whether what came back from a Guardian Bee is a verdict of ours: a yes, or a no with a reason that is on the list. Anything else is no answer at all. */
 function isVerdict(value: unknown): value is ReviewVerdict {
   if (typeof value !== 'object' || value === null) return false;
@@ -577,8 +580,10 @@ class Task implements GuardTask {
         result('cancelled', 'stopped while the step ran');
         return { status: 'stopped', decision: synthetic('stopped', decision.risk) };
       }
+      // What the step threw is anyone's words (a helper of Windows says what it likes, and a path or a text of the user can be in it): it is told to the caller, which shows it as a failure, and the audit
+      // log keeps a note that the program wrote and no word of it (c-adv 171335 F1).
       const message = error instanceof Error ? singleLine(error.message, 200) : '';
-      result('failed', message === '' ? 'the step failed' : message);
+      result('failed', FAILED_NOTE);
       return {
         status: 'failed',
         decision,
