@@ -220,7 +220,7 @@ All notable changes to Beekeeper are documented here. The format follows
   (newest first), forgets one memory or all of them (asking first), and starts afresh when the memory cannot be opened (the old files are
   put aside, never deleted). Built and tested against fakes: its files and their sealing by Windows have not been run on Windows, see
   ME-01, ME-11 and ME-12 in `docs/WINDOWS-VERIFICATION.md`.
-- **"Open my browser" opens the browser that you told Beekeeper about.** Say `I prefer Edge` and `open my browser` opens Edge in place of
+- **"Open my browser" opens the browser that you told Beekeeper about.** Say `remember that my browser is Edge` and `open my browser` opens Edge in place of
   the Windows default. If another browser is already remembered, Beekeeper says so and offers to forget it first (nothing is replaced
   behind your back); with nothing remembered, or the memory off, it opens `https://www.bing.com/` in the Windows default browser and says
   that it does not know your browser yet. See ME-02 in `docs/WINDOWS-VERIFICATION.md`.

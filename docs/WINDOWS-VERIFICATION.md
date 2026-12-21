@@ -1089,10 +1089,11 @@ by itself are not built. Memory on, and a default browser of Windows that is not
 
 1. With nothing remembered, `open my browser` opens `https://www.bing.com/` in the Windows default browser, and the card says that
    Beekeeper does not know your browser yet.
-2. Say or type `I prefer Edge`: the card says "Remembered". `open my browser` opens Edge. Quit and start Beekeeper again, and ask again:
-   Edge opens.
-3. Say `I prefer Chrome`: the card says "I remember a different browser" and offers **Forget it**; nothing is replaced behind your back.
-   Press it, say `I prefer Chrome`, and `open my browser` opens Chrome.
+2. Say or type `remember that my browser is Edge`: the card says "Remembered". `open my browser` opens Edge. Quit and start Beekeeper again,
+   and ask again: Edge opens. (`remember that I prefer Edge` says the same. Without `remember that`, nothing is kept: `I prefer Edge` alone
+   is not a request to the memory.)
+3. Say `remember that my browser is Chrome`: the card says "I remember a different browser" and offers **Forget it**; nothing is replaced
+   behind your back. Press it, say `remember that my browser is Chrome` again, and `open my browser` opens Chrome.
 4. `forget number 1` (after `what do you remember`) or **Forget** in Settings > Memory: `open my browser` opens the Windows default
    again and says that it does not know your browser. Write down what it said.
 
