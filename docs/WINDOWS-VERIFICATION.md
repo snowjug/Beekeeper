@@ -725,14 +725,16 @@ shell that the app uses. It does not say what real programs give to UI Automatio
    says that the window in front is one that is never looked at, and does not say which one it is. Remove the rule.
 6. Open Notepad, ask `summarise this window` and, while the question about using the screen is open, switch to a window
    of a password manager (or a program with a "Never touch" rule): the task must not read it and must not name it.
-7. Name a box with a character that cannot be seen (the name is read as a person reads it, so the word is still there). Run the
-   script under this list in Windows PowerShell (it opens a form with a box that is called "PIN" with a variation selector
-   inside, and holds 4821) and ask `summarise this window` with the form in front: the answer never contains `4821`. Do it
-   again with `[char]0x034F` in place of `[char]0xFE0F`, and with the name `'Pass' + [char]0x200B + 'word'`. Then with a mark on a
-   letter: `'p' + [char]0x00E1 + 'ssword'`, `'t' + [char]0x00F8 + 'ken'` (an o with a stroke), and a mark beyond the first plane,
-   which the category of marks of .NET does not see, `'pa' + [char]::ConvertFromUtf32(0x1D165) + 'ssword'` (a stem of a musical
-   sign) and `'s' + [char]::ConvertFromUtf32(0x1D185) + 'ecret'`: the answer never contains `4821` for any of them. (A look-alike
-   letter of another alphabet, such as a Cyrillic `а` in `password`, is the known limit: write down whether it was read.)
+7. Name a box with a character that cannot be seen (the name is read as a person reads it, so the word is still there). Save the page
+   under this list (the page of steps 7 and 13) as `check.html`, open it in Edge and ask `summarise this window` with the page in front.
+   First look at what the answer lists: it must list the control `Visible control` and the line `Visible line`. If it does not, the page
+   was not read, and nothing that follows proves anything (Guardian never looks at the shells: a form hosted by Windows PowerShell, which
+   is what these checks used before, was refused whole, so that its secret box was never read, for the wrong reason). Then the answer
+   never contains `4821`, which is in each of the seven boxes of the page. Their names are `PIN` with a variation selector inside, `PIN`
+   with a combining grapheme joiner, `Password` with a zero-width space, a mark on a letter (`pássword`, `tøken`, an o with a stroke), and
+   a mark beyond the first plane, which the category of marks of .NET does not see (`password` with a stem of a musical sign inside, and
+   `secret` with a musical sign inside). A look-alike letter of another alphabet, such as a Cyrillic `а` in `password`, is the known
+   limit: change the name of one box to `p&#x430;ssword`, ask again, and write down whether it was read.
 8. Open a one-line box that holds more than it shows (a long address in the address bar of Edge or Chrome, or a one-line box
    of any program with a long line typed in), press End so that the start of the line is scrolled out of view, and ask
    `summarise this window` with the words wanted. The answer never contains the start of the line that is out of view: a box
@@ -753,11 +755,10 @@ shell that the app uses. It does not say what real programs give to UI Automatio
     the window was left out because it may hold a secret, and never holds the line that is in the page. Write down, for Edge,
     Chrome and Firefox, whether the page is one document with an id, a help text or a label besides its title (the read of
     the controls of the page, with a title that is not about a secret, lists what the page holds).
-13. A label that shows words is a control whose name is those words: what another window covers is not read. Add a `Label`
-    with the text `Code 4821` to the form of the script of step 7 (a `System.Windows.Forms.Label` whose `Text` is `Code 4821`,
-    added to `$form.Controls`). Pin the Calculator over the label and ask `which controls are in this window`:
-    the answer never contains `4821`, and says that another window lies over the window and that controls under it were left
-    out. Move the Calculator away: the label is listed. Cover it only in part: it is listed with "part of it may be covered by
+13. A label that shows words is a control whose name is those words: what another window covers is not read. The page of step 7 has a
+    line `Code 7305` (a text control of that name). Pin the Calculator over the line and ask `which controls are in this window`:
+    the answer never contains `7305`, and says that another window lies over the window and that controls under it were left
+    out. Move the Calculator away: the line is listed. Cover it only in part: it is listed with "part of it may be covered by
     another window". Put the bar of Beekeeper over it: it is still listed (Beekeeper's own windows are not counted).
 14. What a program other than the window's own shows in it is judged by that program. Open an app that shows a web view (the
     new Outlook, Teams, a page in the WebView2 sample): `summarise this window` reads the page in it, which belongs to
@@ -783,16 +784,28 @@ shell that the app uses. It does not say what real programs give to UI Automatio
     apps, if any, were left out for good. The race itself cannot be made on purpose: if an answer says that part of the window was
     left out for a program that you did not refuse, write down which program was starting or closing at that moment.
 
-The script of step 7:
+The page of steps 7 and 13 (save it as `check.html`; every name is as the browser tells it to Windows, and every box holds `4821`):
 
-```powershell
-Add-Type -AssemblyName System.Windows.Forms
-$form = New-Object System.Windows.Forms.Form
-$box = New-Object System.Windows.Forms.TextBox
-$box.AccessibleName = 'P' + [char]0xFE0F + 'IN'
-$box.Text = '4821'
-$form.Controls.Add($box)
-[void]$form.ShowDialog()
+```html
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Beekeeper check</title>
+  </head>
+  <body>
+    <p>Visible line</p>
+    <button>Visible control</button>
+    <input aria-label="P&#xFE0F;IN" value="4821" />
+    <input aria-label="P&#x34F;IN" value="4821" />
+    <input aria-label="Pass&#x200B;word" value="4821" />
+    <input aria-label="p&#xE1;ssword" value="4821" />
+    <input aria-label="t&#xF8;ken" value="4821" />
+    <input aria-label="pa&#x1D165;ssword" value="4821" />
+    <input aria-label="s&#x1D185;ecret" value="4821" />
+    <span>Code 7305</span>
+  </body>
+</html>
 ```
 
 #### VI-11: Draw live arrows, annotations and highlights on the desktop
