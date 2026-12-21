@@ -107,6 +107,9 @@ interface Restart {
 const DOWNLOAD_FAILED =
   'The voice model could not be downloaded right now. Try again from Settings > Voice.';
 
+/** What the bar says when the state of the voice model cannot be read, which a start needs to choose what hears the user. */
+const STATUS_FAILED = 'Voice recognition did not answer just now. Try again, or type your request.';
+
 /**
  * What a stop that was said to the question of a task is sent as: the request itself, and not the words that were said. Other parts of the
  * assistant take some of the same words ("forget that" is a request of the memory when a list was shown), and the stop of the user is not
@@ -813,8 +816,8 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   /**
    * What hears the capture of this epoch: Azure Speech when the user chose it and it can issue a token; otherwise Whisper or the
    * small offline model, whichever is installed (see resolveEngines). Null when nothing can be chosen: a stop (or a newer request)
-   * came while it was asked, and what comes is dropped; or nothing is installed, which the user is told and the machine is told
-   * to have failed. At every wait a stop may have moved the epoch.
+   * came while it was asked, and what comes is dropped; or nothing is installed, or the state of the models cannot be read, which
+   * the user is told and the machine is told to have failed. At every wait a stop may have moved the epoch.
    */
   const chooseEngine = async (epoch: number): Promise<Chosen | null> => {
     const wantsAzure = azureWanted(store.getState().settings);
@@ -824,7 +827,17 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     // A stop that came while the start waited (Esc, the bar closing, dictation taking the
     // microphone) ends it.
     if (loop.epoch !== epoch) return null;
-    const status = await bridge.invoke('voice:modelStatus');
+    let status: VoiceModelState;
+    try {
+      status = await bridge.invoke('voice:modelStatus');
+    } catch {
+      // Not answered: the capture is over, and the next press makes a new one. Left alone, the machine waits for a microphone that is never
+      // asked for, and takes every press for one on a capture that is under way. What comes after a stop or a newer capture is nobody's.
+      if (loop.epoch !== epoch) return null;
+      store.getState().setNotice({ text: STATUS_FAILED, tone: 'error' });
+      dispatch({ type: 'micFailed', epoch });
+      return null;
+    }
     if (loop.epoch !== epoch) return null;
     // The switch of Azure Speech can be turned off while the token and the state of the models are asked for: what the settings say
     // now is what counts, and nothing that is heard goes to a service that the user has just turned off.

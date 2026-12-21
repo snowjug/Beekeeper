@@ -695,6 +695,123 @@ describe('the voice system: a stop while the start is under way', () => {
   });
 });
 
+// c-ui 181848 F2: a question that the start asks of the main process is not answered. The machine waited for a microphone that was never
+// asked for, and every press after it was taken for a press on a capture that was under way, until a stop.
+describe('the voice system: a start whose question to the main process is not answered', () => {
+  const REFUSED = new Error('the main process did not answer');
+  const NOTICE = 'Voice recognition did not answer just now. Try again, or type your request.';
+
+  it('ends the start with a notice when the state of the voice model cannot be read, and the next press starts again, with no stop between', async () => {
+    let working = false;
+    const bed = await boot({
+      handlers: {
+        'voice:modelStatus': () => (working ? modelStatus('missing') : Promise.reject(REFUSED)),
+      },
+    });
+
+    await bed.hooks.startListening('hotkey');
+
+    expect(store().notice).toEqual({ text: NOTICE, tone: 'error' });
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+    expect(bed.fake.inputsOf('speech:preload')).toEqual([]);
+
+    working = true;
+    const mic = await bed.listen();
+
+    expect(bed.fake.inputsOf('voice:modelStatus')).toHaveLength(2);
+    expect(hoisted.openMic).toHaveBeenCalledTimes(1);
+    expect(store().notice).toBeNull();
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    expect(mic.stop).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing and does nothing for a refusal that comes after a stop', async () => {
+    const status = deferred<VoiceModelState>();
+    const bed = await boot({ handlers: { 'voice:modelStatus': () => status.promise } });
+    const started = bed.hooks.startListening('hotkey');
+    await settle();
+    bed.hooks.stopListening(false);
+
+    status.reject(REFUSED);
+    await started;
+    await settle();
+
+    expect(store().notice).toBeNull();
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('shows nothing and does nothing to a newer capture for a refusal that comes after it began', async () => {
+    const older = deferred<VoiceModelState>();
+    let asked = 0;
+    const bed = await boot({
+      handlers: {
+        'voice:modelStatus': () => {
+          asked += 1;
+          return asked === 1 ? older.promise : modelStatus('missing');
+        },
+      },
+    });
+    const first = bed.hooks.startListening('hotkey');
+    await settle();
+    bed.hooks.stopListening(false);
+    const second = bed.hooks.startListening('hotkey');
+    await settle();
+    const mic = bed.open(0);
+    await second;
+    expect(ui().listening).toBe(true);
+
+    older.reject(REFUSED);
+    await first;
+    await settle();
+
+    expect(store().notice).toBeNull();
+    expect(mic.stop).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+  });
+
+  // The other questions of the start are not a way to be left under way: each is answered for the start whatever it says.
+  it('goes on without the state of the speech packs when it is not answered: no pack is known, the offer of the download is made, and the next press asks again', async () => {
+    const bed = await boot({ handlers: { 'speech:status': () => Promise.reject(REFUSED) } });
+
+    await bed.hooks.startListening('hotkey');
+    expect(store().notice?.actionLabel).toBe('Download');
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(ui().listening).toBe(false);
+
+    await bed.hooks.startListening('hotkey');
+    expect(bed.fake.inputsOf('voice:modelStatus')).toHaveLength(2);
+  });
+
+  it('opens the microphone all the same when the preload of the models is not answered', async () => {
+    const bed = await boot({ handlers: { 'speech:preload': () => Promise.reject(REFUSED) } });
+
+    const mic = await bed.listen();
+
+    expect(bed.fake.inputsOf('speech:preload')).toHaveLength(1);
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    expect(mic.stop).not.toHaveBeenCalled();
+  });
+
+  it('opens the microphone with the recognition of this PC when the token of Azure Speech is not answered, and says so', async () => {
+    const bed = await boot({
+      settings: settingsWith((view) => {
+        view.voice.sttEngine = 'azure';
+        view.ai.useAzureSpeech = true;
+      }),
+      handlers: { 'ai:speechToken': () => Promise.reject(REFUSED) },
+    });
+
+    await bed.listen();
+
+    expect(store().notice?.text).toBe(
+      'Azure Speech is not reachable, so I used on-device recognition.',
+    );
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+    expect(hoisted.FakeAzureRecognition.made).toHaveLength(0);
+  });
+});
+
 type Bed = Awaited<ReturnType<typeof boot>>;
 
 /** The two downloads that the notice offers: the speech packs, and the small offline model. */
@@ -3516,6 +3633,33 @@ describe('the voice system: talking over an answer', () => {
     bed.open(2);
     await settle();
     expect(bed.createDetector).toHaveBeenCalledTimes(2);
+  });
+
+  it('ends the conversation with a notice, and lets the microphone go, when the state of the voice model cannot be read for the voice that cut the answer (c-ui 181848 F2)', async () => {
+    let asked = 0;
+    const bed = await talk({
+      handlers: {
+        'voice:modelStatus': () => {
+          asked += 1;
+          return asked === 1 ? modelStatus('missing') : Promise.reject(new Error('no answer'));
+        },
+      },
+    });
+    const mic = await listeningOver(bed);
+    bed.say('cut');
+
+    mic.feed(frame(0.1));
+    await settle();
+
+    expect(asked).toBe(2);
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(store().notice).toEqual({
+      text: 'Voice recognition did not answer just now. Try again, or type your request.',
+      tone: 'error',
+    });
+    expect(ui().listening).toBe(false);
+    expect(store().conversation).toBe(false);
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
   });
 
   it('ends the conversation when nothing is said after a cut: a sound that was no voice does not keep the microphone open', async () => {
