@@ -381,6 +381,11 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   model is called are kept as they are when their shape is plain, and as a label when it is not. A seeded test plants a secret in about fifty syntaxes under thirty-six names and
   checks that what is kept never holds it. What it cannot cover is said in SECURITY.md: a secret that is plain words in a short line with no word that names it is kept, since
   nothing about it differs from what you said. What you see in the audit log in Settings > Guardian for a request with a bracket, an `=` or a long word in it is a label now.
+- **The audit log keeps no word of what a step threw, and no kind that Guardian does not know.** A step that failed had the message of its error written into the note of its result, and a note was read only
+  for what looks like a secret, so a helper of Windows that said `api_key: abc` and then the key on the next line left it in the log; a request that Guardian refused was written down with the kind that it
+  named, and `pin: 4937` is a plain shape. The note of a step that threw is "the step failed" now (the card still says what was thrown, as before), a kind is written only if it is one of the kinds that
+  Guardian lists, and a label stands for any other. A name that a person typed (a program, a window title, what a model is called) that holds a word that names a secret beside a digit or a colon is a
+  label as well; "Password Safe" is kept. What you see in Settings > Guardian > Audit log for a step that failed is "the step failed", and for a refused request, a label with its length.
 - **A key or a word is not kept in a log because it looks like the text of a failure.** The logs kept the text of a failure (its name, its code and its places) as it was written, and a
   text was taken for one by its shape: a word of letters and digits (an access key of AWS, a hash, a word that a person typed) has the shape of a name, and a word in brackets after it the
   shape of a code, so such a text went to the file as it was, and a window can send any text to the log. Now a text is the text of a failure only when the program wrote it, never because of
