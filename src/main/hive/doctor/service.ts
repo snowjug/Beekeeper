@@ -64,6 +64,18 @@ export interface ApplyContext {
    * and nothing is done. Asked once the offer is reserved and as the last thing before the port is called.
    */
   lastWord?: () => Promise<boolean>;
+  /**
+   * For the helper that carries the fix out, which goes on after the last word in a program that is not Beekeeper (PowerShell starts, compiles what it needs and only then
+   * closes): asked as the helper begins, it gives the signal to run it with, which read-only mode also ends, as a stop ends it, if it is switched on while the helper is under
+   * way; the fix counts as begun. A caller that has none does not hold the helper to the mode. What a helper that was ended in the middle did is not known, and is told so.
+   */
+  hold?: (signal: AbortSignal) => HeldFix;
+}
+
+/** What a hold gives: the signal that the work is done with, and the letting go of it when the work is over, one way or the other. */
+export interface HeldFix {
+  signal: AbortSignal;
+  release(): void;
 }
 
 export interface DoctorService {
@@ -366,12 +378,18 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
 
       const mode = proposal.kind === 'force-close-app' ? 'force' : 'polite';
       let outcome: CloseOutcome;
+      // The helper is held to read-only mode from here on: the mode may be switched on while it starts or works, and it is ended then as a stop ends it.
+      const held = context.hold?.(signal);
+      const forHelper = held?.signal ?? signal;
       try {
-        outcome = await deps.fixes.closePrograms(closeRequest(proposal, mode), signal);
+        outcome = await deps.fixes.closePrograms(closeRequest(proposal, mode), forHelper);
       } catch (error) {
         // It was started: what it did is not known, and a failure of its own is no more known than a stop.
-        if (!signal.aborted) deps.logger.warn('A fix of the doctor failed', failureForLog(error));
+        if (!forHelper.aborted)
+          deps.logger.warn('A fix of the doctor failed', failureForLog(error));
         outcome = { status: 'unknown' };
+      } finally {
+        held?.release();
       }
       if (outcome.status === 'denied') return failed('denied');
 
