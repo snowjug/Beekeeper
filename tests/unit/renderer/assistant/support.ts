@@ -53,6 +53,7 @@ export function voice(): VoiceHooks {
     stopListening: vi.fn(),
     clickAway: vi.fn(),
     loopEpoch: vi.fn(() => 0),
+    capturesBegun: vi.fn(() => 0),
     listenForAnswer: vi.fn(() => Promise.resolve()),
     playEarcon: vi.fn(),
   };

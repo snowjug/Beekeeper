@@ -40,6 +40,12 @@ export interface VoiceHooks {
    */
   loopEpoch(): number;
   /**
+   * How many captures of the microphone have begun (a press, the hotkey, the wake word, the button of a question: whatever the loop took
+   * as the start of a capture): it only grows. A reply that comes late can tell by it that the user has begun to talk since its
+   * request was sent. `loopEpoch` cannot say that: it moves for a stop as well, and a click away is one.
+   */
+  capturesBegun(): number;
+  /**
    * Listens once for the answer to the question of a task: the words that are heard are that answer, and no request. Whatever
    * the loop was doing (a request, a conversation) is ended first, and a press while it listens for that same question ends
    * the capture. The loop gives the words up if the question is no longer open.
@@ -333,7 +339,10 @@ export class AssistantController {
    * Sends a request. A request by voice is answered with the words that the voice loop says (`VoiceReply`), once its answer is
    * whole: the loop plays them when it is its turn, and a stop before that drops them. A request from anywhere else is spoken
    * by the bar itself, and its reply has nothing in it. `superseded` says that the voice loop has gone on to something else
-   * (the user asked again, or stopped): what the answer says is shown, and nothing of it acts on what is going on now.
+   * (the user asked again, or stopped): what the answer says is shown, and nothing of it acts on what is going on now. A request
+   * from anywhere else has no capture that it came from, so it is out of date in the same way when a capture has begun since it
+   * was sent: the user is talking, and what they say is the exchange that is answered and said. Its speech is dropped and not held
+   * back, as nothing of it is wanted once that exchange is over, and its cards are on the bar.
    */
   async submit(
     text: string,
@@ -356,6 +365,9 @@ export class AssistantController {
     this.voice.stopSpeaking();
     const epoch = this.stopEpoch;
     const stops = this.stopSignals;
+    const begun = this.voice.capturesBegun();
+    const outdated =
+      source === 'voice' ? superseded : () => superseded() || this.voice.capturesBegun() !== begun;
     this.waiting += 1;
 
     try {
@@ -364,7 +376,7 @@ export class AssistantController {
       // not for this bar any more. It is not spoken, shown or acted on: the next showing starts empty, and the request is in
       // the history. (A click away only hides the bar: the answer is still spoken, and is not held back by it.)
       if (epoch !== this.stopEpoch) return NO_REPLY;
-      if (superseded()) {
+      if (outdated()) {
         // What the older request came to is on the screen, but it does not close the bar, speak, quiet the orb or wipe the words of
         // the capture that is open now.
         const older = this.store.getState();
@@ -382,7 +394,7 @@ export class AssistantController {
       // The pin takes a round trip to the main process, in which the bar can be closed too, and the voice loop can go on (the user
       // asks again): what is left of the request is then no more than it is for any older one.
       if (epoch !== this.stopEpoch) return NO_REPLY;
-      if (superseded()) return await this.endOlder(result, stops);
+      if (outdated()) return await this.endOlder(result, stops);
 
       const byVoice = source === 'voice';
       const wantsSpeech = next.settings?.voice.ttsEnabled ?? true;
@@ -406,7 +418,7 @@ export class AssistantController {
       if (result.autoCloseMs && !result.pin && !this.store.getState().conversation) {
         this.scheduleAutoClose(result.autoCloseMs);
       }
-      return making === null ? reply : await this.sayWhole(making.id, epoch, superseded);
+      return making === null ? reply : await this.sayWhole(making.id, epoch, outdated);
     } catch (error) {
       if (epoch !== this.stopEpoch) return NO_REPLY;
       const failed = this.store.getState();
@@ -417,7 +429,7 @@ export class AssistantController {
         'Something went wrong',
         error instanceof Error ? error.message : undefined,
       );
-      if (superseded()) {
+      if (outdated()) {
         // What the older request came to is on the screen, but it does not sound, show on the orb or quiet the capture that is
         // open now, as an answer of it does not either.
         failed.addCards([card]);

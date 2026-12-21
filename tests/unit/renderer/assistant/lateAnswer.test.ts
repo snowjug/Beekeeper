@@ -35,11 +35,12 @@ async function startBar(extra: Record<string, Handler> = {}) {
   const speak = vi.fn<VoiceHooks['speak']>();
   const startListening = vi.fn<VoiceHooks['startListening']>(() => Promise.resolve());
   const playEarcon = vi.fn<VoiceHooks['playEarcon']>();
-  const hooks: VoiceHooks = { ...voice(), speak, startListening, playEarcon };
+  const capturesBegun = vi.fn<VoiceHooks['capturesBegun']>(() => 0);
+  const hooks: VoiceHooks = { ...voice(), speak, startListening, playEarcon, capturesBegun };
   const fake = createBridge(baseHandlers({ 'assistant:close': () => undefined, ...extra }));
   const controller = new AssistantController(fake.bridge, hooks);
   const stop = await controller.start();
-  return { ...fake, controller, speak, startListening, playEarcon, stop };
+  return { ...fake, controller, speak, startListening, playEarcon, capturesBegun, stop };
 }
 
 type Bar = Awaited<ReturnType<typeof startBar>>;
@@ -425,6 +426,138 @@ describe('the orb of a request that failed', () => {
     act(() => useAssistantStore.getState().setOrb('listening'));
     await vi.advanceTimersByTimeAsync(2000);
     expect(orb()).toBe('listening');
+    bar.stop();
+  });
+});
+
+describe('the answer to a request that is not by voice, when the user began to talk after it was sent', () => {
+  const orb = () => useAssistantStore.getState().orb;
+  const transcript = () => useAssistantStore.getState().transcript;
+  const sources = ['text', 'chip', 'circle'] as const;
+
+  it.each(sources)(
+    'is shown and not said when the request by %s was sent before a capture began: the capture is the newer exchange',
+    async (source) => {
+      const answer = deferred<SubmitResult>();
+      const bar = await startBar({ 'assistant:submit': () => answer.promise });
+      const asked = bar.controller.submit('what time is it', source);
+      bar.capturesBegun.mockReturnValue(1);
+
+      answer.resolve(answerWith());
+      await asked;
+
+      expect(bar.speak).not.toHaveBeenCalled();
+      expect(cards()).toEqual([ANSWER]);
+      bar.stop();
+    },
+  );
+
+  it('is said when no capture began after it was sent, whatever the count was when it was sent', async () => {
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({ 'assistant:submit': () => answer.promise });
+    bar.capturesBegun.mockReturnValue(4);
+    const asked = bar.controller.submit('what time is it', 'text');
+
+    answer.resolve(answerWith());
+    await asked;
+
+    expect(bar.speak).toHaveBeenCalledTimes(1);
+    expect(bar.speak).toHaveBeenCalledWith('It is ten o clock.');
+    bar.stop();
+  });
+
+  it('is not said when a capture began after it was sent, and the answer to a request that was sent after that capture is: each request has the count of its own', async () => {
+    const first = deferred<SubmitResult>();
+    const second = deferred<SubmitResult>();
+    const answers = [first, second];
+    const bar = await startBar({ 'assistant:submit': () => answers.shift()?.promise });
+    const older = bar.controller.submit('what time is it', 'text');
+    bar.capturesBegun.mockReturnValue(1);
+    // The user asks again, by typing, which ends the capture: this request is sent after it began.
+    const newer = bar.controller.submit('and the date', 'text');
+
+    first.resolve(answerWith({ speech: 'It is ten o clock.' }));
+    await older;
+    second.resolve(answerWith({ speech: 'It is the second.' }));
+    await newer;
+
+    expect(bar.speak.mock.calls).toEqual([['It is the second.']]);
+    bar.stop();
+  });
+
+  it('does not close the bar, pin it, close it later, wipe the words of the capture or quiet its orb', async () => {
+    vi.useFakeTimers();
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({
+      'assistant:submit': () => answer.promise,
+      'assistant:setPinned': () => undefined,
+    });
+    const asked = bar.controller.submit('close this', 'text');
+    bar.capturesBegun.mockReturnValue(1);
+    act(() => {
+      useAssistantStore.getState().setTranscript({ partial: 'and then', final: '' });
+      useAssistantStore.getState().setOrb('listening');
+    });
+
+    answer.resolve(answerWith({ closeNow: true, pin: true, autoCloseMs: 1000 }));
+    await asked;
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(bar.inputsOf('assistant:close')).toEqual([]);
+    expect(bar.inputsOf('assistant:setPinned')).toEqual([]);
+    expect(transcript().partial).toBe('and then');
+    expect(orb()).toBe('listening');
+    expect(cards()).toEqual([ANSWER]);
+    bar.stop();
+  });
+
+  it('is not said when a capture began while the pin that came with it was being set: the pin takes a round trip, in which the user can begin to talk', async () => {
+    const pinned = deferred();
+    const bar = await startBar({
+      'assistant:submit': () => answerWith({ pin: true }),
+      'assistant:setPinned': () => pinned.promise,
+    });
+    const asked = bar.controller.submit('remind me in ten minutes', 'text');
+    await settle();
+    bar.capturesBegun.mockReturnValue(1);
+
+    pinned.resolve();
+    await asked;
+
+    expect(bar.speak).not.toHaveBeenCalled();
+    expect(cards()).toEqual([ANSWER]);
+    bar.stop();
+  });
+
+  it('shows the error of a request that failed, and neither sounds nor takes the orb of the capture that is open', async () => {
+    vi.useFakeTimers();
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({ 'assistant:submit': () => answer.promise });
+    const asked = bar.controller.submit('what time is it', 'text');
+    bar.capturesBegun.mockReturnValue(1);
+    act(() => useAssistantStore.getState().setOrb('listening'));
+
+    answer.reject(new Error('the model cannot be reached'));
+    await asked;
+    await vi.advanceTimersByTimeAsync(1000);
+
+    expect(cards()).toHaveLength(1);
+    expect(cards()[0]).toMatchObject({ kind: 'status', title: 'Something went wrong' });
+    expect(bar.playEarcon).not.toHaveBeenCalled();
+    expect(orb()).toBe('listening');
+    bar.stop();
+  });
+
+  it('leaves a request by voice to the voice loop: a capture that began does not make its answer stale, only the loop does', async () => {
+    const answer = deferred<SubmitResult>();
+    const bar = await startBar({ 'assistant:submit': () => answer.promise });
+    const asked = bar.controller.submit('what time is it', 'voice', () => false);
+    bar.capturesBegun.mockReturnValue(1);
+
+    answer.resolve(answerWith());
+
+    await expect(asked).resolves.toEqual({ speech: 'It is ten o clock.' });
+    expect(cards()).toEqual([ANSWER]);
     bar.stop();
   });
 });

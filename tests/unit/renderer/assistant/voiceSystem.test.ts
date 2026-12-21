@@ -2337,6 +2337,243 @@ describe('the voice system with the controller of the bar: a request that was as
   });
 });
 
+// c-adv 170334 F4: the answer to a request that was typed can come after the user began to talk. It is shown, and it is not said: the
+// speech belongs to what the user is doing now, and nothing speaks while the microphone is open.
+describe('the voice system with the controller of the bar: a request that was typed, and is answered after the user began to talk', () => {
+  const SUNNY = 'Tomorrow will be sunny.';
+  const RAINY = 'Today will be rainy.';
+  const WINDY = 'The day after will be windy.';
+  const reply = (speech: string, title: string) => ({
+    turnId: title,
+    cards: [
+      {
+        kind: 'status',
+        id: `card-${title}`,
+        createdAt: 1,
+        tone: 'neutral',
+        icon: 'info',
+        title,
+      },
+    ],
+    speech,
+  });
+  const QUESTION: TaskView = {
+    id: 't1',
+    instruction: 'e-mail Priya the report',
+    state: 'running',
+    steps: [],
+    startedAt: 1,
+    question: 'What is her address?',
+    questionId: 3,
+  };
+
+  /**
+   * The bar, whose requests are answered when the test says so (`answers`, in the order in which they were sent), and the voice system
+   * that sends its requests to it and says what it is given with the voice of Windows.
+   */
+  async function typedBed() {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    const answers: Array<Deferred<unknown>> = [];
+    const bar = createBridge(
+      baseHandlers({
+        'assistant:submit': () => {
+          const next = deferred<unknown>();
+          answers.push(next);
+          return next.promise;
+        },
+        'assistant:close': () => undefined,
+        'assistant:setSpeaking': () => undefined,
+      }),
+    );
+    const controller = new AssistantController(bar.bridge, bed.hooks);
+    const stopController = await controller.start();
+    bed.submit.mockImplementation((text, superseded) =>
+      controller.submit(text, 'voice', superseded),
+    );
+    /** What was given to the voice of Windows to say, in order. */
+    const said = (): string[] => bed.synth.speak.mock.calls.map(([utterance]) => utterance.text);
+    const answer = (index: number): Deferred<unknown> => {
+      const found = answers[index];
+      if (!found) throw new Error(`request ${index + 1} was never sent`);
+      return found;
+    };
+    return { bed, controller, stopController, answer, answers, said };
+  }
+
+  it('does not speak into the capture that is open when the answer comes: the cards are shown, the microphone stays open, and the orb and the words stay those of the capture', async () => {
+    const { bed, controller, stopController, answer, said } = await typedBed();
+    const typed = controller.submit('weather tomorrow', 'text');
+    const mic = await bed.listen();
+    store().setTranscript({ partial: 'and then', final: '' });
+    expect(ui()).toMatchObject({ listening: true, orb: 'listening' });
+
+    answer(0).resolve(reply(SUNNY, 'sunny'));
+    await typed;
+    await settle();
+
+    expect(said()).toEqual([]);
+    expect(ui()).toEqual({ listening: true, orb: 'listening', speaking: false });
+    expect(mic.stop).not.toHaveBeenCalled();
+    expect(store().transcript.partial).toBe('and then');
+    expect(JSON.stringify(store().cards)).toContain('sunny');
+    stopController();
+  });
+
+  it('does not speak over the answer to what the user said, nor instead of it, when it comes after that capture ended with a result', async () => {
+    const { bed, controller, stopController, answer, said } = await typedBed();
+    const typed = controller.submit('weather tomorrow', 'text');
+    const mic = await bed.listen();
+    bed.utter(mic);
+    recognition(0).decoded('and today');
+    await settle();
+    answer(1).resolve(reply(RAINY, 'rainy'));
+    await settle();
+    expect(said()).toEqual([RAINY]);
+    const utterance = bed.synth.speak.mock.calls[0]?.[0];
+    utterance?.onstart?.();
+    expect(ui().speaking).toBe(true);
+
+    answer(0).resolve(reply(SUNNY, 'sunny'));
+    await typed;
+    await settle();
+
+    expect(said()).toEqual([RAINY]);
+    expect(ui().speaking).toBe(true);
+    expect(JSON.stringify(store().cards)).toContain('sunny');
+    expect(JSON.stringify(store().cards)).toContain('rainy');
+    stopController();
+  });
+
+  it('does not speak into the capture that listens for the answer to the question of a task, and what is said goes to the question', async () => {
+    const { bed, controller, stopController, answer, said } = await typedBed();
+    store().upsertTask(QUESTION);
+    const typed = controller.submit('weather tomorrow', 'text');
+    const started = bed.hooks.listenForAnswer('t1', 3);
+    await settle();
+    const mic = bed.open(bed.opens.length - 1);
+    await started;
+    expect(store().answering).toEqual({ taskId: 't1', questionId: 3 });
+
+    answer(0).resolve(reply(SUNNY, 'sunny'));
+    await typed;
+    await settle();
+
+    expect(said()).toEqual([]);
+    expect(ui()).toEqual({ listening: true, orb: 'listening', speaking: false });
+    bed.utter(mic);
+    recognition(0).decoded('priya at example dot com');
+    await settle();
+    expect(bed.answer).toHaveBeenCalledWith('t1', 3, 'priya at example dot com');
+    expect(said()).toEqual([]);
+    stopController();
+  });
+
+  it('says the answer to the request that was typed after the capture began, which ended the capture, and not the one before it: each request has the capture count of its own', async () => {
+    const { bed, controller, stopController, answer, said } = await typedBed();
+    const first = controller.submit('weather tomorrow', 'text');
+    const mic = await bed.listen();
+    const second = controller.submit('and the day after', 'text');
+    await settle();
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui().listening).toBe(false);
+
+    answer(0).resolve(reply(SUNNY, 'sunny'));
+    await first;
+    await settle();
+    expect(said()).toEqual([]);
+
+    answer(1).resolve(reply(WINDY, 'windy'));
+    await second;
+    await settle();
+    expect(said()).toEqual([WINDY]);
+    stopController();
+  });
+
+  it('says the answer to a request that was typed when the press that came after it was not taken by the loop: only a capture that began counts', async () => {
+    const { bed, controller, stopController, answer, said } = await typedBed();
+    const typed = controller.submit('weather tomorrow', 'text');
+    // A question of Guardian is open: voice starts nothing then.
+    store().addCards([
+      {
+        kind: 'confirm',
+        id: 'card-ask',
+        createdAt: 1,
+        confirmId: 'confirm-1',
+        action: 'agent-action',
+        title: 'Click "Send" in Mail',
+        confirmLabel: 'Allow',
+        danger: true,
+      },
+    ]);
+    await bed.hooks.startListening('hotkey');
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+
+    answer(0).resolve(reply(SUNNY, 'sunny'));
+    await typed;
+    await settle();
+
+    expect(said()).toEqual([SUNNY]);
+    stopController();
+  });
+
+  it('does not cut the answer that a conversation is saying when the answer to an older typed request comes, and the conversation goes on when it is said', async () => {
+    const { bed, controller, stopController, answer, said } = await typedBed();
+    const typed = controller.submit('weather tomorrow', 'text');
+    bed.system.toggleConversation();
+    await settle();
+    const mic = bed.open(bed.opens.length - 1);
+    await settle();
+    bed.utter(mic);
+    recognition(0).decoded('and today');
+    await settle();
+    answer(1).resolve(reply(RAINY, 'rainy'));
+    await settle();
+    expect(said()).toEqual([RAINY]);
+    const utterance = bed.synth.speak.mock.calls[0]?.[0];
+    utterance?.onstart?.();
+
+    answer(0).resolve(reply(SUNNY, 'sunny'));
+    await typed;
+    await settle();
+    expect(said()).toEqual([RAINY]);
+    expect(ui().speaking).toBe(true);
+
+    // The answer of the conversation is said to its end: it listens for the next request, which it could not if it had been cut.
+    utterance?.onend?.();
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(store().conversation).toBe(true);
+    stopController();
+  });
+
+  it('is not made to speak while a capture is being asked for or is open, whoever asks, and speaks again when nothing listens', async () => {
+    const bed = await boot({ settings: SYSTEM_VOICE });
+    const started = bed.hooks.startListening('hotkey');
+    await settle();
+    // The microphone is being asked for.
+    bed.hooks.speak('While the microphone is being asked for.');
+    await settle();
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+
+    const mic = bed.open(0);
+    await started;
+    expect(ui().listening).toBe(true);
+    bed.hooks.speak('While it listens.');
+    await settle();
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(mic.stop).not.toHaveBeenCalled();
+    expect(ui().listening).toBe(true);
+
+    bed.hooks.stopListening(false);
+    expect(ui().listening).toBe(false);
+    bed.hooks.speak('Now that nothing listens.');
+    await settle();
+    expect(bed.synth.speak.mock.calls.map(([utterance]) => utterance.text)).toEqual([
+      'Now that nothing listens.',
+    ]);
+  });
+});
+
 // p4-code-review CR#6, CR#5 and CR#3: what the controller of the bar and the voice loop do to each other when the bar is stopped, hidden
 // by a click away, or answered with an error before its card is there.
 describe('the voice system with the controller of the bar: a stop, a click away and an answer that fails at once', () => {
@@ -3773,6 +4010,8 @@ describe('the voice system: talking over an answer', () => {
     bed.hooks.stopSpeaking();
     expect(bed.ring.clear).toHaveBeenCalledTimes(1);
 
+    // The conversation is over: a reply is not said while the loop is busy with the user, and this one is for a loop that is not.
+    bed.system.toggleConversation();
     // A speech that begins while another is being said replaces it: what was scheduled for the first is forgotten.
     bed.hooks.speak('Another answer.');
     bed.ring.clear.mockClear();

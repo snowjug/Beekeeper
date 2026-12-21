@@ -251,6 +251,8 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   let tickTimer: ReturnType<typeof setTimeout> | null = null;
   /** Counts what ends or replaces speech: a reply still being prepared is then not spoken. */
   let speechEpoch = 0;
+  /** Counts the captures that began (a start that the machine took): see `VoiceHooks.capturesBegun`. */
+  let capturesBegun = 0;
   /**
    * The reply that waits for its Azure token. `end` is what a stop calls; `withdraw` takes the reply back for good, because the settings
    * no longer let it go to Azure: it is not said, by any voice, and the loop goes on as when a reply is over.
@@ -1182,6 +1184,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       now: Date.now(),
       ...(mode === 'conversation' && listening !== undefined ? { barge: true } : {}),
     });
+    if (loop.epoch !== before) capturesBegun += 1;
     // Only a capture that begins is for the question: a press that the loop did not take (it is busy, or a question of Guardian
     // is open) leaves what is under way as it was.
     if (answering !== null && loop.epoch !== before) setRoute({ ...answering, epoch: loop.epoch });
@@ -1296,6 +1299,10 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
 
   const hooks: VoiceHooks = {
     speak(text) {
+      // While the loop is busy with the user (a capture is open or being asked for, its words are read, its answer is given or said),
+      // nothing else talks: not into the microphone, and not over, or instead of, the answer that is being said. The bar does not ask
+      // for it then (its late replies are dropped, see `submit`); this holds whoever does.
+      if (loop.mode !== 'idle') return;
       speakAloud(text, () => undefined);
     },
     stopSpeaking() {
@@ -1312,6 +1319,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       dispatch({ type: 'away' });
     },
     loopEpoch: () => loop.epoch,
+    capturesBegun: () => capturesBegun,
     async listenForAnswer(taskId, questionId) {
       const question = { taskId, questionId };
       // The bar shows the question that its button is on: one that is gone is nothing to answer.
