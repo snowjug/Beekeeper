@@ -391,6 +391,7 @@ describe('what is said when something holds changes back or there is no plan', (
     [{ ok: false, reason: 'protected' }, 'warning', 'lock', 'That folder is protected'],
     [{ ok: false, reason: 'not-local' }, 'warning', 'warning', 'That folder is not on this PC'],
     [{ ok: false, reason: 'stopped' }, 'neutral', 'stop', 'Stopped'],
+    [{ ok: false, reason: 'session-ended' }, 'neutral', 'lock', 'The private session ended'],
     [{ ok: false, reason: 'unreadable' }, 'warning', 'warning', 'I could not read that folder'],
     [{ ok: false, reason: 'held', held: 'read-only' }, 'warning', 'lock', 'Read-only mode is on'],
   ] as const)('says why there is no plan: %j', (refused, tone, icon, title) => {
@@ -400,6 +401,16 @@ describe('what is said when something holds changes back or there is no plan', (
       icon,
       title,
     });
+  });
+
+  it('says that what was asked for in a private session that ended was not kept, and that nothing was changed', () => {
+    const said = status(
+      planRefusalCard(ctx, { ok: false, reason: 'session-ended' }, ['Downloads']),
+    );
+    expect(said.detail).toBe(
+      'What you asked for in it was not kept, and nothing was changed. Ask again if you still want it.',
+    );
+    expect(JSON.stringify(said)).not.toMatch(/\.(?:pdf|docx|png)/);
   });
 
   it('says what to do about the rules, when there are none and when they are asked for another folder', () => {

@@ -942,7 +942,8 @@ architecture is built around "renderers cannot do anything the main process has 
   place of a folder, after the sorting, leads nowhere; this is looked at before each file and before each folder is taken away, and what was found for the file before is not kept, since a folder can be
   moved and replaced between two files); what the record names outside the sorted folder is not touched; what it cannot put back stays where it is, and the folders
   that the change made are taken away only when empty, and only when they are still plain folders of the sorted one. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 sorts and 30
-  days, and in a private session in memory only; a sorting that was asked for in a private session that ends before its record is begun is not begun (nothing is moved, and no record of it is written or kept). The audit log
+  days, and in a private session in memory only; a sorting that was asked for in a private session that ends before its record is begun is not begun (nothing is moved, and no record of it is written or kept), and neither is a plan that
+  is being made when the session ends (it is dropped and not shown: it would be applied, and its names written to the disk, as the plan of the next session). The audit log
   gets the number of files and the name of the folder, never the name of a file (and no words in a private session: the notes of a change that was asked for in a private session are written without a word even when the session
   is over by the time they are, and the log still says, as it does for every private session, that a change was asked for, by whom, and how it ended); what the
   bar says is written from the plan and the answers of the engine, a name of a file is in a code span and never markup, and what the disk said (an error message) is never shown. What it

@@ -96,6 +96,14 @@ export function planRefusalCard(
         title: 'That folder is not on this PC',
         detail: 'It is on a network drive. I only change the files of folders on this PC.',
       });
+    case 'session-ended':
+      return statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'lock',
+        title: 'The private session ended',
+        detail:
+          'What you asked for in it was not kept, and nothing was changed. Ask again if you still want it.',
+      });
     case 'stopped':
       return statusCard(ctx, {
         tone: 'neutral',
