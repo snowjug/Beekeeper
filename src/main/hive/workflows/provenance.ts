@@ -16,7 +16,7 @@
  * - `text` (a search, a note, the words of a reminder, a formula, a place): sent, written or kept exactly as it is, so the same characters in the same order, in the case and with the blanks that the
  *   user wrote. It must stand in their words as a word or a phrase of its own, with no letter, mark, digit or hidden character against it.
  * - `number`: the digits as the user wrote them (ASCII, as the command reads them), as a whole number of their own: not a part of a longer number, a decimal, a group of thousands, an identifier,
- *   nor the end of a range.
+ *   nor an end of a range, whichever end (`20-30`, `20 to 30`, `20% - 30%`, `between 20 and 30`, `20..30`).
  * - `time`: the same instant, read as the tool reads it (an ISO 8601 date and time, with an offset or in the clock of this PC), so the user's own `2026-12-22T10:00:00+01:00` is the same time as
  *   `2026-12-22T09:00:00Z`, and a time that the tool does not read is none.
  */
@@ -60,8 +60,9 @@ export function kindAt(tool: string, place: string): ValueKind | undefined {
 
 /** What sits against a letter and is a part of it, or of a word: a letter, a mark that sits on one, a digit, and what is not seen (a joiner, a selector, a space of no width). */
 const PART_OF_A_WORD = /[\p{L}\p{M}\p{N}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
-/** What a number has against its start when it is not a number of its own: what a word or an identifier is made of, a decimal point or a comma of a group, a hyphen. */
-const AGAINST_A_NUMBER_BEFORE = /[\p{L}\p{M}\p{N}\p{Cf}\p{Default_Ignorable_Code_Point}_.,-]/u;
+/** What a number has against its start when it is not a number of its own: what a word or an identifier is made of, a decimal point or a comma of a group, a hyphen or a dash of any kind, the minus sign. */
+const AGAINST_A_NUMBER_BEFORE =
+  /[\p{L}\p{M}\p{N}\p{Cf}\p{Default_Ignorable_Code_Point}_.,\p{Pd}\u2212]/u;
 const AGAINST_A_NUMBER_AFTER = /[\p{L}\p{M}\p{N}\p{Cf}\p{Default_Ignorable_Code_Point}_]/u;
 
 /** The last and the first character of a text, by code point (a letter of the astral planes is one character). */
@@ -87,23 +88,57 @@ function standsIn(literal: string, text: string): boolean {
 }
 
 /**
+ * What stands between the two ends of a range: a hyphen or a dash of any kind, the minus sign, a tilde, two dots or an ellipsis, or a word that says it ("20 to 30", "20 through 30"). The first end may
+ * carry a unit (`20%`, `20 min`), and the second a sign or a currency sign (`$20-$30`). A mark that no number follows (`20 - please`) is no range, and neither is a number that follows no mark. "Between 20
+ * and 30" is a range too, the `and` of it counting only after a `between` that stands right before the first end (a minus or a dash right before a number is refused as a sign already). `until` and `till`
+ * are not marks: a time follows them as often as a number ("30 until 5 pm").
+ */
+const RANGE_MARK = String.raw`(?:[\p{Pd}\u2212~\u2026]+|\.{2,}|to|through|thru)`;
+const UNIT = String.raw`(?:\s*[%°]|\s*\p{L}+)`;
+const SECOND_END = String.raw`[-+\u2212]?\p{Sc}?`;
+const RANGE_AFTER = new RegExp(String.raw`^${UNIT}?\s*${RANGE_MARK}\s*${SECOND_END}\d`, 'iu');
+const RANGE_BEFORE = new RegExp(String.raw`\d${UNIT}?\s*${RANGE_MARK}\s*${SECOND_END}$`, 'iu');
+const BETWEEN_OPEN = new RegExp(String.raw`\bbetween\s*\+?\p{Sc}?$`, 'iu');
+const BETWEEN_CLOSE = new RegExp(String.raw`^${UNIT}?\s+and\s*${SECOND_END}\d`, 'iu');
+const BETWEEN_SECOND = new RegExp(
+  String.raw`\bbetween\s*[-+\u2212]?\p{Sc}?\d[\d.,]*${UNIT}?\s+and\s*${SECOND_END}$`,
+  'iu',
+);
+/** How far from a number the mark of a range is looked for: a range that is written with more between its ends than this is not read as one. */
+const RANGE_REACH = 48;
+
+/** Whether the number at `[at, end)` of `text` is an end of a range: the first (a mark and a number follow it) or the second (a number and a mark come before it). */
+function endOfARange(text: string, at: number, end: number): boolean {
+  const before = text.slice(Math.max(0, at - RANGE_REACH), at);
+  const after = text.slice(end, end + RANGE_REACH);
+  return (
+    RANGE_BEFORE.test(before) ||
+    RANGE_AFTER.test(after) ||
+    BETWEEN_SECOND.test(before) ||
+    (BETWEEN_OPEN.test(before) && BETWEEN_CLOSE.test(after))
+  );
+}
+
+/**
  * A number, as the user would have written it: it stands in their words as a whole token of digits, with no letter, digit or underscore against it (`100` is not the end of `App100`, nor the start
- * of `100app`, nor the `5` of `5th`), not the end of a longer number or of a decimal or of a range or of a thousands group (`2.5`, `2-5`, `1,000`), and not the start of one.
+ * of `100app`, nor the `5` of `5th`), not the end of a longer number or of a decimal or of a thousands group (`2.5`, `1,000`), not the start of one, and not an end of a range, whichever end (`20-30`,
+ * `20 to 30`, `20% - 30%`, `between 20 and 30`: the user gave two numbers and chose neither).
  */
 function numberStandsIn(value: number, text: string): boolean {
   const written = String(value);
   for (let from = 0; ;) {
     const at = text.indexOf(written, from);
     if (at < 0) return false;
+    const end = at + written.length;
     const before = lastCharacter(text.slice(0, at));
-    const after = firstCharacter(text.slice(at + written.length));
-    const afterNext = firstCharacter(text.slice(at + written.length + 1));
+    const after = firstCharacter(text.slice(end));
+    const afterNext = firstCharacter(text.slice(end + 1));
     const clearBefore = before === undefined || !AGAINST_A_NUMBER_BEFORE.test(before);
     const clearAfter =
       after === undefined ||
       (!AGAINST_A_NUMBER_AFTER.test(after) &&
         !((after === '.' || after === ',') && afterNext !== undefined && /\p{N}/u.test(afterNext)));
-    if (clearBefore && clearAfter) return true;
+    if (clearBefore && clearAfter && !endOfARange(text, at, end)) return true;
     from = at + 1;
   }
 }

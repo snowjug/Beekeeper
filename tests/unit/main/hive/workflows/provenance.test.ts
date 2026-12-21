@@ -389,6 +389,62 @@ describe('a number is the same only when its digits stand in the words of the us
       ).toBe(true);
     },
   );
+
+  // c-cor 131846 F3: the user who gave two numbers of a range chose neither of them, at whichever end, and however the range is written.
+  property(
+    'is not the user’s own at either end of a range, however it is written, and is when it stands alone beside the range',
+    (random) => {
+      const first = random.int(0, 99);
+      const second = random.int(0, 99);
+      const mark = random.pick([
+        '-',
+        '–',
+        '—',
+        '−',
+        '〜',
+        '~',
+        ' - ',
+        ' – ',
+        ' — ',
+        ' to ',
+        ' TO ',
+        ' through ',
+        ' thru ',
+        '..',
+        '...',
+        '…',
+        ' -- ',
+      ]);
+      const unit = random.pick(['', '', '%', '°', ' min', ' minutes']);
+      const sign = random.pick(['', '', '+', '-', '−']) + random.pick(['', '', '$', '€']);
+      const before = random.pick(['', 'set it to ', 'between ', 'from ']);
+      const after = random.pick(['', ' please', '.', ')', ', ok']);
+      const range = `${before}${first}${unit}${mark}${sign}${second}${unit}${after}`;
+      expect(isUsersOwn(first, [range]), range).toBe(false);
+      expect(isUsersOwn(second, [range]), range).toBe(false);
+      expect(isUsersOwn(first, [`${range} or just ${first}`]), range).toBe(true);
+      expect(isUsersOwn(second, [`${range} or just ${second}`]), range).toBe(true);
+    },
+  );
+
+  property(
+    'is not the user’s own at either end of a range that is said with between and and, and is when it stands alone beside the range',
+    (random) => {
+      const first = random.int(0, 99);
+      const second = random.int(0, 99);
+      const unit = random.pick(['', '', '%', '°', ' min', ' minutes']);
+      const sign = (): string => random.pick(['', '', '+', '$', '+$', '-', '−', '€']);
+      const lead = random.pick(['', 'set it ', 'somewhere ', 'Set the volume ']);
+      const between = random.pick(['between', 'Between', 'BETWEEN']);
+      const and = random.pick([' and ', ' AND ', ' And ']);
+      const after = random.pick(['', ' please', '.', ')', ', ok']);
+      const range = `${lead}${between} ${sign()}${first}${unit}${and}${sign()}${second}${unit}${after}`;
+      expect(isUsersOwn(first, [range]), range).toBe(false);
+      expect(isUsersOwn(second, [range]), range).toBe(false);
+      expect(isUsersOwn(first, [`${range} or just ${first}`]), range).toBe(true);
+      expect(isUsersOwn(second, [`${range} or just ${second}`]), range).toBe(true);
+    },
+  );
 });
 
 describe('a time is the same when it is the same instant, read as the tool reads it', () => {
