@@ -130,7 +130,8 @@ function decode(bytes: Uint8Array, sha256: Sha256): WorkflowLoad {
  * an earlier record has, is left out and counted. The digest of a record is computed from its workflow, and there is none in the file to believe.
  *
  * It never writes over what it has not read as a file of workflows: a file that is locked, damaged or not readable stays as it is, until the user starts fresh (a damaged one is put
- * aside then, and never by a read). A write goes to a temporary file and is put in place whole (see `WorkflowFiles`); the file asks the one who changes the list again right before.
+ * aside then, and never by a read, and only while it is still the file that was seen: a load of it carries the fingerprint of its bytes). A file that has records that were left out is written
+ * over only after a copy of it was kept (`backup`). A write goes to a temporary file and is put in place whole (see `WorkflowFiles`); the file asks the one who changes the list again right before.
  */
 export class WorkflowFile implements WorkflowFileApi {
   /** Whether the last look found the file absent or ready: it may be written over. Null when that is not known (no look yet, a write left it in doubt, the file was put aside). */

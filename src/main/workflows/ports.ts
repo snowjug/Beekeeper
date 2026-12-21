@@ -16,12 +16,14 @@ export interface WorkflowFiles {
    * Replaces the file with these bytes, so that a reader sees either the old file or the new one and never a part: a temporary file is written and flushed, and then put
    * in place; the old file is never deleted first. It is bounded in time. `mayReplace` is asked right before each try to put the file in place (the first, and every one that
    * follows a wait for a program that has the old file open, which can take more than a second): when it says no, nothing is put in place, the temporary file is removed and
-   * the write ends with a `WorkflowWriteError` of the kind `refused`.
+   * the write ends with a `WorkflowWriteError` of the kind `refused`. (The store says no when a private session began, the mode changed, or a clear was asked after the change was.)
    */
   write(name: WorkflowFileName, data: Uint8Array, mayReplace?: () => boolean): Promise<void>;
   /**
-   * Puts the file aside, in one step, under a name that holds the time and a number: `<name>.<time to the millisecond>-<n>.old`, where `n` is the first number from 1 for which no file has the
-   * name. It never replaces a file, and nothing is deleted. A file that is not there is no failure. It throws when it fails, and when no name is free after 1000 tries.
+   * Puts the file aside under a name that holds the time and a number: `<name>.<time to the millisecond>-<n>.old`, where `n` is the first number from 1 for which no file has the name. The name is
+   * taken with the exclusive flag, so that a file that has it is never written over, which a rename onto a name that was only looked at would do: the file is copied, the copy is flushed, and the
+   * original is removed only then, and only while it is still what was copied. It throws when it fails, with nothing put aside and the file as it was, and when no name is free after 1000 tries.
+   * A file that is not there is no failure. It does not wait, for the stores ask it without waiting.
    */
   moveAside(name: WorkflowFileName): void;
   /**

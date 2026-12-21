@@ -5,7 +5,8 @@
  *
  * What a change comes to is one of a closed list (`SaveOutcome`, `DeleteOutcome`, `ClearOutcome`, `StartFreshOutcome`, `RepairOutcome`), never an exception: a failure to write, and a write whose
  * outcome is not known, are told to whoever asked, and the list is as it was. A private session writes nothing and deletes nothing, and is asked again right before the file is put
- * in place. A file that is locked, damaged or not readable is never written over.
+ * in place; a change that waited while the mode changed (a private session that began, or began and ended, the switch turned off, or off and on) is not made at all, and says `failed`
+ * (`private` while the session is on). A file that is locked, damaged or not readable is never written over.
  *
  * A change that deletes (a delete, a clear, a repair, a start fresh) is bound to what the user saw: it is asked with the `revision` of the view that they acted on, and when its turn comes, after
  * the changes that were asked before it, it is `changed`, and does nothing, if that is not the revision of the store. A start fresh is bound to the exact damaged file too (its fingerprint). A file that
