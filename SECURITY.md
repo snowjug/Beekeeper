@@ -91,9 +91,12 @@ architecture is built around "renderers cannot do anything the main process has 
   another block: what was said before the forget stays kept from every model, whatever is given after it. Forgetting all names the list
   that you confirmed (a digest of the ids and versions of its memories,
   no word of them) and is refused when the memory is another list by the time it is asked. On Windows the new file is put in place by `MoveFileExW` with
-  `MOVEFILE_WRITE_THROUGH` (kernel32, through koffi, loaded when the first file is put in place, for the files of the memory and of the workflows alike),
-  which does not return until the move is on the disk, so that nothing is flushed after it and "kept" and "forgotten" are said after it; a move that fails is an
-  I/O failure and the old file is still there. Where it cannot be loaded, and off Windows, the file is renamed and then flushed (the folder where one can be opened,
+  `MOVEFILE_WRITE_THROUGH` (kernel32, through koffi, loaded when the first file is put in place, for the files of the memory and of the workflows alike), and the
+  folder that holds it is then opened (`CreateFileW`, for writing, as a folder) and flushed (`FlushFileBuffers`) and closed, so that nothing is flushed after both and
+  "kept" and "forgotten" are said after both. The flag alone is not enough: Windows promises the disk for a move "performed as a copy and delete operation", and the replace of a
+  file in its own folder is a change of the entry of the folder, which is on the disk when the folder is flushed. A move that fails is an
+  I/O failure and the old file is still there; a folder that cannot be opened or flushed after the move was made is an outcome that is not known (the new file is in place, and the move
+  is not made again). Where it cannot be loaded or bound, and off Windows, the file is renamed and then flushed (the folder where one can be opened,
   and on Windows the file, which does not promise that the rename itself is on the disk): a flush that fails is told as an outcome that is not known, and a power
   loss right after "Forgotten" may then still bring back the older file on a drive that misreports its cache (not run on Windows, see ME-01 in
   `docs/WINDOWS-VERIFICATION.md`). A temporary file that a write which was cut off left behind (an older memory, sealed with the same

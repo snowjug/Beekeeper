@@ -397,6 +397,13 @@ All notable changes to Beekeeper are documented here. The format follows
   PC (it is loaded when the first file is put in place, and where it cannot be loaded, and off Windows, the file is renamed and flushed as before). The files of the workflows have the move,
   the same tries and the same question to the one who writes as those of the memory. A test makes the files as the application does, with only koffi faked, and sees `MoveFileExW`
   called with the write-through flag for the key, the memory and a forget.
+- **The folder is flushed after the move that puts a file in place, on Windows, and a write is kept only after that.** `MoveFileExW` with the write-through flag promises the disk only
+  for a move that is made as a copy and a delete, and the replace of a file in its own folder, which is what every write of the memory and of the workflows is, is a change of the entry of the folder:
+  the flag alone did not promise that a remember, a forget or a saved workflow that was said to be kept survives a power loss, and the call that was said to be on the disk left nothing to flush after
+  it. The move is now followed by the opening of the folder (for writing, as a folder, so that everyone can go on using it), its flush and its close, through koffi. A folder that cannot be opened
+  or flushed after the move was made is an outcome that is not known (the new file is in place and the move is not made again; the memory says "I am not sure that was forgotten. Check the
+  list."). Where the functions cannot be bound, and off Windows, the file is renamed and flushed as before. Tested against stand-ins for the calls; a power loss cannot be made on purpose, so it has
+  not been seen on Windows: see ME-01 in `docs/WINDOWS-VERIFICATION.md`.
 - **"Forget that" is the stop, and forgets nothing, while a command is running or the memory is making a change.** The stop of the memory covered a task, a
   confirmation and an answer that is being written, and not a command that has not answered yet (a search of the installed programs that takes a while) nor
   a change of the memory that is being made or waits behind another: what was said to the memory then was made after it, and `forget that` deleted the memory that

@@ -1113,14 +1113,15 @@ removes it.
    files stay as they were; an antivirus or the indexer that holds a file for a moment does not lose or refuse the memory for good;
    a user-data folder in a folder that OneDrive synchronises, or on a network drive, keeps the memory): do each as its text says.
 7. About "Remembered" and "Forgotten" and a power loss: Windows cannot flush a folder from Node, so Beekeeper puts a file in place with `MoveFileExW` and
-   the write-through flag (through koffi, loaded when the first file is put in place), which does not return until the move is on the disk, and says that
-   something was kept or forgotten only after that. Where that cannot be loaded it renames the file and flushes the new file itself, as before; a flush that
+   the write-through flag (through koffi, loaded when the first file is put in place) and then opens the folder that holds it (`CreateFileW`, for writing, as a folder) and
+   flushes it (`FlushFileBuffers`): the flag promises the disk only for a move made as a copy and a delete, and the replace of a file in its own folder is a change of the entry of the
+   folder. Something is said to be kept or forgotten only after both. Where that cannot be loaded it renames the file and flushes the new file itself, as before; a flush that
    fails is told as "I am not sure that was forgotten. Check the list." (the page and the bar). A person cannot test a power loss, and Windows does not
-   promise that the log of an NTFS volume is on the disk when a file is flushed, only that the data is. What can be checked is that the move is there and
-   that Windows lets it through: the write check of `npm run verify:windows` that asks for the move fails with "The move was not given" when koffi could not be
-   loaded or `MoveFileExW` could not be bound (the memory then renames and flushes, and says nothing), and a check that fails with a message that says "it is
-   not known that it is kept" means that Windows refused a flush (an antivirus that blocks the file, a volume that does not flush); write down
-   the code that the message gives, and which antivirus is on the PC.
+   promise that the log of an NTFS volume is on the disk when a file or a folder is flushed, only that the data is: it has not been seen that a rename survives a power loss on Windows,
+   and it cannot be made to. What can be checked is that the calls are there and that Windows lets them through: the write check of `npm run verify:windows` that asks for the move
+   fails with "The move was not given" when koffi could not be loaded or one of the four functions could not be bound (the memory then renames and flushes, and says nothing), and a
+   check that fails with a message that says "it is not known that it is kept" means that Windows refused to open the folder for writing or to flush it, or a flush of the file (an
+   antivirus that blocks the file or the folder, a volume that does not flush); write down the code that the message gives, and which antivirus is on the PC.
 
 ### ME-02: Remember user preferences and habits
 

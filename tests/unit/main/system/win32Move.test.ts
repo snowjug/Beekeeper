@@ -17,6 +17,7 @@ import {
   codeOfWin32Error,
   createDurableMove,
   durableMoveOver,
+  MovedButNotFlushed,
   type Win32Move,
 } from '@main/system/win32Move';
 
@@ -25,6 +26,10 @@ const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value);
 const MOVE_DEFINITION =
   'int MoveFileExW(str16 lpExistingFileName, str16 lpNewFileName, uint32 dwFlags)';
 const ERROR_DEFINITION = 'uint32 GetLastError()';
+const OPEN_DEFINITION =
+  'intptr_t CreateFileW(str16 lpFileName, uint32 dwDesiredAccess, uint32 dwShareMode, void *lpSecurityAttributes, uint32 dwCreationDisposition, uint32 dwFlagsAndAttributes, intptr_t hTemplateFile)';
+const FLUSH_DEFINITION = 'int FlushFileBuffers(intptr_t hFile)';
+const CLOSE_DEFINITION = 'int CloseHandle(intptr_t hObject)';
 
 function raised(action: () => unknown): unknown {
   try {
@@ -50,14 +55,39 @@ interface Call {
   flags: number;
 }
 
+/** What was asked of Windows to open the folder that holds the new name. */
+interface Opened {
+  path: string;
+  access: number;
+  share: number;
+  security: null;
+  disposition: number;
+  flags: number;
+  template: number;
+}
+
+/** What goes wrong with the folder: the number of the Windows error that the open leaves (the handle is -1), or that the flush leaves, or a call that throws. */
+interface FolderFaults {
+  open?: number;
+  flush?: number;
+  openThrows?: boolean;
+  flushThrows?: boolean;
+  closeThrows?: boolean;
+  closeFails?: boolean;
+}
+
 /**
- * Windows as `MoveFileExW` and `GetLastError` answer: the move is refused with each of the numbers in turn and is made after them. A refusal leaves its number as the last error, and a move that
- * was made leaves what was there, as Windows does, so that a number that is read when it should not be is read wrong. `order` is what was called, in its order.
+ * Windows as `MoveFileExW`, `GetLastError`, `CreateFileW`, `FlushFileBuffers` and `CloseHandle` answer: the move is refused with each of the numbers in turn and is made after them. A refusal leaves its number
+ * as the last error, and a call that was made leaves what was there, as Windows does, so that a number that is read when it should not be is read wrong. `order` is what was called, in its order.
  */
-function windows(refusals: readonly number[] = []) {
+function windows(refusals: readonly number[] = [], faults: FolderFaults = {}) {
   const calls: Call[] = [];
   const order: string[] = [];
+  const opened: Opened[] = [];
+  const flushed: number[] = [];
+  const closed: number[] = [];
   let last = 0;
+  const HANDLE = 7;
   const native: Win32Move = {
     moveFileExW: (from, to, flags) => {
       calls.push({ from, to, flags });
@@ -67,15 +97,46 @@ function windows(refusals: readonly number[] = []) {
       last = refusal;
       return 0;
     },
+    createFileW: (path, access, share, security, disposition, flags, template) => {
+      order.push('open');
+      opened.push({ path, access, share, security, disposition, flags, template });
+      if (faults.openThrows === true) throw new Error('koffi could not call CreateFileW');
+      if (faults.open !== undefined) {
+        last = faults.open;
+        return -1;
+      }
+      return HANDLE;
+    },
+    flushFileBuffers: (handle) => {
+      order.push('flush');
+      flushed.push(handle);
+      if (faults.flushThrows === true) throw new Error('koffi could not call FlushFileBuffers');
+      if (faults.flush !== undefined) {
+        last = faults.flush;
+        return 0;
+      }
+      return 1;
+    },
+    closeHandle: (handle) => {
+      order.push('close');
+      closed.push(handle);
+      if (faults.closeThrows === true) throw new Error('koffi could not call CloseHandle');
+      // A close that fails leaves its own error, and a close that is made leaves what was there.
+      if (faults.closeFails === true) {
+        last = 6;
+        return 0;
+      }
+      return 1;
+    },
     getLastError: () => {
       order.push('error');
       return last;
     },
   };
-  return { native, calls, order };
+  return { native, calls, order, opened, flushed, closed, handle: HANDLE };
 }
 
-/** koffi as the two functions are bound through it: the libraries and the definitions that it was asked for, and the functions that it gives for them. */
+/** koffi as the functions are bound through it: the libraries and the definitions that it was asked for, and the functions that it gives for them. */
 function koffiWith(native: Win32Move) {
   const libraries: string[] = [];
   const definitions: string[] = [];
@@ -85,7 +146,11 @@ function koffiWith(native: Win32Move) {
       return {
         func: (definition) => {
           definitions.push(definition);
-          return definition.includes('MoveFileExW') ? native.moveFileExW : native.getLastError;
+          if (definition.includes('MoveFileExW')) return native.moveFileExW;
+          if (definition.includes('CreateFileW')) return native.createFileW;
+          if (definition.includes('FlushFileBuffers')) return native.flushFileBuffers;
+          if (definition.includes('CloseHandle')) return native.closeHandle;
+          return native.getLastError;
         },
       };
     },
@@ -114,19 +179,32 @@ describe('the codes that Node gives for the error numbers of Windows', () => {
 });
 
 describe('bindWin32Move', () => {
-  it('binds MoveFileExW and GetLastError of kernel32, once each, with a string of two-byte characters for each path and a 32-bit number for the flags', () => {
+  it('binds the five functions of kernel32, once each, with a string of two-byte characters for each path, a 32-bit number for the flags and a pointer-sized number for a handle', () => {
     const { koffi, libraries, definitions } = koffiWith(windows().native);
     bindWin32Move(koffi);
     expect(libraries).toEqual(['kernel32.dll']);
-    expect(definitions).toEqual([MOVE_DEFINITION, ERROR_DEFINITION]);
+    expect(definitions).toEqual([
+      MOVE_DEFINITION,
+      ERROR_DEFINITION,
+      OPEN_DEFINITION,
+      FLUSH_DEFINITION,
+      CLOSE_DEFINITION,
+    ]);
   });
 
-  it('gives the function that koffi made for each of the two, and calls them as they were made', () => {
-    const { native, calls } = windows([5]);
+  it('gives the function that koffi made for each of them, and calls them as they were made', () => {
+    const { native, calls, opened, flushed, closed } = windows([5]);
     const bound = bindWin32Move(koffiWith(native).koffi);
     expect(bound.moveFileExW('a', 'b', 9)).toBe(0);
     expect(calls).toEqual([{ from: 'a', to: 'b', flags: 9 }]);
     expect(bound.getLastError()).toBe(5);
+    expect(bound.createFileW('c', 1, 2, null, 3, 4, 0)).toBe(7);
+    expect(opened).toEqual([
+      { path: 'c', access: 1, share: 2, security: null, disposition: 3, flags: 4, template: 0 },
+    ]);
+    expect(bound.flushFileBuffers(7)).toBe(1);
+    expect(bound.closeHandle(7)).toBe(1);
+    expect([flushed, closed]).toEqual([[7], [7]]);
   });
 });
 
@@ -167,7 +245,117 @@ describe('the move over the calls of Windows', () => {
     expect(() => move(FROM, TO)).toThrow();
     order.length = 0;
     expect(() => move(FROM, TO)).not.toThrow();
-    expect(order).toEqual(['move']);
+    expect(order).toEqual(['move', 'open', 'flush', 'close']);
+  });
+
+  // c-win 144533 F2 [P1]: the flag of the move promises the disk only for a move that is made as a copy and a delete. The replace of a file in its own folder is a change of the entry of the folder, which is on the
+  // disk when the folder is flushed.
+  describe('the folder that holds the new name', () => {
+    const FOLDER = 'C:\\Users\\me\\AppData\\Roaming\\Beekeeper\\memory';
+
+    it('is opened as a folder, for writing (Windows flushes only a handle that can write), for everyone to share, in its long form, and flushed and closed through the handle that it gave, after the move and in that order', () => {
+      const { native, opened, flushed, closed, order, handle } = windows();
+      durableMoveOver(native)(FROM, TO);
+      expect(opened).toEqual([
+        {
+          path: `\\\\?\\${FOLDER}`,
+          access: 0x40000000,
+          share: 0x7,
+          security: null,
+          disposition: 3,
+          flags: 0x02000000,
+          template: 0,
+        },
+      ]);
+      expect(flushed).toEqual([handle]);
+      expect(closed).toEqual([handle]);
+      expect(order).toEqual(['move', 'open', 'flush', 'close']);
+    });
+
+    it('is the folder of the new name whatever the path is written like: on a share, with forward slashes, or at the root of a drive', () => {
+      const cases: Array<[string, string]> = [
+        ['\\\\server\\share\\memory\\x', '\\\\?\\UNC\\server\\share\\memory'],
+        ['C:/Users/me/memory/memory.bin', '\\\\?\\C:\\Users\\me\\memory'],
+        ['C:\\memory.bin', '\\\\?\\C:\\'],
+      ];
+      for (const [to, folder] of cases) {
+        const { native, opened } = windows();
+        durableMoveOver(native)('C:\\x.tmp', to);
+        expect(opened.map((one) => one.path)).toEqual([folder]);
+      }
+    });
+
+    it('is not touched when the move was not made: nothing is opened, flushed or closed', () => {
+      const { native, order } = windows([32]);
+      expect(raised(() => durableMoveOver(native)(FROM, TO))).toMatchObject({ code: 'EBUSY' });
+      expect(order).toEqual(['move', 'error']);
+    });
+
+    it.each([
+      [5, 'EPERM'],
+      [32, 'EBUSY'],
+      [3, 'ENOENT'],
+      [112, 'EIO'],
+    ] as const)(
+      'is said not to be known flushed, with the code of the Windows error %s (%s) that was read right after the open, when it cannot be opened: the move was made',
+      (number, code) => {
+        const { native, order, flushed, closed } = windows([], { open: number });
+        const failure = raised(() => durableMoveOver(native)(FROM, TO));
+        expect(failure).toBeInstanceOf(MovedButNotFlushed);
+        expect(failure).toMatchObject({ code });
+        expect(order).toEqual(['move', 'open', 'error']);
+        // There is no handle to flush or to close.
+        expect([flushed, closed]).toEqual([[], []]);
+      },
+    );
+
+    it.each([
+      [5, 'EPERM'],
+      [1117, 'EIO'],
+    ] as const)(
+      'is said not to be known flushed, with the code of the Windows error %s (%s) that was read before the handle was closed, when it cannot be flushed, and the handle is closed all the same',
+      (number, code) => {
+        const { native, order, closed, handle } = windows([], { flush: number });
+        const failure = raised(() => durableMoveOver(native)(FROM, TO));
+        expect(failure).toBeInstanceOf(MovedButNotFlushed);
+        expect(failure).toMatchObject({ code });
+        expect(order).toEqual(['move', 'open', 'flush', 'error', 'close']);
+        expect(closed).toEqual([handle]);
+      },
+    );
+
+    it.each([
+      ['it cannot be opened', { openThrows: true }, ['move', 'open']],
+      ['it cannot be flushed', { flushThrows: true }, ['move', 'open', 'flush', 'close']],
+    ] as const)(
+      'is said not to be known flushed, with the code EIO, when the call throws and %s (a function that koffi could not make), and the handle is closed all the same',
+      (_what, faults, order) => {
+        const w = windows([], faults);
+        const failure = raised(() => durableMoveOver(w.native)(FROM, TO));
+        expect(failure).toBeInstanceOf(MovedButNotFlushed);
+        expect(failure).toMatchObject({ code: 'EIO' });
+        expect(w.order).toEqual(order);
+      },
+    );
+
+    it.each([
+      ['fails', { closeFails: true }],
+      ['throws', { closeThrows: true }],
+    ] as const)(
+      'is no reason to say that the folder was not flushed when the handle cannot be closed: the close %s, and the move is as good as it was',
+      (_what, faults) => {
+        const { native, order } = windows([], faults);
+        expect(() => durableMoveOver(native)(FROM, TO)).not.toThrow();
+        expect(order).toEqual(['move', 'open', 'flush', 'close']);
+      },
+    );
+
+    it('says no path of the user, only the number of Windows', () => {
+      const failure = raised(() => durableMoveOver(windows([], { flush: 5 }).native)(FROM, TO));
+      const { message } = failure as Error;
+      expect(message).toContain('5');
+      expect(message).not.toMatch(/Users|memory|Beekeeper|C:/);
+    });
   });
 
   it.each([
@@ -330,29 +518,65 @@ describe('the memory files over the move of Windows', () => {
   const here = (path: string): string =>
     process.platform === 'win32' ? path : path.replace(/\\/g, '/');
 
-  /** Windows for this folder: MoveFileExW refuses with each of the numbers in turn and then really moves the file; GetLastError says the number of the last refusal. */
-  function koffiOver(refusals: number[], calls: Call[]): KoffiLike {
+  /**
+   * What the folder of the files saw and what it answers: the folders that were opened to be flushed (as this machine reads them), how many flushes were made, and the Windows error that a flush
+   * is refused with (none: it is made).
+   */
+  interface FolderLog {
+    opened: string[];
+    flushes: number;
+    flushRefusal?: number;
+  }
+
+  /**
+   * Windows for this folder: MoveFileExW refuses with each of the numbers in turn and then really moves the file; the folder is opened and flushed and closed (and refused a flush when the test says so);
+   * GetLastError says the number of the last refusal.
+   */
+  function koffiOver(refusals: number[], calls: Call[], folder: FolderLog): KoffiLike {
     let last = 0;
     return {
       load: () => ({
-        func: (definition) =>
-          definition.includes('MoveFileExW')
-            ? (from: string, to: string, flags: number) => {
-                calls.push({ from, to, flags });
-                const refusal = refusals.shift();
-                if (refusal !== undefined) {
-                  last = refusal;
-                  return 0;
-                }
-                renameSync(here(from), here(to));
-                return 1;
+        func: (definition) => {
+          if (definition.includes('MoveFileExW')) {
+            return (from: string, to: string, flags: number) => {
+              calls.push({ from, to, flags });
+              const refusal = refusals.shift();
+              if (refusal !== undefined) {
+                last = refusal;
+                return 0;
               }
-            : () => last,
+              renameSync(here(from), here(to));
+              return 1;
+            };
+          }
+          if (definition.includes('CreateFileW')) {
+            return (path: string) => {
+              folder.opened.push(here(path));
+              return 7;
+            };
+          }
+          if (definition.includes('FlushFileBuffers')) {
+            return () => {
+              folder.flushes += 1;
+              if (folder.flushRefusal === undefined) return 1;
+              last = folder.flushRefusal;
+              return 0;
+            };
+          }
+          if (definition.includes('CloseHandle')) return () => 1;
+          return () => last;
+        },
       }),
     };
   }
 
-  function filesOver(dir: string, refusals: number[], calls: Call[], sleeps: number[] = []) {
+  function filesOver(
+    dir: string,
+    refusals: number[],
+    calls: Call[],
+    sleeps: number[] = [],
+    folder: FolderLog = { opened: [], flushes: 0 },
+  ) {
     const seen: string[][] = [];
     const files = createDiskMemoryFiles(dir, {
       platform: 'win32',
@@ -363,7 +587,7 @@ describe('the memory files over the move of Windows', () => {
       },
       durableMove: createDurableMove({
         platform: 'win32',
-        load: () => Promise.resolve(koffiOver(refusals, calls)),
+        load: () => Promise.resolve(koffiOver(refusals, calls, folder)),
       }),
     });
     return { files, seen };
@@ -454,5 +678,40 @@ describe('the memory files over the move of Windows', () => {
     expect(calls).toHaveLength(2);
     expect(readdirSync(dir)).toEqual(['memory.bin']);
     expect(readFileSync(join(dir, 'memory.bin'), 'utf8')).toBe('the old');
+  });
+
+  // c-win 144533 F2 [P1]
+  it('flushes the folder of the memory after the move that was made, once for each write, and not after a move that was refused', async () => {
+    const dir = seeded();
+    const calls: Call[] = [];
+    const folder: FolderLog = { opened: [], flushes: 0 };
+    const { files } = filesOver(dir, [5], calls, [], folder);
+    await files.write('memory.bin', utf8('the new'));
+    // One refused move, one that was made, and one folder flushed after it.
+    expect(calls).toHaveLength(2);
+    expect(folder.opened).toEqual([here(dir)]);
+    expect(folder.flushes).toBe(1);
+    await files.write('memory.bin', utf8('the newer'));
+    expect(folder.flushes).toBe(2);
+    expect(readFileSync(join(dir, 'memory.bin'), 'utf8')).toBe('the newer');
+  });
+
+  it('says that it is not known that the file is kept when the folder cannot be flushed after the move: the file is in place, the move is not made again, and nothing waits or is left behind', async () => {
+    const dir = seeded();
+    const calls: Call[] = [];
+    const sleeps: number[] = [];
+    // The Windows error 32 is one that a rename is tried again for, and is not one for a move that was made.
+    const folder: FolderLog = { opened: [], flushes: 0, flushRefusal: 32 };
+    const { files } = filesOver(dir, [], calls, sleeps, folder);
+    const failure = await rejection(files.write('memory.bin', utf8('the new')));
+    expect(failure).toBeInstanceOf(MemoryWriteError);
+    expect(failure).toMatchObject({ kind: 'unknown-outcome' });
+    expect((failure as Error).message).toContain('not known that it is kept');
+    expect((failure as Error).message).toContain('EBUSY');
+    expect(calls).toHaveLength(1);
+    expect(sleeps).toEqual([]);
+    expect(folder.flushes).toBe(1);
+    expect(readdirSync(dir)).toEqual(['memory.bin']);
+    expect(readFileSync(join(dir, 'memory.bin'), 'utf8')).toBe('the new');
   });
 });
