@@ -94,6 +94,8 @@ interface Entry {
   state: RollbackState;
   note?: string;
   private: boolean;
+  /** It was to be forgotten while it was being put back: it goes when that is over (`settle`). */
+  forgotten?: true;
 }
 
 const MESSAGES = {
@@ -397,6 +399,8 @@ export class RollbackRegistry {
     entry.state = state;
     if (note === undefined) delete entry.note;
     else entry.note = note;
+    // It was to be forgotten while it was being put back (its private session ended, its task was forgotten): it is gone now that it is over, and nothing of it stays on the list.
+    if (entry.forgotten === true) this.entries.delete(entry.id);
     this.emit();
   }
 
@@ -475,7 +479,12 @@ export class RollbackRegistry {
   private drop(matches: (entry: Entry) => boolean): void {
     let changed = false;
     for (const entry of [...this.entries.values()]) {
-      if (entry.state === 'undoing' || !matches(entry)) continue;
+      if (!matches(entry)) continue;
+      // An undo that is under way, or that waits for its turn, is not taken from under its feet: it is forgotten when it is over, whichever way it ends (`settle`).
+      if (entry.state === 'undoing') {
+        entry.forgotten = true;
+        continue;
+      }
       this.entries.delete(entry.id);
       changed = true;
     }

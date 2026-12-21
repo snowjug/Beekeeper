@@ -27,15 +27,21 @@ export function createUndoHandlers(
 
   return {
     volume: {
-      verify: async ({ after }) => {
+      verify: async ({ before, after }) => {
         const now = await services().system.getVolume();
-        return Math.round(now.percent) === after.percent && now.muted === after.muted
-          ? 'as-left'
-          : 'changed';
+        const level = Math.round(now.percent);
+        // As the step left it, or half way back: the level is put back and the mute is not yet (a stop came between the two settings), and what is left is still for the undo to do.
+        const asLeft = level === after.percent && now.muted === after.muted;
+        const halfWay = level === before.percent && now.muted === after.muted;
+        return asLeft || halfWay ? 'as-left' : 'changed';
       },
       undo: async ({ before }, signal) => {
         const { system } = held();
-        await system.setVolume(before.percent, signal);
+        // The level is set only when it is not back already, so that a second try does not set it again for nothing (the helper of Windows unmutes whenever it sets a level).
+        const now = await system.getVolume();
+        if (Math.round(now.percent) !== before.percent) {
+          await system.setVolume(before.percent, signal);
+        }
         await system.setMuted(before.muted, signal);
       },
     },

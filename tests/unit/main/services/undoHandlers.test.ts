@@ -59,6 +59,32 @@ describe('putting back the volume', () => {
     );
     expect(given.map((own) => own?.aborted)).toEqual([false, true]);
   });
+
+  it('says that it is as the step left it also when it was put back half way, the level back and the mute not yet, and not for any other state', async () => {
+    const { world, handlers } = setup();
+    const data = { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } };
+    world.state.volume = { percent: 65, muted: true };
+    expect(await handlers.volume?.verify(data, signal)).toBe('as-left');
+    world.state.volume = { percent: 50, muted: true };
+    expect(await handlers.volume?.verify(data, signal)).toBe('changed');
+    world.state.volume = { percent: 65, muted: false };
+    expect(await handlers.volume?.verify(data, signal)).toBe('changed');
+    world.state.volume = { percent: 40, muted: false };
+    expect(await handlers.volume?.verify(data, signal)).toBe('changed');
+  });
+
+  it('finishes what was put back half way: the level that is back already is not set again, and the mute is set', async () => {
+    const { world, handlers } = setup();
+    world.state.volume = { percent: 65, muted: true };
+
+    await handlers.volume?.undo(
+      { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } },
+      signal,
+    );
+
+    expect(world.spies.setVolume).not.toHaveBeenCalled();
+    expect(world.state.volume).toEqual({ percent: 65, muted: false });
+  });
 });
 
 describe('putting back the brightness', () => {

@@ -325,7 +325,8 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
   button. Undo looks first that the thing is as the step left it, and leaves it alone when it was changed again since (by you or by something else); it is
   refused in read-only mode (and stopped there when the mode comes on while it is under way, which it says), written to the audit log before it is done, ended by
-  the emergency stop (also while it waits behind another undo), done once and one at a time. The note that a step wrote or deleted is the one that its own call
+  the emergency stop (also while it waits behind another undo), done once and one at a time; a volume that was put back only part of the way (the level and not yet the mute) is
+  finished by pressing Undo again. The note that a step wrote or deleted is the one that its own call
   wrote or took away, and a deleted note is put back only while there is room for it, so that no other note is pushed out. A question about a step that
   matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
   of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends, also what a private task does after
@@ -364,8 +365,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
   own words). An answer that was cut off by a stop is not kept, one that a bee could not finish is passed on as that, and what is kept is only the answers of this task (at most
-  eight, in memory, gone with the task). A bee that goes on the internet (the Scout Bee) is never given what a bee found on this PC (the Worker Bee's files and notes, the Doctor
-  Bee's findings, what the Memory Bee knows): the Queen is told so and puts what it needs in her own words. Unit-tested with a scripted model, never run on Windows.
+  eight, in memory, gone with the task). A bee that goes on the internet (the Scout Bee) is never handed, by name, what a bee found on this PC (the Worker Bee's files and notes, the Doctor
+  Bee's findings, what the Memory Bee knows): the Queen is told to hand that part to a bee that stays on this PC, or to do it herself. The note that she writes for a bee is her own words
+  and is not checked against it (it is scanned for orders). Unit-tested with a scripted model, never run on Windows.
 - **Bees that work at the same time (AG-11).** With **Let bees help** on, the Queen has a second tool, `delegate_many`, for two or three independent parts that only need something
   looked up (the weather in two cities, what a word means and what a sum is): the Scout Bee, the Memory Bee and the Doctor Bee, which look and change nothing, work together and she
   is given every answer, under its name, in the order of her parts. A bee that changes something on this PC (the Worker Bee) always works alone, because there is one desktop and

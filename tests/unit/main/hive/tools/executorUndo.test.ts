@@ -87,7 +87,7 @@ function setup(
     name,
     arguments: JSON.stringify(args),
   });
-  return { run, task, call, approvals, answers, registry, world, state, audit, logger };
+  return { run, task, call, approvals, answers, registry, world, state, audit, logger, stop };
 }
 
 describe('a step of a tool that can be put back', () => {
@@ -204,6 +204,40 @@ describe('a step of a tool that can be put back', () => {
     expect(approvals.asked[0]?.prompt.detail ?? '').not.toContain(UNDO);
     expect(world.state.notes).toEqual([]);
     expect(registry.list()).toEqual([]);
+  });
+
+  it('can be finished when a stop came between the level and the mute: the second try sets the mute and leaves the level as it is', async () => {
+    const { registry, world, stop } = setup();
+    registry.record({
+      kind: 'volume',
+      data: { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } },
+    });
+    world.state.volume = { percent: 40, muted: true };
+    // A stop comes once the level is set, and the call for the mute is ended by it, as the helper of Windows is.
+    world.spies.setVolume.mockImplementationOnce((percent: number) => {
+      world.state.volume = { ...world.state.volume, percent };
+      stop.trigger('esc');
+      return Promise.resolve({ ...world.state.volume });
+    });
+    world.spies.setMuted.mockImplementationOnce((_muted: boolean, own?: AbortSignal) =>
+      own?.aborted === true
+        ? Promise.reject(new Error('aborted'))
+        : Promise.resolve({ ...world.state.volume }),
+    );
+    const [entry] = registry.list();
+
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({
+      ok: false,
+      reason: 'stopped',
+      entry: { state: 'failed' },
+    });
+    expect(world.state.volume).toEqual({ percent: 65, muted: true });
+
+    // Tried again, it is half way and still for the undo to finish, and it does, without setting the level again.
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: true });
+    expect(world.state.volume).toEqual({ percent: 65, muted: false });
+    expect(world.spies.setVolume).toHaveBeenCalledTimes(1);
+    expect(registry.list()[0]?.state).toBe('undone');
   });
 
   it('is refused by read-only mode when it came on while the volume was looked at, and nothing is put back', async () => {
