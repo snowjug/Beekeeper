@@ -144,7 +144,10 @@ describe('what the manager hands to the runtime of the bees', () => {
     const { tasks } = manager(
       (run) => () => {
         run.emit({ type: 'step-started', id: 'b1', tool: 'get_weather', agent: 'scout-1' });
-        run.emit({ type: 'step-started', id: 'c1', tool: 'check' });
+        run.emit({ type: 'step-started', id: 'c1', tool: 'check', check: true });
+        seen.push(run.spent());
+        // A call that a model makes is a call whatever it is named: one named check is counted, and the check of a result says that it is not one.
+        run.emit({ type: 'step-started', id: 'c2', tool: 'check' });
         seen.push(run.spent());
         return Promise.resolve(answer('Ok.'));
       },
@@ -152,7 +155,7 @@ describe('what the manager hands to the runtime of the bees', () => {
     );
     tasks.start('Plan my morning');
     await tasks.idle();
-    expect(seen).toEqual([1]);
+    expect(seen).toEqual([1, 2]);
   });
 
   it('shows a bee that was left at work when the task ended as stopped, with the time that the task ended', async () => {

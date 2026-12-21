@@ -22,7 +22,7 @@ import type {
   RunContext,
 } from '../../commands/types';
 import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
-import type { RollbackRegistry } from '../../guardian/rollback';
+import type { RollbackOrigin, RollbackRegistry } from '../../guardian/rollback';
 import { isBrowserRequest, type BrowserPreference } from '../../memory/typed';
 import { watchReadOnly } from '../../assistant/readOnlyServices';
 import { guardServices } from './guarded';
@@ -71,7 +71,7 @@ export interface ExecutorDeps {
    * The register of what can be undone (GU-18): a step whose tool says how it is put back (`ToolUndo`) is asked what it is about to change before the question is put, and
    * leaves its receipt here once it was done. Without it nothing is read and nothing is kept, and no question says that a step can be undone.
    */
-  rollback?: Pick<RollbackRegistry, 'record'>;
+  rollback?: Pick<RollbackRegistry, 'record' | 'origin'>;
 }
 
 export type ToolRunner = (call: ToolCall, task: GuardTask) => Promise<StepOutcome>;
@@ -288,6 +288,8 @@ async function keepReceipt(input: {
   taskId: string;
   /** The request is private (it began in a private session, or was told something in one): what it changed is forgotten with the session, and not kept after it. */
   isPrivate: boolean;
+  /** Where the step began, taken before anything was awaited: a step that began in a private session that has ended since leaves nothing, though another is on when it is done. */
+  origin: RollbackOrigin;
   signal: AbortSignal;
   rollback: NonNullable<ExecutorDeps['rollback']>;
   logger: Logger;
@@ -299,6 +301,7 @@ async function keepReceipt(input: {
       kind: receipt.kind,
       data: receipt.data,
       taskId: input.taskId,
+      origin: input.origin,
       ...(input.isPrivate ? { private: true } : {}),
     });
   } catch (error) {
@@ -455,6 +458,8 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
   return async (call, task) => {
     const name = call.name;
     const scope = { taskId: task.taskId };
+    // Where the step begins is what a receipt of it is held to, whatever has become of the private session by the time that it is done.
+    const origin = deps.rollback?.origin();
     const tool = deps.toolbox.get(name, scope);
     if (tool === undefined) {
       return outcome(
@@ -617,6 +622,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
       if (
         before === null ||
         deps.rollback === undefined ||
+        origin === undefined ||
         planned.undo === undefined ||
         task.signal.aborted
       ) {
@@ -628,6 +634,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         services: deps.services(),
         taskId: task.taskId,
         isPrivate: task.tree.isPrivate,
+        origin,
         signal: task.signal,
         rollback: deps.rollback,
         logger: deps.logger,

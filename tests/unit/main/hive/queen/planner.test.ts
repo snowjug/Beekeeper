@@ -1622,6 +1622,15 @@ describe('a task that worked the screen is checked before it ends', () => {
     expect(ended[0]).toMatchObject({ status: 'stopped' });
     expect(ended[0]?.summary).toContain('more was done');
     expect(ended[1]).toMatchObject({ status: 'done' });
+    // Both checks, the first and the one after the checker worked the screen, say that they are no call of a tool, and so are not counted against the cap of the task; a call is one and says nothing.
+    const started = events.flatMap((event) => (event.type === 'step-started' ? [event] : []));
+    expect(started.filter((event) => event.tool === 'check')).toEqual([
+      expect.objectContaining({ check: true }),
+      expect.objectContaining({ check: true }),
+    ]);
+    expect(
+      started.filter((event) => event.tool !== 'check').map((event) => 'check' in event),
+    ).toEqual([false, false]);
   });
 
   it('fails when the checker worked the screen during the last check that it was allowed: the result cannot be checked again', async () => {
@@ -2185,7 +2194,7 @@ describe('a task that began with the quick models (AI-05)', () => {
     expect(optionsSeen).toEqual([QUICK, QUICK, QUICK]);
   });
 
-  it.each(['failed', 'refused', 'denied'] as const)(
+  it.each(['failed', 'refused', 'denied', 'declined'] as const)(
     'turns to the careful models after a step that ended as %s, and stays with them',
     async (status) => {
       const { start, optionsSeen } = setup(
@@ -2201,7 +2210,7 @@ describe('a task that began with the quick models (AI-05)', () => {
     },
   );
 
-  it('does not turn to them for a step that the user said no to, and does when it asks for exactly that again', async () => {
+  it('turns to them at once when the user said no to a step, and asking for exactly that again changes nothing more', async () => {
     const { start, optionsSeen } = setup(
       [
         [call('calculate', { value: '1' }, 'a'), done],
@@ -2211,7 +2220,7 @@ describe('a task that began with the quick models (AI-05)', () => {
       failing('declined'),
     );
     await start(input);
-    expect(optionsSeen).toEqual([QUICK, QUICK, CAREFUL]);
+    expect(optionsSeen).toEqual([QUICK, CAREFUL, CAREFUL]);
   });
 
   it('turns to them after a check that found something missing', async () => {
