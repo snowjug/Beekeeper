@@ -103,6 +103,7 @@ import { createLazyAttributesPort } from './system/attributes';
 import { createLazyDrivePort } from './system/drives';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
+import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -486,8 +487,8 @@ export function bootstrap(mainDir: string): AppContext {
         },
       active: () => queen?.port.active() ?? false,
     },
-    // A question that waits for a click, a restart that counts down and an action that runs are what a stop ends: "forget that" is their stop too.
-    stoppable: () => confirmations.activeCount() > 0,
+    // A question that waits for a click, a restart that counts down, an action that runs and the window in which a workflow is confirmed are what a stop ends: "forget that" is their stop too.
+    stoppable: () => confirmations.activeCount() > 0 || workflows.confirming(),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,
@@ -892,6 +893,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }
+    // The shortcuts are what the settings say: when their file was locked at the start the defaults were registered, and the file that can be read again (this is told when it is) says others.
+    hotkeys.reconcile();
     windows.broadcast('settings:changed', settingsView());
     tray.refresh();
     if (JSON.stringify(next.voice) !== JSON.stringify(previous.voice)) {
@@ -962,6 +965,23 @@ export function bootstrap(mainDir: string): AppContext {
   });
   // The quit that was held once for the program of the screen is not held again.
   let leaving = false;
+  // What the stores still hold back (a write that waits for its debounce, one that waits to be tried again) is written out at the end of the program, and when Windows ends the session (shutdown, restart, log off:
+  // Electron sends no `before-quit` then, and each window is told by `session-end`). They write only what is held back, so that more than once does no harm.
+  const flushStores = (): void => {
+    settings.flushSync();
+    historyStore.flushSync();
+    notesStore.flushSync();
+    timersStore.flushSync();
+    usageStore.flushSync();
+  };
+  flushWhenTheSessionEnds({
+    windows: () => BrowserWindow.getAllWindows(),
+    onWindowCreated: (listener) => {
+      app.on('browser-window-created', (_event, window) => listener(window));
+    },
+    flush: flushStores,
+    logger,
+  });
   app.on('before-quit', (event) => {
     if (leaving) return;
     leaving = true;
@@ -978,11 +998,7 @@ export function bootstrap(mainDir: string): AppContext {
     circleService.end();
     void ocr.dispose();
     void features?.dispose();
-    settings.flushSync();
-    historyStore.flushSync();
-    notesStore.flushSync();
-    timersStore.flushSync();
-    usageStore.flushSync();
+    flushStores();
     for (const win of BrowserWindow.getAllWindows()) win.removeAllListeners('close');
     tray.destroy();
   });

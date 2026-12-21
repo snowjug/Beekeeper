@@ -1152,8 +1152,8 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   of Windows is one), and one whose quote does not close within them goes to the end of its first line, as one never closed always did.
 - **A private key block whose end was cut off is redacted whatever its armour holds.** A text is cut to a length before it is kept (the
   instruction of a task to 2,000 characters), and the body of a PGP key stayed after `Version: GnuPG v2.0.22 (GNU/Linux)` or a
-  comment with an address or a date. A block that is begun and not ended is now taken as far as 12,000 characters, so ordinary words
-  after a `BEGIN` line that never ends go with it.
+  comment with an address or a date. A block that is begun and not ended is taken to the end of the text, whatever its length, so ordinary words
+  after a `BEGIN` line that never ends go with it (it was first taken as far as 12,000 characters: see "A secret that is longer than what was read of it is redacted whole").
 - **A credential whose name is written with `\u` escapes is redacted.** JSON may write any letter of a name as `\uXXXX`
   (`{"\u0070assword":"..."}` is the name `password` to what reads it), and the value stayed in the log. The text is read once more
   with its escapes written as the characters that they stand for, up to three levels of a string in a string, and that reading is
@@ -1221,7 +1221,7 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
 - **A spoken "stop" said to the question of a task stops the task.** With **Answer by voice** open, "stop", "cancel", "never mind"
   and the other words that end a request were given to the task as its answer (`The user answered: "stop"`) and stopped nothing:
   the emergency stop never ran. They are the stop of the user now: they go where every spoken stop goes, the task is cancelled, and
-  the question stays on its card. What says more than the stop words (`stop at the second one`, `close the window`) or something
+  its card stays, headed Stopped, with the question withdrawn from it. What says more than the stop words (`stop at the second one`, `close the window`) or something
   else (`Chrome`) is still the answer. A stop that the recognizer hears wrongly is an answer, and so are the stop words of other
   languages than English.
 - **"Forget that" stops a task that you told to stop, or a restart that counts down, also when Beekeeper has just shown what it remembers.**

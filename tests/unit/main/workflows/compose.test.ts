@@ -254,4 +254,33 @@ describe('the mode', () => {
     expect(w.windows.opened[0]?.signal.aborted).toBe(true);
     await expect(run).resolves.toMatchObject({ ok: false });
   });
+
+  // c-sec 142849 F1 [P1]: the assistant gives "forget that" to the memory unless something is under way that the stop would end; the window of a workflow is such a thing, and it said nothing.
+  it('says that a window is open from the moment it is shown until it is answered', async () => {
+    const w = make();
+    expect(w.workflows.confirming()).toBe(false);
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    expect(w.workflows.confirming()).toBe(false);
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    expect(w.workflows.confirming()).toBe(true);
+    w.windows.press(0, false);
+    await run;
+    expect(w.workflows.confirming()).toBe(false);
+  });
+
+  it('says that no window is open once a stop has closed it', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    expect(w.workflows.confirming()).toBe(true);
+    w.workflows.stopped();
+    expect(w.workflows.confirming()).toBe(false);
+    await run;
+  });
 });

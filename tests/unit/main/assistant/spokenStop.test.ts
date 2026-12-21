@@ -12,10 +12,13 @@ import { EmergencyStop, StopError, type StopResult } from '@main/guardian/stop';
 import { STOP_OPERATIONS } from '@main/guardian/stopReport';
 import { createMemory } from '@main/memory/compose';
 import type { MemoryFileName, MemoryFiles } from '@main/memory/ports';
+import { commandToolbox } from '@main/hive/tools/toolbox';
 import { ConfirmationServiceImpl } from '@main/services/confirmation';
 import type { SecretCipher } from '@main/services/secureKeys';
 import type { SystemApi } from '@main/system/types';
+import { createWorkflows } from '@main/workflows/compose';
 import { createFakeLogger, createFakeServices, createFakeSystem, NOW } from '../commands/helpers';
+import { FakeWorkflowFiles, sha256, workflowOf } from '../workflows/support';
 
 // The only things of Electron that the bridge of the commands to the application uses.
 vi.mock('electron', () => ({
@@ -65,12 +68,70 @@ interface WorldOptions {
   active?: (() => boolean) | null;
   /** The confirmations of the application (a restart that counts down, a question that waits for a click): the real service, registered with the stop. */
   confirmations?: boolean;
-  /** What is asked, besides the Queen, of whether something that a stop would end is under way. By default the confirmations say it. */
+  /** The workflows of the application over a window of Windows that waits to be pressed: the real composition, registered with the stop, and one the bar asks about. */
+  workflows?: boolean;
+  /** What is asked, besides the Queen, of whether something that a stop would end is under way. By default the confirmations and the window of a workflow say it. */
   stoppable?: () => boolean;
   /** A model is configured, and the answer that it streams is one that does not end by itself: only a stop (or the end of the test) ends it. */
   streams?: boolean;
   /** What the commands run on of the system (the apps that are found, and how fast): a test holds a command by holding what it waits for. */
   system?: Partial<SystemApi>;
+}
+
+type RunHandler = (input: unknown, context: { role: string; sender: { id: number } }) => unknown;
+
+/**
+ * The workflows as the application puts them together, over a window of Windows that stays open until it is closed: only a stop (or the end of the test) closes it, as it does the message box.
+ * `open` asks for the run of a workflow that was kept, and says when its window is open; it returns the answer that the page will get, which comes when the window is closed.
+ */
+function workflowsWorld(logger: ReturnType<typeof createFakeLogger>, newId: () => string) {
+  const handlers = new Map<string, RunHandler>();
+  const workflows = createWorkflows({
+    dir: 'not-used',
+    enabled: () => true,
+    history: () => false,
+    isPrivate: () => false,
+    changed: () => undefined,
+    confirm: {
+      ask: (_page, _owner, signal) =>
+        new Promise<boolean>((resolve) => {
+          signal.addEventListener('abort', () => resolve(false), { once: true });
+        }),
+    },
+    newId,
+    newToken: () => `token-${newId()}-${'x'.repeat(40)}`,
+    now: () => NOW.getTime(),
+    logger,
+    files: new FakeWorkflowFiles(),
+    sha256,
+  });
+  workflows.attach({
+    manager: {
+      startWorkflow: vi.fn(),
+      recordOf: vi.fn(() => null),
+      cancelWorkflow: vi.fn(() => true),
+      captureChanged: vi.fn(),
+      current: vi.fn(() => null),
+    } as never,
+    toolbox: commandToolbox(),
+  });
+  workflows.handle({
+    handle: (channel: string, handler: RunHandler) => {
+      handlers.set(channel, handler);
+    },
+  } as never);
+  const open = async (): Promise<{ answer: Promise<unknown> }> => {
+    const saved = await workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('The workflow was not kept.');
+    const run = handlers.get('workflows:run');
+    if (run === undefined) throw new Error('The run is not answered.');
+    const answer = Promise.resolve(
+      run({ id: saved.id, values: {} }, { role: 'settings', sender: { id: 1 } }),
+    );
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    return { answer };
+  };
+  return { workflows, open };
 }
 
 /**
@@ -144,9 +205,13 @@ function world(options: WorldOptions = {}) {
           clearTimer: () => undefined,
         })
       : null;
+  const workflows = options.workflows === true ? workflowsWorld(logger, newId) : null;
   const stoppable =
     options.stoppable ??
-    (confirmations === null ? undefined : () => confirmations.activeCount() > 0);
+    (confirmations === null && workflows === null
+      ? undefined
+      : () =>
+          (confirmations?.activeCount() ?? 0) > 0 || workflows?.workflows.confirming() === true);
   const streamer: AnswerStreamer | null =
     options.streams === true
       ? {
@@ -172,9 +237,12 @@ function world(options: WorldOptions = {}) {
     newId,
   });
   late.service = service;
-  // As app.ts registers them: the emergency stop reaches the confirmations and the changes of the memory that are waiting.
+  // As app.ts registers them: the emergency stop reaches the confirmations, the window of a workflow and the changes of the memory that are waiting.
   if (confirmations !== null) {
     stop.register({ id: STOP_OPERATIONS.confirmations, cancel: () => confirmations.stopAll() });
+  }
+  if (workflows !== null) {
+    stop.register({ id: STOP_OPERATIONS.workflows, cancel: () => workflows.workflows.stopped() });
   }
   stop.register({ id: STOP_OPERATIONS.memory, cancel: () => service.cancelMemory() });
   if (streamer !== null) {
@@ -185,7 +253,18 @@ function world(options: WorldOptions = {}) {
     state.running = true;
     return stop.begin(id);
   };
-  return { service, stop, stopped, sent, memory, files, confirmations, state, begin };
+  return {
+    service,
+    stop,
+    stopped,
+    sent,
+    memory,
+    files,
+    confirmations,
+    workflows,
+    state,
+    begin,
+  };
 }
 
 // c-docs 163326 F1 [P0]: the bar sends the words of a stop that was said as the answer to a question as a request, so that this is what
@@ -551,6 +630,62 @@ describe('a stop that is also a request of the memory, while a confirmation wait
     await showMemories(w, ['my cat is Mo']);
     return w;
   }
+});
+
+// c-sec 142849 F1 [P1]: "forget that" is a stop and a request of the memory, and the memory is asked first unless something is under way that the stop would end. The window in which a workflow is confirmed is
+// such a thing (Esc and "stop" close it), and it was not on the list: while only it was open, "forget that" forgot the memory that was shown and the window stayed open.
+describe('a stop that is also a request of the memory, while the window of a workflow is open', () => {
+  const workflowsOf = (w: World) => {
+    if (w.workflows === null) throw new Error('no workflows in this world');
+    return w.workflows;
+  };
+  const openWorld = async () => {
+    const w = world({ memory: true, workflows: true });
+    await showMemories(w, ['my cat is Mo']);
+    const run = await workflowsOf(w).open();
+    expect(workflowsOf(w).workflows.confirming()).toBe(true);
+    return { w, run };
+  };
+
+  it.each(['forget that', 'please forget that'])(
+    'closes the window for %j, which the stop does, and the memory that was shown is still kept',
+    async (words) => {
+      const { w, run } = await openWorld();
+
+      const result = await w.service.submit(words, 'voice');
+
+      expect(result).toMatchObject({ cards: [], closeNow: true });
+      expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+      expect(w.stopped[0]?.cancelled).toEqual({ workflows: 1, memory: 0 });
+      expect(workflowsOf(w).workflows.confirming()).toBe(false);
+      await expect(run.answer).resolves.toMatchObject({ ok: false });
+      expect(kept(w)).toEqual(['my cat is Mo']);
+    },
+  );
+
+  it('is the request of the memory once the window is closed: what was shown is forgotten and nothing is stopped', async () => {
+    const { w, run } = await openWorld();
+    workflowsOf(w).workflows.stopped();
+    await run.answer;
+
+    const result = await w.service.submit('forget that', 'voice');
+
+    expect(result.cards[0]).toMatchObject({ kind: 'status', title: 'Forgotten' });
+    expect(w.stopped).toEqual([]);
+    expect(kept(w)).toEqual([]);
+  });
+
+  it('leaves every other request of the memory to the memory while the window is open', async () => {
+    const { w, run } = await openWorld();
+
+    const result = await w.service.submit('what do you remember', 'voice');
+
+    expect(result.closeNow).toBeUndefined();
+    expect(w.stopped).toEqual([]);
+    expect(workflowsOf(w).workflows.confirming()).toBe(true);
+    workflowsOf(w).workflows.stopped();
+    await run.answer;
+  });
 });
 
 // c-adv 021346 F4 [P1]: the guard of the memory knew the tasks of the Queen and the confirmations, and not an answer that a model is streaming: "forget that", said to
