@@ -396,6 +396,15 @@ export function bootstrap(mainDir: string): AppContext {
     toolNames: () => queen?.toolbox.names() ?? [],
     // The browser that the user opens most is suggested as a memory, which the memory keeps under its own rules when the user presses the button (ME-07).
     browser: browserMemoryOf({ memory, readOnly: () => settings.get().guardian.readOnly }),
+    // The pointing out in the bar that something was noticed about how apps are opened (ME-14): its own switch, off until the user turns it on; never in read-only mode nor while a task runs; and
+    // "Look at it" opens Settings > Memory, where the user decides.
+    suggestions: {
+      enabled: () => settings.get().memory.suggestions,
+      readOnly: () => settings.get().guardian.readOnly,
+      busy: () => queen?.port.active() ?? false,
+      openSettings: () => openers.openSettings('memory'),
+      newId: randomUUID,
+    },
     // Where Windows keeps the documents of the user: a folder is counted only below one of these places, and is kept by the name of the place and never with the path of the profile.
     places: () =>
       FOLDER_ROOTS.flatMap((root) => {

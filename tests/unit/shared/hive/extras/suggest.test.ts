@@ -12,30 +12,15 @@ import {
   withShown,
   type Suggestions,
 } from '@shared/hive/extras/suggest';
-import { noUsage, withAppOpened, withChoice, type UsageParts } from '@shared/hive/extras/usage';
-
-const HOUR = 3_600_000;
-const DAY = 24 * HOUR;
-const NOW = Date.UTC(2026, 11, 20, 12, 0, 0);
-const CODE = { key: 'visual studio code', name: 'Visual Studio Code', kind: 'shortcut' } as const;
-const BLOCKS = { key: 'code blocks', name: 'Code Blocks', kind: 'shortcut' } as const;
-
-/** Counters in which the words `code` were answered `times` times with Visual Studio Code: the rule of ME-07 suggests it from three. */
-function answered(
-  times: number,
-  words = 'code',
-  app: typeof CODE | typeof BLOCKS = CODE,
-): UsageParts {
-  let parts = noUsage();
-  for (let n = 0; n < times; n += 1) {
-    const opened = withAppOpened(parts, app, NOW + n);
-    if (opened === null) throw new Error('not counted');
-    const chosen = withChoice(opened, words, app, NOW + n);
-    if (chosen === null) throw new Error('not counted');
-    parts = chosen;
-  }
-  return parts;
-}
+import { noUsage, withAppOpened, type UsageParts } from '@shared/hive/extras/usage';
+import {
+  answeredWords as answered,
+  BLOCKS,
+  CODE,
+  DAY,
+  HOUR,
+  NOW,
+} from '../../../support/learnedFixtures';
 
 const on = (subject: string, app: typeof CODE | typeof BLOCKS): PrefState => ({
   kind: 'app',
