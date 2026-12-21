@@ -8,10 +8,11 @@ import { buildMessages, buildVisionMessages } from '@main/ai/prompt';
 import { AiError, type AzureOpenAiClient } from '@main/ai/azureOpenAi';
 import { createChatRunner, type ChatRunner, type RunOptions } from '@main/ai/chatRunner';
 import type { ChatMessage, ChatPart, ChatRequest } from '@main/ai/chat';
-import { failureMessage } from '@main/ai/errors';
+import { failureMessage, type AiErrorKind } from '@main/ai/errors';
 import type { RunEvent } from '@main/ai/fallback';
 import { createRegistry } from '@main/ai/registry';
 import { UsageMeter, type UsageStore } from '@main/ai/usageMeter';
+import { propertyAsync } from '../../support/property';
 import { createFakeLogger, loggedText } from '../commands/helpers';
 
 function settings(ai: Partial<Settings['ai']> = {}): Settings {
@@ -38,6 +39,31 @@ const OLLAMA: ProviderInfo = {
   tier: 'fast',
   capabilities: [],
   price: null,
+};
+
+/** Two models that can see pictures, whose labels say nothing of their model names or their addresses. */
+const EYES: ProviderInfo = {
+  id: 'eyes',
+  label: 'Eyes',
+  kind: 'openai-compatible',
+  model: 'llava-13b-private',
+  local: true,
+  tier: 'fast',
+  capabilities: ['vision'],
+  price: null,
+  endpoint: 'http://192.168.1.50:11434/v1',
+};
+
+const CLOUD: ProviderInfo = {
+  id: 'cloud',
+  label: 'Cloud Vision',
+  kind: 'openai-compatible',
+  model: 'vision-private-model',
+  local: false,
+  tier: 'balanced',
+  capabilities: ['vision'],
+  price: null,
+  endpoint: 'https://models.private-host.example/v1',
 };
 
 /** A runner that plays a script of events, then optionally throws, and remembers how it was asked. */
@@ -449,10 +475,11 @@ describe('AiService streaming', () => {
     ]);
   });
 
-  it('tells nothing of which model answered or took over about a circled picture, only that it was cut off', async () => {
+  it('tells about a circled picture that another model took over and why, in the words of the bar and before what that model says', async () => {
     const { runner } = scripted([
       { type: 'provider', info: AZURE },
       { type: 'fallback', from: AZURE, to: OLLAMA, reason: 'server' },
+      { type: 'provider', info: OLLAMA },
       text('A cat.'),
       done,
     ]);
@@ -463,17 +490,143 @@ describe('AiService streaming', () => {
       new AbortController().signal,
       (e) => events.push(e),
     );
-    expect(JSON.stringify(events)).not.toContain('notice');
-    expect(JSON.stringify(events)).not.toContain('model');
+    const notice = 'Switched from Azure OpenAI to Ollama llama3.2: it had a problem.';
+    expect(events).toEqual([
+      { streamId: 's', notice },
+      { streamId: 's', delta: 'A cat.' },
+      { streamId: 's', done: true },
+    ]);
+    const bar: unknown[] = [];
+    await ai.stream({ cardId: 'c', prompt: 'hi', turns: [] }, new AbortController().signal, (e) =>
+      bar.push(e),
+    );
+    expect(bar).toContainEqual({ cardId: 'c', notice });
   });
 
-  it('asks only a model that can see pictures for the circled region, and shows just the text', async () => {
-    const { runner, asked } = scripted([
+  it('tells each switch about a circled picture once, in the order that they came, and before any word of the model that took over last', async () => {
+    const { runner } = scripted([
+      { type: 'provider', info: EYES },
+      { type: 'fallback', from: EYES, to: CLOUD, reason: 'network' },
+      { type: 'provider', info: CLOUD },
+      { type: 'fallback', from: CLOUD, to: AZURE, reason: 'rate-limit' },
       { type: 'provider', info: AZURE },
-      { type: 'fallback', from: AZURE, to: OLLAMA, reason: 'server' },
       text('A cat.'),
       done,
     ]);
+    const { ai } = service({ chat: runner });
+    const events: unknown[] = [];
+    await ai.askAboutImage(
+      { png: Buffer.from('png'), question: undefined, streamId: 's' },
+      new AbortController().signal,
+      (e) => events.push(e),
+    );
+    expect(events).toEqual([
+      { streamId: 's', notice: 'Switched from Eyes to Cloud Vision: it could not be reached.' },
+      {
+        streamId: 's',
+        notice: 'Switched from Cloud Vision to Azure OpenAI: it is rate limiting requests.',
+      },
+      { streamId: 's', delta: 'A cat.' },
+      { streamId: 's', done: true },
+    ]);
+  });
+
+  it('tells nothing of which model answered a circled picture when none took over, not even its name', async () => {
+    const { runner } = scripted([{ type: 'provider', info: EYES }, text('A cat.'), done]);
+    const { ai } = service({ chat: runner });
+    const events: unknown[] = [];
+    await ai.askAboutImage(
+      { png: Buffer.from('png'), question: undefined, streamId: 's' },
+      new AbortController().signal,
+      (e) => events.push(e),
+    );
+    expect(events).toEqual([
+      { streamId: 's', delta: 'A cat.' },
+      { streamId: 's', done: true },
+    ]);
+    expect(JSON.stringify(events)).not.toContain('model');
+  });
+
+  it('names the models of a switch about a circled picture by their labels and says nothing else of them: no model name, no address, no word of the picture', async () => {
+    const png = Buffer.from('the pixels of the circled picture');
+    const { runner } = scripted([
+      { type: 'provider', info: EYES },
+      { type: 'fallback', from: EYES, to: CLOUD, reason: 'auth' },
+      { type: 'provider', info: CLOUD },
+      text('A cat.'),
+      done,
+    ]);
+    const { ai } = service({ chat: runner });
+    const events: unknown[] = [];
+    await ai.askAboutImage(
+      { png, question: 'what is this?', streamId: 's' },
+      new AbortController().signal,
+      (e) => events.push(e),
+    );
+    expect(events).toContainEqual({
+      streamId: 's',
+      notice: 'Switched from Eyes to Cloud Vision: it rejected the key.',
+    });
+    const told = JSON.stringify(events);
+    for (const hidden of [
+      'llava-13b-private',
+      'vision-private-model',
+      '192.168.1.50',
+      'private-host',
+      png.toString('base64'),
+      '"model"',
+    ]) {
+      expect(told).not.toContain(hidden);
+    }
+  });
+
+  propertyAsync(
+    'tells a circled picture what the bar tells of the same switches, in the same words and among the same words of the answer, and never which model answered',
+    async (random) => {
+      const reasons: readonly AiErrorKind[] = [
+        'server',
+        'network',
+        'rate-limit',
+        'auth',
+        'timeout',
+      ];
+      const letters = [...'abcd'];
+      let current = random.pick([AZURE, OLLAMA, EYES, CLOUD]);
+      const script: RunEvent[] = [{ type: 'provider', info: current }];
+      for (let switches = random.int(0, 3); switches > 0; switches -= 1) {
+        const next = random.pick([AZURE, OLLAMA, EYES, CLOUD]);
+        script.push(
+          { type: 'fallback', from: current, to: next, reason: random.pick(reasons) },
+          { type: 'provider', info: next },
+        );
+        current = next;
+      }
+      for (const word of random.list(0, 3, () => random.text(1, 4, letters))) {
+        script.push(text(word));
+      }
+      script.push(done);
+      const { ai } = service({ chat: scripted(script).runner });
+
+      const bar: Array<Record<string, unknown>> = [];
+      await ai.stream({ cardId: 's', prompt: 'hi', turns: [] }, new AbortController().signal, (e) =>
+        bar.push({ ...e }),
+      );
+      const circle: unknown[] = [];
+      await ai.askAboutImage(
+        { png: Buffer.from('png'), question: undefined, streamId: 's' },
+        new AbortController().signal,
+        (e) => circle.push(e),
+      );
+      expect(circle).toEqual(
+        bar
+          .filter((item) => !('model' in item))
+          .map(({ cardId, ...rest }) => ({ streamId: cardId, ...rest })),
+      );
+    },
+  );
+
+  it('asks only a model that can see pictures for the circled region, and shows just the text', async () => {
+    const { runner, asked } = scripted([{ type: 'provider', info: AZURE }, text('A cat.'), done]);
     const { ai } = service({ chat: runner });
     const events: unknown[] = [];
     await ai.askAboutImage(
@@ -698,6 +851,69 @@ describe('AiService with the real models behind it', () => {
     expect(events).toContainEqual({ cardId: 'c', delta: 'The first half of' });
     expect(events.some((event) => String(event['notice']).includes('cut off'))).toBe(true);
     expect(events.at(-1)).toEqual({ cardId: 'c', done: true });
+  });
+
+  it('tells about a circled picture that the model in the cloud took over from the one on this PC that could not be reached: before the answer, and without a key, an address or the picture', async () => {
+    const png = Buffer.from('the pixels of the circled picture');
+    const fetchMock = vi.fn((url: string, _init: RequestInit) =>
+      url.startsWith('http://localhost:11434/')
+        ? Promise.reject(
+            Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }),
+          )
+        : Promise.resolve(
+            sse(
+              { choices: [{ delta: { content: 'A ' }, finish_reason: null }] },
+              { choices: [{ delta: { content: 'cat.' }, finish_reason: 'stop' }] },
+            ),
+          ),
+    );
+    const { ai } = service({
+      ai: {
+        ...FULL,
+        llmProviders: [
+          {
+            id: 'eyes',
+            label: 'Eyes',
+            baseUrl: 'http://localhost:11434/v1',
+            model: 'llava',
+            tier: 'fast',
+            tools: false,
+            vision: true,
+            price: null,
+            enabled: true,
+          },
+        ],
+      },
+      keys: { openai: 'azure-key' },
+      fetch: fetchMock as unknown as typeof fetch,
+    });
+    const events: unknown[] = [];
+    await ai.askAboutImage(
+      { png, question: undefined, streamId: 's' },
+      new AbortController().signal,
+      (e) => events.push(e),
+    );
+    expect(events).toEqual([
+      { streamId: 's', notice: 'Switched from Eyes to Azure OpenAI: it could not be reached.' },
+      { streamId: 's', delta: 'A ' },
+      { streamId: 's', delta: 'cat.' },
+      { streamId: 's', done: true },
+    ]);
+    const [first, second] = fetchMock.mock.calls as Array<[string, RequestInit]>;
+    expect(first?.[0]).toBe('http://localhost:11434/v1/chat/completions');
+    expect(second?.[0]).toContain('/openai/deployments/gpt-4o/chat/completions');
+    expect(second?.[1].body as string).toContain(png.toString('base64'));
+    const told = JSON.stringify(events);
+    for (const hidden of [
+      'azure-key',
+      'example.openai.azure.com',
+      'localhost',
+      'gpt-4o',
+      'llava',
+    ]) {
+      expect(told).not.toContain(hidden);
+    }
+    expect(told).not.toContain(png.toString('base64'));
   });
 
   it('keeps going past thirty seconds: a long answer is not cut off by a total timeout', async () => {

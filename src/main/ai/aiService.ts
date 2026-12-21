@@ -51,7 +51,7 @@ export interface VisionRequest {
 export type VisionEmit = (event: {
   streamId: string;
   delta?: string;
-  /** A word to the user about the answer as it is (it was cut off): shown with it, and not part of it. */
+  /** A word to the user about the answer as it is (another model took over, or it was cut off): shown with it, and not part of it. */
   notice?: string;
   done?: boolean;
   error?: string;
@@ -145,8 +145,11 @@ export class AiService implements AnswerStreamer {
       PICTURE_QUESTION,
       {
         delta: (delta) => emit({ streamId, delta }),
-        // The overlay shows one answer: which model gave it does not matter there. That it was cut off does.
-        source: () => undefined,
+        // The overlay shows one answer: which model gave it does not matter there. That another one took over, and why, does: it is told
+        // in the words of the bar, when the runner says it, which is before the model that took over has written anything.
+        source: ({ notice }) => {
+          if (notice !== undefined) emit({ streamId, notice });
+        },
         cutOff: () => emit({ streamId, notice: CUT_OFF_NOTICE }),
         done: () => emit({ streamId, done: true }),
         error: (message) => emit({ streamId, error: message }),
