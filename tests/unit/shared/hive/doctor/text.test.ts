@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  formatAgo,
   formatBytes,
   formatDuration,
   formatMillis,
@@ -168,6 +169,24 @@ describe('sizes, percentages and times', () => {
   it('does not make a time of what is not one', () => {
     expect(formatDuration(-5)).toBe('an unknown time');
     expect(formatDuration(Number.NaN)).toBe('an unknown time');
+  });
+
+  it.each([
+    [0, 'less than a minute ago'],
+    [59, 'less than a minute ago'],
+    [60, '1 minute ago'],
+    [3 * 3600 + 20, '3 hours ago'],
+    [86_400, '1 day ago'],
+    [5 * 86_400, '5 days ago'],
+    // A time that is not yet (a clock that was set back) is just now.
+    [-3600, 'less than a minute ago'],
+  ])('says that something was written %d seconds ago as %s', (seconds, words) => {
+    expect(formatAgo(seconds)).toBe(words);
+  });
+
+  it('does not make an age of what is not one', () => {
+    expect(formatAgo(Number.NaN)).toBe('at an unknown time');
+    expect(formatAgo(Number.POSITIVE_INFINITY)).toBe('at an unknown time');
   });
 
   it.each([

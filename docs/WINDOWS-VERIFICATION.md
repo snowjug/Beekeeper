@@ -1516,6 +1516,41 @@ www.msftconnecttest.com }` the same order of time; `curl.exe http://www.msftconn
 13. With Windows saying that the internet is not reached while the page does come (behind a proxy that Windows' own check cannot use, or right after a network came back): the answer is "The
     internet works, though Windows says that it does not", with "What Windows says of the connection" and the page as its evidence, and no "restart the router".
 
+### DO-05: Windows Event Log analysis
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads the **System** log only, in the last 7 days, and sends nothing
+to anyone. A request about what the PC did that nobody asked for is taken as a task, as a complaint about the PC is: "Why did my PC restart by itself", "my computer keeps crashing", "I got a blue
+screen", "check the event log" and "what errors does my PC have"; "restart my pc" and "my phone restarted by itself" are not requests of the doctor. Event Viewer (`eventvwr.msc` > Windows Logs >
+System) is the other way to see the same records. **Which provider writes which
+event id is Windows' to say, and PowerShell 7 here could not tell: this section is where the table of `src/shared/hive/doctor/events.ts` is held to a real Windows.**
+
+1. Ask `check the event log`. Guardian asks the usual question for looking at the PC ("Let Beekeeper look at the programs, startup items, services, network and error log ..."): press **Allow**.
+   The step "Check the system log of this PC" ends, and the answer is headed "System log check". On a PC with none of the known events it says "nothing that I recognise in the system log of
+   the last 7 days" (and not "nothing looks wrong"), lists what was looked at ("Unexpected shutdowns: none in the last 7 days", "Blue screens: none ...", ten lines in all) and ends with "Not
+   read by this check: the Application log ... The log is evidence of what happened in the past, not proof of what is wrong now."
+2. Hold the power button down until the PC goes off (or pull the plug of a desktop), start it again and ask `why did my pc restart by itself`. The answer has "The PC shut down without warning"
+   with "1 time in the last 7 days (the last N minutes ago)", and "Unexpected shutdowns: 1 in the last 7 days ... (Kernel-Power 41: 1; EventLog 6008: 1)". Compare in Event Viewer: the System log has
+   one **Critical** event **41** from **Kernel-Power** and one **Error** event **6008** from **EventLog** at that time (a PC that does not write both is told with the one that it writes). The
+   check counts that as one shutdown and not two: the bigger of the two counts, never their sum. After three such shutdowns it is a problem and not a warning.
+3. A blue screen: on a virtual machine or a PC that you may disturb, run `notmyfault` of Sysinternals as administrator and choose a crash (for example "High IRQL fault") so that Windows stops with a stop
+   code, restart, and ask `i got a blue screen`. The answer says "Windows stopped with a blue screen" with the stop code, its name and what it usually comes from in words that are not the ones of
+   the log (compare Event Viewer: **Error** event **1001**, provider **Microsoft-Windows-WER-SystemErrorReporting**, "The bugcheck was: 0x..."; if your Windows names the provider otherwise (for
+   example **BugCheck**), no blue screen is found and this is a bug of the table: write down the name). A code that is not in the table is told as "I have no words for the stop code 0x...".
+4. Drive and hardware events: they are rare on a good PC, so look at what is there. In Event Viewer, filter the System log by the sources **disk**, **Ntfs**, **storahci**, **stornvme**,
+   **Microsoft-Windows-WHEA-Logger**, **Display**, **Microsoft-Windows-Resource-Exhaustion-Detector**, **Microsoft-Windows-Kernel-Processor-Power** and **Microsoft-Windows-WindowsUpdateClient**
+   for the last 7 days (ids in the check: disk 7, 11, 15, 51, 52, 153; Ntfs 55; storahci and stornvme 129; WHEA-Logger 17, 18, 19, 47; Display 4101; Resource-Exhaustion-Detector 2004;
+   Kernel-Processor-Power 37; WindowsUpdateClient 20, 31). For each id and level that is there, the check counts the same number (the count of the check is "N reports"; for the retries and the
+   processor held back it goes by days). A PC with a hundred of Kernel-Processor-Power 37 on one day is told nothing, and one with two days of them gets a note, "The firmware held the
+   processor below its full speed".
+5. Ask on a PC with a very big System log (a server, or a PC that was never cleared): the check ends in well under a minute; if a provider took too long it is said ("Could not read: the system log (it
+   took too long)") and what was read is told, and the area of that provider is not called quiet.
+6. Run Event Viewer > Clear Log on a test PC, restart, ask again: none in the last 7 days is "nothing that I recognise ...", and the check says that it did not read the Application log.
+7. Settings > Guardian > Audit log (Refresh): the entry reads "Check the system log of this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing
+   was read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only).
+8. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: no provider is left unread, every group is of a pair of the table, and what it prints holds no path, no message and no
+   name. The small helpers (the level, the stop code at the very beginning of a value, the lines for one provider, the one query and its "no events found" that is no failure) are asked the same cases under
+   5.1 as under PowerShell 7.
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators

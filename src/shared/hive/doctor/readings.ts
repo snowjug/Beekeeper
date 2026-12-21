@@ -3,6 +3,7 @@
  * is not a part that is fine, and not one that is bad. A reading that could not be made at all is a gap, said in one word of a closed list of why and one
  * of what, so that no text of the PC is in it. The real readers (PowerShell helpers, on Windows) are in `src/main/doctor`; the logic is held to these types.
  */
+import type { EventLevel } from './events';
 
 /** Why a part could not be read. */
 export const GAP_CODES = [
@@ -28,6 +29,7 @@ export const GAP_PARTS = [
   'connectivity',
   'proxy',
   'probes',
+  'system-log',
 ] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
 
@@ -199,6 +201,42 @@ export interface NetworkReading {
   proxy: ProxyKind | null;
   /** What the internet checks found; null when they were not made (they are off unless the user switched them on). */
   probes: ProbeReading | null;
+  gaps: Gap[];
+}
+
+/**
+ * What was read of the System log for one pair of the table (`events.ts`) at one level: how many records there are in the window, on how many different days, when the newest was
+ * written, and, for a blue screen only, its stop code. Never a word of a record: the log is data written by someone else, and nothing of it but these numbers, a code in a hex
+ * shape and the names that the table holds is kept.
+ */
+export interface EventGroup {
+  /** The provider as the table names it, whatever the reply wrote. */
+  provider: string;
+  id: number;
+  level: EventLevel;
+  /** How many records there are in the window: at least this many when `cut`. */
+  count: number;
+  /** On how many different days (of this PC) there is at least one record. */
+  days: number;
+  /** Epoch milliseconds when the newest record was written. */
+  lastAt: number;
+  /** The stop code of a blue screen ("0x0000000a"), for the pair that carries one, and null for every other. */
+  code: string | null;
+  /** The query for this provider reached its limit: there may be more records than were counted. */
+  cut: boolean;
+}
+
+/** The most groups that a reading may hold: the table has fewer pairs than this, times three levels, times the codes of the blue screens that a PC may have had. */
+export const MAX_EVENT_GROUPS = 200;
+
+export interface EventsReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  /** How many days back the log was read. */
+  windowDays: number;
+  groups: EventGroup[];
+  /** The providers of the table whose records could not be read (a gap says why): what they would say is not known, and is never taken for nothing. */
+  unread: string[];
   gaps: Gap[];
 }
 

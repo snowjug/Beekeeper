@@ -12,7 +12,7 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'cpu',
     title: 'What it reads',
-    text: 'How busy the processor is, how much of the memory is in use, your drives, which programs use the most, and how this PC is connected to the network (which adapters are up, what Windows says that the connection reaches, whether a proxy is set). It does not read your files, your screen, your browsing, the name of your network, your addresses or anything that you type.',
+    text: 'How busy the processor is, how much of the memory is in use, your drives, which programs use the most, how this PC is connected to the network (which adapters are up, what Windows says that the connection reaches, whether a proxy is set) and, when you ask why it restarted or crashed, how many times each of a short list of known events was recorded in the System log of Windows in the last 7 days (a shutdown without warning, a blue screen and its stop code, errors of a drive, and so on). It does not read your files, your screen, your browsing, the name of your network, your addresses or anything that you type. Of the log it reads only counts and times, never the text of a record.',
   },
   {
     icon: 'shield',

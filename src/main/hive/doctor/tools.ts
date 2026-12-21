@@ -4,7 +4,8 @@
  * finding and the fixes that may be applied by their ids. `apply_fix` takes up one of those ids (after Guardian has asked the user about the fix itself), carries
  * it out and tells what the measurement says. A model names an offer by its id and nothing else: which program, which processes, how, and what is expected were
  * decided by code when the offer was made, and the question that the user answers is made from that offer and not from anything that a model said. `check_network`
- * reads what Windows knows of the connection and sends nothing; `test_internet` asks a Microsoft address and is there only while the user has the internet checks on.
+ * reads what Windows knows of the connection and sends nothing; `test_internet` asks a Microsoft address and is there only while the user has the internet checks on;
+ * `check_events` reads the counts and times of a fixed list of events of the System log of Windows, and nothing that a record says.
  */
 import { z } from 'zod';
 import type { CommandResult, TextCard } from '@shared/cards';
@@ -12,6 +13,7 @@ import {
   describeApplied,
   describeDiagnosis,
   describeNoCheck,
+  describeNotRead,
   describeNotTested,
   describeRefusal,
 } from '@shared/hive/doctor/describe';
@@ -30,6 +32,7 @@ export const CHECK_TOOL = 'check_pc';
 export const APPLY_TOOL = 'apply_fix';
 export const NETWORK_TOOL = 'check_network';
 export const INTERNET_TOOL = 'test_internet';
+export const EVENTS_TOOL = 'check_events';
 
 /** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
 const FIX_ID = /^f\d{1,4}$/;
@@ -44,8 +47,9 @@ export interface DoctorToolsDeps {
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
 const CheckSlots = z.object({ scope: z.string().min(1) }).strict();
-/** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. */
+/** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The check of the system log is given nothing either: the log, the days and what is read are fixed. */
 const NetworkSlots = z.object({}).strict();
+const EventsSlots = z.object({}).strict();
 const ApplySlots = z
   .object({
     scope: z.string().min(1),
@@ -151,6 +155,26 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     },
   });
 
+  const checkEvents = defineTool({
+    name: EVENTS_TOOL,
+    description:
+      'Look at what Windows recorded in its System log over the last 7 days about: the PC shutting down or restarting without warning, blue screens (with the stop code and what it usually means), drives that report errors or have to retry, hardware errors, the graphics driver being reset, Windows running short of memory, the processor being held back by the firmware, and Windows updates that failed. Use it when the user says that the PC restarted or shut down by itself, shows a blue screen or keeps crashing, or asks about the error log or the event log, and nothing else explains it. It reads only the counts and times of a fixed list of events, never what the records say, and it does not read the Application log or the Security log. It sends nothing over the network and changes nothing. What it tells is what happened in the past: evidence, not proof of what is wrong now. The user is asked before it looks.',
+    args: z.object({}).strict(),
+    plan: (_args, ctx) => {
+      if (ctx.taskId === undefined) {
+        return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+      }
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      return {
+        ok: true,
+        command: 'doctor-events',
+        slots: {},
+        gate: { kind: 'system.inspect', summary: 'Check the system log of this PC' },
+        observationChars: 3500,
+      };
+    },
+  });
+
   const applyFix = defineTool({
     name: APPLY_TOOL,
     description:
@@ -239,6 +263,20 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
       },
     ),
+    hidden(
+      'doctor-events',
+      705,
+      'Check the system log',
+      async (slots, ctx): Promise<CommandResult> => {
+        EventsSlots.parse(slots);
+        const result = await service.diagnoseEvents(ctx.signal);
+        if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        const said = describeDiagnosis(result.diagnosis, 'log');
+        // What it did not read is said at its end, so that nobody tells the user that nothing crashed on what is the past and a short list of events.
+        const text = `${said.text}\n\n${describeNotRead()}`;
+        return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
+      },
+    ),
     hidden('doctor-apply', 702, 'Apply a fix', async (slots, ctx): Promise<CommandResult> => {
       const asked = ApplySlots.parse(slots);
       // What was put to the user is the offer that is carried out: the same kind, done to the same program.
@@ -273,7 +311,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
 
   return {
     id: 'doctor',
-    tools: [checkPc, applyFix, checkNetwork, testInternet] as HiveTool[],
+    tools: [checkPc, applyFix, checkNetwork, testInternet, checkEvents] as HiveTool[],
     modules,
     // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools.
     takes: (text) => enabled() && wantsDoctor(text),

@@ -13,6 +13,7 @@ export type PowerShellScript =
   | 'clipboard-file'
   | 'close-windows'
   | 'doctor-close'
+  | 'doctor-events'
   | 'doctor-health'
   | 'doctor-network'
   | 'doctor-programs'

@@ -6,6 +6,12 @@
  */
 import { z } from 'zod';
 import {
+  EVENT_LEVELS,
+  takesLevel,
+  watchedEvent,
+  watchedProvider,
+} from '@shared/hive/doctor/events';
+import {
   ADAPTER_KINDS,
   ADDRESS_STATES,
   CONNECTIVITY_STATES,
@@ -15,11 +21,14 @@ import {
   GAP_PARTS,
   LOOKUP_RESULTS,
   MAX_ADAPTERS,
+  MAX_EVENT_GROUPS,
   MAX_MEMBERS,
   MAX_PINGS,
   MAX_PROGRAMS,
   PROXY_KINDS,
   type AdapterReading,
+  type EventGroup,
+  type EventsReading,
   type Gap,
   type HealthReading,
   type NetworkReading,
@@ -28,6 +37,7 @@ import {
   type ProgramUse,
   type Reading,
 } from '@shared/hive/doctor/readings';
+import { normalStopCode } from '@shared/hive/doctor/stopcodes';
 import { programName } from '@shared/hive/doctor/text';
 import type { CloseOutcome } from '../hive/doctor/ports';
 
@@ -348,6 +358,93 @@ export function parseNetwork(
       probes: reply.probes,
       gaps: reply.gaps,
     },
+  };
+}
+
+/** One group of the System log: what the script counted for an id and a level of a provider. Nothing that a record says has a field here. */
+const EventRowSchema = z
+  .object({
+    provider: z.string().min(1).max(64),
+    id: z.number().int().min(1).max(65_535),
+    level: z.enum(EVENT_LEVELS),
+    count: z.number().int().min(1).max(1_000_000),
+    days: z.number().int().min(1).max(32),
+    lastAt: epochMs,
+    /** The stop code of a blue screen, in the one way that the script writes it: "0x" and one to eight digits of hex, in lower case. */
+    code: z
+      .string()
+      .regex(/^0x[0-9a-f]{1,8}$/)
+      .nullable(),
+    cut: z.boolean(),
+  })
+  .strict();
+
+const EventsReplySchema = z
+  .object({
+    takenAt: epochMs,
+    windowDays: z.number().int().min(1).max(31),
+    groups: z.array(EventRowSchema).max(MAX_EVENT_GROUPS),
+    unread: z.array(z.string().max(64)).max(32),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+export interface EventsReplyOptions {
+  /** How many days of the log the helper was asked to read: a reply for another window is no reading. */
+  windowDays: number;
+}
+
+/**
+ * What the System log holds of the pairs that the doctor watches, or why it could not be read. The schema has no field that could hold the text of a record, a path or a name:
+ * a script that sent one would make the reply no reading. A group of a provider, an id or a level that the table does not name is left out (it was not asked for, and is never told
+ * or judged); a stop code with a pair that has none, a group twice, more days than there are records or than the window spans, or a window that was not asked for make the reply
+ * no reading, since a script that does that is wrong and not believed. The names of the providers are the table's, whatever the case that the script wrote.
+ */
+export function parseEvents(
+  data: unknown,
+  now: number,
+  options: EventsReplyOptions,
+): Reading<EventsReading> {
+  const parsed = EventsReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('system-log');
+  const reply = parsed.data;
+  if (reply.windowDays !== options.windowDays) return invalid('system-log');
+  const at = stamp(reply.takenAt, now);
+  const kept = new Set<string>();
+  const groups: EventGroup[] = [];
+  for (const row of reply.groups) {
+    if (row.days > row.count || row.days > reply.windowDays + 1) return invalid('system-log');
+    const watched = watchedProvider(row.provider);
+    const event = watched === undefined ? undefined : watchedEvent(row.provider, row.id);
+    if (watched === undefined || event === undefined || !takesLevel(event, row.level)) continue;
+    // A code is there for the pair that carries one and for no other.
+    if (row.code !== null && event.stopCode !== true) return invalid('system-log');
+    const code = row.code === null ? null : normalStopCode(row.code);
+    const key = `${watched.provider}|${row.id.toString()}|${row.level}|${code ?? ''}`;
+    if (kept.has(key)) return invalid('system-log');
+    kept.add(key);
+    groups.push({
+      provider: watched.provider,
+      id: row.id,
+      level: row.level,
+      count: row.count,
+      days: row.days,
+      lastAt: Math.min(row.lastAt, at),
+      code,
+      cut: row.cut,
+    });
+  }
+  const unread = [
+    ...new Set(
+      reply.unread.flatMap((name) => {
+        const watched = watchedProvider(name);
+        return watched === undefined ? [] : [watched.provider];
+      }),
+    ),
+  ];
+  return {
+    status: 'ok',
+    data: { at, windowDays: reply.windowDays, groups, unread, gaps: reply.gaps },
   };
 }
 
