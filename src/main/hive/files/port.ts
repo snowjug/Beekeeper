@@ -273,7 +273,7 @@ export function createFilePort(deps: FilePortDeps): FileSearchPort {
       return { found, truncated: walked.truncated, searched: walked.searched };
     },
 
-    reveal: async (path, signal) => {
+    reveal: async (path, signal, beforeHandoff) => {
       if (deps.revealPath === undefined || signal.aborted || !win32.isAbsolute(path)) return false;
       // Before the disk is asked anything: a path that is not inside one of the folders, as they are named, is no place to look at.
       const named = win32.normalize(path);
@@ -288,6 +288,8 @@ export function createFilePort(deps: FilePortDeps): FileSearchPort {
       if (signal.aborted || info === null) return false;
       // What Windows keeps out of sight is no more shown than it is listed.
       if (await deps.fs.isHidden(real)) return false;
+      // The caller's last word, after everything that was awaited here: what was allowed may have changed while the file was looked at.
+      if (beforeHandoff !== undefined && !(await beforeHandoff())) return false;
       // The last look, with nothing awaited between it and the call: a stop that came meanwhile is still in time.
       if (signal.aborted) return false;
       deps.revealPath(real);

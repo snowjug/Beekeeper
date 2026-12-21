@@ -16,14 +16,17 @@ export type { FilesRefusal, SearchOutcome } from './present';
 export type Attempt<T> = { ok: true; value: T } | { ok: false; reason: FilesRefusal };
 
 export interface FileToolsService {
-  /** Why the files tools cannot be used now, or null when they can. */
+  /** Why the files tools cannot be used now, or null when they can. Read-only mode is not a reason here: a search changes nothing. */
   unavailable(): FilesRefusal | null;
   /** The folders that are looked in, as full paths. */
   roots(): readonly string[];
   search(query: FileQuery, limit: number, signal: AbortSignal): Promise<Attempt<SearchOutcome>>;
-  /** Opens a file that a search found, with the program that Windows opens it in. False when it may not be, or could not. */
+  /**
+   * Opens a file that a search found, with the program that Windows opens it in. False when it may not be, or could not. Refused while read-only mode is on, and asked again, as the
+   * last thing before the file is handed to Windows, whether the switch, the permission and read-only mode still allow it.
+   */
   open(path: string, signal: AbortSignal, beforeHandoff?: BeforeHandoff): Promise<Attempt<boolean>>;
-  /** Shows a file or a folder that a search found in File Explorer. */
+  /** Shows a file or a folder that a search found in File Explorer: held back by read-only mode and looked at again at the end, as `open` is. */
   reveal(path: string, signal: AbortSignal): Promise<Attempt<boolean>>;
 }
 
@@ -33,11 +36,24 @@ export interface FileToolsDeps {
   enabled: () => boolean;
   /** What Settings > Guardian says of reading files: "deny" is no. */
   fileAccess: () => CapabilityMode;
+  /** Read-only mode of Settings > Guardian is on, as it is right now. Absent: it never is. */
+  readOnly?: () => boolean;
 }
 
 export function createFileToolsService(deps: FileToolsDeps): FileToolsService {
   const unavailable = (): FilesRefusal | null =>
     !deps.enabled() ? 'off' : deps.fileAccess() === 'deny' ? 'denied' : null;
+  // What holds back the handing of a file to Windows: the feature, and then read-only mode (a program that is started or a window that is opened is no read).
+  const handoffBlocked = (): FilesRefusal | null =>
+    unavailable() ?? (deps.readOnly?.() === true ? 'read-only' : null);
+  /**
+   * The last word, which the port asks as the last thing before it hands the file over, after everything that it awaited on the disk: the settings are looked at again, since the
+   * user can turn read-only mode on, or the switch off, or take the permission away, while the file is being looked at. The caller's own last word comes after that.
+   */
+  const lastWord =
+    (callers: BeforeHandoff | undefined): BeforeHandoff =>
+    async () =>
+      handoffBlocked() === null && (callers === undefined || (await callers()));
   const names = (): string[] => deps.files.roots().map((root) => win32.basename(root));
 
   return {
@@ -62,15 +78,15 @@ export function createFileToolsService(deps: FileToolsDeps): FileToolsService {
     },
 
     open: async (path, signal, beforeHandoff) => {
-      const reason = unavailable();
+      const reason = handoffBlocked();
       if (reason !== null) return { ok: false, reason };
-      return { ok: true, value: await deps.files.open(path, signal, beforeHandoff) };
+      return { ok: true, value: await deps.files.open(path, signal, lastWord(beforeHandoff)) };
     },
 
     reveal: async (path, signal) => {
-      const reason = unavailable();
+      const reason = handoffBlocked();
       if (reason !== null) return { ok: false, reason };
-      return { ok: true, value: await deps.files.reveal(path, signal) };
+      return { ok: true, value: await deps.files.reveal(path, signal, lastWord(undefined)) };
     },
   };
 }

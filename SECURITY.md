@@ -849,7 +849,9 @@ architecture is built around "renderers cannot do anything the main process has 
   window: the bar does not hand a path to the main process. They are not claimed when the words are those of a task of the screen
   ("show me where the File menu is"), nor of a search of the web ("search for pictures of cats"). The history keeps what was
   asked and the first line of the answer ("Found 3 matches. PDF files named "taxes", in Downloads."), never a name of a file.
-  Read-only mode lets the search through (it changes nothing) and refuses "open N". Nothing here has been run on Windows.
+  Read-only mode lets the search through (it changes nothing) and refuses "open N" and "show N in explorer". The switch, the permission to read files and read-only mode are asked again as the
+  last thing before a file is handed to Windows (to open it or to show it), after everything that was awaited on the disk, so that turning one of them while the file is being looked at still
+  holds it back: the port asks the last word of the service as it asks the one of the Queen's `open_file`. Nothing here has been run on Windows.
 - **Everyday tools (HiveTools): sorting the files of a folder.** It is off until you turn on its own switch (Settings > Tools > Organize files and folders; the switch of the search
   does not turn it on). One engine (`src/main/hive/tools/files/changes/engine.ts`) makes the plan, applies it and undoes it, and everything that moves a file goes through it
   (the bar's "organize my downloads" today; the tools of a task will), so that no way in can leave a rule out. Only the folders that you keep your documents in, never a place that

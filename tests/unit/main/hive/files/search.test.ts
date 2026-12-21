@@ -268,4 +268,41 @@ describe('showing a file or a folder in Explorer', () => {
     expect(await port.reveal(`${HOME}\\Documents\\out`, new AbortController().signal)).toBe(false);
     expect(revealPath).not.toHaveBeenCalled();
   });
+
+  it('asks the last word of the caller as the last thing before it shows, and shows nothing when it says no', async () => {
+    const { port, revealPath } = setup();
+    const signal = new AbortController().signal;
+    const path = `${HOME}\\Documents\\Work\\Q3 Report.docx`;
+    const order: string[] = [];
+    revealPath.mockImplementation(() => {
+      order.push('shown');
+    });
+    const yes = vi.fn(() => {
+      order.push('last word');
+      return Promise.resolve(true);
+    });
+    expect(await port.reveal(path, signal, yes)).toBe(true);
+    expect(order).toEqual(['last word', 'shown']);
+
+    revealPath.mockClear();
+    expect(await port.reveal(path, signal, () => Promise.resolve(false))).toBe(false);
+    expect(revealPath).not.toHaveBeenCalled();
+  });
+
+  it('does not ask the last word of the caller for a path that it would not show, and shows nothing when the stop comes while it is asked', async () => {
+    const { port, revealPath } = setup();
+    const last = vi.fn(() => Promise.resolve(true));
+    expect(await port.reveal(`${HOME}\\AppData`, new AbortController().signal, last)).toBe(false);
+    expect(last).not.toHaveBeenCalled();
+
+    const stopped = new AbortController();
+    const slow = () => {
+      stopped.abort();
+      return Promise.resolve(true);
+    };
+    expect(
+      await port.reveal(`${HOME}\\Documents\\Work\\Q3 Report.docx`, stopped.signal, slow),
+    ).toBe(false);
+    expect(revealPath).not.toHaveBeenCalled();
+  });
 });

@@ -1857,7 +1857,9 @@ video of more than 100 MB in Downloads. Nothing of this was run on Windows when 
    and neither can be clicked (no link, no picture).
 6. Off means off. Do `find budget`, then switch **Look for files and folders** off in Settings > Tools and say `open N` for a number of that list: the bar says "Looking for files is off" and where to turn it on, and
    nothing is opened; `find budget` says the same. Switch it on and turn off Guardian's permission to read files (Settings > Guardian > Your files): the words of both are "Reading your files is off". Turn it back on and
-   Read-only mode on (GU-10): `find budget` works, and `open N` says that Read-only mode refuses it.
+   Read-only mode on (GU-10): `find budget` works, and `open N` and `show N in explorer` say "Read-only mode is on" and nothing is opened or shown. The three settings are asked again as the last thing before a file is
+   handed to Windows; that moment is a few milliseconds long and cannot be hit by hand, so a unit test makes the settings change in the middle of the look (`tests/unit/main/hive/tools/files/handoff.test.ts`, a disk in memory,
+   never Windows itself).
 7. A task of the Queen (Settings > AI > **Tasks with several steps** on, and a model that can use tools): `find the budget files and tell me how many there are`. Guardian asks first, with "Look for files and folders named
    "budget"" in words that the code wrote (and not the words that the model sent), and the folders that are looked in; the answer counts what the list held. Decline once: the Queen is told that it was not allowed. In the Audit log
    (Settings > Guardian) the entry says "Look for files and folders" and holds no name of a file.
