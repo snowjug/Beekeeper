@@ -326,9 +326,9 @@ describe('the plan that renames files', () => {
     expect(made.capped).toBe(true);
   });
 
-  it('looks at no more of the folder than the most that it looks at, and says that there is more', async () => {
+  it('looks at no more of the folder than the most that it looks at, in the order of the names, and says that there is more', async () => {
     const world = changesWorld({ limits: { looked: 2 } });
-    files(world.ops, 'a.txt', 'b.txt', 'c.txt');
+    files(world.ops, 'c.txt', 'b.txt', 'a.txt');
     const made = await plan(world, [{ op: 'prefix', text: 'x-' }]);
     expect(made.looked).toBe(2);
     expect(made.capped).toBe(true);
@@ -336,6 +336,48 @@ describe('the plan that renames files', () => {
       ['a.txt', 'x-a.txt'],
       ['b.txt', 'x-b.txt'],
     ]);
+  });
+
+  it('says that there is no more when the folder has exactly what it looks at and what it renames', async () => {
+    const world = changesWorld({ limits: { looked: 3, moves: 3 } });
+    files(world.ops, 'a.txt', 'b.txt', 'c.txt');
+    const made = await plan(world, [{ op: 'prefix', text: 'x-' }]);
+    expect(made.looked).toBe(3);
+    expect(made.capped).toBe(false);
+    expect(made.moves).toHaveLength(3);
+  });
+
+  it('looks at no file when it was stopped already, and still says that it was stopped when the stop comes with the last file', async () => {
+    const world = changesWorld();
+    files(world.ops, 'a.txt', 'b.txt');
+    const stopped = new AbortController();
+    stopped.abort();
+    let looks = 0;
+    world.ops.onCall = (call) => {
+      if (call === 'facts') looks += 1;
+    };
+    expect(
+      await world.changes.planRename(
+        { folder: 'downloads', selection: EVERY_FILE, steps: [{ op: 'prefix', text: 'x-' }] },
+        'user',
+        stopped.signal,
+      ),
+    ).toEqual({ ok: false, reason: 'stopped' });
+    expect(looks).toBe(0);
+
+    const late = changesWorld();
+    files(late.ops, 'a.txt');
+    const stop = new AbortController();
+    late.ops.onCall = (call) => {
+      if (call === 'facts') stop.abort();
+    };
+    expect(
+      await late.changes.planRename(
+        { folder: 'downloads', selection: EVERY_FILE, steps: [{ op: 'prefix', text: 'x-' }] },
+        'user',
+        stop.signal,
+      ),
+    ).toEqual({ ok: false, reason: 'stopped' });
   });
 });
 

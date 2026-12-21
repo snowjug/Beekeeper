@@ -130,12 +130,13 @@ describe('the lines that say what the names would become', () => {
     expect(lines).not.toContain('\u202e');
   });
 
-  it('writes a character that formats text without being ignored, and a control character, as its code as well', () => {
-    // U+0600 formats (Cf) and is drawn by some programs; U+0085 is a control of the second block of controls (Cc).
-    const lines = renameLines(renaming([['a\u0600b\u0085c.txt', 'x.txt']]));
-    expect(lines).toContain('`a\\u{600}b\\u{85}c.txt`');
+  it('writes a character that formats text without being ignored, a control character, and a filler that draws nothing, as its code as well', () => {
+    // U+0600 formats (Cf) and is drawn by some programs; U+0085 is a control of the second block of controls (Cc); U+3164 is a letter that is drawn as nothing (it is left out of drawing by default).
+    const lines = renameLines(renaming([['a\u0600b\u0085c\u3164d.txt', 'x.txt']]));
+    expect(lines).toContain('`a\\u{600}b\\u{85}c\\u{3164}d.txt`');
     expect(lines).not.toContain('\u0600');
     expect(lines).not.toContain('\u0085');
+    expect(lines).not.toContain('\u3164');
   });
 
   it('keeps a name that has a space or two as it is', () => {

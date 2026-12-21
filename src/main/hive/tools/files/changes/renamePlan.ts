@@ -6,13 +6,16 @@
 import { win32 } from 'node:path';
 import { countHidden } from '@shared/guardian/text';
 import type { RenameRequest } from '@shared/hive/tools/fileRename';
-import { childPath, isTemporaryName, nameProblem, splitName } from './names';
+import { childPath, isTemporaryName, splitName } from './names';
 import { tallySkips, whyLeft } from './organize';
 import type { PlanEnv } from './plan';
 import { compareNames, inNumberOrder, inSelection, newNameOf } from './rename';
 import type { FileFacts, FilePlan, PlanMove, PlanSkip, SkipReason } from './types';
 
-/** What is wrong with the name that the steps made, or null when it can be used. `taken` has the names of the folder in lower case and how many things have each; `claimed` has the new names that are given already. */
+/**
+ * What is wrong with the name that the steps made, or null when it can be used (a name that Windows would refuse, or a path that would be too long, is found when the path is made, by `childPath`).
+ * `taken` has the names of the folder in lower case and how many things have each; `claimed` has the new names that are given already.
+ */
 function whyNot(
   name: string,
   renamed: string,
@@ -20,12 +23,7 @@ function whyNot(
   claimed: ReadonlySet<string>,
 ): SkipReason | null {
   // A name that begins with a space, one that holds what cannot be seen (it would be shown as another name than it is) and one that a program that is still writing a file or a dot would give are not made.
-  if (
-    nameProblem(renamed) !== null ||
-    renamed.startsWith(' ') ||
-    countHidden(renamed) > 0 ||
-    isTemporaryName(renamed)
-  ) {
+  if (renamed.startsWith(' ') || countHidden(renamed) > 0 || isTemporaryName(renamed)) {
     return 'name';
   }
   // The ending of a file is what Windows opens it with: the steps never change it, except in case.

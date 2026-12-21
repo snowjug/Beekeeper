@@ -271,6 +271,15 @@ describe('putting the old names back', () => {
     expect(listing(world.ops)).toEqual(['Report.PDF']);
   });
 
+  it('puts back the old letters of a name whose new letters are not all small ones', async () => {
+    const world = changesWorld();
+    file(world.ops, 'report card.pdf');
+    await renamed(world, [{ op: 'case', to: 'title' }]);
+    expect(listing(world.ops)).toEqual(['Report Card.pdf']);
+    expect(await undoLast(world)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
+    expect(listing(world.ops)).toEqual(['report card.pdf']);
+  });
+
   it('leaves a file that was renamed again since, or that is another file now, and a file whose old name was taken since', async () => {
     const world = changesWorld();
     const { ops } = world;
@@ -370,7 +379,7 @@ describe('putting the old names back', () => {
       expect(world.ops.log).toEqual([]);
     });
 
-    it('is not followed to a name that Windows would refuse', async () => {
+    it('is not followed to a name that Windows would refuse, nor from one', async () => {
       const world = changesWorld();
       const id = world.ops.file(`${DOWNLOADS}\\new.txt`, KB, LONG_AGO);
       recordOf(
@@ -389,6 +398,25 @@ describe('putting the old names back', () => {
       );
       expect(await undoLast(world)).toEqual({ ok: true, restored: 0, left: 1, stoppedBy: null });
       expect(world.ops.log).toEqual([]);
+
+      const other = changesWorld();
+      const there = other.ops.file(`${DOWNLOADS}\\aux.txt`, KB, LONG_AGO);
+      recordOf(
+        other,
+        {
+          moves: [
+            {
+              from: `${DOWNLOADS}\\old.txt`,
+              to: `${DOWNLOADS}\\aux.txt`,
+              was: { id: there, sizeBytes: KB, modifiedAt: LONG_AGO },
+              state: 'moved',
+            },
+          ],
+        },
+        there,
+      );
+      expect(await undoLast(other)).toEqual({ ok: true, restored: 0, left: 1, stoppedBy: null });
+      expect(other.ops.log).toEqual([]);
     });
 
     it('takes no folder away, even when it says that the change made one', async () => {
