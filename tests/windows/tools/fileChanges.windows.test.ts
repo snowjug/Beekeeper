@@ -538,7 +538,7 @@ describe.skipIf(!enabled)(
           'Type `undo the renaming`, press Yes, and read the name again.',
         ],
         expected:
-          'The result card says "Renamed 1 file" and File Explorer shows `report.pdf`; after the undo it shows `Report.PDF` again. If the result card says that the file "changed since the preview and kept its name" in either step, Windows refused the rename of a name to itself in other letters: this is the check that the engine does not rename by a temporary name, and the finding to report.',
+          'The result card says "Renamed 1 file" and File Explorer shows `report.pdf`; after the undo it shows `Report.PDF` again, and no file called `.beekeeper-case-` and eight digits is left in the folder (the engine tries the one call that never replaces first, and when Windows refuses it as a name that is taken or as no access, it goes by a name of its own in the folder, and puts the file back under the name that it had when the second call is not made). If the result card says that the file "changed since the preview and kept its name" in either step, neither way worked on this disk: write down the file system of the drive and the answer, as the finding.',
       },
     );
 
