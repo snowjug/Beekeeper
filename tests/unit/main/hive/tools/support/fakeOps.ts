@@ -107,6 +107,17 @@ export class FakeOps implements FileOpsPort {
     return this;
   }
 
+  /** Changes what a file that is there is known to be, as a program or the user would: another name for it (a hard link), hidden, or only in the cloud. */
+  mark(path: string, flags: FileOptions): this {
+    const node = this.nodes.get(this.key(path));
+    if (node?.kind === 'file') {
+      if (flags.links !== undefined) node.links = flags.links;
+      if (flags.hidden !== undefined) node.hidden = flags.hidden;
+      if (flags.placeholder !== undefined) node.placeholder = flags.placeholder;
+    }
+    return this;
+  }
+
   remove(path: string): this {
     this.nodes.delete(this.key(path));
     this.display.delete(this.key(path));

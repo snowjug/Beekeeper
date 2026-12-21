@@ -198,7 +198,7 @@ describe('what is said of a renaming that was made', () => {
     const said = status(appliedCard(ctx, done(), 3, 'rename'));
     expect(said).toMatchObject({ tone: 'success', title: 'Renamed 3 files' });
     expect(said.detail).toBe('Say "undo" to put the old names back.');
-    expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo' }]);
+    expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo the renaming' }]);
     expect(status(appliedCard(ctx, done({ moved: 1 }), 1, 'rename')).title).toBe('Renamed 1 file');
   });
 

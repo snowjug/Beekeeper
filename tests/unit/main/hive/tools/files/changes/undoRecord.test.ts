@@ -11,12 +11,14 @@ import {
   DOWNLOADS,
   KB,
   NOW,
+  OWN_DATA,
   PICTURES,
   type ChangesWorld,
 } from '../../support/changesHarness';
 import { FakeOps } from '../../support/fakeOps';
 import { fakeSearchPort } from '../../support/fakeSearchPort';
 import { memoryStorage } from '../../support/memoryJournal';
+import { Relinked } from '../../support/relinkedOps';
 
 async function sort(world: ChangesWorld) {
   const planned = await world.changes.plan(
@@ -347,6 +349,116 @@ describe('a record that is behind the disk', () => {
     );
     expect(await undoLast(world)).toMatchObject({ ok: true, restored: 0 });
     expect(asked).not.toContain(`${DOWNLOADS}\\CON`);
+  });
+
+  it('does not count a move that was written down and never made when its file is nowhere, and lets go of it', async () => {
+    const world = changesWorld();
+    const there = world.ops.file(`${DOWNLOADS}\\Documents\\b.pdf`, KB, NOW - DAY);
+    await world.journal.begin(
+      written([
+        moveOf(there, `${DOWNLOADS}\\b.pdf`, `${DOWNLOADS}\\Documents\\b.pdf`),
+        moveOf('nowhere', `${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`, 'planned'),
+      ]),
+    );
+    expect(await undoLast(world)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
+    expect(world.changes.lastChange()).toBeNull();
+  });
+
+  it('writes in the record what came of each move: put back or found put back, or never made', async () => {
+    const world = changesWorld();
+    const back = world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    const never = world.ops.file(`${DOWNLOADS}\\b.png`, KB, NOW - DAY);
+    const sorted = world.ops.file(`${DOWNLOADS}\\Documents\\c.pdf`, KB, NOW - DAY);
+    await world.journal.begin(
+      written([
+        moveOf(back, `${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`),
+        moveOf(never, `${DOWNLOADS}\\b.png`, `${DOWNLOADS}\\Images\\b.png`, 'planned'),
+        moveOf(sorted, `${DOWNLOADS}\\c.pdf`, `${DOWNLOADS}\\Documents\\c.pdf`),
+      ]),
+    );
+    await undoLast(world);
+    const states = world.storage.state.file.batches[0]?.moves.map(
+      (move) => `${move.from.split('\\').at(-1) ?? ''}:${move.state}`,
+    );
+    expect(states).toEqual(['a.pdf:undone', 'b.png:skipped', 'c.pdf:undone']);
+  });
+
+  it('knows a file that is at its old place already, though it was edited since', async () => {
+    const world = changesWorld();
+    const id = world.ops.file(`${DOWNLOADS}\\a.pdf`, 5 * KB, NOW);
+    world.ops.folder(`${DOWNLOADS}\\Documents`);
+    await world.journal.begin(
+      written([moveOf(id, `${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`)]),
+    );
+    expect(await undoLast(world)).toEqual({ ok: true, restored: 0, left: 0, stoppedBy: null });
+    expect(world.changes.lastChange()).toBeNull();
+  });
+
+  it('does not take another file at the old place for the one that was moved, and lets go of the one that is nowhere', async () => {
+    const world = changesWorld();
+    world.ops.folder(`${DOWNLOADS}\\Documents`);
+    const other = world.ops.file(`${DOWNLOADS}\\a.pdf`, 3 * KB, NOW);
+    await world.journal.begin(
+      written([moveOf('lost', `${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`)]),
+    );
+    expect(await undoLast(world)).toEqual({ ok: true, restored: 0, left: 1, stoppedBy: null });
+    expect(world.ops.pathOf(other)).toBe(`${DOWNLOADS}\\a.pdf`);
+    expect(world.changes.lastChange()).toBeNull();
+  });
+
+  it('lets go of a file that was given other letters and was renamed again since, and says that it stayed', async () => {
+    const world = changesWorld();
+    const id = world.ops.file(`${DOWNLOADS}\\REPORT.pdf`, KB, NOW - DAY);
+    await world.journal.begin(
+      written([moveOf(id, `${DOWNLOADS}\\Report.PDF`, `${DOWNLOADS}\\report.pdf`)], {
+        kind: 'rename',
+      }),
+    );
+    expect(await undoLast(world)).toEqual({ ok: true, restored: 0, left: 1, stoppedBy: null });
+    expect(world.changes.lastChange()).toBeNull();
+  });
+
+  it('keeps a move whose folder is not what it was, for when it is, and says that the file stayed', async () => {
+    const ops = new Relinked();
+    const world = changesWorld({ ops });
+    ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    await sort(world);
+    ops.junction(`${DOWNLOADS}\\Documents`, `${OWN_DATA}\\Documents`);
+    expect(await undoLast(world)).toMatchObject({ ok: true, restored: 0, left: 1 });
+    expect(world.changes.lastChange()).toMatchObject({ files: 1 });
+  });
+
+  it('does not look for a file at its old place when the sorted folder has become one that is protected', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\b.png`, KB, NOW - DAY);
+    await sort(world);
+    const looked: string[] = [];
+    world.ops.afterMove = () => {
+      world.ops.afterMove = null;
+      world.protectedList.push(DOWNLOADS);
+      world.ops.onCall = (call, path) => {
+        if (call === 'facts') looked.push(path);
+      };
+    };
+    // The last file of the record goes back first; then the folder is protected, and the file before it is neither looked for nor moved.
+    expect(await undoLast(world)).toMatchObject({ ok: true, restored: 1, left: 1 });
+    expect(looked).not.toContain(`${DOWNLOADS}\\a.pdf`);
+  });
+
+  it('writes what was forgotten only once, when the next change writes the whole record after a write that failed', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\old.pdf`, KB, NOW - DAY);
+    await sort(world);
+    world.clock.now += 31 * DAY;
+    world.storage.state.failFlush = true;
+    expect(await world.journal.expire()).toBe(false);
+    world.storage.state.failFlush = false;
+    world.ops.file(`${DOWNLOADS}\\new.pdf`, KB, world.clock.now - DAY);
+    await sort(world);
+    const flushes = world.storage.state.flushes;
+    expect(await world.journal.expire()).toBe(true);
+    expect(world.storage.state.flushes).toBe(flushes);
   });
 });
 

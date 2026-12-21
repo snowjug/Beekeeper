@@ -244,7 +244,7 @@ describe('what is said of a change that was made', () => {
       icon: 'check',
       title: 'Moved 3 files',
       detail: 'Say "undo" to put them back.',
-      actions: [{ type: 'command', label: 'Undo', text: 'undo' }],
+      actions: [{ type: 'command', label: 'Undo', text: 'undo the sorting' }],
     });
     expect(status(appliedCard(ctx, applied({ moved: 1 }), 1)).title).toBe('Moved 1 file');
   });
@@ -320,7 +320,7 @@ describe('what is said of a change that was made', () => {
       'Nothing was moved.',
     );
     expect(status(appliedCard(ctx, { ok: false, reason: 'failed' }, 7)).actions).toEqual([
-      { type: 'command', label: 'Undo', text: 'undo' },
+      { type: 'command', label: 'Undo', text: 'undo the sorting' },
     ]);
     expect(status(appliedCard(ctx, { ok: false, reason: 'missing' }, 7))).not.toHaveProperty(
       'actions',

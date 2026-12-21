@@ -254,11 +254,16 @@ export async function undoBatch(
   let stoppedBy: Undone['stoppedBy'] = null;
   const stays = (folder: string): Promise<boolean> =>
     folderStaysInside(ops, env.places, batch.root, batch.rootReal, folder);
-  /** Whether the file of a move is at the place that it came from, as it was left: looked at only in the folder that was changed, as it is now, and under a name that Windows takes for a file. */
-  const atHome = async (move: RecordedMove): Promise<boolean> =>
-    nameProblem(win32.basename(move.from)) === null &&
-    (await checkRoot(ops, env.places, batch.root, batch.rootReal)).ok &&
-    sameIdentity(await ops.facts(move.from), move.was);
+  /**
+   * Whether the file of a move is at the place that it came from already: the same file, whatever was done to it since (it is where it was wanted). It is looked for only in the folder that was
+   * changed, as it is now, and under a name that Windows takes for a file.
+   */
+  const atHome = async (move: RecordedMove): Promise<boolean> => {
+    if (nameProblem(win32.basename(move.from)) !== null) return false;
+    if (!(await checkRoot(ops, env.places, batch.root, batch.rootReal)).ok) return false;
+    const found = await ops.facts(move.from);
+    return found?.kind === 'file' && found.id === move.was.id;
+  };
   try {
     for (const move of [...batch.moves].reverse()) {
       if (move.state !== 'moved' && move.state !== 'planned') continue;

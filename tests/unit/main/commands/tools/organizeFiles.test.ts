@@ -217,7 +217,7 @@ describe('sorting a folder', () => {
     const said = status(request.outcome?.());
     expect(said).toMatchObject({ tone: 'success', title: 'Moved 7 files' });
     expect(said.detail).toContain('Say "undo" to put them back.');
-    expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo' }]);
+    expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo the sorting' }]);
   });
 
   it('says that nothing was moved when the stop came, and how far it got', async () => {
@@ -292,7 +292,7 @@ describe('sorting a folder', () => {
     const request = asked(services);
     await request.run(new AbortController().signal);
     expect(status(request.outcome?.()).actions).toEqual([
-      { type: 'command', label: 'Undo', text: 'undo' },
+      { type: 'command', label: 'Undo', text: 'undo the sorting' },
     ]);
   });
 });

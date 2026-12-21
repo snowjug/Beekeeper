@@ -352,19 +352,21 @@ const GERUNDS: Readonly<Record<string, string>> = {
 
 const LEADING = /^(?:[:;,.\u2013-]\s*|(?:and|then|so\s+that|so|by|using|where|while|just)\s+)+/;
 const SEPARATORS =
-  /\s*[,;]\s*|\s+(?:and\s+then|and\s+also|and|then|also|plus|after\s+that|next)\s+/;
+  /\s*[,;]\s*(?:(?:and\s+then|and|then)\s+)?|\s+(?:and\s+then|and\s+also|and|then|also|plus|after\s+that|next)\s+/;
 
-/** A name for the files and a numbering of them are one step: "to "Holiday" and number them". */
+/** A name for the files and a numbering of them, side by side, are one step, where they stand: "to "Holiday" and number them". Apart, it is not said which comes first, and the request is not taken. */
 function merged(steps: RenameStep[]): RenameStep[] | null {
-  const numbers = steps.filter((step) => step.op === 'number');
-  if (numbers.length < 2) return steps;
-  const [first, second, ...more] = numbers;
-  if (first === undefined || second === undefined || more.length > 0) return null;
+  const at = steps.flatMap((step, index) => (step.op === 'number' ? [index] : []));
+  if (at.length < 2) return steps;
+  const [from, to, ...more] = at;
+  if (from === undefined || to === undefined || more.length > 0 || to !== from + 1) return null;
+  const first = steps[from];
+  const second = steps[to];
+  if (first?.op !== 'number' || second?.op !== 'number') return null;
   const named = first.name === null ? second : first;
   const plain = first.name === null ? first : second;
   if (named.name === null || plain.name !== null) return null;
-  const both: RenameStep = { ...plain, name: named.name };
-  return [...steps.filter((step) => step.op !== 'number'), both];
+  return [...steps.slice(0, from), { ...plain, name: named.name }, ...steps.slice(to + 1)];
 }
 
 /** The steps that the words after the folder say, or null when there are none or some of them are not understood. */
