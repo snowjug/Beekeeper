@@ -115,9 +115,21 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   /** Whether what was forgotten is not on the disk yet, because the write failed: the next call writes it, though there is nothing more to forget. */
   let unsaved = false;
 
-  const prune = (file: JournalFile): void => {
+  /**
+   * What is worth keeping of a record: nothing that is older than it is kept, the last twenty changes that have something to take back, and the last twenty that have none (a change that moved
+   * nothing says what its folders were, and that is all): they are counted apart, so that twenty tries at a locked file do not push the last real change out of the places that it has.
+   */
+  const keeping = (entries: readonly UndoBatch[]): UndoBatch[] => {
     const limit = deps.now() - KEEP_MS;
-    file.batches = file.batches.filter((entry) => entry.at >= limit).slice(-MAX_BATCHES);
+    const fresh = entries.filter((entry) => entry.at >= limit);
+    const keep = new Set([
+      ...fresh.filter(undoable).slice(-MAX_BATCHES),
+      ...fresh.filter((entry) => !undoable(entry)).slice(-MAX_BATCHES),
+    ]);
+    return fresh.filter((entry) => keep.has(entry));
+  };
+  const prune = (file: JournalFile): void => {
+    file.batches = keeping(file.batches);
   };
 
   const write = async (value: UndoBatch): Promise<boolean> => {
@@ -175,13 +187,11 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
 
     async expire() {
       try {
-        const forgot = { some: false };
-        deps.storage.update((file) => {
-          const before = file.batches.length;
-          prune(file);
-          forgot.some = file.batches.length !== before;
-        });
-        if (!forgot.some && !unsaved) return true;
+        // Looked at before anything is given to the store, which writes whatever it is given, though nothing has changed: a record that is not there (the switch has never been on) is not made by it.
+        const stored = deps.storage.get().batches;
+        const forgets = keeping(stored).length !== stored.length;
+        if (!forgets && !unsaved) return true;
+        if (forgets) deps.storage.update(prune);
         unsaved = !(await deps.storage.flush());
         return !unsaved;
       } catch {

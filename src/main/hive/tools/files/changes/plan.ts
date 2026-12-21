@@ -95,12 +95,15 @@ export async function makeOrganizePlan(
     if (path !== null) {
       const facts = await ops.facts(path);
       if (facts !== null) {
-        const content = facts.kind === 'folder' ? await ops.names(path) : null;
+        // A folder that is there is one that files may go into only when it is a plain folder of the sorted folder, and in no place that Guardian protects: and what is in it is read only then (a
+        // folder that is protected is not listed, whatever its names would have said of the names that are taken).
+        const usable =
+          facts.kind === 'folder' &&
+          (await folderStaysInside(ops, env.places, root, rootReal, path));
+        const content = usable ? await ops.names(path) : null;
         place = {
           exists: true,
-          // A folder that is there is one that files may go into only when it is a plain folder of the sorted folder, and in no place that Guardian protects.
-          usable:
-            content !== null && (await folderStaysInside(ops, env.places, root, rootReal, path)),
+          usable: content !== null,
           taken: new Set((content ?? []).map((entry) => entry.toLowerCase())),
         };
       } else if (await protectedFolder(ops, env.places, root, rootReal, path)) {
