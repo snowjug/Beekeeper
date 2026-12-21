@@ -1,8 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BUILTIN_ROLES, limitsOf, roleOf, toolNamesOf } from '@shared/hive/agents/roles';
 import { AiError } from '@main/ai/errors';
 import { MAX_ANSWER_CHARS, MAX_DELEGATIONS, MAX_REQUEST_CHARS } from '@main/hive/agents/runtime';
-import { agentWorld, asks, says, text, textOf, done, type WorldOptions } from './support/world';
+import {
+  agentWorld,
+  asks,
+  perBee,
+  says,
+  text,
+  textOf,
+  done,
+  type WorldOptions,
+} from './support/world';
 
 // What the Queen is told of a bee's part, what the bee is told, and what holds for every bee whatever a model does: the limits of its role, the request that it is part of, the stop,
 // the pause, the budget and the words that never reach the audit log.
@@ -538,6 +547,102 @@ describe('what a bee is told of the request', () => {
 
     expect(outcome.status).toBe('done');
   });
+
+  // The memories are asked for between the check of a part and its beginning, and that takes time of the task: what is left is looked at again when the parts are handed over.
+  it('starts no bee when the time of the task ran out while the memories of the parts of a call were being asked for: the call is refused whole', async () => {
+    const w = agentWorld({
+      budget: { maxSteps: 12, maxToolCalls: 24, maxMillis: 100 },
+      turns: perBee({ scout: [says('Paris is warm.')], memory: [says('The user likes tea.')] }),
+    });
+    w.run.memory = () => {
+      w.control.elapsed = 100;
+      return Promise.resolve('The user likes tea.');
+    };
+
+    const outcome = await w.many(
+      w.askMany([
+        { bee: 'scout', note: 'Find the weather in Paris' },
+        { bee: 'memory', note: 'Recall my drink' },
+      ]),
+      w.root.signal,
+    );
+
+    expect(outcome).toMatchObject({ status: 'refused' });
+    expect(outcome.observation).toContain('no time left');
+    expect(w.requests).toHaveLength(0);
+    expect(w.begun).toHaveLength(0);
+    expect(w.flags.delegated).toBe(0);
+  });
+
+  it('asks for no memories when the time of the task is spent already, and says so', async () => {
+    const w = agentWorld({
+      budget: { maxSteps: 12, maxToolCalls: 24, maxMillis: 100 },
+      turns: [says('The user likes tea.')],
+    });
+    const asked = vi.fn(() => Promise.resolve('The user likes tea.'));
+    w.run.memory = asked;
+    w.control.elapsed = 100;
+
+    const outcome = await w.delegate(w.ask('memory', 'Recall my drink'), w.root.signal);
+
+    expect(outcome).toMatchObject({ status: 'refused' });
+    expect(outcome.observation).toContain('no time left');
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('starts no bee when the time of the task ran out while the memories for the one part were being asked for', async () => {
+    const w = agentWorld({
+      budget: { maxSteps: 12, maxToolCalls: 24, maxMillis: 100 },
+      turns: [says('The user likes tea.')],
+    });
+    w.run.memory = () => {
+      w.control.elapsed = 100;
+      return Promise.resolve('The user likes tea.');
+    };
+
+    const outcome = await w.delegate(w.ask('memory', 'Recall my drink'), w.root.signal);
+
+    expect(outcome).toMatchObject({ status: 'refused' });
+    expect(w.requests).toHaveLength(0);
+    expect(w.begun).toHaveLength(0);
+  });
+
+  it('holds a bee to what is left of the time of the task when it begins, and not to what was left when its part was checked: the time that the memories of another part took is spent', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const w = agentWorld({
+      budget: { maxSteps: 12, maxToolCalls: 24, maxMillis: 1_000 },
+      turns: perBee({
+        scout: [{ after: gate, events: asks('calculate', { expression: '1+1' }) }, says('Two.')],
+        memory: [says('The user likes tea.')],
+      }),
+    });
+    // The Scout Bee is checked first, with the whole 1 000 left; the memories for the second part take 400 of them before it begins.
+    w.run.memory = () => {
+      w.control.elapsed = 400;
+      return Promise.resolve('The user likes tea.');
+    };
+
+    const running = w.many(
+      w.askMany([
+        { bee: 'scout', note: 'Calculate one and one' },
+        { bee: 'memory', note: 'Recall my drink' },
+      ]),
+      w.root.signal,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The Scout Bee has been at work for 700, which is over the 600 that were left when it began, and under the 1 000 that were left when it was checked.
+    w.control.elapsed = 1_100;
+    release();
+    await running;
+
+    const scoutAsked = w.requests.filter((request) =>
+      textOf(request.messages[0]).includes('You are the Scout Bee.'),
+    );
+    expect(scoutAsked).toHaveLength(1);
+  });
 });
 
 describe('a bee that may have changed the screen', () => {
@@ -633,6 +738,55 @@ describe('the Queen’s run is told of a part', () => {
 
     expect(w.flags.delegated).toBe(1);
     expect(worker?.id).toBe('worker');
+  });
+});
+
+// GU-07: what the planner writes to a bee is handed to another model, and with the switch on it has its passwords and card numbers hidden, as what the planner reads does.
+describe('the note that the planner hands to a bee, when the user asked for passwords and card numbers to be hidden', () => {
+  const NOTE = 'Find the weather. The password: hunter2 and the card 4111 1111 1111 1111.';
+
+  it('is given to the bee with them hidden, and the audit log says so without saying what', async () => {
+    const w = agentWorld({
+      guardian: { hideSecrets: true },
+      turns: [says('Paris is 18 degrees.')],
+    });
+
+    await w.delegate(w.ask('scout', NOTE), w.root.signal);
+
+    const briefing = textOf(w.requests[0]?.messages[2]);
+    expect(briefing).toContain(
+      'The password: [password hidden] and the card [card number hidden].',
+    );
+    expect(briefing).not.toContain('hunter2');
+    expect(briefing).not.toContain('4111');
+    const notes = w.audit
+      .recent(50)
+      .map((entry) => entry.note)
+      .filter((note) => note?.includes('hidden'));
+    expect(notes).toEqual(['tool: 2 values hidden (1 card number, 1 password) from the model']);
+  });
+
+  it('is given as it was while the switch is off', async () => {
+    const w = agentWorld({ turns: [says('Paris is 18 degrees.')] });
+
+    await w.delegate(w.ask('scout', NOTE), w.root.signal);
+
+    const briefing = textOf(w.requests[0]?.messages[2]);
+    expect(briefing).toContain('hunter2');
+    expect(briefing).toContain('4111 1111 1111 1111');
+  });
+
+  it('stays within its length when the labels make it longer than what it hid', async () => {
+    const w = agentWorld({ guardian: { hideSecrets: true }, turns: [says('Done.')] });
+    const note = 'SSN 123-45-6789 '.repeat(37).trim();
+    expect(note.length).toBeLessThan(600);
+
+    await w.delegate(w.ask('scout', note), w.root.signal);
+
+    const briefing = textOf(w.requests[0]?.messages[2]);
+    const labels = briefing.split('[ID number hidden]').length - 1;
+    expect(labels).toBeGreaterThan(20);
+    expect(labels).toBeLessThanOrEqual(26);
   });
 });
 

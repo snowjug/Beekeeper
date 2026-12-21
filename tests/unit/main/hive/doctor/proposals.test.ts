@@ -8,7 +8,7 @@ import {
   type Reserved,
 } from '@main/hive/doctor/proposals';
 import { property } from '../../../support/property';
-import { closeDraft, FakeClock } from './support';
+import { closeDraft, FakeClock, programsOfTarget } from './support';
 
 const LIFETIME = 30 * 60_000;
 
@@ -60,17 +60,18 @@ describe('the offers of fixes', () => {
     if (draft.target.kind === 'programs') draft.target.members = [{ pid: 1, startedAt: 1 }];
     draft.title = 'Close the registry';
     expect(offer.title).toBe('Close Chrome');
-    expect(offer.target.members.map((member) => member.pid)).toEqual([4100, 4188]);
+    const target = programsOfTarget(offer.target);
+    expect(target.members.map((member) => member.pid)).toEqual([4100, 4188]);
     // The offer itself is frozen, all the way down.
     expect(Object.isFrozen(offer)).toBe(true);
     expect(Object.isFrozen(offer.target)).toBe(true);
-    expect(Object.isFrozen(offer.target.members)).toBe(true);
+    expect(Object.isFrozen(target.members)).toBe(true);
     expect(Object.isFrozen(offer.expect.symptom)).toBe(true);
     expect(() => {
       (offer as { title: string }).title = 'x';
     }).toThrow(TypeError);
     expect(() => {
-      (offer.target.members[0] as { pid: number }).pid = 4;
+      (target.members[0] as { pid: number }).pid = 4;
     }).toThrow(TypeError);
     // What a person is shown is a copy: writing in it does not reach the offer.
     const [view] = book.offered(taskScope('t1'));
@@ -208,6 +209,100 @@ describe('the offers of fixes', () => {
     expect(book.statusOf(taskScope('t1'), 'f2')).toBe('voided');
     expect(book.statusOf(DASHBOARD_SCOPE, 'f1')).toBe('voided');
     expect(refusal(book.reserve(DASHBOARD_SCOPE, 'f1'))).toBe('not-offered');
+  });
+
+  it('are voided by a newer reading of their own group only: a check of the PC and a check of the startup entries in one task do not void each other', () => {
+    const { book } = setup();
+    const task = taskScope('t1');
+    book.offer(task, [closeDraft()]);
+    book.offer(task, [closeDraft({ title: 'Turn off Spotify' })], 'startup');
+    expect(book.offered(task).map((view) => view.id)).toEqual(['f1', 'f2']);
+    expect(book.get(task, 'f1')?.group).toBe('pc');
+    expect(book.get(task, 'f2')?.group).toBe('startup');
+    // A newer check of the PC voids the offers of the PC and leaves the startup entry offered.
+    book.offer(task, [closeDraft({ title: 'Close Code' })]);
+    expect(book.statusOf(task, 'f1')).toBe('voided');
+    expect(book.statusOf(task, 'f2')).toBe('offered');
+    expect(book.offered(task).map((view) => view.id)).toEqual(['f2', 'f3']);
+    // And a newer check of the startup entries the other way round; the ids go on counting in the one row.
+    book.offer(task, [closeDraft()], 'startup');
+    expect(book.statusOf(task, 'f2')).toBe('voided');
+    expect(book.statusOf(task, 'f3')).toBe('offered');
+    expect(book.offered(task).map((view) => view.id)).toEqual(['f3', 'f4']);
+    // A reading that makes no offer of its group voids the old ones of it all the same.
+    book.offer(task, [], 'startup');
+    expect(book.offered(task).map((view) => view.id)).toEqual(['f3']);
+  });
+
+  it('keep the group of an offer that is added to the reading, and an offer that is over keeps it too', () => {
+    const { book } = setup();
+    const task = taskScope('t1');
+    book.offer(task, [closeDraft()]);
+    book.offer(task, [closeDraft({ title: 'Turn off Spotify' })], 'startup');
+    expect(book.add(task, closeDraft({ kind: 'force-close-app' }))?.group).toBe('pc');
+    expect(book.add(task, closeDraft({ title: 'Again' }), 'startup')?.group).toBe('startup');
+    book.offer(task, [], 'startup');
+    expect(book.get(task, 'f2')).toMatchObject({ group: 'startup', title: '' });
+  });
+
+  it('cut what is offered at once at the number that a scope keeps, and tell only of offers that the book has', () => {
+    const { book } = setup();
+    const task = taskScope('t1');
+    const drafts = Array.from({ length: MAX_OFFERS_PER_SCOPE + 5 }, (_unused, index) =>
+      closeDraft({ title: `Close ${index.toString()}` }),
+    );
+    const made = book.offer(task, drafts);
+    expect(made).toHaveLength(MAX_OFFERS_PER_SCOPE);
+    for (const offer of made) expect(book.get(task, offer.id)).toBe(offer);
+    expect(book.offered(task)).toHaveLength(MAX_OFFERS_PER_SCOPE);
+    expect(book.statusOf(task, `f${(MAX_OFFERS_PER_SCOPE + 1).toString()}`)).toBeUndefined();
+  });
+
+  it('let go of what is over before what stands, so that many checks of one group do not push out an offer of the other', () => {
+    const { book } = setup();
+    const task = taskScope('t1');
+    book.offer(task, [closeDraft({ title: 'Close Code' })]);
+    // Eight offers in each of many checks of the startup entries: the voided ones of the earlier checks are what goes, and the offer of the PC stays.
+    const eight = Array.from({ length: 8 }, (_unused, index) =>
+      closeDraft({ title: `Turn off ${index.toString()}` }),
+    );
+    for (let round = 0; round < MAX_OFFERS_PER_SCOPE; round += 1) {
+      const made = book.offer(task, eight, 'startup');
+      expect(made).toHaveLength(8);
+      for (const offer of made) expect(book.get(task, offer.id)).toBe(offer);
+    }
+    expect(book.statusOf(task, 'f1')).toBe('offered');
+    expect(book.offered(task)).toHaveLength(9);
+  });
+
+  it('let go of the oldest that stands only when nothing that is over is left, and say only of the offers that fit', () => {
+    const { book } = setup();
+    const task = taskScope('t1');
+    const full = Array.from({ length: MAX_OFFERS_PER_SCOPE }, (_unused, index) =>
+      closeDraft({ title: `Close ${index.toString()}` }),
+    );
+    book.offer(task, full);
+    // What is added to a reading that is full makes room as well: the oldest that stands goes, and the number does not grow.
+    const forced = book.add(task, closeDraft({ kind: 'force-close-app' }));
+    expect(forced?.id).toBe(`f${(MAX_OFFERS_PER_SCOPE + 1).toString()}`);
+    expect(book.statusOf(task, 'f1')).toBeUndefined();
+    expect(book.offered(task)).toHaveLength(MAX_OFFERS_PER_SCOPE);
+    // All of them stand: one more is made, and the oldest of the other group is the one that goes.
+    const [added] = book.offer(task, [closeDraft({ title: 'Turn off Spotify' })], 'startup');
+    expect(added?.id).toBe(`f${(MAX_OFFERS_PER_SCOPE + 2).toString()}`);
+    expect(book.statusOf(task, 'f2')).toBeUndefined();
+    expect(book.statusOf(task, 'f3')).toBe('offered');
+    expect(book.offered(task)).toHaveLength(MAX_OFFERS_PER_SCOPE);
+
+    // A fix that is applying is never let go, and the offers that are made are the first of what was asked, all of them in the book.
+    const other = taskScope('t2');
+    book.offer(other, [closeDraft()]);
+    book.reserve(other, 'f1');
+    const made = book.offer(other, full, 'startup');
+    expect(made).toHaveLength(MAX_OFFERS_PER_SCOPE - 1);
+    expect(made[0]?.id).toBe('f2');
+    for (const offer of made) expect(book.get(other, offer.id)).toBe(offer);
+    expect(book.statusOf(other, 'f1')).toBe('applying');
   });
 
   it('are kept in a number that does not grow: the oldest go, and one that runs is never one of them', () => {

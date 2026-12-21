@@ -21,6 +21,7 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   proxy: 'the proxy settings',
   probes: 'the internet checks',
   'system-log': 'the system log',
+  startup: 'the programs that start with Windows',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
@@ -31,6 +32,7 @@ const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
   failed: 'it did not work',
   invalid: 'Windows gave an answer that could not be used',
   stopped: 'it was stopped',
+  partial: 'only part of it could be read',
 };
 
 export function describeGap(gap: Gap): string {
@@ -114,6 +116,14 @@ const SUBJECTS = {
     whole: 'the system log',
     clear: `nothing that I recognise in the system log of the last ${THRESHOLDS.events.windowDays.toString()} days`,
     quiet: `I found nothing that I recognise in the system log of the last ${THRESHOLDS.events.windowDays.toString()} days. That is about the past, and I did not read the Application log.`,
+  },
+  startup: {
+    heading: 'Startup check',
+    figures: ['startup'],
+    whole: 'what starts with Windows',
+    clear: 'nothing that I would suggest turning off',
+    quiet:
+      'I found nothing among what starts with Windows that I would suggest turning off. I read only the startup lists and the Startup folders.',
   },
 } as const satisfies Record<
   string,
@@ -201,6 +211,15 @@ export function describeNoCheck(reason: 'off' | 'stopped' | 'internet-off'): str
 }
 
 /**
+ * What a check of the startup entries did not read, for the model that tells the user: the scheduled tasks and the services that start with Windows, the apps of the Microsoft Store that
+ * start with it (the new Teams is one), the entries that a policy sets, and the entries of other accounts. Said at the end of the check, so that a model does not say that nothing starts
+ * with Windows, or that a program cannot start, on what is a part of the places that Windows has.
+ */
+export function describeNotReadStartup(): string {
+  return 'Not read by this check: scheduled tasks and services that start with Windows, apps of the Microsoft Store that start with it, entries that a policy sets, and the entries of other accounts. Only the startup lists of this account and of all accounts and the two Startup folders were read, and of each entry only its name, the program that it starts when that is certain, and whether it is on. A program that is not listed may still start in one of the ways that were not read.';
+}
+
+/**
  * What a check of the System log did not read, for the model that tells the user: the Application log (the crashes of programs), the Security log and the text of the records, which
  * it never reads. Said at the end of the check, so that a model does not say that nothing crashed, or that the PC is fine, on what is the past and a short list of events.
  */
@@ -237,13 +256,55 @@ export function describeRefusal(refusal: ApplyRefusal, status?: ProposalStatus):
       return 'It is not allowed any more (read-only mode may be on), so nothing was changed.';
     case 'denied':
       return 'Windows did not let Beekeeper do that (the program may run with more rights than Beekeeper has), so nothing was changed.';
+    case 'changed':
+      return 'That entry is not what I looked at any more (it is gone, or it starts something else now), so nothing was changed. Check what starts with Windows again.';
     case 'stopped':
       return 'It was stopped before it began, so nothing was changed.';
   }
 }
 
+/** Where Windows has the switch of a startup entry: the two places that the words of a result name, so that the user can look at it, or turn it on or off. */
+const STARTUP_SWITCH = 'Task Manager > Startup apps, or Settings > Apps > Startup';
+
+/**
+ * What came of turning off a startup entry. It says only what was verified: that the entry of this list is turned off (not that the program "no longer starts": another entry or another way of
+ * starting may start it), that nothing that runs now was closed, and that what this does to the next sign-in was not measured. Nothing in it is a figure and nothing follows from it.
+ */
+function describeStartupApplied(fix: AppliedFix): { text: string; note: string } {
+  const title = fix.proposal.title;
+  if (fix.partly) {
+    return {
+      text: `${title}: it was cut off, or its end could not be read, so I do not know whether the entry was turned off. It was not tried again. Look in Task Manager > Startup apps, or in Settings > Apps > Startup, to see how it stands.`,
+      note: 'cut off, not known whether it was turned off',
+    };
+  }
+  switch (fix.completion) {
+    case 'already':
+      return {
+        text: `${title}: that entry was already turned off, so there was nothing to do.`,
+        note: 'it was already turned off',
+      };
+    case 'not-confirmed':
+      return {
+        text: `${title}: it did not work. I tried, but the entry still reads as on. Nothing was deleted. You can turn it off yourself: ${STARTUP_SWITCH}.`,
+        note: 'it did not work, the entry still reads as on',
+      };
+    case 'confirmed':
+      return {
+        text: `${title}: done. That entry of your startup list is turned off, so Windows will not start it from there when you sign in. It does not close the program if it is open now, and nothing was deleted. Another entry or another way of starting may still start it, and I cannot measure what this does to the next sign-in. To turn it back on: ${STARTUP_SWITCH}.`,
+        note: 'the entry is turned off',
+      };
+    case 'unknown':
+      return {
+        text: `${title}: I could not tell whether the entry was turned off. Look in ${STARTUP_SWITCH}.`,
+        note: 'not known whether it was turned off',
+      };
+  }
+}
+
 /** What came of a fix that was taken up: whether it was done, what the figures did, and what may follow. */
 export function describeApplied(fix: AppliedFix): { text: string; note: string } {
+  if (fix.proposal.kind === 'disable-startup') return describeStartupApplied(fix);
   const title = fix.proposal.title;
   const lines: string[] = [];
   let note: string;

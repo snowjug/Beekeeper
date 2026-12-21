@@ -49,7 +49,7 @@ function Get-GapCode {
   $depth = 0
   while ($null -ne $current -and $depth -lt 6) {
     $type = $current.GetType().FullName
-    if ($type -eq 'System.UnauthorizedAccessException') { return 'denied' }
+    if ($type -eq 'System.UnauthorizedAccessException' -or $type -eq 'System.Security.SecurityException') { return 'denied' }
     if ($type -eq 'System.ComponentModel.Win32Exception' -and $current.NativeErrorCode -eq 5) { return 'denied' }
     if ($type -eq 'System.TimeoutException') { return 'timeout' }
     # A PC that does not have what is asked (there is no registry or no COM where this runs) is not a PC that refused.
@@ -547,5 +547,299 @@ function Read-WatchedEvents {
   } catch {
     if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return , @() }
     throw
+  }
+}
+
+# ---- What starts with Windows (doctor-startup) ------------------------------------------------------------------------------------------------------------------------------
+# The places that Windows starts programs from when the user signs in, which Task Manager (Startup apps) and Settings (Apps > Startup) show and switch: the Run keys of the registry (of the
+# account, of all accounts, and of all accounts for 32-bit programs) and the two Startup folders (of the account and of all accounts). Each has its own key of approvals
+# (Explorer\StartupApproved\...) where Windows keeps whether the entry is on or off. Nothing else is read: not the scheduled tasks, not the services, not the apps of the Microsoft Store, not
+# the entries that a policy sets, not RunOnce, and not another user's. What is printed of an entry is its name (when that is short), the program that its command starts (the file name, never
+# a path, an argument or the command), and whether it is on: what a command says is data that someone else wrote and may hold a path, a user name or a secret.
+#
+# The table is held to the closed list of the doctor (STARTUP_SOURCES in src/shared/hive/doctor/readings.ts) by a test. `Hive` and `Path` are Windows' own: nothing that is given to a
+# script ever names a key or a folder (a script of this kind is told which source by the table's `Id` and no more).
+
+$script:StartupSources = @(
+  @{ Id = 'run-user'; Kind = 'run'; Hive = 'CurrentUser'; Path = 'Software\Microsoft\Windows\CurrentVersion\Run'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' },
+  @{ Id = 'run-machine'; Kind = 'run'; Hive = 'LocalMachine'; Path = 'Software\Microsoft\Windows\CurrentVersion\Run'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' },
+  @{ Id = 'run-machine32'; Kind = 'run'; Hive = 'LocalMachine'; Path = 'Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32' },
+  @{ Id = 'folder-user'; Kind = 'folder'; Hive = 'CurrentUser'; Special = 'Startup'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' },
+  @{ Id = 'folder-common'; Kind = 'folder'; Hive = 'LocalMachine'; Special = 'CommonStartup'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
+)
+
+# The longest command that is looked at, and the longest name that is told: a longer one is no entry that anyone made by hand, and it is read as one that cannot be told.
+$script:MaxStartupCommand = 1024
+$script:MaxStartupName = 64
+
+# Programs that start other programs, from their arguments: an entry that starts one of them does not say which program it starts, so none is told (a program that is told is one that is
+# known for certain). The launchers of the apps that update themselves (Update.exe starts Discord, Slack and the like with `--processStart name.exe`) and the browsers (they start an app of
+# their own with `--app=`) are among them.
+$script:StartupWrappers = @(
+  'cmd', 'powershell', 'powershell_ise', 'pwsh', 'wscript', 'cscript', 'rundll32', 'mshta', 'regsvr32', 'msiexec', 'conhost', 'schtasks', 'explorer', 'update', 'wmic', 'bitsadmin',
+  'certutil', 'forfiles', 'pcalua', 'cmstp', 'installutil', 'regasm', 'regsvcs', 'msbuild', 'start', 'chrome', 'msedge', 'firefox', 'brave', 'opera', 'iexplore', 'wsl', 'bash'
+)
+
+# The program that a command of a Run key starts, as the file name without its ".exe", or $null when that is not certain. It is certain for a path in quotes that ends in ".exe" (what
+# follows the closing quote is what the program is given, and is ignored), and for a path with no blank in it that ends in ".exe" (what follows the first blank is ignored); a path that
+# has blanks and no quotes ("C:\Program Files\x\y.exe") is a command that Windows itself tries one way after another, and is no certainty. A command that is empty, longer than
+# $script:MaxStartupCommand, has a quote that is never closed, does not end in ".exe" (a script, a shortcut, a document) or starts one of $script:StartupWrappers gives $null. A name in
+# a variable ("%LOCALAPPDATA%\x\y.exe") is not expanded: only the file name is used, and that is as written.
+function Get-StartupProgram {
+  param($Command)
+  if ($Command -isnot [string]) { return $null }
+  $text = $Command.Trim()
+  if ($text.Length -eq 0 -or $text.Length -gt $script:MaxStartupCommand) { return $null }
+  $path = $null
+  if ($text[0] -eq [char]'"') {
+    $close = $text.IndexOf([char]'"', 1)
+    if ($close -lt 1) { return $null }
+    $path = $text.Substring(1, $close - 1)
+  } else {
+    $found = [System.Text.RegularExpressions.Regex]::Match($text, '^\S+')
+    if (-not $found.Success) { return $null }
+    $path = $found.Value
+  }
+  if (-not $path.EndsWith('.exe', [System.StringComparison]::OrdinalIgnoreCase)) { return $null }
+  $name = $path.Substring(0, $path.Length - 4)
+  $cut = [math]::Max($name.LastIndexOf([char]'\'), $name.LastIndexOf([char]'/'))
+  if ($cut -ge 0) { $name = $name.Substring($cut + 1) }
+  if ($name.Length -eq 0 -or $name.Length -gt $script:MaxStartupName) { return $null }
+  if ($script:StartupWrappers -contains $name.ToLowerInvariant()) { return $null }
+  return $name
+}
+
+# Whether Windows has an entry on, from the value that Task Manager keeps for it in the key of approvals: the first byte of its twelve. 2 and 6 are "on", 3 and 7 are "off" (the other
+# eleven bytes are flags and the time at which it was turned off); no value at all is on (an entry that nobody turned off); a value of another shape or of another first byte is
+# "unknown", which is never counted as on or off.
+function ConvertTo-ApprovalState {
+  param($Bytes)
+  if ($null -eq $Bytes) { return 'on' }
+  if ($Bytes -isnot [byte[]] -or $Bytes.Length -lt 1) { return 'unknown' }
+  $first = [int]$Bytes[0]
+  if ($first -eq 2 -or $first -eq 6) { return 'on' }
+  if ($first -eq 3 -or $first -eq 7) { return 'off' }
+  return 'unknown'
+}
+
+# A key of the registry opened for reading, or $null when it is not there. A key that is there and that Windows will not open for this account is an exception, which the caller turns into
+# a gap. The 64-bit view of the machine's keys is asked for by name, so that a 32-bit process that runs this does not read the 32-bit view of "Software" and call it the 64-bit one.
+function Open-StartupKey {
+  param([string]$Hive, [string]$Path)
+  $view = [Microsoft.Win32.RegistryView]::Default
+  if ($Hive -eq 'LocalMachine') { $view = [Microsoft.Win32.RegistryView]::Registry64 }
+  $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]$Hive, $view)
+  try {
+    return $base.OpenSubKey($Path, $false)
+  } finally {
+    $base.Dispose()
+  }
+}
+
+# The files of a Startup folder, by name: not a folder, and not desktop.ini (Windows puts one in it, and it starts nothing). A folder that is not there has none. At most `$Max` names, the
+# first of them in the order of their names (upper and lower case are alike), so that the same folder is told the same way wherever it is read. The list is returned as a list (never unrolled).
+function Get-StartupFolderFiles {
+  param([string]$Path, [int]$Max)
+  $names = [System.Collections.Generic.List[string]]::new()
+  if ([string]::IsNullOrEmpty($Path) -or -not [System.IO.Directory]::Exists($Path)) { return , $names }
+  foreach ($file in [System.IO.Directory]::EnumerateFiles($Path)) {
+    $name = [System.IO.Path]::GetFileName($file)
+    if ($name.Equals('desktop.ini', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+    $names.Add($name)
+  }
+  $names.Sort([System.StringComparer]::OrdinalIgnoreCase)
+  if ($names.Count -gt $Max) { $names.RemoveRange($Max, $names.Count - $Max) }
+  return , $names
+}
+
+# What one source holds, as a list of @{ Name; Command }: for a Run key the name and the command of each value that is text (what Windows runs; a number or bytes it does not run), the
+# command not expanded; for a Startup folder the name of each file, with no command. At most `$Max` entries: the caller asks for one more than it tells, to know that there are more.
+# A key that is not there holds nothing, and one that Windows refuses is an exception. The list is returned as a list (never unrolled). The place that reads the registry and the folders:
+# the tests of this helper put their own entries in its place.
+function Read-StartupSource {
+  param($Source, [int]$Max)
+  $found = [System.Collections.Generic.List[object]]::new()
+  if ($Source.Kind -eq 'folder') {
+    $files = Get-StartupFolderFiles ([System.Environment]::GetFolderPath([string]$Source.Special)) $Max
+    foreach ($file in $files) { $found.Add([pscustomobject]@{ Name = [string]$file; Command = $null }) }
+    return , $found
+  }
+  $key = Open-StartupKey ([string]$Source.Hive) ([string]$Source.Path)
+  if ($null -eq $key) { return , $found }
+  try {
+    foreach ($name in $key.GetValueNames()) {
+      if ($found.Count -ge $Max) { break }
+      if ($name.Length -eq 0) { continue }
+      $kind = [string]$key.GetValueKind($name)
+      if ($kind -ne 'String' -and $kind -ne 'ExpandString') { continue }
+      $valueKind = 'string'
+      if ($kind -eq 'ExpandString') { $valueKind = 'expand' }
+      $text = $key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      $found.Add([pscustomobject]@{ Name = $name; Command = [string]$text; Kind = $valueKind })
+    }
+  } finally {
+    $key.Dispose()
+  }
+  return , $found
+}
+
+# What Windows keeps of whether the entries of a source are on: a table of the name of each entry to the bytes of its approval (a table of PowerShell does not tell two names apart that differ in
+# case, as Windows does not). A value that is there and is not bytes (Task Manager writes bytes) is kept as the word of its kind, so that it is told as not known and is never taken for an
+# entry that is on. A key that is not there has no value: every entry is on. A key that Windows refuses is an exception. The tests put their own table in its place.
+function Read-StartupApprovals {
+  param($Source)
+  $table = @{}
+  $key = Open-StartupKey ([string]$Source.Hive) ([string]$Source.Approved)
+  if ($null -eq $key) { return $table }
+  try {
+    foreach ($name in $key.GetValueNames()) {
+      $kind = $key.GetValueKind($name)
+      if ($kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+        $table[$name] = $key.GetValue($name)
+      } else {
+        $table[$name] = [string]$kind
+      }
+    }
+  } finally {
+    $key.Dispose()
+  }
+  return $table
+}
+
+# ---- What identifies an entry of the user's own list (doctor-startup prints it, doctor-startup-off holds a change to it) --------------------------------------------------------------
+# An entry that may be turned off is told apart from every other by its literal name (the hex of its UTF-8: a name can hold what would be read as a part of a path or of a command line),
+# by the kind of its value, by the SHA-256 of its command as it is written (not expanded) and by the approval as it was. None of it is ever said to a person or a model: it only lets the change
+# find out that the entry that it is asked to turn off is the one that was looked at.
+
+# Two hexadecimal digits for each byte, in lower case.
+function ConvertTo-HexBytes {
+  param([byte[]]$Bytes)
+  return [System.BitConverter]::ToString($Bytes).Replace('-', '').ToLowerInvariant()
+}
+
+# The hex of the UTF-8 of a text, or $null when the text has no UTF-8 that reads back as it is (a lone surrogate is turned into another character by an encoder that is not strict: such a name
+# is no identity). The inverse is ConvertFrom-HexText.
+function ConvertTo-HexText {
+  param([string]$Text)
+  try {
+    return ConvertTo-HexBytes ([System.Text.UTF8Encoding]::new($false, $true).GetBytes($Text))
+  } catch {
+    return $null
+  }
+}
+
+# The SHA-256 of a command as it is written, as 64 digits of hex in lower case: of its STRICT UTF-8, or $null for a text that has none. A lone surrogate is written as the replacement
+# character by an encoder that is not strict, and a command with one would have the fingerprint of another command: such a command has no fingerprint, and so no identity.
+function Get-CommandFingerprint {
+  param([string]$Command)
+  $bytes = $null
+  try {
+    $bytes = [System.Text.UTF8Encoding]::new($false, $true).GetBytes($Command)
+  } catch {
+    return $null
+  }
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    return ConvertTo-HexBytes ($sha.ComputeHash($bytes))
+  } finally {
+    $sha.Dispose()
+  }
+}
+
+# The approval of an entry as it was, for an entry that is on: "none" when Windows keeps no value for it, its twelve bytes as 24 digits of hex when it keeps one that is twelve bytes long and
+# says on, and $null for anything else (another length or shape, or an entry that is not on): such an entry has no identity and is never turned off.
+function Get-ApprovalPrior {
+  param($Approvals, [string]$Name)
+  if (-not $Approvals.ContainsKey($Name)) { return 'none' }
+  $bytes = $Approvals[$Name]
+  if ($bytes -isnot [byte[]] -or $bytes.Length -ne 12) { return $null }
+  if ((ConvertTo-ApprovalState $bytes) -ne 'on') { return $null }
+  return ConvertTo-HexBytes $bytes
+}
+
+# The identity of an entry as JSON ({"n": the name in hex, "k": "s" or "e" for the kind of the value, "h": the fingerprint of the command, "p": the approval as it was}), or $null when the entry
+# has none: a name that is no short plain-length name or has no UTF-8 that reads back, a command that has no strict UTF-8, a value that is not text, a state that is not on, or approvals that
+# could not be read. A name of at most $script:MaxStartupName characters is at most 192 bytes of UTF-8, which is at most 384 digits of hex: the shape that the change accepts is 512.
+function New-StartupPin {
+  param([string]$Name, [string]$Command, [string]$Kind, $Approvals)
+  if ($null -eq $Approvals) { return $null }
+  if ($Name.Length -eq 0 -or $Name.Length -gt $script:MaxStartupName) { return $null }
+  if ($Kind -ne 'string' -and $Kind -ne 'expand') { return $null }
+  $hex = ConvertTo-HexText $Name
+  if ($null -eq $hex) { return $null }
+  $fingerprint = Get-CommandFingerprint $Command
+  if ($null -eq $fingerprint) { return $null }
+  $prior = Get-ApprovalPrior $Approvals $Name
+  if ($null -eq $prior) { return $null }
+  $short = 's'
+  if ($Kind -eq 'expand') { $short = 'e' }
+  return '{"n":"' + $hex + '","k":"' + $short + '","h":"' + $fingerprint + '","p":"' + $prior + '"}'
+}
+
+# ---- Turning off an entry of the user's own list (doctor-startup-off) ----------------------------------------------------------------------------------------------------------
+# The one change that the doctor makes to what starts with Windows: the approval of ONE entry of the Run key of THIS account is set to "off", which is the switch that Task Manager (Startup apps)
+# and Settings (Apps > Startup) keep. The Run value itself is never touched, nothing is deleted, and nothing of the machine (HKLM) is written. Nothing that a script is given names a key: the
+# source is the word `run-user` of the table of the places, the name is only ever the name of a value, and both keys are the table's.
+
+# The row of the table for the own list of this account: the Run key that is read and the key of approvals that is written.
+function Get-OwnRunSource {
+  foreach ($source in $script:StartupSources) {
+    if ($source.Id -eq 'run-user') { return $source }
+  }
+  return $null
+}
+
+# The entry of the own Run key that is called exactly this, as { Name; Command; Kind } in the shape that Read-StartupSource gives (the command is not expanded), or $null when there is no value
+# that is called so or when it is not text. The name is held letter for letter: it must be the name that the registry has stored, and not another case of it. The tests put their own entry in its place.
+function Read-StartupValue {
+  param([string]$Name)
+  $source = Get-OwnRunSource
+  $key = Open-StartupKey ([string]$source.Hive) ([string]$source.Path)
+  if ($null -eq $key) { return $null }
+  try {
+    foreach ($stored in $key.GetValueNames()) {
+      if (-not ($stored -ceq $Name)) { continue }
+      $kind = [string]$key.GetValueKind($stored)
+      if ($kind -ne 'String' -and $kind -ne 'ExpandString') { return $null }
+      $valueKind = 'string'
+      if ($kind -eq 'ExpandString') { $valueKind = 'expand' }
+      $text = $key.GetValue($stored, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      return [pscustomobject]@{ Name = $stored; Command = [string]$text; Kind = $valueKind }
+    }
+  } finally {
+    $key.Dispose()
+  }
+  return $null
+}
+
+# The twelve bytes that Task Manager writes when it turns an entry off: the first is 03, the next three are the flags of the approval as it was (`$Prior` is "none" or its twelve bytes in hex),
+# and the last eight are the moment, as the time of Windows (FILETIME, as eight bytes). Returned as an array of bytes that is not unrolled.
+function New-ApprovalOff {
+  param([string]$Prior)
+  $bytes = New-Object 'byte[]' 12
+  if ($Prior -cmatch '^[0-9a-f]{24}$') {
+    for ($i = 1; $i -le 3; $i++) { $bytes[$i] = [System.Convert]::ToByte($Prior.Substring($i * 2, 2), 16) }
+  }
+  $bytes[0] = 3
+  [System.Array]::Copy([System.BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTimeUtc()), 0, $bytes, 4, 8)
+  return , $bytes
+}
+
+# Writes the approval of an entry in the key of approvals of this account, the one value and nothing else. The key is opened for writing and made when it is not there (an account that never turned
+# an entry off in Task Manager has none); it is the key of the table and no other. A refusal is an exception (see Get-GapCode). The tests put their own place of writing in its place.
+function Write-StartupApproval {
+  param([string]$Name, [byte[]]$Bytes)
+  $source = Get-OwnRunSource
+  $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Default)
+  try {
+    $key = $base.OpenSubKey([string]$source.Approved, $true)
+    if ($null -eq $key) { $key = $base.CreateSubKey([string]$source.Approved) }
+    try {
+      $key.SetValue($Name, $Bytes, [Microsoft.Win32.RegistryValueKind]::Binary)
+    } finally {
+      $key.Dispose()
+    }
+  } finally {
+    $base.Dispose()
   }
 }

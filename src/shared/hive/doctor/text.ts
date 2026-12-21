@@ -34,6 +34,18 @@ export function programName(raw: unknown): string | null {
   return PROGRAM_NAME.test(name) && !STACKED_MARKS.test(name) ? name : null;
 }
 
+/**
+ * The name of an entry that starts with Windows (the name of a value of a Run key, the name of a file of a Startup folder) as the doctor keeps it, or null when it is not a plain
+ * name. It is data that someone else wrote and may hold a path, a user name or worse, so it passes the same filter as the name of a program (a name that a reader would see otherwise
+ * than it is written is refused, and never cleaned); unlike a program it keeps its ending (".lnk").
+ */
+export function entryName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (asShown(trimmed) !== trimmed) return null;
+  return PROGRAM_NAME.test(trimmed) && !STACKED_MARKS.test(trimmed) ? trimmed : null;
+}
+
 /** A name as a part of an id: lower case letters, digits and "-", at most `max` characters, never empty. */
 export function slug(text: string, max = 24): string {
   const flat = asMatched(text)

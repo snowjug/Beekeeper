@@ -13,7 +13,7 @@ import {
 import { MemoryAssistant } from '../../../../src/main/memory/assistant';
 import type { MemoryGuard, MemoryStorePort } from '../../../../src/main/memory/ports';
 import { parseMemoryRequest, type MemoryRequest } from '../../../../src/main/memory/grammar';
-import { propertyAsync } from '../../support/property';
+import { propertyAsync, type Random } from '../../support/property';
 
 /**
  * A store that keeps its memories in a list, and that any call may be made to refuse. It has no `edit`: the assistant is given a store
@@ -1818,31 +1818,75 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
   // unrelated answer came between; the numbers are those of the list that was shown last, until something is forgotten. A write may be slow, and end, kept or refused, after other answers
   // ended (c-adv 193510 F1): what "that" is about is what the answer that ENDED last named.
   describe('over any order of requests', () => {
-    propertyAsync(
-      'forgets with "that" or by a number exactly what the model says, and never anything else',
-      async (random) => {
-        const { store, readOnly, say } = setup();
-        let counter = 0;
+    const EVERYTHING = [
+      'remember',
+      'remember',
+      'show',
+      'show',
+      'number',
+      'number',
+      'that',
+      'that',
+      'refused',
+      'all',
+      'exact',
+      'readOnly',
+      'slowStart',
+      'slowStart',
+      'slowEnd',
+      'slowEnd',
+      'wait',
+      'wait',
+    ] as const;
+    type Operation = (typeof EVERYTHING)[number];
+    /** Any order. */
+    const anyOrder = (random: Random): readonly Operation[] =>
+      random.list(6, 40, () => random.pick(EVERYTHING));
+    /**
+     * What overlaps and what time does to it (c-cor 201401 F1): a write is asked for and waits, answers end before it while the clock moves (a list, a memory kept), the write ends, kept or refused, and the clock
+     * goes on across the five minutes of what was asked for, where "that" is said.
+     */
+    const overlapping = (random: Random): readonly Operation[] => [
+      'remember',
+      'slowStart',
+      ...random.list(1, 3, () => random.pick(['wait', 'show', 'remember'] as const)),
+      'slowEnd',
+      ...random.list(1, 2, () => random.pick(['wait', 'show'] as const)),
+      'wait',
+      'that',
+      'that',
+    ];
+
+    const followTheModel =
+      (planOf: (random: Random) => readonly Operation[]) =>
+      async (random: Random): Promise<void> => {
+        const { store, readOnly, say: sayAt } = setup();
+        /** The time of the requests, which moves between them: what was shown is good for five minutes from the request that it was shown for. */
+        let clock = AT.getTime();
+        const say = (words: string) => sayAt(words, new Date(clock));
         let kept = 0;
-        const model = {
-          listed: null as { ids: string[]; order: number } | null,
-          touched: null as { ids: string[]; order: number } | null,
-        };
+        /** What the user was last told, and when its request was made: the list that the numbers are of, and what "that" is about (the last answer that ended named it, and nothing older takes its place). */
+        interface Seen {
+          ids: string[];
+          at: number;
+        }
+        const model = { listed: null as Seen | null, subject: null as Seen | null };
+        const fresh = (seen: Seen | null): Seen | null =>
+          seen !== null && clock - seen.at <= 5 * 60_000 ? seen : null;
         const expectedIds = new Set<string>();
-        let slow: { answer: ReturnType<typeof say>; release: () => void } | null = null;
-        /** The write that was slow ends, kept or refused: it is the answer that ended last, whatever ended while it waited. */
+        let slow: { answer: ReturnType<typeof say>; release: () => void; at: number } | null = null;
+        /** The write that was slow ends, kept or refused: it is the answer that ended last, whatever ended while it waited, and it was asked for when the write began. */
         const endSlow = async (label: string, refuse: boolean): Promise<void> => {
           if (slow === null) return;
-          const { answer, release } = slow;
+          const { answer, release, at } = slow;
           slow = null;
           store.refuse = refuse ? 'write-failed' : null;
           release();
           const said = await answer;
           store.refuse = null;
           store.slow = null;
-          counter += 1;
           if (refuse || readOnly.on) {
-            model.touched = { ids: [], order: counter };
+            model.subject = { ids: [], at };
             expect(statusOf(said?.cards ?? []).title, label).toBe(
               readOnly.on ? 'Read-only mode is on' : 'I could not save that',
             );
@@ -1850,31 +1894,26 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
             const item = store.items.at(-1);
             if (item === undefined) throw new Error(`${label}: nothing was kept`);
             expectedIds.add(item.id);
-            model.touched = { ids: [item.id], order: counter };
+            model.subject = { ids: [item.id], at };
           }
         };
-        const operations = random.int(6, 40);
-        for (let step = 0; step < operations; step += 1) {
-          const operation = random.pick([
-            'remember',
-            'remember',
-            'show',
-            'show',
-            'number',
-            'number',
-            'that',
-            'that',
-            'refused',
-            'all',
-            'exact',
-            'readOnly',
-            'slowStart',
-            'slowStart',
-            'slowEnd',
-            'slowEnd',
-          ] as const);
+        const plan = planOf(random);
+        for (let step = 0; step < plan.length; step += 1) {
+          const operation = plan[step];
+          if (operation === undefined) break;
           const label = `step ${step}: ${operation}`;
           switch (operation) {
+            case 'wait': {
+              // To a moment that matters, most of the time: the end of the five minutes of something that was asked for (a write that waits, the list, what was kept), to the millisecond on either side of it; else a little.
+              const marks = [model.listed?.at, model.subject?.at, slow?.at].filter(
+                (at): at is number => at !== undefined,
+              );
+              const mark = marks.length > 0 && random.chance(0.8) ? random.pick(marks) : undefined;
+              const small = random.pick([0, 1, 100]);
+              if (mark === undefined) clock += small + random.pick([1, 1_000, 60_000]);
+              else clock = Math.max(clock + small, mark + 5 * 60_000 + random.int(-1, 1));
+              break;
+            }
             case 'slowStart': {
               if (slow !== null || readOnly.on) break;
               kept += 1;
@@ -1886,7 +1925,7 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
                   release = resolve;
                 }),
               };
-              slow = { answer: say(`remember that ${text}`), release };
+              slow = { answer: say(`remember that ${text}`), release, at: clock };
               break;
             }
             case 'slowEnd':
@@ -1896,15 +1935,13 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
               kept += 1;
               const said = await say(`remember that I keep thing ${kept}`);
               if (readOnly.on) {
-                counter += 1;
-                model.touched = { ids: [], order: counter };
+                model.subject = { ids: [], at: clock };
                 expect(statusOf(said?.cards ?? []).title, label).toBe('Read-only mode is on');
               } else {
                 const item = store.items.at(-1);
                 if (item === undefined) throw new Error(`${label}: nothing was kept`);
                 expectedIds.add(item.id);
-                counter += 1;
-                model.touched = { ids: [item.id], order: counter };
+                model.subject = { ids: [item.id], at: clock };
               }
               break;
             }
@@ -1913,31 +1950,29 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
               const newest = [...store.items].reverse().slice(0, 10);
               if (newest.length === 0) {
                 model.listed = null;
-                model.touched = null;
+                model.subject = null;
               } else {
-                counter += 1;
-                model.listed = { ids: newest.map((item) => item.id), order: counter };
+                model.listed = { ids: newest.map((item) => item.id), at: clock };
+                model.subject = model.listed;
               }
               break;
             }
             case 'number': {
               const number = random.int(0, 12);
               await say(`forget number ${number}`);
-              const chosen = readOnly.on ? undefined : model.listed?.ids[number - 1];
+              const chosen = readOnly.on ? undefined : fresh(model.listed)?.ids[number - 1];
               if (chosen !== undefined) {
                 expectedIds.delete(chosen);
                 model.listed = null;
-                model.touched = null;
+                model.subject = null;
               } else {
-                counter += 1;
-                model.touched = { ids: [], order: counter };
+                model.subject = { ids: [], at: clock };
               }
               break;
             }
             case 'that': {
-              const list = model.listed;
-              const one = model.touched;
-              const shown = list !== null && (one === null || list.order > one.order) ? list : one;
+              // What the answer that ended last named, if it is good still: and nothing older when it is not.
+              const shown = fresh(model.subject);
               const answer = await say('forget that');
               if (shown === null || shown.ids.length === 0) {
                 expect(answer, label).toBeNull();
@@ -1947,20 +1982,18 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
                 expect(statusOf(answer?.cards ?? []).title, label).toBe('Forgotten');
                 expectedIds.delete(shown.ids[0] ?? '');
                 model.listed = null;
-                model.touched = null;
+                model.subject = null;
               }
               break;
             }
             case 'refused': {
               await say('remember that');
-              counter += 1;
-              model.touched = { ids: [], order: counter };
+              model.subject = { ids: [], at: clock };
               break;
             }
             case 'all': {
               await say('forget everything');
-              counter += 1;
-              model.touched = { ids: [], order: counter };
+              model.subject = { ids: [], at: clock };
               break;
             }
             case 'exact': {
@@ -1970,12 +2003,11 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
               const item = store.items.find((one) => one.id === id);
               await say(`forget memory ${id} version 1`);
               if (readOnly.on) {
-                counter += 1;
-                model.touched = { ids: [], order: counter };
+                model.subject = { ids: [], at: clock };
               } else {
                 if (item !== undefined) expectedIds.delete(id);
                 model.listed = null;
-                model.touched = null;
+                model.subject = null;
               }
               break;
             }
@@ -1987,7 +2019,16 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
         }
         await endSlow('the end', random.chance(0.5));
         expect(store.items.map((item) => item.id).sort()).toEqual([...expectedIds].sort());
-      },
+      };
+
+    propertyAsync(
+      'forgets with "that" or by a number exactly what the model says, and never anything else',
+      followTheModel(anyOrder),
+    );
+
+    propertyAsync(
+      'forgets exactly what the model says when a write waits, other answers end before it, and the clock moves across the five minutes of what was asked for',
+      followTheModel(overlapping),
     );
   });
 });
@@ -2086,5 +2127,96 @@ describe('MemoryAssistant: "forget that" is about what the answer that ended las
 
     expect(statusOf((await say('forget that'))?.cards ?? []).title).toBe('Forgotten');
     expect(texts(store)).toEqual([]);
+  });
+
+  // c-cor 201401 F1 (P0): the nothing that the refusal left "that" about was made at the time that its request began, which is before the list that was shown while the write waited, so it went stale first, and "that"
+  // fell back to the list that had not: the memory that the list showed was deleted, though the last thing that the user was told was that nothing was saved.
+  describe('when what the last answer named goes stale before what an older answer named', () => {
+    const MINUTES_5 = 5 * 60_000;
+    const after = (ms: number): Date => new Date(AT.getTime() + ms);
+
+    /** A write that is asked for at AT and waits, a list that is shown 100 ms later, and the write ending as `ends` says: kept, or refused. */
+    async function writeOverListed(ends: 'kept' | 'refused') {
+      const w = setup();
+      w.store.add('my dog is Bo');
+      const write = slowWrite(w.store, w.say, 'my cat is Mo');
+      await w.say('what do you remember', after(100));
+      w.store.refuse = ends === 'refused' ? 'write-failed' : null;
+      write.release();
+      await write.answer;
+      w.store.refuse = null;
+      return w;
+    }
+
+    it('is about nothing, and not the list, when the refusal is stale and the list is not (the five minutes of the refusal are over, the list was shown 100 ms after the request of the refusal)', async () => {
+      const { store, say } = await writeOverListed('refused');
+
+      expect(await say('forget that', after(MINUTES_5 + 1))).toBeNull();
+
+      expect(texts(store)).toEqual(['my dog is Bo']);
+      expect(store.calls.filter((call) => call.startsWith('forget '))).toEqual([]);
+    });
+
+    it('is about nothing, and not the list, the second time that it is said as well: what went stale is let go, and nothing older takes its place', async () => {
+      const { store, say } = await writeOverListed('refused');
+
+      expect(await say('forget that', after(MINUTES_5 + 1))).toBeNull();
+      expect(await say('forget that', after(MINUTES_5 + 2))).toBeNull();
+
+      expect(texts(store)).toEqual(['my dog is Bo']);
+    });
+
+    it('is about nothing, and not the list, when the memory that the write kept is stale and the list is not', async () => {
+      const { store, say } = await writeOverListed('kept');
+
+      expect(await say('forget that', after(MINUTES_5 + 1))).toBeNull();
+
+      expect(texts(store)).toEqual(['my dog is Bo', 'my cat is Mo']);
+    });
+
+    it('is still the memory that the write kept, in the five minutes of it, to the millisecond', async () => {
+      const { store, say } = await writeOverListed('kept');
+
+      expect(statusOf((await say('forget that', after(MINUTES_5)))?.cards ?? []).title).toBe(
+        'Forgotten',
+      );
+
+      expect(texts(store)).toEqual(['my dog is Bo']);
+    });
+
+    it('keeps the numbers of the list until the list itself is stale: the refusal that went stale first takes nothing from them', async () => {
+      const { store, say } = await writeOverListed('refused');
+
+      expect(await say('forget that', after(MINUTES_5 + 1))).toBeNull();
+
+      const answer = await say('forget number 1', after(MINUTES_5 + 50));
+      expect(statusOf(answer?.cards ?? []).title).toBe('Forgotten');
+      expect(texts(store)).toEqual([]);
+    });
+
+    it('is not what a list that went stale is about, after a "forget that" that found it stale: "forget number 1" asks for the list again', async () => {
+      const { store, say } = await writeOverListed('refused');
+
+      expect(await say('forget that', after(MINUTES_5 + 101))).toBeNull();
+
+      const answer = await say('forget number 1', after(MINUTES_5 + 102));
+      expect(statusOf(answer?.cards ?? []).title).toBe('Which one?');
+      expect(texts(store)).toEqual(['my dog is Bo']);
+    });
+  });
+
+  // The same fall back to an older answer, without an overlap: "forget that" said when a list that was changed under it asked to be asked for again was about the memory that was kept before the list.
+  it('is about nothing after "That has changed", and not about the memory that was kept before the list', async () => {
+    const { store, say } = setup();
+    await say('remember that my dog is Bo');
+    store.add('my cat is Mo');
+    await say('what do you remember');
+    expect(textOf((await say('forget that'))?.cards ?? []).title).toBe('Which one?');
+    // One of the two goes without the assistant, while the user is asked which: asking again for the list is what the user is told.
+    store.items = store.items.filter((one) => one.text !== 'my cat is Mo');
+
+    expect(statusOf((await say('forget that'))?.cards ?? []).title).toBe('That has changed');
+    expect(await say('forget that')).toBeNull();
+    expect(texts(store)).toEqual(['my dog is Bo']);
   });
 });

@@ -4,8 +4,15 @@ import {
   type LearnedRefusal,
   type Outcome,
 } from '@shared/hive/extras/learned';
+import { TIDY, type LogEntry, type TidyDone } from '@shared/hive/extras/tidy';
 import { ROOT_WORDS, type FolderRoot } from '@shared/hive/extras/usage';
 import { pluralize } from '@renderer/settings/lib/format';
+
+const DAY = 86_400_000;
+/** How many days before the newest thing that was kept a task is folded, and a counter forgotten, and how many years the totals of the months are kept: said as the rules have them. */
+export const FOLD_DAYS = TIDY.foldAfter / DAY;
+export const EXPIRE_DAYS = TIDY.expireAfter / DAY;
+const KEPT_YEARS = TIDY.months / 12;
 
 /** How a task ended, in the words of a person. */
 export const RESULT_WORDS: Readonly<Record<Outcome['result'], string>> = {
@@ -57,6 +64,10 @@ export function forgetRefusal(reason: LearnedRefusal): string {
   switch (reason) {
     case 'private':
       return 'A private session is on, so nothing is forgotten now. End the private session first.';
+    case 'off':
+      return 'Learning is off, so nothing is tidied now.';
+    case 'stale':
+      return 'Something changed while Beekeeper was getting to it, so nothing was tidied. Try again.';
     case 'locked':
       return 'What Beekeeper learned was made for another user of Windows, so it is left alone.';
     case 'damaged':
@@ -64,7 +75,7 @@ export function forgetRefusal(reason: LearnedRefusal): string {
     case 'unavailable':
       return 'Another program may be using the file of what Beekeeper learned. Try again in a moment.';
     case 'unknown-outcome':
-      return 'It is not known whether that was forgotten. Look at the list again.';
+      return 'It is not known whether that was done. Look at the list again.';
     case 'write-failed':
       return 'Beekeeper could not save that. Nothing was changed.';
     case 'not-found':
@@ -103,4 +114,44 @@ export function timesInWords(count: number): string {
 export function pathInWords(root: string, parts: readonly string[]): string {
   const place = Object.hasOwn(ROOT_WORDS, root) ? ROOT_WORDS[root as FolderRoot] : root;
   return [place, ...parts].join(' \u203A ');
+}
+
+/** A month as a person says it: "October 2026". The months are those of UTC, as the totals are kept. */
+export function monthInWords(month: string): string {
+  const [year, number] = month.split('-').map(Number);
+  return new Date(Date.UTC(year ?? 1970, (number ?? 1) - 1, 1)).toLocaleDateString(undefined, {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** What a tidying did, in words: what went, without the parts that are none; or that nothing was to do. */
+export function tidyInWords(did: TidyDone): string {
+  const parts = [
+    did.folded > 0 ? `${pluralize(did.folded, 'task')} folded into monthly totals` : '',
+    did.apps > 0 ? `${pluralize(did.apps, 'app')} forgotten` : '',
+    did.picks > 0 ? `${pluralize(did.picks, 'pick')} forgotten` : '',
+    did.folders > 0 ? `${pluralize(did.folders, 'folder')} forgotten` : '',
+    did.months > 0 ? `the totals of ${pluralize(did.months, 'month')} dropped` : '',
+  ].filter((part) => part !== '');
+  return parts.length === 0 ? 'Nothing needed tidying.' : `Tidied: ${parts.join('; ')}.`;
+}
+
+const was = (count: number): string => (count === 1 ? 'was' : 'were');
+
+/** One line of the log in the words of Beekeeper: what was done and how many, and nothing of what it was. */
+export function logLineInWords(line: LogEntry): string {
+  switch (line.action) {
+    case 'folded':
+      return `Folded ${pluralize(line.count, 'task')} into the totals of their months.`;
+    case 'expired-apps':
+      return `Forgot ${pluralize(line.count, 'app')} that ${was(line.count)} not used for ${EXPIRE_DAYS} days.`;
+    case 'expired-picks':
+      return `Forgot ${pluralize(line.count, 'pick')} of an app for some words that ${was(line.count)} not made for ${EXPIRE_DAYS} days.`;
+    case 'expired-folders':
+      return `Forgot ${pluralize(line.count, 'folder')} that ${was(line.count)} not used for ${EXPIRE_DAYS} days.`;
+    case 'expired-months':
+      return `Dropped the totals of ${pluralize(line.count, 'month')} that ${was(line.count)} more than ${KEPT_YEARS} years older than the latest.`;
+  }
 }

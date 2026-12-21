@@ -94,9 +94,10 @@ describe('the last word, right before a file is touched', () => {
     expect(world.ops.pathOf(third)).toBe(`${DOWNLOADS}\\c.pdf`);
     expect(world.storage.state.file.batches[0]?.moves.map((move) => move.state)).toEqual([
       'moved',
-      'planned',
-      'planned',
+      'skipped',
+      'skipped',
     ]);
+    expect(world.changes.lastChange()).toMatchObject({ files: 1 });
   });
 
   it('does not look at the next file once a stop has come between two files', async () => {

@@ -2,6 +2,7 @@
  * The words of changing files: what the disk says of a file, what a plan is made of, and what is kept so that a change can be taken back. They are plain data (no
  * function, no handle), so that a plan can be shown, stored and compared.
  */
+import type { RenameStep } from '@shared/hive/tools/fileRename';
 
 /** What the disk says of a path itself, in the words that the engine needs. A link is not followed: it is `other`. */
 export interface FileFacts {
@@ -36,7 +37,13 @@ export type SkipReason =
   | 'linked'
   | 'name'
   | 'place'
-  | 'unreadable';
+  | 'unreadable'
+  /** Renaming: the name that the steps make is the name that the file has. */
+  | 'unchanged'
+  /** Renaming: the name that the steps make is the name of another thing of the folder, or of another file that is renamed. */
+  | 'taken'
+  /** Renaming: the steps would change the extension of the file. */
+  | 'extension';
 
 /** A thing that was in the folder and that the plan leaves where it is. */
 export interface PlanSkip {
@@ -44,29 +51,31 @@ export interface PlanSkip {
   why: SkipReason;
 }
 
-/** One file to be put in another folder of the same root, under a name that is free now. */
+/** One file to be put in another folder of the same root, under a name that is free now; or, when files are renamed, to be given another name in the same folder. */
 export interface PlanMove {
   /** As the user knows it: the root, then the name. */
   from: string;
   to: string;
-  /** The folder that it goes to, by its name, for the words of the preview. */
+  /** The folder that it goes to, by its name, for the words of the preview. Empty when files are renamed: they stay in the folder. */
   folder: string;
   was: Identity;
 }
 
-export type PlanKind = 'organize';
+export type PlanKind = 'organize' | 'rename';
 
 /** What the user is shown, and what is done after they said yes: nothing else is ever done. */
 export interface FilePlan {
   id: string;
   kind: PlanKind;
-  /** The words for how the files were sorted ("by kind", "by month"). */
+  /** The words for how the files were sorted ("by month"); empty when files are renamed (`steps` says how). */
   strategy: string;
+  /** How the names are made, for a plan that renames files. */
+  steps?: readonly RenameStep[];
   /** The folder of the user that everything is in, as it is named, and where it really is. */
   root: string;
   rootReal: string;
   moves: PlanMove[];
-  /** Every folder that the moves go to, by name, and whether it is there already. */
+  /** Every folder that the moves go to, by name, and whether it is there already. None when files are renamed. */
   folders: { name: string; exists: boolean; count: number }[];
   /** Up to MAX_SKIPS of what was left, and how many were left for each reason. */
   skipped: PlanSkip[];

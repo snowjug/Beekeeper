@@ -217,7 +217,7 @@ describe('sorting a folder', () => {
     const said = status(request.outcome?.());
     expect(said).toMatchObject({ tone: 'success', title: 'Moved 7 files' });
     expect(said.detail).toContain('Say "undo" to put them back.');
-    expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo' }]);
+    expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo the sorting' }]);
   });
 
   it('says that nothing was moved when the stop came, and how far it got', async () => {
@@ -230,6 +230,7 @@ describe('sorting a folder', () => {
         failed: 0,
         stoppedBy: 'stop',
         folders: ['Images'],
+        undoable: true,
       },
     });
     await organizeFilesCommand.run({ folder: 'downloads', strategy: 'kind' }, ctx);
@@ -251,6 +252,7 @@ describe('sorting a folder', () => {
         failed: 1,
         stoppedBy: null,
         folders: ['Images'],
+        undoable: true,
       },
     });
     await organizeFilesCommand.run({ folder: 'downloads', strategy: 'kind' }, ctx);
@@ -290,7 +292,7 @@ describe('sorting a folder', () => {
     const request = asked(services);
     await request.run(new AbortController().signal);
     expect(status(request.outcome?.()).actions).toEqual([
-      { type: 'command', label: 'Undo', text: 'undo' },
+      { type: 'command', label: 'Undo', text: 'undo the sorting' },
     ]);
   });
 });
@@ -442,16 +444,28 @@ describe('taking the last sorting back', () => {
     const said = status(request.outcome?.());
     expect(said).toMatchObject({ tone: 'success', title: 'Put back 5 files' });
     expect(said.detail).toBe(
-      '2 files stayed where they are: changed since, or the old place is taken.',
+      '2 files stayed where they are: changed since, not there any more, or the old place is taken.',
     );
   });
 
   it('asks the engine to put back the change that the question was about, and no other one, whichever is the last when it is answered', async () => {
-    let current: LastChange = { id: 'batch-a', at: NOW.getTime(), root: DOWNLOADS, files: 3 };
+    let current: LastChange = {
+      id: 'batch-a',
+      kind: 'organize',
+      at: NOW.getTime(),
+      root: DOWNLOADS,
+      files: 3,
+    };
     const { ctx, undo, services } = world({ last: () => current });
     await undoFileChangesCommand.run({}, ctx);
     // Another change was made, and a second question was asked about that one.
-    current = { id: 'batch-b', at: NOW.getTime() + 1, root: DOCUMENTS, files: 5 };
+    current = {
+      id: 'batch-b',
+      kind: 'organize',
+      at: NOW.getTime() + 1,
+      root: DOCUMENTS,
+      files: 5,
+    };
     await undoFileChangesCommand.run({}, ctx);
     expect(asked(services, 0).title).toBe('Put back 3 files in Downloads?');
     expect(asked(services, 1).title).toBe('Put back 5 files in Documents?');
@@ -524,7 +538,7 @@ describe('taking the last sorting back', () => {
 
   it('says "1 file" for one, and what folder', async () => {
     const { ctx, services } = world({
-      last: { id: 'batch-1', at: NOW.getTime(), root: DOWNLOADS, files: 1 },
+      last: { id: 'batch-1', kind: 'organize', at: NOW.getTime(), root: DOWNLOADS, files: 1 },
     });
     await undoFileChangesCommand.run({}, ctx);
     expect(asked(services).title).toBe('Put back 1 file in Downloads?');

@@ -1,12 +1,12 @@
 /** IPC schemas and payload types of what Beekeeper learns from how it is used. */
 import { z } from 'zod';
-import type { LearnedResult, LearnedView } from '../../hive/extras/learned';
+import type { LearnedResult, LearnedView, TidyResult } from '../../hive/extras/learned';
 import { APP_KINDS, FOLDER_ROOTS, USAGE_LIMITS } from '../../hive/extras/usage';
 
 const out = <T>() => z.custom<T>();
 
-/** What a request to forget names: the outcomes of tasks, the counters of the apps and the folders, or everything that was learned. */
-export const LEARNED_PARTS = ['outcomes', 'usage', 'prefs', 'all'] as const;
+/** What a request to forget names: the outcomes of tasks, the counters of the apps and the folders, what the user decided, the log of the tidying, what is kept of the pointing out in the bar, or everything that was learned. */
+export const LEARNED_PARTS = ['outcomes', 'usage', 'prefs', 'log', 'suggestions', 'all'] as const;
 
 /** What a request to forget one thing names: an app by its kind and key, or a folder by its place and the names on its path. */
 const ForgottenItemSchema = z.discriminatedUnion('part', [
@@ -70,6 +70,7 @@ export const learnedInvokeSchemas = {
   },
   'learned:forgetItem': { input: ForgottenItemSchema, output: out<LearnedResult>() },
   'learned:prefer': { input: PreferSchema, output: out<LearnedResult>() },
+  'learned:tidy': { input: z.void(), output: out<TidyResult>() },
   'learned:startFresh': {
     input: z.object({ confirm: z.literal(true) }).strict(),
     output: out<LearnedResult>(),
@@ -77,5 +78,6 @@ export const learnedInvokeSchemas = {
 };
 
 export const learnedEventSchemas = {
-  'learned:changed': out<LearnedView>(),
+  // Nothing is in it: the page asks `learned:view` when it is told, so that no view (which reads the memory for the browser) is made for a page that did not ask.
+  'learned:changed': z.null(),
 };

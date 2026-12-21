@@ -29,15 +29,14 @@ export interface MemoryAssistantDeps {
   newId: () => string;
 }
 
-/** What was shown last: a numbered list ("forget number 2" is about it), or the one memory that was just kept or offered for forgetting ("forget that"). */
+/** What was shown: a numbered list ("forget number 2" is about it), or the one memory that was just kept or offered for forgetting, or nothing at all ("forget that"). */
 interface Shown {
   /** The memories in the order of the list that the user saw, each with the version that was seen. */
   items: Array<{ id: string; version: number }>;
+  /** The time of the request that it was shown for: what is shown is good for five minutes from it. */
   at: number;
   /** The generation of the store when it was shown: a forget or a change of mode since makes it a list that is no longer the user's. */
   generation: number;
-  /** Which of the two that were shown came last: what "forget that" is about when both are still good. */
-  order: number;
 }
 
 /**
@@ -228,31 +227,30 @@ export class MemoryAssistant {
    * that is not a list (the one that says "Remembered") does not take its place.
    */
   private listed: Shown | null = null;
-  /** The one memory that was kept, or offered for forgetting, last: what "forget that" is about when it came after the list. */
-  private touched: Shown | null = null;
-  private shownCount = 0;
+  /**
+   * What "forget that" is about: what the answer that ended LAST named, a list that was shown, the one memory that was kept or offered for forgetting, or nothing (an answer that named no memory). It is one thing,
+   * which every answer that ends replaces: answers overlap, and what an older answer named is not kept beside it, or it would come back when the newer one goes stale (five minutes after its request began, or a
+   * forget or a change of mode since), and "forget that" would delete what the last thing that the user was told was not about (c-cor 201401 F1).
+   */
+  private subject: Shown | null = null;
 
   constructor(private readonly deps: MemoryAssistantDeps) {}
 
+  /** A list was shown, or none: the numbers are of it, and it is what "that" is about, as the last thing that was named. */
   private setListed(shown: Shown | null, said: Said): void {
     this.listed = shown;
+    this.subject = shown;
     said.named = true;
   }
 
-  private setTouched(shown: Shown | null, said: Said): void {
-    this.touched = shown;
+  private setSubject(shown: Shown | null, said: Said): void {
+    this.subject = shown;
     said.named = true;
   }
 
   /** A thing that was shown now, to the store as it is. */
   private shownNow(items: Array<{ id: string; version: number }>, now: number): Shown {
-    this.shownCount += 1;
-    return {
-      items,
-      at: now,
-      generation: this.deps.store.generation,
-      order: this.shownCount,
-    };
+    return { items, at: now, generation: this.deps.store.generation };
   }
 
   /**
@@ -293,12 +291,12 @@ export class MemoryAssistant {
     // "That" is about what the last answer named, and nothing else: a memory that was kept, a list that was shown, a forget. An answer that said nothing of the kind (words that were refused or not understood,
     // a number that is not on the list, a forget that read-only mode refused, a memory that is off or cannot be read, a write that failed, and any answer that is added later) leaves it about nothing. It is made here,
     // for every answer at once, and not where each of them is made: what was left by an earlier answer (a list of one memory, the memory that was kept last) would be deleted by "forget that", though the last thing
-    // that the user was told was about no memory. That is a memory that is shown now with nothing in it, newer than the list and than any memory that was kept or offered before it; the numbers of the list that was
+    // that the user was told was about no memory. That is a subject with nothing in it, which takes the place of what was the subject (and so nothing older comes back when it goes stale); the numbers of the list that was
     // shown stay its numbers ("forget number 1" is a request that names its memory), and what the user asks for again is a thing shown anew. Each answer is judged by what it said itself (`said`), when it ends: an
     // answer that waits for a write may end after a list was shown, and that list is not what it named, so a count that the answers made together would take a refusal for a list. A request that was stopped was
     // never answered to the user, and what "that" meant stays. "Forget that" is the request that uses what "that" is about: it is left as it is.
     if (request.type !== 'forget-that' && !said.named && signal?.aborted !== true) {
-      this.setTouched(this.shownNow([], now), said);
+      this.setSubject(this.shownNow([], now), said);
     }
     return answer;
   }
@@ -415,7 +413,7 @@ export class MemoryAssistant {
     said: Said,
   ): void {
     if (guard() === 'cancelled') return;
-    this.setTouched(this.shownNow(items, now), said);
+    this.setSubject(this.shownNow(items, now), said);
   }
 
   /** The browser that is told is the one that is kept already: nothing is changed, and "that" is the memory that is kept, which the user has just spoken of. */
@@ -454,7 +452,7 @@ export class MemoryAssistant {
     const newest = newestFirst(view.items);
     if (newest.length === 0) {
       this.setListed(null, said);
-      this.setTouched(null, said);
+      this.setSubject(null, said);
       return this.say(now, {
         title: 'I do not remember anything yet',
         detail: 'Say "remember that" and then what to remember.',
@@ -487,10 +485,9 @@ export class MemoryAssistant {
     guard: MemoryGuard,
     said: Said,
   ): Promise<MemoryAnswer | null> {
-    const list = this.current('listed', now);
-    const one = this.current('touched', now);
-    // "That" is what came last: the list that was shown, or the one memory that was kept or offered for forgetting after it, or nothing when the last answer was about no memory (see `answer`).
-    const shown = list !== null && (one === null || list.order > one.order) ? list : one;
+    // "That" is what the answer that ended last named: the list that was shown, or the one memory that was kept or offered for forgetting, or nothing when that answer was about no memory (see `answer`). It is the one
+    // thing that the last answer left, and when that has gone stale "that" is about nothing: what an older answer named is never what it falls back to.
+    const shown = this.current('subject', now);
     if (shown === null || shown.items.length === 0) return null;
     if (this.deps.readOnly()) return this.say(now, READ_ONLY);
     if (shown.items.length > 1) return this.which(now, shown, said);
@@ -544,7 +541,7 @@ export class MemoryAssistant {
     const result = await this.deps.store.forget(chosen.id, chosen.version, guard);
     // Whatever the answer is, what was shown is not what the numbers, or "that", mean any more.
     this.setListed(null, said);
-    this.setTouched(null, said);
+    this.setSubject(null, said);
     if (result.ok) {
       return result.leftover === true
         ? this.say(now, FORGOTTEN_LEFTOVER)
@@ -553,13 +550,13 @@ export class MemoryAssistant {
     return this.say(now, NOT_FORGOTTEN[result.reason] ?? REFUSED[result.reason]);
   }
 
-  /** What was shown in that way, when it is still good: not older than five minutes and not from before a forget or a change of mode; else it is dropped. */
-  private current(which: 'listed' | 'touched', now: number): Shown | null {
-    const shown = which === 'listed' ? this.listed : this.touched;
+  /** What was shown in that way, when it is still good: not older than five minutes (from its request) and not from before a forget or a change of mode; else it is dropped. */
+  private current(which: 'listed' | 'subject', now: number): Shown | null {
+    const shown = which === 'listed' ? this.listed : this.subject;
     if (shown === null) return null;
     if (now - shown.at > SHOWN_FOR_MS || shown.generation !== this.deps.store.generation) {
       if (which === 'listed') this.listed = null;
-      else this.touched = null;
+      else this.subject = null;
       return null;
     }
     return shown;

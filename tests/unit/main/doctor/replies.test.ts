@@ -8,6 +8,9 @@ import {
   MAX_EVENT_GROUPS,
   MAX_MEMBERS,
   MAX_PROGRAMS,
+  MAX_STARTUP_ITEMS,
+  MAX_STARTUP_PER_SOURCE,
+  STARTUP_SOURCES,
 } from '@shared/hive/doctor/readings';
 import {
   parseClose,
@@ -15,6 +18,7 @@ import {
   parseHealth,
   parseNetwork,
   parsePrograms,
+  parseStartup,
 } from '@main/doctor/replies';
 import { property } from '../../support/property';
 
@@ -856,6 +860,319 @@ describe('the system log, as a script says it', () => {
   });
 });
 
+describe('what starts with Windows, as a script says it', () => {
+  const row = (patch: Record<string, unknown> = {}) => ({
+    source: 'run-user',
+    name: 'Spotify',
+    program: 'Spotify',
+    state: 'on',
+    pin: null,
+    ...patch,
+  });
+  const startup = (patch: Record<string, unknown> = {}) => ({
+    takenAt: NOW - 300,
+    items: [row()],
+    cut: [],
+    unread: [],
+    gaps: [],
+    ...patch,
+  });
+  const invalid = { status: 'gap', gap: { part: 'startup', code: 'invalid' } };
+
+  it('is a reading: for each entry where it is, its name, the program that it starts and whether it is on, and nothing else', () => {
+    expect(parseStartup(startup(), NOW)).toEqual({
+      status: 'ok',
+      data: {
+        at: NOW - 300,
+        items: [
+          { source: 'run-user', name: 'Spotify', program: 'Spotify', state: 'on', identity: null },
+        ],
+        cut: [],
+        unread: [],
+        gaps: [],
+      },
+    });
+    const all = parseStartup(
+      startup({
+        items: [
+          row(),
+          row({ source: 'run-machine', name: 'SecurityHealth', program: 'SecurityHealthSystray' }),
+          row({ source: 'run-machine32', name: 'Old', program: null, state: 'off' }),
+          row({ source: 'folder-user', name: 'Dropbox.lnk', program: null, state: 'unknown' }),
+          row({ source: 'folder-common', name: null, program: null }),
+        ],
+      }),
+      NOW,
+    );
+    expect(all).toMatchObject({ status: 'ok' });
+    expect(all.status === 'ok' ? all.data.items.map((item) => item.state) : []).toEqual([
+      'on',
+      'on',
+      'off',
+      'unknown',
+      'on',
+    ]);
+  });
+
+  it('is told as a reading with nothing in it, with the sources that were not read, the ones that were cut, and why', () => {
+    expect(
+      parseStartup(
+        startup({
+          items: [row({ source: 'run-machine' })],
+          unread: ['run-machine32', 'folder-common'],
+          cut: ['run-machine'],
+          gaps: [
+            { part: 'startup', code: 'denied' },
+            { part: 'startup', code: 'partial' },
+          ],
+        }),
+        NOW,
+      ),
+    ).toMatchObject({
+      status: 'ok',
+      data: {
+        unread: ['run-machine32', 'folder-common'],
+        cut: ['run-machine'],
+        gaps: [
+          { part: 'startup', code: 'denied' },
+          { part: 'startup', code: 'partial' },
+        ],
+      },
+    });
+    expect(parseStartup(startup({ items: [] }), NOW)).toMatchObject({
+      status: 'ok',
+      data: { items: [], gaps: [] },
+    });
+  });
+
+  it('keeps an entry whose name or program is not a plain one, as one that has none: it is there, and never cleaned', () => {
+    const reading = parseStartup(
+      startup({
+        items: [
+          row({ name: 'C:\\Users\\ana\\evil.exe', program: 'C:\\evil' }),
+          row({ name: 'say "hi"', program: 'a"b', source: 'run-machine' }),
+          row({ name: 'Drop\u200bbox', program: 'Drop\u200bbox', source: 'run-machine32' }),
+          row({ name: 'a'.repeat(61), program: 'b'.repeat(61), source: 'folder-user' }),
+        ].map((one) => (one.source === 'folder-user' ? { ...one, program: null } : one)),
+      }),
+      NOW,
+    );
+    expect(reading.status === 'ok' ? reading.data.items : []).toEqual([
+      { source: 'run-user', name: null, program: null, state: 'on', identity: null },
+      { source: 'run-machine', name: null, program: null, state: 'on', identity: null },
+      { source: 'run-machine32', name: null, program: null, state: 'on', identity: null },
+      { source: 'folder-user', name: null, program: null, state: 'on', identity: null },
+    ]);
+  });
+
+  // The identity that a change to an entry is held to: it is the script's, and is believed only for what the script says that it is for.
+  describe('the identity of an entry that may be turned off', () => {
+    const SHA = 'ab'.repeat(32);
+    const pinned = (patch: Record<string, unknown> = {}) => ({
+      n: Buffer.from('Spotify', 'utf8').toString('hex'),
+      k: 's',
+      h: SHA,
+      p: 'none',
+      ...patch,
+    });
+    const one = (item: Record<string, unknown>) => parseStartup(startup({ items: [item] }), NOW);
+
+    it('is kept with the entry, in the words of the doctor, as the private part of it', () => {
+      const reading = one(row({ pin: pinned() }));
+      expect(reading.status === 'ok' ? reading.data.items : []).toEqual([
+        {
+          source: 'run-user',
+          name: 'Spotify',
+          program: 'Spotify',
+          state: 'on',
+          identity: {
+            hexName: Buffer.from('Spotify', 'utf8').toString('hex'),
+            valueKind: 'string',
+            fingerprint: SHA,
+            prior: 'none',
+          },
+        },
+      ]);
+      const expanded = one(row({ pin: pinned({ k: 'e', p: '06'.padEnd(24, '0') }) }));
+      expect(expanded.status === 'ok' ? expanded.data.items[0]?.identity : null).toEqual({
+        hexName: Buffer.from('Spotify', 'utf8').toString('hex'),
+        valueKind: 'expand',
+        fingerprint: SHA,
+        prior: '060000000000000000000000',
+      });
+      // An entry that has none has none.
+      const bare = one(row());
+      expect(bare.status === 'ok' ? bare.data.items[0]?.identity : 'no reading').toBeNull();
+    });
+
+    it('is believed only for an entry of the own list that is on, with a program, and with the name that it is the identity of', () => {
+      for (const bad of [
+        row({ source: 'run-machine', pin: pinned() }),
+        row({ source: 'run-machine32', pin: pinned() }),
+        row({ source: 'folder-user', program: null, pin: pinned() }),
+        row({ state: 'off', pin: pinned() }),
+        row({ state: 'unknown', pin: pinned() }),
+        row({ program: null, pin: pinned() }),
+        row({ name: null, pin: pinned() }),
+        // Another name than the one that it was made for.
+        row({ name: 'Steam', program: 'steam', pin: pinned() }),
+      ]) {
+        expect(one(bad), JSON.stringify(bad)).toEqual(invalid);
+      }
+    });
+
+    it('is none for an entry whose name is not a plain name, which is told as no name: an offer is only ever for an entry that is told by its name', () => {
+      const hex = (text: string) => Buffer.from(text, 'utf8').toString('hex');
+      for (const name of ['Spotify/Evil', '\u4e2d'.repeat(64)]) {
+        const reading = one(row({ name, pin: pinned({ n: hex(name) }) }));
+        expect(reading.status === 'ok' ? reading.data.items : [], name).toEqual([
+          { source: 'run-user', name: null, program: 'Spotify', state: 'on', identity: null },
+        ]);
+      }
+    });
+
+    it('is held to its shape: the name in hex, the kind, a hash of 64 digits, and none or twelve bytes', () => {
+      const hex = (text: string) => Buffer.from(text, 'utf8').toString('hex');
+      // A name of 41 CJK letters has 123 bytes, which is more than the 240 digits that a short name needed once: the shape allows what a name of 64 characters can need.
+      const wide = '\u4e2d'.repeat(41);
+      expect(hex(wide)).toHaveLength(246);
+      expect(one(row({ name: wide, pin: pinned({ n: hex(wide) }) })).status).toBe('ok');
+      const longest = '\u4e2d'.repeat(64);
+      expect(hex(longest)).toHaveLength(384);
+      expect(one(row({ name: longest, pin: pinned({ n: hex(longest) }) })).status).toBe('ok');
+      for (const bad of [
+        pinned({ n: 'A'.repeat(2) }),
+        pinned({ n: '' }),
+        pinned({ n: 'abc' }),
+        pinned({ n: 'zz' }),
+        pinned({ n: '41'.repeat(257) }),
+        pinned({ k: 'x' }),
+        pinned({ k: 'S' }),
+        pinned({ h: 'ab'.repeat(31) }),
+        pinned({ h: 'AB'.repeat(32) }),
+        pinned({ h: 'ab'.repeat(33) }),
+        pinned({ p: '02'.padEnd(23, '0') }),
+        pinned({ p: '02'.padEnd(26, '0') }),
+        pinned({ p: '0A'.padEnd(24, '0') }),
+        pinned({ p: 'None' }),
+        pinned({ p: '' }),
+        { ...pinned(), command: '"C:\\x.exe"' },
+        { n: pinned().n, k: 's', h: SHA },
+      ]) {
+        expect(one(row({ pin: bad })), JSON.stringify(bad)).toEqual(invalid);
+      }
+    });
+  });
+
+  it('keeps the name of a program as the doctor has it: without the ending of an executable', () => {
+    const reading = parseStartup(startup({ items: [row({ program: 'Spotify.exe' })] }), NOW);
+    expect(reading.status === 'ok' ? reading.data.items[0]?.program : null).toBe('Spotify');
+  });
+
+  it('is no reading when the script says what no script that is right says', () => {
+    for (const bad of [
+      // A field that is not named, a command, a path, a number that is not a number.
+      startup({ items: [row({ command: '"C:\\x\\a.exe" --secret' })] }),
+      startup({ items: [row({ path: 'C:\\x' })] }),
+      startup({ extra: 1 }),
+      startup({ takenAt: 'now' }),
+      startup({ takenAt: 0 }),
+      startup({ items: [row({ state: 'maybe' })] }),
+      startup({ items: [row({ source: 'run-other' })] }),
+      startup({ items: [row({ name: 7 })] }),
+      startup({ items: [row({ program: undefined })] }),
+      startup({ items: [row({ name: 'a'.repeat(257) })] }),
+      startup({ cut: ['nowhere'] }),
+      startup({ gaps: [{ part: 'startup', code: 'because' }] }),
+      startup({ gaps: [{ part: 'elsewhere', code: 'denied' }] }),
+      // A source twice, or in both lists of what is not whole, or unread and with entries.
+      startup({
+        cut: ['run-user', 'run-user'],
+        gaps: [{ part: 'startup', code: 'partial' }],
+      }),
+      startup({
+        unread: ['run-user', 'run-user'],
+        items: [],
+        gaps: [{ part: 'startup', code: 'denied' }],
+      }),
+      startup({
+        cut: ['run-machine'],
+        unread: ['run-machine'],
+        items: [],
+        gaps: [
+          { part: 'startup', code: 'denied' },
+          { part: 'startup', code: 'partial' },
+        ],
+      }),
+      startup({ unread: ['run-user'], gaps: [{ part: 'startup', code: 'denied' }] }),
+      // What is not whole and is not said to be: a list that is told as whole is a list that is.
+      startup({ unread: ['run-machine'], items: [], gaps: [] }),
+      startup({ cut: ['run-user'], gaps: [] }),
+      startup({ cut: ['run-user'], gaps: [{ part: 'startup', code: 'denied' }] }),
+      // A program for what is a file of a folder: nothing is made of the command of a file.
+      startup({ items: [row({ source: 'folder-user', name: 'a.lnk', program: 'a' })] }),
+      startup({ items: [row({ source: 'folder-common', name: 'a.lnk', program: 'a' })] }),
+      // A name twice in a source, whatever the case: Windows has no two of them.
+      startup({ items: [row({ name: 'Spotify' }), row({ name: 'SPOTIFY' })] }),
+    ]) {
+      expect(parseStartup(bad, NOW), JSON.stringify(bad)).toEqual(invalid);
+    }
+  });
+
+  it('takes the same name in two sources, and any number of entries that have no name', () => {
+    const reading = parseStartup(
+      startup({
+        items: [
+          row({ name: 'Spotify' }),
+          row({ name: 'Spotify', source: 'run-machine' }),
+          row({ name: null, program: null }),
+          row({ name: null, program: null }),
+        ],
+      }),
+      NOW,
+    );
+    expect(reading.status).toBe('ok');
+    expect(reading.status === 'ok' ? reading.data.items.length : 0).toBe(4);
+  });
+
+  it('takes as many entries as the doctor reads of a source, and no more; as many as five sources hold, at most', () => {
+    const entries = (source: string, count: number) =>
+      Array.from({ length: count }, (_unused, index) =>
+        row({
+          source,
+          name: `App${index.toString()}`,
+          program: source.startsWith('folder-') ? null : `app${index.toString()}`,
+        }),
+      );
+    const full = STARTUP_SOURCES.flatMap((source) => entries(source, MAX_STARTUP_PER_SOURCE));
+    expect(full).toHaveLength(MAX_STARTUP_ITEMS);
+    const ok = parseStartup(startup({ items: full }), NOW);
+    expect(ok.status === 'ok' ? ok.data.items.length : 0).toBe(MAX_STARTUP_ITEMS);
+    expect(
+      parseStartup(startup({ items: entries('run-user', MAX_STARTUP_PER_SOURCE + 1) }), NOW),
+    ).toEqual(invalid);
+    expect(
+      parseStartup(startup({ items: [...full, row({ source: 'run-user', name: 'More' })] }), NOW),
+    ).toEqual(invalid);
+  });
+
+  it('stamps a reading with the time here when the clock of the script is far from this one, as the other readings are', () => {
+    expect(parseStartup(startup({ takenAt: NOW - 3 * 3_600_000 }), NOW)).toMatchObject({
+      status: 'ok',
+      data: { at: NOW },
+    });
+    expect(parseStartup(startup({ takenAt: NOW + 3 * 3_600_000 }), NOW)).toMatchObject({
+      data: { at: NOW },
+    });
+  });
+
+  it('is a gap for what is not an object at all, and for a script that said nothing', () => {
+    for (const reply of [null, undefined, 'x', 7, [], [startup()], {}]) {
+      expect(parseStartup(reply, NOW), JSON.stringify(reply)).toEqual(invalid);
+    }
+  });
+});
+
 describe('whatever a script says', () => {
   property('is never thrown at, and is a gap or an unknown end when it does not fit', (random) => {
     const junk = (): unknown =>
@@ -878,11 +1195,13 @@ describe('whatever a script says', () => {
     expect(() => parsePrograms(reply, NOW)).not.toThrow();
     expect(() => parseNetwork(reply, NOW)).not.toThrow();
     expect(() => parseEvents(reply, NOW, asked)).not.toThrow();
+    expect(() => parseStartup(reply, NOW)).not.toThrow();
     expect(() => parseClose(reply, random.pick(['polite', 'force'] as const))).not.toThrow();
     expect(parseHealth(reply, NOW).status).toBe('gap');
     expect(parsePrograms(reply, NOW).status).toBe('gap');
     expect(parseNetwork(reply, NOW).status).toBe('gap');
     expect(parseEvents(reply, NOW, asked).status).toBe('gap');
+    expect(parseStartup(reply, NOW).status).toBe('gap');
     expect(parseClose(reply, 'polite')).toEqual({ status: 'unknown' });
   });
 });

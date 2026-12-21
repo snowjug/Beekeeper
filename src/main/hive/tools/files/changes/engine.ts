@@ -10,14 +10,16 @@
  */
 import { win32 } from 'node:path';
 import type { DownloadRule } from '@shared/hive/tools/downloadRules';
-import { applyOrganizePlan, undoBatch, type Applied, type ApplyEnv, type Undone } from './apply';
+import { RenameRequestSchema, type RenameRequest } from '@shared/hive/tools/fileRename';
+import { applyPlan, undoBatch, type Applied, type ApplyEnv, type Undone } from './apply';
 import { checkRoot, samePath, type Places } from './guard';
 import type { JournalOrigin, UndoJournal } from './journal';
 import type { Strategy } from './organize';
-import { makeOrganizePlan } from './plan';
+import { makeOrganizePlan, type PlanEnv } from './plan';
 import type { FileOpsPort } from './ports';
+import { makeRenamePlan } from './renamePlan';
 import type { PlanStore } from './store';
-import type { FilePlan, UndoBatch } from './types';
+import type { FilePlan, PlanKind, UndoBatch } from './types';
 
 export const MAX_MOVES = 500;
 export const MAX_LOOKED = 5000;
@@ -45,7 +47,7 @@ export interface FileChangesDeps extends Places {
 }
 
 export interface AuditNote {
-  what: 'organize' | 'undo';
+  what: 'organize' | 'rename' | 'undo';
   phase: 'begin' | 'end';
   files: number;
   /** The folder that was sorted, by its name: one of the folders of the user. */
@@ -72,12 +74,14 @@ interface Refused<Reason extends string> {
 
 export type PlanRefusal =
   | 'held'
+  | 'bad-request'
   | 'no-such-folder'
   | 'no-rules'
   | 'rules-elsewhere'
   | 'protected'
   | 'not-local'
   | 'unreadable'
+  | 'session-ended'
   | 'stopped';
 export type PlanOutcome = { ok: true; plan: FilePlan } | Refused<PlanRefusal>;
 
@@ -112,6 +116,8 @@ export type UndoOutcome = ({ ok: true } & Undone) | Refused<UndoRefusal>;
 export interface LastChange {
   /** The change itself: what a question about putting it back is for, and nothing else. */
   id: string;
+  /** Whether files were sorted or given other names. */
+  kind: PlanKind;
   at: number;
   root: string;
   /** The files that it moved and that have not been put back. */
@@ -125,6 +131,11 @@ export interface FileChanges {
     owner: string,
     signal: AbortSignal,
   ): Promise<PlanOutcome>;
+  /**
+   * Looks at the folder and says what the names of its files would come to. Changes nothing; a plan that renames something is kept for `owner`. The request is checked again here, whoever made
+   * it: what is not a request that the schema takes is `bad-request`.
+   */
+  planRename(request: RenameRequest, owner: string, signal: AbortSignal): Promise<PlanOutcome>;
   /** Does what the plan says, once, if its owner claims it. */
   apply(planId: string, owner: string, signal: AbortSignal): Promise<ApplyOutcome>;
   /**
@@ -174,6 +185,55 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
     saveEvery: deps.limits?.saveEvery ?? SAVE_EVERY,
   };
 
+  /** The folder of the user that has the name, or undefined. */
+  const rootNamed = (folder: string): string | undefined =>
+    deps
+      .roots()
+      .find((candidate) => win32.basename(candidate).toLowerCase() === folder.toLowerCase());
+
+  /**
+   * Looks at the folder, makes the plan in it and keeps it for its owner when it moves something. A disk that throws is a folder that cannot be read. `origin` is where the request was made,
+   * taken before anything was awaited: a plan that was begun in a private session that has ended by the time that it is made is dropped, and is neither kept nor shown, since a plan that
+   * outlived its session would be applied (and its names written to the disk) as the plan of the next one.
+   */
+  const planIn = async (
+    root: string,
+    owner: string,
+    rules: readonly DownloadRule[],
+    origin: JournalOrigin,
+    make: (env: PlanEnv, real: string) => Promise<FilePlan | 'stopped' | 'unreadable'>,
+  ): Promise<PlanOutcome> => {
+    try {
+      const checked = await checkRoot(ops, deps, root, null);
+      if (!checked.ok) {
+        return {
+          ok: false,
+          reason: checked.refusal === 'moved' ? 'unreadable' : checked.refusal,
+        };
+      }
+      const plan = await make(
+        {
+          ops,
+          now: deps.now,
+          newId: deps.newId,
+          maxMoves: deps.limits?.moves ?? MAX_MOVES,
+          maxLooked: deps.limits?.looked ?? MAX_LOOKED,
+          rules,
+          places: deps,
+        },
+        checked.real,
+      );
+      if (plan === 'stopped' || plan === 'unreadable') return { ok: false, reason: plan };
+      if (origin.private && deps.journal.origin().ended !== origin.ended) {
+        return { ok: false, reason: 'session-ended' };
+      }
+      if (plan.moves.length > 0) deps.plans.put(plan, owner);
+      return { ok: true, plan };
+    } catch (error) {
+      return { ok: false, reason: 'unreadable', message: message(error) };
+    }
+  };
+
   return {
     peek: (planId, owner) => deps.plans.peek(planId, owner),
 
@@ -181,17 +241,21 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       const batch = deps.journal.latest();
       return batch === null
         ? null
-        : { id: batch.id, at: batch.at, root: batch.root, files: countMoved(batch) };
+        : {
+            id: batch.id,
+            kind: batch.kind,
+            at: batch.at,
+            root: batch.root,
+            files: countMoved(batch),
+          };
     },
 
     async plan(request, owner, signal) {
+      // Where the request is made, taken before anything is awaited (see `planIn`).
+      const origin = deps.journal.origin();
       const held = deps.hold();
       if (held !== null) return { ok: false, reason: 'held', held };
-      const root = deps
-        .roots()
-        .find(
-          (candidate) => win32.basename(candidate).toLowerCase() === request.folder.toLowerCase(),
-        );
+      const root = rootNamed(request.folder);
       if (root === undefined) return { ok: false, reason: 'no-such-folder' };
       // The rules of the user are for the folder of downloads, and there must be some: none is the first thing to say, since it holds for any folder that is asked for.
       const rules = request.strategy === 'rules' ? (deps.rules?.() ?? []) : [];
@@ -201,35 +265,23 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           return { ok: false, reason: 'rules-elsewhere' };
         }
       }
-      try {
-        const checked = await checkRoot(ops, deps, root, null);
-        if (!checked.ok) {
-          return {
-            ok: false,
-            reason: checked.refusal === 'moved' ? 'unreadable' : checked.refusal,
-          };
-        }
-        const plan = await makeOrganizePlan(
-          {
-            ops,
-            now: deps.now,
-            newId: deps.newId,
-            maxMoves: deps.limits?.moves ?? MAX_MOVES,
-            maxLooked: deps.limits?.looked ?? MAX_LOOKED,
-            rules,
-            places: deps,
-          },
-          root,
-          checked.real,
-          request.strategy,
-          signal,
-        );
-        if (plan === 'stopped' || plan === 'unreadable') return { ok: false, reason: plan };
-        if (plan.moves.length > 0) deps.plans.put(plan, owner);
-        return { ok: true, plan };
-      } catch (error) {
-        return { ok: false, reason: 'unreadable', message: message(error) };
-      }
+      return planIn(root, owner, rules, origin, (env, real) =>
+        makeOrganizePlan(env, root, real, request.strategy, signal),
+      );
+    },
+
+    async planRename(request, owner, signal) {
+      const origin = deps.journal.origin();
+      const held = deps.hold();
+      if (held !== null) return { ok: false, reason: 'held', held };
+      // Whoever made the request (the words of the bar, the arguments of a task), it is held to the schema here.
+      const parsed = RenameRequestSchema.safeParse(request);
+      if (!parsed.success) return { ok: false, reason: 'bad-request' };
+      const root = rootNamed(parsed.data.folder);
+      if (root === undefined) return { ok: false, reason: 'no-such-folder' };
+      return planIn(root, owner, [], origin, (env, real) =>
+        makeRenamePlan(env, root, real, parsed.data, signal),
+      );
     },
 
     apply(planId, owner, signal) {
@@ -260,7 +312,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           const folder = win32.basename(plan.root);
           if (
             !note({
-              what: 'organize',
+              what: plan.kind,
               phase: 'begin',
               files: plan.moves.length,
               folder,
@@ -272,14 +324,14 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           }
           let moved = 0;
           try {
-            const applied = await applyOrganizePlan(applyEnv, plan, checked.real, signal, origin);
+            const applied = await applyPlan(applyEnv, plan, checked.real, signal, origin);
             if (typeof applied === 'string') return { ok: false, reason: applied };
             moved = applied.moved;
             return { ok: true, ...applied };
           } finally {
             // Whatever came of it, the log says that it is over, and how many files it moved.
             note({
-              what: 'organize',
+              what: plan.kind,
               phase: 'end',
               files: moved,
               folder,

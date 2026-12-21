@@ -24,7 +24,7 @@ export function ToolsSection() {
           description={
             'Ask for them in plain words in the bar ("find PDFs about taxes from last month in downloads") or in a task. ' +
             'It looks at the names in your Documents, Desktop, Downloads and Pictures folders, shows what it found and opens a file only when you say so. ' +
-            'Nothing leaves this PC.'
+            'Asking in the bar stays on this PC. In a task, the names and paths that it finds are given to the AI model that plans the task, as the result of any other step is (a model on this PC, or the one in the cloud that you chose under AI).'
           }
           checked={tools.files}
           onChange={files.change}
@@ -33,8 +33,8 @@ export function ToolsSection() {
         <ToggleRow
           label="Organize files and folders"
           description={
-            'Sort the files of a folder into folders of it, for example your Downloads ("organize my downloads"), and put the last change back ("undo"). ' +
-            'It always shows what it would do and waits for your yes. It only moves files inside that folder, one by one, and never replaces, copies or deletes one.'
+            'Sort the files of a folder into folders of it, for example your Downloads ("organize my downloads"), or give many of them other names ("rename my files in downloads to lowercase"), and put the last change back ("undo"). ' +
+            'It always shows what it would do and waits for your yes. It only changes files inside that folder, one by one, and never replaces, copies or deletes one; the ending of a name (.pdf) stays as it is.'
           }
           checked={tools.fileChanges}
           onChange={fileChanges.change}

@@ -103,8 +103,9 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'search-files': fixed('file.list'),
   'found-file': fixed('app.open'),
 
-  // They move the files of the user (into folders of the same folder, and back), after a preview and a click: a change of the disk, so read-only mode refuses them before they show anything.
+  // They move the files of the user (into folders of the same folder, give them other names, and back), after a preview and a click: a change of the disk, so read-only mode refuses them before they show anything.
   'organize-files': fixed('file.move'),
+  'rename-files': fixed('file.move'),
   'undo-file-changes': fixed('file.move'),
 
   'copy-that': fixed('clipboard.write'),

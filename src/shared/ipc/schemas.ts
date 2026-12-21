@@ -18,6 +18,7 @@ import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contr
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
+import { suggestionsInvokeSchemas } from './areas/suggestions.contract';
 import { workflowsEventSchemas, workflowsInvokeSchemas } from './areas/workflows.contract';
 import { workspacesInvokeSchemas } from './areas/workspaces.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
@@ -111,6 +112,7 @@ export const invokeSchemas = {
   ...driveInvokeSchemas,
   ...memoryInvokeSchemas,
   ...learnedInvokeSchemas,
+  ...suggestionsInvokeSchemas,
   ...workflowsInvokeSchemas,
   ...clipboardInvokeSchemas,
   ...workspacesInvokeSchemas,

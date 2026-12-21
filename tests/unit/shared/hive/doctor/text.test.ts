@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  entryName,
   formatAgo,
   formatBytes,
   formatDuration,
@@ -89,6 +90,59 @@ describe('the name of a program', () => {
 
   property('is a plain name or nothing, whatever the text', (random) => {
     const name = programName(random.text(0, 70));
+    if (name === null) return;
+    expect(name.length).toBeLessThanOrEqual(MAX_PROGRAM_NAME);
+    expect(plain(name, 200)).toBe(name);
+    expect(name).not.toMatch(/["'\\/\n]/);
+  });
+});
+
+describe('the name of an entry that starts with Windows', () => {
+  it.each([
+    ['Spotify', 'Spotify'],
+    ['  OneDrive  ', 'OneDrive'],
+    ['Dropbox.lnk', 'Dropbox.lnk'],
+    ['Steam Client Bootstrapper', 'Steam Client Bootstrapper'],
+    ['My App (x64).lnk', 'My App (x64).lnk'],
+    ['7-Zip & Co', '7-Zip & Co'],
+    ['\u042f\u043d\u0434\u0435\u043a\u0441.lnk', '\u042f\u043d\u0434\u0435\u043a\u0441.lnk'],
+    // Unlike the name of a program, it keeps its ending.
+    ['tool.exe', 'tool.exe'],
+  ])('keeps %j as %j', (raw, name) => {
+    expect(entryName(raw)).toBe(name);
+  });
+
+  it.each([
+    ['a path', 'C:\\Users\\ana\\app.exe'],
+    ['a quote', 'say "hi"'],
+    ['a command', 'app.exe --silent /x'],
+    ['a control character', 'a\u0007b'],
+    ['a line break', 'a\nb'],
+    ['a tab', 'a\tb'],
+    ['a character that is not seen', 'Drop\u200bbox'],
+    ['a direction override', 'exe\u202etxt'],
+    ['a letter in its full-width form', '\uff2fneDrive'],
+    ['a smear of marks', 'a\u0301\u0302\u0303\u0304\u0305'],
+    ['a smear of marks that do not combine into a letter', 'a\u0334\u0335\u0336\u0337'],
+    ['nothing', ''],
+    ['only blanks', '   '],
+    ['a name that starts with a mark', '.hidden'],
+    ['a name that is too long', 'a'.repeat(MAX_PROGRAM_NAME + 1)],
+  ])('refuses %s', (_what, raw) => {
+    expect(entryName(raw)).toBeNull();
+  });
+
+  it('takes the longest name that is allowed, and no longer one', () => {
+    expect(entryName('a'.repeat(MAX_PROGRAM_NAME))).toBe('a'.repeat(MAX_PROGRAM_NAME));
+    expect(entryName(`${'a'.repeat(MAX_PROGRAM_NAME)}.lnk`)).toBeNull();
+  });
+
+  it('refuses what is not a text', () => {
+    for (const raw of [undefined, null, 42, {}, [], true]) expect(entryName(raw)).toBeNull();
+  });
+
+  property('is a plain name or nothing, whatever the text', (random) => {
+    const name = entryName(random.text(0, 70));
     if (name === null) return;
     expect(name.length).toBeLessThanOrEqual(MAX_PROGRAM_NAME);
     expect(plain(name, 200)).toBe(name);

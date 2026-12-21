@@ -77,8 +77,11 @@ export type PlanEvent =
    */
   | { type: 'memories'; label: string; local: boolean }
   | { type: 'message'; text: string }
-  /** `agent` is the bee that took the step (`AgentView.id`): the planner of the Queen says none, and the runtime of the bees says which when it passes a bee's steps on. */
-  | { type: 'step-started'; id: string; tool: string; agent?: string }
+  /**
+   * `agent` is the bee that took the step (`AgentView.id`): the planner of the Queen says none, and the runtime of the bees says which when it passes a bee's steps on. `check` is set for the
+   * check of the result, which is no call of a tool and is not counted against the cap of the task; a call that a model makes is one whatever name it gives it (one named "check" too).
+   */
+  | { type: 'step-started'; id: string; tool: string; agent?: string; check?: true }
   | { type: 'step-finished'; id: string; tool: string; outcome: StepOutcome; agent?: string }
   /** A bee was handed a part of the task (told by the runtime of the bees, never by the planner). */
   | { type: 'agent-started'; id: string; role: AgentId; name: string }
@@ -121,9 +124,9 @@ export interface PlanInput {
   /** Which kind of model to ask. Default: one made for careful thinking. */
   options?: RunOptions;
   /**
-   * The task began with the quick models, and may turn to the careful ones once it goes badly (AI-05, the automatic mode): a step that failed, was refused or was denied, the same step
-   * asked for again after the user said no, a check that found something missing, a picture of the screen to look at. It stays with the careful ones from then on. Not for a task whose
-   * quick models were the user's own choice.
+   * The task began with the quick models, and may turn to the careful ones once it goes badly (AI-05, the automatic mode): a step that failed, was refused or was denied, or that the user
+   * said no to (the quick model asked for what was not wanted), a check that found something missing, a picture of the screen to look at. It stays with the careful ones from then on. Not for
+   * a task whose quick models were the user's own choice.
    */
   escalates?: boolean;
   /**
@@ -545,7 +548,7 @@ export async function runPlan(
             checks += 1;
             acted = false;
             check = { draft, id: deps.newId() };
-            emit({ type: 'step-started', id: check.id, tool: 'check' });
+            emit({ type: 'step-started', id: check.id, tool: 'check', check: true });
             messages.push(
               { role: 'assistant', content: said },
               { role: 'user', content: checkRequest() },
@@ -580,7 +583,7 @@ export async function runPlan(
         missing = null;
         const draft = said === '' ? 'Done.' : said;
         check = { draft, id: deps.newId() };
-        emit({ type: 'step-started', id: check.id, tool: 'check' });
+        emit({ type: 'step-started', id: check.id, tool: 'check', check: true });
         messages.push(
           { role: 'assistant', content: draft },
           { role: 'user', content: checkRequest() },
@@ -681,7 +684,7 @@ export async function runPlan(
         }
       }
       emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
-      if (['failed', 'refused', 'denied'].includes(outcome.status)) growCareful();
+      if (['failed', 'refused', 'denied', 'declined'].includes(outcome.status)) growCareful();
       messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
       shown.push(...(outcome.pictures ?? []));
       // A picture of the screen that a step brings is of the screen as it is after the step.

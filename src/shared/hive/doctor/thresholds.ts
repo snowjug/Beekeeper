@@ -70,4 +70,9 @@ export const THRESHOLDS = {
     /** Windows updates that failed: a note at this many. */
     update: { note: 2 },
   },
+  /**
+   * What starts with Windows, counted as the entries that are on: a note at this many, a warning at this many. A PC has six to a dozen that it needs (drivers, security, sync, the
+   * programs of the user), and every one that is on makes signing in take a little longer and keeps some memory; a PC with a score of them is worth a look, and says nothing of which.
+   */
+  startup: { note: 12, warn: 20 },
 } as const;

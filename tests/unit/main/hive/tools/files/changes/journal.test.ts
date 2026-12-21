@@ -208,12 +208,24 @@ describe('the document of the record', () => {
     expect(parseJournalFile(JSON.parse(JSON.stringify(file)))).toEqual(file);
   });
 
+  it('is read back for a renaming as well as for a sorting', () => {
+    const file: JournalFile = {
+      version: 1,
+      batches: [batch('b1', 5, { kind: 'rename' }), batch('b2', 6, { kind: 'organize' })],
+    };
+    expect(parseJournalFile(JSON.parse(JSON.stringify(file)))).toEqual(file);
+  });
+
   it.each([
     ['another version', { version: 2, batches: [] }],
     ['a batch without moves', { version: 1, batches: [{ id: 'b', at: 1 }] }],
     [
       'a state that nobody writes',
       { version: 1, batches: [batch('b', 1, { state: 'lost' as never })] },
+    ],
+    [
+      'a kind of change that nobody makes',
+      { version: 1, batches: [batch('b', 1, { kind: 'delete' as never })] },
     ],
     ['not an object', 'text'],
   ])('is refused when it is %s, which a store takes for a bad file', (_name, raw) => {

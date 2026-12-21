@@ -3,6 +3,8 @@
  * the disks and the programs is real, and the helper that closes a program is tried on windows of our own (the throw-away form), never on a program of the user's.
  * Switched on by `npm run verify:windows`. What a person must still do is in docs/WINDOWS-VERIFICATION.md.
  */
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { cpus, hostname, networkInterfaces, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -199,6 +201,105 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       /\\Device|Harddisk|C:\\|The previous system shutdown|has rebooted from a bugcheck/i,
     );
   }, 180_000);
+
+  it('[DO-08] reads what starts with Windows under Windows PowerShell 5.1: the Run keys and the Startup folders of this PC, each entry by its name with the program that it starts and whether it is on, and not a command, a path or an argument', async () => {
+    const reading = await collectors.startup(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { items, unread, cut, gaps } = reading.data;
+    expect(gaps, 'a place could not be read').toEqual([]);
+    expect(unread, 'a place could not be read').toEqual([]);
+    expect(cut, 'a place has more entries than the doctor reads').toEqual([]);
+    for (const item of items) {
+      // The entry of a Startup folder is a file: nothing is made of what a shortcut points at. (A state that is not known is the doctor's safe answer for an approval that it does not understand, and is for a person to compare with Task Manager.)
+      if (item.source.startsWith('folder-')) expect(item.program, item.source).toBeNull();
+    }
+    // The raw reply: the fields of an entry and no more, and a program that is a file name and never a path.
+    const raw = (await runner.run(
+      'doctor-startup',
+      { MaxPerSource: 40 },
+      { signal, timeoutMs: 90_000 },
+    )) as { items: Array<Record<string, string | null>> } & Record<string, unknown>;
+    expect(Object.keys(raw).sort()).toEqual(['cut', 'gaps', 'items', 'takenAt', 'unread']);
+    for (const item of raw.items) {
+      expect(Object.keys(item).sort()).toEqual(['name', 'pin', 'program', 'source', 'state']);
+      expect(item['program'] ?? '').not.toMatch(/[\\/]/);
+      expect((item['name'] ?? '').length).toBeLessThanOrEqual(64);
+      // The identity of an entry that may be turned off is a name in hex, the kind, a hash of the command and how it was approved: no command, no path.
+      if (item['pin'] != null) {
+        expect(JSON.stringify(item['pin'])).toMatch(
+          /^\{"n":"(?:[0-9a-f]{2})+","k":"[se]","h":"[0-9a-f]{64}","p":"(?:none|[0-9a-f]{24})"\}$/,
+        );
+      }
+    }
+  }, 180_000);
+
+  // DO-08 (the fix): the one change that the doctor makes to what starts with Windows, tried on a value of its own that is made for the test and removed after, never on an entry of the user's.
+  it('[DO-08] turns off an entry of its own with the helper under Windows PowerShell 5.1: a throw-away value in the Run key of this account is read with an identity, turned off, reads as off in the key of approvals as Task Manager keeps it, is refused when its command changed, and both values are removed', async () => {
+    const name = `BeekeeperDoctorTest-${randomUUID()}`;
+    const command = 'C:\\Windows\\System32\\notepad.exe';
+    const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+    const APPROVED =
+      'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+    const hexName = Buffer.from(name, 'utf8').toString('hex');
+    const shell = (script: string): string => {
+      const done = spawnSync(
+        WINDOWS_POWERSHELL,
+        [...WINDOWS_POWERSHELL_FLAGS, '-Command', script],
+        { encoding: 'utf8', timeout: 60_000 },
+      );
+      if (done.status !== 0) {
+        throw new Error(
+          `PowerShell ended with ${String(done.status)}: ${done.stderr}${done.stdout}`,
+        );
+      }
+      return done.stdout.trim();
+    };
+    /** The approval as the key of approvals has it, as hex; none when there is no value. */
+    const approval = (): string =>
+      shell(
+        `$v = (Get-ItemProperty -Path '${APPROVED}' -Name '${name}' -ErrorAction SilentlyContinue).'${name}'; if ($null -eq $v) { 'none' } else { [System.BitConverter]::ToString($v).Replace('-', '').ToLower() }`,
+      );
+    const identityOf = async () => {
+      const reading = await collectors.startup(signal);
+      if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+      return reading.data.items.find((item) => item.identity?.hexName === hexName);
+    };
+    try {
+      shell(`Set-ItemProperty -Path '${RUN}' -Name '${name}' -Value '${command}'`);
+      const entry = await identityOf();
+      expect(entry, 'the doctor made no identity of the throw-away entry').toBeDefined();
+      expect(entry?.state).toBe('on');
+      const identity = entry?.identity;
+      if (identity == null) throw new Error('no identity');
+      expect(identity.valueKind).toBe('string');
+      expect(identity.prior).toBe('none');
+      const request = { source: 'run-user', ...identity } as const;
+
+      expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'turned-off' });
+      // Twelve bytes, the first of them 03: what Task Manager shows as disabled.
+      expect(approval()).toMatch(/^03[0-9a-f]{22}$/);
+      expect((await identityOf())?.state, 'the reading says that it is off now').toBe('off');
+      // The entry itself was not touched.
+      expect(shell(`(Get-ItemProperty -Path '${RUN}' -Name '${name}').'${name}'`)).toBe(command);
+      expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'already-off' });
+
+      // The command changed since it was looked at, and the entry is on again: it is not the entry that was looked at, and nothing is written.
+      shell(
+        `Remove-ItemProperty -Path '${APPROVED}' -Name '${name}'; Set-ItemProperty -Path '${RUN}' -Name '${name}' -Value 'C:\\Windows\\System32\\calc.exe'`,
+      );
+      expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'changed' });
+      expect(approval()).toBe('none');
+    } finally {
+      shell(
+        `Remove-ItemProperty -Path '${RUN}' -Name '${name}' -ErrorAction SilentlyContinue; Remove-ItemProperty -Path '${APPROVED}' -Name '${name}' -ErrorAction SilentlyContinue`,
+      );
+    }
+    // Both values are gone.
+    expect(shell(`(Get-ItemProperty -Path '${RUN}' -ErrorAction SilentlyContinue).'${name}'`)).toBe(
+      '',
+    );
+    expect(approval()).toBe('none');
+  }, 240_000);
 
   it('[WIN-HELPERS] says the same of the helpers that the scripts share under Windows PowerShell 5.1 as under PowerShell 7: numbers with a point, one word for why, a name as hexadecimal', () => {
     const out = runHelperCases({

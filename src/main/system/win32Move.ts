@@ -3,7 +3,9 @@
  * new name is flushed. Node's own rename (libuv's `fs__rename`) is the same call without the second flag, and a flush of the file that follows it does not flush the entry of the folder that records the rename, so a
  * power loss soon after could bring back the file that was there before. Windows' own words for the flag are narrower than that, though: it "guarantees that a move performed as a copy and delete operation is
  * flushed to disk", and the replace of a file in its own folder is no such move but a change of the entry of the folder. So the folder is opened (CreateFileW with FILE_FLAG_BACKUP_SEMANTICS, and write access, which
- * Windows asks for to flush a handle), flushed (FlushFileBuffers) and closed, as a folder is flushed where Node can open one, and the move is on the disk when both are done. Where there is no such move (off
+ * Windows asks for to flush a handle), flushed (FlushFileBuffers) and closed, as a folder is flushed where Node can open one, and the move is on the disk when both are done. A folder that Windows will not open for
+ * writing, or not flush, for what it is (the access is refused, the volume has no such request) is one that has no flush to give: the write is kept as the move left it, and not said to be unknown, for the file is
+ * in place, and Windows does not promise that a flush of the handle of a folder puts its entry on the disk where it does open one. Where there is no such move (off
  * Windows, or where the native module cannot be loaded or bound) nothing is given, and the one who asks goes on with the rename and the flush of the file, which is the most that Node alone can do.
  *
  * The last error of Windows is read with GetLastError, which is bound through koffi like the move, and not with `koffi.errno()`: that one is the `errno` of the C library, which MoveFileExW does not
@@ -14,10 +16,19 @@ import { win32 } from 'node:path';
 import { loadKoffi, type KoffiLike, type KoffiLoader } from './win32';
 
 /**
+ * What the move says of the folder that holds the new name: it was flushed, or Windows gave no flush of it (the access to it for writing was refused, or the volume has no such request: see
+ * `NO_FLUSH_OF_THIS_FOLDER`) and the write is kept as the move left it. A check on a PC says which of the two a PC gives.
+ */
+export type FolderFlush = 'flushed' | 'not-offered';
+
+/**
  * Puts the file `from` over the file `to` and returns when that is on the disk. What it throws carries a `code`, as the errors of Node's file system do. A `MovedButNotFlushed` is the one thing that it throws
- * once the file is in place: the move was made, and it is not known that it is on the disk.
+ * once the file is in place: the move was made, and it is not known that it is on the disk. Whoever puts a file in place asks for no more than this.
  */
 export type DurableMove = (from: string, to: string) => void;
+
+/** The move that Windows gives (`durableMoveOver`): it also says whether the folder was flushed, which a check of Windows writes down and the files that use the move do not ask. */
+export type ReportingMove = (from: string, to: string) => FolderFlush;
 
 /**
  * The move was made and the folder that holds the new name could not be flushed: the file is in place (the old one is gone), and it is not known that the move is on the disk. Whoever put the file in place says
@@ -118,6 +129,24 @@ const ERROR_PATH_NOT_FOUND = 3;
 const ERROR_ACCESS_DENIED = 5;
 const ERROR_SHARING_VIOLATION = 32;
 const ERROR_LOCK_VIOLATION = 33;
+const ERROR_INVALID_FUNCTION = 1;
+const ERROR_NOT_SUPPORTED = 50;
+const ERROR_INVALID_PARAMETER = 87;
+const ERROR_CALL_NOT_IMPLEMENTED = 120;
+
+/**
+ * What Windows answers when a folder is not opened for a flush, or not flushed, for what the folder is or where it is and not for a fault of the disk: the access is refused (a folder that the user may put a file in
+ * and still not open for writing, an ACL that gives no right to write its attributes, a share), or the volume has no such request (a share, a volume that is not NTFS). A folder like that has no flush to give, and the
+ * move that was made is all that can be asked of it: the file is in place, and a power loss is as much of a risk as it is where the folder is flushed, for Windows does not promise either way that the entry of a folder
+ * is on the disk when a handle of it is flushed. So the write is kept as the move left it (see `flushFolder`).
+ */
+const NO_FLUSH_OF_THIS_FOLDER: ReadonlySet<number> = new Set([
+  ERROR_INVALID_FUNCTION,
+  ERROR_ACCESS_DENIED,
+  ERROR_NOT_SUPPORTED,
+  ERROR_INVALID_PARAMETER,
+  ERROR_CALL_NOT_IMPLEMENTED,
+]);
 
 /**
  * The code that Node's file system gives for an error number of Windows (the ones that it gives for a rename that a program that has the file open refuses), so that the waits for such a program are
@@ -142,8 +171,12 @@ function failure(code: string, message: string): NodeJS.ErrnoException {
   return Object.assign(new Error(message), { code });
 }
 
-/** The folder is not known to be flushed: the Windows error number is told, and no path. */
-function unflushed(error: number, what: string): MovedButNotFlushed {
+/**
+ * The folder is not known to be flushed, for what Windows said: the number of the error is told, and no path. A folder that Windows gives no flush of (`NO_FLUSH_OF_THIS_FOLDER`) is no failure, and gives nothing: what
+ * a refusal of the open for writing says is that there is no flush to be had here, and says nothing of the file, which the move has put in place.
+ */
+function unflushed(error: number, what: string): MovedButNotFlushed | null {
+  if (NO_FLUSH_OF_THIS_FOLDER.has(error)) return null;
   return new MovedButNotFlushed(
     codeOfWin32Error(error),
     `${what} (the Windows error ${String(error)})`,
@@ -151,10 +184,12 @@ function unflushed(error: number, what: string): MovedButNotFlushed {
 }
 
 /**
- * Opens the folder, flushes it and closes it, so that the entry that the move changed is on the disk. Whatever goes wrong (the folder cannot be opened, or flushed, or a call is not there) is one thing: the move was
- * made, and it is not known to be on the disk. The error of Windows is read right after the call that failed and before the handle is closed, which would leave its own.
+ * Opens the folder, flushes it and closes it, so that the entry that the move changed is on the disk where Windows gives that. A folder that Windows gives no flush of (the open for writing, or the flush, is refused, or
+ * the volume has no such request: see `NO_FLUSH_OF_THIS_FOLDER`) is no failure, and the move that was made is kept as it is: or every write would be said not to be known to be kept, on every PC where the folder
+ * cannot be opened so, and the file is in place. Whatever else goes wrong (the disk says that it could not, or a call is not there) is one thing: the move was made, and it is not known to be on the disk. The error
+ * of Windows is read right after the call that failed and before the handle is closed, which would leave its own.
  */
-function flushFolder(native: Win32Durable, folder: string): void {
+function flushFolder(native: Win32Durable, folder: string): FolderFlush {
   try {
     const handle = native.createFileW(
       win32.toNamespacedPath(folder),
@@ -166,12 +201,20 @@ function flushFolder(native: Win32Durable, folder: string): void {
       0,
     );
     if (handle === INVALID_HANDLE_VALUE) {
-      throw unflushed(native.getLastError(), 'the folder could not be opened to be flushed');
+      const failed = unflushed(
+        native.getLastError(),
+        'the folder could not be opened to be flushed',
+      );
+      if (failed !== null) throw failed;
+      return 'not-offered';
     }
     try {
       if (native.flushFileBuffers(handle) === 0) {
-        throw unflushed(native.getLastError(), 'the folder could not be flushed');
+        const failed = unflushed(native.getLastError(), 'the folder could not be flushed');
+        if (failed !== null) throw failed;
+        return 'not-offered';
       }
+      return 'flushed';
     } finally {
       try {
         native.closeHandle(handle);
@@ -187,9 +230,9 @@ function flushFolder(native: Win32Durable, folder: string): void {
 
 /**
  * The move over the raw calls. The paths go in their long form (`\\?\`), as Node's own calls send them, so that a path of more than 260 characters is no path that cannot be named. The error carries the
- * code and the number of Windows and no path. Once the move is made the folder that holds the new name is flushed, and what goes wrong then is a `MovedButNotFlushed`.
+ * code and the number of Windows and no path. Once the move is made the folder that holds the new name is flushed, and what goes wrong then (but a folder that gives no flush, which is no failure) is a `MovedButNotFlushed`.
  */
-export function durableMoveOver(native: Win32Durable): DurableMove {
+export function durableMoveOver(native: Win32Durable): ReportingMove {
   return (from, to) => {
     if (from.includes('\0') || to.includes('\0')) {
       throw failure('EINVAL', 'a path with a zero in it is no path that can be moved');
@@ -199,10 +242,7 @@ export function durableMoveOver(native: Win32Durable): DurableMove {
       win32.toNamespacedPath(to),
       MOVE_FLAGS,
     );
-    if (moved !== 0) {
-      flushFolder(native, win32.dirname(to));
-      return;
-    }
+    if (moved !== 0) return flushFolder(native, win32.dirname(to));
     // Read at once: anything that is called before it may change it.
     const error = native.getLastError();
     throw failure(
@@ -213,7 +253,7 @@ export function durableMoveOver(native: Win32Durable): DurableMove {
 }
 
 /** What gives the move: it loads the native module when it is first asked, and gives nothing when that cannot be done. */
-export type DurableMoveSource = () => Promise<DurableMove | undefined>;
+export type DurableMoveSource = () => Promise<ReportingMove | undefined>;
 
 export interface DurableMoveOptions {
   /** Default: this machine's. */
@@ -229,14 +269,14 @@ export interface DurableMoveOptions {
  */
 export function createDurableMove(options: DurableMoveOptions = {}): DurableMoveSource | undefined {
   if ((options.platform ?? process.platform) !== 'win32') return undefined;
-  const bind = async (): Promise<DurableMove | undefined> => {
+  const bind = async (): Promise<ReportingMove | undefined> => {
     try {
       return durableMoveOver(bindWin32Durable(await (options.load ?? loadKoffi)()));
     } catch {
       return undefined;
     }
   };
-  let loading: Promise<DurableMove | undefined> | null = null;
+  let loading: Promise<ReportingMove | undefined> | null = null;
   return () => {
     loading ??= bind();
     return loading;

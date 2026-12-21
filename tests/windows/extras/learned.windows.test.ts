@@ -231,6 +231,64 @@ describe.skipIf(!enabled)('what Beekeeper learned, on the real file system of Wi
     expect(again.preferred('office', offered)).toBeNull();
   });
 
+  it('[ME-13] tidies what was learned in the two files: the old task is folded into the totals of its month and the old app is forgotten, and a program made again over the folder reads the same', async () => {
+    const dir = join(scratch(), 'learned');
+    const day = 86_400_000;
+    const longAgo = 1_700_000_000_000;
+    const today = longAgo + 100 * day;
+    const store = storeOver(dir);
+    const service = new LearnedService(store, { now: () => today });
+    const counters = new UsageCounters({
+      store,
+      places: () => [],
+      logger: silentLogger,
+      now: () => longAgo,
+    });
+    counters.appOpened(counters.begin(), {
+      key: 'old editor',
+      name: 'Old Editor',
+      kind: 'shortcut',
+    });
+    await store.idle();
+    await service.recordOutcome({ ...outcome(1), at: today }, service.ticket());
+    await service.recordOutcome({ ...outcome(2), at: longAgo }, service.ticket());
+
+    expect(await service.tidy()).toEqual({
+      ok: true,
+      did: { folded: 1, apps: 1, picks: 0, folders: 0, months: 0 },
+    });
+    expect(readdirSync(dir).sort(), 'what the folder holds').toEqual(['memory.bin', 'memory.key']);
+    const bin = readFileSync(join(dir, 'memory.bin'));
+    for (const word of ['expired-apps', 'folded', 'Old Editor', 'old editor']) {
+      expect(bin.includes(Buffer.from(word)), `"${word}" in clear`).toBe(false);
+    }
+    // The program is made again over the same folder.
+    const again = storeOver(dir).view();
+    expect(again.state).toBe('ready');
+    expect(again.value.outcomes.map((one) => one.id)).toEqual(['verify-task-0001']);
+    expect(again.value.rollups).toHaveLength(1);
+    expect(again.value.rollups[0]).toMatchObject({ failed: 0, succeeded: 1 });
+    expect(usageOf(again.value).apps).toEqual([]);
+    expect(again.value.log.map((line) => line.action)).toEqual(['folded', 'expired-apps']);
+    expect(again.value.consolidatedAt).toBe(today);
+    expect(await service.forget('log')).toEqual({ ok: true });
+    expect(storeOver(dir).view().value.log).toEqual([]);
+  });
+
+  manualCheck(
+    '[ME-13] the daily tidying runs by itself in the packaged app, and what it did is listed',
+    {
+      steps: [
+        'In Settings > Memory switch "Learn from how I use Beekeeper" on. Say `open notepad` once (close Notepad), so that something is learned. Under **Tidying up** the page says "Not tidied yet." and "Nothing has been tidied yet."',
+        'Quit Beekeeper from its tray icon and start it again. Do not open Settings. Wait three minutes, then open Settings > Memory.',
+        'Press **Tidy up now**, answer the question with **Tidy up**, and look under the button.',
+        'Switch "Learn from how I use Beekeeper" off, press **Show what was learned**, and look at **Tidying up**.',
+      ],
+      expected:
+        '"Last tidied" shows a time a few minutes ago after the restart (the timer looked two minutes after the start and tidied, though nothing was old), the button says "Nothing needed tidying." right under it and keeps the focus, no line is added to the list for a tidying that did nothing, and with learning off the page offers no tidying. Memories that you asked Beekeeper to keep are as they were.',
+    },
+  );
+
   manualCheck(
     '[ME-07] the browser that was suggested is kept by the memory, sealed by Windows, and is opened by "open my browser" after a restart',
     {

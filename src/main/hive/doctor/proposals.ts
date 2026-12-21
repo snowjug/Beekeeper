@@ -18,9 +18,13 @@ export const DASHBOARD_SCOPE: Scope = 'dashboard';
 /** The offers belong to the request and not to the task that made them: what a bee found and offered is the Queen's to take up, in the same request. */
 export const taskScope = (taskId: string): Scope => `task:${rootTaskId(taskId)}`;
 
+/** Which kind of check made an offer: a newer check of a group voids the standing offers of that group, and no other (a check of the PC does not void what a check of the startup entries offered). */
+export type OfferGroup = 'pc' | 'startup';
+
 export interface Proposal extends ProposalDraft {
   readonly id: string;
   readonly scope: Scope;
+  readonly group: OfferGroup;
   /** Which reading of the scope made it: the first is 1. */
   readonly generation: number;
   readonly createdAt: number;
@@ -88,6 +92,7 @@ function redacted(proposal: Proposal): Proposal {
     id: proposal.id,
     kind: proposal.kind,
     scope: proposal.scope,
+    group: proposal.group,
     generation: proposal.generation,
     createdAt: proposal.createdAt,
     expiresAt: proposal.expiresAt,
@@ -105,31 +110,40 @@ export class ProposalBook {
 
   constructor(private readonly deps: ProposalBookDeps) {}
 
-  /** Makes offers of the drafts, in a new reading of the scope: what it offered before, and nobody took up, is voided. */
-  offer(scope: Scope, drafts: readonly ProposalDraft[]): Proposal[] {
+  /**
+   * Makes offers of the drafts, in a new reading of the scope: what its group offered before, and nobody took up, is voided (the offers of the other group stand). Room is made first (see
+   * `room`) and no more offers are made than fit, the first of the drafts, so that every offer that is told of is in the book.
+   */
+  offer(scope: Scope, drafts: readonly ProposalDraft[], group: OfferGroup = 'pc'): Proposal[] {
     const state = this.stateOf(scope);
     state.generation += 1;
     for (const entry of state.entries.values()) {
-      if (entry.status === 'offered') this.end(entry, 'voided');
+      if (entry.status === 'offered' && entry.proposal.group === group) this.end(entry, 'voided');
     }
-    return this.make(scope, state, drafts);
+    return this.make(scope, state, group, drafts.slice(0, this.room(state, drafts.length)));
   }
 
   /** Adds an offer to the reading that the scope has, and voids nothing: what follows from a fix that was done (forcing a program that did not close). */
-  add(scope: Scope, draft: ProposalDraft): Proposal | undefined {
+  add(scope: Scope, draft: ProposalDraft, group: OfferGroup = 'pc'): Proposal | undefined {
     const state = this.scopes.get(scope);
-    if (state === undefined || state.generation === 0) return undefined;
-    return this.make(scope, state, [draft])[0];
+    if (state === undefined || state.generation === 0 || this.room(state, 1) < 1) return undefined;
+    return this.make(scope, state, group, [draft])[0];
   }
 
-  private make(scope: Scope, state: ScopeState, drafts: readonly ProposalDraft[]): Proposal[] {
+  private make(
+    scope: Scope,
+    state: ScopeState,
+    group: OfferGroup,
+    drafts: readonly ProposalDraft[],
+  ): Proposal[] {
     const now = this.deps.now();
-    const made = drafts.map((draft) => {
+    return drafts.map((draft) => {
       state.counter += 1;
       const proposal: Proposal = deepFreeze({
         ...structuredClone(draft),
         id: `f${state.counter.toString()}`,
         scope,
+        group,
         generation: state.generation,
         createdAt: now,
         expiresAt: now + this.deps.lifetimeMs,
@@ -137,8 +151,6 @@ export class ProposalBook {
       state.entries.set(proposal.id, { proposal, status: 'offered' });
       return proposal;
     });
-    this.trim(state);
-    return made;
   }
 
   /** The offer of this id in this scope, as it was made while it stands; once it is over only that it was is left of it (see `redacted`). Nothing for an id that this scope never made, whatever another scope has. */
@@ -267,10 +279,21 @@ export class ProposalBook {
     return created;
   }
 
-  private trim(state: ScopeState): void {
-    for (const [id, entry] of state.entries) {
-      if (state.entries.size <= MAX_OFFERS_PER_SCOPE) break;
-      if (entry.status !== 'applying') state.entries.delete(id);
+  /**
+   * Makes room for the offers that are about to be made, and says how many of them fit (at most `MAX_OFFERS_PER_SCOPE` are kept in a scope): what is over (voided, expired, settled) is
+   * let go first, the oldest first, and then the oldest of what still stands, so that a scope that checks one group again and again does not push out the standing offers of the other
+   * while it keeps the voided ones. What is being applied is never let go.
+   */
+  private room(state: ScopeState, wanted: number): number {
+    const fits = Math.min(wanted, MAX_OFFERS_PER_SCOPE);
+    for (const standing of [false, true]) {
+      for (const [id, entry] of state.entries) {
+        if (state.entries.size + fits <= MAX_OFFERS_PER_SCOPE) break;
+        const status = this.live(entry);
+        if (status === 'applying' || (status === 'offered') !== standing) continue;
+        state.entries.delete(id);
+      }
     }
+    return Math.max(0, Math.min(fits, MAX_OFFERS_PER_SCOPE - state.entries.size));
   }
 }

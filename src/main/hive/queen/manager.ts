@@ -921,8 +921,9 @@ export class TaskManager {
         view.notice = event.text;
         break;
       case 'step-started': {
-        // A step of the Queen's own that is a tool call (not the check of the result, which is no call) is counted against the cap of the task, with those of her bees.
-        if (event.tool !== 'check') {
+        // A step of the Queen's own that is a tool call (not the check of the result, which is no call, and which says so: a call that a model makes is counted whatever name it gives it) is counted
+        // against the cap of the task, with those of her bees.
+        if (event.check !== true) {
           if (event.agent === undefined) run.queenCalls += 1;
           else run.beeCalls += 1;
         }

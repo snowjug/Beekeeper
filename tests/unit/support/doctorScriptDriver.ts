@@ -114,6 +114,8 @@ const CASES = [
   "$out.proxyEmptyServer = ConvertTo-ProxyWord 1 '' $null",
   "$out.proxyBlankScript = ConvertTo-ProxyWord $null $null '  '",
   '$out.gapNotSupported = Get-GapCode ([System.PlatformNotSupportedException]::new("x"))',
+  // A key that the account may not open is a refusal by security and not one of access: both are "Windows did not allow it".
+  '$out.gapSecurity = Get-GapCode ([System.Security.SecurityException]::new("x"))',
   // The internet checks: how the answers of a router are summed up (the middle one, and what was lost), which gateway is asked, and a name that is looked up (one of this machine,
   // and one that is too long to be a name, which fails before anything is asked of anyone).
   '$out.pingSome = Get-PingSummary @(3, 4, $null, 5)',
@@ -218,6 +220,94 @@ const CASES = [
   '$out.readNone = @($none).Count',
   '$script:mode = "denied"',
   'try { [void](Read-WatchedEvents @{ Provider = "disk"; Ids = @(7) } $d1 50); $out.readDenied = "no error" } catch { $out.readDenied = Get-GapCode $_.Exception }',
+  // What starts with Windows (DO-08): the program that a command starts is the file name when that is certain and none otherwise; whether an entry is on comes from the first byte of its approval;
+  // and the files of a Startup folder are the files, by name, without desktop.ini. The commands are written here, so that the cases do not depend on the machine that they run on.
+  '$progs = [ordered]@{}',
+  String.raw`$progs.quoted = Get-StartupProgram '"C:\Program Files (x86)\Steam\steam.exe" -silent'`,
+  String.raw`$progs.quotedArgs = Get-StartupProgram '"C:\Users\ana\AppData\Roaming\Spotify\Spotify.exe" --minimized --autostart'`,
+  String.raw`$progs.bare = Get-StartupProgram 'C:\Windows\System32\SecurityHealthSystray.exe'`,
+  String.raw`$progs.bareArgs = Get-StartupProgram 'C:\Users\ana\AppData\Local\Viber\Viber.exe StartMinimized'`,
+  String.raw`$progs.variable = Get-StartupProgram '%LOCALAPPDATA%\Microsoft\OneDrive\OneDrive.exe /background'`,
+  String.raw`$progs.blanks = Get-StartupProgram 'C:\Program Files\Foo\foo.exe -x'`,
+  String.raw`$progs.upper = Get-StartupProgram 'C:\apps\FOO.EXE'`,
+  String.raw`$progs.slashes = Get-StartupProgram 'C:/x/y/zoom.exe'`,
+  String.raw`$progs.unc = Get-StartupProgram '\\server\share\tool.exe'`,
+  String.raw`$progs.noPath = Get-StartupProgram 'notepad.exe'`,
+  String.raw`$progs.spaceName = Get-StartupProgram '"C:\Program Files\My App\my app.exe"'`,
+  String.raw`$progs.leading = Get-StartupProgram '   "C:\apps\foo.exe"'`,
+  String.raw`$progs.afterQuote = Get-StartupProgram '"C:\apps\foo.exe"x'`,
+  String.raw`$progs.cmd = Get-StartupProgram 'cmd.exe /c start foo'`,
+  String.raw`$progs.cmdQuoted = Get-StartupProgram '"C:\Windows\System32\cmd.exe" /c "C:\apps\spotify.exe"'`,
+  String.raw`$progs.powershell = Get-StartupProgram 'powershell.exe -File x.ps1'`,
+  String.raw`$progs.update = Get-StartupProgram 'C:\Users\ana\AppData\Local\Discord\Update.exe --processStart Discord.exe'`,
+  String.raw`$progs.rundll = Get-StartupProgram 'C:\Windows\System32\rundll32.exe x.dll,Go'`,
+  String.raw`$progs.browser = Get-StartupProgram '"C:\Program Files\Google\Chrome\Application\chrome.exe" --app=https://x'`,
+  String.raw`$progs.script = Get-StartupProgram 'wscript.exe x.vbs'`,
+  String.raw`$progs.batch = Get-StartupProgram 'C:\apps\run.bat'`,
+  String.raw`$progs.backup = Get-StartupProgram 'C:\apps\tool.exe.bak'`,
+  String.raw`$progs.openQuote = Get-StartupProgram '"C:\apps\foo.exe -silent'`,
+  String.raw`$progs.openQuoteExe = Get-StartupProgram '"C:\apps\foo.exe'`,
+  String.raw`$progs.emptyQuotes = Get-StartupProgram '""'`,
+  String.raw`$progs.spaceBeforeQuote = Get-StartupProgram '"C:\apps\foo.exe "'`,
+  "$progs.empty = Get-StartupProgram ''",
+  "$progs.blank = Get-StartupProgram '   '",
+  '$progs.nothing = Get-StartupProgram $null',
+  '$progs.number = Get-StartupProgram 123',
+  String.raw`$progs.long = Get-StartupProgram ('"C:\' + ('a' * 1100) + '\foo.exe"')`,
+  String.raw`$progs.longName = Get-StartupProgram ('C:\apps\' + ('a' * 70) + '.exe')`,
+  String.raw`$progs.longestName = Get-StartupProgram ('C:\apps\' + ('a' * 64) + '.exe')`,
+  '$out.progs = $progs',
+  '$states = [ordered]@{}',
+  '$states.none = ConvertTo-ApprovalState $null',
+  '$states.two = ConvertTo-ApprovalState ([byte[]](2,0,0,0,0,0,0,0,0,0,0,0))',
+  '$states.six = ConvertTo-ApprovalState ([byte[]](6,0,0,0,0,0,0,0,0,0,0,0))',
+  '$states.three = ConvertTo-ApprovalState ([byte[]](3,0,0,0,1,2,3,4,5,6,7,8))',
+  '$states.seven = ConvertTo-ApprovalState ([byte[]](7,0,0,0,0,0,0,0,0,0,0,0))',
+  '$states.zero = ConvertTo-ApprovalState ([byte[]](0,0,0,0))',
+  '$states.one = ConvertTo-ApprovalState ([byte[]](1,0,0,0))',
+  '$states.four = ConvertTo-ApprovalState ([byte[]](4,0,0,0))',
+  '$states.high = ConvertTo-ApprovalState ([byte[]](255,0,0,0))',
+  '$states.empty = ConvertTo-ApprovalState ([byte[]]@())',
+  "$states.text = ConvertTo-ApprovalState 'text'",
+  '$states.number = ConvertTo-ApprovalState 2',
+  '$out.states = $states',
+  // What a change to an entry of the own list is held to (DO-08): the fingerprint of a command is the SHA-256 of its strict UTF-8 (a lone surrogate has none: the lax encoder turns it into the
+  // replacement character, and two commands would be one), the approval as it was is "none" or its twelve bytes (and nothing for an approval that is not on, or not bytes), and what is
+  // written to turn an entry off is the twelve bytes that Task Manager writes.
+  "$out.fpAbc = Get-CommandFingerprint 'abc'",
+  "$out.fpEmpty = Get-CommandFingerprint ''",
+  "$out.fpLone = $null -eq (Get-CommandFingerprint ('a' + [string][char]0xD800))",
+  "$out.fpReplacement = [bool]((Get-CommandFingerprint ('a' + [string][char]0xFFFD)) -cmatch '^[0-9a-f]{64}$')",
+  "$out.priorNone = Get-ApprovalPrior @{} 'x'",
+  "$out.priorTwo = Get-ApprovalPrior @{ x = ([byte[]](2,10,11,12,0,0,0,0,0,0,0,0)) } 'X'",
+  "$out.priorSix = Get-ApprovalPrior @{ x = ([byte[]](6,0,0,0,0,0,0,0,0,0,0,0)) } 'x'",
+  "$out.priorOff = $null -eq (Get-ApprovalPrior @{ x = ([byte[]](3,0,0,0,0,0,0,0,0,0,0,0)) } 'x')",
+  "$out.priorUnknown = $null -eq (Get-ApprovalPrior @{ x = ([byte[]](4,0,0,0,0,0,0,0,0,0,0,0)) } 'x')",
+  "$out.priorShort = $null -eq (Get-ApprovalPrior @{ x = ([byte[]](2,0,0,0)) } 'x')",
+  "$out.priorMarker = $null -eq (Get-ApprovalPrior @{ x = 'DWord' } 'x')",
+  "$out.priorNull = $null -eq (Get-ApprovalPrior @{ x = $null } 'x')",
+  "$off = New-ApprovalOff 'none'",
+  '$out.offType = $off.GetType().Name',
+  '$out.offLength = $off.Length',
+  '$out.offHead = (ConvertTo-HexBytes $off).Substring(0, 8)',
+  '$out.offUnixMs = [long]([System.BitConverter]::ToInt64($off, 4) / 10000) - 11644473600000',
+  "$kept = New-ApprovalOff '020a0b0c0000000000000000'",
+  '$out.offKept = (ConvertTo-HexBytes $kept).Substring(0, 8)',
+  "$folder = Join-Path ([System.IO.Path]::GetTempPath()) ('bk-startup-' + [guid]::NewGuid().ToString('N'))",
+  '[void][System.IO.Directory]::CreateDirectory($folder)',
+  "foreach ($n in @('b.lnk', 'A.url', 'c.exe', 'Z.lnk', 'desktop.ini', 'Desktop.INI')) { [System.IO.File]::WriteAllText([System.IO.Path]::Combine($folder, $n), 'x') }",
+  "[void][System.IO.Directory]::CreateDirectory([System.IO.Path]::Combine($folder, 'sub'))",
+  "[System.IO.File]::WriteAllText([System.IO.Path]::Combine($folder, 'sub', 'inner.lnk'), 'x')",
+  '$files = Get-StartupFolderFiles $folder 10',
+  '$out.folderType = $files.GetType().Name',
+  '$out.folder = @($files)',
+  '$capped = Get-StartupFolderFiles $folder 2',
+  '$out.folderCapped = @($capped)',
+  "$absent = Get-StartupFolderFiles ([System.IO.Path]::Combine($folder, 'missing')) 10",
+  '$out.folderMissing = @($absent).Count',
+  "$nowhere = Get-StartupFolderFiles '' 10",
+  '$out.folderNoPath = @($nowhere).Count',
+  'Remove-Item -LiteralPath $folder -Recurse -Force',
   '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
 ];
 
@@ -608,6 +698,116 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       expect(found.ms).toBeGreaterThanOrEqual(0);
       expect(out['lookupLostOk']).toBe(false);
       expect(JSON.parse(out['lookupLost'] as string)).toEqual({ result: 'failed', ms: null });
+    },
+  },
+  {
+    name: 'tell the program that a command of a startup entry starts only when that is certain (the file name of a path in quotes, or without blanks, that ends in .exe), and none for what is not',
+    check: (out) => {
+      expect(out['progs']).toEqual({
+        quoted: 'steam',
+        quotedArgs: 'Spotify',
+        bare: 'SecurityHealthSystray',
+        bareArgs: 'Viber',
+        // A name in a variable is not expanded: only the file name is used.
+        variable: 'OneDrive',
+        // Blanks and no quotes: a command that Windows itself tries one way after another is no certainty.
+        blanks: null,
+        upper: 'FOO',
+        slashes: 'zoom',
+        unc: 'tool',
+        noPath: 'notepad',
+        spaceName: 'my app',
+        leading: 'foo',
+        // What follows the closing quote is what the program is given, and is not looked at.
+        afterQuote: 'foo',
+        // A program that starts other programs, a launcher, a browser and a script host say nothing of which program they start.
+        cmd: null,
+        cmdQuoted: null,
+        powershell: null,
+        update: null,
+        rundll: null,
+        browser: null,
+        script: null,
+        // What is not a program, an open quote, a path that does not end where it should, nothing, and what is too long.
+        batch: null,
+        backup: null,
+        openQuote: null,
+        openQuoteExe: null,
+        emptyQuotes: null,
+        spaceBeforeQuote: null,
+        empty: null,
+        blank: null,
+        nothing: null,
+        number: null,
+        long: null,
+        longName: null,
+        longestName: 'a'.repeat(64),
+      });
+    },
+  },
+  {
+    name: 'tell whether Windows has an entry on from the first byte of its approval: 2 and 6 are on, 3 and 7 are off, no value is on, and any other byte or shape is not known (never on or off)',
+    check: (out) => {
+      expect(out['states']).toEqual({
+        none: 'on',
+        two: 'on',
+        six: 'on',
+        three: 'off',
+        seven: 'off',
+        zero: 'unknown',
+        one: 'unknown',
+        four: 'unknown',
+        high: 'unknown',
+        empty: 'unknown',
+        text: 'unknown',
+        number: 'unknown',
+      });
+    },
+  },
+  {
+    name: 'make the fingerprint of a command from its strict UTF-8: a command that is not UTF-8 has none, and no two commands are one (a lone surrogate and the replacement character are not alike)',
+    check: (out) => {
+      expect(out['fpAbc']).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+      expect(out['fpEmpty']).toBe(
+        'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855',
+      );
+      expect(out['fpLone']).toBe(true);
+      expect(out['fpReplacement']).toBe(true);
+    },
+  },
+  {
+    name: 'say how an entry was approved only when it is on: "none" or its twelve bytes, whatever the case of its name, and nothing for one that is off, not known, of another length, or not bytes',
+    check: (out) => {
+      expect(out['priorNone']).toBe('none');
+      expect(out['priorTwo']).toBe('020a0b0c0000000000000000');
+      expect(out['priorSix']).toBe('060000000000000000000000');
+      for (const key of ['priorOff', 'priorUnknown', 'priorShort', 'priorMarker', 'priorNull']) {
+        expect(out[key], key).toBe(true);
+      }
+    },
+  },
+  {
+    name: 'write the twelve bytes that Task Manager writes to turn an entry off: 03, the flags of the approval as it was, and the moment, as the time of Windows',
+    check: (out, now) => {
+      expect([out['offType'], out['offLength']]).toEqual(['Byte[]', 12]);
+      expect(out['offHead']).toBe('03000000');
+      expect(out['offKept']).toBe('030a0b0c');
+      expect(Math.abs(Number(out['offUnixMs']) - now)).toBeLessThan(120_000);
+    },
+  },
+  {
+    name: 'say that Windows did not allow it for a refusal by security as well as for one of access',
+    check: (out) => {
+      expect(out['gapSecurity']).toBe('denied');
+    },
+  },
+  {
+    name: 'list the files of a Startup folder by name, without desktop.ini and without a folder, the first few when asked for few, and none for a folder that is not there',
+    check: (out) => {
+      expect(out['folderType']).toMatch(/^List/);
+      expect(out['folder']).toEqual(['A.url', 'b.lnk', 'c.exe', 'Z.lnk']);
+      expect(out['folderCapped']).toEqual(['A.url', 'b.lnk']);
+      expect([out['folderMissing'], out['folderNoPath']]).toEqual([0, 0]);
     },
   },
 ];

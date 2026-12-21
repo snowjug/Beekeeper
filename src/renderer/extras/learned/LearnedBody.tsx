@@ -6,22 +6,29 @@ import { pluralize } from '@renderer/settings/lib/format';
 import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
 import { PrefsList, type PreferInput } from './PrefsList';
+import { TidyUp, type Said } from './TidyUp';
 import { useLearnedView } from './useLearnedView';
+import { useNow } from './useNow';
 import type { LearnedView } from '@shared/hive/extras/learned';
 import {
   forgetRefusal,
   kindsInWords,
   LEFTOVER,
+  monthInWords,
   pathInWords,
   PROBLEM_WORDS,
   RESULT_WORDS,
   tallyInWords,
+  tidyInWords,
   timesInWords,
   titleOfKind,
   totalsInWords,
 } from './words';
+import type { TidyAction } from '@shared/hive/extras/tidy';
 import type { AppUse, Choice, FolderUse } from '@shared/hive/extras/usage';
 import { appIdOf, folderIdOf, USAGE_LIMITS } from '@shared/hive/extras/usage';
+
+const ASK_FAILED = 'Beekeeper could not ask for that just now. Nothing was changed.';
 
 /** What is said when the user decided something of a preference. */
 const DECIDED: Readonly<Record<PreferInput['op'], string>> = {
@@ -31,16 +38,6 @@ const DECIDED: Readonly<Record<PreferInput['op'], string>> = {
   rememberBrowser: 'Remembered as your browser. It is in the list of memories above.',
   declineBrowser: 'Noted. It is not suggested again.',
 };
-
-/** The time, brought up to date every minute so that "2 hours ago" does not stay what it was when the page opened. */
-function useNow(everyMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), everyMs);
-    return () => window.clearInterval(timer);
-  }, [everyMs]);
-  return now;
-}
 
 /**
  * A name that a program or a model may have written is shown as text of its own direction, and never read as anything but text. `exact` keeps the spaces of the name as they are (the name of a
@@ -138,6 +135,46 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
     }
   };
 
+  /** Tidies now, and says in words what came of it: for the block of the tidying, which tells it under its own button. */
+  const tidyNow = async (): Promise<Said> => {
+    setBusy(true);
+    try {
+      const result = await controller.bridge.invoke('learned:tidy');
+      if (!result.ok) return { text: forgetRefusal(result.reason), tone: 'warning' };
+      const done = tidyInWords(result.did);
+      return result.leftover === true
+        ? { text: `${done} ${LEFTOVER}`, tone: 'warning' }
+        : { text: done, tone: 'success' };
+    } catch (error) {
+      controller.report('learned:tidy', error);
+      return { text: ASK_FAILED, tone: 'warning' };
+    } finally {
+      setBusy(false);
+      void refresh();
+    }
+  };
+
+  /** Forgets the log of the tidying, and says so: for the same block. */
+  const clearLog = async (): Promise<Said> => {
+    setBusy(true);
+    try {
+      const result = await controller.bridge.invoke('learned:forget', {
+        what: 'log',
+        confirm: true,
+      });
+      if (!result.ok) return { text: forgetRefusal(result.reason), tone: 'warning' };
+      return result.leftover === true
+        ? { text: LEFTOVER, tone: 'warning' }
+        : { text: 'Cleared the list.', tone: 'success' };
+    } catch (error) {
+      controller.report('learned:forget', error);
+      return { text: ASK_FAILED, tone: 'warning' };
+    } finally {
+      setBusy(false);
+      void refresh();
+    }
+  };
+
   const startFresh = async (): Promise<void> => {
     try {
       const result = await controller.bridge.invoke('learned:startFresh', { confirm: true });
@@ -150,6 +187,10 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
       void refresh();
     }
   };
+
+  /** Whether the log of the tidying holds a line of one of these actions: what is forgotten takes its lines with it, so a part with such lines left can still be forgotten. */
+  const logHolds = (actions: readonly TidyAction[]): boolean =>
+    view?.tidy.log.some((line) => actions.includes(line.action)) === true;
 
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-3">
@@ -211,6 +252,11 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
                 {PROBLEM_WORDS[view.problem]}
               </InlineNotice>
             )}
+            {view.leftover ? (
+              <InlineNotice tone="warning" live>
+                {LEFTOVER}
+              </InlineNotice>
+            ) : null}
             {privateSession ? (
               <InlineNotice icon="lock">
                 A private session is on: nothing is learned and nothing can be forgotten until it
@@ -243,6 +289,7 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
                 ))}
               </ul>
             )}
+            <EarlierMonths months={view.outcomes.earlier} />
             {view.outcomes.recent.length === 0 ? null : (
               <div>
                 <h3 className="mb-1 text-[12px] font-semibold text-fg-muted">The latest tasks</h3>
@@ -269,13 +316,22 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
                 icon="trash-can"
                 question="Forget how your tasks ended? This cannot be undone."
                 confirmLabel="Forget"
-                disabled={busy || privateSession || view.outcomes.total === 0}
+                disabled={
+                  busy ||
+                  privateSession ||
+                  (view.outcomes.total === 0 && !logHolds(['folded', 'expired-months']))
+                }
                 onConfirm={() => forget('outcomes')}
               />
             </div>
             <UsageLists
               view={view.usage}
               now={now}
+              nothingToForget={
+                view.usage.appTotal === 0 &&
+                view.usage.folderTotal === 0 &&
+                !logHolds(['expired-apps', 'expired-picks', 'expired-folders'])
+              }
               disabled={busy || privateSession}
               onForgetOne={(item) => void forgetOne(item)}
               onForgetAll={() => forget('usage')}
@@ -288,10 +344,19 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
               onPrefer={(request) => void prefer(request)}
               onForgetAll={() => forget('prefs')}
             />
+            <TidyUp
+              tidy={view.tidy}
+              now={now}
+              off={off}
+              disabled={busy || privateSession}
+              onTidy={tidyNow}
+              onClear={clearLog}
+            />
           </>
         )}
         <p
           role="status"
+          aria-label="What was done"
           aria-live="polite"
           className={said === null ? 'sr-only' : 'text-[13px] leading-5 text-fg'}
         >
@@ -299,6 +364,36 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
         </p>
       </div>
     </section>
+  );
+}
+
+/** How many months are shown at first: all of them when the user asks. */
+const MONTHS_SHOWN = 6;
+
+/** The tasks that were folded into totals (ME-13): one line for each month, the newest first, in words that Beekeeper makes. */
+function EarlierMonths({ months }: { months: LearnedView['outcomes']['earlier'] }) {
+  const [all, setAll] = useState(false);
+  if (months.length === 0) return null;
+  const shown = all ? months : months.slice(0, MONTHS_SHOWN);
+  return (
+    <div>
+      <h3 className="mb-1 text-[12px] font-semibold text-fg-muted">Earlier months, as totals</h3>
+      <ul aria-label="Earlier months, as totals" className="flex flex-col gap-1.5">
+        {shown.map((one) => (
+          <li key={one.month} className="text-[13px] leading-5 text-fg">
+            {monthInWords(one.month)}: {pluralize(one.total, 'task')}:{' '}
+            {tallyInWords(one.succeeded, one.failed, one.cancelled)}.
+          </li>
+        ))}
+      </ul>
+      {months.length > MONTHS_SHOWN ? (
+        <div className="mt-1">
+          <Button size="sm" onClick={() => setAll(!all)}>
+            {all ? 'Show fewer months' : `Show all ${months.length} months`}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -321,6 +416,8 @@ function PickedFor({ picks }: { picks: readonly Choice[] }) {
 interface UsageListsProps {
   view: LearnedView['usage'];
   now: number;
+  /** Nothing is counted, and no line of the log is left of what was: there is nothing to forget. */
+  nothingToForget: boolean;
   disabled: boolean;
   onForgetOne: (
     item:
@@ -331,8 +428,15 @@ interface UsageListsProps {
 }
 
 /** The apps that are opened and the folders that are used, as counters: the names are what a program or a folder chose, shown as text and never as anything else. */
-function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageListsProps) {
-  const { apps, choices, folders, appTotal, folderTotal } = view;
+function UsageLists({
+  view,
+  now,
+  nothingToForget,
+  disabled,
+  onForgetOne,
+  onForgetAll,
+}: UsageListsProps) {
+  const { apps, choices, folders } = view;
   // A window shows the most used at first, and all that is counted when the user asks: every one of them can be forgotten.
   const [allApps, setAllApps] = useState(false);
   const [allFolders, setAllFolders] = useState(false);
@@ -445,7 +549,7 @@ function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageList
           icon="trash-can"
           question="Forget the counts of your apps and folders? This cannot be undone."
           confirmLabel="Forget"
-          disabled={disabled || (appTotal === 0 && folderTotal === 0)}
+          disabled={disabled || nothingToForget}
           onConfirm={onForgetAll}
         />
       </div>

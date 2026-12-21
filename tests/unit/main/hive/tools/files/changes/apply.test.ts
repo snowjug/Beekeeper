@@ -237,7 +237,9 @@ describe('doing what a plan says', () => {
     expect(world.ops.log.filter((line) => line.startsWith('move '))).toHaveLength(3);
     const states = world.storage.state.file.batches[0]?.moves.map((move) => move.state);
     expect(states?.filter((state) => state === 'moved')).toHaveLength(3);
-    expect(states?.filter((state) => state === 'planned')).toHaveLength(4);
+    // What was not tried is as it was, and the record says so: it is not counted as something that may have been done.
+    expect(states?.filter((state) => state === 'skipped')).toHaveLength(4);
+    expect(states?.filter((state) => state === 'planned')).toHaveLength(0);
     expect(world.storage.state.file.batches[0]?.state).toBe('done');
   });
 
@@ -308,6 +310,22 @@ describe('doing what a plan says', () => {
     // The record holds what was going to be done, and not what was left out.
     expect(world.storage.state.file.batches[0]?.moves).toHaveLength(1);
   });
+
+  it.each([
+    ['became another name for a file (a hard link)', { links: 2 }],
+    ['was made hidden', { hidden: true }],
+    ['was put in the cloud only', { placeholder: true }],
+  ])(
+    'leaves out a file that %s after the plan was made, though it is the same file of the same size and date',
+    async (_what, flags) => {
+      const world = changesWorld();
+      const id = world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+      const plan = await planFor(world);
+      world.ops.mark(`${DOWNLOADS}\\a.pdf`, flags);
+      expect(await applied(world, plan.id)).toMatchObject({ ok: true, moved: 0 });
+      expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\a.pdf`);
+    },
+  );
 
   it('never replaces a file that appeared where one was to go', async () => {
     const world = changesWorld();

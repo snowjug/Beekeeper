@@ -8,6 +8,7 @@ import type {
   NetworkReading,
   ProgramReading,
   Reading,
+  StartupReading,
 } from '@shared/hive/doctor/readings';
 
 export interface DoctorCollectors {
@@ -27,6 +28,12 @@ export interface DoctorCollectors {
    * as above.
    */
   events(signal: AbortSignal): Promise<Reading<EventsReading>>;
+  /**
+   * What starts when the user signs in: the entries of the startup lists of the account and of all accounts, and the files of the two Startup folders, each with its name when that is
+   * a plain name, the program that it starts when that is known for certain, and whether Windows has it on or off. Never a command, a path or an argument. A source that could not be
+   * read is named in the reading, and what it holds is not known. The same promise as above.
+   */
+  startup(signal: AbortSignal): Promise<Reading<StartupReading>>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */
@@ -69,4 +76,36 @@ export type CloseOutcome =
 
 export interface FixPorts {
   closePrograms(request: CloseRequest, signal: AbortSignal): Promise<CloseOutcome>;
+  /** Turns off one entry of the user's own startup list: the one that the identity says, and no other. */
+  disableStartup(request: StartupOffRequest, signal: AbortSignal): Promise<StartupOutcome>;
 }
+
+/**
+ * What is asked of the change of a startup entry: the identity that the reading made of it (see `StartupTarget`), and nothing that the doctor said or a model or the page named. The entry
+ * is the one that is called this, of this kind, that says a command with this fingerprint and that was approved as this: any other is not the one that was looked at.
+ */
+export interface StartupOffRequest {
+  source: 'run-user';
+  hexName: string;
+  valueKind: 'string' | 'expand';
+  fingerprint: string;
+  prior: string;
+}
+
+/**
+ * What came of a request to turn off a startup entry. The registry is not transactional: the entry is looked at again and then changed, which are two steps, and what is told is what the
+ * second look found.
+ */
+export type StartupOutcome =
+  /** The entry was on as it was looked at, was turned off, and it reads as off now. */
+  | { status: 'turned-off' }
+  /** The entry was off already when it was looked at again. Nothing was done. */
+  | { status: 'already-off' }
+  /** The entry is not what was looked at any more (it is gone, or its command or kind or approval is not as they were). Nothing was done. */
+  | { status: 'changed' }
+  /** Windows did not let it. Nothing was done. */
+  | { status: 'denied' }
+  /** The change was made and the entry does not read as off. */
+  | { status: 'not-confirmed' }
+  /** The work was cut off, or its answer could not be read: what was done is not known. */
+  | { status: 'unknown' };

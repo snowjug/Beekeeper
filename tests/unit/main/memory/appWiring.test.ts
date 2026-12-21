@@ -73,6 +73,7 @@ describe('app.ts puts the memory in', () => {
       enabled: '() => settings.get().memory.enabled',
       readOnly: '() => settings.get().guardian.readOnly',
       isPrivate: '() => privateSession.isOn()',
+      hideSecrets: '() => settings.get().guardian.hideSecrets',
     });
   });
 

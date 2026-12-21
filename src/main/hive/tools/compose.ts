@@ -37,6 +37,8 @@ export interface ChangesDeps {
   audit?: (note: AuditNote) => boolean;
   now?: () => number;
   newId: () => string;
+  /** Runs `run` every `ms` milliseconds until the function that it returns is called: what clears the record of what was moved of what is older than it is kept, since nothing else would while no file is changed. */
+  every?: (ms: number, run: () => void) => () => void;
 }
 
 export interface HiveToolsDeps {
@@ -91,7 +93,11 @@ export interface HiveTools {
 interface Changes {
   service: FileChangesService;
   endPrivateSession(): void;
+  dispose(): void;
 }
+
+/** How often the record of what was moved is cleared of what is older than it is kept, while the program runs. */
+export const EXPIRE_EVERY_MS = 6 * 60 * 60 * 1000;
 
 /** The engine that changes files, with its switch, Guardian's permission and read-only mode looked at for it. */
 function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
@@ -117,6 +123,12 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     rules: () => deps.settings().tools.downloadRules,
     ...(ports.audit === undefined ? {} : { audit: ports.audit }),
   });
+  // What is kept for longer than it is kept (a record of what was moved: old and new paths) goes when the program begins and every few hours after, and not only when the next change is written.
+  const expire = (): void => {
+    void journal.expire();
+  };
+  expire();
+  const stopExpiring = ports.every?.(EXPIRE_EVERY_MS, expire);
   return {
     service: {
       ...engine,
@@ -127,6 +139,9 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     endPrivateSession() {
       journal.endPrivateSession();
       plans.clear();
+    },
+    dispose() {
+      stopExpiring?.();
     },
   };
 }
@@ -214,6 +229,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     dispose() {
       clipboard?.dispose();
+      changes?.dispose();
     },
   };
 }

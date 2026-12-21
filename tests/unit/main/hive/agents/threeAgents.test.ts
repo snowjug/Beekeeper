@@ -387,6 +387,28 @@ describe('parts that work at the same time', () => {
     expect(JSON.stringify(view)).not.toContain('4+4');
   });
 
+  it('count every call that the Queen makes against the cap, whatever name the model gives it: a call named check is a call, and the check of the result is not', async () => {
+    const w = queenWorld({
+      settings: { ai: { agentMaxSteps: 4 } },
+      turns: [
+        asks('check', {}, 'bad-1'),
+        asks('check', {}, 'bad-2'),
+        asks('check', {}, 'bad-3'),
+        asks('delegate', { bee: 'scout', note: 'Calculate a value.' }, 'handoff'),
+        asks('calculate', { expression: '1+1' }, 'bee-1'),
+        says('The value is 2.'),
+        says('Done.'),
+      ],
+    });
+
+    const view = await w.say('First check the task, then use a bee to calculate a value.');
+
+    // Three calls of a tool that there is not and the one that hands the part over are the four that the cap allows: the bee has none left.
+    expect(view.steps.filter((step) => step.agent !== undefined)).toHaveLength(0);
+    expect(JSON.stringify(view)).not.toContain('1+1');
+    expect(w.requests.length).toBeGreaterThan(3);
+  });
+
   it('give a bee only the calls that the Queen has left of the cap, her own call that handed the part over included', async () => {
     const w = queenWorld({
       settings: { ai: { agentMaxSteps: 4 } },

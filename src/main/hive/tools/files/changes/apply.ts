@@ -6,14 +6,26 @@ import { win32 } from 'node:path';
 import {
   checkRoot,
   folderStaysInside,
+  isUnknown,
+  onlyCase,
+  placeIsFree,
   protectedFolder,
   sameFile,
+  sameIdentity,
   samePath,
   type Places,
 } from './guard';
 import type { JournalOrigin, UndoJournal } from './journal';
+import { nameProblem } from './names';
 import type { FileOpsPort } from './ports';
 import type { FilePlan, RecordedMove, UndoBatch } from './types';
+
+/** The name that a folder has for the entry that `path` names, as it is spelled there (Windows finds an entry whatever the case of its name), or null when there is none. */
+async function spelledAs(ops: FileOpsPort, path: string): Promise<string | null> {
+  const names = await ops.names(win32.dirname(path));
+  const wanted = win32.basename(path).toLowerCase();
+  return names?.find((name) => name.toLowerCase() === wanted) ?? null;
+}
 
 export interface ApplyEnv {
   ops: FileOpsPort;
@@ -36,14 +48,17 @@ export interface Applied {
   stoppedBy: 'stop' | 'hold' | null;
   /** The folders that files were put in. */
   folders: string[];
+  /** Whether the record that lets the change be put back is kept: it is not when a private session ended while the files were moved, and the change cannot be undone then. */
+  undoable: boolean;
 }
 
 /**
  * Applies the plan, whose folder has been looked at already (`rootReal` is where it is). `origin` is where the change was admitted (taken before anything was awaited): a change that came from a
  * private session that has ended since is not begun. `no-record` when the record could not be written, in which case nothing was moved; `stopped` when a stop came before anything was. It
- * never throws what a disk throws before the record is written, and writes the record on the way out, whatever happened after.
+ * never throws what a disk throws before the record is written, and writes the record on the way out, whatever happened after. A plan that renames files has no folders: each file stays in the
+ * sorted folder itself, which is looked at again before each of them as the folder of a file is when files are sorted.
  */
-export async function applyOrganizePlan(
+export async function applyPlan(
   env: ApplyEnv,
   plan: FilePlan,
   rootReal: string,
@@ -61,7 +76,7 @@ export async function applyOrganizePlan(
   for (const move of plan.moves) {
     if (signal.aborted) return 'stopped';
     if (!sameFile(await ops.facts(move.from), move.was)) continue;
-    if ((await ops.facts(move.to)) !== null) continue;
+    if (!(await placeIsFree(ops, move.from, move.to, move.was.id))) continue;
     recorded.push({ from: move.from, to: move.to, was: move.was, state: 'planned' });
   }
 
@@ -139,9 +154,12 @@ export async function applyOrganizePlan(
         continue;
       }
       // The folder that it goes into is looked at again, as it is now: one that was moved away, made a link, or found to be in a protected place since the files before it went in takes no more.
-      if (
-        !(await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(move.to)))
-      ) {
+      // For a file that is only given another name that is the sorted folder itself: still where it really was, not protected, and on this PC.
+      const stays =
+        plan.kind === 'rename'
+          ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
+          : await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(move.to));
+      if (!stays) {
         move.state = 'skipped';
         continue;
       }
@@ -166,13 +184,17 @@ export async function applyOrganizePlan(
         await journal.save(batch);
       }
     }
+    // What was not tried, because a stop or a reason to hold came, is as it was, and the record says so: a move that is only `planned` is one that may have been made, and the undo and the
+    // question that asks about it count it as one.
+    for (const move of batch.moves) if (move.state === 'planned') move.state = 'skipped';
   } finally {
     // Whatever ended the loop, the record says what was done, even when a disk that throws ends the tidying up. A folder that this change made and that nothing was put in is taken away again,
-    // unless a stop or a reason to hold has come: nothing on the disk is changed after that, and the record still names the folder, so that the undo takes it away. Each is looked at as it is, the
-    // whole way from the sorted folder, as the folder of a file is before the file goes in: a folder that is behind a link that took the place of one above it is not taken away.
+    // unless a stop or a reason to hold has come (the move loop's, even when the reason has gone since): nothing on the disk is changed after that, and the record still names the folder, so that
+    // the undo of the files that were moved takes it away (a change that moved none has no undo, and the empty folder stays). Each is looked at as it is, the whole way from the sorted folder,
+    // as the folder of a file is before the file goes in: a folder that is behind a link that took the place of one above it is not taken away.
     try {
       for (const path of [...batch.madeFolders].reverse()) {
-        if (!proceed()) break;
+        if (stoppedBy !== null || !proceed()) break;
         const relative = win32.relative(plan.root, path).toLowerCase();
         const holdsFiles = [...filled].some(
           (folder) => folder === relative || folder.startsWith(`${relative}\\`),
@@ -200,21 +222,24 @@ export async function applyOrganizePlan(
     folders: plan.folders
       .filter((folder) => filled.has(folder.name.toLowerCase()))
       .map((folder) => folder.name),
+    undoable: journal.kept(batch.id),
   };
 }
 
 export interface Undone {
   restored: number;
-  /** Files that were not put back: they are not where the batch put them, or something is at their old place. */
+  /** Files that were not put back: they are gone, they changed since they were moved, or something is at their old place. */
   left: number;
   stoppedBy: 'stop' | 'hold' | null;
 }
 
 /**
- * Puts back what the batch moved, the newest first, each file only if it is still the file that was moved and its old place is free. The record is not trusted more than the disk: a
- * file goes back only from a folder that is still a plain folder of the folder that was sorted (a junction put in the place of one would lead to another place, and a place that Guardian
- * protects must stay untouched), and to the folder itself; what the record names anywhere else stays where it is. The folder is looked at before each file, and before each folder is
- * taken away: what was found of it for the file before is not kept, since a folder can be moved and replaced between two files.
+ * Puts back what the batch moved, the newest first, each file only if it is still the file that was moved, as it was left, and its old place is free. The record is not trusted more than the
+ * disk: a file goes back only from a folder that is still a plain folder of the folder that was sorted (a junction put in the place of one would lead to another place, and a place that
+ * Guardian protects must stay untouched), and to the folder itself; what the record names anywhere else stays where it is. The folder is looked at before each file, and before each folder is
+ * taken away: what was found of it for the file before is not kept, since a folder can be moved and replaced between two files. A file that is not there, or not as it was left (it was edited, or
+ * another file is in its place), is let go of: it is told of, and no other putting back is waited for by it. One that is at its old place already is done with: the record is behind the disk
+ * (the putting back was cut off after it, or the move was written down and never made).
  */
 export async function undoBatch(
   env: Pick<ApplyEnv, 'ops' | 'journal' | 'hold' | 'places'>,
@@ -230,6 +255,18 @@ export async function undoBatch(
   let stoppedBy: Undone['stoppedBy'] = null;
   const stays = (folder: string): Promise<boolean> =>
     folderStaysInside(ops, env.places, batch.root, batch.rootReal, folder);
+  /**
+   * Whether the file of a move is at the place that it came from already: the same file, whatever was done to it since (it is where it was wanted). It is looked for only in the folder that was
+   * changed, as it is now, and under a name that Windows takes for a file. `unknown` is that it cannot be told now: the folder is not as it was, or what is there cannot be read.
+   */
+  const atHome = async (move: RecordedMove): Promise<'yes' | 'no' | 'unknown'> => {
+    if (nameProblem(win32.basename(move.from)) !== null) return 'no';
+    if (!(await checkRoot(ops, env.places, batch.root, batch.rootReal)).ok) return 'unknown';
+    const found = await ops.facts(move.from);
+    if (found === null) return 'no';
+    if (isUnknown(found)) return 'unknown';
+    return found.kind === 'file' && found.id === move.was.id ? 'yes' : 'no';
+  };
   try {
     for (const move of [...batch.moves].reverse()) {
       if (move.state !== 'moved' && move.state !== 'planned') continue;
@@ -237,22 +274,59 @@ export async function undoBatch(
         stoppedBy = interruption();
         break;
       }
-      if (
-        !samePath(win32.dirname(move.from), batch.root) ||
-        !(await stays(win32.dirname(move.to)))
-      ) {
+      const wasMoved = move.state === 'moved';
+      /** A move that can never be taken back is let go of, and told of: a move that the record has as planned may have been made, and the file that it was for is not where it was wanted. */
+      const letGo = (): void => {
+        left += 1;
+        move.state = 'skipped';
+      };
+      /** The file is where it came from already: a move that was made is done, and one that was not never was. */
+      const done = (): void => {
+        move.state = wasMoved ? 'undone' : 'skipped';
+      };
+      if (!samePath(win32.dirname(move.from), batch.root)) {
         left += 1;
         continue;
       }
-      const there = await ops.facts(move.to);
-      // A move that the record has as planned may or may not have been made (the PC lost power): the disk says. It is the same file when it has the same identity, whatever was done to
-      // it since.
-      if (there === null || there.kind !== 'file' || there.id !== move.was.id) {
-        if (move.state === 'planned') move.state = 'skipped';
-        else left += 1;
+      // A file that was only given another name is in the folder that was changed, and so is the name that it had: both are looked at as the record has them (the names too: a record that
+      // holds a name that Windows would refuse is not one that this engine wrote), and the folder as it is now.
+      const inPlace =
+        batch.kind === 'rename'
+          ? samePath(win32.dirname(move.to), batch.root) &&
+            nameProblem(win32.basename(move.from)) === null &&
+            nameProblem(win32.basename(move.to)) === null &&
+            (await checkRoot(ops, env.places, batch.root, batch.rootReal)).ok
+          : await stays(win32.dirname(move.to));
+      // A move that the record has as planned may or may not have been made (the PC lost power): the disk says. The file is looked for only in a folder that is as it should be.
+      const there = inPlace ? await ops.facts(move.to) : null;
+      if (!sameIdentity(there, move.was)) {
+        // What cannot be told is not what is not there: a read that failed for a moment must not let go of a file, and the next undo looks again.
+        if (isUnknown(there)) {
+          left += 1;
+          continue;
+        }
+        const home = await atHome(move);
+        if (home === 'yes') done();
+        // A folder that is not as it was is one that nothing is looked for in; it is for the user to see to.
+        else if (home === 'unknown' || !inPlace) left += 1;
+        else letGo();
         continue;
       }
-      if ((await ops.facts(move.from)) !== null) {
+      // A file that was only given its letters in another case is found under both of its names, so finding it cannot say whether it was renamed or is as it was, nor whether it was
+      // renamed again since: the folder says how the name is spelled, and the file is put back only when it is spelled as it was left. A folder that cannot be listed says nothing of it.
+      if (onlyCase(move.from, move.to)) {
+        const spelled = await spelledAs(ops, move.to);
+        if (spelled === null) {
+          left += 1;
+          continue;
+        }
+        if (spelled !== win32.basename(move.to)) {
+          if (spelled === win32.basename(move.from)) done();
+          else letGo();
+          continue;
+        }
+      }
+      if (!(await placeIsFree(ops, move.to, move.from, move.was.id))) {
         left += 1;
         continue;
       }
@@ -268,7 +342,8 @@ export async function undoBatch(
         left += 1;
       }
     }
-    if (stoppedBy === null) {
+    // A change that renamed files made no folder: a record that says it did is not one that this engine wrote, and nothing is taken away for it.
+    if (stoppedBy === null && batch.kind === 'organize') {
       for (const path of [...batch.madeFolders].reverse()) {
         // Only a folder that is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not once a stop or a reason to
         // hold has come: nothing on the disk is changed after that.

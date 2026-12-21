@@ -4,11 +4,13 @@
  * until the switch is turned on, and that what is kept is the record of a task and no word of it.
  */
 import { describe, expect, it, vi } from 'vitest';
+import type { HistoryEntry } from '@shared/cards';
 import type { LearnedView } from '@shared/hive/extras/learned';
 import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
 import { createLearned, type Learned } from '@main/hive/extras/learned/compose';
+import { DAILY } from '@main/hive/extras/learned/daily';
 import type { BrowserMemory } from '@main/hive/extras/learned/service';
 import { withFolderCounting } from '@main/hive/extras/usage/files';
 import type { FileSearchPort } from '@main/hive/tools/ports';
@@ -23,6 +25,7 @@ import {
 } from '../../../commands/helpers';
 import { buildQueen, call, done, text } from '../../tools/support/queenHarness';
 import { FakeFiles } from '../support/fakes';
+import { FakeTimers } from '../support/timers';
 
 const electron = vi.hoisted(() => {
   type Call = (event: unknown, raw: unknown) => Promise<unknown>;
@@ -73,7 +76,13 @@ function world(
   const files = over.files ?? new FakeFiles();
   const secret = over.secret ?? fakeSecret();
   const mode = { enabled: false, isPrivate: false };
-  const told: LearnedView[] = [];
+  const clock = { now: 1_800_000_000_000 };
+  const timers = new FakeTimers();
+  // What the bar's pointing out needs of the rest of the program: its switch, read-only mode and the page that "Look at it" opens.
+  const bars = { switchOn: false, readOnly: false, opened: [] as string[] };
+  let offers = 0;
+  // What the page is told of: that something changed, and nothing else.
+  const told: string[] = [];
   const logger = createFakeLogger();
   const built = buildQueen({
     turns,
@@ -84,13 +93,21 @@ function world(
     secret,
     enabled: () => mode.enabled,
     isPrivate: () => mode.isPrivate,
-    changed: (view) => told.push(view),
+    changed: (...args: unknown[]) => told.push(args.length === 0 ? 'changed' : 'with something'),
     toolNames: () => built.queen.toolbox.names(),
     places: () => [{ root: 'documents', path: 'C:\\Users\\Me\\Documents' }],
     ...(over.browser === undefined ? {} : { browser: over.browser }),
+    suggestions: {
+      enabled: () => bars.switchOn,
+      readOnly: () => bars.readOnly,
+      busy: () => built.queen.port.active(),
+      openSettings: () => bars.opened.push('memory'),
+      newId: () => `offer-${(offers += 1)}`,
+    },
     logger,
     files,
-    now: () => 1_800_000_000_000,
+    now: () => clock.now,
+    timers,
   });
   learned.watch(built.queen.manager);
   const router = new IpcRouter({
@@ -112,18 +129,36 @@ function world(
     await built.queen.manager.idle();
     await learned.idle();
   };
-  return { files, secret, mode, told, learned, ask, view, runTask, built, logger };
+  return {
+    files,
+    secret,
+    mode,
+    clock,
+    timers,
+    told,
+    learned,
+    ask,
+    view,
+    runTask,
+    built,
+    logger,
+    bars,
+  };
 }
 
 describe('what Beekeeper learns, put together', () => {
-  it('has the five channels of the page and no other', () => {
+  it('has the six channels of the page and the three of the bar, and no other', () => {
     world();
     expect([...electron.handlers.keys()].sort()).toEqual([
       'learned:forget',
       'learned:forgetItem',
       'learned:prefer',
       'learned:startFresh',
+      'learned:tidy',
       'learned:view',
+      'suggestions:answer',
+      'suggestions:next',
+      'suggestions:shown',
     ]);
   });
 
@@ -161,7 +196,8 @@ describe('what Beekeeper learns, put together', () => {
       asked: false,
       screen: false,
     });
-    expect(told.at(-1)?.outcomes.total).toBe(1);
+    expect(told).toContain('changed');
+    expect(told).not.toContain('with something');
     // The files hold the document sealed, and none of its words in clear.
     expect([...files.stored.keys()].sort()).toEqual(['memory.bin', 'memory.key']);
     const bin = Buffer.from(files.stored.get('memory.bin') ?? []);
@@ -232,6 +268,7 @@ describe('what Beekeeper learns, put together', () => {
         ['learned:forgetItem', { part: 'app', key: 'notes', kind: 'shortcut' }],
         ['learned:prefer', { op: 'forget', id: 'app:code' }],
         ['learned:prefer', { op: 'rememberBrowser', value: 'Edge' }],
+        ['learned:tidy', undefined],
         ['learned:startFresh', { confirm: true }],
       ] as const) {
         await expect(ask(role, channel, input), `${role} ${channel}`).rejects.toThrow('Forbidden');
@@ -252,6 +289,9 @@ describe('what Beekeeper learns, put together', () => {
       ask('settings', 'learned:forget', { what: 'all', confirm: true, extra: 'my password' }),
     ).rejects.toThrow('What Beekeeper learned could not do that.');
     expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('my password');
+    await expect(ask('settings', 'learned:tidy', { confirm: true })).rejects.toThrow(
+      'What Beekeeper learned could not do that.',
+    );
   });
 
   it('forgets the outcomes, or all of it, when the page asks, also while the switch is off', async () => {
@@ -332,6 +372,8 @@ const CLOSE: AppMatch[] = [
 /** The bar as the application puts it together: the real engine and commands over a fake system, and the counters of what was learned. */
 function bar(learned: Learned) {
   const launchApp = vi.fn(() => Promise.resolve());
+  // What the history is given, by a spy of its own: what the bar keeps of each answer.
+  const history = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const services = createFakeServices(allCommands, {
     system: createFakeSystem({
       findApps: (query) =>
@@ -345,6 +387,7 @@ function bar(learned: Learned) {
       launchApp,
     }),
     usage: learned.usage,
+    history: { add: history, list: vi.fn(() => []), clear: vi.fn(() => 0) },
   });
   const logger = createFakeLogger();
   let counter = 0;
@@ -368,7 +411,7 @@ function bar(learned: Learned) {
       action.type === 'command' ? [{ label: action.label, text: action.text }] : [],
     );
   };
-  return { say, buttons, launchApp };
+  return { say, buttons, launchApp, history };
 }
 
 describe('what Beekeeper learns of the apps and the folders, put together', () => {
@@ -572,8 +615,8 @@ describe('what the disk would not keep is said, and not lost without a word (c-w
     const failed = await view();
     expect(failed.problem).toBe('write-failed');
     expect(failed.outcomes.total).toBe(1);
-    // The page was told, with the view as it stands.
-    expect(told.at(-1)?.problem).toBe('write-failed');
+    // The page was told that something changed (the problem is new), and asked again.
+    expect(told).toContain('changed');
     expect(logger.warn).toHaveBeenCalledWith('What was learned could not be written to the disk');
     expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(/secret|laptop|disk full/);
 
@@ -581,7 +624,6 @@ describe('what the disk would not keep is said, and not lost without a word (c-w
     const well = await view();
     expect(well.problem).toBeNull();
     expect(well.outcomes.total).toBe(2);
-    expect(told.at(-1)?.problem).toBeNull();
     expect(learned.busy()).toBe(false);
   });
 
@@ -773,6 +815,10 @@ describe('the app that the user kept for some words, put together', () => {
     expect(w.bar.launchApp).toHaveBeenCalledTimes(launched + 1);
     // What is spoken is what is spoken for any app that is opened: the words that were learned are on the card, which is for the user.
     expect(result.speech).toBe('Opening Visual Studio Code.');
+    // The history list says what any opening says: the why is on the card for the user, and in no other place that is kept.
+    const summaries = w.bar.history.mock.calls.map(([entry]) => entry.summary);
+    expect(summaries.at(-1)).toBe('Opening Visual Studio Code');
+    expect(summaries.join('\n')).not.toContain('You chose it');
     await w.learned.idle();
     // The app is counted, and the choice is not: the user did not make it.
     const { usage } = await w.view();
@@ -894,3 +940,282 @@ function ask_(
 ) {
   return w.ask('settings', 'learned:prefer', input);
 }
+
+describe('the pointing out in the bar that something was noticed about apps, put together', () => {
+  /** The bar, the page and the real router over what was learned, and the user's three answers to "Which one?" that make Beekeeper notice. */
+  async function noticing(times = 3) {
+    const w = world();
+    w.mode.enabled = true;
+    w.bars.switchOn = true;
+    const b = bar(w.learned);
+    for (let n = 0; n < times; n += 1) {
+      const question = await b.say('open code');
+      const choice = b.buttons(question).find((one) => one.label === 'Open Visual Studio Code');
+      await b.say(choice?.text ?? '');
+    }
+    await w.learned.idle();
+    return { ...w, bar: b };
+  }
+
+  it('is asked by the bar and by no other window, whichever channel it is', async () => {
+    const { ask } = await noticing();
+    const others = WINDOW_ROLES.filter((role) => role !== 'assistant');
+    for (const role of others) {
+      for (const [channel, input] of [
+        ['suggestions:next', undefined],
+        ['suggestions:shown', { id: 'offer-1' }],
+        ['suggestions:answer', { id: 'offer-1', answer: 'never' }],
+      ] as const) {
+        await expect(ask(role, channel, input)).rejects.toBeDefined();
+      }
+    }
+    expect(await ask('assistant', 'suggestions:next')).toEqual({
+      id: 'offer-1',
+      kind: 'preferences',
+    });
+  });
+
+  it('refuses what is not a request that a channel takes', async () => {
+    const { ask } = await noticing();
+    for (const [channel, input] of [
+      ['suggestions:next', { more: 1 }],
+      ['suggestions:shown', { id: 'offer-1', extra: true }],
+      ['suggestions:shown', { id: '' }],
+      ['suggestions:shown', { id: 'x'.repeat(81) }],
+      ['suggestions:shown', { id: 'a b' }],
+      ['suggestions:answer', { id: 'offer-1', answer: 'yes' }],
+      ['suggestions:answer', { id: 'offer-1' }],
+      ['suggestions:answer', { answer: 'later' }],
+    ] as const) {
+      await expect(ask('assistant', channel, input)).rejects.toBeDefined();
+    }
+  });
+
+  it('offers nothing until the user turned suggestions on, and nothing is read or kept for it', async () => {
+    const w = await noticing();
+    w.bars.switchOn = false;
+    const before = w.files.log.length;
+    expect(await w.ask('assistant', 'suggestions:next')).toBeNull();
+    expect(w.files.log.length).toBe(before);
+  });
+
+  it('offers, once the user has answered the question for the same words three times, a card that says nothing of what was noticed, and Look at it opens Settings > Memory and decides nothing', async () => {
+    const w = await noticing();
+    const offer = await w.ask('assistant', 'suggestions:next');
+    expect(offer).toEqual({ id: 'offer-1', kind: 'preferences' });
+    expect(JSON.stringify(offer)).not.toMatch(/visual|studio|code/i);
+    expect(await w.ask('assistant', 'suggestions:shown', { id: 'offer-1' })).toEqual({ ok: true });
+    expect(
+      await w.ask('assistant', 'suggestions:answer', { id: 'offer-1', answer: 'accept' }),
+    ).toEqual({
+      ok: true,
+    });
+    expect(w.bars.opened).toEqual(['memory']);
+    const seen = await w.view();
+    // What was noticed is still only suggested: the page is where the user decides.
+    expect(seen.prefs).toMatchObject([{ id: 'app:code', state: 'suggested' }]);
+    expect(seen.suggestions).toMatchObject({ kept: true, never: false });
+    expect(seen.suggestions.until).toBe(w.clock.now + 7 * 24 * 3_600_000);
+    expect(await w.ask('assistant', 'suggestions:next')).toBeNull();
+  });
+
+  it('is not offered while the user decides it in Settings, in a private session, in read-only mode, or while a task runs', async () => {
+    const decided = await noticing();
+    await decided.ask('settings', 'learned:prefer', {
+      op: 'use',
+      subject: 'code',
+      key: 'visual studio code',
+      kind: 'shortcut',
+    });
+    expect(await decided.ask('assistant', 'suggestions:next')).toBeNull();
+
+    const privateOne = await noticing();
+    privateOne.mode.isPrivate = true;
+    expect(await privateOne.ask('assistant', 'suggestions:next')).toBeNull();
+
+    const readOnly = await noticing();
+    readOnly.bars.readOnly = true;
+    expect(await readOnly.ask('assistant', 'suggestions:next')).toBeNull();
+
+    const running = await noticing();
+    running.built.queen.port.start('how is the battery');
+    expect(await running.ask('assistant', 'suggestions:next')).toBeNull();
+    await running.built.queen.manager.idle();
+    await running.learned.idle();
+  });
+
+  it('is shown no more than once a day, and Show suggestions again (forgetting what is kept of it) lets it come at once', async () => {
+    const w = await noticing();
+    await w.ask('assistant', 'suggestions:next');
+    await w.ask('assistant', 'suggestions:shown', { id: 'offer-1' });
+    await w.ask('assistant', 'suggestions:answer', { id: 'offer-1', answer: 'later' });
+    expect(await w.ask('assistant', 'suggestions:next')).toBeNull();
+    expect(
+      await w.ask('settings', 'learned:forget', { what: 'suggestions', confirm: true }),
+    ).toEqual({ ok: true });
+    expect(await w.ask('assistant', 'suggestions:next')).toMatchObject({ kind: 'preferences' });
+  });
+
+  it('keeps no word of anything in the file for it: the document holds times, a count and a flag', async () => {
+    const w = await noticing();
+    await w.ask('assistant', 'suggestions:next');
+    await w.ask('assistant', 'suggestions:shown', { id: 'offer-1' });
+    await w.ask('assistant', 'suggestions:answer', { id: 'offer-1', answer: 'never' });
+    await w.learned.idle();
+    const seen = await w.view();
+    expect(seen.suggestions).toEqual({ kept: true, never: true, until: null });
+    const bin = Buffer.from(w.files.stored.get('memory.bin') ?? []);
+    expect(bin.includes(Buffer.from('suggestions'))).toBe(false);
+  });
+});
+
+describe('the tidying of what was learned, put together (ME-13)', () => {
+  const HOUR = 3_600_000;
+  const DAY = 86_400_000;
+  const TASK_TIME = NOW.getTime();
+  const EARLY = {
+    id: 'task-from-long-ago',
+    at: TASK_TIME - 40 * DAY,
+    result: 'failed' as const,
+    kinds: ['launch'],
+    tools: [],
+    steps: 1,
+    problems: 1,
+    asked: false,
+    screen: false,
+    bees: 0,
+    seconds: 3,
+  };
+
+  /** A world where learning is on, with an old task and an app that nobody opened for a hundred days kept, and a task that has just ended. */
+  async function aged(over: Parameters<typeof world>[1] = {}) {
+    const w = world(BATTERY, over);
+    w.mode.enabled = true;
+    w.clock.now = TASK_TIME - 100 * DAY;
+    w.learned.usage.appOpened(w.learned.usage.begin(), {
+      key: 'old editor',
+      name: 'Old Editor',
+      kind: 'shortcut',
+    });
+    await w.learned.service.recordOutcome(EARLY, w.learned.service.ticket());
+    await w.learned.idle();
+    w.clock.now = TASK_TIME + 1_000;
+    await w.runTask();
+    return w;
+  }
+
+  it('tidies when the page asks, tells the page that something changed and nothing else, and the page then sees the tidied document', async () => {
+    const w = await aged();
+    const before = w.told.length;
+    expect(await w.ask('settings', 'learned:tidy')).toEqual({
+      ok: true,
+      did: { folded: 1, apps: 1, picks: 0, folders: 0, months: 0 },
+    });
+    expect(w.told.length).toBeGreaterThan(before);
+    expect(w.told).not.toContain('with something');
+    const seen = await w.view();
+    // The task that was folded is still counted, in the totals of its month, and the app is gone.
+    expect(seen.outcomes).toMatchObject({ total: 2, succeeded: 1, failed: 1 });
+    expect(seen.outcomes.recent).toHaveLength(1);
+    expect(seen.outcomes.earlier).toHaveLength(1);
+    expect(seen.usage.appTotal).toBe(0);
+    expect(seen.tidy.at).toBe(TASK_TIME + 1_000);
+    expect(seen.tidy.log.map((line) => [line.action, line.count])).toEqual([
+      ['folded', 1],
+      ['expired-apps', 1],
+    ]);
+    // The file holds no word of it in clear.
+    const bin = Buffer.from(w.files.stored.get('memory.bin') ?? []);
+    for (const word of ['old editor', 'Old Editor', 'folded', 'expired-apps']) {
+      expect(bin.includes(Buffer.from(word))).toBe(false);
+    }
+  });
+
+  it('forgets the log of the tidying when the page asks, and says nothing of what was tidied once it is gone', async () => {
+    const w = await aged();
+    await w.ask('settings', 'learned:tidy');
+    expect((await w.view()).tidy.log).toHaveLength(2);
+    expect(await w.ask('settings', 'learned:forget', { what: 'log', confirm: true })).toEqual({
+      ok: true,
+    });
+    const seen = await w.view();
+    expect(seen.tidy.log).toEqual([]);
+    expect(seen.tidy.at).toBe(TASK_TIME + 1_000);
+    expect(seen.outcomes.earlier).toHaveLength(1);
+  });
+
+  it('is refused while learning is off and in a private session, and the page is told which', async () => {
+    const w = await aged();
+    w.mode.enabled = false;
+    expect(await w.ask('settings', 'learned:tidy')).toEqual({ ok: false, reason: 'off' });
+    w.mode.enabled = true;
+    w.mode.isPrivate = true;
+    expect(await w.ask('settings', 'learned:tidy')).toEqual({ ok: false, reason: 'private' });
+  });
+
+  it('tidies by itself, with its timer, only while learning is on, and never reads the memory that the user asked it to keep', async () => {
+    const memory = {
+      browserOf: vi.fn(() => null),
+      state: vi.fn(() => 'unknown' as const),
+      remember: vi.fn(() => Promise.resolve({ ok: true as const })),
+    };
+    const w = world(BATTERY, { browser: memory });
+    w.learned.start();
+    expect(w.timers.count).toBe(0);
+    w.mode.enabled = true;
+    w.learned.modeChanged();
+    expect(w.timers.waits).toEqual([DAILY.first]);
+    w.clock.now = TASK_TIME - 100 * DAY;
+    w.learned.usage.appOpened(w.learned.usage.begin(), {
+      key: 'old editor',
+      name: 'Old Editor',
+      kind: 'shortcut',
+    });
+    await w.learned.service.recordOutcome(EARLY, w.learned.service.ticket());
+    await w.learned.idle();
+    w.clock.now = TASK_TIME + 1_000;
+    await w.runTask();
+    await w.timers.fire();
+    await w.learned.idle();
+    // Nothing of the memory was asked for the task that ended, for the timer or for the tidying, though each told the page that something changed.
+    expect(memory.state).not.toHaveBeenCalled();
+    expect(memory.browserOf).not.toHaveBeenCalled();
+    expect(w.told).toContain('changed');
+    const seen = await w.view();
+    expect(seen.tidy.log.map((line) => line.action)).toEqual(['folded', 'expired-apps']);
+    // The page asked, so the memory was asked for the browser.
+    expect(memory.state).toHaveBeenCalled();
+    expect(w.timers.waits).toEqual([60 * 60_000]);
+    w.mode.enabled = false;
+    w.learned.modeChanged();
+    expect(w.timers.count).toBe(0);
+    // The end of the program takes the timer away, and learning that is turned on afterwards sets none.
+    w.mode.enabled = true;
+    w.learned.modeChanged();
+    expect(w.timers.count).toBe(1);
+    w.learned.stop();
+    expect(w.timers.count).toBe(0);
+    w.learned.modeChanged();
+    expect(w.timers.count).toBe(0);
+  });
+
+  it('asks again, when the tidying has its turn, whether it is due, and does nothing when it is not (the clock moved back in between)', async () => {
+    const w = world();
+    w.mode.enabled = true;
+    w.learned.start();
+    w.clock.now = TASK_TIME;
+    await w.learned.service.recordOutcome(EARLY, w.learned.service.ticket());
+    await w.learned.idle();
+    expect(await w.ask('settings', 'learned:tidy')).toMatchObject({ ok: true });
+    // The first reading of the clock after this, which says that a day has passed, is for the look; the next, for the turn of the tidying, says that it has not.
+    const reads = [TASK_TIME + 2 * DAY, TASK_TIME + HOUR];
+    Object.defineProperty(w.clock, 'now', { get: () => reads.shift() ?? TASK_TIME });
+    const written = (): number => w.files.log.filter((line) => line.startsWith('replaced')).length;
+    const before = written();
+    await w.timers.fire();
+    await w.learned.idle();
+    expect(reads).toEqual([]);
+    expect(written() - before).toBe(0);
+    expect((await w.view()).tidy.at).toBe(TASK_TIME);
+  });
+});

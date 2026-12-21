@@ -14,6 +14,22 @@ import {
   type Deriving,
   type PrefView,
 } from './prefs';
+import { stampSchema } from './stamps';
+import {
+  noSuggestions,
+  suggestionsViewOf,
+  SuggestionsSchema,
+  type SuggestionsView,
+} from './suggest';
+import {
+  canonicalKinds,
+  foldInto,
+  LogEntrySchema,
+  RollupSchema,
+  TIDY,
+  type LogEntry,
+  type TidyDone,
+} from './tidy';
 import {
   allDifferent,
   appIdOf,
@@ -64,7 +80,7 @@ export const OutcomeSchema = z
     /** The id of the task: a task is kept once. */
     id: taskId,
     /** When it ended, in milliseconds since 1970. */
-    at: z.number().int().min(0),
+    at: stampSchema,
     result: z.enum(OUTCOME_RESULTS),
     /** The kinds of work that its steps were of, in the order that they began, each once. */
     kinds: z.array(kindName).max(LEARNED_LIMITS.kinds),
@@ -93,6 +109,8 @@ export const LearnedFileSchema = z
     version: z.literal(LEARNED_FILE_VERSION),
     /** The newest first. */
     outcomes: z.array(OutcomeSchema).max(LEARNED_LIMITS.outcomes),
+    /** The tasks that ended long ago, as the totals of their months, the newest month first (ME-13): no task of its own is left in them. A document that was written before has none. */
+    rollups: z.array(RollupSchema).max(TIDY.months).default([]),
     /** The apps that were opened, the most recent first (ME-05). A document that was written before they were counted has none. */
     apps: z.array(AppUseSchema).max(USAGE_LIMITS.apps).default([]),
     /** The apps that were chosen when Beekeeper asked which one was meant. */
@@ -101,6 +119,12 @@ export const LearnedFileSchema = z
     folders: z.array(FolderUseSchema).max(USAGE_LIMITS.folders).default([]),
     /** What the user decided of the preferences that were noticed (ME-07): only their decisions are kept, and what is suggested is made when it is shown. */
     prefs: z.array(PrefStateSchema).max(PREF_LIMITS.decisions).default([]),
+    /** What the tidying did, the newest first (ME-13): fixed words and counts, and no name. */
+    log: z.array(LogEntrySchema).max(TIDY.log).default([]),
+    /** When what was learned was last tidied, by the clock of the PC. */
+    consolidatedAt: stampSchema.nullable().default(null),
+    /** When Beekeeper pointed out that it noticed something, and what the user said of it (ME-14): no word of anything that was noticed. A document that was written before has none. */
+    suggestions: SuggestionsSchema.default(noSuggestions),
   })
   .strict()
   .refine(
@@ -118,12 +142,24 @@ export const LearnedFileSchema = z
   )
   .refine((file) => allDifferent(file.prefs, prefIdOf), {
     message: 'Two decisions are about the same thing',
+  })
+  .refine((file) => allDifferent(file.rollups, (rollup) => rollup.month), {
+    message: 'Two totals are of the same month',
   });
 
 export type LearnedFile = z.infer<typeof LearnedFileSchema>;
 
 export function emptyLearned(): LearnedFile {
-  return { version: LEARNED_FILE_VERSION, outcomes: [], ...noUsage(), prefs: [] };
+  return {
+    version: LEARNED_FILE_VERSION,
+    outcomes: [],
+    rollups: [],
+    ...noUsage(),
+    prefs: [],
+    log: [],
+    consolidatedAt: null,
+    suggestions: noSuggestions(),
+  };
 }
 
 /** The counters of a document, as the functions of `usage.ts` take them. */
@@ -144,9 +180,13 @@ export function withOutcome(file: LearnedFile, outcome: Outcome): LearnedFile | 
   const read = OutcomeSchema.safeParse(outcome);
   if (!read.success) return null;
   if (file.outcomes.some((kept) => kept.id === read.data.id)) return null;
+  const all = [read.data, ...file.outcomes];
+  if (all.length <= LEARNED_LIMITS.outcomes) return { ...file, outcomes: all };
+  // The tasks that no longer fit are not lost: they are folded into the totals of their months, as the tidying folds the old ones.
   return {
     ...file,
-    outcomes: [read.data, ...file.outcomes].slice(0, LEARNED_LIMITS.outcomes),
+    outcomes: all.slice(0, LEARNED_LIMITS.outcomes),
+    rollups: foldInto(file.rollups, all.slice(LEARNED_LIMITS.outcomes)).rollups,
   };
 }
 
@@ -157,20 +197,36 @@ export interface KindTally {
   cancelled: number;
 }
 
-/** What the page is shown of the outcomes. */
+/** The tasks of one month that were folded into totals: how they ended. */
+export interface MonthTotal {
+  month: string;
+  total: number;
+  succeeded: number;
+  failed: number;
+  cancelled: number;
+}
+
+/** What the page is shown of the outcomes. The tasks that were folded into the totals of their months are counted in `total`, `succeeded`, `failed`, `cancelled` and `byKind` all the same. */
 export interface OutcomesView {
   total: number;
   succeeded: number;
   failed: number;
   cancelled: number;
-  /** For each kind of work that an outcome names, how the tasks that tried it ended: the most tried first. A task of several kinds is counted under each. */
+  /** For each kind of work that an outcome names, how the tasks that tried it ended: the most tried first. A task of several kinds is counted under each; a kind that no kit has is `other`. */
   byKind: KindTally[];
   /** The newest outcomes, newest first. */
   recent: Outcome[];
+  /** The months whose tasks were folded into totals, the newest first. */
+  earlier: MonthTotal[];
 }
 
 export function outcomesViewOf(file: LearnedFile): OutcomesView {
   const tallies = new Map<string, KindTally>();
+  const tallyOf = (kind: string): KindTally => {
+    const found = tallies.get(kind) ?? { kind, succeeded: 0, failed: 0, cancelled: 0 };
+    tallies.set(kind, found);
+    return found;
+  };
   let succeeded = 0;
   let failed = 0;
   let cancelled = 0;
@@ -178,10 +234,17 @@ export function outcomesViewOf(file: LearnedFile): OutcomesView {
     if (outcome.result === 'succeeded') succeeded += 1;
     else if (outcome.result === 'failed') failed += 1;
     else cancelled += 1;
-    for (const kind of outcome.kinds) {
-      const tally = tallies.get(kind) ?? { kind, succeeded: 0, failed: 0, cancelled: 0 };
-      tally[outcome.result] += 1;
-      tallies.set(kind, tally);
+    for (const kind of canonicalKinds(outcome.kinds)) tallyOf(kind)[outcome.result] += 1;
+  }
+  for (const rollup of file.rollups) {
+    succeeded += rollup.succeeded;
+    failed += rollup.failed;
+    cancelled += rollup.cancelled;
+    for (const total of rollup.kinds) {
+      const tally = tallyOf(total.kind);
+      tally.succeeded += total.succeeded;
+      tally.failed += total.failed;
+      tally.cancelled += total.cancelled;
     }
   }
   const byKind = [...tallies.values()].sort(
@@ -189,13 +252,23 @@ export function outcomesViewOf(file: LearnedFile): OutcomesView {
       b.succeeded + b.failed + b.cancelled - (a.succeeded + a.failed + a.cancelled) ||
       (a.kind < b.kind ? -1 : a.kind > b.kind ? 1 : 0),
   );
+  const earlier = file.rollups
+    .map((rollup) => ({
+      month: rollup.month,
+      total: rollup.succeeded + rollup.failed + rollup.cancelled,
+      succeeded: rollup.succeeded,
+      failed: rollup.failed,
+      cancelled: rollup.cancelled,
+    }))
+    .sort((a, b) => (a.month < b.month ? 1 : a.month > b.month ? -1 : 0));
   return {
-    total: file.outcomes.length,
+    total: succeeded + failed + cancelled,
     succeeded,
     failed,
     cancelled,
     byKind,
     recent: file.outcomes.slice(0, LEARNED_LIMITS.recent),
+    earlier,
   };
 }
 
@@ -216,22 +289,35 @@ export interface LearnedView {
   prefs: PrefView[];
   /** The last change could not be kept, though nothing forbade it (the disk, the sealing): what is shown may be out of date. Null until one could not, and again when one is kept. */
   problem: LearnedProblem | null;
+  /** The tidying (ME-13): when it was last done, by the clock of the PC, and the lines of its log, the newest first. */
+  tidy: { at: number | null; log: LogEntry[] };
+  /** An older copy of the file could not be removed yet (another program has it open): it holds what was forgotten or tidied away, encrypted with the key that is still in place. */
+  leftover: boolean;
+  /** What is kept of the pointing out in the bar (ME-14): whether anything is, whether it is for ever, and when it comes again if it waits. */
+  suggestions: SuggestionsView;
 }
 
 /** What there is to say of a browser when nothing is known of it: none is suggested. */
 const NO_BROWSER: Deriving = { browserOf: () => null, browserKnown: true };
 
 export function learnedViewOf(
-  view: Pick<LearnedView, 'state' | 'enabled' | 'private'> & { problem?: LearnedProblem | null },
+  view: Pick<LearnedView, 'state' | 'enabled' | 'private'> & {
+    problem?: LearnedProblem | null;
+    leftover?: boolean;
+  },
   file: LearnedFile,
   deriving: Deriving = NO_BROWSER,
+  now: number = Date.now(),
 ): LearnedView {
   return {
     ...view,
     problem: view.problem ?? null,
+    leftover: view.leftover ?? false,
+    tidy: { at: file.consolidatedAt, log: file.log },
     outcomes: outcomesViewOf(file),
     usage: usageViewOf(usageOf(file)),
     prefs: prefsViewOf(usageOf(file), file.prefs, deriving),
+    suggestions: suggestionsViewOf(file.suggestions, now),
   };
 }
 
@@ -250,6 +336,10 @@ export const LEARNED_REFUSALS = [
   'memory-off',
   /** Read-only mode of Guardian is on: nothing is changed now. */
   'read-only',
+  /** Learning is off: nothing is tidied now, and nothing that was learned is used. */
+  'off',
+  /** Something was forgotten, or the switch or a private session changed, while the request waited: nothing was done. */
+  'stale',
   /** The memory did not keep it (it is full, or it holds a browser already). */
   'memory-refused',
   'write-failed',
@@ -259,3 +349,7 @@ export type LearnedRefusal = (typeof LEARNED_REFUSALS)[number];
 
 /** What a request of the page comes to: done (`leftover` says that an older copy of the file could not be removed yet), or why it was not. */
 export type LearnedResult = { ok: true; leftover?: true } | { ok: false; reason: LearnedRefusal };
+
+/** What a tidying comes to: what it did (also when that is nothing), or why it was not made. */
+export type TidyResult =
+  { ok: true; did: TidyDone; leftover?: true } | { ok: false; reason: LearnedRefusal };

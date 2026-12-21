@@ -45,6 +45,8 @@ export interface PolicyContext {
   stopped?: boolean;
   /** Untrusted content that tried to give instructions was read during this task. */
   tainted?: boolean;
+  /** What the user asked Beekeeper to remember was given to a model of this request (see `TaskTree`): a step that sends an address to the internet is then dropped. */
+  memoryGiven?: boolean;
   /** Permissions the user already granted for this task. */
   granted?: ReadonlySet<Capability>;
   /** Places an agent may neither read nor change (Beekeeper's data, Windows, credentials). */
@@ -278,6 +280,11 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
   }
 
   if (spec.risk !== 'observe' && settings.readOnly) return decision('deny', 'read-only', spec.risk);
+
+  // What a model of the request was told of the user's memories could be in the address of a page, which is sent to a site: no page is read then, whatever is asked.
+  if (spec.network === true && spec.risk !== 'observe' && ctx.memoryGiven === true) {
+    return decision('deny', 'memory-given', spec.risk);
+  }
 
   const programs = programsOfStep(target, ctx);
   const appAccess = combineAccess(
