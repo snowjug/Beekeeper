@@ -52,13 +52,13 @@ export function workflowOf(n: number, change: (draft: Json) => void = () => unde
 export const idOf = (n: number): string => `wf-${String(n).padStart(6, '0')}`;
 
 export function recordOf(n: number, workflow: Workflow = workflowOf(n)): StoredWorkflow {
-  return {
+  return Object.freeze({
     id: idOf(n),
     workflow,
     digest: workflowDigest(workflow, sha256),
     createdAt: NOW + n,
     updatedAt: NOW + n,
-  };
+  });
 }
 
 export const utf8 = (value: string): Uint8Array => new TextEncoder().encode(value);
