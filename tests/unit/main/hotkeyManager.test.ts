@@ -241,6 +241,56 @@ describe('HotkeyManager', () => {
       // Probing registers and releases the candidate again.
       expect(shortcuts.callbacks.has(result.suggestion ?? '')).toBe(false);
     });
+
+    // c-cor 112245 F4 [P1]: the new combination was put in place and the old one let go of before the settings were asked to keep it, and a settings file that is locked refuses: the page said that the change
+    // failed while the old shortcut did not work any more and the new one did, without being kept.
+    it('puts the shortcut that worked back, and lets go of the new one, when the settings refuse to keep the change, and says that it failed', () => {
+      const { manager, setHotkey, stored, trigger } = setup();
+      manager.registerAll();
+      const before = [...shortcuts.callbacks.keys()].sort();
+      setHotkey.mockImplementationOnce(() => {
+        throw new Error('The settings file is locked');
+      });
+      expect(() => manager.set('assistant', 'Ctrl+Alt+K')).toThrow('The settings file is locked');
+      expect([...shortcuts.callbacks.keys()].sort()).toEqual(before);
+      expect(shortcuts.callbacks.has('Control+Alt+K')).toBe(false);
+      expect(manager.status().assistant).toEqual({
+        accelerator: 'Ctrl+Shift+Space',
+        registered: true,
+      });
+      expect(stored.assistant).toBe('Ctrl+Shift+Space');
+      // The one that was put back is the one that works: it triggers its action.
+      shortcuts.callbacks.get('Control+Shift+Space')?.();
+      expect(trigger).toHaveBeenCalledWith('assistant');
+    });
+
+    it('leaves nothing in place for a shortcut that was not registered before, when the settings refuse to keep the new one', () => {
+      shortcuts.taken.add('Control+Shift+Space');
+      const { manager, setHotkey } = setup();
+      manager.registerAll();
+      expect(manager.status().assistant.registered).toBe(false);
+      setHotkey.mockImplementationOnce(() => {
+        throw new Error('The settings file is locked');
+      });
+      expect(() => manager.set('assistant', 'Ctrl+Alt+K')).toThrow('The settings file is locked');
+      expect(shortcuts.callbacks.has('Control+Alt+K')).toBe(false);
+      expect(manager.status().assistant).toMatchObject({
+        accelerator: 'Ctrl+Shift+Space',
+        registered: false,
+      });
+    });
+
+    it('keeps a change that the settings kept', () => {
+      const { manager, stored } = setup();
+      manager.registerAll();
+      expect(manager.set('assistant', 'Ctrl+Alt+K')).toEqual({
+        ok: true,
+        accelerator: 'Ctrl+Alt+K',
+      });
+      expect(stored.assistant).toBe('Ctrl+Alt+K');
+      expect(shortcuts.callbacks.has('Control+Alt+K')).toBe(true);
+      expect(shortcuts.callbacks.has('Control+Shift+Space')).toBe(false);
+    });
   });
 
   it('releases every shortcut on dispose', () => {

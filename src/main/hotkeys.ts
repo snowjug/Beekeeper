@@ -100,7 +100,15 @@ export class HotkeyManager {
     const previous = this.entries.get(id);
     this.unregister(id);
     if (this.apply(id, accelerator)) {
-      this.deps.settings.setHotkey(id, accelerator);
+      try {
+        this.deps.settings.setHotkey(id, accelerator);
+      } catch (error) {
+        // The settings refused the change (their file is locked): what is in place is not what is kept. The new combination is let go of and the one that worked is put back, so that what the user is told
+        // (that it failed) is what is so, and the shortcut that they had still works.
+        this.unregister(id);
+        if (previous?.registered) this.apply(id, previous.accelerator);
+        throw error;
+      }
       return { ok: true, accelerator };
     }
 
