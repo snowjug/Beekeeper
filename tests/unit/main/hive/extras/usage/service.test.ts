@@ -91,17 +91,20 @@ function setup(places: readonly NamedFolder[] = PLACES, existing?: FakeFiles) {
   });
   const logger = createFakeLogger();
   let clock = 1_800_000_000_000;
+  // Whether a private task is under way, as the listener of the tasks says it.
+  const held = { on: false };
   const counters = new UsageCounters({
     store,
     places: () => places,
     logger,
     now: () => (clock += 1_000),
+    privateTask: () => held.on,
   });
   const settle = async (): Promise<void> => {
     await store.idle();
     await flush();
   };
-  return { counters, store, files, mode, logger, settle };
+  return { counters, store, files, mode, logger, settle, held };
 }
 
 describe('UsageCounters: counting', () => {
@@ -195,6 +198,33 @@ describe('UsageCounters: counting', () => {
     counters.appOpened(ticket, app('Notes').app);
     await settle();
     expect(store.view().value.apps).toEqual([]);
+  });
+
+  it('counts nothing while a private task is under way, whatever the session is now, and counts again when it is over (c-sec F1)', async () => {
+    const { counters, store, files, held, settle } = setup();
+    held.on = true;
+    counters.appOpened(counters.begin(), app('Notes').app);
+    counters.folderUsed(counters.begin(), 'C:\\Users\\Me\\Documents\\A');
+    await settle();
+    expect(files.stored.size).toBe(0);
+    held.on = false;
+    counters.folderUsed(counters.begin(), 'C:\\Users\\Me\\Documents\\A');
+    counters.appOpened(counters.begin(), app('Notes').app);
+    await settle();
+    expect(store.view().value.folders).toHaveLength(1);
+    expect(store.view().value.apps).toHaveLength(1);
+  });
+
+  it('counts nothing for a thing that was begun while a private task was under way, though the task is over when the count is asked for', async () => {
+    const { counters, store, files, held, settle } = setup();
+    held.on = true;
+    const ticket = counters.begin();
+    held.on = false;
+    counters.folderUsed(ticket, 'C:\\Users\\Me\\Documents\\A');
+    counters.appOpened(ticket, app('Notes').app);
+    await settle();
+    expect(files.stored.size).toBe(0);
+    expect(store.view().value.folders).toEqual([]);
   });
 
   it('does not count a name that may not be kept, and says nothing of it in the log', async () => {
