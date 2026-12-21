@@ -205,6 +205,31 @@ function recognition(index = 0): InstanceType<typeof hoisted.FakeRecognition> {
   return made;
 }
 
+/**
+ * The words that the main process says are a stop, in these tests (`assistant:readsAsStop`): what it makes of words is for the commands to say, and is tested with the real engine in
+ * tests/unit/main/assistant/readsAsStop.test.ts. Here it is only what the bar does with the answer.
+ */
+const STOPS_SAID: readonly string[] = [
+  'stop',
+  'Stop.',
+  'never mind',
+  'Cancel!',
+  "that's all",
+  'Hey Beekeeper, stop please',
+  'forget that',
+  'Forget it.',
+  'please forget about it',
+  'रुको',
+  'रुको जी',
+  'प्लीज़ रुको',
+  'प्लीज रुको',
+  'बस कीजिए',
+  'रुक जाइए',
+  'अरे यार रुको',
+  'ruko ji',
+  'chup ho jao ji',
+];
+
 interface BootOptions {
   settings?: AssistantSettings;
   /** Speech packs that are downloaded: Whisper and the natural voice unless said otherwise. */
@@ -240,6 +265,7 @@ async function boot(options: BootOptions = {}) {
     'speech:synthesize': () => Promise.reject(new Error('the voice engine is not there')),
     'window:openSettings': () => undefined,
     'os:openMicSettings': () => true,
+    'assistant:readsAsStop': (input) => STOPS_SAID.includes((input as { text: string }).text),
     ...options.handlers,
   });
   store().setSettings(options.settings ?? VIEW);
@@ -5439,26 +5465,7 @@ describe('the voice system: the answer to the question of a task', () => {
   // well ("forget that", when a list was shown), which took them in place of the stop.
   // c-cor 063705 F1 [P0]: and a stop in Hindi or Hinglish with a polite word beside it ("रुको जी": `जी` is a filler that every rule of the commands ignores) is the stop as well, and not the answer.
   // c-sec 070956 F3 [P0]: the same for the words of that report ("प्लीज़ रुको", "बस कीजिए": a filler before the stop, a light verb after "बस") and for the filler as a recogniser writes it ("प्लीज").
-  it.each([
-    'stop',
-    'Stop.',
-    'never mind',
-    'Cancel!',
-    "that's all",
-    'Hey Beekeeper, stop please',
-    'forget that',
-    'Forget it.',
-    'please forget about it',
-    'रुको',
-    'रुको जी',
-    'प्लीज़ रुको',
-    'प्लीज रुको',
-    'बस कीजिए',
-    'रुक जाइए',
-    'अरे यार रुको',
-    'ruko ji',
-    'chup ho jao ji',
-  ])(
+  it.each(STOPS_SAID)(
     'sends %j as the request "stop" and does not answer the question with it: it is the stop of the user',
     async (words) => {
       const bed = await boot();
@@ -5521,6 +5528,53 @@ describe('the voice system: the answer to the question of a task', () => {
     },
   );
 
+  // c-sec 094931 F2 [P0]: whether words are a stop is the main process's to say, as the commands read them, and not the bar's to guess at by the way they are spelled. "रूको" (the long vowel
+  // for the short one) and "quitt karo" (a letter said twice) are a stop for the commands by their sound; the bar sent them to the task as its answer.
+  it.each(['रूको', 'quitt karo'])(
+    'sends %j as the request "stop", and does not answer the question with it, when the main process says that it is a stop',
+    async (words) => {
+      const bed = await boot({ handlers: { 'assistant:readsAsStop': () => true } });
+      const mic = await answerByVoice(bed);
+
+      await say(bed, mic, 0, words);
+
+      expect(bed.fake.inputsOf('assistant:readsAsStop')).toEqual([{ text: words }]);
+      expect(bed.submit).toHaveBeenCalledTimes(1);
+      expect(bed.submit).toHaveBeenCalledWith('stop', expect.any(Function));
+      expect(bed.answer).not.toHaveBeenCalled();
+    },
+  );
+
+  it('answers the question with the words that the main process says are no stop, whatever they are, and asks it only once for them', async () => {
+    const bed = await boot({ handlers: { 'assistant:readsAsStop': () => false } });
+    const mic = await answerByVoice(bed);
+
+    await say(bed, mic, 0, 'stop');
+
+    expect(bed.fake.inputsOf('assistant:readsAsStop')).toEqual([{ text: 'stop' }]);
+    expect(bed.answer).toHaveBeenCalledTimes(1);
+    expect(bed.answer).toHaveBeenCalledWith('t1', 3, 'stop');
+    expect(bed.submit).not.toHaveBeenCalled();
+  });
+
+  it('sends the words as a request, and never gives them to the task as its answer, when the main process cannot say whether they are a stop', async () => {
+    const bed = await boot({
+      handlers: { 'assistant:readsAsStop': () => Promise.reject(new Error('not answered')) },
+    });
+    const mic = await answerByVoice(bed);
+
+    await say(bed, mic, 0, 'रूको');
+
+    expect(bed.submit).toHaveBeenCalledTimes(1);
+    expect(bed.submit).toHaveBeenCalledWith('रूको', expect.any(Function));
+    expect(bed.answer).not.toHaveBeenCalled();
+    // The question is on its card as it was, to be answered again.
+    expect(store().answering).toBeNull();
+    expect(store().cards.some((card) => card.kind === 'task' && card.task.questionId === 3)).toBe(
+      true,
+    );
+  });
+
   it('sends a stop word as a request, as it always did, when no question is open', async () => {
     const bed = await boot();
     const mic = await bed.listen();
@@ -5530,6 +5584,8 @@ describe('the voice system: the answer to the question of a task', () => {
     expect(bed.submit).toHaveBeenCalledTimes(1);
     expect(bed.submit).toHaveBeenCalledWith('stop', expect.any(Function));
     expect(bed.answer).not.toHaveBeenCalled();
+    // Words that are not the answer to a question are not asked about: they are a request, whatever they are.
+    expect(bed.fake.inputsOf('assistant:readsAsStop')).toEqual([]);
   });
 
   it.each(['forget that', 'Never mind.'])(

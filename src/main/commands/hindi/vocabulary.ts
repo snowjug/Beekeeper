@@ -1,5 +1,6 @@
 import {
   HINDI_EXIT_WORDS,
+  HINDI_OFF_WORDS,
   HINDI_STOP_COMPANIONS,
   HINDI_STOP_WORDS,
 } from '@shared/assistant/stopWords';
@@ -242,13 +243,15 @@ const COMPUTER: readonly VocabularyEntry[] = [
 ];
 
 /**
- * The words for "off": "बंद", "off" and the like are an answer to a question ("on or off?") as often as a stop, so the bar does not take them for a stop (see `HINDI_STOP_WORDS`); "close", "quit", "exit" and "kill" are
- * the list that the bar reads for those that are a stop (`HINDI_EXIT_WORDS`), and what the commands close a program with.
+ * The words for "off": "बंद", "off" and the like (`HINDI_OFF_WORDS`) are an answer to a question ("on or off?") as often as a stop, so what is said to the question of a task is their answer, and not the stop of the
+ * user; "close", "quit", "exit" and "kill" (`HINDI_EXIT_WORDS`) are not, and are a stop wherever they are said, and are what the commands close a program with ("quit Notepad"). The commands read both as the word for off
+ * (`OFF`: the rules of a program, of the volume, of the power and of the stop go by it), and the second kind is told from the first by its payload, `OFF=exit` (`endsWhatIsGoingOn`).
  */
-const OFF_SPELLINGS = [
-  '!बंद !बन्द !band !bandh !bnd !ऑफ !off',
-  ...HINDI_EXIT_WORDS.split(' ').map((spelling) => `!${spelling}`),
-].join(' ');
+const marked = (spellings: string): string =>
+  spellings
+    .split(' ')
+    .map((spelling) => `!${spelling}`)
+    .join(' ');
 
 const VERBS: readonly VocabularyEntry[] = [
   [
@@ -270,7 +273,8 @@ const VERBS: readonly VocabularyEntry[] = [
     'चलाओ चला चलाइए चलाइये चलाएँ चलाएं चलाना बजाओ बजाइए बजाइये बजाना प्ले सुनाओ सुनाइए सुना ' +
       'सुनाना chalao chala chalaiye chalana bajao play sunao',
   ],
-  ['OFF', OFF_SPELLINGS],
+  ['OFF', marked(HINDI_OFF_WORDS)],
+  ['OFF=exit', marked(HINDI_EXIT_WORDS)],
   [
     'INC',
     'बढ़ाओ बढ़ा बढ़ाइए बढ़ाइये बढ़ाएँ बढ़ाएं बढ़ाना बढ़ाओगे ज़्यादा ज्यादा अधिक तेज़ तेज ऊँचा ऊंचा ऊपर ऊँची ऊंची ' +

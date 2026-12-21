@@ -1,5 +1,4 @@
 import type { MutableRefObject } from 'react';
-import { isStopRequest } from '@shared/assistant/stopWords';
 import type { Card } from '@shared/cards';
 import { MAX_ANSWER_CHARS } from '@shared/hive/task';
 import type { Bridge } from '@shared/ipc/bridge';
@@ -664,6 +663,22 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   };
 
   /**
+   * The words of a capture that was asked for as the answer to a question: a stop is sent as the request that it is, and any other words are the answer. Which they are is asked of the
+   * main process. When it cannot be told (the call failed) the words are sent as a request, as every other spoken request is: a stop is never given to a task as its answer on a guess, and
+   * the question stays open in its card for the answer to be given again.
+   */
+  const routeAnswer = async (epoch: number, text: string, to: Question): Promise<void> => {
+    let stop: boolean | null;
+    try {
+      stop = await bridge.invoke('assistant:readsAsStop', { text });
+    } catch {
+      stop = null;
+    }
+    if (stop === false) await reply(epoch, text, to);
+    else await send(epoch, stop === true ? STOP_REQUEST : text);
+  };
+
+  /**
    * Says the words of an answer, and tells the machine when they have been said. A speech that was cut is not an answer that was
    * said: whatever cut it (a stop, a newer reply) says what happens next. An engine that never says that it is done is given up
    * after a time, so that the loop is not held for ever.
@@ -721,15 +736,16 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
         return;
       case 'submit': {
         // The capture that was asked for as the answer to a question is heard once: its words are that answer, whatever they say, but a
-        // complete request to stop (isStopRequest). That is no answer: it is the stop of the user, and goes where every spoken stop goes,
-        // as a request, so that the stop command runs and cancels what is running. The question stays open in its card. It is sent as
-        // the request "stop" and not as the words that were said: the memory takes some of them ("forget that") before the commands.
-        // A route is only ever for the capture that is current (`dispatch` drops it when the epoch moves), as these words are.
+        // complete request to stop. That is no answer: it is the stop of the user, and goes where every spoken stop goes, as a request, so
+        // that the stop command runs and cancels what is running. The question stays open in its card. It is sent as the request "stop" and
+        // not as the words that were said: the memory takes some of them ("forget that") before the commands. Whether the words are a stop
+        // is asked of the main process, which asks the commands (`assistant:readsAsStop`): a word that they read as a stop by its sound is
+        // one here too, however it is spelled. A route is only ever for the capture that is current (`dispatch` drops it when the epoch
+        // moves), as these words are.
         const to = route;
         if (to !== null) setRoute(null);
         if (to === null) void send(effect.epoch, effect.text);
-        else if (isStopRequest(effect.text)) void send(effect.epoch, STOP_REQUEST);
-        else void reply(effect.epoch, effect.text, to);
+        else void routeAnswer(effect.epoch, effect.text, to);
         return;
       }
       case 'stopSpeaking':

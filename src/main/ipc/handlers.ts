@@ -127,6 +127,8 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
     ctx.assistantService.submit(text, source),
   );
 
+  router.handle('assistant:readsAsStop', ({ text }) => ctx.assistantService.readsAsStop(text));
+
   router.handle('assistant:confirm', async ({ confirmId }): Promise<ConfirmResult> => {
     return ctx.confirmations.confirm(confirmId);
   });

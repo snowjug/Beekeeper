@@ -1,7 +1,7 @@
 /**
  * Romanised Hindi words that are not English words. One of them makes a Latin-script utterance Hinglish for the command pipeline (`detectLocale`: a text in Latin script is Hindi for it with one of them, and English
- * without), and for the assistant bar, which must read a request to stop as the commands do (`isStopRequest`: "stop zara" and "quit hai" are stops in Hinglish, and "stop" with no such word is English, and a stop
- * only as it is). Ambiguous words (do, me, band, kam, to ...) are deliberately not here. One list for the two, so that the bar cannot be told fewer of them than the commands know.
+ * without), and for the stop word of the commands that the bar asks of them (`AssistantService.readsAsStop`: "stop zara" and "quit hai" are stops in Hinglish, and "stop" with no such word is English, and a stop
+ * only as it is). Ambiguous words (do, me, band, kam, to ...) are deliberately not here. One list, which the commands read.
  */
 export const HINGLISH_MARKERS: readonly string[] = (
   'kya kyun kyon kaise kaisa kaisi kitna kitne kitni kab kahan kaun hai hain hoga hogi honge tha thi ' +

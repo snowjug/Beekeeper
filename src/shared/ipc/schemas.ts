@@ -141,6 +141,11 @@ export const invokeSchemas = {
     }),
     output: out<SubmitResult>(),
   },
+  // Whether the commands read the words as a complete request to stop: what the bar asks of what the user said to the question of a task.
+  'assistant:readsAsStop': {
+    input: z.object({ text: z.string().max(2000) }).strict(),
+    output: out<boolean>(),
+  },
   'assistant:confirm': { input: z.object({ confirmId: identifier }), output: out<ConfirmResult>() },
   'assistant:cancelPending': {
     input: z.object({ confirmId: identifier.optional() }),

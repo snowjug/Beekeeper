@@ -322,6 +322,12 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Forget all** in Settings > Memory forgets the list that you confirmed, and nothing else. The page names the list that it shows, and the
   memory refuses when it is another by the time the request is made (something was kept in the bar, or forgotten, while you were deciding):
   "The memory changed while you were deciding, so nothing was forgotten. The list is up to date now: forget all again if you still want to."
+- **A stop said by its sound is a stop, whatever the way that it is spelled.** `रूको` (the long vowel for the short one) and `quitt karo` (a letter said twice) are a stop for the
+  commands, which read words by how they sound, and after **Answer by voice** the bar gave them to the task as its answer: it kept a list of the words of a stop beside the commands, and read
+  them as they were spelled. The bar keeps no list now. It asks the commands (`assistant:readsAsStop`), which are the ones that run the stop, so that what they read as a stop by its sound is a
+  stop for the bar, whatever the spelling and the slip of the recognizer. The words for "off" (`बंद`, `band`, `off`) and the words that only stand beside a stop (`जाओ`, `अभी`) are still no stop to
+  the question of a task: they are its answer, though the commands run them as a stop when they are said by themselves. When the commands cannot be asked, the words are sent as a request and
+  never given to the task as its answer. See LV-06 in `docs/WINDOWS-VERIFICATION.md`.
 - **A stop said in Hindi or Hinglish as the answer to a question of a task is a stop.** `रुको`, `बस करो`, `चुप हो जाओ`, `chup ho jao`, `ruko` and
   `रहने दो`, said after **Answer by voice**, were taken for the answer (the task was told `The user answered: "रुको"`) and nothing stopped, though
   the commands run the same words as a stop. The bar and the commands now read one list of those words, and a stop is one of them with, beside it, the

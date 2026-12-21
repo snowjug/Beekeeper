@@ -235,10 +235,11 @@ architecture is built around "renderers cannot do anything the main process has 
   take as well: `forget that`), so that the emergency stop runs and ends the task, and the question
   stays on its card; what says more than that (`stop at the second one`, `close the window`) is still the answer. A stop that the
   recognizer hears wrongly is an answer. The Hindi and Hinglish stop words (`रुको`, `बस करो`, `chup ho jao`) are a stop too, and so are they with the
-  polite and colloquial words that the commands set aside beside them (`रुको जी`, `रुक जाइए`, `अरे यार रुको`): the Hindi commands are made of the
-  lists of those words, and the bar reads the same lists, so that what the commands run as a stop is a stop for the bar, a test holds the two to each
-  other over every spelling, and nothing is added to the bar by hand. A text in Latin script counts only with a word that the commands take for Hindi, so `bas`
-  alone, the words for "off" (`बंद`: "on or off?" is answered with them) and the stop words of other languages are an answer.
+  polite and colloquial words that the commands set aside beside them (`रुको जी`, `रुक जाइए`, `अरे यार रुको`). Whether words are a stop is asked of the commands
+  and not of a list that the bar keeps beside them (`assistant:readsAsStop`, answered by the assistant service through the Hindi pipeline and the engine that run the stop), so that a
+  word that the commands read as a stop by its sound (`रूको` for `रुको`, `quitt karo` for `quit karo`) is a stop however it is spelled, and nothing is added to the bar by hand; when the
+  commands cannot be asked the words are sent as a request, and never given to the task as its answer. A text in Latin script counts only with a word that the commands take for Hindi, so `bas`
+  alone, the words for "off" (`बंद`: "on or off?" is answered with them), the words that only stand beside a stop (`जाओ`, `अभी`) and the stop words of other languages are an answer.
   It is also ended, with nothing sent, by any stop and by the question going away
   (answered by typing, the task ended, the bar cleared), and it goes to the question whose button was pressed, by its number.
 - **While something is under way that a stop would end, a stop is the stop, whoever else could take its words.** "Forget that" is a request

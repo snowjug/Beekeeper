@@ -60,6 +60,7 @@ export const INVOKE_CHANNELS = {
 
   // assistant bar
   'assistant:submit': ['assistant'],
+  'assistant:readsAsStop': ['assistant'],
   'assistant:confirm': ['assistant'],
   'assistant:cancelPending': ['assistant'],
   'assistant:cardAction': ['assistant'],

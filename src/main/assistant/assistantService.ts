@@ -1,6 +1,5 @@
 import type { AnswerCard, Card, CommandResult, ConversationTurn } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
-import { isStopRequest } from '@shared/assistant/stopWords';
 import { ACTION_CATALOG } from '@shared/guardian/actions';
 import { inSeveralSteps } from '@shared/hive/intent';
 import { isTaskStatusActive, taskCardOf } from '@shared/hive/task';
@@ -8,8 +7,8 @@ import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
-import { localizeResult, normalizeUtterance } from '../commands/hindi';
-import type { CommandServices, CommandSettings, RunContext } from '../commands/types';
+import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
+import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopSource } from '../guardian/stop';
 import { kindOfCommand } from '../hive/tools/effects';
 import type { StartResult } from '../hive/queen/manager';
@@ -248,6 +247,35 @@ export class AssistantService {
     return 1;
   }
 
+  /**
+   * What the commands make of the words: the command for the words as the Hindi pipeline has rewritten them, and when that is no command (or the words were not changed) for the
+   * words as they were said. A request is run as this, and a question about what a request would be asks it (`readsAsStop`), so that the two never read the same words differently.
+   */
+  private matchOf(
+    text: string,
+    spoken: ReturnType<typeof normalizeUtterance>,
+    now: Date,
+  ): ParsedIntent | null {
+    const parseContext = { now, turns: this.turns };
+    return (
+      this.deps.engine.parse(spoken.text, parseContext) ??
+      (spoken.changed ? this.deps.engine.parse(text, parseContext) : null)
+    );
+  }
+
+  /**
+   * Whether the commands read these words as a complete request to stop: whether `submit` would run the stop command for them, and the words end what is going on (`endsWhatIsGoingOn`: a word for
+   * "off" by itself, "बंद" or "off", is the answer to a question, "on or off?", and so is a word that only stands beside a stop, "जाओ"). It is the question that the bar asks of what the user said to
+   * the question of a task (a stop is the stop of the user, and is no answer), and the one that the memory is given the answer to ("forget that" is a stop while something is under way). It is asked of
+   * the commands themselves, through the Hindi pipeline and the engine, and not of a list of words that the bar keeps beside them: a word that the commands read as a stop by its sound ("रूको" for
+   * "रुको", "quitt" for "quit") is one for it, however it is spelled. It runs nothing and keeps nothing.
+   */
+  readsAsStop(text: string): boolean {
+    const now = (this.deps.now ?? (() => new Date()))();
+    const intent = this.matchOf(text, normalizeUtterance(text), now);
+    return intent?.command.id === 'stop' && endsWhatIsGoingOn(text);
+  }
+
   async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<SubmitResult> {
     const now = (this.deps.now ?? (() => new Date()))();
     const settings = this.deps.getSettings();
@@ -269,10 +297,7 @@ export class AssistantService {
     const privateAtStart = this.deps.isPrivate?.() ?? false;
     const generation = this.generation;
     const spoken = normalizeUtterance(text);
-    const parseContext = { now, turns: this.turns };
-    const matched =
-      this.deps.engine.parse(spoken.text, parseContext) ??
-      (spoken.changed ? this.deps.engine.parse(text, parseContext) : null);
+    const matched = this.matchOf(text, spoken, now);
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
     const intent = matched !== null && this.isForTheQueen(matched.score, text) ? null : matched;
     const context: RunContext = {
@@ -369,7 +394,7 @@ export class AssistantService {
   private async answerFromMemory(text: string, at: Date): Promise<SubmitResult | null> {
     const memory = this.deps.memory;
     if (memory === undefined || memory === null) return null;
-    if (isStopRequest(text) && this.somethingToStop()) return null;
+    if (this.readsAsStop(text) && this.somethingToStop()) return null;
     const request = parseMemoryRequest(text);
     if (request === null) return null;
     const run = { controller: new AbortController(), committing: false };

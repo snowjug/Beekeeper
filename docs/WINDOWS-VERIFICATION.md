@@ -1051,7 +1051,8 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     same with `never mind` and with `cancel`, each on a new question, and with `Hey Beekeeper, stop please`. A stop in Hindi or Hinglish
     is a stop too: on a new question each time say `रुको`, `बस करो`, `चुप हो जाओ`, `रहने दो`, `ruko`, `chup ho jao` and `abhi ruko`, and with a polite or colloquial word beside
     the stop: `रुको जी`, `अरे यार रुको`, `रुक जाइए`, `रोक दीजिए`, `ruko ji`: the task is stopped
-    as above and was not told that you answered. Write down which words of Hindi that you use for a stop were taken, and which were not.
+    as above and was not told that you answered. Write down which words of Hindi that you use for a stop were taken, and which were not. Say the same words with another spelling of how they sound:
+    `रूको` (a long vowel), `quitt karo` (a letter said twice): each is a stop as well, for the commands read how words sound, and the bar asks them.
 17. On two more questions say `stop at the second one` and `Chrome`: both are taken as the answer, the task goes on with them,
     and it is not stopped. Then say, to a question, a word that the recognizer may hear as a stop (`stock`, `stuff`): write down
     what was heard and what was done with it (an answer, unless it was heard as `stop`). The words that the commands do not take for a stop are
