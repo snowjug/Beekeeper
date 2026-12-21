@@ -8,10 +8,10 @@
  *   riskier than the step allows itself, is a step that does not run.
  * - The review (`reviewWorkflow`) says each step in the words of the tool's OWN plan, for the arguments as they would be at the run (the values of the parameters put in). It
  *   never says what the author wrote of a step (`intent`): that is text that anyone can write, and a review that repeated it would show a step as harmless that is not. What
- *   a tool says is cut to one line, the whole of what it carries (the text of a note) is shown whole or the step is not run, and what a model copied is listed as data.
+ *   a tool says is put on one line and the whole of what it carries (the text of a note) is shown whole, or the step is not run, and what a model copied is listed as data.
  */
 import { riskRank, type Risk } from '../guardian/actions';
-import { singleLine, stripHidden } from '../guardian/text';
+import { singleLineCut, stripHidden } from '../guardian/text';
 import {
   literalAt,
   literalPlaces,
@@ -70,7 +70,7 @@ export type DescribeStep = (
 
 /**
  * Why a step does not run as it stands: its tool is not allowed; it allows itself more than its tool may do; what it would do cannot be said (the arguments are not
- * the tool's, a value is missing, or what it carries is too long to be shown whole); or the request that the tool plans is riskier than the step allows itself.
+ * the tool's, a value is missing, or what it says or carries is too long to be shown whole); or the request that the tool plans is riskier than the step allows itself.
  */
 export type StepProblem =
   'tool-not-allowed' | 'above-the-tool' | 'cannot-say' | 'riskier-than-allowed';
@@ -153,13 +153,16 @@ function reviewStep(
     return refused('cannot-say');
   }
   if ('problem' in described) return refused('cannot-say');
+  // What the line would leave off cannot be read, so a summary that is longer than the line is not cut: the step is not run, for the user would confirm what they were not shown.
+  const said = singleLineCut(described.said, SAID_CHARS);
+  if (said.cut) return refused('cannot-say');
   const detail = described.detail === null ? null : stripHidden(described.detail);
   if (detail !== null && Array.from(detail).length > WORKFLOW_LIMITS.textChars)
     return refused('cannot-say');
   const risk = described.risk;
   return {
     ...base,
-    said: singleLine(described.said, SAID_CHARS),
+    said: said.text,
     detail,
     risk,
     problem: riskRank(risk) > riskRank(step.maxRisk) ? 'riskier-than-allowed' : null,
