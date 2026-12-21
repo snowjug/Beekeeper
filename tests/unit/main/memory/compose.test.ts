@@ -7,7 +7,7 @@ import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
 import { EmergencyStop } from '@main/guardian/stop';
-import { STOP_OPERATIONS, stopMattered } from '@main/guardian/stopReport';
+import { STOP_OPERATIONS, describeStop, stopMattered } from '@main/guardian/stopReport';
 import { createMemory, type Memory } from '@main/memory/compose';
 import { MemoryWriteError, type MemoryFileName, type MemoryFiles } from '@main/memory/ports';
 import { rankApps } from '@main/system/appRanking';
@@ -468,8 +468,10 @@ describe('the memory as the application puts it together: what is said to it, fr
     const second = say('remember that my dog is Rex');
     await flush();
     const stopped = stop.trigger('esc');
-    // c-wire 222913 F3: the stop says that it reached the two requests, so that it is not "Nothing was running" and the audit log has a line for it.
-    expect(stopped.cancelled[STOP_OPERATIONS.memory]).toBe(2);
+    // c-wire 222913 F3: the stop says that it reached the requests that waited, so that it is not "Nothing was running" and the audit log has a line for it. The one that was
+    // already in the file could not be stopped (p5 delta code review, P1): it is not counted as cancelled, and the stop says that something that it reached could not be wound down.
+    expect(stopped.cancelled[STOP_OPERATIONS.memory]).toBe(1);
+    expect(stopped.failed).toContain(STOP_OPERATIONS.memory);
     expect(stopMattered(stopped)).toBe(true);
     expect(stop.trigger('esc').cancelled[STOP_OPERATIONS.memory]).toBe(0);
     release();
@@ -483,6 +485,28 @@ describe('the memory as the application puts it together: what is said to it, fr
     expect(told.map((view) => view.items.length)).toEqual([1, 2]);
     // Nothing stays stopped: the next change is made.
     expect(titleOf(await say('remember that my dog is Rex'))).toBe('Remembered');
+  });
+
+  // p5 delta code review (P1): a change that is being written cannot be stopped (a file is never left half written): Stop now did not say so, and told the user that one thing was
+  // cancelled while the memory was kept all the same.
+  it('does not count as stopped a change that is already being written, says that it could not be stopped, and finishes it whole', async () => {
+    const { say, state, files, memory, stop } = world();
+    state.enabled = true;
+    const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+    let release: () => void = () => undefined;
+    files.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const writing = say('remember that I like tea');
+    await flush();
+    const stopped = stop.trigger('esc');
+    expect(stopped.cancelled[STOP_OPERATIONS.memory]).toBe(0);
+    expect(stopped.failed).toEqual([STOP_OPERATIONS.memory]);
+    expect(describeStop(stopped)).toBe('could not cancel memory');
+    expect(stopMattered(stopped)).toBe(true);
+    release();
+    expect(titleOf(await writing)).toBe('Remembered');
+    expect(memory.store.view().items.map((item) => item.text)).toEqual(['I like tea']);
   });
 
   it('is not stopped by a stop that came before it was asked for: only what waits when the stop comes is stopped (c-cor 183241 F2)', async () => {

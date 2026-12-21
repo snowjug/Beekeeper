@@ -242,27 +242,36 @@ export class MemoryAssistant {
    * made, because the change may have waited behind another. The user may have stopped it (Esc, "stop"), read-only mode of Guardian may have been turned
    * on, or the memory turned off. The page of the settings is the user, and has no guard: it may forget what is kept while the memory is off.
    */
-  private guardFor(signal: AbortSignal | undefined): MemoryGuard {
+  private guardFor(signal: AbortSignal | undefined, onTurn: (() => void) | undefined): MemoryGuard {
+    let begun = false;
     return () => {
       if (signal?.aborted === true) return 'cancelled';
       if (this.deps.readOnly()) return 'read-only';
-      return this.deps.store.mode().enabled ? null : 'off';
+      if (!this.deps.store.mode().enabled) return 'off';
+      // The change goes on: from here it is made whole, and a stop can no longer prevent it. It is said once, though the guard is asked again after the change.
+      if (!begun) {
+        begun = true;
+        onTurn?.();
+      }
+      return null;
     };
   }
 
   /**
    * The answer to a request of the memory, or null when it is not the memory's to answer: "forget that" when nothing of it was shown is what the
    * user says to dismiss the bar. `signal` is the request's own, which the emergency stop aborts: a change that is waiting for its turn when it is
-   * aborted is not made.
+   * aborted is not made. `onTurn` is called when the turn of a change has come and nothing stood in its way, so that the stop can tell what it
+   * prevented from what it could not.
    */
   async answer(
     request: MemoryRequest,
     at: Date,
     signal?: AbortSignal,
+    onTurn?: () => void,
   ): Promise<MemoryAnswer | null> {
     const now = at.getTime();
     const { store } = this.deps;
-    const guard = this.guardFor(signal);
+    const guard = this.guardFor(signal, onTurn);
     switch (request.type) {
       case 'forget-that':
         return this.forgetThat(now, guard);

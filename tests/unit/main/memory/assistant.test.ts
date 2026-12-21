@@ -963,6 +963,62 @@ describe('MemoryAssistant: a change that the user stops while it waits behind an
     return { ...world, release, stop: new AbortController() };
   }
 
+  // p5 delta code review (P1): a request whose change has begun cannot be stopped (a file is never left half written), and the emergency stop must not count it as one that
+  // it stopped. The assistant tells when the turn of a change has come and nothing stood in its way: from then the change is made.
+  describe('tells when the change of a request has begun', () => {
+    /** Asks the memory, and says how many times it was told that the change had begun. */
+    async function began(assistant: MemoryAssistant, words: string, signal?: AbortSignal) {
+      const request = parseMemoryRequest(words);
+      if (request === null) throw new Error(`not a request to the memory: ${words}`);
+      let count = 0;
+      await assistant.answer(request, AT, signal, () => {
+        count += 1;
+      });
+      return count;
+    }
+
+    it('once for a new memory, once for a forget of what was shown, and never for a look', async () => {
+      const { store, assistant, say } = setup();
+      expect(await began(assistant, 'remember that my cat is Mo')).toBe(1);
+      expect(await began(assistant, 'what do you remember')).toBe(0);
+      await say('what do you remember');
+      expect(await began(assistant, 'forget number 1')).toBe(1);
+      expect(store.items).toEqual([]);
+    });
+
+    it('never for a request that was stopped before its turn, or that read-only mode or the switch stopped', async () => {
+      const stopped = waiting();
+      const first = began(stopped.assistant, 'remember that my cat is Mo', stopped.stop.signal);
+      stopped.stop.abort();
+      stopped.release();
+      expect(await first).toBe(0);
+      expect(stopped.store.items).toEqual([]);
+
+      const readOnly = setup();
+      readOnly.readOnly.on = true;
+      expect(await began(readOnly.assistant, 'remember that my cat is Mo')).toBe(0);
+
+      const off = setup();
+      off.store.enabled = false;
+      expect(await began(off.assistant, 'remember that my cat is Mo')).toBe(0);
+    });
+
+    it('not before the turn: a change that waits behind another has not begun', async () => {
+      const { assistant, release } = waiting();
+      let count = 0;
+      const request = parseMemoryRequest('remember that my cat is Mo');
+      if (request === null) throw new Error('a request');
+      const answering = assistant.answer(request, AT, undefined, () => {
+        count += 1;
+      });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(count).toBe(0);
+      release();
+      await answering;
+      expect(count).toBe(1);
+    });
+  });
+
   it('does not keep what was asked for, and says that it was stopped and that nothing was changed', async () => {
     const { store, say, release, stop } = waiting();
     const answering = say('remember that my cat is Mo', AT, stop.signal);

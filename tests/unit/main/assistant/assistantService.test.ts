@@ -1134,8 +1134,12 @@ describe('requests to the memory', () => {
 
   /** A service whose memory answers as it is told to, and whose every other way of answering is something that a test can see used. */
   function withMemory(
-    answer: (request: MemoryRequest, at: Date) => Promise<MemoryAnswer | null> = () =>
-      Promise.resolve(REMEMBERED),
+    answer: (
+      request: MemoryRequest,
+      at: Date,
+      signal?: AbortSignal,
+      onTurn?: () => void,
+    ) => Promise<MemoryAnswer | null> = () => Promise.resolve(REMEMBERED),
     options: Parameters<typeof setup>[0] = {},
   ) {
     const asked = vi.fn(answer);
@@ -1170,6 +1174,7 @@ describe('requests to the memory', () => {
       { type: 'remember', text: 'my cat is Mo' },
       NOW,
       expect.any(AbortSignal),
+      expect.any(Function),
     );
   });
 
@@ -1221,7 +1226,7 @@ describe('requests to the memory', () => {
   ])('asks the memory for %j with what it makes of it', async (words, request) => {
     const { service, asked } = withMemory();
     await service.submit(words, 'text');
-    expect(asked).toHaveBeenCalledWith(request, NOW, expect.any(AbortSignal));
+    expect(asked).toHaveBeenCalledWith(request, NOW, expect.any(AbortSignal), expect.any(Function));
   });
 
   it('goes on as it did when the memory says that it is not its to answer: "forget that" is still the stop of the bar', async () => {
@@ -1293,6 +1298,56 @@ describe('requests to the memory', () => {
     release();
     await Promise.all([first, second]);
     expect(service.cancelMemory()).toBe(0);
+  });
+
+  // p5 delta code review (P1): a request to the memory whose change has begun is finished whole (a file is never left half written), and a stop that reaches it did not stop it: it is not counted as
+  // cancelled, and the stop is told that something that it reached could not be wound down (the same as for a task that cannot be wound down), which is what the settings window says to the user.
+  it('counts only the requests that it stopped before their change began, and says that it could not stop one whose change had begun', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let calls = 0;
+    const { service } = withMemory(async (_request, _at, _signal, onTurn) => {
+      calls += 1;
+      if (calls === 1) onTurn?.();
+      await held;
+      return REMEMBERED;
+    });
+    const first = service.submit('remember that my cat is Mo', 'text');
+    const second = service.submit('remember that my dog is Bo', 'text');
+    await flush();
+    expect(service.cancelMemory()).toEqual({ cancelled: 1, incomplete: true });
+    // The one whose change had begun has been told to stop, and is not told again: a stop that comes again reaches nothing.
+    expect(service.cancelMemory()).toBe(0);
+    release();
+    await Promise.all([first, second]);
+    expect(service.cancelMemory()).toBe(0);
+  });
+
+  it('says that it stopped nothing, and that it could not stop what had begun, when the only request has begun its change', async () => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { service } = withMemory(async (_request, _at, _signal, onTurn) => {
+      onTurn?.();
+      await held;
+      return REMEMBERED;
+    });
+    const only = service.submit('remember that I like tea', 'text');
+    await flush();
+    expect(service.cancelMemory()).toEqual({ cancelled: 0, incomplete: true });
+    release();
+    await only;
+  });
+
+  it('gives the request its own signal and a way to tell when its change begins', async () => {
+    const { service, asked } = withMemory();
+    await service.submit('remember that my cat is Mo', 'text');
+    const [, , signal, onTurn] = asked.mock.calls[0] ?? [];
+    expect(signal).toBeInstanceOf(AbortSignal);
+    expect(typeof onTurn).toBe('function');
   });
 });
 

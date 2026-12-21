@@ -10,7 +10,7 @@ import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { localizeResult, normalizeUtterance } from '../commands/hindi';
 import type { CommandServices, CommandSettings, RunContext } from '../commands/types';
-import { StopError, type StopSource } from '../guardian/stop';
+import { StopError, type CancelCount, type StopSource } from '../guardian/stop';
 import { kindOfCommand } from '../hive/tools/effects';
 import type { StartResult } from '../hive/queen/manager';
 import type { MemoryAnswer } from '../memory/assistant';
@@ -50,9 +50,15 @@ export interface QueenPort {
 export interface MemoryPort {
   /**
    * `signal` is the request's own, which the emergency stop aborts (`cancelMemory`): a change of the memory that is waiting for its turn when it is
-   * aborted is not made.
+   * aborted is not made. `onTurn` is called when the turn of a change has come and nothing stood in its way: from then the change is made whole (a
+   * file is never left half written), and a stop can no longer prevent it.
    */
-  answer: (request: MemoryRequest, at: Date, signal?: AbortSignal) => Promise<MemoryAnswer | null>;
+  answer: (
+    request: MemoryRequest,
+    at: Date,
+    signal?: AbortSignal,
+    onTurn?: () => void,
+  ) => Promise<MemoryAnswer | null>;
 }
 
 export interface AssistantServiceDeps {
@@ -160,8 +166,8 @@ export class AssistantService {
   /** The run that owns the answer of each card whose stream has not ended: the stop button of a card ends the answer of that card. */
   private readonly streamOwners = new Map<string, AbortController>();
   private activeStreams = 0;
-  /** The requests to the memory that have not been answered: what the emergency stop reaches (see `cancelMemory`). */
-  private readonly memoryRuns = new Set<AbortController>();
+  /** The requests to the memory that have not been answered: what the emergency stop reaches (see `cancelMemory`), and whether the change of each has begun. */
+  private readonly memoryRuns = new Set<{ controller: AbortController; committing: boolean }>();
 
   constructor(private readonly deps: AssistantServiceDeps) {}
 
@@ -171,18 +177,22 @@ export class AssistantService {
 
   /**
    * The emergency stop (Esc, a stop button, "stop", the hotkey) reaches the requests to the memory that are waiting for their turn: a change that
-   * waits behind another is not made after the user stopped. One whose turn has come is finished whole, as a file is never left half written. A
-   * request that is made after the stop is not affected by it. Says how many requests it reached (the ones that were not stopped already), so that a
-   * stop that reached only the memory is not reported as one that reached nothing, and is written in the audit log.
+   * waits behind another is not made after the user stopped. One whose turn has come is finished whole, as a file is never left half written, and the stop does not
+   * count it as stopped: it says that something that it reached could not be wound down (`incomplete`), as it does for a task that cannot be. A request that is made
+   * after the stop is not affected by it. Says how many requests it stopped (the ones that were not stopped already), so that a stop that reached only the memory is not
+   * reported as one that reached nothing, and is written in the audit log.
    */
-  cancelMemory(): number {
-    let reached = 0;
+  cancelMemory(): number | CancelCount {
+    let stopped = 0;
+    let begun = 0;
     for (const run of this.memoryRuns) {
-      if (run.signal.aborted) continue;
-      run.abort();
-      reached += 1;
+      if (run.controller.signal.aborted) continue;
+      // Also the one whose change has begun is told: what it was never shown is not what "that" means, though it is made whole.
+      run.controller.abort();
+      if (run.committing) begun += 1;
+      else stopped += 1;
     }
-    return reached;
+    return begun === 0 ? stopped : { cancelled: stopped, incomplete: true };
   }
 
   getTurns(): readonly ConversationTurn[] {
@@ -362,11 +372,13 @@ export class AssistantService {
     if (isStopRequest(text) && this.somethingToStop()) return null;
     const request = parseMemoryRequest(text);
     if (request === null) return null;
-    const run = new AbortController();
+    const run = { controller: new AbortController(), committing: false };
     this.memoryRuns.add(run);
     let answered: MemoryAnswer | null;
     try {
-      answered = await memory.answer(request, at, run.signal);
+      answered = await memory.answer(request, at, run.controller.signal, () => {
+        run.committing = true;
+      });
     } finally {
       this.memoryRuns.delete(run);
     }
