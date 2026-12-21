@@ -32,8 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **68** built, **23** with a foundation, **47** planned.
-**179 requirements** in 11 pillars: **41** shipped, **74** built, **26** with a foundation, **38** planned.
+**179 requirements** in 11 pillars: **41** shipped, **75** built, **25** with a foundation, **38** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -42,20 +41,13 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveLive                     |          9 |        3 |             2 |          0 |      14 |
 | HiveMemory                   |          0 |        9 |             2 |          3 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
-| HiveDoctor                   |          0 |        6 |             4 |          7 |      17 |
-| HiveTools                    |          4 |        1 |             3 |         11 |      19 |
+| HiveDoctor                   |          0 |        6 |             6 |          5 |      17 |
+| HiveTools                    |          4 |        5 |             3 |          7 |      19 |
 | The Hive                     |          0 |       11 |             2 |          4 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **68** |        **23** |     **47** | **179** |
-| HiveDoctor                   |          0 |        6 |             6 |          5 |      17 |
-| HiveTools                    |          4 |        5 |             3 |          7 |      19 |
-| The Hive                     |          0 |       10 |             3 |          4 |      17 |
-| HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
-| AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **74** |        **26** |     **38** | **179** |
+| **All pillars**              |     **41** |   **75** |        **25** |     **38** | **179** |
 
 <!-- snapshot:end -->
 
@@ -261,7 +253,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | AI-02 | Bring-your-own API key functionality                  |   ✅   | Keys typed in Settings are encrypted with DPAPI, never shown again and never logged. Azure and ElevenLabs were never run against live services.                                                                                                                                                                                                                                                                                                                                                                                                            |
 | AI-03 | Local and cloud AI models                             |   ✅   | On-device Whisper, Supertonic 3, Vosk and Tesseract; optional cloud speech and chat. Local language models (Ollama, LM Studio) are built and wait for their Windows check (AI-01).                                                                                                                                                                                                                                                                                                                                                                         |
 | AI-04 | Automatic model selection based on task requirements  |   🧪   | A router picks the model for each question: your favourite first, then the models that suit the kind of answer (quick or careful) and what the task needs (a picture needs a model that sees pictures), the ones on this PC and the cheaper ones first; "Keep questions on this PC" never goes to the cloud. Speech engines are resolved with fallbacks as before. Unit-tested with fakes, never run on Windows ([check](WINDOWS-VERIFICATION.md#ai-04-automatic-model-selection-based-on-task-requirements)).                                             |
-| AI-05 | Fast and advanced reasoning modes                     |   🧪   | Settings > AI > Answers sends every question to quick or careful models first (AI-04). Tasks with several steps > Thinking does the same for a task: Careful (default, as before), Quick, or Automatic (quick for a short request with one thing to do, careful once a step fails, is refused or does not check out). A bee keeps the quick models of its role unless the Queen asks for careful thinking. Fakes only, never run on Windows.                                                                                                               |
+| AI-05 | Fast and advanced reasoning modes                     |   🧪   | Settings > AI > Answers sends every question to quick or careful models first (AI-04). Tasks with several steps > Thinking does the same for a task: Careful (default, as before), Quick, or Automatic (quick for a short request with one thing to do, careful once a step fails, is refused, is declined or does not check out). A bee keeps the quick models of its role unless the Queen asks for careful thinking. Fakes only, never run on Windows.                                                                                                  |
 | AI-06 | Separate capabilities for voice, vision and reasoning |   🧪   | Voice (Settings > Voice), vision (each model's "Can see pictures", needed to answer about a circled picture; without one the **Ask about this** section of the overlay is not shown) and reasoning (each model's "Best for" and the Answers switch) are separate settings. Unit-tested with fakes, never run on Windows ([check](WINDOWS-VERIFICATION.md#ai-06-separate-capabilities-for-voice-vision-and-reasoning)).                                                                                                                                     |
 | AI-07 | Automatic provider fallback                           |   🧪   | When a language model fails before it has said anything (unreachable, rejected key, slow, rate limited, server error) the next one is asked, at most three, and a line on the answer card says so; a refusal for content or a cancel is never passed on to another model. Speech falls back to the on-device engines as before. Unit-tested with fakes, never run on Windows ([check](WINDOWS-VERIFICATION.md#ai-07-automatic-provider-fallback)).                                                                                                         |
 | AI-08 | Offline operation for supported tasks                 |   ✅   | Everything except weather, definitions, web search and the optional cloud features works offline.                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

@@ -96,7 +96,7 @@ export interface QueenDeps {
    * The register of what can be undone (GU-18): the steps whose tools say how they are put back (the volume, the brightness, notes, timers) read what they change before the
    * question is put and leave a receipt in it, and the questions say that such a step can be undone. Without it nothing of that is done.
    */
-  rollback?: Pick<RollbackRegistry, 'record'>;
+  rollback?: Pick<RollbackRegistry, 'record' | 'origin'>;
   /** What the commands run on (the system, notes, timers), as they are right now. */
   services: () => CommandServices;
   /**
