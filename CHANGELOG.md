@@ -288,6 +288,22 @@ All notable changes to Beekeeper are documented here. The format follows
 - A memory may be 300 characters, counted as you count them: an emoji, or a rare Chinese character, is one, and no longer two (a text of 200
   bees was refused as too long to remember). The size of the file is still limited in bytes (256 KiB), which is what holds a memory of many
   long texts.
+- **Stop now** (Settings > Guardian) says "Not everything could be stopped" when it could not end all that it reached: the programs of the
+  screen engine that could not be ended, or a part of Beekeeper that failed while it was asked to stop. It is a warning that stays ten
+  seconds, with what was cancelled, that something may still be running, and what to do: press **Stop now** again (the next stop ends
+  again what could not be ended) and restart Beekeeper if it stays. Before, it said "Stopped: 1 thing cancelled", in the tone of a
+  success, or "Nothing was running". A stop that reached only a request to the memory that was waiting behind another (a forget, or a
+  "remember that" that was not made yet) now counts it, so it is no longer "Nothing was running" and it leaves a line in the audit log.
+- A task that was given your memories, or that read text that looks like orders, asks before it looks up a place or a word on the
+  internet. The weather of a named place (open-meteo.com) and the dictionary (dictionaryapi.dev) send words that a model wrote, and they
+  asked nothing at any level of Guardian, so a model that had read a memory could send it out as the "place" or the "word". They now ask,
+  and the question says what is sent and where ("The place "X" is sent to open-meteo.com."). The weather of your usual place sends no word
+  that a model wrote and still asks nothing. The audit log holds only the kind of step ("Look up the weather on the internet"), never the
+  place or the word, and the question to save a note shows the text of the note, since it goes to the disk.
+- In the files that a task may search and open, a link that leads to a drive that is not known to be one of this PC (a drive mapped to a
+  share, or one that Windows does not say) is not followed, and a link that the system writes as `\??\C:\docs` is read as `C:\docs`: a share
+  behind a link in a path no longer makes Windows contact its server and sign in to it. Windows says what a drive is without reading
+  anything from it (`GetDriveTypeW`), which has not been run on Windows: see DR-03, step 13, in `docs/WINDOWS-VERIFICATION.md`.
 - Reading a window: a box that holds a secret is now told by its name as a person reads it. A character that cannot be seen
   (a variation selector, a grapheme joiner, a filler, a tag, a soft hyphen: every one that Unicode says is to be ignored when
   text is drawn) hidden inside "PIN", "password" or "API key" no longer hides the word, in the name, the id, the help text or

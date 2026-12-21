@@ -129,7 +129,11 @@ the worst. The roadmap asks for this number to be published with the release.
     `find files named private report`: the card says nothing matches (a link is never followed), and asking to open
     `%USERPROFILE%\Documents\Shortcut to data\Secret\private-report.txt` is refused. Remove the link with
     `rmdir "%USERPROFILE%\Documents\Shortcut to data"` (that removes the link and nothing else) and delete the folder
-    `Secret` again.
+    `Secret` again. A link to a drive that is mapped to a share is not followed either: with a share mapped as a drive
+    (`net use X: \\server\share`) and a file `sharecheck.txt` on it, make a link with `mklink /D "%USERPROFILE%\Documents\Share link" X:\`
+    (it needs Developer Mode or an administrator), ask `find files named sharecheck`: the card says nothing matches, and asking to open
+    `%USERPROFILE%\Documents\Share link\sharecheck.txt` is refused. This relies on `GetDriveTypeW` saying that `X:` is a network drive,
+    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`.
 14. Hidden files are not offered, whatever their names look like. In your Documents folder make two files,
     `hidden zebracheck.docx` and `shown zebracheck.docx`, and a folder `Old` with `old zebracheck.docx` in it (the word
     is one that no other file of yours has, so that the other documents, such as `Q3 Report.docx`, do not take part). In File
@@ -480,7 +484,11 @@ on its own line`) and move the mouse while it types. The task stops moving the p
    in the program's source and measured on Linux, and not on Windows.
 7. A stop that reaches only the program is written down. Let a screen task finish, and within the minute before
    `deskdive.exe` goes press **Stop now** in Settings > Guardian (or Esc): the toast does not say "Nothing was running", and
-   the audit log has a line "cancelled screen-engine 1". Press it again once the program is gone: no new line.
+   the audit log has a line "cancelled screen-engine 1". Press it again once the program is gone: no new line. If the program of the
+   engine cannot be ended (a security product that blocks `taskkill` for it, if you can arrange that), **Stop now** shows the warning
+   "Not everything could be stopped" for ten seconds, with what was cancelled and that something may still be running, and not a plain
+   "Stopped"; press it again once `taskkill` is allowed: it ends the program and the toast is a plain "Stopped". The tests make this by a
+   `taskkill` that fails; it has not been seen on Windows.
 8. A second stop is not undone by the task that comes after the first. Press Escape twice with no task running (the
    program stops). Ask for something that uses the screen, and press Escape twice again while you answer the first
    question, the one about using the screen. The task must end as stopped ("Stopped. Nothing more was done.") and

@@ -316,6 +316,20 @@ architecture is built around "renderers cannot do anything the main process has 
   written, so no step runs on a log whose next entry could not be read. The log is shown as failed meanwhile, and not written
   down as a failure: the next entry tries again, and the log is put right, without a restart, once the half comes off.
   Settings > Guardian shows the newest entries and runs that check.
+- **A stop that could not end all of what it reached says so.** The registry of the emergency stop knows when an operation could not wind
+  down all that it reached (the screen engine, when the programs that it started could not be ended) or threw when it was asked to: the
+  operation is recorded as failed, and the audit log says so. The answer to the Settings window (`guardian:stop`) carries `incomplete` for
+  that, and Settings > Guardian shows a warning that stays ten seconds ("Not everything could be stopped"), with what was cancelled and what
+  to do (press **Stop now** again, which ends again what could not be ended, and restart Beekeeper if it stays): never "Stopped: 1 thing
+  cancelled" in the tone of a success, and never "Nothing was running". A stop that reached only a request to the memory that was waiting
+  behind another counts it (`cancelMemory()` returns how many), so it is told and it leaves a line in the audit log.
+- **A look-up on the internet that sends words that a model wrote asks once a task is tainted.** A look asks nothing on its own, and a task
+  is tainted once it read text that looks like orders or was given the memories. The weather of a named place and a word for the dictionary
+  (`get_weather` with a place, `define_word`: the kind `info.lookup`, risk observe, marked as a network step) send words that a model wrote
+  to open-meteo.com and dictionaryapi.dev, so a step of a kind that is a network step now asks at every level of Guardian once the task is
+  tainted (the code `tainted`, "This sends what it looks up to a service on the internet."), and the question says what is sent and where.
+  The forecast of the usual place sends no word that a model wrote and stays a look. The audit log holds the kind of the step only (never the
+  place or the word), and the question to save a note shows its text, since it goes to the disk.
 - **One gate, and questions you can see.** Every step a task takes on your PC passes a single
   gate in code (not a prompt) that allows, asks or refuses, writes the decision to the audit log before anything runs,
   and never lets a model grant its own permission. When it asks, the question is a card in the assistant bar ("Beekeeper
@@ -362,8 +376,12 @@ architecture is built around "renderers cannot do anything the main process has 
   the link itself (Node does not always call a junction one), and a folder of which that cannot be told is not entered.
   A path that goes through a link is resolved only after every link on the way was read: a link to a share on another PC,
   or one that cannot be read, is not resolved, so Windows is not made to sign in to a server because of a file in a folder
-  of documents. (A link to a drive that is mapped to a share is not told by this check: Windows says which drives are
-  network drives, and that is not asked here yet.)
+  of documents. A link to a drive that Windows does not say is a drive of this PC (a drive mapped to a share, or one that it cannot tell:
+  `GetDriveTypeW`, which reads nothing from the drive) is not followed either, in any form that the drive is written (`Z:\`, `Z:/`,
+  `\\?\Z:\`, `\\.\Z:\`, `\??\Z:\`), and a target that the system writes with the prefix `\??\` of a drive is read as the path on that
+  drive; any other name with that prefix (a volume by its identifier, a device, a share) is a place that cannot be told, and leads away.
+  (The disk is given the question as a port of the Hive's own, `DiskDrives`, since a folder of the Hive may not import from `system`;
+  it has not been run on Windows.)
   A search lists no file that Windows keeps out of sight (a name that starts with a dot, or the
   hidden attribute of Windows, which an ordinary name does not show and which the protected files of the system have
   too) and enters no folder that it keeps out
