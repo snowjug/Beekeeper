@@ -598,6 +598,44 @@ describe('MemoryFile', () => {
         made.file.load();
         expect(made.file.leftover()).toBe(true);
       });
+
+      // c-cor 014445 F4 and c-wire 024704 F3 (P1): the store keeps what the file held, and a look at a memory that is kept does not read the file again, so the retry of the removal at
+      // "every look" was never made for it. `retryCleanup` is that retry alone: it reads nothing, and what the file knows of the memory stays as it is.
+      it('is tried again by retryCleanup alone, until it is removed, and nothing is read for it', () => {
+        const made = world();
+        made.files.staleError = new Error('in use');
+        made.file.load();
+        const reads = made.files.reads();
+        made.file.retryCleanup();
+        expect(made.files.staleCalls).toBe(2);
+        expect(made.file.leftover()).toBe(true);
+        made.files.staleError = null;
+        made.file.retryCleanup();
+        expect(made.files.staleCalls).toBe(3);
+        expect(made.file.leftover()).toBe(false);
+        expect(made.files.reads()).toBe(reads);
+      });
+
+      it('is not looked for again by retryCleanup once the folder is clean, so that a look at a memory that is kept costs the folder nothing', () => {
+        const made = world();
+        made.file.load();
+        expect(made.files.staleCalls).toBe(1);
+        made.file.retryCleanup();
+        made.file.retryCleanup();
+        expect(made.files.staleCalls).toBe(1);
+      });
+
+      it('is looked for by retryCleanup after a write that failed, which may have left a file of its own that it could not remove', async () => {
+        const made = world();
+        await made.file.commit([item(1)]);
+        made.files.plan('memory.bin', { fail: new Error('disk full') });
+        await rejection(made.file.commit([item(2)]));
+        expect(made.files.staleCalls).toBe(1);
+        const reads = made.files.reads();
+        made.file.retryCleanup();
+        expect(made.files.staleCalls).toBe(2);
+        expect(made.files.reads()).toBe(reads);
+      });
     });
   });
 

@@ -78,6 +78,13 @@ class FakeFile implements MemoryFileApi {
   leftover(): boolean {
     return this.stale;
   }
+
+  /** How many times a look at a memory that is kept asked for what a write that was cut off left behind to be tried again. */
+  retries = 0;
+
+  retryCleanup(): void {
+    this.retries += 1;
+  }
 }
 
 interface World {
@@ -843,6 +850,56 @@ describe('MemoryStore: an older copy of the file that could not be removed', () 
     release();
     expect(await edit).toMatchObject({ ok: true, leftover: true });
     expect(await forget).toEqual({ ok: true, leftover: true });
+  });
+
+  // c-cor 014445 F4 and c-wire 024704 F3 (P1): what the file held is kept, and a look at a memory that is kept does not read the file again; the removal of the older copy is asked
+  // to be tried again at every such look all the same, which is what "at every look" says, and it is not asked for when the file is read for the look (it tries it itself then).
+  it('asks the file to try the removal again at every look at a memory that it holds, and not when the look reads the file', () => {
+    const { store, file } = setup();
+    store.view();
+    expect(file.loads).toBe(1);
+    expect(file.retries).toBe(0);
+    store.view();
+    store.forUse();
+    expect(file.loads).toBe(1);
+    expect(file.retries).toBe(2);
+  });
+
+  it('asks it also of the look that a change is made from', async () => {
+    const { store, file, kept } = await withTwo();
+    const before = file.retries;
+    expect(await store.forget(idOf(kept[0]), 1)).toEqual({ ok: true });
+    expect(file.retries).toBeGreaterThan(before);
+  });
+
+  it('asks again of a memory that could not be read before it is read again, as it reads the file then', () => {
+    const { store, file } = setup();
+    file.load_ = { state: 'unavailable' };
+    store.view();
+    expect(file.loads).toBe(1);
+    store.view();
+    expect(file.loads).toBe(2);
+    expect(file.retries).toBe(0);
+  });
+
+  it('does not make the memory change, or read again, for it: what is shown after the retry is what was shown before', () => {
+    const { store, file } = setup();
+    file.stored = [
+      { id: 'memory-1', version: 1, kind: 'fact', text: 'one', createdAt: 1, updatedAt: 1 },
+    ];
+    const first = store.view();
+    const generation = store.generation;
+    const second = store.view();
+    expect(second).toEqual(first);
+    expect(store.generation).toBe(generation);
+    expect(file.loads).toBe(1);
+  });
+
+  it('asks nothing of a file that has no way to try again (the method is optional in the port)', () => {
+    const { store, file } = setup();
+    Object.assign(file, { retryCleanup: undefined });
+    store.view();
+    expect(() => store.view()).not.toThrow();
   });
 });
 

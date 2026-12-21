@@ -323,10 +323,15 @@ export class MemoryStore implements MemoryStorePort {
     return run;
   }
 
-  /** What the file holds. It is read the first time, and again when it could not be read. */
+  /**
+   * What the file holds. It is read the first time, and again when it could not be read. A memory that is already held is not read again, and a leftover that could not be
+   * removed is tried again at this look all the same (c-cor 014445 F4): what was forgotten does not stay in an older copy of the file until the next write or the next start.
+   */
   private known(): MemoryLoad {
     if (this.current === null || this.current.state === 'unavailable') {
       this.current = this.deps.file.load();
+    } else {
+      this.deps.file.retryCleanup?.();
     }
     return this.current;
   }

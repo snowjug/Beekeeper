@@ -48,6 +48,8 @@ class FakeFiles implements MemoryFiles {
   removals = 0;
   /** When it is set, removing what a write that was cut off left behind fails, as it does while a program has the temporary file open. */
   staleError: Error | null = null;
+  /** Whether a temporary file that a write that was cut off left behind is on the disk: removing it works when the program that had it open let go of it. */
+  stale = false;
 
   /**
    * When it is set, the next write of the memory fails: before the file was put in place (the old one is still there), or after it (the new
@@ -82,6 +84,7 @@ class FakeFiles implements MemoryFiles {
   removeStale(): void {
     this.removals += 1;
     if (this.staleError !== null) throw this.staleError;
+    this.stale = false;
   }
 
   /** Everything that is on the disk, as one text of bytes written one for one, to look for what must not be there. */
@@ -1457,6 +1460,31 @@ describe('the memory as the application puts it together: an older copy of the f
     });
     expect(titleOf(await say('remember that my fish is Finn'))).toBe('Remembered');
   });
+
+  // c-cor 014445 F4 and c-wire 024704 F3 (P1): once the memory is read it is kept, and a look at it does not read the file again; the older copy is tried again at every look all the same.
+  it.each([
+    [
+      'the page of the settings',
+      (made: Awaited<ReturnType<typeof withTwo>>) => made.ask('settings', 'memory:view'),
+    ],
+    ['the bar', (made: Awaited<ReturnType<typeof withTwo>>) => made.say('what do you remember')],
+  ])(
+    'is removed at the next look of %s at the memory, when the program that had it open has let go of it: nothing is read again and nothing is written for it',
+    async (_who, look) => {
+      const made = await withTwo();
+      const { files } = made;
+      files.stale = true;
+      await look(made);
+      expect(files.stale).toBe(true);
+      files.staleError = null;
+      const bytes = files.everything();
+      const reads = files.reads;
+      await look(made);
+      expect(files.stale).toBe(false);
+      expect(files.everything()).toBe(bytes);
+      expect(files.reads).toBe(reads);
+    },
+  );
 });
 
 // c-adv 021346 F6 (P1): the mode (the switch, a private session) is looked at only when the memory is used, so a private session that began and ended between two looks left everything

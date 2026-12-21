@@ -77,6 +77,12 @@ export interface MemoryFileApi {
    * cannot tell leaves it out, and it is as if there were none.
    */
   leftover?(): boolean;
+  /**
+   * Tries again to remove what a write that was cut off left behind, when that is still to do, and does nothing else: it reads no file, and what the file knows of the
+   * memory stays. The store asks it at every look at a memory that it already holds (a look that reads the file is the file's to clean at), so that a temporary file that
+   * a program had open and let go of since does not stay, with what was forgotten in it, until the next write or the next start.
+   */
+  retryCleanup?(): void;
 }
 
 /**

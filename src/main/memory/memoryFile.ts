@@ -121,6 +121,13 @@ export class MemoryFile implements MemoryFileApi {
     return this.stale;
   }
 
+  /**
+   * Tries the removal of a leftover again when it is still to do, and reads nothing: what the file knows of the memory stays as it is (`MemoryFileApi.retryCleanup`).
+   */
+  retryCleanup(): void {
+    this.removeLeftovers();
+  }
+
   /** The memory is checked when it is asked to be kept, and refused then, so that a memory that waits is not one that can be refused. */
   async commit(items: readonly MemoryItem[]): Promise<void> {
     const plain = encode(items);
