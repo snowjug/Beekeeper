@@ -276,7 +276,7 @@ describe('the count of what was spent, while its file cannot be read', () => {
     expect(meter.summary().total.costUsd).toBe(2);
   });
 
-  it('drops the count of a request that it cannot keep, and does not make the request fail, and is not made to fail by the clean-up of the start', () => {
+  it('keeps the count of a request that it cannot write, and does not make the request fail, and is not made to fail by the clean-up of the start: the file has it, once, with what it held, when it can be read (c-sec 5551e57 F3)', () => {
     const filePath = spent();
     lock('usage.json');
     const meter = meterOver(open(filePath));
@@ -285,10 +285,11 @@ describe('the count of what was spent, while its file cannot be read', () => {
     expect(meter.prune()).toBe(0);
 
     unlock();
-    expect(meter.summary().total.requests).toBe(3);
+    // The three requests that the file holds, and the one that could not be written.
+    expect(meter.summary().total.requests).toBe(4);
   });
 
-  it('drops what a store refuses with the lock, and does not hide a fault of a store that is no lock', () => {
+  it('does not make a request fail for a store that refuses its count with the lock, and does not hide a fault of a store that is no lock', () => {
     const old = new Date(2024, 0, 1).getTime();
     const file: UsageFile = {
       version: 1,
