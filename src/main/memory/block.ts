@@ -41,8 +41,13 @@ function lineOf(text: string): string {
  * says what it is. The word that closes the tag is a hash of the lines, so that no text can know it, and a text has no sign left in it
  * that could write it. Never the id, the key or the value of a memory: they are not for the planner to take as anything to do. Nothing
  * for no memory.
+ *
+ * A block that is made for a request has the epoch of the memory that it was made under (`epoch`: see `MemoryStore.epoch`) in that hash too, so
+ * that the same memories under another epoch are another block. What a conversation was made from is told by the block that it was first given
+ * (`ChatRequest.memoryDerived`), and the memory is asked whether that block is good; the words that a forget left alone, given again after it, are
+ * not that block, and cannot make what was said before the forget good again.
  */
-export function memoryBlock(items: readonly MemoryItem[]): string {
+export function memoryBlock(items: readonly MemoryItem[], epoch?: number): string {
   const lines: string[] = [];
   for (const item of items) {
     const line = lineOf(item.text);
@@ -50,6 +55,9 @@ export function memoryBlock(items: readonly MemoryItem[]): string {
   }
   if (lines.length === 0) return '';
   const body = lines.join('\n');
-  const nonce = createHash('sha256').update(body).digest('hex').slice(0, 16);
+  const nonce = createHash('sha256')
+    .update(epoch === undefined ? body : `${epoch}\n${body}`)
+    .digest('hex')
+    .slice(0, 16);
   return `${MEMORY_BLOCK_HEADER}\n${wrapUntrusted(body, { source: 'tool', nonce, label: LABEL }).text}`;
 }

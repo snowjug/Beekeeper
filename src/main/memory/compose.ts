@@ -63,7 +63,9 @@ export interface Memory {
    * Whether a block that `forPlanner` gave is still what the memory is made of: the memory has not changed in a way that matters since (a
    * forget that was asked for, the switch, a private session). The block of a request is made once, and a model that is tried later (one in
    * the cloud, after a slow one on this PC failed) must not be given what the user has forgotten or switched off meanwhile. Only the latest
-   * few blocks are known; any other text, one that was not given or one that is too old to be known, is not good.
+   * few blocks are known; any other text, one that was not given or one that is too old to be known, is not good. A block is made under the
+   * epoch of the memory (`memoryBlock`), so that the same words given again after a change are another block: the block that a conversation
+   * was first given stays not good once the memory changed, whatever is given after it.
    */
   isLive: (block: string) => boolean;
   /** Answers the four channels of the page of the settings. */
@@ -104,7 +106,7 @@ export function createMemory(deps: MemoryDeps): Memory {
       const epoch = store.epoch;
       const view = store.forUse();
       if (view.state !== 'ready') return undefined;
-      const block = memoryBlock(recall(view.items, request).items);
+      const block = memoryBlock(recall(view.items, request).items, epoch);
       if (block === '') return undefined;
       const known = given.epoch === epoch ? given.blocks.filter((other) => other !== block) : [];
       given = { epoch, blocks: [...known, block].slice(-BLOCKS_KNOWN) };

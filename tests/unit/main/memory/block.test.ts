@@ -184,6 +184,21 @@ describe('memoryBlock', () => {
       expect(parts(memoryBlock([mem('alpha'), mem('bravo!')])).word).not.toBe(first);
       expect(parts(memoryBlock([mem('alpha')])).word).not.toBe(first);
     });
+
+    // c-cor 014445 F2, the code review and the security review of the phase 5 delta: a block that is made for a request is made under the epoch of the memory, so
+    // that the words that a forget left alone, given again after it, are not the block that was given before it.
+    it('is the SHA-256 of the epoch and the lines when the block is made under an epoch: the same memories under another epoch are another block, and under the same one the same', () => {
+      const memories = [mem('alpha'), mem('bravo')];
+      const under = (epoch: number): Parts => parts(memoryBlock(memories, epoch));
+      expect(under(3).word).toBe(wordOf('3\n1. alpha\n2. bravo'));
+      expect(memoryBlock(memories, 3)).toBe(memoryBlock(memories, 3));
+      expect(memoryBlock(memories, 3)).not.toBe(memoryBlock(memories, 4));
+      expect(under(3).word).not.toBe(under(4).word);
+      expect(under(0).word).not.toBe(parts(memoryBlock(memories)).word);
+      // Nothing else of the block depends on it: the header and the lines are what they were.
+      expect(under(3).header).toBe(under(4).header);
+      expect(under(3).entries).toEqual(under(4).entries);
+    });
   });
 
   describe('a text made safe for the block', () => {

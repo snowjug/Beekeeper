@@ -654,13 +654,34 @@ describe('the memory as the application puts it together: whether a block that w
     expect(made.memory.isLive(made.block)).toBe(false);
   });
 
-  it('says yes again to the same words when they are given again after the change, as the memory is now, and not before', async () => {
+  it('does not say yes again to the same words when they are given again after the change: they are another block, as the memory is now, and the one before stays not good', async () => {
     const made = await gave();
     await made.say('remember that my cat is Mo');
     await made.say('forget that');
     expect(made.memory.isLive(made.block)).toBe(false);
-    expect(made.memory.forPlanner('text my sister')).toBe(made.block);
+    const again = made.memory.forPlanner('text my sister') ?? '';
+    expect(again).toContain('Maya');
+    expect(again).not.toBe(made.block);
+    expect(made.memory.isLive(again)).toBe(true);
+    expect(made.memory.isLive(made.block)).toBe(false);
+  });
+
+  // c-cor 014445 F2, the code review and the security review of the phase 5 delta: the first block of a conversation (Maya), the one after something was added (Maya and
+  // Leo), and the words of the first given again after what was added was forgotten.
+  it('keeps saying no to the first block of a conversation, and to the one after it, once what was added was forgotten and the first words are given again', async () => {
+    const made = await gave();
+    await made.say('remember that my brother is called Leo');
+    const both = made.memory.forPlanner('text my sister and my brother') ?? '';
+    expect(both).toContain('Leo');
     expect(made.memory.isLive(made.block)).toBe(true);
+    expect(made.memory.isLive(both)).toBe(true);
+    await made.say('forget that');
+    const again = made.memory.forPlanner('text my sister and my brother') ?? '';
+    expect(again).toContain('Maya');
+    expect(again).not.toContain('Leo');
+    expect(made.memory.isLive(made.block)).toBe(false);
+    expect(made.memory.isLive(both)).toBe(false);
+    expect(made.memory.isLive(again)).toBe(true);
   });
 
   it('keeps saying no to a block that was given before the change when another is given after it', async () => {
