@@ -275,3 +275,124 @@ describe('cleanForSpeech: blocks of code', () => {
     expect(cleanForSpeech('A.\n```ts title="x"\n\nconst a = 1;\n\n```\nB.')).toBe('A. B.');
   });
 });
+
+// c-adv 213635 F6: a fence that is in a quotation or in a list item is code as well. The marks of the container come before it, so it was
+// not found as a fence, and its lines (and the fence itself) were read aloud.
+describe('cleanForSpeech: blocks of code inside a quotation or a list item', () => {
+  const SAID = 'Run this. Then wait.';
+
+  it.each([
+    ['a quotation that holds only a fence of tildes', '> ~~~python\n> print("example")\n> ~~~'],
+    ['a quotation that holds only a fence of backticks', '> ```python\n> print("example")\n> ```'],
+    ['a list item that holds only a fence of tildes', '1. ~~~python\n   print("example")\n   ~~~'],
+    ['a list item that holds only a fence of backticks', '- ```python\n  print("example")\n  ```'],
+    ['a quotation in a list item', '- > ~~~python\n  > print("example")\n  > ~~~'],
+    ['a list item in a quotation', '> 1. ~~~python\n>    print("example")\n>    ~~~'],
+    ['a quotation in a quotation', '> > ```python\n> > print("example")\n> > ```'],
+    ['a fence that is cut off in a quotation', '> ~~~python\n> print("example")'],
+    ['a fence that is cut off in a list item', '1. ~~~python\n   print("example")'],
+  ])('says nothing for an answer that is only code in %s', (_what, markdown) => {
+    expect(spokenAnswer(markdown)).toBe('');
+  });
+
+  it('still says nothing for the same fence when it is not in a container: the control', () => {
+    expect(spokenAnswer('~~~python\nprint("example")\n~~~')).toBe('');
+  });
+
+  it.each([
+    ['a quotation of its own', 'Run this.\n> ```sh\n> rm -rf x\n> ```\nThen wait.'],
+    [
+      'a quotation, with the words around the fence in it',
+      '> Run this.\n> ~~~sh\n> rm -rf x\n> ~~~\n> Then wait.',
+    ],
+    [
+      'a list item that is among others',
+      '1. Run this.\n2. ~~~sh\n   rm -rf x\n   ~~~\n3. Then wait.',
+    ],
+    [
+      'a list item that begins with it, among bullets',
+      '- Run this.\n- ```sh\n  rm -rf x\n  ```\n- Then wait.',
+    ],
+    ['a quotation in a list item', '- Run this.\n  > ~~~sh\n  > rm -rf x\n  > ~~~\n- Then wait.'],
+    [
+      'a list item in a quotation',
+      '> Run this.\n> 1. ~~~sh\n>    rm -rf x\n>    ~~~\n> Then wait.',
+    ],
+    [
+      'a quotation that holds a blank line of the code',
+      '> Run this.\n> ~~~\n> rm -rf x\n>\n> ls\n> ~~~\n> Then wait.',
+    ],
+    [
+      'a list item that holds a blank line of the code',
+      'Run this.\n1. ~~~\n   rm -rf x\n\n   ls\n   ~~~\n2. Then wait.',
+    ],
+    [
+      'a quotation with a long fence that holds a shorter one',
+      '> Run this.\n> ````md\n> ```sh\n> rm -rf x\n> ```\n> ````\n> Then wait.',
+    ],
+    [
+      'a list item with a fence of tildes that holds a fence of backticks',
+      'Run this.\n1. ~~~md\n   ```sh\n   rm -rf x\n   ```\n   ~~~\n2. Then wait.',
+    ],
+    [
+      'a list item whose code has lines that look like the marks of a quotation and of a list',
+      'Run this.\n- ```md\n  > quoted\n  - item\n  ```\n- Then wait.',
+    ],
+  ])('leaves out the fence of %s, and says the words around it', (_what, markdown) => {
+    expect(cleanForSpeech(markdown)).toBe(SAID);
+  });
+
+  it('still leaves out a fence that is on a line of a list item that goes on after its first line: the control', () => {
+    expect(cleanForSpeech('- Run this.\n  ```sh\n  rm -rf x\n  ```\n- Then wait.')).toBe(SAID);
+    expect(
+      cleanForSpeech('1. Run this.\n   ```md\n   > quoted\n   - item\n   ```\n2. Then wait.'),
+    ).toBe(SAID);
+  });
+
+  // As in CommonMark, a fence ends with the quotation or the list item that it is in: a line that is out of it is not a line of the code.
+  it.each([
+    ['a line that is not of the quotation', 'Run this.\n> ```sh\n> rm -rf x\nThen wait.'],
+    ['a blank line, which ends a quotation', 'Run this.\n> ```sh\n> rm -rf x\n\nThen wait.'],
+    [
+      'a blank line, which ends a quotation, before words that are quoted again',
+      'Run this.\n> ```sh\n> rm -rf x\n\n> Then wait.',
+    ],
+    [
+      'a line that is not indented under the list item',
+      'Run this.\n1. ```sh\n   rm -rf x\nThen wait.',
+    ],
+    [
+      'a line that is indented less than the content of the list item',
+      'Run this.\n1. ```sh\n   rm -rf x\n  Then wait.',
+    ],
+    ['the next item of the list', 'Run this.\n1. ```sh\n   rm -rf x\n2. Then wait.'],
+    [
+      'a line that is of the quotation, but not of its list item',
+      '> Run this.\n> 1. ```sh\n>    rm -rf x\n> Then wait.',
+    ],
+  ])('ends a fence that is not closed where its container ends: %s', (_what, markdown) => {
+    expect(cleanForSpeech(markdown)).toBe(SAID);
+  });
+
+  it('does not take a paragraph of a list item for code because it is indented, when it comes after the fence of the item', () => {
+    expect(cleanForSpeech('Run this.\n- ```sh\n  rm -rf x\n  ```\n\n    Then wait.')).toBe(SAID);
+  });
+
+  it('keeps the words of a quotation and of a list that holds no fence, and of a bullet that holds a span of code', () => {
+    expect(cleanForSpeech('> Run this.\n> Then wait.')).toBe(SAID);
+    expect(cleanForSpeech('1. Run this.\n2. Then wait.')).toBe(SAID);
+    expect(cleanForSpeech('- Run this.\n  - Then wait.')).toBe(SAID);
+    expect(cleanForSpeech('- Run this.\n- ```rm -rf x``` Then wait.')).toBe(SAID);
+  });
+
+  // Where the marks of a container end: a line that is indented by four spaces is no quotation, and a marker that is stuck to what follows
+  // it is no list item. The fence that they seem to open is none, and does not hide what comes after it.
+  it('does not take an indented line for a quotation, nor a marker that is stuck to a fence for a list item', () => {
+    expect(cleanForSpeech('Run this.\n    > ~~~sh\n> Then wait.')).toContain('Then wait.');
+    expect(cleanForSpeech('Run this.\n-~~~~ is a rule.\n  Then wait.')).toContain('Then wait.');
+  });
+
+  it('does not take the lines of a fence for the marks of a container: they are code', () => {
+    expect(cleanForSpeech('Run this.\n```md\n> ~~~\n1. ```\n```\nThen wait.')).toBe(SAID);
+  });
+});
