@@ -262,8 +262,13 @@ export class JsonStore<T> {
       }
       try {
         await rename(temp, filePath);
-        this.persisted = Math.max(this.persisted, version);
+        // The file holds this value now, whatever the end of the process wrote while the rename was under way: a rename that was submitted cannot be taken back, and the temporary file
+        // that the end of the process tried to take away may have stayed (a program has it open). When that wrote a newer value, this older one may have been put over it, and the
+        // newer one is written again; when the rename took place before it, that is the same value once more.
+        const newer = this.persisted > version;
+        this.persisted = version;
         this.failures = 0;
+        if (newer) this.flushSync();
         return;
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code ?? '';

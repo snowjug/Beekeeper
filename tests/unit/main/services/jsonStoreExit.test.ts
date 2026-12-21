@@ -239,6 +239,53 @@ describe('JsonStore: an older write that is under way does not replace the write
     expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ value: 'two' });
     expect(readdirSync(dir)).toEqual(['settings.json']);
   });
+
+  // c-cor 032508 F3 (P1): a rename that is under way cannot be taken back. When the end of the process could not take the temporary file of the older write away (a program has it
+  // open), the older value is put in place after the newer one, and the store took the file for the newer one and never wrote it again.
+  it('writes the newer value again when the rename of the older one took place after the end of the process wrote it, and could not be stopped', async () => {
+    const filePath = join(dir, 'settings.json');
+    const logger = spyLogger();
+    const store = new JsonStore({ filePath, defaults: () => ({ value: 'initial' }), logger });
+    const held = hold('rename');
+    store.set({ value: 'old' });
+    const pending = store.flush();
+    await held.inside;
+    store.set({ value: 'new' });
+    // A program has the temporary file of the older write open: the end of the process cannot take it away.
+    fault.locked = { ending: 'settings.json.tmp', reads: 0, renames: 0, removals: 1 };
+    store.flushSync();
+    expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ value: 'new' });
+    held.release();
+    expect(await pending).toBe(true);
+    // The older rename took place after it, and the newer value is on the file again.
+    expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ value: 'new' });
+    expect(readdirSync(dir)).toEqual(['settings.json']);
+    expect(logger.error).not.toHaveBeenCalled();
+    // What the store knows is on the file is what is: nothing is written again at the next end of the process.
+    const before = readFileSync(filePath, 'utf8');
+    store.flushSync();
+    expect(readFileSync(filePath, 'utf8')).toBe(before);
+  });
+
+  it('leaves a change that came in while a write was under way to its own write, and does not write it at once', async () => {
+    const filePath = join(dir, 'settings.json');
+    const store = new JsonStore({
+      filePath,
+      defaults: () => ({ value: 'initial' }),
+      debounceMs: 60_000,
+    });
+    const held = hold('rename');
+    store.set({ value: 'one' });
+    const pending = store.flush();
+    await held.inside;
+    store.set({ value: 'two' });
+    held.release();
+    expect(await pending).toBe(true);
+    // The first write was for the first value: the second waits for its own (the delay of the store is a minute here), and is not written by the end of the first.
+    expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ value: 'one' });
+    expect(await store.flush()).toBe(true);
+    expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ value: 'two' });
+  });
 });
 
 describe('JsonStore: a file that a program has open is not a bad file, and does not end the start', () => {
