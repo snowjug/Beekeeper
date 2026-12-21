@@ -68,10 +68,16 @@ describe('app.ts puts the PC doctor in', () => {
     expect(made[0]?.['selfPids']).toContain('process.pid');
   });
 
-  it('hands its tools to the Queen as one family, and to no other place', () => {
+  it('hands its tools to the Queen as one family, in the one list of families that she is given, and to no other place', () => {
     const queens = givenTo('createQueen');
     expect(queens).toHaveLength(1);
-    expect(queens[0]?.['families']).toBe('[doctor.family]');
+    // The list holds the families of every part that gives the Queen tools (the everyday tools of this PC are another): the doctor's is in it once.
+    const families = (queens[0]?.['families'] ?? '').replace(/[[\]\s]/g, '').split(',');
+    expect(families.filter((family) => family === 'doctor.family')).toHaveLength(1);
+    const uses = everyNode(app).filter(
+      (node) => ts.isPropertyAccessExpression(node) && node.getText(app) === 'doctor.family',
+    );
+    expect(uses).toHaveLength(1);
   });
 
   it('lets a stop end what it is doing, as an operation of the stop of its own', () => {

@@ -1,0 +1,60 @@
+import { screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, describe, expect, it } from 'vitest';
+import { ToolsSection } from '@renderer/tools/ToolsSection';
+import {
+  clearToasts,
+  makeView,
+  renderWithController,
+  startController,
+  type StartOptions,
+} from '../settings/support';
+
+async function mount(options: StartOptions = {}) {
+  const h = await startController(options);
+  const ui = renderWithController(<ToolsSection />, h.controller);
+  return { h, ...ui };
+}
+
+afterEach(clearToasts);
+
+describe('Settings > Tools', () => {
+  it('shows the switch of the files tools off, as it is in a fresh install, and says what it does', async () => {
+    const { h } = await mount();
+    const files = screen.getByRole('switch', { name: 'Look for files and folders' });
+    expect(files).toHaveAttribute('aria-checked', 'false');
+    expect(screen.getByRole('heading', { name: 'Everyday tools' })).toBeInTheDocument();
+    expect(screen.getByText(/Nothing leaves this PC\./)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Everything on this page is off until you turn it on/),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('sends one minimal patch for a click, and the switch follows what main says', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount();
+    await user.click(screen.getByRole('switch', { name: 'Look for files and folders' }));
+    expect(h.inputsOf('settings:update')).toEqual([{ tools: { files: true } }]);
+    expect(h.main.view.tools.files).toBe(true);
+    expect(screen.getByRole('switch', { name: 'Look for files and folders' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    await user.click(screen.getByRole('switch', { name: 'Look for files and folders' }));
+    expect(h.inputsOf('settings:update')).toEqual([
+      { tools: { files: true } },
+      { tools: { files: false } },
+    ]);
+    h.stop();
+  });
+
+  it('shows a switch that the user turned on in an earlier session as on', async () => {
+    const { h } = await mount({ view: makeView((view) => (view.tools.files = true)) });
+    expect(screen.getByRole('switch', { name: 'Look for files and folders' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    h.stop();
+  });
+});

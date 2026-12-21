@@ -9,6 +9,7 @@ const PATCH_SECTIONS = [
   'circle',
   'capture',
   'dictation',
+  'tools',
   'ai',
   'privacy',
   'guardian',

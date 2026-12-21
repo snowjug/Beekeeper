@@ -782,6 +782,25 @@ architecture is built around "renderers cannot do anything the main process has 
   main process and not in the window, so a window cannot lift any of them: it can only say yes to what was asked. A
   system dialog for every irreversible step would put even that yes out of the reach of a window, at the cost of a
   dialog for each of them; Beekeeper does not do that now, and says so here.
+- **Everyday tools (HiveTools): the search for files and folders.** It is off until you turn it on (Settings > Tools); the
+  switch is read again by the one service that the bar and the Queen both end in (the bar's "find ..." and the tool
+  `search_files`), so no way in can forget to ask, and so is Settings > Guardian > Your files: "never" is never, for the bar as
+  well as for a task. A request in plain words is read by rules, with no model (`parseFileQuery`: name words, kinds, a time, a
+  size, one of the folders), and is told back in words that the code writes from it; for a task, the question that Guardian
+  asks says that and not the words that a model sent, and the audit log gets "Look for files and folders" and not what was
+  looked for. The search is the walk of the file port that every file step uses (only your document folders, never a place
+  that Guardian protects, never a link, never what Windows keeps out of sight, at most five folders deep, 20,000 entries and
+  300 matches), with the same stop at every await; it reads names, sizes and dates and opens no file. Folders are listed as
+  well as files, and a folder is shown in File Explorer and never opened. "Show in Explorer" is checked by the port as "open"
+  is (the folder, the links, the places that Guardian protects, the hidden attribute, again, whatever it was told), and not
+  done once the task was stopped. What was found is shown as text and never as markup: every name and path is in a code span
+  (a name that reads as a link, a picture, a heading or `www.example.com` shows as the name, which a test holds to the library that
+  draws the cards), with what cannot be seen taken out of it. "open 2" and "show 3 in explorer" mean the numbers of the answer
+  right before them, for ten minutes, and the paths are taken from the list that the bar itself kept in memory, never from a
+  window: the bar does not hand a path to the main process. They are not claimed when the words are those of a task of the screen
+  ("show me where the File menu is"), nor of a search of the web ("search for pictures of cats"). The history keeps what was
+  asked and the first line of the answer ("Found 3 matches. PDF files named "taxes", in Downloads."), never a name of a file.
+  Read-only mode lets the search through (it changes nothing) and refuses "open N". Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.
