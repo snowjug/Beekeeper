@@ -12,6 +12,9 @@ export type PowerShellScript =
   | 'brightness'
   | 'clipboard-file'
   | 'close-windows'
+  | 'doctor-close'
+  | 'doctor-health'
+  | 'doctor-programs'
   | 'recycle-bin'
   | 'sleep'
   | 'theme'
@@ -60,6 +63,7 @@ const POWERSHELL_FLAGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', '
 const CACHING_SCRIPTS: ReadonlySet<PowerShellScript> = new Set<PowerShellScript>([
   'audio',
   'close-windows',
+  'doctor-close',
   'theme',
   'ui-tree',
   'windows',

@@ -72,8 +72,8 @@ export interface DoctorService {
   apply(scope: Scope, id: string, context: ApplyContext): Promise<ApplyResult>;
   /** The scope is over (a task ended): what it offered is let go. */
   forget(scope: Scope): void;
-  /** What the doctor is doing ends: reads, waits, the work of a fix. What was offered stays, and is asked about again when it is taken up. */
-  cancelAll(): void;
+  /** What the doctor is doing ends: reads, waits, the work of a fix. What was offered stays, and is asked about again when it is taken up. Returns how many things were ended. */
+  cancelAll(): number;
   /** The doctor was switched off: all of that, and every offer is voided, so that nothing that was offered before can be taken up after. */
   disable(): void;
   /** A fix is under way. */
@@ -366,8 +366,10 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       book.forget(scope);
     },
     cancelAll: () => {
-      for (const activity of [...activities])
+      const running = [...activities];
+      for (const activity of running)
         activity.controller.abort(new Error('The doctor was stopped.'));
+      return running.length;
     },
     disable: () => {
       generation += 1;

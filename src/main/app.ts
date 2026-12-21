@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
   app,
   BrowserWindow,
@@ -20,6 +20,7 @@ import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
+import { isTaskFinished } from '@shared/hive/task';
 import type { UpdateState } from '@shared/ipc/types';
 import { APP_ID } from '@shared/constants';
 import { getModelUrlPath } from '@shared/models';
@@ -66,6 +67,8 @@ import { auditGuardianSettings } from './guardian/settingsAudit';
 import { STOP_OPERATIONS } from './guardian/stopReport';
 import { createDiskFileSystem } from './hive/files/disk';
 import { createFilePort, createMailPort } from './hive/files/port';
+import { createDoctor } from './doctor';
+import { taskScope } from './hive/doctor/proposals';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
@@ -683,6 +686,17 @@ export function bootstrap(mainDir: string): AppContext {
     privateSession,
     rollback,
   });
+  // The PC doctor: off until the user turns it on in Settings > Doctor. It reads the PC with helper scripts and offers fixes, which the Queen's tools put to the user through
+  // the gate. Esc and the switch end what it is doing, and it never touches Windows, its security, the shell's own process or Beekeeper (what the commands already keep).
+  const doctor = createDoctor({
+    resourcesDir: paths.resourcesDir,
+    logger,
+    enabled: () => settings.get().doctor.enabled,
+    selfPids: () => [process.pid, ...app.getAppMetrics().map((metric) => metric.pid)],
+    selfName: basename(process.execPath, '.exe'),
+    newId: randomUUID,
+  });
+  stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
   const userFolders = (): string[] =>
@@ -762,6 +776,8 @@ export function bootstrap(mainDir: string): AppContext {
       },
     },
     services: () => services,
+    // The tools of the PC doctor join the Queen's: one family, held to the same gate and the same stop.
+    families: [doctor.family],
     commandSettings: () => toCommandSettings(settings.get(), ai.isConfigured()),
     turns: () => assistantService.getTurns(),
     // The memories of the user that match a task are given to the model that plans it, before every turn of the task (a memory that is off, or
@@ -773,6 +789,10 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
   });
   registerHiveHandlers({ router, manager: queen.manager });
+  // What the doctor offered to a task is let go when the task ends, whichever way it ends.
+  queen.manager.onChange((view) => {
+    if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));
+  });
   memory.handle(router);
   presentTasks({
     manager: queen.manager,
@@ -825,6 +845,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
+    // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
+    if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }
