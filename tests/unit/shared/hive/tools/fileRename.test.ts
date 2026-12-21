@@ -106,6 +106,21 @@ describe('the text that a step puts into a name', () => {
     expect(stepAccepted({ op: 'prefix', text: '2026 \u00e9\u00e8 \u4e2d\u6587 ' })).toBe(true);
   });
 
+  it('is not made of what cannot be seen, whichever of the three kinds of such characters it is: one that formats (Cf), one that is a control above the first thirty-two (Cc), one that is ignored by default and is neither', () => {
+    for (const hidden of ['a\u0600b', 'a\u0085b', 'a\u007fb', 'a\u034fb', 'a\u115fb']) {
+      expect(stepAccepted({ op: 'prefix', text: hidden }), JSON.stringify(hidden)).toBe(false);
+    }
+  });
+
+  it('takes no word of a selection that is not an extension: not nothing, not more than ten letters or digits', () => {
+    const extensions = (list: string[]) =>
+      accepts(request({ selection: { kinds: [], extensions: list, words: [] } }));
+    expect(extensions(['pdf', 'jpeg2000'])).toBe(true);
+    expect(extensions([''])).toBe(false);
+    expect(extensions(['a'.repeat(11)])).toBe(false);
+    expect(extensions(['PDF'])).toBe(false);
+  });
+
   it('may be what a name may not end with, since more is put after it, and may be what is searched for even when no name has it', () => {
     expect(stepAccepted({ op: 'prefix', text: 'a. ' })).toBe(true);
     expect(stepAccepted({ op: 'replace', find: ':', with: '-' })).toBe(true);
@@ -118,6 +133,7 @@ describe('the text that a step puts into a name', () => {
     expect(stepAccepted({ ...number, start: 1.5 })).toBe(false);
     expect(stepAccepted({ ...number, start: 1_000_000 })).toBe(false);
     expect(stepAccepted({ ...number, digits: 0 })).toBe(false);
+    expect(stepAccepted({ ...number, digits: 1.5 })).toBe(false);
     expect(stepAccepted({ ...number, digits: 7 })).toBe(false);
     expect(stepAccepted({ ...number, order: 'size' })).toBe(false);
     expect(stepAccepted({ ...number, name: 'Holiday' })).toBe(true);
