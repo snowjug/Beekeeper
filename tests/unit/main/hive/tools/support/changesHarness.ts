@@ -51,6 +51,8 @@ export function changesWorld(
     roots?: string[];
     rules?: readonly DownloadRule[];
     limits?: { moves?: number; looked?: number; saveEvery?: number };
+    /** What writes the notes, in place of a list that keeps them: the adapter of the audit log, to see what it writes. */
+    audit?: (note: AuditNote) => boolean;
   } = {},
 ): ChangesWorld {
   const ops = options.ops ?? new FakeOps();
@@ -83,11 +85,13 @@ export function changesWorld(
     },
     hold: () => hold.reason,
     rules: () => rules,
-    audit: (record) => {
-      if (auditFails.on) return false;
-      audits.push(record);
-      return true;
-    },
+    audit:
+      options.audit ??
+      ((record) => {
+        if (auditFails.on) return false;
+        audits.push(record);
+        return true;
+      }),
     ...(options.limits === undefined ? {} : { limits: options.limits }),
   });
   return {

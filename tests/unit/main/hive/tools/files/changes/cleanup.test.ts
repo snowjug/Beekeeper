@@ -135,6 +135,62 @@ describe('the folders that a sorting made, looked at the whole way before each i
     ]);
   });
 
+  describe('the sorted folder itself, looked at again right before a folder is made in it', () => {
+    /** Makes the sorted folder a link to `target` in the first moment after the record was written (the first thing that the disk is asked after it), so that its folders are really in `target`. */
+    function swapAfterRecord(world: ChangesWorld, ops: Relinked, target: string): () => boolean {
+      let swapped = false;
+      ops.onCall = () => {
+        if (!swapped && world.storage.state.flushes > 0) {
+          swapped = true;
+          ops.junction(DOWNLOADS, target).rebase(DOWNLOADS, target);
+        }
+      };
+      return () => swapped;
+    }
+
+    it('makes no folder in the sorted folder when it was made a link to a place that Guardian protects while the record was written', async () => {
+      const ops = new Relinked();
+      const world = changesWorld({ ops });
+      const source = `${DOWNLOADS}\\b.pdf`;
+      const id = ops.file(source, KB, OCTOBER);
+      const plan = await planFor(world);
+      const swapped = swapAfterRecord(world, ops, OWN_DATA);
+      const result = await world.changes.apply(plan.id, 'user', world.signal);
+      expect(swapped()).toBe(true);
+      expect(result).toMatchObject({ ok: true, moved: 0, skipped: 1, stoppedBy: null });
+      expect(ops.log).toEqual([]);
+      expect(ops.pathOf(id)).toBe(source);
+      expect(world.storage.state.file.batches[0]?.madeFolders).toEqual([]);
+      expect(world.changes.lastChange()).toBeNull();
+    });
+
+    it('makes none either when it was made a link to a place that is protected by no one: it is not where it was', async () => {
+      const ops = new Relinked();
+      const world = changesWorld({ ops });
+      ops.file(`${DOWNLOADS}\\b.pdf`, KB, OCTOBER);
+      const plan = await planFor(world);
+      const swapped = swapAfterRecord(world, ops, 'D:\\Elsewhere');
+      const result = await world.changes.apply(plan.id, 'user', world.signal);
+      expect(swapped()).toBe(true);
+      expect(result).toMatchObject({ ok: true, moved: 0, skipped: 1 });
+      expect(ops.log).toEqual([]);
+    });
+
+    it('still makes the folders of a sorted folder that is what it was, the first level included', async () => {
+      const ops = new Relinked();
+      const world = changesWorld({ ops });
+      ops.file(`${DOWNLOADS}\\b.pdf`, KB, OCTOBER);
+      const plan = await planFor(world);
+      const result = await world.changes.apply(plan.id, 'user', world.signal);
+      expect(result).toMatchObject({ ok: true, moved: 1, skipped: 0 });
+      expect(ops.log).toEqual([
+        `mkdir ${DOWNLOADS}\\Documents`,
+        `mkdir ${DOWNLOADS}\\Documents\\2026-10`,
+        `move ${DOWNLOADS}\\b.pdf > ${DOWNLOADS}\\Documents\\2026-10\\b.pdf`,
+      ]);
+    });
+  });
+
   it('goes on to take away the folders that are what they were when one is not', async () => {
     const ops = new Relinked();
     const world = changesWorld({ ops });
