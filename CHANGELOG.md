@@ -387,6 +387,14 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   that are left are shared between the bees, so that together they never take more than the Queen has; each bee is a task of its own for Guardian under the limits of its role,
   they ask you one at a time, and a stop stops them all. The task's time stops counting only while every bee that works waits for you. The card shows the bees at work together,
   each step tagged with its bee. Unit-tested with a scripted model, never run on Windows.
+- **A way of thinking for each task (AI-05).** Settings > AI > Tasks with several steps has a new choice, **Thinking** (Careful): which language models plan a task first. **Careful**
+  is what the Queen always did and stays the default. **Quick** asks the quick models for the whole task and for every bee. **Automatic** begins a short request with one thing to
+  do (one line, one sentence, no "then", at most 160 characters) with the quick models and turns to the careful ones, for the rest of the task, as soon as it goes badly: a step
+  that failed, was refused or was declined, the same step asked for again, a result that does not check out, or a picture of the screen to look at. A request with several steps
+  begins with the careful ones. A bee thinks as its role says (quickly) unless the Queen asks for careful thinking for its part (`delegate` takes an optional `mode`); on Quick every
+  bee is quick, whatever she asks, and on Automatic a bee that began quick turns careful when its own part goes badly, without the Queen's task doing so. It only chooses among the
+  models that you switched on, under the same settings as every answer ("Keep questions on this PC", the spending limit), and Guardian looks at every step in the same way in every
+  mode. The choice is read when a task begins. Unit-tested with a scripted model, never run on Windows (see AI-05 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 

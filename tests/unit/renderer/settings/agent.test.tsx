@@ -224,6 +224,49 @@ describe('The Guardian Bee', () => {
   });
 });
 
+describe('Thinking', () => {
+  it('is careful by default, once tasks are planned, with the other choices listed and the three said in words', async () => {
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+    const pick = within(card()).getByRole('combobox', { name: 'Thinking' });
+    expect(pick).toHaveValue('deliberate');
+    expect(
+      within(pick)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Careful (default)', 'Quick', 'Automatic']);
+    expect(within(card()).getByText(/Which language models plan a task first/)).toBeInTheDocument();
+    expect(
+      within(card()).getByText(/Guardian looks at each step in the same way/),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('is not shown while nothing plans tasks and it is as it was, and is always there to change back once it is not', async () => {
+    const before = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: false }));
+    expect(within(card()).queryByRole('combobox', { name: 'Thinking' })).toBeNull();
+    before.h.stop();
+    before.unmount();
+
+    const { h } = await mount(
+      withAi({ llmProviders: [OLLAMA], agentEnabled: false, agentMode: 'auto' }),
+    );
+    expect(within(card()).getByRole('combobox', { name: 'Thinking' })).toHaveValue('auto');
+    h.stop();
+  });
+
+  it('is saved as that setting alone', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+
+    await user.selectOptions(within(card()).getByRole('combobox', { name: 'Thinking' }), 'fast');
+
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { agentMode: 'fast' } }]),
+    );
+    h.stop();
+  });
+});
+
 describe('The limits of a task', () => {
   it('lists the numbers of steps and minutes, marks the defaults, and saves the pick as one number', async () => {
     const user = userEvent.setup();

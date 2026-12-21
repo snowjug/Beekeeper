@@ -6,6 +6,7 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import type { AuditEntry } from '@shared/guardian/audit';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
 import { BUILTIN_ROLES, toolNamesOf, type AgentRole } from '@shared/hive/agents/roles';
+import type { AgentMode } from '@shared/hive/settings';
 import { AiError } from '@main/ai/errors';
 import type { ChatMessage, ChatRequest, ToolCall } from '@main/ai/chat';
 import type { RunOptions } from '@main/ai/chatRunner';
@@ -122,6 +123,8 @@ export interface WorldOptions {
   services?: Parameters<typeof createFakeServices>[1];
   /** What the user said, as the Queen's run would give it to a bee. */
   request?: string;
+  /** How the user chose that tasks think (`ai.agentMode`): the careful models, as always, by default. */
+  thinking?: AgentMode;
 }
 
 /**
@@ -250,6 +253,8 @@ export function agentWorld(options: WorldOptions = {}) {
     kit,
     roles: () => options.roles ?? BUILTIN_ROLES,
     enabled: () => state.enabled,
+    // Without a choice there is no setting to ask, as it was before AI-05.
+    ...(options.thinking === undefined ? {} : { thinking: () => options.thinking ?? 'deliberate' }),
     newId,
     now: () => NOW,
     logger: createFakeLogger(),

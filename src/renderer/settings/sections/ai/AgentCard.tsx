@@ -1,5 +1,6 @@
 import { SelectField, SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { REVIEW_MODE_LABELS, REVIEW_MODES } from '@shared/guardian/review';
+import { AGENT_MODE_LABELS, AGENT_MODES } from '@shared/hive/settings';
 import { useSetter, useView } from '../../context';
 import { hasToolModel, minuteOptions, stepOptions, wholeNumber } from '../../lib/agent';
 import { InlineNotice } from '../../ui/InlineNotice';
@@ -42,6 +43,25 @@ export function AgentCard() {
             ) : undefined
           }
         />
+      ) : null}
+      {ai.agentEnabled || ai.agentTeamEnabled || ai.agentMode !== 'deliberate' ? (
+        <SettingRow
+          label="Thinking"
+          description="Which language models plan a task first. Careful: the careful ones, as before. Quick: the quick ones, which answer sooner and cost less but may get a hard task wrong. Automatic: the quick ones for a short request with one thing to do, and the careful ones from the moment the task goes badly (a step that fails, is refused or is declined, a result that does not check out, a picture to look at). Only models that you switched on are used, under the same settings as every answer (“Keep questions on this PC”, the spending limit), and Guardian looks at each step in the same way."
+        >
+          <SelectField
+            label="Thinking"
+            value={ai.agentMode}
+            options={AGENT_MODES.map((mode) => ({
+              value: mode,
+              label: `${AGENT_MODE_LABELS[mode]}${mode === 'deliberate' ? ' (default)' : ''}`,
+            }))}
+            onChange={(text) => {
+              const mode = AGENT_MODES.find((known) => known === text);
+              if (mode !== undefined) setAi('agentMode', mode);
+            }}
+          />
+        </SettingRow>
       ) : null}
       {ai.agentEnabled || ai.agentTeamEnabled || ai.guardianReview !== 'off' ? (
         <SettingRow

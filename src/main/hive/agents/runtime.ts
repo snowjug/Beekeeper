@@ -17,8 +17,10 @@
  *   what a step always shows.
  */
 import { failureForLog } from '@shared/failure';
+import type { AnswerMode } from '@shared/ai/settings';
 import { singleLine, stripHidden } from '@shared/guardian/text';
 import { limitsOf, mayRunBeside, type AgentRole } from '@shared/hive/agents/roles';
+import type { AgentMode } from '@shared/hive/settings';
 import type { AgentState } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
 import type { z } from 'zod';
@@ -81,6 +83,8 @@ export interface AgentRuntimeDeps {
   roles: () => readonly AgentRole[];
   /** Whether the Queen may hand parts over at all: the switch of the settings, asked at every call. */
   enabled: () => boolean;
+  /** How the user chose that tasks think (`ai.agentMode`), asked when a part is handed over. Without it the careful models are the user's choice, as it was. */
+  thinking?: () => AgentMode;
   newId: () => string;
   now: () => Date;
   logger: Logger;
@@ -125,6 +129,8 @@ interface Counted {
   counts: Map<string, number>;
   /** What the bees of this run found, for the Queen to pass on by name. */
   context: TaskContext;
+  /** How the user chose that tasks think, as it was when the task began: a task does not change its mind, and its bees think as the Queen does. */
+  thinking: AgentMode;
 }
 
 type Handler = (call: ToolCall, signal: AbortSignal) => Promise<StepOutcome>;
@@ -151,6 +157,10 @@ interface Draft {
   inputs: readonly ContextResult[];
   calls: number;
   left: number;
+  /** How the bee thinks about its part (AI-05). */
+  mode: AnswerMode;
+  /** The bee began with the quick models and may turn to the careful ones when its part goes badly: the user chose automatic. */
+  escalates: boolean;
   memory?: Memory;
 }
 
@@ -164,6 +174,8 @@ interface Part {
   budget: PlanBudget;
   /** The answers of earlier bees that the planner named, as they were kept: given to this bee as data. */
   inputs: readonly ContextResult[];
+  mode: AnswerMode;
+  escalates: boolean;
   memory?: Memory;
 }
 
@@ -191,6 +203,19 @@ const stopped = (who: string): StepOutcome =>
 
 const failed = (message: string): StepOutcome =>
   outcome('failed', 'A bee could not finish', message);
+
+/**
+ * How a bee thinks about its part (AI-05): as its role says, or as the Queen asked for the part, and always quick when the user chose the quick models for tasks. It may turn to the careful
+ * models when its part goes badly if the user chose automatic and it began quick.
+ */
+function thinkingOf(
+  role: AgentRole,
+  asked: AnswerMode | undefined,
+  user: AgentMode,
+): { mode: AnswerMode; escalates: boolean } {
+  const mode = user === 'fast' ? 'fast' : (asked ?? role.mode);
+  return { mode, escalates: user === 'auto' && mode === 'fast' };
+}
 
 /**
  * The answers of bees that worked together, as one outcome for the step of the Queen: each part's own words, in the order of her parts, and how it went in words of ours. A stop of
@@ -272,6 +297,7 @@ export class AgentRuntime {
       busy: false,
       counts: new Map(),
       context: new TaskContext(),
+      thinking: this.deps.thinking?.() ?? 'deliberate',
     };
     const guarded =
       (who: string, handle: Handler): Handler =>
@@ -424,6 +450,7 @@ export class AgentRuntime {
       inputs: inputs.results,
       calls,
       left,
+      ...thinkingOf(role, args.mode, counted.thinking),
       ...(role.id === 'memory' && run.memory !== undefined ? { memory: run.memory } : {}),
     };
   }
@@ -444,6 +471,8 @@ export class AgentRuntime {
       id: `${role.id}-${number}`,
       note,
       inputs: draft.inputs,
+      mode: draft.mode,
+      escalates: draft.escalates,
       budget: {
         maxSteps: role.budget.maxSteps,
         maxToolCalls: draft.calls,
@@ -560,7 +589,7 @@ export class AgentRuntime {
       }
     };
     const options: RunOptions =
-      role.kits.length === 0 ? { mode: role.mode } : { needs: ['tools'], mode: role.mode };
+      role.kits.length === 0 ? { mode: part.mode } : { needs: ['tools'], mode: part.mode };
 
     run.emit({ type: 'agent-started', id, role: role.id, name: role.name });
     let result: PlanResult;
@@ -597,6 +626,7 @@ export class AgentRuntime {
           ),
           budget: part.budget,
           options,
+          ...(part.escalates ? { escalates: true } : {}),
           ...(part.memory === undefined ? {} : { memory: part.memory }),
         },
         control,
