@@ -1675,6 +1675,9 @@ video of more than 100 MB in Downloads. Nothing of this was run on Windows when 
    Documents that leads to such a drive is not entered. Write down whether Windows asked to sign in to anything, and which server it named.
 10. A folder of documents that is hidden itself: put `budget picture.png` in Pictures and `find budget`: it is listed. Tick **Hidden** for the `Pictures` folder (Properties in File Explorer; show hidden items to see it) and ask
     again: the picture is not listed, and `find budget in pictures` says that it could not look in Pictures and that Windows keeps it out of sight. Untick it and delete the picture.
+
+## HiveGuardian: action previews and rollback
+
 ### GU-18: Action previews and supported rollback mechanisms
 
 Set-up: the Queen on (Settings > AI > **Plan tasks**) with a model that can use tools, Guardian on its default level "Ask every time". Note the volume of Windows
