@@ -176,7 +176,7 @@ describe('renaming files from the bar', () => {
     const said = status(request.outcome?.());
     expect(said).toMatchObject({ tone: 'success', title: 'Renamed 3 files' });
     expect(said.detail).toBe('Say "undo" to put the old names back.');
-    expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo' }]);
+    expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo the renaming' }]);
   });
 
   it('says that nothing is to be renamed, and why, without asking anything', async () => {

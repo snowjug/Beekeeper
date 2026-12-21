@@ -332,7 +332,14 @@ export function questionWords(plan: FilePlan): { title: string; detail: string }
   };
 }
 
-const UNDO: CardAction = { type: 'command', label: 'Undo', text: 'undo' };
+/**
+ * The button that puts a change back says which change: a bare "undo" goes to what was done last (a window that was arranged since, for one, and nothing at all after a question), and a card is
+ * on the screen while other things are asked, so the words of the button are those that only the undo of this kind of change takes.
+ */
+const UNDO: Readonly<Record<PlanKind, CardAction>> = {
+  organize: { type: 'command', label: 'Undo', text: 'undo the sorting' },
+  rename: { type: 'command', label: 'Undo', text: 'undo the renaming' },
+};
 
 /** What is said of a change in the words of what it did: files that were moved into folders, or files that were given other names. */
 interface DoneWords {
@@ -429,7 +436,7 @@ export function appliedCard(
           icon: 'error',
           title: 'Something went wrong',
           detail: words.someDone,
-          actions: [UNDO],
+          actions: [UNDO[kind]],
         });
     }
   }
@@ -452,7 +459,7 @@ export function appliedCard(
     icon: 'check',
     title: moved === 0 ? words.noFile : words.done(moved),
     ...(detail === '' ? {} : { detail }),
-    ...(moved > 0 && undoable ? { actions: [UNDO] } : {}),
+    ...(moved > 0 && undoable ? { actions: [UNDO[kind]] } : {}),
   });
 }
 

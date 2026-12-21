@@ -311,6 +311,22 @@ describe('doing what a plan says', () => {
     expect(world.storage.state.file.batches[0]?.moves).toHaveLength(1);
   });
 
+  it.each([
+    ['became another name for a file (a hard link)', { links: 2 }],
+    ['was made hidden', { hidden: true }],
+    ['was put in the cloud only', { placeholder: true }],
+  ])(
+    'leaves out a file that %s after the plan was made, though it is the same file of the same size and date',
+    async (_what, flags) => {
+      const world = changesWorld();
+      const id = world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+      const plan = await planFor(world);
+      world.ops.mark(`${DOWNLOADS}\\a.pdf`, flags);
+      expect(await applied(world, plan.id)).toMatchObject({ ok: true, moved: 0 });
+      expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\a.pdf`);
+    },
+  );
+
   it('never replaces a file that appeared where one was to go', async () => {
     const world = changesWorld();
     const { ops } = world;
