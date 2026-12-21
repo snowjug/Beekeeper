@@ -3,7 +3,7 @@
  * leave a record of what they did that is written even when they are stopped.
  */
 import { win32 } from 'node:path';
-import { folderStaysInside, inside, sameFile, samePath, type Places } from './guard';
+import { folderStaysInside, protectedFolder, sameFile, samePath, type Places } from './guard';
 import type { JournalOrigin, UndoJournal } from './journal';
 import type { FileOpsPort } from './ports';
 import type { FilePlan, RecordedMove, UndoBatch } from './types';
@@ -11,6 +11,8 @@ import type { FilePlan, RecordedMove, UndoBatch } from './types';
 export interface ApplyEnv {
   ops: FileOpsPort;
   journal: UndoJournal;
+  /** The folders of the user and the places that Guardian protects: what every folder that files go into or come out of is held to, each time. */
+  places: Places;
   now: () => number;
   newId: () => string;
   /** Why nothing may be changed now, or null: asked before each move. */
@@ -73,31 +75,27 @@ export async function applyOrganizePlan(
   let stoppedBy: Applied['stoppedBy'] = null;
   const filled = new Set<string>();
   try {
-    // The folders: each is made if it is not there, and is looked at as it is, so that a folder that turned out to be a link takes none of the files.
+    // The folders: each is made if it is not there, and is looked at as it is, so that a folder that turned out to be a link takes none of the files. None is made in a place that Guardian protects.
     const refused = new Set<string>();
     folders: for (const folder of plan.folders) {
       const parts = folder.name.split('\\');
       for (let depth = 1; depth <= parts.length; depth += 1) {
+        const path = win32.join(plan.root, ...parts.slice(0, depth));
+        if (await protectedFolder(ops, env.places, plan.root, rootReal, path)) {
+          refused.add(folder.name.toLowerCase());
+          break;
+        }
         if (!proceed()) {
           stoppedBy = interruption();
           break folders;
         }
-        const path = win32.join(plan.root, ...parts.slice(0, depth));
         const made = await ops.makeFolder(path);
         if (made === 'failed') {
           refused.add(folder.name.toLowerCase());
           break;
         }
         if (made === 'made') batch.madeFolders.push(path);
-        const facts = await ops.facts(path);
-        const real = await ops.realpath(path);
-        if (
-          facts === null ||
-          facts.kind !== 'folder' ||
-          real === null ||
-          !inside(rootReal, real) ||
-          samePath(real, rootReal)
-        ) {
+        if (!(await folderStaysInside(ops, env.places, plan.root, rootReal, path))) {
           refused.add(folder.name.toLowerCase());
           break;
         }
@@ -119,6 +117,13 @@ export async function applyOrganizePlan(
       }
       // The file may have changed while the ones before it were moved.
       if (!sameFile(await ops.facts(move.from), move.was)) {
+        move.state = 'skipped';
+        continue;
+      }
+      // The folder that it goes into is looked at again, as it is now: one that was moved away, made a link, or found to be in a protected place since the files before it went in takes no more.
+      if (
+        !(await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(move.to)))
+      ) {
         move.state = 'skipped';
         continue;
       }

@@ -40,6 +40,21 @@ async function isProtected(ops: FileOpsPort, places: Places, path: string): Prom
   return false;
 }
 
+/**
+ * Whether a folder of the folder that is sorted, one that need not be there yet, is in a place that Guardian protects: by the name that it has, and by where it would really be (the
+ * sorted folder may itself be reached through a link). Asked before a folder is made, and when a plan is made for a folder that is not there.
+ */
+export async function protectedFolder(
+  ops: FileOpsPort,
+  places: Places,
+  root: string,
+  rootReal: string,
+  folder: string,
+): Promise<boolean> {
+  if (await isProtected(ops, places, folder)) return true;
+  return isProtected(ops, places, win32.join(rootReal, win32.relative(root, folder)));
+}
+
 export type RootRefusal = 'protected' | 'not-local' | 'unreadable' | 'moved';
 
 /**

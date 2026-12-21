@@ -161,6 +161,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
   const applyEnv = {
     ops,
     journal: deps.journal,
+    places: deps,
     now: deps.now,
     newId: deps.newId,
     hold: deps.hold,
@@ -210,6 +211,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
             maxMoves: deps.limits?.moves ?? MAX_MOVES,
             maxLooked: deps.limits?.looked ?? MAX_LOOKED,
             rules,
+            places: deps,
           },
           root,
           checked.real,
