@@ -131,6 +131,20 @@ describe('UsageCounters: counting', () => {
     expect(store.view().value.choices).toEqual([]);
   });
 
+  it('counts the app and not the choice when one of the words is not a word of the name of the app (R3)', async () => {
+    const { counters, store, settle } = setup();
+    counters.appOpened(
+      counters.begin(),
+      app('Visual Studio Code').app,
+      'visual studio code therapy',
+    );
+    counters.appOpened(counters.begin(), app('Visual Studio Code').app, 'vs code');
+    await settle();
+    expect(store.view().value.apps).toMatchObject([{ key: 'visual studio code', count: 2 }]);
+    expect(store.view().value.choices).toEqual([]);
+    expect(JSON.stringify(store.view().value)).not.toContain('therapy');
+  });
+
   it('counts a folder below a place, by its place and the names on its path, and never by the path of the profile', async () => {
     const { counters, store, files, settle } = setup();
     counters.folderUsed(counters.begin(), 'C:\\Users\\Me\\Documents\\Clients\\Acme');
@@ -285,16 +299,23 @@ describe('UsageCounters: the choices of a question in the order of use', () => {
     expect(store.view().state).toBe('ready');
   });
 
-  it('may be asked in a private session: it only puts what it is given in order, and writes nothing', async () => {
+  it('uses nothing that was learned in a private session: what it is given comes back as it was, and nothing is read or written', async () => {
     const { counters, mode, files, settle } = setup();
     await used(counters, settle, 'Notes', 3);
     const before = files.writes().length;
+    const reads = files.reads();
     mode.isPrivate = true;
+    expect(counters.arrange([app('Journal'), app('Notes')]).map((one) => one.app.name)).toEqual([
+      'Journal',
+      'Notes',
+    ]);
+    expect(files.writes().length).toBe(before);
+    expect(files.reads()).toBe(reads);
+    mode.isPrivate = false;
     expect(counters.arrange([app('Journal'), app('Notes')]).map((one) => one.app.name)).toEqual([
       'Notes',
       'Journal',
     ]);
-    expect(files.writes().length).toBe(before);
   });
 
   it('gives back what it was given when the store cannot be looked at', () => {
@@ -351,14 +372,17 @@ describe('UsageCounters: the app that the user said to open for some words (ME-0
     expect(counters.preferred('code', [app('Visual Studio Code', 'uwp')])).toBeNull();
   });
 
-  it('gives none while learning is off, and when what was learned cannot be had; and may be asked in a private session, where it writes nothing', async () => {
+  it('gives none while learning is off or a private session is on (nothing that was learned is used there), and when what was learned cannot be had', async () => {
     const { counters, store, mode, files } = setup();
     await kept(store, [on()]);
     const before = files.writes().length;
+    const reads = files.reads();
     mode.isPrivate = true;
-    expect(counters.preferred('code', offered)).toBe(offered[2]);
+    expect(counters.preferred('code', offered)).toBeNull();
     expect(files.writes().length).toBe(before);
+    expect(files.reads()).toBe(reads);
     mode.isPrivate = false;
+    expect(counters.preferred('code', offered)).toBe(offered[2]);
     mode.enabled = false;
     expect(counters.preferred('code', offered)).toBeNull();
 

@@ -72,6 +72,15 @@ export interface RollbackDeps {
 
 export type { UndoRefusal, UndoResult };
 
+/**
+ * Where a change that is being admitted comes from: whether a private session is on, and how many have ended. A session that has ended since is known by it, though another one is on by the
+ * time that the change is recorded (the user was asked in the first and answered in the second).
+ */
+export interface RollbackOrigin {
+  private: boolean;
+  ended: number;
+}
+
 export interface RecordInput<K extends RollbackKind = RollbackKind> {
   kind: K;
   /** What it takes to put it back, as it stood after the step. Only a step that was done is recorded. */
@@ -80,6 +89,8 @@ export interface RecordInput<K extends RollbackKind = RollbackKind> {
   taskId?: string;
   /** The change was made in a private session (the registry also asks the session itself): when that session is over by the time that it is recorded, it is not kept. */
   private?: boolean;
+  /** Where the step began (`origin()`, taken before anything was awaited): a change that began in a private session that has ended since is not kept, whatever session is on now. */
+  origin?: RollbackOrigin;
 }
 
 interface Entry {
@@ -133,6 +144,8 @@ export class RollbackRegistry {
   private readonly max: number;
   private queue: Promise<unknown> = Promise.resolve();
   private sequence = 0;
+  /** How many private sessions have ended (`forgetPrivate`). */
+  private ended = 0;
 
   constructor(private readonly deps: RollbackDeps) {
     this.max = deps.max ?? MAX_ROLLBACKS;
@@ -147,6 +160,8 @@ export class RollbackRegistry {
     if (this.deps.handlers()[input.kind] === undefined) return null;
     // A change of a private session that is over by the time that it is recorded (a task that began in it and finished a step after it ended) is not kept: it was to be forgotten with the session.
     if (input.private === true && !this.deps.isPrivate()) return null;
+    // Nor is one that began in a session that has ended while another is on by now: it is no record of the session that is on.
+    if (input.origin?.private === true && input.origin.ended !== this.ended) return null;
     const parsed = RollbackDataSchemas[input.kind].safeParse(input.data);
     if (!parsed.success) return null;
     const label = describeRollback(input.kind, parsed.data);
@@ -259,8 +274,14 @@ export class RollbackRegistry {
     this.drop((entry) => entry.taskId !== null && isWithinTask(entry.taskId, taskId));
   }
 
-  /** A private session ended: what it recorded is forgotten with it. */
+  /** Where a change that is being admitted now comes from: taken before the first thing is awaited, and given to `record` with the change. */
+  origin(): RollbackOrigin {
+    return { private: this.deps.isPrivate(), ended: this.ended };
+  }
+
+  /** A private session ended: what it recorded is forgotten with it, and what began in it is not recorded any more. */
   forgetPrivate(): void {
+    this.ended += 1;
     this.drop((entry) => entry.private);
   }
 

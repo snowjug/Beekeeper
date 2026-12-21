@@ -69,6 +69,10 @@ export class FakePlacer implements WindowPlacerPort {
   /** How many times Windows was asked to place a window, whatever came of it, and how many of those were being worked on at once at most. */
   placeCalls = 0;
   maxActive = 0;
+  /** The signal that each request to place a window was given, in order: what the placer would look at before it asks Windows for anything. */
+  readonly signals: AbortSignal[] = [];
+  /** How many times Windows was asked how a window stands. */
+  readCalls = 0;
   private active = 0;
 
   add(id: string, frame: Rect, extra: Partial<Standing> = {}): void {
@@ -82,6 +86,7 @@ export class FakePlacer implements WindowPlacerPort {
   }
 
   read(window: WindowKey): Promise<Standing | null> {
+    this.readCalls += 1;
     return Promise.resolve(this.standings.get(window.id) ?? null);
   }
 
@@ -98,6 +103,7 @@ export class FakePlacer implements WindowPlacerPort {
   }
 
   private placeNow(window: WindowKey, target: Target, signal: AbortSignal): PlaceOutcome {
+    this.signals.push(signal);
     this.during?.();
     if (signal.aborted) return { ok: false, reason: 'stopped' };
     this.placed.push({ id: window.id, target });
@@ -145,6 +151,8 @@ export interface WindowsWorld {
   clock: { now: number };
   /** What the probe lists, the window on top first. */
   screen: { windows: ProbedWindow[] | null };
+  /** Holds the answer of the probe until it is released: a request whose look at the windows is slow. */
+  probe: { gate: Promise<void> | null };
   monitors: { list: Monitor[] };
   signal: AbortSignal;
 }
@@ -156,12 +164,18 @@ export function windowsWorld(
 ): WindowsWorld {
   const placer = new FakePlacer();
   const screen = { windows: [...windows] as ProbedWindow[] | null };
+  const probe = { gate: null as Promise<void> | null };
   for (const window of windows) placer.add(window.id, window.bounds);
   const policy: WindowsPolicy = { enabled: true, readOnly: false, ...options.policy };
   const clock = { now: NOW };
   const monitors = { list: options.monitors ?? [FULL] };
   const arranger = createWindowArranger({
-    probe: { visible: () => Promise.resolve(screen.windows) },
+    probe: {
+      visible: async () => {
+        if (probe.gate !== null) await probe.gate;
+        return screen.windows;
+      },
+    },
     placer,
     monitors: () => monitors.list,
     policy: () => policy,
@@ -174,6 +188,7 @@ export function windowsWorld(
     policy,
     clock,
     screen,
+    probe,
     monitors,
     signal: new AbortController().signal,
   };

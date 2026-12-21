@@ -92,13 +92,20 @@ export type ArrangeOutcome =
       missing: readonly string[];
       /** Whether something was written down that "put my windows back" can undo. */
       undoable: boolean;
+      /** The switch was turned off, or read-only mode was turned on, while the windows were being moved: the ones that were not reached were left as they were. */
+      halted?: ArrangeRefusal;
     }
   | { ok: false; reason: ArrangeFailure };
 
 export type UndoResult = 'restored' | 'moved-since' | 'gone' | 'failed' | 'stopped';
 
 export type UndoOutcome =
-  | { ok: true; windows: readonly { app: string; result: UndoResult }[] }
+  | {
+      ok: true;
+      windows: readonly { app: string; result: UndoResult }[];
+      /** The same, for the windows that were being put back. */
+      halted?: ArrangeRefusal;
+    }
   | { ok: false; reason: ArrangeRefusal | 'nothing' | 'stopped' };
 
 export interface WindowArranger {
@@ -182,12 +189,26 @@ function named(name: string, window: ProbedWindow): boolean {
   return squashed(window.title).includes(wanted);
 }
 
+/** What ends a request that is being worked on when the switch is turned off or read-only mode is turned on: the reason is in the signal. */
+class Halted extends Error {
+  constructor(readonly why: ArrangeRefusal) {
+    super(why === 'off' ? 'Arranging windows was turned off.' : 'Read-only mode was turned on.');
+  }
+}
+
 export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
   const logger = deps.logger ?? silentLogger;
   let noted: { key: WindowKey; at: number } | null = null;
   let batches: Batch[] = [];
   let queue: Promise<void> = Promise.resolve();
   let wasEnabled = deps.policy().enabled;
+  /**
+   * What was written down belongs to a stretch of time that ends when the switch is turned off or a private session ends: a request that began before it ended never writes down what it did
+   * after, however late it is done.
+   */
+  let epoch = 0;
+  /** The requests that are being worked on: each can be ended on its own by the switch or by read-only mode. */
+  const running = new Set<AbortController>();
 
   /** One request at a time: a second is made when the first is done. */
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -196,14 +217,23 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     return turn;
   };
 
-  /** The policy as it is now. What was noted and what can be put back are let go the first time that it is seen off, whoever looks first. */
+  const forget = (): void => {
+    noted = null;
+    batches = [];
+    epoch += 1;
+  };
+
+  /**
+   * The policy as it is now. What was noted and what can be put back are let go the first time that it is seen off, whoever looks first, and the requests that are being worked on are ended
+   * every time that it is seen to forbid them: a request was allowed when it began, and it is no excuse that it began.
+   */
   const policyNow = (): WindowsPolicy => {
     const policy = deps.policy();
-    if (!policy.enabled && wasEnabled) {
-      noted = null;
-      batches = [];
-    }
+    if (!policy.enabled && wasEnabled) forget();
     wasEnabled = policy.enabled;
+    if (!policy.enabled || policy.readOnly) {
+      for (const own of running) own.abort(new Halted(policy.enabled ? 'read-only' : 'off'));
+    }
     return policy;
   };
 
@@ -212,6 +242,25 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     if (!policy.enabled) return 'off';
     return policy.readOnly ? 'read-only' : null;
   };
+
+  /**
+   * Works on a request with a signal that ends when the signal of the caller does and when the switch or read-only mode ends it, and says which of the two did (the reason of the second). A
+   * request is told of the switch and of read-only mode through this signal, and looks at them again with `refusal()` right before it asks Windows to change a window.
+   */
+  async function supervised<T>(
+    signal: AbortSignal,
+    work: (signal: AbortSignal, haltedBy: () => ArrangeRefusal | null) => Promise<T>,
+  ): Promise<T> {
+    const own = new AbortController();
+    running.add(own);
+    try {
+      return await work(AbortSignal.any([signal, own.signal]), () =>
+        own.signal.reason instanceof Halted ? own.signal.reason.why : null,
+      );
+    } finally {
+      running.delete(own);
+    }
+  }
 
   const prune = (): void => {
     const limit = deps.now() - BATCH_LIFETIME_MS;
@@ -268,13 +317,25 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     return { windows: onHome.slice(0, MAX_WINDOWS), missing: [] };
   }
 
-  async function arrange(request: ArrangeRequest, signal: AbortSignal): Promise<ArrangeOutcome> {
+  async function arrange(request: ArrangeRequest, caller: AbortSignal): Promise<ArrangeOutcome> {
     const refused = refusal();
     if (refused !== null) return { ok: false, reason: refused };
-    if (signal.aborted) return { ok: false, reason: 'stopped' };
+    if (caller.aborted) return { ok: false, reason: 'stopped' };
     prune();
+    const began = epoch;
+    return supervised(caller, (signal, haltedBy) => arrangeNow(request, signal, haltedBy, began));
+  }
 
+  async function arrangeNow(
+    request: ArrangeRequest,
+    signal: AbortSignal,
+    haltedBy: () => ArrangeRefusal | null,
+    began: number,
+  ): Promise<ArrangeOutcome> {
     const listed = await deps.probe.visible(signal);
+    // The switch or read-only mode may have turned while the windows were being looked at: nothing is moved then.
+    const blocked = refusal();
+    if (blocked !== null) return { ok: false, reason: blocked };
     if (listed === null) return { ok: false, reason: 'cannot-look' };
     const monitors = deps.monitors();
     const chosen = subjects(request, listed, monitors);
@@ -298,6 +359,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         resizable: standing.resizable,
       });
     }
+    const turned = refusal();
+    if (turned !== null) return { ok: false, reason: turned };
     const plan = planLayout({ operation: request.operation, windows, monitors });
     if (!plan.ok) return { ok: false, reason: plan.reason };
 
@@ -307,13 +370,19 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     for (const move of plan.moves) {
       const app = programName(move.window.app ?? 'a program');
       const before = standings.get(move.window.id);
-      if (stopped || signal.aborted || before === undefined) {
+      if (stopped || before === undefined) {
         stopped = true;
         results.push({ app, result: 'stopped' });
         continue;
       }
       if (isAlreadyThere(before, move.target)) {
         results.push({ app, result: 'unchanged' });
+        continue;
+      }
+      // The last word before Windows is asked to change a window: the switch, read-only mode and a stop are looked at again, as any of them may have come since the request began.
+      if (refusal() !== null || signal.aborted) {
+        stopped = true;
+        results.push({ app, result: 'stopped' });
         continue;
       }
       const key: WindowKey = { id: move.window.id, pid: move.window.pid };
@@ -335,13 +404,17 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         results.push({ app, result: outcome.reason === 'refused' ? 'refused' : 'failed' });
       }
     }
-    if (held.length > 0) batches = [...batches, { at: deps.now(), held }];
+    // What was written down is kept only while the stretch of time that it belongs to goes on: the switch turned off, or a private session that ended, while the windows were being moved, lets it go.
+    const kept = held.length > 0 && epoch === began;
+    if (kept) batches = [...batches, { at: deps.now(), held }];
+    const halted = results.some((window) => window.result === 'stopped') ? haltedBy() : null;
     return {
       ok: true,
       operation: request.operation,
       windows: results,
       missing: chosen.missing,
-      undoable: held.length > 0,
+      undoable: kept,
+      ...(halted === null ? {} : { halted }),
     };
   }
 
@@ -354,20 +427,32 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     return standing.state === 'normal' && near(standing.frame, target.rect, 1);
   }
 
-  async function undo(signal: AbortSignal): Promise<UndoOutcome> {
+  async function undo(caller: AbortSignal): Promise<UndoOutcome> {
     const refused = refusal();
     if (refused !== null) return { ok: false, reason: refused };
     prune();
     const batch = batches.at(-1);
     if (batch === undefined) return { ok: false, reason: 'nothing' };
-    if (signal.aborted) return { ok: false, reason: 'stopped' };
-    // It is put back once, whatever comes of it: a window that did not go back is not tried again by the next "put my windows back".
+    if (caller.aborted) return { ok: false, reason: 'stopped' };
+    // It is put back once, whatever comes of it: a window that did not go back is not tried again by the next "put my windows back". The ones that were not reached (a stop, the switch or read-only
+    // mode came first) were not tried, and are put back on the list.
     batches = batches.slice(0, -1);
+    const began = epoch;
+    return supervised(caller, (signal, haltedBy) => undoNow(batch, signal, haltedBy, began));
+  }
+
+  async function undoNow(
+    batch: Batch,
+    signal: AbortSignal,
+    haltedBy: () => ArrangeRefusal | null,
+    began: number,
+  ): Promise<UndoOutcome> {
     const windows: { app: string; result: UndoResult }[] = [];
+    const notReached: Held[] = [];
     let stopped = false;
     for (const entry of [...batch.held].reverse()) {
-      if (stopped || signal.aborted) {
-        stopped = true;
+      if (stopped) {
+        notReached.push(entry);
         windows.push({ app: entry.app, result: 'stopped' });
         continue;
       }
@@ -380,15 +465,27 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         windows.push({ app: entry.app, result: 'moved-since' });
         continue;
       }
+      // The last word before Windows is asked to change a window: the switch, read-only mode and a stop are looked at again.
+      if (refusal() !== null || signal.aborted) {
+        stopped = true;
+        notReached.push(entry);
+        windows.push({ app: entry.app, result: 'stopped' });
+        continue;
+      }
       const outcome = await deps.placer.restore(entry.key, entry.before.token, signal);
       if (outcome.ok) windows.push({ app: entry.app, result: 'restored' });
       else if (outcome.reason === 'stopped') {
         stopped = true;
+        notReached.push(entry);
         windows.push({ app: entry.app, result: 'stopped' });
       } else
         windows.push({ app: entry.app, result: outcome.reason === 'gone' ? 'gone' : 'failed' });
     }
-    return { ok: true, windows };
+    if (notReached.length > 0 && epoch === began) {
+      batches = [...batches, { at: batch.at, held: notReached.reverse() }];
+    }
+    const halted = stopped ? haltedBy() : null;
+    return { ok: true, windows, ...(halted === null ? {} : { halted }) };
   }
 
   return {
@@ -418,8 +515,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     },
 
     endPrivateSession() {
-      noted = null;
-      batches = [];
+      forget();
     },
   };
 }

@@ -176,4 +176,46 @@ describe('arranging windows from the bar', () => {
     expect(back.tone).toBe('warning');
     expect(back.detail).toBe('chrome moved since, so I left it where it is.');
   });
+
+  it('says that read-only mode, turned on while the windows were being moved, left the rest as it was, and still offers to put back what moved', async () => {
+    const w = world();
+    w.placer.during = () => {
+      w.policy.readOnly = true;
+    };
+    const card = status((await w.say('tile my windows')).cards[0]);
+    expect(card.tone).toBe('warning');
+    expect(card.title).toBe('Arranged chrome');
+    expect(card.detail).toBe(
+      'Read-only mode was turned on while this was done, so the windows that were not reached were left as they are.',
+    );
+    expect(card.actions?.map((action) => action.label)).toEqual(['Put them back']);
+  });
+
+  it('says that the switch, turned off while the windows were being moved, left the rest as it was, and offers nothing to put back', async () => {
+    const w = world();
+    w.placer.during = () => {
+      w.policy.enabled = false;
+    };
+    const card = status((await w.say('tile my windows')).cards[0]);
+    expect(card.title).toBe('Arranged chrome');
+    expect(card.detail).toBe(
+      'Arranging windows was turned off while this was done, so the windows that were not reached were left as they are.',
+    );
+    expect(card.actions).toBeUndefined();
+  });
+
+  it('says the same of the windows that were being put back', async () => {
+    const w = world();
+    await w.say('put chrome and notepad side by side');
+    const restore = w.placer.restore.bind(w.placer);
+    w.placer.restore = (window, token, signal) => {
+      w.policy.readOnly = true;
+      return restore(window, token, signal);
+    };
+    const back = status((await w.say('put my windows back')).cards[0]);
+    expect(back.title).toBe('Put notepad back');
+    expect(back.detail).toBe(
+      'Read-only mode was turned on while this was done, so the windows that were not reached were left as they are.',
+    );
+  });
 });

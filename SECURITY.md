@@ -119,19 +119,19 @@ architecture is built around "renderers cannot do anything the main process has 
   ran, a switch that was turned off and on, or a forget, makes the record stale and it is not made (the task's own mark of being private is taint, and says nothing of a session that
   overlapped it); the ticket is asked again at the turn of the change and right before each file, the key included, is put in place, as the private session and the switch are. The program's own
   changes (`record`) are refused while the switch is off or a private session is on; the page's (`edit`: forget) are refused in a private session and not when the switch is off. The
-  four channels (`learned:view`, `learned:forget`, `learned:forgetItem`, `learned:startFresh`) are answered for the Settings window only, with the payload checked by the router and a refused payload or a
-  failure answered with one fixed sentence, and only the Settings window is told of a change (`learned:changed`); the page shows the kinds of work in the words of the kits and
+  channels (`learned:view`, `learned:forget`, `learned:forgetItem`, `learned:startFresh`, and later `learned:prefer` and `learned:tidy`) are answered for the Settings window only, with the payload checked by the router and a refused payload or a
+  failure answered with one fixed sentence, and only the Settings window is told that something changed (`learned:changed`, which carries nothing: the page asks `learned:view` again); the page shows the kinds of work in the words of the kits and
   everything else as numbers, and a name that is not a kit is shown as "something else". The end of the program waits at most a second and a half for a change that was asked for, and for
   the task that the stop of the quit ends (its record is asked for a moment after the stop), after the screen engine, which has its own hold, and looks again when the engine is over
   (`holdQuit`). A change that the disk would not keep (it is full, another program holds the file, the document could not be sealed) is not lost in silence: the store holds the last such problem until
-  a change is kept again, tells the Settings window in `learned:changed` (the field `problem`, which says nothing of the change) and writes one fixed line to the log. What is limited: the folder is the user's own, so a program that runs as the same user of Windows can ask Windows to open the
+  a change is kept again, shows it to the Settings window in the field `problem` of `learned:view` (which says nothing of the change; the window is told that something changed by `learned:changed`) and writes one fixed line to the log. What is limited: the folder is the user's own, so a program that runs as the same user of Windows can ask Windows to open the
   key as the app does (as for the memory), and a restored backup of the folder brings back what it held; the file that a private session was begun over may have been staged
   (encrypted) a moment before the write was refused, and is removed. Not run on Windows (see ME-04 in `docs/WINDOWS-VERIFICATION.md`).
 - **What Beekeeper counts of the apps and the folders is a bounded list of cleaned names in the same sealed document, counted for the user's own requests, and read for one thing: the order of a question's choices.**
   (ME-05, the same switch `memory.learn`.) The document also holds the apps that were opened (150 at most), the words said when one of a few apps was picked (60) and the folders that hold the files that were
   opened or shown (100), each with a count that stops at a million and the times of its first and last use. A name is text that a program, a shortcut or a folder chose, so it is not trusted: it is made as it is
   shown (`asShown`), put on one line, and refused when it holds a control or hidden character, is longer than its bound (a name is never cut: a cut name is another name, and a cut that happens to leave an innocent
-  name would hide what was cut off from the test for a secret) or is flagged by `holdsSecret`; the words that the user said are kept only when they are letters, digits, blanks and `+ . # -`, 30 at most. A
+  name would hide what was cut off from the test for a secret) or is flagged by `holdsSecret`; the words that the user said are kept only when they are letters, digits, blanks and `+ . # -`, 30 at most, and only when each of them begins a word of the name of the app that was chosen (`wordsOfName`: a word of the request that the name does not have, such as "therapy" in "open visual studio code therapy", is never kept). A
   folder is kept as the name of one of four places (Documents, Desktop, Downloads, Pictures, where `app.getPath` says they are: the same four that the file port is held to) and the names below it (six at most; a
   deeper folder is counted as its ancestor; the same folder in another case is one folder, as Windows has it; the names are kept as Windows has them, their spaces included, for two folders may differ by them, and a name that making it as it is shown would change is refused and not mended), and never as a path: the profile of the user, a drive and the name of a file are not in the document, and
   a folder is never opened again from what is kept. An app is counted for the user's own request only, under the ticket that was taken when the request was admitted, before the apps were looked for (a private session that ended, a switch that was turned or a forget during the lookup makes it stale): a step of a task (the executor gives it a
@@ -150,12 +150,25 @@ architecture is built around "renderers cannot do anything the main process has 
   fixed thresholds (an app: asked at least three times and picked at least three times and in at least four of every five; a browser: opened at least five times in all and at least four of every five, with the memory's own
   list of browsers and no browser held), so nothing stale is stored. `learned:prefer` is answered for the Settings window only, with a payload that the router checks; the main process checks it again: an app is one that the
   words were picked for (or the one that is kept), a browser is the one that the rule finds now, and the words are in their cleaned form, so a window cannot make anything else kept. Nothing is applied by being noticed: `open-app`
-  opens the app that is kept for the words of the user's own request instead of asking which one is meant, only when learning is on, only among the choices of that question, and never for a step of a task (it has a last
-  word to say, `beforeHandoff`, and a model must not have a thing done for it by what the user kept, nor learn it from what comes back); the card says why, and what is spoken is what is spoken for any app. A browser
+  opens the app that is kept for the words of the user's own request instead of asking which one is meant, only when learning is on and no private session is on (`arrange` and `preferred` read nothing in one), only among the choices of that question, and never for a step of a task (it has a last
+  word to say, `beforeHandoff`, and a model must not have a thing done for it by what the user kept, nor learn it from what comes back); the card says why, and what is spoken and what the history list says (the card's `summary`) is what they say for any app. A browser
   is applied by nothing: the button makes the memory keep "my browser is X" through `MemoryStore.remember` with the typed key that the memory's grammar reads from those words, so that it is refused as the memory refuses
   (it is off, a private session, read-only mode, full, a browser held), and what is kept is a memory that the user lists and forgets there. What is limited: a kept app is opened by its kind and key, which a program that
   can add a shortcut of the same name can also make (the same as for any request by name: the Guardian rules for programs hold before it is started); and the words that were kept (30 letters of a closed set at most)
   are on the card of the user's own request. Not run on Windows (see ME-07 in `docs/WINDOWS-VERIFICATION.md`).
+- **The tidying of what was learned is rules and numbers, ages things by what was kept and not by the clock, and never touches the memory.** (ME-13, the same switch `memory.learn`.) `consolidate` is a pure function of the
+  learned document: tasks that ended more than 30 days before the newest task or counter are folded into the totals of their UTC month (at most 24 calendar months, a closed list of kinds, saturating counts) and apps, folders
+  and picks last used more than 90 days before it are forgotten; the decisions of the user (`prefs`) are never aged. The PC's clock is not an input of the ageing: a time later than tomorrow is not taken for the newest, and
+  the `last` of a counter never goes down, so a clock that jumps ahead (nothing used since), is reset or is set back ages and forgets nothing; what is not covered is something used while the clock is still ahead. Every
+  stamp is held to the last moment of the year 9999 by the schema (a file with a later one is not read), so that no month can fail to be told. `LearnedService.tidy` is a `record` of the sealed store (refused while
+  learning is off and in a private session, asked again right before the file is put in place, and with the store's epoch as its ticket, so that a forget that is asked for, or a change of the switch or of the private session,
+  after it was asked for makes it `stale`); one tidying at a time (whoever asks meanwhile is given it), one that does nothing within a minute of another writes nothing, and the daily one (`DailyTidy`) asks whether it is due inside
+  the store's turn, has a timer only while learning is on (none otherwise, none after the quit, and it does not keep the program alive), looks first two minutes after the start and then hourly, and backs off (2, 4, 8 ... up to
+  24 hours) while the disk refuses. `learned:tidy` is answered for the Settings window only, with no payload. The log (100 lines of an action from a closed list, a count and a time, no name) is part of the sealed document,
+  and forgetting a part takes its lines. `learned:changed` now carries nothing and the page asks again: no view is made for a page that did not ask, and a view is what reads the memory for the browser, so nothing of
+  the memory (a file that the user asked Beekeeper to keep, and that these functions never import) is read by a tidying, by a recorded task or by the timer (a test counts the calls). The memories that use nearly the same words
+  are compared by the Settings window on the list that it shows, and nothing of that is kept or sent. What is limited: a month is a UTC month; a leftover older copy of the file (another program holds it open) holds what was
+  tidied away, encrypted, until it can be removed, and the page says so while it stands. Not run on Windows (see ME-13 in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
@@ -638,6 +651,38 @@ architecture is built around "renderers cannot do anything the main process has 
   touched, e-mail addresses and phone numbers are left as they are (a task needs them), and a picture of the screen is
   not covered: what it shows goes to the model as it does without the switch. It finds only what has a shape that it knows, so
   it is a help and not a promise: a password that has no name beside it is not found.
+- **A task can read a web page, at an address that is shown whole and checked twice (AG-03).** With **Let tasks read web pages** on
+  (Settings > AI, off until you switch it on), the tool `fetch_page` reads the words of one page: the Scout Bee has it while the
+  bees help, the Queen herself when they are off (so the planner, which has the notes and the memories, does not read from the
+  internet while a bee that knows nothing of you can). The step is `net.fetch`: medium, about no app, so it asks at every level of
+  autonomy and is dropped in read-only mode and in suggest-only mode, and the question carries the WHOLE address (no more than
+  300 characters, with no space or character that a question cannot show: an address that does not fit is neither asked about nor
+  read); the audit log says only "Read a web page". The address must be https, the name of a site (no number, no `localhost`, no
+  name of a network, no user name) and the usual port, and it is checked again where the connection is made: the name is looked up
+  once, EVERY address that it has must be one of the public internet (the blocks of IPv4 that are not, and of IPv6 only 2000::/3
+  less the blocks for documentation, protocols and tests, an IPv4 address inside a mapped, NAT64 or 6to4 one being held to the
+  rules of IPv4) and lie on none of the networks that the adapters of this PC are on (the printer of a home network has a number
+  of the same /64 as the PC, though it looks public), and the connection goes to the address that was checked, with the name
+  kept for the certificate and the Host line, so that a name that changes its answer in between (DNS rebinding) leads nowhere.
+  What Beekeeper cannot know is how Windows routes a number that looks public and is on none of those networks (a service of a
+  company that is reached over a VPN, on numbers of the public internet, with a certificate for its name): it is read when the
+  user approved the address, which the question shows whole, and that approval is the last line (c-sec review of AG-03, alert 1). It sends no cookie, no sign-in, no
+  Referer, asks for no compression, uses no proxy and follows no redirect (the answer is told, with an address that may be read,
+  and the task has to ask for it, and the user is asked again); it reads text only, no more than 1 MB after unpacking and for no
+  more than 10 seconds, and a stop ends it. The switch is held again when the step runs, so that a switch that is turned off while the
+  question waits ends it; read-only mode and suggest-only mode are held again after the answer (by the gate), and not in the few
+  seconds of the look-up and the connection that follow, as for every step that is under way (a stop ends them). Once what the user
+  asked Beekeeper to remember was given to a model of the request, no step that sends an address is done (`memory-given`): the
+  address could carry it. The mark is made when the turn of a model that was given the memories is over: a bee that runs beside the
+  Memory Bee has no way to get what it says (a part is given the answers of earlier bees only), and every step that begins after it
+  is dropped. The words are what a reader would see (`htmlToText`: scripts, styles, frames, drawings, objects, canvases and
+  templates are dropped, with the templates, drawings, objects and canvases that are in one inside it as a browser has them, and a
+  slash before the `>` means nothing but in a drawing or a formula, so that `<script src="a.js" />` has the rest of the page in it
+  and `<div hidden/>` hides what follows; comments, hidden elements and tooltips are not given to the model and are only checked for
+  orders; the markup is read once, forwards, and the markup that ends inside a tag is not words, so that no page costs more than its
+  length), they come in a block of the web, and a finding taints the request. A style sheet is not read: what it hides is shown. A page is
+  never run, saved or shown as it is. This does not keep a page from telling the model what to do: the gate does, as for any text
+  that is read.
 - **What runs on this PC has a permission of its own.** The look of a task at the programs that run, the startup items, the
   services, the network and the error log (the PC doctor, which comes in the next versions) is the step kind `system.inspect`, which
   needs the permission **What runs on this PC** (Settings > Guardian: never, ask for each task, always; it asks by default; the question says that
@@ -1042,16 +1087,20 @@ architecture is built around "renderers cannot do anything the main process has 
   run between two files, and a hold that goes away does not use up a plan: they are asked once more right before each call that changes the disk (each folder made, each file moved, each folder taken
   away), after everything that was awaited, and for a move or a folder taken away inside the call of the disk itself, after what it looked at was awaited (for a move, once the native module is
   loaded), so that one that comes while the last look at a file or at a folder is made still holds that call back. Once one has come nothing on the disk is changed any more: a folder that the
-  change made and that was left empty stays, the record names it, and the undo takes it away. A folder that a sorting made and that nothing was put in is taken away again, but only when it is
+  change made and that was left empty stays, and the record names it: the undo of the files that the change moved takes it away (a change that moved none has no undo, and the empty folder stays). A folder that a sorting made and that nothing was put in is taken away again, but only when it is
   still what it was: the whole way from the sorted folder each folder is a folder and no link, and none is in a place that Guardian protects (one that is behind a link that took the place of a folder
   above it is left, and no folder is made inside one that was made a link a moment before, nor in the sorted folder itself once that was made a link to another place while the record was written: the folder that a
   new one is made in is looked at right before it is made, the sorted folder against where it really was when the plan was made). Undo is only for you (there is no tool of a model for it), is held to the same rules, is written to the
-  audit log first, and puts a file back only if it is the file that was moved (by its identity), its old place is empty, and the folder that it is in is still a plain folder of the folder that was
+  audit log first, and puts a file back only if it is the file that was moved and left (by its identity, its size and its date of change: one that was edited since stays where it is, as the question says), its old place is empty, and the folder that it is in is still a plain folder of the folder that was
   sorted (each folder from the sorted one inwards is a folder and no link, and where it really is lies inside the sorted folder and in no place that Guardian protects: a junction that took the
   place of a folder, after the sorting, leads nowhere; this is looked at before each file and before each folder is taken away, and what was found for the file before is not kept, since a folder can be
-  moved and replaced between two files); what the record names outside the sorted folder is not touched; what it cannot put back stays where it is, and the folders
-  that the change made are taken away only when empty, and only when they are still plain folders of the sorted one. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 sorts and 30
-  days, and in a private session in memory only; a sorting that was asked for in a private session that ends before its record is begun is not begun (nothing is moved, and no record of it is written or kept). The audit log
+  moved and replaced between two files); what the record names outside the sorted folder is not touched; what it cannot put back stays where it is (a file that is not there any more, that is not the file that was
+  moved, or that was changed since is let go of: it is told of and the record does not wait for it, so that it does not stand in front of the change before it, and so is a move that was written down and may have been made;
+  what cannot be read for a moment (no access, a file in use, a folder that cannot be listed) is not a file that is not there: its move stays for another try; one whose old place is taken stays in the record
+  for another try; one that is found at its old place already, as a putting back that was cut off or a move that was written down and never made leaves it, is taken as put back, and looked for only in the sorted folder, as it is now, under a name that Windows takes for a file), and the folders
+  that the change made are taken away only when empty, and only when they are still plain folders of the sorted one. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 changes and 30
+  days: what is older is not offered for undo, and is deleted when the program begins and every six hours after, whether or not a file is changed (it was only when the next change was written; the clearing writes nothing, and makes no file, when there is nothing to clear). The last twenty changes with something to take back are kept, and the last twenty that moved nothing apart from them, so that tries at a locked file do not push the last real change out. In a private session the record is in memory only; a sorting that was asked for in a private session that ends before its record is begun is not begun (nothing is moved, and no record of it is written or kept), one whose session ends while its files are moved is told as a change that cannot be undone, with no Undo button (it keeps no record), and neither is a plan that
+  is being made when the session ends (it is dropped and not shown: it would be applied, and its names written to the disk, as the plan of the next session). The audit log
   gets the number of files and the name of the folder, never the name of a file (and no words in a private session: the notes of a change that was asked for in a private session are written without a word even when the session
   is over by the time they are, and the log still says, as it does for every private session, that a change was asked for, by whom, and how it ended); what the
   bar says is written from the plan and the answers of the engine, a name of a file is in a code span and never markup, and what the disk said (an error message) is never shown. What it
@@ -1071,14 +1120,18 @@ architecture is built around "renderers cannot do anything the main process has 
   refuse it (no `con`, no `:`, no name ending in a dot or a space, at most 255 characters and a path of at most 259), it does not begin with a space or a dot (a file would be hidden from the engine's own later looks), it holds no
   character that cannot be seen (the preview would show a name that the file does not have), and it has the extension that the old name had: the ending of a name is never changed, apart from its case, so no step can make a
   program or a script of a document. **Nothing is replaced and nothing is taken**: a name that another thing of the folder has, in any case, is not given, even when that thing is renamed as well (which of them came first would
-  matter, so there are no swaps and no chains and no temporary names), and of two files that come to one name the first in the order of the names keeps it; the call that moves is the one that never replaces. A file that is
+  matter, so there are no swaps and no chains and no temporary names, but for one case below), and of two files that come to one name the first in the order of the names keeps it; the call that moves is the one that never replaces. A file that is
   only given the letters of its name in another case is its own new place (found under both names, which the engine knows by its identity), and the undo of it asks the folder how the name is spelled before it renames it back,
-  since finding the file cannot say whether it was renamed. The undo of a renaming does not follow a record that says something else than the engine wrote: both names must be names of the changed folder, a name that
+  since finding the file cannot say whether it was renamed. That is the one case where a file goes by a name that is not its own: when Windows answers the call that never replaces (no flag at all) as a name that is
+  taken (183, 80) or with no access (5), which is how a rename onto the same name in other letters is said to be answered on a path in its long form, the file goes to a name of its own in its folder (`.beekeeper-case-`
+  and eight random hex digits: a dot, so that nothing of this engine takes it up) and from there to the new letters, each call with no flag, so that nothing is replaced or copied; the last word (read-only mode, the stop) is
+  asked before each call that takes the file on, and when the second call is not made, for whatever reason, the file is put back under the name that it had, which no last word holds back, so that it is left under the
+  name of the wait only if the PC fails between the two calls (the record is written after the move, and the undo does not look for that name). The undo of a renaming does not follow a record that says something else than the engine wrote: both names must be names of the changed folder, a name that
   Windows would refuse is not followed, and no folder is taken away for it. What the bar shows is the steps (the user's words in code spans), and the old and the new name of the first twelve files, whole and in code
   spans, with what cannot be seen written as its code; the first card has no name of a file, which is what the history keeps. A request that begins with "rename", is about many files and cannot be read is answered by the
   bar itself with what was not understood, so that its words are not given to a model. **What it does not do** is what sorting does not (no watching, no other drive, no contents), and it makes no check that a program is
   not writing to a file beyond the name and the date of change that sorting uses; and the call that makes the rename is by path, so a folder that is replaced in the few milliseconds between the look and the call is not
-  caught. Nothing here has been run on Windows; that a rename that only changes the case of the letters is accepted by the call that never replaces is believed and is a manual check.
+  caught. Nothing here has been run on Windows; that a rename that only changes the case of the letters is made by the one call that never replaces, or else by the way through a name of its own, is believed and is a manual check.
 - **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
   is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked
   **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,
@@ -1117,9 +1170,11 @@ architecture is built around "renderers cannot do anything the main process has 
   waited for a second and a half at most (and for no more than three such calls at once, which is what Node's own threads leave to it), so that a window that hangs can never keep the main process, which runs the
   emergency stop, from answering; the result is read again (a window that did not land is asked once more, with its borders measured again, as a monitor with another scaling has others) and a
   window that did not end up where it was put is said so, not claimed; a handle that belongs to another process than the one that was looked at is left alone, and a program that runs as administrator
-  refuses and is told as refused. The emergency stop and the signal of the request are looked at before each window is touched. What was moved is written down with how every window stood before and after (the raw
+  refuses and is told as refused. The switch of Settings > Tools, read-only mode and the emergency stop are looked at again right before each window is changed, as any of them may have come since the request began, and a request
+  that is under way (arranging or putting back) is ended at once when the switch is turned off or read-only mode is turned on: what it had done stands, and the windows that it had not reached are left as they are and said
+  to be (the ones that a putting back had not reached stay on the list, and are put back when read-only mode is off). What was moved is written down with how every window stood before and after (the raw
   placement that Windows gave, opaque to everything but the adapter), in memory only, for the last 10 arrangements and half an hour, and is forgotten when the switch is turned off, when a private session ends and
-  when Beekeeper closes; "put my windows back" puts a window back only if it is still where Beekeeper left it (its state and its place, to four pixels), so a window that was moved by somebody else since is not
+  when Beekeeper closes, and what a request that was still under way when that happened would have written down is not written down after it; "put my windows back" puts a window back only if it is still where Beekeeper left it (its state and its place, to four pixels), so a window that was moved by somebody else since is not
   moved again. Read-only mode refuses the arrangement and the undo. The words of the answers name programs, never titles. The direct commands of the bar do not apply Guardian's never-touch list or the rules for
   apps (as no direct command does: they are the words of the user); a task will arrange windows with a tool that names them and asks Guardian for its own step (`window.arrange`, low, asked like any step that
   changes something), which is not built. What it does not do: it does not close, focus, type into or click a window, it does not see a window of another desktop or a minimized one (it lists the windows that can be
@@ -1131,7 +1186,7 @@ architecture is built around "renderers cannot do anything the main process has 
   kinds of step is listed, what can be undone and how: a kind that is not there cannot be recorded, so no tool promises an undo that nothing carries out. What it
   takes to put each thing back is a strict schema of numbers, ids and paths (never a word of a person), checked when it is recorded and again when it is read.
   The register (`src/main/guardian/rollback.ts`) keeps at most 50 changes in memory, none of them on the disk (and none of a private session: what it changed is dropped when it ends,
-  and a step of a private task that finishes after the session has ended leaves nothing), and answers the Settings window only: the channels
+  and a step of a private task that finishes after the session has ended leaves nothing, though another private session is on by then: the register counts the sessions that have ended and holds a step to the count at which it began), and answers the Settings window only: the channels
   `guardian:rollbacks` and `guardian:undo` are for no other window and take nothing but the id of one change; there is no tool of a model for it, so injected text
   can never put anything back, nor make Beekeeper do it. An undo is a change like any other: refused in read-only mode (looked at when it is asked for, again when its
   turn comes, again after the thing was looked at, and at each call that it makes, so that a mode that comes on while the volume is being put back ends it there and says

@@ -116,16 +116,24 @@ export async function checkRoot(
   return { ok: true, real };
 }
 
-/** Whether the disk still has the file that the plan was made for: the same file, the same size and date, under one name, in sight, and whole on this PC. */
-export function sameFile(facts: FileFacts | null, was: Identity): facts is FileFacts {
+/** Whether the file that the disk has is the file that was recorded: the same file, of the same size and date. What is known of the file besides that (a link, a hidden one) is `sameFile`'s to say. */
+export function sameIdentity(facts: FileFacts | null, was: Identity): facts is FileFacts {
   return (
     facts !== null &&
     facts.kind === 'file' &&
     facts.id === was.id &&
     facts.sizeBytes === was.sizeBytes &&
-    facts.modifiedAt === was.modifiedAt &&
-    facts.links === 1 &&
-    !facts.hidden &&
-    !facts.placeholder
+    facts.modifiedAt === was.modifiedAt
   );
+}
+
+/**
+ * Whether what the disk said of a path is that something is there and not what: the disk adapter answers so for a read that failed (no access, a file that is in use) and for a file system that
+ * gives no index of files. It has no identity (which is how it is told), and it is neither the file nor no file at all: whoever finds it looks again another time.
+ */
+export const isUnknown = (facts: FileFacts | null): boolean => facts !== null && facts.id === '';
+
+/** Whether the disk still has the file that the plan was made for: the same file, the same size and date, under one name, in sight, and whole on this PC. */
+export function sameFile(facts: FileFacts | null, was: Identity): facts is FileFacts {
+  return sameIdentity(facts, was) && facts.links === 1 && !facts.hidden && !facts.placeholder;
 }

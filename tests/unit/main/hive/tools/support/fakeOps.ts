@@ -35,6 +35,8 @@ export class FakeOps implements FileOpsPort {
   readonly failing = new Set<string>();
   /** Folders that cannot be listed. */
   readonly unreadable = new Set<string>();
+  /** Paths that are there but cannot be read for a moment (no access, in use): they are said to be something that cannot be told, which is not a thing that is not there. */
+  readonly unknown = new Set<string>();
   /** Folders that cannot be made. */
   readonly noMkdir = new Set<string>();
   /** Drives that are not of this PC, as `e:`. */
@@ -107,6 +109,17 @@ export class FakeOps implements FileOpsPort {
     return this;
   }
 
+  /** Changes what a file that is there is known to be, as a program or the user would: another name for it (a hard link), hidden, or only in the cloud. */
+  mark(path: string, flags: FileOptions): this {
+    const node = this.nodes.get(this.key(path));
+    if (node?.kind === 'file') {
+      if (flags.links !== undefined) node.links = flags.links;
+      if (flags.hidden !== undefined) node.hidden = flags.hidden;
+      if (flags.placeholder !== undefined) node.placeholder = flags.placeholder;
+    }
+    return this;
+  }
+
   remove(path: string): this {
     this.nodes.delete(this.key(path));
     this.display.delete(this.key(path));
@@ -154,6 +167,18 @@ export class FakeOps implements FileOpsPort {
 
   facts(path: string): Promise<FileFacts | null> {
     this.onCall?.('facts', path);
+    // What cannot be told: the disk adapter's answer for a read that failed.
+    if (this.unknown.has(this.key(path))) {
+      return Promise.resolve({
+        kind: 'other',
+        id: '',
+        sizeBytes: 0,
+        modifiedAt: 0,
+        links: 1,
+        hidden: true,
+        placeholder: true,
+      });
+    }
     const node = this.nodes.get(this.key(path));
     if (node === undefined) return Promise.resolve(null);
     const common = { id: node.id, links: 1, hidden: false, placeholder: false } as const;

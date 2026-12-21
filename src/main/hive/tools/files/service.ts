@@ -47,13 +47,14 @@ export function createFileToolsService(deps: FileToolsDeps): FileToolsService {
   const handoffBlocked = (): FilesRefusal | null =>
     unavailable() ?? (deps.readOnly?.() === true ? 'read-only' : null);
   /**
-   * The last word, which the port asks as the last thing before it hands the file over, after everything that it awaited on the disk: the settings are looked at again, since the
-   * user can turn read-only mode on, or the switch off, or take the permission away, while the file is being looked at. The caller's own last word comes after that.
+   * The last word, which the port asks as the last thing before it hands the file over, after everything that it awaited on the disk. The caller's own last word comes first (it may take time: a
+   * question, a probe), and the settings are looked at after it, as the very last thing: the user can turn read-only mode on, or the switch off, or take the permission away, while the file is being
+   * looked at, and while the caller's word is waited for.
    */
   const lastWord =
     (callers: BeforeHandoff | undefined): BeforeHandoff =>
     async () =>
-      handoffBlocked() === null && (callers === undefined || (await callers()));
+      (callers === undefined || (await callers())) && handoffBlocked() === null;
   const names = (): string[] => deps.files.roots().map((root) => win32.basename(root));
 
   return {

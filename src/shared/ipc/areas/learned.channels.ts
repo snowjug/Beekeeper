@@ -12,11 +12,13 @@ export const LEARNED_INVOKE = {
   'learned:forgetItem': ['settings'],
   /** What the user decides of a preference that was noticed: use it, say no to it, forget what was decided, or deal with the browser. */
   'learned:prefer': ['settings'],
+  /** Tidies what was learned now (ME-13): tasks that ended long ago are folded into the totals of their months, and counters that were not used for a long time are forgotten. */
+  'learned:tidy': ['settings'],
   /** For a document that cannot be opened or is damaged: the old files are put aside (never deleted) and it begins again. */
   'learned:startFresh': ['settings'],
 } as const satisfies Record<string, Roles>;
 
 export const LEARNED_EVENTS = {
-  /** What was learned changed (a task ended and was kept, something was forgotten, the mode changed): what the page shows is new. */
+  /** What was learned changed (a task ended and was kept, something was forgotten or tidied, the mode changed): what the page shows is out of date, and it asks again. Nothing is in it. */
   'learned:changed': ['settings'],
 } as const satisfies Record<string, Roles>;

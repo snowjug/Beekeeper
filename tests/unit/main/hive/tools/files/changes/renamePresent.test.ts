@@ -130,12 +130,13 @@ describe('the lines that say what the names would become', () => {
     expect(lines).not.toContain('\u202e');
   });
 
-  it('writes a character that formats text without being ignored, and a control character, as its code as well', () => {
-    // U+0600 formats (Cf) and is drawn by some programs; U+0085 is a control of the second block of controls (Cc).
-    const lines = renameLines(renaming([['a\u0600b\u0085c.txt', 'x.txt']]));
-    expect(lines).toContain('`a\\u{600}b\\u{85}c.txt`');
+  it('writes a character that formats text without being ignored, a control character, and a filler that draws nothing, as its code as well', () => {
+    // U+0600 formats (Cf) and is drawn by some programs; U+0085 is a control of the second block of controls (Cc); U+3164 is a letter that is drawn as nothing (it is left out of drawing by default).
+    const lines = renameLines(renaming([['a\u0600b\u0085c\u3164d.txt', 'x.txt']]));
+    expect(lines).toContain('`a\\u{600}b\\u{85}c\\u{3164}d.txt`');
     expect(lines).not.toContain('\u0600');
     expect(lines).not.toContain('\u0085');
+    expect(lines).not.toContain('\u3164');
   });
 
   it('keeps a name that has a space or two as it is', () => {
@@ -189,6 +190,7 @@ describe('what is said of a renaming that was made', () => {
     failed: 0,
     stoppedBy: null,
     folders: [],
+    undoable: true,
     ...over,
   });
 
@@ -196,8 +198,17 @@ describe('what is said of a renaming that was made', () => {
     const said = status(appliedCard(ctx, done(), 3, 'rename'));
     expect(said).toMatchObject({ tone: 'success', title: 'Renamed 3 files' });
     expect(said.detail).toBe('Say "undo" to put the old names back.');
-    expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo' }]);
+    expect(said.actions).toEqual([{ type: 'command', label: 'Undo', text: 'undo the renaming' }]);
     expect(status(appliedCard(ctx, done({ moved: 1 }), 1, 'rename')).title).toBe('Renamed 1 file');
+  });
+
+  it('says that the renaming cannot be undone, with no button for it, when the record of it was dropped', () => {
+    const said = status(appliedCard(ctx, done({ undoable: false }), 3, 'rename'));
+    expect(said).toMatchObject({ tone: 'warning', title: 'Renamed 3 files' });
+    expect(said.detail).toBe(
+      'The private session ended while they were being renamed, so nothing was kept to put the old names back: they cannot be undone.',
+    );
+    expect(said.actions).toBeUndefined();
   });
 
   it('says what changed since the preview, and what a program held, in the words of a renaming', () => {

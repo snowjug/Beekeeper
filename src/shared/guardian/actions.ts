@@ -30,6 +30,11 @@ export interface ActionSpec {
    * it is a way to hand out what the task has read.
    */
   readonly network?: boolean;
+  /**
+   * The step changes nothing on this PC although it is rated above `observe`: it only reads, and it is rated for what it sends (the address of a page may carry words). A role that
+   * may take only such steps and looks can work beside others (see `mayRunBeside`).
+   */
+  readonly changesNothing?: boolean;
 }
 
 export const ACTION_CATALOG = {
@@ -68,6 +73,15 @@ export const ACTION_CATALOG = {
     label: 'Look something up on the internet: the weather of a place or a word',
     scope: 'system',
     network: true,
+  },
+  // The text of a web page at an address that a model chose: the address can carry words out (in its path and its query), so it is rated medium and asks at every level, with the
+  // whole address in the question, and it is dropped once the memories were given to a model of the request. It changes nothing on the PC.
+  'net.fetch': {
+    risk: 'medium',
+    label: 'Read a web page',
+    scope: 'system',
+    network: true,
+    changesNothing: true,
   },
   'clipboard.read': {
     risk: 'observe',
@@ -148,6 +162,12 @@ export function specOf(kind: ActionKind): ActionSpec {
 /** True for kinds that act inside a window of some app, where a per-app rule can apply. */
 export function actsInApp(kind: ActionKind): boolean {
   return (ACTION_CATALOG[kind] as ActionSpec).scope !== 'system';
+}
+
+/** Whether a step of this kind changes nothing on this PC: a look, or a read that is rated higher for what it sends. */
+export function changesNothing(kind: ActionKind): boolean {
+  const spec: ActionSpec = ACTION_CATALOG[kind];
+  return spec.risk === 'observe' || spec.changesNothing === true;
 }
 
 export function riskRank(risk: Risk): number {

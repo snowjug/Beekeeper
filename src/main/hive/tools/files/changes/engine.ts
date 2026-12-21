@@ -81,6 +81,7 @@ export type PlanRefusal =
   | 'protected'
   | 'not-local'
   | 'unreadable'
+  | 'session-ended'
   | 'stopped';
 export type PlanOutcome = { ok: true; plan: FilePlan } | Refused<PlanRefusal>;
 
@@ -190,11 +191,16 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       .roots()
       .find((candidate) => win32.basename(candidate).toLowerCase() === folder.toLowerCase());
 
-  /** Looks at the folder, makes the plan in it and keeps it for its owner when it moves something. A disk that throws is a folder that cannot be read. */
+  /**
+   * Looks at the folder, makes the plan in it and keeps it for its owner when it moves something. A disk that throws is a folder that cannot be read. `origin` is where the request was made,
+   * taken before anything was awaited: a plan that was begun in a private session that has ended by the time that it is made is dropped, and is neither kept nor shown, since a plan that
+   * outlived its session would be applied (and its names written to the disk) as the plan of the next one.
+   */
   const planIn = async (
     root: string,
     owner: string,
     rules: readonly DownloadRule[],
+    origin: JournalOrigin,
     make: (env: PlanEnv, real: string) => Promise<FilePlan | 'stopped' | 'unreadable'>,
   ): Promise<PlanOutcome> => {
     try {
@@ -218,6 +224,9 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
         checked.real,
       );
       if (plan === 'stopped' || plan === 'unreadable') return { ok: false, reason: plan };
+      if (origin.private && deps.journal.origin().ended !== origin.ended) {
+        return { ok: false, reason: 'session-ended' };
+      }
       if (plan.moves.length > 0) deps.plans.put(plan, owner);
       return { ok: true, plan };
     } catch (error) {
@@ -242,6 +251,8 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
     },
 
     async plan(request, owner, signal) {
+      // Where the request is made, taken before anything is awaited (see `planIn`).
+      const origin = deps.journal.origin();
       const held = deps.hold();
       if (held !== null) return { ok: false, reason: 'held', held };
       const root = rootNamed(request.folder);
@@ -254,12 +265,13 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           return { ok: false, reason: 'rules-elsewhere' };
         }
       }
-      return planIn(root, owner, rules, (env, real) =>
+      return planIn(root, owner, rules, origin, (env, real) =>
         makeOrganizePlan(env, root, real, request.strategy, signal),
       );
     },
 
     async planRename(request, owner, signal) {
+      const origin = deps.journal.origin();
       const held = deps.hold();
       if (held !== null) return { ok: false, reason: 'held', held };
       // Whoever made the request (the words of the bar, the arguments of a task), it is held to the schema here.
@@ -267,7 +279,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       if (!parsed.success) return { ok: false, reason: 'bad-request' };
       const root = rootNamed(parsed.data.folder);
       if (root === undefined) return { ok: false, reason: 'no-such-folder' };
-      return planIn(root, owner, [], (env, real) =>
+      return planIn(root, owner, [], origin, (env, real) =>
         makeRenamePlan(env, root, real, parsed.data, signal),
       );
     },

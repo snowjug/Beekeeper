@@ -152,6 +152,48 @@ describe('Let bees help', () => {
   });
 });
 
+describe('Let tasks read web pages', () => {
+  it('is not offered while tasks are not planned, and is off, with what it does and what it sends, once they are', async () => {
+    const before = await mount();
+    expect(within(card()).queryByRole('switch', { name: 'Let tasks read web pages' })).toBeNull();
+    before.h.stop();
+    before.unmount();
+
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+    const toggle = within(card()).getByRole('switch', { name: 'Let tasks read web pages' });
+    expect(toggle).not.toBeChecked();
+    expect(within(card()).getByText(/with the whole address in the question/)).toBeInTheDocument();
+    expect(within(card()).getByText(/The address is sent to the site/)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('is saved as that setting alone when it is switched on, and again when it is switched off', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+    const toggle = within(card()).getByRole('switch', { name: 'Let tasks read web pages' });
+
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { agentReadPages: true } }]),
+    );
+    expect(toggle).toBeChecked();
+
+    await user.click(toggle);
+    await waitFor(() => expect(h.inputsOf('settings:update')).toHaveLength(2));
+    expect(h.inputsOf('settings:update')[1]).toEqual({ ai: { agentReadPages: false } });
+    h.stop();
+  });
+
+  it('can always be switched off, and says that it does nothing without planned tasks', async () => {
+    const { h } = await mount(
+      withAi({ llmProviders: [OLLAMA], agentEnabled: false, agentReadPages: true }),
+    );
+    expect(within(card()).getByRole('switch', { name: 'Let tasks read web pages' })).toBeChecked();
+    expect(within(card()).getByText(/switch on “Plan tasks” too/)).toBeInTheDocument();
+    h.stop();
+  });
+});
+
 describe('The Guardian Bee', () => {
   it('is off, with the other choices listed, once tasks are planned, and says what it does and what it sends', async () => {
     const { h } = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));

@@ -152,6 +152,15 @@ async function mount(options: { on?: boolean; handlers?: Handlers } = {}) {
 const switchNamed = () => screen.getByRole('switch', { name: SWITCH });
 
 describe('Settings > Memory: what Beekeeper learns', () => {
+  it('says in the words of the switch, before it is turned on, that what was learned is tidied once a day and that what was done is listed', async () => {
+    await mount({ on: false });
+    expect(
+      screen.getByText(
+        /Once a day it folds the records of old tasks into totals for their month and forgets the counts of apps and folders that you did not use for 90 days, and it lists what it did\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('is off by default, does not read what was kept, and sends one minimal patch when it is turned on', async () => {
     const user = userEvent.setup();
     const held = holding([outcome(1)]);
@@ -248,7 +257,7 @@ describe('Settings > Memory: what Beekeeper learns', () => {
     expect(
       await screen.findByText('No task has ended since Beekeeper began to learn.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Forgotten.');
+    expect(screen.getByRole('status', { name: 'What was done' })).toHaveTextContent('Forgotten.');
     h.stop();
   });
 
@@ -270,7 +279,7 @@ describe('Settings > Memory: what Beekeeper learns', () => {
       'A private session is on, so nothing is forgotten now. End the private session first.',
     ],
     ['write-failed', 'Beekeeper could not save that. Nothing was changed.'],
-    ['unknown-outcome', 'It is not known whether that was forgotten. Look at the list again.'],
+    ['unknown-outcome', 'It is not known whether that was done. Look at the list again.'],
   ] as const)(
     'says what was refused when it cannot forget (%s), in words that repeat nothing that was kept',
     async (reason, words) => {
@@ -315,11 +324,14 @@ describe('Settings > Memory: what Beekeeper learns', () => {
     h.stop();
   });
 
-  it('takes the news that something changed from the main process', async () => {
-    const h = await mount();
+  it('asks again when the main process says that something changed, and shows what it is told then', async () => {
+    const held = holding([]);
+    const h = await mount({ handlers: held.handlers });
     await screen.findByText('No task has ended since Beekeeper began to learn.');
-    h.emit('learned:changed', viewOf([outcome(1)]));
+    held.main.view = viewOf([outcome(1)]);
+    h.emit('learned:changed', null);
     expect(await screen.findByText(/1 task: 1 worked/)).toBeInTheDocument();
+    expect(h.inputsOf('learned:view')).toHaveLength(2);
     h.stop();
   });
 
@@ -339,7 +351,7 @@ describe('Settings > Memory: what Beekeeper learns', () => {
       expect(h.inputsOf('learned:startFresh')).toEqual([]);
       await user.click(screen.getAllByRole('button', { name: 'Start fresh' })[0] as HTMLElement);
       await waitFor(() => expect(h.inputsOf('learned:startFresh')).toEqual([{ confirm: true }]));
-      expect(await screen.findByRole('status')).toHaveTextContent(
+      expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
         'Started fresh. The old file was put aside, not deleted.',
       );
       h.stop();
@@ -376,18 +388,21 @@ describe('Settings > Memory: what Beekeeper learns', () => {
     h.stop();
   });
 
-  it('shows what the main process pushed, and not an older answer to a question that was asked before it and came after', async () => {
+  it('shows what it was told after the news, and not an older answer to a question that was asked before it and came after', async () => {
     const late = gate();
+    let asked = 0;
     const handlers: Handlers = {
       'learned:view': async () => {
+        asked += 1;
+        if (asked > 1) return viewOf([outcome(1), outcome(2)]);
         await late.promise;
         return viewOf([outcome(1)]);
       },
     };
     const h = await mount({ handlers });
     await waitFor(() => expect(h.inputsOf('learned:view')).toHaveLength(1));
-    // The main process pushes what is newer while the answer is still on its way.
-    h.emit('learned:changed', viewOf([outcome(1), outcome(2)]));
+    // The main process says that something changed while the answer is still on its way: the page asks again, and the answer to that is the newer.
+    h.emit('learned:changed', null);
     expect(await screen.findByText(/2 tasks: 2 worked/)).toBeInTheDocument();
 
     late.open();
@@ -439,12 +454,14 @@ describe('Settings > Memory: what Beekeeper learns', () => {
   ] as const)(
     'says that the last change could not be kept (%s), in words that say nothing of it, and not when it could (c-wire F2)',
     async (problem, words) => {
-      const h = await mount({ handlers: holding([outcome(1)], { problem }).handlers });
+      const held = holding([outcome(1)], { problem });
+      const h = await mount({ handlers: held.handlers });
       const notice = await screen.findByText(words);
       expect(notice).toBeInTheDocument();
       expect(screen.getByText(/1 task: 1 worked/)).toBeInTheDocument();
       // A view that comes after says that it is well again.
-      h.emit('learned:changed', viewOf([outcome(1)]));
+      held.main.view = viewOf([outcome(1)]);
+      h.emit('learned:changed', null);
       await waitFor(() => expect(screen.queryByText(words)).not.toBeInTheDocument());
       h.stop();
     },
@@ -633,7 +650,9 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     await waitFor(() =>
       expect(h.inputsOf('learned:forgetItem')).toEqual([{ part: 'app', key: 'edge', kind: 'uwp' }]),
     );
-    expect(await screen.findByRole('status')).toHaveTextContent('Forgotten.');
+    expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
+      'Forgotten.',
+    );
     await waitFor(() =>
       expect(
         screen.queryByRole('button', { name: 'Forget the count of Edge' }),
@@ -690,7 +709,7 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     expect(await screen.findByText(/No app has been counted yet/)).toBeInTheDocument();
     expect(screen.getByText(/No folder has been counted yet/)).toBeInTheDocument();
     expect(screen.getByText(/1 task: 1 worked/)).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Forgotten.');
+    expect(screen.getByRole('status', { name: 'What was done' })).toHaveTextContent('Forgotten.');
     h.stop();
   });
 

@@ -355,6 +355,8 @@ export const DECISION_MESSAGES = {
   'invalid-request': 'The request was malformed, so it was dropped.',
   'too-long-to-show':
     'This step carries more text than a question can show whole, so Beekeeper did not ask and did not do it. Say it again with a shorter text.',
+  'memory-given':
+    'What you asked Beekeeper to remember was given to a model in this request, so it does not read a page on the internet: the address could carry it.',
   'unseen-text':
     'This step carries text with characters that a question cannot show, so Beekeeper did not ask and did not do it. Say it again in plain text.',
   'above-the-ceiling':

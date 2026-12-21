@@ -101,6 +101,8 @@ export interface AssistantServiceDeps {
 
 const MAX_TURNS = 5;
 const SUMMARY_LENGTH = 120;
+/** A text between double quotes, straight or curly: what a person means to be used as it is written. */
+const QUOTED_TEXT = /["\u201c\u201d][^"\u201c\u201d]+["\u201c\u201d]/;
 /** From this score a command matched what was said and not just something like it ("open notepad" is 0.93). */
 const SURE_MATCH = 0.9;
 /** What a request for a second task is answered with, said as well as shown: it says what to do about it. */
@@ -118,29 +120,28 @@ export function answerTextOf(cards: readonly Card[]): string | null {
   return null;
 }
 
-/** One line for the history list. */
+/** What a card says in its own words, for the history list. */
+function wordsOfCard(card: Card): string {
+  switch (card.kind) {
+    case 'status':
+      return card.detail ? `${card.title}. ${card.detail}` : card.title;
+    case 'text':
+    case 'answer':
+      return card.markdown;
+    case 'weather':
+      return `${card.place}: ${Math.round(card.current.temp)}\u00b0, ${card.current.summary}`;
+    case 'task':
+      return 'Started a task';
+    default:
+      return card.copyText ?? card.kind;
+  }
+}
+
+/** One line for the history list: what the first card says, or what it says that the history should say instead (`summary`). */
 export function summarizeCards(cards: readonly Card[]): string {
   const first = cards[0];
   if (!first) return '';
-  let text = '';
-  switch (first.kind) {
-    case 'status':
-      text = first.detail ? `${first.title}. ${first.detail}` : first.title;
-      break;
-    case 'text':
-    case 'answer':
-      text = first.markdown;
-      break;
-    case 'weather':
-      text = `${first.place}: ${Math.round(first.current.temp)}\u00b0, ${first.current.summary}`;
-      break;
-    case 'task':
-      text = 'Started a task';
-      break;
-    default:
-      text = first.copyText ?? first.kind;
-  }
-  const flat = text.replace(/\s+/g, ' ').trim();
+  const flat = (first.summary ?? wordsOfCard(first)).replace(/\s+/g, ' ').trim();
   return flat.length > SUMMARY_LENGTH ? `${flat.slice(0, SUMMARY_LENGTH - 1)}\u2026` : flat;
 }
 
@@ -274,7 +275,9 @@ export class AssistantService {
 
   /**
    * What the commands make of the words: the command for the words as the Hindi pipeline has rewritten them, and when that is no command (or the words were not changed) for the
-   * words as they were said. A request is run as this, and a question about what a request would be asks it (`readsAsStop`), so that the two never read the same words differently.
+   * words as they were said; except that words that have a text in quotes are read as they were said first, since the rewriting drops the quotes and translates what was in them, and
+   * what a person puts in quotes (a name for files, say) is to be used letter for letter. A request is run as this, and a question about what a request would be asks it
+   * (`readsAsStop`), so that the two never read the same words differently.
    */
   private matchOf(
     text: string,
@@ -282,10 +285,10 @@ export class AssistantService {
     now: Date,
   ): ParsedIntent | null {
     const parseContext = { now, turns: this.turns };
-    return (
-      this.deps.engine.parse(spoken.text, parseContext) ??
-      (spoken.changed ? this.deps.engine.parse(text, parseContext) : null)
-    );
+    const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
+    const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
+    if (!spoken.changed) return rewritten();
+    return QUOTED_TEXT.test(text) ? (asSaid() ?? rewritten()) : (rewritten() ?? asSaid());
   }
 
   /**

@@ -867,3 +867,324 @@ describe('putting the windows back', () => {
     });
   });
 });
+
+describe('a switch or a mode that turns while windows are being moved', () => {
+  const tileThree = (world: WindowsWorld) =>
+    world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['chrome', 'notepad', 'code'] },
+      },
+      world.signal,
+    );
+  const tileTwo = (world: WindowsWorld) =>
+    world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['chrome', 'notepad'] },
+      },
+      world.signal,
+    );
+  const held = () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return { gate, release };
+  };
+
+  it('moves no window when read-only mode is turned on while the windows are still being looked at', async () => {
+    const world = threeWindows();
+    const hold = held();
+    world.probe.gate = hold.gate;
+    const pending = tileThree(world);
+    await new Promise((resolve) => setImmediate(resolve));
+    world.policy.readOnly = true;
+    hold.release();
+    expect(await pending).toEqual({ ok: false, reason: 'read-only' });
+    expect(world.placer.placeCalls).toBe(0);
+    expect(world.arranger.hasUndo()).toBe(false);
+  });
+
+  it('moves no window when the switch is turned off while the windows are still being looked at', async () => {
+    const world = threeWindows();
+    const hold = held();
+    world.probe.gate = hold.gate;
+    const pending = tileThree(world);
+    await new Promise((resolve) => setImmediate(resolve));
+    world.policy.enabled = false;
+    hold.release();
+    expect(await pending).toEqual({ ok: false, reason: 'off' });
+    expect(world.placer.placeCalls).toBe(0);
+  });
+
+  it('moves no window when read-only mode is turned on while the windows are still being looked at, even when the look found nothing', async () => {
+    const world = threeWindows();
+    const hold = held();
+    world.probe.gate = hold.gate;
+    world.screen.windows = null;
+    const pending = tileThree(world);
+    await new Promise((resolve) => setImmediate(resolve));
+    world.policy.readOnly = true;
+    hold.release();
+    // It is the mode that is said, and not that the windows could not be looked at.
+    expect(await pending).toEqual({ ok: false, reason: 'read-only' });
+  });
+
+  it('moves no window when read-only mode is turned on while the windows are being read, before the first is moved', async () => {
+    const world = threeWindows();
+    const read = world.placer.read.bind(world.placer);
+    world.placer.read = (window) => {
+      world.policy.readOnly = true;
+      return read(window);
+    };
+    expect(await tileThree(world)).toEqual({ ok: false, reason: 'read-only' });
+    expect(world.placer.placeCalls).toBe(0);
+  });
+
+  it('does not say that it was ended when it had done everything before the switch or the mode turned', async () => {
+    const world = threeWindows();
+    const place = world.placer.place.bind(world.placer);
+    let placed = 0;
+    world.placer.place = async (window, target, signal) => {
+      const outcome = await place(window, target, signal);
+      placed += 1;
+      if (placed === 3) {
+        world.policy.readOnly = true;
+        world.arranger.refresh();
+      }
+      return outcome;
+    };
+    const outcome = await tileThree(world);
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [{ result: 'moved' }, { result: 'moved' }, { result: 'moved' }],
+      undoable: true,
+    });
+    expect(outcome).not.toHaveProperty('halted');
+  });
+
+  it('moves no more windows once read-only mode is turned on between two of them, says so, and keeps what moved to be put back', async () => {
+    const world = threeWindows();
+    world.placer.during = () => {
+      world.policy.readOnly = true;
+    };
+    const outcome = await tileThree(world);
+    expect(outcome).toEqual({
+      ok: true,
+      operation: { kind: 'tile', how: 'side-by-side' },
+      windows: [
+        { app: 'chrome', result: 'moved' },
+        { app: 'notepad', result: 'stopped' },
+        { app: 'code', result: 'stopped' },
+      ],
+      missing: [],
+      undoable: true,
+      halted: 'read-only',
+    });
+    expect(world.placer.placeCalls).toBe(1);
+    // Read-only mode refuses the undo as it refuses the arrangement, and it can be done when the mode is off.
+    expect(await world.arranger.undo(world.signal)).toEqual({ ok: false, reason: 'read-only' });
+    world.policy.readOnly = false;
+    expect(await world.arranger.undo(world.signal)).toMatchObject({
+      ok: true,
+      windows: [{ app: 'chrome', result: 'restored' }],
+    });
+  });
+
+  it('moves no more windows once the switch is turned off between two of them, and forgets what moved', async () => {
+    const world = threeWindows();
+    world.placer.during = () => {
+      world.policy.enabled = false;
+    };
+    const outcome = await tileThree(world);
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [{ result: 'moved' }, { result: 'stopped' }, { result: 'stopped' }],
+      undoable: false,
+      halted: 'off',
+    });
+    expect(world.placer.placeCalls).toBe(1);
+    world.policy.enabled = true;
+    expect(world.arranger.hasUndo()).toBe(false);
+  });
+
+  it('ends the request that is being worked on, and asks Windows for nothing more, when the switch or read-only mode is told to the service', async () => {
+    for (const turn of [
+      (world: WindowsWorld) => {
+        world.policy.readOnly = true;
+      },
+      (world: WindowsWorld) => {
+        world.policy.enabled = false;
+      },
+    ]) {
+      const world = threeWindows();
+      world.placer.during = () => {
+        turn(world);
+        world.arranger.refresh();
+      };
+      const outcome = await tileThree(world);
+      // The signal that the placer was given is ended, so that it asks Windows for nothing after it.
+      expect(world.placer.signals[0]?.aborted).toBe(true);
+      expect(outcome).toMatchObject({
+        ok: true,
+        windows: [{ result: 'stopped' }, { result: 'stopped' }, { result: 'stopped' }],
+        undoable: false,
+      });
+      expect(world.placer.placeCalls).toBe(1);
+    }
+  });
+
+  it('does not end a request that a change of other settings was told about', async () => {
+    const world = threeWindows();
+    world.placer.during = () => {
+      world.arranger.refresh();
+    };
+    const outcome = await tileThree(world);
+    expect(world.placer.signals[0]?.aborted).toBe(false);
+    expect(outcome).toMatchObject({ ok: true, undoable: true });
+    expect(outcome).not.toHaveProperty('halted');
+    expect(world.placer.placeCalls).toBe(3);
+  });
+
+  it('does not say that it was ended when everything was put back before the switch or the mode turned', async () => {
+    const world = threeWindows();
+    await tileTwo(world);
+    const restore = world.placer.restore.bind(world.placer);
+    world.placer.restore = async (window, token, signal) => {
+      const outcome = await restore(window, token, signal);
+      if (window.id === '1') {
+        world.policy.readOnly = true;
+        world.arranger.refresh();
+      }
+      return outcome;
+    };
+    const undone = await world.arranger.undo(world.signal);
+    expect(undone).toEqual({
+      ok: true,
+      windows: [
+        { app: 'notepad', result: 'restored' },
+        { app: 'chrome', result: 'restored' },
+      ],
+    });
+  });
+
+  it('keeps the windows that were not reached in the order that they were moved in, and asks Windows about no window after the one that stopped it', async () => {
+    const world = threeWindows();
+    await tileThree(world);
+    const restore = world.placer.restore.bind(world.placer);
+    world.placer.restore = (window, token, signal) => {
+      world.policy.readOnly = true;
+      return restore(window, token, signal);
+    };
+    const readsBefore = world.placer.readCalls;
+    const undone = await world.arranger.undo(world.signal);
+    expect(undone).toMatchObject({ halted: 'read-only' });
+    // The window that was put back and the one that the mode stopped were looked at; the third, which came after it, was not.
+    expect(world.placer.readCalls - readsBefore).toBe(2);
+    world.policy.readOnly = false;
+    world.placer.restore = restore;
+    await world.arranger.undo(world.signal);
+    expect(world.placer.restored.map((entry) => entry.id)).toEqual(['3', '2', '1']);
+  });
+
+  it('puts no more windows back once read-only mode is turned on between two of them, and leaves the rest to be put back later', async () => {
+    const world = threeWindows();
+    await tileTwo(world);
+    const restore = world.placer.restore.bind(world.placer);
+    world.placer.restore = (window, token, signal) => {
+      world.policy.readOnly = true;
+      return restore(window, token, signal);
+    };
+    const undone = await world.arranger.undo(world.signal);
+    expect(undone).toEqual({
+      ok: true,
+      windows: [
+        { app: 'notepad', result: 'restored' },
+        { app: 'chrome', result: 'stopped' },
+      ],
+      halted: 'read-only',
+    });
+    expect(world.placer.restored.map((entry) => entry.id)).toEqual(['2']);
+    world.policy.readOnly = false;
+    expect(world.arranger.hasUndo()).toBe(true);
+    expect(await world.arranger.undo(world.signal)).toMatchObject({
+      ok: true,
+      windows: [{ app: 'chrome', result: 'restored' }],
+    });
+    expect(world.arranger.hasUndo()).toBe(false);
+  });
+
+  it('puts no more windows back once the switch is turned off, and the rest is forgotten with the switch', async () => {
+    const world = threeWindows();
+    await tileTwo(world);
+    const restore = world.placer.restore.bind(world.placer);
+    world.placer.restore = (window, token, signal) => {
+      world.policy.enabled = false;
+      return restore(window, token, signal);
+    };
+    const undone = await world.arranger.undo(world.signal);
+    expect(undone).toMatchObject({ ok: true, halted: 'off' });
+    expect(world.placer.restored.map((entry) => entry.id)).toEqual(['2']);
+    world.policy.enabled = true;
+    expect(world.arranger.hasUndo()).toBe(false);
+  });
+
+  it('keeps the windows that a stop did not reach to be put back, as it does for the ones that a mode did not', async () => {
+    const world = threeWindows();
+    await tileTwo(world);
+    const stop = new AbortController();
+    const restore = world.placer.restore.bind(world.placer);
+    world.placer.restore = (window, token, signal) => {
+      stop.abort();
+      return restore(window, token, signal);
+    };
+    const undone = await world.arranger.undo(stop.signal);
+    expect(undone).toEqual({
+      ok: true,
+      windows: [
+        { app: 'notepad', result: 'restored' },
+        { app: 'chrome', result: 'stopped' },
+      ],
+    });
+    expect(world.arranger.hasUndo()).toBe(true);
+    expect(await world.arranger.undo(world.signal)).toMatchObject({
+      windows: [{ app: 'chrome', result: 'restored' }],
+    });
+  });
+
+  it('does not keep what a private session moved when the session ends while the last window is still being placed', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    const hold = held();
+    world.placer.gate = hold.gate;
+    const pending = world.arranger.arrange(snapLeft, world.signal);
+    await new Promise((resolve) => setImmediate(resolve));
+    world.arranger.endPrivateSession();
+    hold.release();
+    const outcome = await pending;
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [{ app: 'chrome', result: 'moved' }],
+      undoable: false,
+    });
+    expect(world.arranger.hasUndo()).toBe(false);
+    expect(await world.arranger.undo(world.signal)).toEqual({ ok: false, reason: 'nothing' });
+  });
+
+  it('does not keep what was moved when the switch is turned off and on again while the last window is still being placed', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    const hold = held();
+    world.placer.gate = hold.gate;
+    const pending = world.arranger.arrange(snapLeft, world.signal);
+    await new Promise((resolve) => setImmediate(resolve));
+    world.policy.enabled = false;
+    world.arranger.refresh();
+    world.policy.enabled = true;
+    world.arranger.refresh();
+    hold.release();
+    expect(await pending).toMatchObject({ ok: true, undoable: false });
+    expect(world.arranger.hasUndo()).toBe(false);
+  });
+});

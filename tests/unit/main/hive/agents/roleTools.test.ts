@@ -7,6 +7,7 @@ import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
 import { createDoctorTools } from '@main/hive/doctor/tools';
+import { createWebTools } from '@main/hive/web/tools';
 import { createToolRunner, type StepOutcome } from '@main/hive/tools/executor';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
 import { createHiveTools } from '@main/hive/tools/compose';
@@ -62,6 +63,7 @@ const SAMPLES: Readonly<Record<string, unknown>> = {
   search_files: { query: 'plan' },
   check_pc: {},
   apply_fix: { fix: 'f1' },
+  fetch_page: { url: 'https://example.com/page' },
 };
 
 function world() {
@@ -92,13 +94,39 @@ function world() {
     files: fakeSearchPort().port,
     settings: () => SettingsSchema.parse({ tools: { files: true } }),
   });
-  const tools = [...COMMAND_TOOLS, ...files.tools, ...doctor.tools, ...hive.family.tools];
+  const web = createWebTools({
+    fetcher: {
+      fetch: (url) =>
+        Promise.resolve({
+          ok: true,
+          url,
+          status: 200,
+          contentType: 'text/plain',
+          body: 'A short page.',
+          truncated: false,
+        }),
+    },
+    enabled: () => true,
+  });
+  const tools = [
+    ...COMMAND_TOOLS,
+    ...files.tools,
+    ...doctor.tools,
+    ...web.tools,
+    ...hive.family.tools,
+  ];
   const services = createFakeServices(allCommands);
   let counter = 0;
   const runnerFor = (toolbox: Toolbox) =>
     createToolRunner({
       toolbox,
-      modules: [...allCommands, ...files.modules, ...doctor.modules, ...hive.family.modules],
+      modules: [
+        ...allCommands,
+        ...files.modules,
+        ...doctor.modules,
+        ...web.modules,
+        ...hive.family.modules,
+      ],
       services: () => services,
       settings: () => ({
         units: 'metric',
@@ -179,6 +207,9 @@ describe('the limits of a bee, with every tool of the Queen in its toolbox', () 
     ['scout', 'find_files'],
     ['scout', 'search_files'],
     ['scout', 'check_pc'],
+    ['worker', 'fetch_page'],
+    ['doctor', 'fetch_page'],
+    ['memory', 'fetch_page'],
     ['scout', 'get_battery'],
     ['worker', 'check_pc'],
     ['doctor', 'close_app'],

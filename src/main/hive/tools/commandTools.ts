@@ -671,11 +671,11 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
   'found-file':
     'It opens what the last search showed, by its number, which only means something in the conversation with the user: a task opens a file with open_file, by the path that the search gave it.',
   'organize-files':
-    'It makes a plan from the words of the user, shows it and moves the files after a click of the user on a card of the bar. A task sorts files with its own tools, which keep the plan, show it and ask Guardian about the moves.',
+    'It makes a plan from the words of the user, shows it and moves the files after a click of the user on a card of the bar. A task cannot sort files yet: no tool of a model does it (one will, with tools that keep the plan, show it and ask Guardian about the moves).',
   'undo-file-changes':
     'It puts back the last change of files, which only the user asks for, with a click on a card of the bar: no tool of a model undoes a change.',
   'rename-files':
-    'It reads the steps from the words of the user, shows the new names and gives them to the files after a click of the user on a card of the bar. A task renames files with its own tools, which keep the plan, show it and ask Guardian about the moves.',
+    'It reads the steps from the words of the user, shows the new names and gives them to the files after a click of the user on a card of the bar. A task cannot rename files yet: no tool of a model does it (one will, with tools that keep the plan, show it and ask Guardian about the moves).',
   'clipboard-history':
     'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
   'arrange-windows':

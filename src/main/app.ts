@@ -84,8 +84,9 @@ import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
-import { createHiveTools } from './hive/tools/compose';
 import { createSealedStorage } from './hive/tools/clipboard/sealed';
+import { createHiveTools } from './hive/tools/compose';
+import { createWebTools } from './hive/web/tools';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
@@ -94,6 +95,7 @@ import { initLogging } from './logging';
 import { createMemory } from './memory/compose';
 import { createMemoryCipher } from './memory/cipher';
 import { memoryFilter } from './memory/consent';
+import { createPageFetcher } from './net/pageFetch';
 import { resolveAppPaths } from './paths';
 import { registerAppProtocol } from './protocol';
 import { installSecurity, isTrustedUrl } from './security';
@@ -389,7 +391,7 @@ export function bootstrap(mainDir: string): AppContext {
     secret: safeStorage,
     enabled: () => settings.get().memory.learn,
     isPrivate: () => privateSession.isOn(),
-    changed: (view) => windows.send('settings', 'learned:changed', view),
+    changed: () => windows.send('settings', 'learned:changed', null),
     // The Queen is made below: what her toolbox knows is asked when a task ends.
     toolNames: () => queen?.toolbox.names() ?? [],
     // The browser that the user opens most is suggested as a memory, which the memory keeps under its own rules when the user presses the button (ME-07).
@@ -781,6 +783,13 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
+  // port, an address of the public internet only), follows no redirect, sends no cookie and reads text only; each page is asked about with the whole address in the question. A stop ends a read that is
+  // under way: it is made with the signal of the task.
+  const pageReader = createWebTools({
+    fetcher: createPageFetcher(),
+    enabled: () => settings.get().ai.agentReadPages,
+  });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
   const userFolders = (): string[] =>
@@ -866,6 +875,12 @@ export function bootstrap(mainDir: string): AppContext {
         logger,
       }),
       newId: randomUUID,
+      // The record of what was moved is cleared of what is older than 30 days when the program begins and every few hours after (it would not go while no file is changed).
+      every: (ms, run) => {
+        const timer = setInterval(run, ms);
+        timer.unref();
+        return () => clearInterval(timer);
+      },
     },
     // The smart clipboard history (Settings > Tools, off until the user turns it on). It asks Windows about the clipboard without opening it (who put a copy there, and whether the program says that it is not to be
     // recorded), reads the text through Electron, and asks a probe of its own which window is in front; what Beekeeper itself copies is not recorded.
@@ -918,7 +933,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
     // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
-    families: [hiveTools.family, doctor.family],
+    families: [hiveTools.family, doctor.family, pageReader],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
@@ -961,6 +976,8 @@ export function bootstrap(mainDir: string): AppContext {
   });
   workflows.attach(queen);
   learned.watch(queen.manager);
+  // The daily tidying of what was learned: a timer that exists only while learning is on.
+  learned.start();
   registerHiveHandlers({ router, manager: queen.manager });
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
   queen.manager.onChange((view) => {
@@ -1031,8 +1048,14 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
-    // A switch of the everyday tools turned: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look.
-    if (JSON.stringify(next.tools) !== JSON.stringify(previous.tools)) hiveTools.refresh();
+    // A switch of the everyday tools turned, or read-only mode did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, and the windows that are being arranged
+    // or put back are ended (the service looks at the switch and at the mode again at every window, and this is what tells it at once).
+    if (
+      JSON.stringify(next.tools) !== JSON.stringify(previous.tools) ||
+      next.guardian.readOnly !== previous.guardian.readOnly
+    ) {
+      hiveTools.refresh();
+    }
     // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
     if (previous.doctor.internetChecks && !next.doctor.internetChecks)
       doctor.service.stopInternet();
@@ -1154,6 +1177,7 @@ export function bootstrap(mainDir: string): AppContext {
     ) {
       event.preventDefault();
     }
+    learned.stop();
     engines.dispose();
     hotkeys.dispose();
     updates.stop();

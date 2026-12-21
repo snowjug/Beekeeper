@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EVERY_FILE, type RenameSelection, type RenameStep } from '@shared/hive/tools/fileRename';
 import { readRenameWords } from '@main/commands/tools/renameWords';
+import { newNameOf } from '@main/hive/tools/files/changes/rename';
 
 interface Read {
   folder: string;
@@ -191,6 +192,36 @@ describe('reading a request to rename files', () => {
       ]);
     });
 
+    it('keeps the steps that come after a name and a numbering after them, and the ones before it before it', () => {
+      const trip = { op: 'number', start: 1, digits: 1, name: 'Trip', order: 'name' };
+      const lower = { op: 'case', to: 'lower' };
+      expect(steps('to "Trip" and number them then lowercase')).toEqual([trip, lower]);
+      expect(steps('number them then to "Trip", then lowercase')).toEqual([trip, lower]);
+      expect(steps('make them lowercase, then to "Trip" and number them')).toEqual([lower, trip]);
+      expect(
+        steps('add "x" at the end, to "Trip" and number them, and make them upper case'),
+      ).toEqual([{ op: 'suffix', text: 'x' }, trip, { op: 'case', to: 'upper' }]);
+    });
+
+    it('does not take a name and a numbering that have something between them: which comes first is not said', () => {
+      expect(
+        readRenameWords('rename my files in downloads to "Trip", then lowercase, then number them'),
+      ).toMatchObject({ ok: false });
+      expect(
+        readRenameWords('rename my files in downloads: number them, add "x" at the end, to "Trip"'),
+      ).toMatchObject({ ok: false });
+    });
+
+    it('makes the names that the words say, step after step in the order that they were said', () => {
+      const words = read('rename my files in downloads to "Trip" and number them then lowercase');
+      const at = { index: 0, modifiedAt: 0 };
+      expect(newNameOf('IMG.JPG', words.steps, at)).toBe('trip 1.jpg');
+      const after = read(
+        'rename my files in downloads to lowercase, then to "Trip" and number them',
+      );
+      expect(newNameOf('IMG.JPG', after.steps, at)).toBe('Trip 1.jpg');
+    });
+
     it('reads several steps, in the order that they were said', () => {
       expect(
         steps(
@@ -205,6 +236,18 @@ describe('reading a request to rename files', () => {
         { op: 'replace', find: 'a', with: 'b' },
         { op: 'suffix', text: 'x' },
       ]);
+    });
+
+    it('reads a "then" or an "and" after a comma or a semicolon as the one that it is, and not as a step that is not understood', () => {
+      const lowerThenX = [
+        { op: 'case', to: 'lower' },
+        { op: 'suffix', text: 'x' },
+      ];
+      expect(steps(': make them lowercase, then add "x" at the end')).toEqual(lowerThenX);
+      expect(steps(': make them lowercase, and add "x" at the end')).toEqual(lowerThenX);
+      expect(steps(': make them lowercase, and then add "x" at the end')).toEqual(lowerThenX);
+      expect(steps(': make them lowercase; then add "x" at the end')).toEqual(lowerThenX);
+      expect(steps(': make them lowercase, add "x" at the end')).toEqual(lowerThenX);
     });
   });
 

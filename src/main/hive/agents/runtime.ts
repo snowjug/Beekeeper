@@ -61,6 +61,7 @@ export const MAX_REQUEST_CHARS = 16_000;
 export const MAX_ANSWER_CHARS = 1500;
 
 const BROKEN = 'The bee ran into a problem and could not finish its part.';
+const NO_TIME = 'There is no time left in this task to hand a part to a bee.';
 const OFF = 'Handing parts of a task to other bees is switched off, so do it yourself.';
 const BUSY =
   'A bee is working on a part already: wait for its answer before you hand over another.';
@@ -156,7 +157,6 @@ interface Draft {
   note: string;
   inputs: readonly ContextResult[];
   calls: number;
-  left: number;
   /** How the bee thinks about its part (AI-05). */
   mode: AnswerMode;
   /** The bee began with the quick models and may turn to the careful ones when its part goes badly: the user chose automatic. */
@@ -317,9 +317,10 @@ export class AgentRuntime {
         const parsed = this.parse(call, delegateArgs);
         if ('status' in parsed) return parsed;
         const planned = await this.plan(run, counted, parsed.data, signal, NOTHING_PENDING, 1);
-        return 'status' in planned
-          ? planned
-          : this.work(run, this.commit(run, counted, planned), counted, signal);
+        if ('status' in planned) return planned;
+        // The memories were asked for after the part was checked, and that took time of the task: no bee begins when it is spent.
+        if (this.timeLeft(run) <= 0) return refused(NO_TIME);
+        return this.work(run, this.commit(run, counted, planned), counted, signal);
       }),
       delegateMany: guarded('The bees', (call, signal) => this.many(run, counted, call, signal)),
     };
@@ -373,6 +374,8 @@ export class AgentRuntime {
         pending.calls += made.calls;
       }
     }
+    // The memories of the parts were asked for after the first was checked, and that took time of the task: no bee begins when it is spent, and the call is refused whole.
+    if (this.timeLeft(run) <= 0) return refused(NO_TIME);
     const parts = planned.map((made) =>
       'status' in made ? made : this.commit(run, counted, made),
     );
@@ -421,8 +424,7 @@ export class AgentRuntime {
     if (kit === null) return refused(`The ${role.name} cannot be asked for now.`);
     // A bee is told the request whole, and its steps are held against it whole (the end of it is where the user's changes to it are): one that has grown too long is not cut, and the part is not handed over.
     if (run.request().length > MAX_REQUEST_CHARS) return refused(TOO_LONG);
-    const left = run.budget.maxMillis - run.control.elapsedMs();
-    if (left <= 0) return refused('There is no time left in this task to hand a part to a bee.');
+    if (this.timeLeft(run) <= 0) return refused(NO_TIME);
     // What is left of the tool calls of the task, less what the parts before this one in the call have been given. (Nobody plans while bees work: one call at a time.)
     const pool = run.budget.maxToolCalls - run.spent() - counted.childCalls - pending.calls;
     const calls = Math.min(role.budget.maxToolCalls, Math.floor(pool / share));
@@ -449,10 +451,14 @@ export class AgentRuntime {
       note: args.note,
       inputs: inputs.results,
       calls,
-      left,
       ...thinkingOf(role, args.mode, counted.thinking),
       ...(role.id === 'memory' && run.memory !== undefined ? { memory: run.memory } : {}),
     };
+  }
+
+  /** What is left of the time of the task now (the active time: what it waits for the user is not counted). */
+  private timeLeft(run: DelegationRun): number {
+    return run.budget.maxMillis - run.control.elapsedMs();
   }
 
   /** Hands the part over: it is counted, given its number, and its note is looked at for orders. */
@@ -483,7 +489,8 @@ export class AgentRuntime {
       budget: {
         maxSteps: role.budget.maxSteps,
         maxToolCalls: draft.calls,
-        maxMillis: Math.min(role.budget.maxMillis, draft.left),
+        // What is left of the task's time at this moment, and not when the part was checked: asking for the memories in between took some of it.
+        maxMillis: Math.min(role.budget.maxMillis, this.timeLeft(run)),
       },
       ...(draft.memory === undefined ? {} : { memory: draft.memory }),
     };
