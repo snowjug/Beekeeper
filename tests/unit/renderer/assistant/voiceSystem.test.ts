@@ -16,7 +16,11 @@ import {
   type BargeSupport,
   type VoiceSystem,
 } from '@renderer/assistant/voice/system';
-import type { BargeDetectorLike, BargeVerdict } from '@renderer/assistant/voice/bargeMonitor';
+import {
+  OWN_SOUND_TAIL_MS,
+  type BargeDetectorLike,
+  type BargeVerdict,
+} from '@renderer/assistant/voice/bargeMonitor';
 import {
   MIC_ERROR_HELP,
   MicError,
@@ -118,7 +122,8 @@ const hoisted = vi.hoisted(() => {
     FakeRecognition,
     FakeAzureRecognition,
     openMic: vi.fn<(deviceId: string, options?: OpenMicOptions) => Promise<MicSession>>(),
-    earcon: vi.fn<(kind: string) => void>(),
+    /** What the earcons say of themselves when they are played: for how long they sound, in seconds. */
+    earcon: vi.fn<(kind: string) => number | undefined>(),
     earconsDispose: vi.fn<() => void>(),
     enqueue: vi.fn<() => Promise<void>>(),
     playerStop: vi.fn<() => void>(),
@@ -4024,6 +4029,222 @@ describe('the voice system: talking over an answer', () => {
     hoisted.playerStop.mockClear();
     expect(() => bed.hooks.stopSpeaking()).not.toThrow();
     expect(hoisted.playerStop).toHaveBeenCalled();
+  });
+
+  // c-adv 170334 F3: the earcons are played by the page, and are not in what the player says was played, so the judge cannot tell them
+  // from a voice: it is held while one sounds, and while the room keeps its echo (what the real ring, monitor and detector do with a chime
+  // is tests/unit/renderer/assistant/bargeIntegration.test.ts).
+  describe('and the page plays an earcon of its own', () => {
+    /** What the earcons say of themselves when they are played: the chime sounds for the 2.92 s that its notes take, any other for 0.4 s. */
+    const SOUNDS = (kind: string): number => (kind === 'chime' ? 2.92 : 0.4);
+    /** Only the chime sounds: the earcons that a conversation plays by itself (a start, a stop) hold nothing. */
+    const ONLY_THE_CHIME = (kind: string): number => (kind === 'chime' ? 2.92 : 0);
+    /** How long the judge is held for the chime, from the time that it is played: its sound and what the room keeps of it. */
+    const CHIME_HOLD_MS = 2_920 + OWN_SOUND_TAIL_MS;
+    const SHORT_HOLD_MS = 400 + OWN_SOUND_TAIL_MS;
+
+    /**
+     * The microphone over the answer is open, and the clock that the judge reads (the one of the page) is in the hands of the test from
+     * the start: what the page plays by itself on the way, a start and a stop, makes no sound that holds it.
+     */
+    async function clocked(options: { settings?: AssistantSettings } = {}) {
+      const bed = await talk(options);
+      vi.useFakeTimers({ toFake: ['performance'] });
+      hoisted.earcon.mockImplementation(ONLY_THE_CHIME);
+      const mic = await listeningOver(bed);
+      bed.detector.push.mockClear();
+      bed.detector.arm.mockClear();
+      hoisted.earcon.mockImplementation(SOUNDS);
+      /** `ms` go by, and the microphone gives a frame, as it does when the frame is whole. */
+      const hear = (ms: number, value = 0.1): void => {
+        vi.advanceTimersByTime(ms);
+        mic.feed(frame(value));
+      };
+      return { bed, mic, hear };
+    }
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('gives the judge nothing of what the microphone hears while a chime sounds and its echo lasts, and arms it again, once, before the first frame after that', async () => {
+      const { bed, hear } = await clocked();
+      hear(100);
+      expect(bed.detector.push).toHaveBeenCalledTimes(1);
+
+      bed.hooks.playEarcon('chime');
+      hear(100);
+      hear(CHIME_HOLD_MS - 200);
+      expect(bed.detector.push).toHaveBeenCalledTimes(1);
+      expect(bed.ring.slice).toHaveBeenCalledTimes(1);
+      expect(bed.detector.arm).not.toHaveBeenCalled();
+
+      hear(200);
+      expect(bed.detector.arm).toHaveBeenCalledTimes(1);
+      expect(bed.detector.push).toHaveBeenCalledTimes(2);
+      hear(100);
+      hear(100);
+      expect(bed.detector.arm).toHaveBeenCalledTimes(1);
+      expect(bed.detector.push).toHaveBeenCalledTimes(4);
+    });
+
+    it('hands the recognizer nothing of what the microphone heard before or during the chime when a voice cuts the answer after it', async () => {
+      const { bed, hear } = await clocked();
+      bed.say('quiet', 'quiet', 'candidate', 'cut');
+      hear(100, 0.1);
+      bed.hooks.playEarcon('chime');
+      hear(100, 0.3);
+      hear(CHIME_HOLD_MS - 300, 0.35);
+
+      hear(300, 0.5);
+      hear(100, 0.6);
+      hear(100, 0.7);
+      await settle();
+
+      expect(hoisted.playerStop).toHaveBeenCalled();
+      expect(recognition(1).feed.mock.calls.map(([samples]) => samples)).toEqual([
+        frame(0.5),
+        frame(0.6),
+        frame(0.7),
+      ]);
+    });
+
+    it('holds the judge for the other earcons as long as they sound and their echo, and a shorter one does not shorten what a longer one holds', async () => {
+      const { bed, hear } = await clocked();
+
+      bed.hooks.playEarcon('error');
+      hear(SHORT_HOLD_MS - 100);
+      expect(bed.detector.push).not.toHaveBeenCalled();
+      hear(200);
+      expect(bed.detector.push).toHaveBeenCalledTimes(1);
+
+      bed.hooks.playEarcon('chime');
+      bed.hooks.playEarcon('stop');
+      hear(CHIME_HOLD_MS - 100);
+      expect(bed.detector.push).toHaveBeenCalledTimes(1);
+      hear(200);
+      expect(bed.detector.push).toHaveBeenCalledTimes(2);
+    });
+
+    it('holds a microphone that opens while an earcon still sounds, until the sound and its echo are over', async () => {
+      const bed = await talk();
+      vi.useFakeTimers({ toFake: ['performance'] });
+      hoisted.earcon.mockImplementation(ONLY_THE_CHIME);
+      bed.hooks.playEarcon('chime');
+      const mic = await listeningOver(bed);
+      bed.detector.push.mockClear();
+
+      vi.advanceTimersByTime(100);
+      mic.feed(frame(0.1));
+      vi.advanceTimersByTime(CHIME_HOLD_MS - 200);
+      mic.feed(frame(0.1));
+      expect(bed.detector.push).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(200);
+      mic.feed(frame(0.1));
+      expect(bed.detector.push).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds the judge for the chime of a timer that comes through the bar, which is the earcon that cut an answer', async () => {
+      const bed = await talk();
+      vi.useFakeTimers({ toFake: ['performance'] });
+      hoisted.earcon.mockImplementation(ONLY_THE_CHIME);
+      const bar = createBridge(
+        baseHandlers({
+          'assistant:setPinned': () => undefined,
+          'assistant:setSpeaking': () => undefined,
+        }),
+      );
+      const controller = new AssistantController(bar.bridge, bed.hooks);
+      const stopController = await controller.start();
+      // The bar reads the settings of the main process when it starts: the ones of this voice are put back.
+      store().setSettings(TALKATIVE);
+      const mic = await listeningOver(bed);
+      bed.detector.push.mockClear();
+
+      bar.emit('assistant:timerFired', {
+        timer: {
+          id: 'timer-1',
+          type: 'timer',
+          label: 'tea',
+          durationMs: 1_000,
+          startedAt: 1,
+          endsAt: 2,
+          state: 'done',
+        },
+        missed: false,
+      });
+      expect(earcons()).toContain('chime');
+      vi.advanceTimersByTime(100);
+      mic.feed(frame(0.1));
+      vi.advanceTimersByTime(CHIME_HOLD_MS - 200);
+      mic.feed(frame(0.1));
+      expect(bed.detector.push).not.toHaveBeenCalled();
+
+      vi.advanceTimersByTime(200);
+      mic.feed(frame(0.1));
+      expect(bed.detector.push).toHaveBeenCalledTimes(1);
+      stopController();
+    });
+
+    it('holds nothing for an earcon that the setting turns off, which is not played, and holds for the chime, which is', async () => {
+      const { bed, hear } = await clocked({
+        settings: settingsWith((view) => {
+          view.voice.ttsEngine = 'natural';
+          view.voice.ttsEnabled = true;
+          view.voice.bargeIn = true;
+          view.voice.earcons = false;
+        }),
+      });
+      hoisted.earcon.mockClear();
+
+      bed.hooks.playEarcon('start');
+      expect(hoisted.earcon).not.toHaveBeenCalled();
+      hear(100);
+      expect(bed.detector.push).toHaveBeenCalledTimes(1);
+
+      bed.hooks.playEarcon('chime');
+      expect(hoisted.earcon).toHaveBeenCalledWith('chime');
+      hear(100);
+      expect(bed.detector.push).toHaveBeenCalledTimes(1);
+    });
+
+    it('holds nothing when the earcon could not be played: there is no sound to hold the judge for', async () => {
+      const { bed, hear } = await clocked();
+      hoisted.earcon.mockReturnValue(0);
+
+      bed.hooks.playEarcon('chime');
+      hear(100);
+
+      expect(bed.detector.push).toHaveBeenCalledTimes(1);
+    });
+
+    it('plays an earcon as it always did when no answer is said: nothing listens, and no judge is made', async () => {
+      const bed = await talk();
+      hoisted.earcon.mockImplementation(SOUNDS);
+
+      bed.hooks.playEarcon('chime');
+      bed.hooks.playEarcon('error');
+
+      expect(earcons()).toEqual(['chime', 'error']);
+      expect(bed.createDetector).not.toHaveBeenCalled();
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+    });
+
+    it('does not hold the judge of an answer that is said after the sound is over', async () => {
+      const bed = await talk();
+      vi.useFakeTimers({ toFake: ['performance'] });
+      hoisted.earcon.mockImplementation(ONLY_THE_CHIME);
+      bed.hooks.playEarcon('chime');
+      vi.advanceTimersByTime(CHIME_HOLD_MS + 100);
+
+      const mic = await listeningOver(bed);
+      bed.detector.push.mockClear();
+      vi.advanceTimersByTime(100);
+      mic.feed(frame(0.1));
+
+      expect(bed.detector.push).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('and the recognizer for the voice is chosen', () => {

@@ -39,6 +39,7 @@ import { Earcons } from './earcons';
 import {
   BARGE_MONITOR_DEFAULTS,
   BargeMonitor,
+  OWN_SOUND_TAIL_MS,
   switchable,
   type BargeDetectorLike,
 } from './bargeMonitor';
@@ -172,6 +173,8 @@ interface Monitor {
   mic: MicSession;
   /** What the microphone heard since the voice began, and while the recognizer for it is chosen: the capture is given it first. */
   heard: Float32Array[];
+  /** The judge of what the microphone hears: it is told of the sounds that the page plays itself. */
+  watcher: BargeMonitor;
 }
 
 /** What hears an utterance, as `chooseEngine` chose it. */
@@ -232,6 +235,8 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
   let active: ListeningSession | null = null;
   /** The microphone that listens over the answer that is said: one at most, and never with `active`. */
   let monitor: Monitor | null = null;
+  /** Until when the room holds a sound that the page played itself (an earcon and what is left of it): the page clock, in milliseconds. */
+  let ownSoundUntil = Number.NEGATIVE_INFINITY;
   let loop: VoiceState = idleVoice();
   /** The question of a task that the capture in `route.epoch` is for: what it hears is that answer, and no request. */
   let route: AnswerRoute | null = null;
@@ -337,9 +342,23 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
 
   const earconsEnabled = (): boolean => store.getState().settings?.voice.earcons ?? true;
 
+  /**
+   * A sound that the page plays itself (an earcon) is not in what the player says was played, so what listens over an answer cannot
+   * tell it from a voice: over a quiet answer a chime is louder than the echo of the answer, and cut it. The judge is held while the
+   * sound lasts and its echo does, and a monitor that is opened within that time begins held. See `BargeMonitor.holdUntil`.
+   */
+  const holdBargeUntil = (untilMs: number): void => {
+    ownSoundUntil = Math.max(ownSoundUntil, untilMs);
+    monitor?.watcher.holdUntil(untilMs);
+  };
+
   const playEarcon = (kind: EarconKind): void => {
     // Timers and alarms must always be audible; UI earcons follow the setting.
-    if (kind === 'chime' || earconsEnabled()) earcons.play(kind);
+    if (kind !== 'chime' && !earconsEnabled()) return;
+    const seconds = earcons.play(kind);
+    if (Number.isFinite(seconds) && seconds > 0) {
+      holdBargeUntil(performance.now() + seconds * 1000 + OWN_SOUND_TAIL_MS);
+    }
   };
 
   /**
@@ -1097,7 +1116,9 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       dispatch({ type: 'monitorFailed', epoch });
       return;
     }
-    monitor = { mic, heard };
+    monitor = { mic, heard, watcher };
+    // A sound of the page's own that is still in the room when the microphone opens is not a voice either.
+    watcher.holdUntil(ownSoundUntil);
     mic.onSamples((samples) => watcher.feed(samples));
     // The bar shows a microphone that listens: with no words, and not the ones of the request that is being answered.
     store.getState().setTranscript({ partial: '', final: '' });

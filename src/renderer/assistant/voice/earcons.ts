@@ -47,13 +47,16 @@ export function earconLength(kind: EarconKind): number {
 export class Earcons {
   private context: AudioContext | null = null;
 
-  play(kind: EarconKind): void {
+  /** Plays the earcon; says for how long it sounds, in seconds (none when it could not be played). */
+  play(kind: EarconKind): number {
     try {
       const context = this.ensureContext();
       const start = context.currentTime + 0.01;
       for (const note of EARCON_NOTES[kind]) this.schedule(context, note, start);
+      return earconLength(kind);
     } catch {
       // Audio output unavailable: earcons are a nicety, never an error.
+      return 0;
     }
   }
 

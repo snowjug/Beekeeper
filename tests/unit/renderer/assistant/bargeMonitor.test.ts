@@ -251,6 +251,122 @@ describe('the monitor of a voice over an answer', () => {
   });
 });
 
+describe('the monitor of a voice over an answer, while the application plays a sound of its own', () => {
+  it('does not judge the frames that arrive before the end of the hold, asks the ring for none of them, and arms the detector again once, before the first frame after it', () => {
+    const { monitor, arm, given, slices, feed, clock } = setup(['quiet']);
+    const judgedWhenArmed: number[] = [];
+    arm.mockImplementation(() => {
+      judgedWhenArmed.push(given.length);
+    });
+    feed();
+    // The frames that arrive at 10,200 and 10,300 are held, and the one that arrives at 10,400 is not.
+    monitor.holdUntil(10_400);
+    feed();
+    feed();
+    expect(clock.now).toBe(10_300);
+    expect(given).toHaveLength(1);
+    expect(slices).toHaveLength(1);
+    // Armed when it was made, and not again while the frames are let go.
+    expect(arm).toHaveBeenCalledTimes(1);
+
+    feed();
+    feed();
+    feed();
+
+    expect(given).toHaveLength(4);
+    expect(slices).toHaveLength(4);
+    // Armed after the one frame that was judged before the hold and before the next one: what the detector was given before the hold is
+    // no neighbour of what comes after it, and it is not armed again for the frames that follow.
+    expect(judgedWhenArmed).toEqual([1]);
+  });
+
+  it('hands the recognizer no frame from before the hold as the quiet that came just before a voice', () => {
+    const { monitor, feed, onCut, clock } = setup(['quiet', 'quiet', 'cut'], { preRollFrames: 3 });
+    feed(0.01);
+    feed(0.02);
+    monitor.holdUntil(clock.now + 300);
+    feed(0.03);
+    feed(0.04);
+
+    feed(0.05);
+
+    expect((onCut.mock.calls[0]?.[0] ?? []).map((one) => Math.round((one[0] ?? 0) * 100))).toEqual([
+      5,
+    ]);
+  });
+
+  it('does not carry a voice that looked like one over the hold: the frames that were kept for it are not handed over with the cut that comes after', () => {
+    const { monitor, feed, onCut, clock } = setup(['quiet', 'candidate', 'cut'], {
+      preRollFrames: 3,
+    });
+    feed(0.01);
+    feed(0.02);
+    monitor.holdUntil(clock.now + 300);
+    feed(0.03);
+    feed(0.04);
+
+    feed(0.05);
+
+    expect((onCut.mock.calls[0]?.[0] ?? []).map((one) => Math.round((one[0] ?? 0) * 100))).toEqual([
+      5,
+    ]);
+  });
+
+  it('costs nothing when the hold is over before the next frame arrives: nothing is let go and the detector is not armed again', () => {
+    const { monitor, arm, given, feed, clock } = setup(['quiet']);
+    feed();
+    monitor.holdUntil(clock.now + 50);
+    feed();
+    feed();
+    expect(given).toHaveLength(3);
+    expect(arm).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the longest of the holds, and takes a time that is not a number for no hold', () => {
+    const { monitor, given, feed, clock } = setup(['quiet']);
+    monitor.holdUntil(clock.now + 450);
+    monitor.holdUntil(clock.now + 100);
+    monitor.holdUntil(Number.NaN);
+    monitor.holdUntil(Number.POSITIVE_INFINITY);
+    for (let count = 0; count < 3; count += 1) feed();
+    expect(given).toHaveLength(0);
+    feed();
+    feed();
+    expect(given).toHaveLength(1);
+  });
+
+  it('changes nothing once the answer was cut', () => {
+    const { monitor, arm, given, feed, onCut, clock } = setup(['cut']);
+    feed();
+    expect(onCut).toHaveBeenCalledTimes(1);
+
+    monitor.holdUntil(clock.now + 10_000);
+    feed();
+    feed();
+
+    expect(given).toHaveLength(1);
+    expect(arm).toHaveBeenCalledTimes(1);
+    expect(onCut).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the answer back to the loop when the detector cannot be armed again after the hold', () => {
+    const { monitor, arm, given, feed, onLost, onCut, clock } = setup(['quiet']);
+    feed();
+    monitor.holdUntil(clock.now + 150);
+    arm.mockImplementationOnce(() => {
+      throw new Error('broken');
+    });
+
+    feed();
+    feed();
+    feed();
+
+    expect(onLost).toHaveBeenCalledTimes(1);
+    expect(onCut).not.toHaveBeenCalled();
+    expect(given).toHaveLength(1);
+  });
+});
+
 describe('a microphone that has one place for what it hears', () => {
   /** A microphone like the real one: it keeps every listener that it is given, and has no way to forget one. */
   function keepingMic() {

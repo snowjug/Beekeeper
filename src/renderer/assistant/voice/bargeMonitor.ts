@@ -61,15 +61,38 @@ export const BARGE_MONITOR_DEFAULTS = {
   preRollFrames: 3,
 } as const;
 
+/**
+ * How long after a sound of the application's own ends (a chime, an earcon: it is not in what was played, so the detector cannot
+ * explain it) the microphone can still hold it: the loudspeaker and the room delay it and carry it on. A frame of 100 ms that began
+ * before the end is the most of it, the detector looks for an echo up to 250 ms behind the sound, and the rest is the ring of the room.
+ */
+export const OWN_SOUND_TAIL_MS = 600;
+
 export class BargeMonitor {
   /** From the first frame that looked like a voice (with the ones before it) to the one that cut. */
   private kept: Float32Array[] = [];
   /** The last frames that said nothing of a voice: what comes before the next that does. */
   private recent: Float32Array[] = [];
   private over = false;
+  /** Frames that arrive before this time are not judged: a sound of the application's own is in the room (see `holdUntil`). */
+  private heldUntil = Number.NEGATIVE_INFINITY;
+  /** Frames were let go because of a hold: the detector is armed again before the next one that is judged. */
+  private resuming = false;
 
   constructor(private readonly options: BargeMonitorOptions) {
     options.detector.arm();
+  }
+
+  /**
+   * A sound of the application's own is, or is about to be, in the room (an earcon: it is not in what was played, and the detector
+   * would take it for a voice): the frames that arrive before `untilMs` (the end of the sound and what the room holds of it after, see
+   * `OWN_SOUND_TAIL_MS`) are not judged, nothing of them is kept, and the detector, which has not seen the time in between, is armed
+   * again before the next frame (it keeps what it learnt of the room, and warms up for half a second). Holds do not shorten each
+   * other. A time that is not a number is no hold.
+   */
+  holdUntil(untilMs: number): void {
+    if (this.over || !Number.isFinite(untilMs)) return;
+    this.heldUntil = Math.max(this.heldUntil, untilMs);
   }
 
   /** One frame of the microphone, as it arrives. */
@@ -79,8 +102,21 @@ export class BargeMonitor {
       this.options;
     let verdict: BargeVerdict;
     try {
+      const arrivedAt = now();
+      if (arrivedAt < this.heldUntil) {
+        // What the frame holds is nobody's voice, and what was kept before it is not the start of what comes after it: a cut would
+        // hand the recognizer the sound of the application's own.
+        this.kept = [];
+        this.recent = [];
+        this.resuming = true;
+        return;
+      }
+      if (this.resuming) {
+        this.resuming = false;
+        detector.arm();
+      }
       // The frame arrived when it was complete: it began a frame ago, and what it holds of the answer was played earlier still.
-      const reference = ring.slice(now() - frameMs - assumedDelayMs, frameMs);
+      const reference = ring.slice(arrivedAt - frameMs - assumedDelayMs, frameMs);
       verdict = detector.push(samples, reference);
     } catch {
       this.finish();

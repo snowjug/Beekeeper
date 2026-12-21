@@ -9,11 +9,14 @@ import { describe, expect, it } from 'vitest';
 import {
   BARGE_MONITOR_DEFAULTS,
   BargeMonitor,
+  OWN_SOUND_TAIL_MS,
   type ReferenceTap,
 } from '@renderer/assistant/voice/bargeMonitor';
 import { createBargeSupport } from '@renderer/assistant/voice/bargeSupport';
+import { earconLength } from '@renderer/assistant/voice/earcons';
 import { PlayedReference } from '@renderer/assistant/voice/playedReference';
-import { framesOf, scenario, type ScenarioOptions } from '../../support/bargeFixtures';
+import { framesOf, mixed, scenario, type ScenarioOptions } from '../../support/bargeFixtures';
+import { earconSignal } from './earconSignal';
 
 const RATE = 16_000;
 const FRAME = (RATE * BARGE_MONITOR_DEFAULTS.frameMs) / 1000;
@@ -28,16 +31,22 @@ interface Run {
   lost: boolean;
 }
 
+/** A sound that the application plays over the answer, and that is not in what was played: when it begins, and how long it sounds. */
+interface OwnSound {
+  atMs: number;
+  lengthMs: number;
+}
+
 /**
- * One answer, listened over frame by frame. `told` says how the player tells the ring what it plays: the whole answer at
- * once, as it does when a sentence is long (the clip is scheduled as soon as it is made), or sentence by sentence.
+ * One answer, listened over frame by frame: what was played, and what the microphone heard. `told` says how the player tells the ring
+ * what it plays: the whole answer at once, as it does when a sentence is long (the clip is scheduled as soon as it is made), or
+ * sentence by sentence. `ownSound` is what the page tells the monitor when it plays a sound of its own, at the time that it plays it.
  */
-function listen(
-  seed: number,
-  options: ScenarioOptions,
+function listenTo(
+  scn: { reference: Float32Array; mic: Float32Array },
   told: 'at once' | 'by sentences' = 'at once',
+  ownSound?: OwnSound,
 ): Run {
-  const scn = scenario(seed, options);
   const support = createBargeSupport();
   const played = new PlayedReference(support.ring);
   if (told === 'at once') {
@@ -69,10 +78,16 @@ function listen(
       lost = true;
     },
   });
+  let announced = false;
   const frames = framesOf(scn.mic, FRAME);
   for (let index = 0; index < frames.length && cut === null && !lost; index += 1) {
     // A frame arrives when it is complete.
     nowMs = (index + 1) * BARGE_MONITOR_DEFAULTS.frameMs;
+    // The sound is told of when it begins: before the first frame that holds any of it.
+    if (ownSound !== undefined && !announced && nowMs > ownSound.atMs) {
+      announced = true;
+      monitor.holdUntil(ownSound.atMs + ownSound.lengthMs + OWN_SOUND_TAIL_MS);
+    }
     monitor.feed(frames[index] as Float32Array);
   }
   const handed: Float32Array[] = cut ?? [];
@@ -83,6 +98,14 @@ function listen(
       cutAtMs === null ? null : cutAtMs - handed.length * BARGE_MONITOR_DEFAULTS.frameMs,
     lost,
   };
+}
+
+function listen(
+  seed: number,
+  options: ScenarioOptions,
+  told: 'at once' | 'by sentences' = 'at once',
+): Run {
+  return listenTo(scenario(seed, options), told);
 }
 
 const SEEDS = Array.from({ length: 12 }, (_, index) => index + 1);
@@ -133,4 +156,90 @@ describe('talking over an answer, with the real ring, monitor and detector', () 
       );
     }
   });
+});
+
+// c-adv 170334 F3: the chime of a timer is played by the page, and is not in what the player says it plays. Over a quiet answer it is
+// louder than the echo of the answer, and the detector takes it for a voice.
+describe('talking over an answer, while the application plays a chime of its own, with the real ring, monitor and detector', () => {
+  const CHIME_AT_MS = 3_060;
+  const CHIME: OwnSound = { atMs: CHIME_AT_MS, lengthMs: earconLength('chime') * 1000 };
+  const CHIME_LEVEL = 0.4;
+
+  /** An answer at `gain` of its volume, as the microphone hears it, and the chime of a timer in the room from 3.06 s into it. */
+  function chimeOver(seed: number, gain: number, options: ScenarioOptions = {}) {
+    const answer = scenario(seed, {
+      seconds: 8,
+      phrasing: 'run',
+      delayMs: 60,
+      gain: 0.4,
+      room: { taps: 1 },
+      ...options,
+    });
+    const echo = answer.mic.map((sample) => sample * gain);
+    const chime = earconSignal('chime').map((sample) => sample * CHIME_LEVEL);
+    return {
+      reference: answer.reference.map((sample) => sample * gain),
+      echo,
+      heard: mixed(echo.length, { signal: echo }, { signal: chime, at: Math.round(3.06 * RATE) }),
+    };
+  }
+
+  it.each([0.1, 0.2])(
+    'would cut the answer at %s of its volume on the chime if the monitor were not told of it: this is what the hold is for',
+    (gain) => {
+      const { reference, echo, heard } = chimeOver(1, gain);
+
+      expect(listenTo({ reference, mic: echo }).cutAtMs).toBeNull();
+      const run = listenTo({ reference, mic: heard });
+      expect(run.lost).toBe(false);
+      expect(run.cutAtMs).toBeGreaterThan(CHIME_AT_MS);
+      expect(run.cutAtMs).toBeLessThanOrEqual(CHIME_AT_MS + 1_000);
+    },
+  );
+
+  it.each([0.1, 0.2, 0.4, 1])(
+    'does not cut the answer at %s of its volume when the monitor is told of the chime: it holds the judge until the chime and what the room keeps of it are over',
+    (gain) => {
+      const { reference, echo, heard } = chimeOver(1, gain);
+
+      expect(listenTo({ reference, mic: echo }).cutAtMs).toBeNull();
+      const run = listenTo({ reference, mic: heard }, 'at once', CHIME);
+
+      expect(run.lost).toBe(false);
+      expect(run.cutAtMs).toBeNull();
+    },
+  );
+
+  it('does not cut when the chime is heard late and with a tail of reflections, up to the end of the tail that the hold has', () => {
+    const { reference, echo } = chimeOver(2, 0.1);
+    const chime = earconSignal('chime');
+    const late = Math.round((0.25 + 3.06) * RATE);
+    const heard = mixed(
+      echo.length,
+      { signal: echo },
+      { signal: chime.map((sample) => sample * CHIME_LEVEL), at: late },
+      {
+        signal: chime.map((sample) => sample * CHIME_LEVEL * 0.5),
+        at: late + Math.round(0.2 * RATE),
+      },
+    );
+
+    expect(listenTo({ reference, mic: heard }, 'at once', CHIME).cutAtMs).toBeNull();
+  });
+
+  it.each([1, 2, 3, 4])(
+    'still cuts the answer for a voice that begins after the hold, as soon as it would have without the chime (seed %s)',
+    (seed) => {
+      const voice: ScenarioOptions = { seconds: 12, near: { level: 2, atMs: 7_200, seconds: 3 } };
+      const { reference, echo, heard } = chimeOver(seed, 0.2, voice);
+
+      const plain = listenTo({ reference, mic: echo });
+      const run = listenTo({ reference, mic: heard }, 'at once', CHIME);
+
+      expect(plain.cutAtMs).not.toBeNull();
+      expect(run.cutAtMs).not.toBeNull();
+      expect(run.cutAtMs as number).toBeGreaterThan(7_200);
+      expect(run.cutAtMs as number).toBeLessThanOrEqual((plain.cutAtMs as number) + 200);
+    },
+  );
 });
