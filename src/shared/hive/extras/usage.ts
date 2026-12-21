@@ -29,7 +29,7 @@ export const USAGE_LIMITS = {
   depth: 6,
   /** The longest words that a user said when they chose an app. */
   query: 30,
-  /** How many of each a window is shown. */
+  /** How many of each a window shows at first (it can show all of them). */
   shown: 30,
 } as const;
 
@@ -66,8 +66,23 @@ const name = (max: number) =>
   z
     .string()
     .refine((value) => cleanName(value, max) === value, { message: 'Not a name that may be kept' });
+const part = (max: number) =>
+  z.string().refine((value) => cleanPart(value, max) === value, {
+    message: 'Not a name of a folder that may be kept',
+  });
 const at = z.number().int().min(0);
 const count = z.number().int().min(1).max(USAGE_LIMITS.count);
+
+/**
+ * A name of one folder on a path as it may be kept: as Windows has it, and nothing of it changed. Its spaces are its own (two folders of one folder may differ by them: `Acme  Ltd` and `Acme Ltd`),
+ * so they are not made one, and a name that making it as it is shown would change (hidden or look-alike characters) is refused and not mended, as one with a control character or a blank at
+ * either end is, or one that is too long or looks like a secret.
+ */
+export function cleanPart(raw: string, max: number): string | null {
+  if (raw === '' || raw !== raw.trim() || CONTROL.test(raw)) return null;
+  if (asShown(raw) !== raw || Array.from(raw).length > max || holdsSecret(raw)) return null;
+  return raw;
+}
 
 /** What the user said when they chose an app from a few that were offered: lower case, letters, digits, blanks and a few signs, and short. */
 const QUERY = /^[a-z0-9][a-z0-9 +.#-]*$/;
@@ -102,7 +117,7 @@ export type Choice = z.infer<typeof ChoiceSchema>;
 export const FolderUseSchema = z
   .object({
     root: z.enum(FOLDER_ROOTS),
-    parts: z.array(name(USAGE_LIMITS.part)).min(1).max(USAGE_LIMITS.depth),
+    parts: z.array(part(USAGE_LIMITS.part)).min(1).max(USAGE_LIMITS.depth),
     count,
     last: at,
   })
@@ -222,7 +237,7 @@ export function withFolderUsed(
   if (root === undefined || folder.parts.length === 0 || !Number.isFinite(now)) return null;
   const names: string[] = [];
   for (const part of folder.parts.slice(0, USAGE_LIMITS.depth)) {
-    const clean = cleanName(part, USAGE_LIMITS.part);
+    const clean = cleanPart(part, USAGE_LIMITS.part);
     if (clean === null) return null;
     names.push(clean);
   }
@@ -259,20 +274,21 @@ export function withoutFolder(
   return folders.length === parts.folders.length ? null : { ...parts, folders };
 }
 
-/** What a window is shown of the counters: the most used first, and no more than a window is shown. */
+/** What a window is shown of the counters: all of them, the most used first. A window shows `USAGE_LIMITS.shown` of each at first, and every one of them can be forgotten. */
 export interface UsageView {
   apps: AppUse[];
   /** The words that the shown apps were picked for, when Beekeeper asked which one was meant. */
   choices: Choice[];
   folders: FolderUse[];
-  /** How many apps and folders are counted, of which `apps` and `folders` are the most used. */
+  /** How many apps and folders are counted. */
   appTotal: number;
   folderTotal: number;
 }
 
 export function usageViewOf(parts: UsageParts): UsageView {
+  // All that is counted is given, the most used first: what a window shows at first is its own choice (`USAGE_LIMITS.shown`), and every counter can be forgotten.
   const most = <T extends { count: number; last: number }>(list: readonly T[]): T[] =>
-    [...list].sort((a, b) => b.count - a.count || b.last - a.last).slice(0, USAGE_LIMITS.shown);
+    [...list].sort((a, b) => b.count - a.count || b.last - a.last);
   const apps = most(parts.apps);
   const shown = new Set(apps.map(appIdOf));
   return {

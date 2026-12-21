@@ -116,7 +116,7 @@ export class LearnedService {
     const view = this.store.view();
     const browser = this.deps.browser;
     return learnedViewOf(
-      { state: view.state, enabled: view.enabled, private: view.private },
+      { state: view.state, enabled: view.enabled, private: view.private, problem: view.problem },
       view.value,
       {
         browserOf: (name) => browser?.browserOf(name) ?? null,

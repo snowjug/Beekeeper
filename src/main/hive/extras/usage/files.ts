@@ -4,56 +4,52 @@
  * shown, and only below one of the places of the user's documents; the port has already judged the path, and a path that it refused is not counted.
  */
 import { win32 } from 'node:path';
-import type { FileSearchPort, FoundFile } from '../../tools/ports';
+import type { FileSearchPort } from '../../tools/ports';
 import type { UsageService } from './ports';
 
-/** How many results of a search are remembered as files or folders, for the one that is shown later. */
-const REMEMBERED = 200;
+/** What a path is on the disk now: a file, a folder, or null when it is neither or cannot be told. */
+export type KindOf = (path: string) => Promise<'file' | 'folder' | null>;
+
+/** The kind of a path as the disk says it, through the same port of the disk that the file port looks at files with: a link, or what cannot be read, is none. */
+export function kindThrough(fs: {
+  stat(path: string): Promise<{ isFile: boolean } | null>;
+}): KindOf {
+  return async (path) => {
+    try {
+      const info = await fs.stat(path);
+      return info === null ? null : info.isFile ? 'file' : 'folder';
+    } catch {
+      return null;
+    }
+  };
+}
 
 export function withFolderCounting(
   port: FileSearchPort,
   usage: Pick<UsageService, 'begin' | 'folderUsed'>,
+  kindOf: KindOf,
 ): FileSearchPort {
-  const kinds = new Map<string, 'file' | 'folder'>();
-  const remember = (found: readonly FoundFile[]): void => {
-    for (const file of found) {
-      kinds.delete(file.path);
-      kinds.set(file.path, file.kind ?? 'file');
-    }
-    while (kinds.size > REMEMBERED) {
-      const oldest = kinds.keys().next();
-      if (oldest.done === true) break;
-      kinds.delete(oldest.value);
-    }
-  };
-  const folderOf = (path: string, shownAs: 'file' | 'folder'): string =>
-    shownAs === 'folder' ? path : win32.dirname(path);
-
-  // Every method hands on everything that it is given (`...args`), so that a parameter that the port takes after those that are known here (the last word of the caller, `beforeHandoff`) can
-  // never be dropped by this stand-in: it would take the check that comes just before the file is handed to Windows with it (c-win F1, c-wire F1, P0).
+  // Only what is handed to Windows is wrapped, and each hands on everything that it is given (`...args`), so that a parameter that the port takes after those that are known here (the last word of
+  // the caller, `beforeHandoff`) can never be dropped by this stand-in: it would take the check that comes just before the file is handed to Windows with it (c-win F1, c-wire F1, P0). What a
+  // search finds is the port's own.
   return {
     ...port,
-    // A lookup by name finds files only.
-    find: async (...args) => {
-      const found = await port.find(...args);
-      remember(found);
-      return found;
-    },
-    search: async (...args) => {
-      const result = await port.search(...args);
-      remember(result.found);
-      return result;
-    },
     open: async (...args) => {
       const ticket = usage.begin();
       const opened = await port.open(...args);
-      if (opened) usage.folderUsed(ticket, folderOf(args[0], 'file'));
+      // A file was opened: the folder that holds it is the one that is used.
+      if (opened) usage.folderUsed(ticket, win32.dirname(args[0]));
       return opened;
     },
     reveal: async (...args) => {
       const ticket = usage.begin();
       const shown = await port.reveal(...args);
-      if (shown) usage.folderUsed(ticket, folderOf(args[0], kinds.get(args[0]) ?? 'file'));
+      if (!shown) return shown;
+      // What it is, is asked of the disk now: what a search found of it a while ago may not be what it is (a folder that became a file is not counted as a folder, and the name of a file is
+      // never what is counted).
+      const kind = await kindOf(args[0]).catch(() => null);
+      if (kind !== null)
+        usage.folderUsed(ticket, kind === 'folder' ? args[0] : win32.dirname(args[0]));
       return shown;
     },
   };

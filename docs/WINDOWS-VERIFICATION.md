@@ -1157,7 +1157,7 @@ by itself are not built. A default browser of Windows that is not Edge, and Memo
 
 What is built: how each task of the Queen ends is kept, and nothing that it was about, while **Learn from how I use Beekeeper** (Settings > Memory, below the list of memories) is on. It
 is off after an install. The Queen must be on (Settings > AI) with a model that can use tools. The file is in `%APPDATA%\Beekeeper\learned`. `npm run verify:windows` runs three checks
-of that file against the real file system of Windows and lists the manual check of step 9 under "Manual checks".
+of that file against the real file system of Windows and lists the manual check of step 10 under "Manual checks".
 
 1. With the switch off, ask the bar for something that needs a task (`what is my battery level, and then the time`) and let it end. Look in `%APPDATA%\Beekeeper`: there is no folder
    `learned`. Settings > Memory says "Learning is off", and lists nothing until you press **Show what was learned**.
@@ -1174,8 +1174,12 @@ of that file against the real file system of Windows and lists the manual check 
 8. Ask for a task that takes a while (`what is my battery level, and then the time` with a slow model, or any task that asks you a question) and quit Beekeeper from its tray icon while it runs. Start it
    again: Settings > Memory lists one task more, as stopped, for the record of how it ended was written before the program left. Do it again while a task works the screen (the screen engine is stopped first):
    the same. Write down what the list says after each, and whether the quit took more than two seconds.
-9. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-04 (the key is sealed by Windows and opened again after a restart; nothing is kept in a private session): do it
-   as its text says.
+9. With learning on and one task listed, hold `%APPDATA%\\Beekeeper\\learned\\memory.bin` open so that nothing else may replace it (in PowerShell:
+   `$f = [IO.File]::Open("$env:APPDATA\\Beekeeper\\learned\\memory.bin", 'Open', 'Read', 'None')`), ask for a task and let it end. Within a few seconds Settings > Memory says "Beekeeper could not save what it
+   learned just now. The disk may be full, or another program may be using the file...", the list still says "1 task", and `%APPDATA%\\Beekeeper\\logs` has the line "What was learned could not be written to the disk" and
+   no word of the task. Let go of the file (`$f.Close()`) and let another task end: the warning is gone and the list says "2 tasks".
+10. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-04 (the key is sealed by Windows and opened again after a restart; nothing is kept in a private session): do it
+    as its text says.
 
 ### ME-05: Remember project locations and frequently used applications
 

@@ -457,7 +457,7 @@ describe('what Beekeeper learns of the apps and the folders, put together', () =
       open: () => Promise.resolve(true),
       reveal: () => Promise.resolve(true),
     };
-    const counting = withFolderCounting(port, learned.usage);
+    const counting = withFolderCounting(port, learned.usage, () => Promise.resolve('file'));
     const signal = new AbortController().signal;
     await counting.open('C:\\Users\\Me\\Documents\\Clients\\Acme\\plan.docx', signal);
     await counting.open('C:\\Users\\Me\\Documents\\Clients\\Acme\\plan.docx', signal);
@@ -556,6 +556,112 @@ async function until(condition: () => boolean): Promise<void> {
   }
   throw new Error('what the test waited for did not happen');
 }
+
+describe('what the disk would not keep is said, and not lost without a word (c-wire F2, c-adv F4)', () => {
+  const NOTES = { key: 'notes', name: 'Notes', kind: 'shortcut' };
+
+  it('says to the page and to the log that an outcome could not be saved, with nothing of the task, and says no more when the disk is well again', async () => {
+    const { mode, files, learned, runTask, view, told, logger } = world();
+    mode.enabled = true;
+    await runTask('how is the battery of my secret laptop?');
+    expect((await view()).problem).toBeNull();
+    told.length = 0;
+
+    files.plan('memory.bin', { fail: new Error('disk full') });
+    await runTask('and again');
+    const failed = await view();
+    expect(failed.problem).toBe('write-failed');
+    expect(failed.outcomes.total).toBe(1);
+    // The page was told, with the view as it stands.
+    expect(told.at(-1)?.problem).toBe('write-failed');
+    expect(logger.warn).toHaveBeenCalledWith('What was learned could not be written to the disk');
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(/secret|laptop|disk full/);
+
+    await runTask('a third time');
+    const well = await view();
+    expect(well.problem).toBeNull();
+    expect(well.outcomes.total).toBe(2);
+    expect(told.at(-1)?.problem).toBeNull();
+    expect(learned.busy()).toBe(false);
+  });
+
+  it('says it too when a count of an app could not be saved', async () => {
+    const { mode, files, learned, view, logger } = world();
+    mode.enabled = true;
+    learned.usage.appOpened(learned.usage.begin(), NOTES);
+    await learned.idle();
+    files.plan('memory.bin', { fail: new Error('the file is held by another program') });
+    learned.usage.appOpened(learned.usage.begin(), NOTES);
+    await learned.idle();
+    const seen = await view();
+    expect(seen.problem).toBe('write-failed');
+    expect(seen.usage.apps).toMatchObject([{ key: 'notes', count: 1 }]);
+    expect(logger.warn).toHaveBeenCalledWith('What was learned could not be written to the disk');
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('held by another program');
+  });
+
+  it('is no problem when learning is off, a private session is on, or the user forgot: those are not what the disk refused', async () => {
+    const { mode, learned, ask, view } = world();
+    learned.usage.appOpened(learned.usage.begin(), NOTES);
+    await learned.idle();
+    mode.enabled = true;
+    const ticket = learned.usage.begin();
+    expect(await ask('settings', 'learned:forget', { what: 'usage', confirm: true })).toEqual({
+      ok: true,
+    });
+    learned.usage.appOpened(ticket, NOTES);
+    mode.isPrivate = true;
+    learned.usage.appOpened(learned.usage.begin(), NOTES);
+    await learned.idle();
+    expect((await view()).problem).toBeNull();
+  });
+});
+
+describe('every counter can be had and forgotten, whatever its name is', () => {
+  it('gives all the apps that are counted to the page, and forgets the least used one of them by itself (c-wire F3)', async () => {
+    const { mode, learned, ask, view } = world();
+    mode.enabled = true;
+    for (let n = 0; n < 35; n += 1) {
+      for (let times = 0; times <= 35 - n; times += 1) {
+        learned.usage.appOpened(learned.usage.begin(), {
+          key: `app ${n}`,
+          name: `App ${n}`,
+          kind: 'shortcut',
+        });
+      }
+    }
+    await learned.idle();
+    const { usage } = await view();
+    expect(usage.apps).toHaveLength(35);
+    expect(usage.apps.at(-1)).toMatchObject({ key: 'app 34', count: 2 });
+    expect(
+      await ask('settings', 'learned:forgetItem', { part: 'app', key: 'app 34', kind: 'shortcut' }),
+    ).toEqual({ ok: true });
+    const left = (await view()).usage.apps;
+    expect(left).toHaveLength(34);
+    expect(left.some((one) => one.key === 'app 34')).toBe(false);
+    expect(left.some((one) => one.key === 'app 33')).toBe(true);
+  });
+
+  it('counts two folders that differ by their spaces as two, and forgets one of them by its own name through the real router (c-win F2)', async () => {
+    const { mode, learned, ask, view } = world();
+    mode.enabled = true;
+    for (const name of ['Acme  Ltd', 'Acme Ltd']) {
+      learned.usage.folderUsed(learned.usage.begin(), `C:\\Users\\Me\\Documents\\${name}`);
+    }
+    await learned.idle();
+    const names = (await view()).usage.folders.map((one) => one.parts.join('/')).sort();
+    expect(names).toEqual(['Acme  Ltd', 'Acme Ltd']);
+    expect(
+      await ask('settings', 'learned:forgetItem', {
+        part: 'folder',
+        root: 'documents',
+        parts: ['Acme  Ltd'],
+      }),
+    ).toEqual({ ok: true });
+    expect((await view()).usage.folders.map((one) => one.parts)).toEqual([['Acme Ltd']]);
+  });
+});
 
 describe('forgetting a part of what was learned, while something that is counted is under way', () => {
   const MAIL = [

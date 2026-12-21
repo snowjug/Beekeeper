@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { createFilePort } from '@main/hive/files/port';
-import { withFolderCounting } from '@main/hive/extras/usage/files';
+import { kindThrough, withFolderCounting } from '@main/hive/extras/usage/files';
 import { createHiveTools } from '@main/hive/tools/compose';
 import { FakeDisk } from '../../tools/support/fakeDisk';
 
@@ -32,10 +32,11 @@ function world() {
     },
   });
   const counted: string[] = [];
-  const counting = withFolderCounting(port, {
-    begin: () => 1,
-    folderUsed: (_ticket, folder) => void counted.push(folder),
-  });
+  const counting = withFolderCounting(
+    port,
+    { begin: () => 1, folderUsed: (_ticket, folder) => void counted.push(folder) },
+    kindThrough(disk),
+  );
   let patch: Record<string, unknown> = { tools: { files: true } };
   const settings = (): Settings => SettingsSchema.parse(patch);
   const files = createHiveTools({ files: counting, settings }).services.files;
@@ -62,8 +63,8 @@ describe('the folder counting between the files service and the file port', () =
     expect(await files.reveal(DOCUMENT, signal)).toEqual({ ok: true, value: true });
     expect(await files.reveal(FOLDER, signal)).toEqual({ ok: true, value: true });
     expect(handed).toEqual({ opened: [DOCUMENT], shown: [DOCUMENT, FOLDER] });
-    // The folder of the file, twice; and a path that no search told of is a file, so the folder of the folder is the place of the documents, which is counted by no place.
-    expect(counted).toEqual([FOLDER, FOLDER, `${HOME}\\Documents`]);
+    // The folder of the file, twice, and the folder that was shown, which the disk says is one.
+    expect(counted).toEqual([FOLDER, FOLDER, FOLDER]);
   });
 
   it.each([
@@ -96,6 +97,17 @@ describe('the folder counting between the files service and the file port', () =
     },
   );
 
+  it('counts the folder that holds what is shown, and never the name of a file, when what was a folder is a file when it is shown (c-adv F3)', async () => {
+    const w = world();
+    const REPORT = `${FOLDER}\\Quarterly report`;
+    w.disk.folder(REPORT);
+    expect(await w.files.reveal(REPORT, signal)).toEqual({ ok: true, value: true });
+    // The folder is replaced by a file of the same name between the search and the next time that it is shown.
+    w.disk.file(REPORT, 42, 1_000);
+    expect(await w.files.reveal(REPORT, signal)).toEqual({ ok: true, value: true });
+    expect(w.counted).toEqual([REPORT, FOLDER]);
+  });
+
   it('hands on to the port everything that it is given, whatever the port takes after the signal', async () => {
     const gate = (): Promise<boolean> => Promise.resolve(true);
     const open = vi.fn((_path: string, _signal: AbortSignal, _last?: () => Promise<boolean>) =>
@@ -113,6 +125,7 @@ describe('the folder counting between the files service and the file port', () =
         reveal,
       },
       { begin: () => 1, folderUsed: () => undefined },
+      () => Promise.resolve('file'),
     );
     await counting.open(DOCUMENT, signal, gate);
     await counting.reveal(DOCUMENT, signal, gate);

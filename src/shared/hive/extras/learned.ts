@@ -200,6 +200,9 @@ export function outcomesViewOf(file: LearnedFile): OutcomesView {
 }
 
 /** What the page of the settings is shown of what was learned. The parts are empty unless the document is `ready`. */
+/** Why the last change could not be kept though nothing forbade it: the disk refused, or it is not known whether the file was replaced. */
+export type LearnedProblem = 'write-failed' | 'unknown-outcome';
+
 export interface LearnedView {
   state: MemoryState;
   /** The switch of the settings: off, nothing is learned (and nothing that was learned is used). */
@@ -211,18 +214,21 @@ export interface LearnedView {
   usage: UsageView;
   /** What was noticed of how the user likes to have things done, and what they decided of it. */
   prefs: PrefView[];
+  /** The last change could not be kept, though nothing forbade it (the disk, the sealing): what is shown may be out of date. Null until one could not, and again when one is kept. */
+  problem: LearnedProblem | null;
 }
 
 /** What there is to say of a browser when nothing is known of it: none is suggested. */
 const NO_BROWSER: Deriving = { browserOf: () => null, browserKnown: true };
 
 export function learnedViewOf(
-  view: Pick<LearnedView, 'state' | 'enabled' | 'private'>,
+  view: Pick<LearnedView, 'state' | 'enabled' | 'private'> & { problem?: LearnedProblem | null },
   file: LearnedFile,
   deriving: Deriving = NO_BROWSER,
 ): LearnedView {
   return {
     ...view,
+    problem: view.problem ?? null,
     outcomes: outcomesViewOf(file),
     usage: usageViewOf(usageOf(file)),
     prefs: prefsViewOf(usageOf(file), file.prefs, deriving),
