@@ -63,8 +63,9 @@ export type PlanEvent =
   | { type: 'model'; model: string }
   | { type: 'notice'; text: string }
   /**
-   * The memories of the user were given to a model for the first time in this task, or for the first time to a model of the other kind
-   * (on this PC, or in the cloud): from then on it is tainted (see `PlanInput.memory`). `label` is the name of the model's provider.
+   * The memories of the user were given to a provider for the first time in this task (on this PC, or in the cloud): from then on the task
+   * is tainted (see `PlanInput.memory`). It is told once for each provider, whatever the number of turns, so that every model in the cloud
+   * that had them can be named. `label` is the name of the model's provider.
    */
   | { type: 'memories'; label: string; local: boolean }
   | { type: 'message'; text: string }
@@ -358,22 +359,22 @@ export async function runPlan(
     );
 
   // What a model that was given the memories may be led to is asked about: the task is tainted the first time that a provider was given them,
-  // with a note that says so (and never what they say). A model in the cloud that is given them after one on this PC is told too, for the
-  // card says where they went: it is the one place that the user is not at, and the one that they allowed in Settings.
-  const wentTo = new Set<'this PC' | 'the cloud'>();
+  // with a note that says so (and never what they say). Every provider that is given them for the first time is told too, in a note and in an
+  // event, for the card names where they went: each model in the cloud that had them, the place that the user is not at and the one that they
+  // allowed in Settings.
+  const wentTo = new Set<string>();
   // What a model that was given the memories said or asked is in the conversation from the turn that it answered, whether or not the next turn
   // is given them: the runner keeps such a conversation from a model that the memories may not go to, and from every model once the memory is not
   // what it was made from (`ChatRequest.memoryDerived`: the first block that a model was given, which is good only while nothing that the
   // conversation holds was forgotten or switched off since).
   let derived: string | undefined;
   const memoriesGiven = (info: ProviderInfo): void => {
-    const where = info.local === true ? 'this PC' : 'the cloud';
-    if (wentTo.has(where)) return;
-    wentTo.add(where);
+    if (wentTo.has(info.id)) return;
+    wentTo.add(info.id);
     task.taint(
       `The memories that the user asked Beekeeper to keep were given to ${info.label}: a step of this task that changes something is asked about.`,
     );
-    emit({ type: 'memories', label: info.label, local: where === 'this PC' });
+    emit({ type: 'memories', label: info.label, local: info.local === true });
   };
 
   for (;;) {

@@ -33,6 +33,7 @@ const LOCAL: ProviderInfo = {
   price: null,
 };
 const CLOUD: ProviderInfo = { ...LOCAL, id: 'cloud', label: 'A cloud model', local: false };
+const ANOTHER: ProviderInfo = { ...CLOUD, id: 'another', label: 'Another cloud model' };
 
 const provider = (info: ProviderInfo): RunEvent => ({ type: 'provider', info });
 const memory = (included: boolean, info: ProviderInfo): RunEvent => ({
@@ -286,6 +287,48 @@ describe('a task whose model was given the memories', () => {
     expect(world.task.taints).toHaveLength(2);
     expect(world.task.taints[1]).toContain('A cloud model');
     expect(world.task.taints.join(' ')).not.toContain('Maya');
+  });
+
+  // p5-code-review P1 (task card): the card names where the memories went, so it is told of every provider that was given them and not of the first
+  // one of each kind: a second model in the cloud is one more place that the user is not at.
+  it('tells it for every provider that is given them, each once whatever the number of turns, so that the card can name every model in the cloud that had them', async () => {
+    const world = setup(
+      [
+        [provider(CLOUD), memory(true, CLOUD), call('calculate', {}), done],
+        [provider(ANOTHER), memory(true, ANOTHER), call('calculate', {}, 'call-2'), done],
+        [provider(CLOUD), memory(true, CLOUD), call('calculate', {}, 'call-3'), done],
+        [provider(ANOTHER), memory(true, ANOTHER), text('Done.'), done],
+      ],
+      { memory: () => BLOCK },
+    );
+    await world.start();
+    expect(world.events.filter((event) => event.type === 'memories')).toEqual([
+      { type: 'memories', label: 'A cloud model', local: false },
+      { type: 'memories', label: 'Another cloud model', local: false },
+    ]);
+    expect(world.task.taints).toHaveLength(2);
+    expect(world.task.taints[1]).toContain('Another cloud model');
+  });
+
+  it('tells it again for a provider that goes by the name of one that was given them before, for it is another model', async () => {
+    const namesake: ProviderInfo = { ...CLOUD, id: 'namesake' };
+    const world = setup(
+      [
+        [
+          provider(CLOUD),
+          memory(true, CLOUD),
+          { type: 'fallback', from: CLOUD, to: namesake, reason: 'server' },
+          provider(namesake),
+          memory(true, namesake),
+          text('Done.'),
+          done,
+        ],
+      ],
+      { memory: () => BLOCK },
+    );
+    await world.start();
+    expect(world.events.filter((event) => event.type === 'memories')).toHaveLength(2);
+    expect(world.task.taints).toHaveLength(2);
   });
 
   it('is tainted the moment that it was told, and not when the turn is over: a turn that fails after it still counts', async () => {

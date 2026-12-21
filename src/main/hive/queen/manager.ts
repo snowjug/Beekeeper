@@ -17,6 +17,7 @@ import {
   type TaskView,
   type TimelineStep,
 } from '@shared/hive/task';
+import { MAX_LLM_PROVIDERS } from '@shared/ai/settings';
 import { failureForLog } from '@shared/failure';
 import { singleLine } from '@shared/guardian/text';
 import type { Logger } from '@shared/logger';
@@ -33,6 +34,7 @@ import {
   type PlanResult,
   type PlannerDeps,
 } from './planner';
+import { watchForOrders } from './watch';
 
 /** Changes of mind one task takes in all; past this the user is better off starting again. */
 const MAX_AMENDMENTS = 20;
@@ -50,18 +52,39 @@ const TAINTED =
  */
 const MEMORY_TAINTED =
   'What you asked Beekeeper to remember was given to the model, so every change now needs your click. Anything that Beekeeper reads that looks like instructions meant for it is treated as plain text.';
-/** The same for a task whose memories went to a model in the cloud (the user allowed that in Settings): it names where they went. */
-const memoryInTheCloud = (label: string): string =>
-  `What you asked Beekeeper to remember was sent to ${label}, a model in the cloud, as you allowed in Settings, so every change now needs your click. Anything that Beekeeper reads that looks like instructions meant for it is treated as plain text.`;
+/** The most models in the cloud that a card names: as many as can be set up at one time (Azure OpenAI and the others), and a count for the rest. */
+const MAX_CLOUD_NAMES = MAX_LLM_PROVIDERS + 1;
+/** "A", "A and B", "A, B and C". */
+const listOf = (items: readonly string[]): string =>
+  items.length < 2
+    ? (items[0] ?? '')
+    : `${items.slice(0, -1).join(', ')} and ${items.at(-1) ?? ''}`;
+/**
+ * The same for a task whose memories went to models in the cloud (the user allowed that in Settings): it names every one of them, each once,
+ * in the order that they were given them.
+ */
+const memoryInTheCloud = (names: readonly string[]): string => {
+  const shown = names.slice(0, MAX_CLOUD_NAMES);
+  const rest = names.length - shown.length;
+  const where = listOf(rest > 0 ? [...shown, `${rest} more`] : shown);
+  return `What you asked Beekeeper to remember was sent to ${where}, ${names.length === 1 ? 'a model' : 'models'} in the cloud, as you allowed in Settings, so every change now needs your click. Anything that Beekeeper reads that looks like instructions meant for it is treated as plain text.`;
+};
 /** A name that a card shows: on one line and no longer than a card can hold. */
 const asName = (label: string): string => {
   const one = label.replace(/\s+/g, ' ').trim();
   return one.length > 60 ? `${one.slice(0, 59)}\u2026` : one;
 };
-/** What a tainted task's card says: where the memories went when they were given to a model, and what else was read otherwise. */
-const taintedWarning = (memories: { cloud: string | null } | null): string => {
-  if (memories === null) return TAINTED;
-  return memories.cloud === null ? MEMORY_TAINTED : memoryInTheCloud(memories.cloud);
+/**
+ * What a tainted task's card says. Text that looked like orders, when any was read, comes first; the memories, when they were given to a
+ * model, follow it, and name where they went. Neither says the other: the sentence about text that looks like orders that the memories carry
+ * holds whether or not any was read.
+ */
+const taintedWarning = (run: Pick<Run, 'readOrders' | 'memoriesGiven'>): string => {
+  const { memoriesGiven } = run;
+  if (memoriesGiven === null) return TAINTED;
+  const memories =
+    memoriesGiven.clouds.length === 0 ? MEMORY_TAINTED : memoryInTheCloud(memoriesGiven.clouds);
+  return run.readOrders ? `${TAINTED} ${memories}` : memories;
 };
 const TAKEOVER =
   'You took over the mouse or keyboard, so the task is paused. Press Resume to let it go on.';
@@ -128,9 +151,15 @@ interface Run {
   takenOver: boolean;
   /**
    * Where the memories of the user went in this task: null when no model was given them (the task is tainted by it when one was, and
-   * its card says so), and the provider of the model in the cloud that was given them when there was one.
+   * its card says so), and the names of the models in the cloud that were given them otherwise, each once, in the order that they were
+   * (empty when only models on this PC were).
    */
-  memoriesGiven: { cloud: string | null } | null;
+  memoriesGiven: { clouds: readonly string[] } | null;
+  /**
+   * Something that a tool read looked like orders, or could not be read at all: the task is tainted by that, and the card says so, though
+   * the memories taint it as well (Guardian keeps one flag for both).
+   */
+  readOrders: boolean;
   /** How many takeovers the task was held for: one that comes while the engine is asked to go on is told by it. */
   takeovers: number;
   /** The engine is being asked to go on: another press of Resume meanwhile changes nothing. */
@@ -250,6 +279,7 @@ export class TaskManager {
       waiting: false,
       takenOver: false,
       memoriesGiven: null,
+      readOrders: false,
       takeovers: 0,
       resuming: false,
       activeMs: 0,
@@ -443,6 +473,14 @@ export class TaskManager {
       result = await runPlan(
         {
           ...this.deps.planner,
+          // What the tools read from outside is told to the card: see `Run.readOrders`.
+          runTool: (call, task) =>
+            this.deps.planner.runTool(
+              call,
+              watchForOrders(task, () => {
+                run.readOrders = true;
+              }),
+            ),
           logger: this.deps.logger,
           own: { [ASK_USER]: createAskUser(this.questionsFor(run)) },
         },
@@ -530,12 +568,15 @@ export class TaskManager {
       case 'model':
         view.model = event.model;
         break;
-      case 'memories':
-        // A model in the cloud that had them is named, whatever model had them before it.
+      case 'memories': {
+        // Every model in the cloud that had them is named, each once, whatever model had them before it.
+        const clouds = run.memoriesGiven?.clouds ?? [];
+        const name = asName(event.label);
         run.memoriesGiven = {
-          cloud: event.local ? (run.memoriesGiven?.cloud ?? null) : asName(event.label),
+          clouds: event.local || clouds.includes(name) ? clouds : [...clouds, name],
         };
         break;
+      }
       case 'notice':
         view.notice = event.text;
         break;
@@ -562,9 +603,9 @@ export class TaskManager {
         break;
       }
     }
-    // What is true of the task: the memories were given to a model (and that taints it), or text that looked like orders was read. The first
-    // says the second too, so it replaces it when it comes after it.
-    if (run.task.tainted) view.warning = taintedWarning(run.memoriesGiven);
+    // What is true of the task: text that looked like orders was read, and the memories were given to a model (that taints it as well). Each is
+    // said when it is true, whichever came first.
+    if (run.task.tainted) view.warning = taintedWarning(run);
     this.emit(run);
   }
 
