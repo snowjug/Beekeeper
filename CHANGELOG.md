@@ -252,7 +252,8 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
   the network or the error log of this PC (the PC doctor's reads, which come in the next versions) needs its own permission, like the screen,
   the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
-  or **Always**. The plain figures that "system info" and "battery" give need none. The audit log records a change of it like the others.
+  or **Always**. The question says that what is found is told to the AI model that plans the task. The plain figures that "system info" and
+  "battery" give need none. The audit log records a change of it like the others.
 
 ### Changed
 

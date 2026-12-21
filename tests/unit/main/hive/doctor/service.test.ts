@@ -8,63 +8,9 @@ import type { Diagnosis } from '@shared/hive/doctor/findings';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import type { CloseOutcome, CloseRequest } from '@main/hive/doctor/ports';
 import { DASHBOARD_SCOPE, taskScope } from '@main/hive/doctor/proposals';
-import {
-  createDoctorService,
-  type ApplyResult,
-  type DoctorService,
-} from '@main/hive/doctor/service';
-import { createFakeLogger } from '../../commands/helpers';
+import type { ApplyResult } from '@main/hive/doctor/service';
 import { propertyAsync } from '../../../support/property';
-import {
-  fakeWorld,
-  FakeClock,
-  gap,
-  GIB,
-  machine,
-  policy,
-  START,
-  type FakeWorld,
-  type Machine,
-} from './support';
-
-interface Setup {
-  service: DoctorService;
-  world: FakeWorld;
-  clock: FakeClock;
-  state: { enabled: boolean };
-  sleeps: number[];
-  logger: ReturnType<typeof createFakeLogger>;
-}
-
-function setup(
-  initial: Machine = machine(),
-  options: { sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void> } = {},
-): Setup {
-  const clock = new FakeClock();
-  const world = fakeWorld(clock, initial);
-  const state = { enabled: true };
-  const sleeps: number[] = [];
-  const logger = createFakeLogger();
-  let counter = 0;
-  const service = createDoctorService({
-    collectors: world.collectors,
-    fixes: world.fixes,
-    policy,
-    enabled: () => state.enabled,
-    now: clock.read,
-    sleep:
-      options.sleep ??
-      ((milliseconds, signal) => {
-        sleeps.push(milliseconds);
-        if (signal.aborted) return Promise.reject(signal.reason as Error);
-        clock.advance(milliseconds);
-        return Promise.resolve();
-      }),
-    newId: () => `d${(counter += 1).toString()}`,
-    logger,
-  });
-  return { service, world, clock, state, sleeps, logger };
-}
+import { gap, GIB, machine, setup, START, type Machine, type Setup } from './support';
 
 const TASK = taskScope('t1');
 const signal = (): AbortSignal => new AbortController().signal;

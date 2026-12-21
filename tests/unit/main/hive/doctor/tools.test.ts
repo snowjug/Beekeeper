@@ -1,0 +1,565 @@
+/**
+ * The doctor's tools as the Queen has them: the real planner, tool runner and Guardian gate, a scripted model, a user that is a function, and a PC that is a
+ * function of what is done to it. The scenario is the one that the phase ends in: a slow PC, the evidence, a fix that the user approves, and the verdict of a
+ * second measurement. The rest is what must not happen: a made-up id, a program named by a model, a fix taken up twice, a no that is asked again, a switch that
+ * is turned off, a PC that Guardian is not allowed to look at.
+ */
+import { describe, expect, it } from 'vitest';
+import type { Settings } from '@shared/settings';
+import { toolDefinition } from '@main/hive/tools/types';
+import { createDoctorTools } from '@main/hive/doctor/tools';
+import {
+  buildQueen,
+  call,
+  done,
+  text,
+  type QueenHarnessOptions,
+} from '../tools/support/queenHarness';
+import { machine, setup, START, GIB, type Setup } from './support';
+import type { CloseOutcome } from '@main/hive/doctor/ports';
+import { runContext } from '../../commands/helpers';
+
+type Turns = NonNullable<QueenHarnessOptions['turns']>;
+
+/** What the user is asked before the PC is looked at: it says where what is found goes. */
+const ALLOW_LOOK =
+  'Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model that plans it what it finds?';
+
+function queenFor(s: Setup, turns: Turns, options: QueenHarnessOptions = {}) {
+  // The Queen is built with the family, and the family reads the settings that the Queen was built with.
+  const holder: { settings?: Settings } = {};
+  const family = createDoctorTools({
+    service: s.service,
+    enabled: () => holder.settings?.doctor.enabled === true,
+  });
+  const built = buildQueen({
+    ...options,
+    families: [family],
+    turns,
+    settings: {
+      ...options.settings,
+      doctor: { enabled: true, ...(options.settings?.['doctor'] as object | undefined) },
+    },
+  });
+  holder.settings = built.settings;
+  return { ...built, family };
+}
+
+type Built = ReturnType<typeof queenFor>;
+
+const toolNames = (built: Built, turn: number): string[] =>
+  built.requests[turn]?.tools?.map((tool) => tool.name) ?? [];
+
+/** What the model was told after a step: the text of the last tool message of the request. */
+function toldAfter(built: Built, turn: number): string {
+  const messages = built.requests[turn]?.messages ?? [];
+  const last = [...messages].reverse().find((message) => message.role === 'tool');
+  return typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content);
+}
+
+async function run(built: Built, request = 'my computer is slow'): Promise<void> {
+  built.queen.port.start(request);
+  await built.queen.manager.idle();
+}
+
+const steps = (built: Built) => built.queen.manager.list()[0]?.steps ?? [];
+
+describe('the doctor, from a slow PC to a fix that was approved and a result that was measured', () => {
+  it('ends in evidence, an approved fix and a verified result', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [
+        text(
+          'Chrome was using most of the memory, so I closed it: memory use fell from 93% to 32%.',
+        ),
+        done,
+      ],
+    ]);
+    await run(built);
+
+    // A fix cannot be asked for before a check has offered one; once it has, it is there.
+    expect(toolNames(built, 0)).toContain('check_pc');
+    expect(toolNames(built, 0)).not.toContain('apply_fix');
+    expect(toolNames(built, 1)).toContain('apply_fix');
+
+    // The user was asked twice: to let the PC be looked at, and about the fix that was made of the evidence.
+    expect(built.approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+      ALLOW_LOOK,
+      'Close chrome',
+    ]);
+    expect(built.approvals.asked[1]?.prompt.detail).toMatch(
+      /Memory in use would come down by about/,
+    );
+
+    // The model was told the evidence, with the ids that it gives back, and what it may say of the result.
+    const checked = toldAfter(built, 1);
+    expect(checked).toContain('Memory is almost full');
+    expect(checked).toContain('mem.used');
+    expect(checked).toContain('prog.chrome');
+    expect(checked).toContain('f1: Close chrome');
+    expect(toldAfter(built, 2)).toContain('Memory in use went from 93% to 32%.');
+
+    // What was changed is exactly what was measured: that program, those processes, asked politely.
+    expect(s.world.closes).toEqual([
+      {
+        name: 'chrome',
+        members: [
+          { pid: 4100, startedAt: START - 3_600_000 },
+          { pid: 4188, startedAt: START - 3_600_000 },
+          { pid: 4202, startedAt: START - 3_600_000 },
+        ],
+        mode: 'polite',
+      },
+    ]);
+
+    expect(steps(built).map((step) => [step.state, step.summary])).toEqual([
+      ['done', 'Check this PC for what slows it down: 1 problem: memory is almost full'],
+      ['done', 'Close chrome: done. Memory in use went from 93% to 32%.'],
+    ]);
+    expect(built.queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
+
+    // The record says what kind of step it was, in fixed words: no program of the PC is named in it. The newest is first.
+    const decisions = built.audit.recent().filter((entry) => entry.type === 'decision');
+    expect(decisions.map((entry) => entry.kind).reverse()).toEqual(['system.inspect', 'app.close']);
+    expect(JSON.stringify(built.audit.recent())).not.toMatch(/chrome/i);
+  });
+
+  it('is not offered at all while the doctor is switched off, which is how it is delivered', async () => {
+    const s = setup();
+    const off = queenFor(s, [[text('Done.'), done]], { settings: { doctor: { enabled: false } } });
+    await run(off);
+    expect(toolNames(off, 0)).not.toContain('check_pc');
+    expect(toolNames(off, 0)).not.toContain('apply_fix');
+    expect(s.world.reads).toEqual([]);
+
+    const on = queenFor(setup(), [[text('Done.'), done]]);
+    await run(on);
+    expect(toolNames(on, 0)).toContain('check_pc');
+  });
+
+  it('takes the tools away on the very next call when it is switched off, and no offer survives it', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [text('I could not do that.'), done],
+    ]);
+    built.approvals.onAsk = (asked) => {
+      asked.answer('approved');
+      // The switch is turned off while the user was being asked about the check.
+      s.state.enabled = false;
+      built.settings.doctor.enabled = false;
+      s.service.disable();
+    };
+    await run(built);
+    expect(toolNames(built, 1)).not.toContain('apply_fix');
+    expect(toldAfter(built, 2)).toContain('There is no tool called "apply_fix"');
+    expect(s.world.closes).toEqual([]);
+  });
+});
+
+describe('what a model may not do', () => {
+  it('cannot take up an id that no check offered, and the user is not asked about it', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f9' }, 'b'), done],
+      [text('That did not work.'), done],
+    ]);
+    await run(built);
+    expect(toldAfter(built, 2)).toContain('There is no such fix in this task.');
+    expect(built.approvals.asked).toHaveLength(1);
+    expect(s.world.closes).toEqual([]);
+  });
+
+  it('cannot name a program, a process or a way: an id and nothing else is accepted', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'chrome' }, 'b'), done],
+      [call('apply_fix', { fix: 'f1', program: 'explorer' }, 'c'), done],
+      [call('apply_fix', { fix: 'f1', force: true }, 'd'), done],
+      [text('I could not.'), done],
+    ]);
+    await run(built);
+    for (const turn of [2, 3, 4])
+      expect(toldAfter(built, turn)).toMatch(/bad arguments|not accepted/);
+    expect(s.world.closes).toEqual([]);
+    expect(built.approvals.asked).toHaveLength(1);
+    expect(toolDefinition(built.family.tools[1]!).parameters).toMatchObject({
+      properties: { fix: { pattern: '^f\\d{1,4}$' } },
+      additionalProperties: false,
+    });
+  });
+
+  it('cannot take up an offer that a newer check voided', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('check_pc', {}, 'b'), done],
+      [call('apply_fix', { fix: 'f1' }, 'c'), done],
+      [call('apply_fix', { fix: 'f2' }, 'd'), done],
+      [text('Done.'), done],
+    ]);
+    await run(built);
+    expect(toldAfter(built, 3)).toContain('not offered any more');
+    // The offer of the second check is the one that works, and the user was asked only about that one.
+    expect(toldAfter(built, 4)).toContain('Memory in use went from');
+    expect(built.approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+      ALLOW_LOOK,
+      'Close chrome',
+    ]);
+    expect(s.world.closes).toHaveLength(1);
+  });
+
+  it('cannot take an offer up twice', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [call('apply_fix', { fix: 'f1' }, 'c'), done],
+      [text('Done.'), done],
+    ]);
+    await run(built);
+    // No offer is left, so the way to take one up is not even shown any more.
+    expect(toolNames(built, 2)).not.toContain('apply_fix');
+    expect(toldAfter(built, 3)).toContain('There is no tool called "apply_fix"');
+    expect(s.world.closes).toHaveLength(1);
+  });
+
+  it('is not asked again after the user said no, and nothing is closed', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [call('apply_fix', { fix: 'f1' }, 'c'), done],
+      [text('I left it as it is.'), done],
+    ]);
+    built.approvals.autoAnswer = null;
+    built.approvals.onAsk = (asked) =>
+      asked.answer(asked.prompt.title === 'Close chrome' ? 'declined' : 'approved');
+    await run(built);
+    expect(toldAfter(built, 2)).toContain('The user said no');
+    expect(toldAfter(built, 3)).toContain('You already tried exactly this');
+    expect(
+      built.approvals.asked.filter((asked) => asked.prompt.title === 'Close chrome'),
+    ).toHaveLength(1);
+    expect(s.world.closes).toEqual([]);
+    expect(steps(built)[1]).toMatchObject({ state: 'declined' });
+  });
+
+  it('does not look at the PC when the user does not allow it, and nothing is read', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [text('I could not look.'), done],
+    ]);
+    built.approvals.autoAnswer = 'declined';
+    await run(built);
+    expect(toldAfter(built, 1)).toContain('The user said no');
+    expect(s.world.reads).toEqual([]);
+  });
+
+  it('is refused by Guardian when the permission to look is set to deny, without asking anybody', async () => {
+    const s = setup();
+    const built = queenFor(
+      s,
+      [
+        [call('check_pc', {}, 'a'), done],
+        [text('I could not look.'), done],
+      ],
+      { settings: { guardian: { diagnosticsAccess: 'deny' } } },
+    );
+    await run(built);
+    expect(toldAfter(built, 1)).toMatch(/^.*Not allowed/s);
+    expect(built.approvals.asked).toEqual([]);
+    expect(s.world.reads).toEqual([]);
+  });
+
+  it('closes nothing in read-only mode, though the PC can still be looked at', async () => {
+    const s = setup();
+    const built = queenFor(
+      s,
+      [
+        [call('check_pc', {}, 'a'), done],
+        [call('apply_fix', { fix: 'f1' }, 'b'), done],
+        [text('I can only look.'), done],
+      ],
+      { settings: { guardian: { readOnly: true } } },
+    );
+    await run(built);
+    expect(toldAfter(built, 1)).toContain('Memory is almost full');
+    expect(toldAfter(built, 2)).toMatch(/Not allowed/);
+    expect(s.world.closes).toEqual([]);
+  });
+
+  it('keeps the offers of one task out of the next: an id is only good where it was made', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [text('Done looking.'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [text('I could not.'), done],
+    ]);
+    await run(built);
+    expect(s.service.offered('task:id-1').length).toBeGreaterThan(0);
+
+    // The next task is another scope: it is not shown the way to take up a fix, and an id that it makes up finds nothing.
+    await run(built, 'tidy up');
+    expect(toolNames(built, 2)).not.toContain('apply_fix');
+    expect(toldAfter(built, 3)).toContain('There is no tool called "apply_fix"');
+    expect(s.world.closes).toEqual([]);
+  });
+});
+
+describe('a fix that does not work', () => {
+  const stubborn = (s: Setup): void => {
+    s.world.closeBehaviour = () => Promise.resolve<CloseOutcome>({ status: 'still-running' });
+  };
+
+  it('is told as it was, and the way to force it is a new offer that the user decides on', async () => {
+    const s = setup();
+    stubborn(s);
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [call('apply_fix', { fix: 'f2' }, 'c'), done],
+      [text('I tried to close it.'), done],
+    ]);
+    built.approvals.autoAnswer = null;
+    built.approvals.onAsk = (asked) =>
+      asked.answer(asked.prompt.title.startsWith('Force') ? 'declined' : 'approved');
+    await run(built);
+
+    expect(toldAfter(built, 2)).toContain('it did not work');
+    expect(toldAfter(built, 2)).toContain('f2: Force chrome to close');
+    expect(steps(built)[1]).toMatchObject({ state: 'failed' });
+    expect(steps(built)[1]?.detail).toMatch(/it did not work/);
+    // The user was asked about the force as a step of its own, and said no: it was not done.
+    expect(built.approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+      ALLOW_LOOK,
+      'Close chrome',
+      'Force chrome to close',
+    ]);
+    expect(s.world.closes.map((request) => request.mode)).toEqual(['polite']);
+    // The newest is first.
+    const kinds = built.audit
+      .recent()
+      .filter((entry) => entry.type === 'decision')
+      .map((entry) => entry.kind)
+      .reverse();
+    expect(kinds).toEqual(['system.inspect', 'app.close', 'app.forceClose']);
+  });
+
+  it('is forced only when the user approves that, and only that program', async () => {
+    const s = setup();
+    let first = true;
+    s.world.closeBehaviour = (request) => {
+      if (first) {
+        first = false;
+        return Promise.resolve<CloseOutcome>({ status: 'still-running' });
+      }
+      s.world.world = {
+        ...s.world.world,
+        programs: s.world.world.programs.filter((one) => one.name !== request.name),
+      };
+      return Promise.resolve<CloseOutcome>({ status: 'closed' });
+    };
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [call('apply_fix', { fix: 'f2' }, 'c'), done],
+      [text('It is closed now.'), done],
+    ]);
+    await run(built);
+    expect(s.world.closes.map((request) => [request.name, request.mode])).toEqual([
+      ['chrome', 'polite'],
+      ['chrome', 'force'],
+    ]);
+    expect(toldAfter(built, 3)).toContain('Memory in use went from 93% to 32%.');
+  });
+
+  it('is not claimed to have helped when the program had already gone', async () => {
+    const s = setup();
+    s.world.closeBehaviour = () => Promise.resolve<CloseOutcome>({ status: 'not-running' });
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [text('It had already closed.'), done],
+    ]);
+    await run(built);
+    expect(toldAfter(built, 2)).toContain('it had already ended');
+    expect(toldAfter(built, 2)).toContain('I cannot say that closing it helped');
+    expect(steps(built)[1]).toMatchObject({ state: 'done' });
+  });
+
+  it('is told as one that may be done in part when Windows did not say how it went', async () => {
+    const s = setup();
+    s.world.closeBehaviour = () => Promise.resolve<CloseOutcome>({ status: 'unknown' });
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [text('I could not tell.'), done],
+    ]);
+    await run(built);
+    expect(toldAfter(built, 2)).toMatch(/may have been done in part/);
+    expect(steps(built)[1]).toMatchObject({ state: 'failed' });
+  });
+});
+
+describe('a PC that is fine', () => {
+  it('is told as fine, with the figures that were looked at, and no fix is offered', async () => {
+    const s = setup(
+      machine({
+        baseBytes: 2 * GIB,
+        programs: [
+          {
+            name: 'Code',
+            workingSetBytes: 1 * GIB,
+            cpuPercent: 1,
+            hasWindow: true,
+            pids: [5100],
+            startedAt: START - 7_200_000,
+          },
+        ],
+      }),
+    );
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [text('Nothing looks wrong.'), done],
+    ]);
+    await run(built);
+    expect(toldAfter(built, 1)).toContain('PC check: nothing looks wrong.');
+    expect(toolNames(built, 1)).not.toContain('apply_fix');
+    expect(steps(built)[0]?.summary).toBe(
+      'Check this PC for what slows it down: nothing looks wrong',
+    );
+  });
+
+  it('is not called fine when it could not be read', async () => {
+    const s = setup();
+    s.world.override = {
+      health: { status: 'gap', gap: { part: 'health', code: 'denied' } },
+      programs: { status: 'gap', gap: { part: 'programs', code: 'timeout' } },
+    };
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [text('I could not read the PC.'), done],
+    ]);
+    await run(built);
+    expect(toldAfter(built, 1)).toContain('I could not read everything');
+    expect(toldAfter(built, 1)).not.toContain('nothing looks wrong');
+  });
+});
+
+describe('the tools and their modules, one by one', () => {
+  const ctx = { now: new Date(START), taskId: 'task-1' } as const;
+
+  function family(s: Setup) {
+    return createDoctorTools({ service: s.service, enabled: () => s.state.enabled });
+  }
+
+  const planOf = (s: Setup, name: string, args: unknown) => {
+    const tool = family(s).tools.find((candidate) => candidate.name === name);
+    if (tool === undefined) throw new Error(`no tool ${name}`);
+    return tool.plan(tool.args.parse(args), ctx);
+  };
+
+  it('makes the question of a fix out of the offer: the kind it is, the program it is done to, and fixed words for the record', async () => {
+    const s = setup();
+    await s.service.diagnose('task:task-1', new AbortController().signal);
+    const planned = planOf(s, 'apply_fix', { fix: 'f1' });
+    expect(planned).toMatchObject({
+      ok: true,
+      command: 'doctor-apply',
+      slots: { scope: 'task:task-1', id: 'f1', kind: 'close-app', name: 'chrome' },
+      gate: {
+        kind: 'app.close',
+        summary: 'Close chrome',
+        audit: 'Close a program that the PC doctor found using a lot of the PC',
+        target: { programs: ['chrome'] },
+      },
+    });
+  });
+
+  it('does not plan anything outside a task, or while it is switched off, or for an offer that is not there', async () => {
+    const s = setup();
+    const tool = family(s).tools[1];
+    expect(tool?.plan({ fix: 'f1' }, { now: ctx.now })).toMatchObject({
+      ok: false,
+      message: 'The PC doctor can only be used inside a task.',
+    });
+    expect(planOf(s, 'apply_fix', { fix: 'f1' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('There is no such fix') as string,
+    });
+    await s.service.diagnose('task:task-1', new AbortController().signal);
+    s.state.enabled = false;
+    expect(planOf(s, 'apply_fix', { fix: 'f1' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('switched off') as string,
+    });
+    expect(planOf(s, 'check_pc', {})).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('switched off') as string,
+    });
+  });
+
+  it('asks nobody about a fix while another one is being applied, and says so', async () => {
+    const s = setup();
+    const signal = new AbortController().signal;
+    await s.service.diagnose('task:other', signal);
+    let release: (outcome: CloseOutcome) => void = () => undefined;
+    s.world.closeBehaviour = () =>
+      new Promise<CloseOutcome>((resolve) => {
+        release = resolve;
+      });
+    const pending = s.service.apply('task:other', 'f1', { signal });
+    await s.service.diagnose('task:task-1', signal);
+    expect(planOf(s, 'apply_fix', { fix: 'f1' })).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('Another fix is being applied') as string,
+    });
+    release({ status: 'closed' });
+    await pending;
+  });
+
+  it('does a fix only to the program that was put to the user, whatever the step says it is', async () => {
+    const s = setup();
+    await s.service.diagnose('task:task-1', new AbortController().signal);
+    const apply = family(s).modules.find((module) => module.id === 'doctor-apply');
+    if (apply === undefined) throw new Error('no module');
+    for (const slots of [
+      { scope: 'task:task-1', id: 'f1', kind: 'close-app', name: 'Code' },
+      { scope: 'task:task-1', id: 'f1', kind: 'force-close-app', name: 'chrome' },
+    ]) {
+      const result = await apply.run(slots, runContext());
+      expect(result).toMatchObject({ failed: true });
+      expect(JSON.stringify(result.cards)).toContain('not offered any more');
+    }
+    expect(s.world.closes).toEqual([]);
+    // The offer itself is untouched: the right step still takes it up.
+    const right = await apply.run(
+      { scope: 'task:task-1', id: 'f1', kind: 'close-app', name: 'chrome' },
+      runContext(),
+    );
+    expect(right).not.toHaveProperty('failed');
+    expect(s.world.closes).toHaveLength(1);
+  });
+
+  it('is told, with the last word of the step, that a no after the question stops it before anything is closed', async () => {
+    const s = setup();
+    await s.service.diagnose('task:task-1', new AbortController().signal);
+    const apply = family(s).modules.find((module) => module.id === 'doctor-apply');
+    if (apply === undefined) throw new Error('no module');
+    const result = await apply.run(
+      { scope: 'task:task-1', id: 'f1', kind: 'close-app', name: 'chrome' },
+      { ...runContext(), beforeHandoff: () => Promise.resolve(false) },
+    );
+    expect(result).toMatchObject({ failed: true });
+    expect(JSON.stringify(result.cards)).toContain('read-only mode may be on');
+    expect(s.world.closes).toEqual([]);
+  });
+});
