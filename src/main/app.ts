@@ -61,6 +61,7 @@ import { Guardian } from './guardian/gate';
 import { wirePrivateSession } from './guardian/privateEffects';
 import { PrivateSession } from './guardian/privateSession';
 import { protectedPaths } from './guardian/protectedPaths';
+import { RollbackRegistry } from './guardian/rollback';
 import { auditGuardianSettings } from './guardian/settingsAudit';
 import { STOP_OPERATIONS } from './guardian/stopReport';
 import { createDiskFileSystem } from './hive/files/disk';
@@ -90,6 +91,7 @@ import { createNotesService, openNotesStore } from './services/notes';
 import { SecureKeys } from './services/secureKeys';
 import { SettingsStore } from './services/settingsStore';
 import { createTimersService, openTimersStore } from './services/timers';
+import { createUndoHandlers } from './services/undoHandlers';
 import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
@@ -656,12 +658,30 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   declineWhenBarHides({ assistant, confirmations });
+  // What an agent changed and can be put back (GU-18): kept in memory, put back only when the user asks in Settings > Guardian, held to read-only mode and to the protected
+  // places, written to the audit log, and forgotten with a private session. The effects that it can put back are those of the commands (the volume, the brightness, notes, timers).
+  const rollback = new RollbackRegistry({
+    handlers: () => createUndoHandlers(() => services),
+    audit: () => guardianCore.audit(),
+    readOnly: () => settings.get().guardian.readOnly,
+    protectedPaths: () => protectedRoots,
+    isPrivate: () => privateSession.isOn(),
+    stop,
+    now: Date.now,
+    newId: randomUUID,
+    logger,
+  });
+  rollback.onChange((list) => windows.send('settings', 'guardian:rollbacksChanged', list));
+  privateSession.onChange((on) => {
+    if (!on) rollback.forgetPrivate();
+  });
   registerGuardianHandlers({
     router,
     stop,
     preview: (input) => guardian.preview(input),
     audit: guardianCore.audit,
     privateSession,
+    rollback,
   });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
@@ -717,6 +737,7 @@ export function bootstrap(mainDir: string): AppContext {
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
+    rollback,
     drive: {
       desktop: screenEngine,
       // Which window is where, as Windows tells it: a step is asked about as the window it lands in, and Beekeeper's own

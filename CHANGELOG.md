@@ -249,6 +249,15 @@ All notable changes to Beekeeper are documented here. The format follows
   see. A memory that sets something (`my browser is Edge`) says so under its words, and when the new words no longer say it the page says that the
   memory is no longer used for that. The buttons are off in a private session. Built and tested against a simulated page: the look, an input
   method and a screen reader are for Windows, see ME-10 and UX-12 in `docs/WINDOWS-VERIFICATION.md`.
+- **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
+  a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
+  were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
+  button. Undo looks first that the thing is as the step left it, and leaves it alone when it was changed again since (by you or by something else); it is
+  refused in read-only mode, written to the audit log before it is done, ended by the emergency stop, done once and one at a time. A question about a step that
+  matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
+  of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends) and a change is
+  good for an hour (a day for notes and timers). Moved files have the same register and no adapter yet: the organiser of files that comes with HiveTools will use
+  it. Unit-tested with fakes and, for the effects, against a small simulated world; never run on Windows (see GU-18 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 

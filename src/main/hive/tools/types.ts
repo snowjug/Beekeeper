@@ -6,6 +6,8 @@
 import { z } from 'zod';
 import type { ConfirmAction } from '@shared/cards';
 import type { ActionKind } from '@shared/guardian/actions';
+import type { RollbackDataByKind, RollbackKind } from '@shared/guardian/rollback';
+import type { CommandServices } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
 import type { ToolSpec as ChatToolSpec } from '../../ai/chat';
 import type { HandedOver } from './ports';
@@ -15,6 +17,23 @@ export interface ToolContext {
   now: Date;
   /** The task the call belongs to, for the tools that must remember something from one call to the next. */
   taskId?: string;
+}
+
+/** What a step that was done leaves for the register of what can be undone: one kind of it, and the data that the kind takes to put the thing back. */
+export type Receipt = {
+  [K in RollbackKind]: { kind: K; data: RollbackDataByKind[K] };
+}[RollbackKind];
+
+/**
+ * How a step is put back (see `RollbackRegistry`). The state that the step is about to change is read BEFORE the step, and before the user is asked: the question says
+ * that the step can be undone only when that was read, so the sentence is a promise that the tool can keep. The receipt is read AFTER the step, from the state as it is then,
+ * and is what the register keeps. Both are reads: they change nothing, they take the services as the commands do, and a failure of either only means that there is no undo.
+ */
+export interface ToolUndo<B = unknown> {
+  /** What the step will change, as it is now, or null when it cannot be read or there is nothing for the step to change. */
+  before(services: CommandServices, signal: AbortSignal): Promise<B | null>;
+  /** The receipt of the step that was done, or null when it cannot be told (it changed nothing, or what it changed cannot be told apart from what else changed). */
+  receipt(before: B, services: CommandServices, signal: AbortSignal): Promise<Receipt | null>;
 }
 
 export type ToolPlan =
@@ -54,6 +73,11 @@ export type ToolPlan =
        * (a window with its controls, a page of words): never more than a bound that the executor keeps, whatever is asked.
        */
       observationChars?: number;
+      /**
+       * How the step is put back, for a step that changes something that Beekeeper can undo: see `ToolUndo`. A tool that has it is asked to read what the step changes
+       * before the question is put, and the question says that the step can be undone only when that was read.
+       */
+      undo?: ToolUndo;
     }
   | { ok: false; message: string };
 

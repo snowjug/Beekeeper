@@ -30,6 +30,7 @@ import type { FilePort, HandlerPort, MailPort } from '../tools/ports';
 import { Toolbox } from '../tools/toolbox';
 import { budgetFromSettings } from './budget';
 import { StillTakenOver, TaskManager, type StartResult, type TaskGate } from './manager';
+import type { RollbackRegistry } from '../../guardian/rollback';
 import { PLAN_OPTIONS } from './planner';
 import { plannerPrompt } from './prompt';
 
@@ -78,6 +79,11 @@ export interface QueenDeps {
     /** Waits, for the screen tools (the screen needs a moment to show what a step did). Default: really waits. */
     sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   };
+  /**
+   * The register of what can be undone (GU-18): the steps whose tools say how they are put back (the volume, the brightness, notes, timers) read what they change before the
+   * question is put and leave a receipt in it, and the questions say that such a step can be undone. Without it nothing of that is done.
+   */
+  rollback?: Pick<RollbackRegistry, 'record'>;
   /** What the commands run on (the system, notes, timers), as they are right now. */
   services: () => CommandServices;
   commandSettings: () => CommandSettings;
@@ -261,6 +267,7 @@ export function createQueen(deps: QueenDeps): Queen {
     newId: deps.newId,
     now: clock,
     ...(deps.handlers === undefined ? {} : { handlers: deps.handlers }),
+    ...(deps.rollback === undefined ? {} : { rollback: deps.rollback }),
   });
 
   const manager = new TaskManager({

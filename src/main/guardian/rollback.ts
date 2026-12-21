@@ -27,6 +27,8 @@ import {
   type RollbackSpec,
   type RollbackState,
   type RollbackView,
+  type UndoRefusal,
+  type UndoResult,
 } from '@shared/guardian/rollback';
 import type { Logger } from '@shared/logger';
 import { checkPath } from './policy';
@@ -67,22 +69,7 @@ export interface RollbackDeps {
   max?: number;
 }
 
-export type UndoRefusal =
-  | 'unknown'
-  | 'busy'
-  | 'already-undone'
-  | 'expired'
-  | 'read-only'
-  | 'protected'
-  | 'invalid'
-  | 'unavailable'
-  | 'stale'
-  | 'failed'
-  | 'stopped';
-
-export type UndoResult =
-  | { ok: true; entry: RollbackView; said: string }
-  | { ok: false; reason: UndoRefusal; message: string; entry?: RollbackView };
+export type { UndoRefusal, UndoResult };
 
 export interface RecordInput<K extends RollbackKind = RollbackKind> {
   kind: K;

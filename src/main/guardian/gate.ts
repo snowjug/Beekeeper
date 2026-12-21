@@ -7,7 +7,13 @@
  */
 import { randomBytes } from 'node:crypto';
 import { failureForLog } from '@shared/failure';
-import { riskRank, type ActionKind, type Capability, type Risk } from '@shared/guardian/actions';
+import {
+  riskRank,
+  isActionKind,
+  type ActionKind,
+  type Capability,
+  type Risk,
+} from '@shared/guardian/actions';
 import type { AuditRecord } from '@shared/guardian/audit';
 import {
   DECISION_MESSAGES,
@@ -18,6 +24,7 @@ import {
   type DecisionCode,
   type GuardianSettings,
 } from '@shared/guardian/policy';
+import { undoSentence } from '@shared/guardian/rollback';
 import { hasUnseen, singleLine, singleLineCut, singleLineEnds } from '@shared/guardian/text';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { AuditSink } from './audit';
@@ -44,6 +51,8 @@ export interface GateRequest {
   detail?: string;
   /** The detail is the whole of what the step does (the text of a note): see `GateRequestSchema`. */
   detailIsWhole?: true;
+  /** The tool holds what it takes to put the step back, as it read the state before the step: see `GateRequestSchema`. */
+  undoable?: true;
   /** The highest risk that the step may be decided at (a step of a workflow): see `GateRequestSchema`. */
   ceiling?: Risk;
   target?: ActionTarget;
@@ -216,17 +225,24 @@ function saidEverything(asked: Decision, now: Decision): boolean {
 }
 
 /** What Guardian itself says in a question: it comes first and whole. */
-function saysOf(decision: Decision): string {
+function saysOf(decision: Decision, undo?: string): string {
   return [
     decision.message,
     ...decision.warnings,
     ...(decision.capability === undefined ? [] : [CAPABILITY_NOTES[decision.capability]]),
+    ...(undo === undefined ? [] : [undo]),
   ].join(' ');
 }
 
+/** The sentence about undoing that the question of a step carries, if it has one (see `undoSentence`): the kind was checked by the policy before a question is asked. */
+function undoLineOf(action: ActionRequest): string | undefined {
+  if (!isActionKind(action.kind)) return undefined;
+  return undoSentence(action.kind, { recorded: action.undoable === true }) ?? undefined;
+}
+
 /** How many characters of what the tool says of the step the question has room for: what is left of the question under what Guardian itself says. */
-function roomFor(decision: Decision): number {
-  return DETAIL_CHARS - Array.from(saysOf(decision)).length - 1;
+function roomFor(decision: Decision, undo?: string): number {
+  return DETAIL_CHARS - Array.from(saysOf(decision, undo)).length - 1;
 }
 
 /**
@@ -241,7 +257,9 @@ function cannotShowWhole(
 ): 'unseen-text' | 'too-long-to-show' | null {
   if (action.detail === undefined || action.detailIsWhole !== true) return null;
   if (hasUnseen(action.detail)) return 'unseen-text';
-  return singleLineCut(action.detail, roomFor(decision)).cut ? 'too-long-to-show' : null;
+  return singleLineCut(action.detail, roomFor(decision, undoLineOf(action))).cut
+    ? 'too-long-to-show'
+    : null;
 }
 
 function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
@@ -255,10 +273,12 @@ function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
       danger: false,
     };
   }
-  // What Guardian itself says comes first and whole. What the tool says of the step takes the room that is left, and a
-  // text that is longer than that is cut in the middle: its end is what a long text can hide a request in.
-  const says = saysOf(decision);
-  const room = roomFor(decision);
+  // What Guardian itself says comes first and whole, and whether the step can be undone is part of it. What the tool says of the
+  // step takes the room that is left, and a text that is longer than that is cut in the middle: its end is what a long text can
+  // hide a request in.
+  const undo = undoLineOf(action);
+  const says = saysOf(decision, undo);
+  const room = roomFor(decision, undo);
   const detail = [
     says,
     ...(action.detail === undefined ? [] : [singleLineEnds(action.detail, room)]),
