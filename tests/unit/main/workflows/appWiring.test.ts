@@ -104,7 +104,7 @@ describe('app.ts puts the workflows in', () => {
     expect(callsOf('privateSession.onChange')).toContainEqual(['() => workflows.modeChanged()']);
   });
 
-  it('tells them of every change of their two switches, whichever path made it: from the one place where settings are applied', () => {
+  it('tells them of every change of the switch that lets them run, and tells only the history of a change of the switch of the history, whichever path made it: from the one place where settings are applied', () => {
     const told = everyNode(app).filter(
       (node): node is ts.IfStatement =>
         ts.isIfStatement(node) &&
@@ -112,9 +112,19 @@ describe('app.ts puts the workflows in', () => {
         node.thenStatement.getText(app).includes('workflows.modeChanged()'),
     );
     expect(told).toHaveLength(1);
-    const condition = told[0]?.expression.getText(app) ?? '';
-    expect(condition).toContain('next.workflows.enabled !== previous.workflows.enabled');
-    expect(condition).toContain('next.workflows.history !== previous.workflows.history');
+    expect(told[0]?.expression.getText(app)).toBe(
+      'next.workflows.enabled !== previous.workflows.enabled',
+    );
+    // c-cor 150024 F1 [P1]: the switch of the history is the other branch of the same statement, and it is told to the history alone.
+    const other = told[0]?.elseStatement;
+    if (other === undefined || !ts.isIfStatement(other)) {
+      throw new Error('The switch of the history is not the other branch of the statement.');
+    }
+    expect(other.expression.getText(app)).toBe(
+      'next.workflows.history !== previous.workflows.history',
+    );
+    expect(other.thenStatement.getText(app)).toContain('workflows.historyChanged()');
+    expect(other.thenStatement.getText(app)).not.toContain('modeChanged');
   });
 
   it('registers them with the emergency stop, so that Esc and "stop" close the window in which a workflow is being confirmed', () => {

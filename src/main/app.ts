@@ -879,12 +879,12 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
-    // The same for the workflows, which also have a switch of the history that a run is kept by.
-    if (
-      next.workflows.enabled !== previous.workflows.enabled ||
-      next.workflows.history !== previous.workflows.history
-    ) {
+    // The same for the workflows. The switch that lets them run, or keep a task, closes the window that is open and takes back what waits; the switch of the history of the runs is told to the history alone, for it
+    // changes nothing of what may be run or kept (a task that finished well stays to be kept, and a keep that is being asked about goes on).
+    if (next.workflows.enabled !== previous.workflows.enabled) {
       workflows.modeChanged();
+    } else if (next.workflows.history !== previous.workflows.history) {
+      workflows.historyChanged();
     }
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
