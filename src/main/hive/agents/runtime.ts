@@ -40,6 +40,7 @@ import type { StepOutcome, ToolRunner } from '../tools/executor';
 import type { Toolbox } from '../tools/toolbox';
 import { describeArgsProblem } from '../tools/types';
 import { DELEGATE, delegateArgs, MAX_NOTE_CHARS } from './delegate';
+import { TaskContext, mayRead, type ContextResult } from './context';
 import { agentPrompt, briefingOf } from './prompt';
 
 /** The most parts of one task that are handed over, whatever the bees did with them. */
@@ -108,6 +109,8 @@ interface Counted {
   childCalls: number;
   busy: boolean;
   counts: Map<string, number>;
+  /** What the bees of this run found, for the Queen to pass on by name. */
+  context: TaskContext;
 }
 
 /** One part that is handed over: the bee, its tools, who it is in this task, the note, and what it may spend. */
@@ -118,6 +121,8 @@ interface Part {
   id: string;
   note: string;
   budget: PlanBudget;
+  /** The answers of earlier bees that the planner named, as they were kept: given to this bee as data. */
+  inputs: readonly ContextResult[];
   memory?: Memory;
 }
 
@@ -152,6 +157,11 @@ function stateOf(result: PlanResult): AgentState {
   return result.state === 'succeeded' ? 'done' : result.state === 'failed' ? 'failed' : 'stopped';
 }
 
+/** What a bee answered, as it is kept and told: plain words on one line, without what a person cannot see, cut to what the Queen is told. */
+function cleanAnswer(answer: string): string {
+  return singleLine(stripHidden(answer), MAX_ANSWER_CHARS);
+}
+
 /** The memories for the Memory Bee, or nothing; a memory that cannot be read is no memory. */
 async function memoryOf(memory: Memory | undefined, logger: Logger): Promise<string | undefined> {
   if (memory === undefined) return undefined;
@@ -177,7 +187,13 @@ export class AgentRuntime {
 
   /** The handler of `delegate` for one run of the Queen: it keeps what is counted for that run (how many parts, how many tool calls) and nothing outlives the run. */
   forRun(run: DelegationRun): (call: ToolCall, signal: AbortSignal) => Promise<StepOutcome> {
-    const counted: Counted = { delegations: 0, childCalls: 0, busy: false, counts: new Map() };
+    const counted: Counted = {
+      delegations: 0,
+      childCalls: 0,
+      busy: false,
+      counts: new Map(),
+      context: new TaskContext(),
+    };
     return async (call, signal) => {
       if (!this.deps.enabled()) return refused(OFF);
       if (signal.aborted) return stopped('The bee');
@@ -229,6 +245,10 @@ export class AgentRuntime {
       return refused('The tool calls of this task are spent, so no bee can be asked for more.');
     }
 
+    // The answers that the planner passes on by name must be there, and the bee must be one that may be given them: found out before anything is spent, and said in words of ours.
+    const inputs = this.inputsOf(counted.context, role, parsed.data.inputs ?? []);
+    if ('status' in inputs) return inputs;
+
     // The Memory Bee is given the memories and nothing else: with none that match, there is nothing for it to say, and no model is asked.
     if (role.id === 'memory' && (await memoryOf(run.memory, this.deps.logger)) === undefined) {
       if (signal.aborted) return stopped(role.name);
@@ -251,6 +271,7 @@ export class AgentRuntime {
       kit,
       id: `${role.id}-${number}`,
       note,
+      inputs: inputs.results,
       budget: {
         maxSteps: role.budget.maxSteps,
         maxToolCalls: calls,
@@ -258,6 +279,30 @@ export class AgentRuntime {
       },
       ...(role.id === 'memory' && run.memory !== undefined ? { memory: run.memory } : {}),
     };
+  }
+
+  /** The answers that the planner named, in the order that it named them and each once, or the refusal that says why not (words of ours: nothing of what was found is in it). */
+  private inputsOf(
+    context: TaskContext,
+    role: AgentRole,
+    names: readonly string[],
+  ): { results: ContextResult[] } | StepOutcome {
+    const results: ContextResult[] = [];
+    for (const name of new Set(names)) {
+      const found = context.get(name);
+      if (found === undefined) {
+        return refused(
+          `There is no answer called ${name}. Answers are named after the bee that gave them, such as scout-1, and only those of this task can be passed on.`,
+        );
+      }
+      if (!mayRead(role, found)) {
+        return refused(
+          `The ${role.name} works with the internet, so it is not given what another bee found on this PC. Say what it needs in the note, in your own words.`,
+        );
+      }
+      results.push(found);
+    }
+    return { results };
   }
 
   private async work(
@@ -331,7 +376,20 @@ export class AgentRuntime {
         {
           system: agentPrompt(role, this.deps.now()),
           instruction: run.request().slice(0, MAX_REQUEST_CHARS),
-          briefing: briefingOf(part.note),
+          briefing: briefingOf(
+            part.note,
+            // What an earlier bee said, as this bee's own block of data: its words are scanned again here, as any text that a bee reads is.
+            part.inputs.map(
+              (found) =>
+                `The ${found.name} ${found.ok ? 'finished its part' : 'could not finish its part'}; what it said:\n${
+                  child.observe(found.text, {
+                    source: 'tool',
+                    label: `the answer of the ${found.name}`,
+                    maxChars: MAX_ANSWER_CHARS,
+                  }).text
+                }`,
+            ),
+          ),
           budget: part.budget,
           options,
           ...(part.memory === undefined ? {} : { memory: part.memory }),
@@ -348,6 +406,17 @@ export class AgentRuntime {
       child.cancel('ui');
     }
     counted.childCalls += result.toolCalls;
+    // What it said is kept for the Queen to pass on by name: what a bee that was stopped had not finished saying is not.
+    if (result.state !== 'cancelled') {
+      counted.context.put({
+        id,
+        role: role.id,
+        name: role.name,
+        ok: result.state === 'succeeded',
+        text: cleanAnswer(result.answer),
+        network: role.network,
+      });
+    }
     try {
       child.end(
         result.state === 'succeeded' ? 'ok' : result.state === 'failed' ? 'failed' : 'cancelled',
@@ -359,13 +428,14 @@ export class AgentRuntime {
       );
     }
     run.emit({ type: 'agent-finished', id, state: stateOf(result) });
-    return this.answerOf(run, role, result, steps, acted);
+    return this.answerOf(run, role, id, result, steps, acted);
   }
 
   /** What the Queen is told of a bee's part: its answer as data, in an untrusted block that is scanned (a finding taints the request), and how it went in fixed words. */
   private answerOf(
     run: DelegationRun,
     role: AgentRole,
+    id: string,
     result: PlanResult,
     steps: number,
     acted: boolean,
@@ -373,7 +443,7 @@ export class AgentRuntime {
     if (result.state === 'cancelled') {
       return outcome('stopped', `${role.name}: stopped`, 'The user stopped the task.', acted);
     }
-    const block = run.task.observe(singleLine(stripHidden(result.answer), MAX_ANSWER_CHARS), {
+    const block = run.task.observe(cleanAnswer(result.answer), {
       source: 'tool',
       label: role.id,
       maxChars: MAX_ANSWER_CHARS,
@@ -383,14 +453,14 @@ export class AgentRuntime {
       return outcome(
         'failed',
         `${role.name} could not finish`,
-        `The ${role.name} could not finish its part (${taken}). It said:\n${block}`,
+        `The ${role.name} could not finish its part (${taken}). Its answer is called ${id}. It said:\n${block}`,
         acted,
       );
     }
     return outcome(
       'done',
       `${role.name} finished`,
-      `The ${role.name} finished its part (${taken}). It said:\n${block}`,
+      `The ${role.name} finished its part (${taken}). Its answer is called ${id}. It said:\n${block}`,
       acted,
     );
   }

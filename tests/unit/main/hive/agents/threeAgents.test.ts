@@ -193,6 +193,68 @@ describe('a task that is not split', () => {
   });
 });
 
+describe('a part that depends on an earlier part', () => {
+  it('is handed the answer of the earlier bee by its name, exactly as it was said, and the Queen is told the name', async () => {
+    const w = queenWorld({
+      turns: [
+        asks('delegate', { bee: 'scout', note: 'Find the weather in Paris for today.' }),
+        asks('get_weather', { place: 'Paris' }),
+        says('Paris is 18 degrees and partly cloudy.'),
+        asks(
+          'delegate',
+          {
+            bee: 'worker',
+            note: 'Set a reminder at 8:00 that says what the weather is.',
+            inputs: ['scout-1'],
+          },
+          'call-2',
+        ),
+        asks('set_reminder', { text: 'Weather: 18 degrees', at: '2026-11-11T08:00:00' }),
+        says('The reminder is set.'),
+        says('The weather is 18 degrees and the reminder is set for 8:00.'),
+      ],
+    });
+
+    const view = await w.say('Check the weather in Paris and remind me about it at 8:00.');
+
+    expect(view.state).toBe('succeeded');
+    expect(view.agents?.map((agent) => [agent.id, agent.state])).toEqual([
+      ['scout-1', 'done'],
+      ['worker-1', 'done'],
+    ]);
+    // The Queen was told the name of the first answer, and the Worker Bee is given what the Scout Bee said, in a block of its own.
+    expect(textOf(w.requests[3]?.messages.at(-1))).toContain('Its answer is called scout-1.');
+    const briefing = textOf(w.requests[4]?.messages[2]);
+    expect(briefing).toContain('Paris is 18 degrees and partly cloudy.');
+    expect(briefing).toContain('label="the answer of the Scout Bee"');
+    expect(textOf(w.requests[0]?.messages[0])).toContain('name that answer in "inputs"');
+  });
+
+  it('is refused for a bee that goes on the internet when the answer is what another bee found on this PC, and the Queen is told so', async () => {
+    const w = queenWorld({
+      turns: [
+        asks('delegate', { bee: 'worker', note: 'List my timers.' }),
+        says('You have no timers.'),
+        asks(
+          'delegate',
+          { bee: 'scout', note: 'Look up the weather where the user is.', inputs: ['worker-1'] },
+          'call-2',
+        ),
+        says('I will look it up myself.'),
+      ],
+    });
+
+    const view = await w.say('What is the weather where I am?');
+
+    expect(view.steps.map((step) => [step.agent ?? 'queen', step.state])).toEqual([
+      ['queen', 'done'],
+      ['queen', 'refused'],
+    ]);
+    expect(textOf(w.requests[3]?.messages.at(-1))).toContain('works with the internet');
+    expect(view.agents?.map((agent) => agent.id)).toEqual(['worker-1']);
+  });
+});
+
 describe('the bees, until the user lets them help', () => {
   it('are not there by default: no tool to hand a part over, no word about bees to the model, and a call for it is refused', async () => {
     const w = queenWorld({

@@ -946,6 +946,14 @@ architecture is built around "renderers cannot do anything the main process has 
   yes. It asks the models that the user set up, held to the same settings as the planner ("Keep questions on this PC", the spending limit, and the memories: when a model of the
   task was given them, what it is asked carries them (`memoryDerived`), so that it goes only to a model that may have them). It is asked only when there are the user's words to hold
   the step against: a task of a workflow, which the user approved as a whole, has none.
+- **What a bee found is passed on by name, as data, and never to a bee that goes on the internet if it was found on this PC (AG-10, AG-12).** `src/main/hive/agents/context.ts` keeps
+  the answers of the bees of one run of the Queen (`TaskContext`, made by `forRun`): at most eight, as plain words cut to 1,500 characters and cleaned of what a person cannot see,
+  in memory, gone with the task and never written down. `delegate` takes up to three names (`inputs`, each of the shape `scout-1`, checked against a pattern and looked up, and
+  used for nothing else), and a bee is given the answer that a name stands for in a block that its own task made (a random boundary, the same scan for orders as for any text that
+  a bee reads, a finding taints the whole request) under words that say that it is data; what a bee that was stopped had not finished saying is not kept. The rule that keeps what
+  is learned outside apart from what is known on this PC (no bee has both kits) holds here too, in code: a bee whose role has the internet is given only what a bee that has it found
+  (`mayRead`), so the Scout Bee cannot be handed the Worker Bee's file names or the Memory Bee's memories whatever the Queen asks, and the refusal is in words of ours and says nothing
+  of what was found. Nothing is passed unless the Queen names it, and nothing outside the task can be named.
 
 ## Dependencies
 
