@@ -106,20 +106,27 @@ function standsIn(literal: string, text: string): boolean {
   }
 }
 
-/** A number, as the user would have written it: it stands in their words as a whole number (not the end of a longer one, not a part of a decimal). */
+/** The last and the first character of a text, by code point (a letter of the astral planes is one character). */
+const lastCharacter = (text: string): string | undefined => Array.from(text.slice(-2)).at(-1);
+const firstCharacter = (text: string): string | undefined => Array.from(text.slice(0, 2))[0];
+
+/**
+ * A number, as the user would have written it: it stands in their words as a whole token of digits, with no letter, digit or underscore against it (`100` is not the end of `App100`, nor the start
+ * of `100app`, nor the `5` of `5th`), not the end of a longer number or of a decimal or of a range or of a thousands group (`2.5`, `2-5`, `1,000`), and not the start of one.
+ */
 function numberStandsIn(value: number, text: string): boolean {
   const written = String(value);
   for (let from = 0; ;) {
     const at = text.indexOf(written, from);
     if (at < 0) return false;
-    const before = text[at - 1];
-    const after = text[at + written.length];
-    const afterNext = text[at + written.length + 1];
-    const clearBefore = before === undefined || !/[0-9.,-]/.test(before);
+    const before = lastCharacter(text.slice(0, at));
+    const after = firstCharacter(text.slice(at + written.length));
+    const afterNext = firstCharacter(text.slice(at + written.length + 1));
+    const clearBefore = before === undefined || !/[\p{L}\p{N}_.,-]/u.test(before);
     const clearAfter =
       after === undefined ||
-      (!/[0-9]/.test(after) &&
-        !(after === '.' && afterNext !== undefined && /[0-9]/.test(afterNext)));
+      (!/[\p{L}\p{N}_]/u.test(after) &&
+        !((after === '.' || after === ',') && afterNext !== undefined && /\p{N}/u.test(afterNext)));
     if (clearBefore && clearAfter) return true;
     from = at + 1;
   }

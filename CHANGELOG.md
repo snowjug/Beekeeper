@@ -370,6 +370,9 @@ All notable changes to Beekeeper are documented here. The format follows
   looked through), after the virama of an Indic script and before a letter of it, and between two letters of the Arabic script (a vowel sign on the first is looked through); anywhere else, two letters of Latin,
   two digits, two ideographs, it is a character that is not seen and the note is refused with `unseen-text`. A test holds every pair of printable characters of ASCII with each joiner between them, and the
   writing that needs them (emoji of several with a skin tone or a flag, Persian, Arabic, Hindi, Sinhala).
+- **A number is the user's own only as a whole token of digits.** A number that stood in the user's words as the end or the start of an identifier (`100` in `App100` or `100app`, the `5` of `5th`, `v2`, `file_100`)
+  or as the start of a thousands group (`1` in `1,000`) was taken for what they said, so that a saved task could carry a volume that nobody asked for with no literal to confirm, and be offered on a schedule. A number
+  stands in their words now only when no letter, digit or underscore is against it and it is not a part of a longer number, a decimal, a range or a thousands group. Nothing offers workflows yet: the draft is not wired.
 - **A workflow that was imported is asked about, literal by literal, whatever its file says.** A file of a workflow may say that a model copied none of its literals (`derived` is empty), and the review then
   asked about none of them, so that a file could carry any text or number into a step with nothing for the user to confirm. In an imported workflow every text and number of every step is now asked about, in
   lists and objects too (a parameter, a flag and a null are not), and the file's own list is not read. Nothing offers workflows yet: the review is not wired.
