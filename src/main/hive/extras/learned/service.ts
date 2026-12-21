@@ -1,7 +1,8 @@
 /**
  * What Beekeeper learned, as the rest of the program and the page of the settings use it: the sealed document (`SealedStore`) with the changes that are made to it. A change that the
  * program makes on its own is a `record` (refused while learning is off and in a private session, and not made when its ticket is stale); a change that the page asks for is an `edit`
- * (refused in a private session, and not when learning is off: the page may forget what is no longer used).
+ * (refused in a private session, and not when learning is off: the page may forget what is no longer used), and a forget of a part is a `forgetSome`, which as forgetting all does voids
+ * what was begun before it.
  */
 import {
   learnedViewOf,
@@ -69,11 +70,11 @@ export class LearnedService {
     );
   }
 
-  /** Forgets the outcomes of tasks, the counters of use, or everything. */
+  /** Forgets the outcomes of tasks, the counters of use, or everything. What was begun before it (a task that has not ended, an app that is being started) is not recorded after it. */
   async forget(what: 'outcomes' | 'usage' | 'all'): Promise<LearnedResult> {
     if (what === 'all') return resultOf(await this.store.forgetAll());
     return resultOf(
-      await this.store.edit((file) => {
+      await this.store.forgetSome((file) => {
         const next: LearnedFile =
           what === 'outcomes' ? { ...file, outcomes: [] } : { ...file, ...noUsage() };
         return JSON.stringify(next) === JSON.stringify(file)
@@ -83,10 +84,10 @@ export class LearnedService {
     );
   }
 
-  /** Forgets one app or one folder that is counted. A thing that is not counted any more (it was forgotten somewhere else) is told as `not-found`. */
+  /** Forgets one app or one folder that is counted, and, as `forget` does, voids what was begun before it. A thing that is not counted any more (it was forgotten somewhere else) is told as `not-found`. */
   async forgetItem(item: ForgottenItem): Promise<LearnedResult> {
     return resultOf(
-      await this.store.edit((file) => {
+      await this.store.forgetSome((file) => {
         const parts = usageOf(file);
         const left = item.part === 'app' ? withoutApp(parts, item) : withoutFolder(parts, item);
         return left === null

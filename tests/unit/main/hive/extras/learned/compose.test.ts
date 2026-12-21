@@ -59,7 +59,12 @@ const BATTERY = [
 
 function world(
   turns: readonly (typeof BATTERY)[number][] = BATTERY,
-  over: { files?: FakeFiles; secret?: SecretCipher & { signedIn: boolean } } = {},
+  over: {
+    files?: FakeFiles;
+    secret?: SecretCipher & { signedIn: boolean };
+    /** What the user answers to a question of Guardian: none leaves it open, and the task waits. */
+    autoAnswer?: 'approved' | 'declined' | null;
+  } = {},
 ) {
   electron.handlers.clear();
   const files = over.files ?? new FakeFiles();
@@ -67,7 +72,10 @@ function world(
   const mode = { enabled: false, isPrivate: false };
   const told: LearnedView[] = [];
   const logger = createFakeLogger();
-  const built = buildQueen({ turns });
+  const built = buildQueen({
+    turns,
+    ...(over.autoAnswer === undefined ? {} : { autoAnswer: over.autoAnswer }),
+  });
   const learned: Learned = createLearned({
     dir: 'learned',
     secret,
@@ -531,5 +539,76 @@ describe('what Beekeeper learns of the apps and the folders, put together', () =
     });
     mode.isPrivate = false;
     expect((await view()).usage.apps.map((one) => one.key)).toEqual(['notes']);
+  });
+});
+
+async function until(condition: () => boolean): Promise<void> {
+  for (let at = 0; at < 400; at += 1) {
+    if (condition()) return;
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error('what the test waited for did not happen');
+}
+
+describe('forgetting a part of what was learned, while something that is counted is under way', () => {
+  const MAIL = [
+    [call('compose_email', { to: 'mum@example.com', subject: 'Hi', body: 'Hello mum' }, 'a'), done],
+    [text('The draft is written.'), done],
+    // The task that is asked for after the forget.
+    [call('get_battery', {}, 'b'), done],
+    [text('The battery is fine.'), done],
+  ] as const;
+  const NOTES = { key: 'notes', name: 'Notes', kind: 'shortcut' };
+
+  it('does not record a task that began before the user forgot how tasks ended, and records the next one', async () => {
+    const { mode, learned, ask, view, built } = world(MAIL, { autoAnswer: null });
+    mode.enabled = true;
+    built.queen.port.start('write to mum');
+    // The task waits for the user to answer Guardian.
+    await until(() => built.approvals.asked.length === 1);
+    expect(await ask('settings', 'learned:forget', { what: 'outcomes', confirm: true })).toEqual({
+      ok: true,
+    });
+    built.approvals.asked[0]?.answer('approved');
+    await built.queen.manager.idle();
+    await learned.idle();
+    expect((await view()).outcomes.total).toBe(0);
+
+    // A task that begins after the forget is recorded as it always was.
+    built.queen.port.start('how is the battery');
+    await built.queen.manager.idle();
+    await learned.idle();
+    expect((await view()).outcomes.total).toBe(1);
+  });
+
+  it('does not bring back an app that was being started when the user forgot it, nor a folder that was being opened when the user forgot what was counted', async () => {
+    const { mode, learned, ask, view } = world();
+    mode.enabled = true;
+    learned.usage.appOpened(learned.usage.begin(), NOTES);
+    learned.usage.folderUsed(learned.usage.begin(), 'C:\\Users\\Me\\Documents\\Home');
+    await learned.idle();
+    expect(await view()).toMatchObject({ usage: { appTotal: 1, folderTotal: 1 } });
+
+    const starting = learned.usage.begin();
+    expect(
+      await ask('settings', 'learned:forgetItem', { part: 'app', key: 'notes', kind: 'shortcut' }),
+    ).toEqual({ ok: true });
+    // The app was started before the forget, and its start is over after it.
+    learned.usage.appOpened(starting, NOTES);
+    await learned.idle();
+    expect((await view()).usage.appTotal).toBe(0);
+
+    const opening = learned.usage.begin();
+    expect(await ask('settings', 'learned:forget', { what: 'usage', confirm: true })).toEqual({
+      ok: true,
+    });
+    learned.usage.folderUsed(opening, 'C:\\Users\\Me\\Documents\\Home');
+    await learned.idle();
+    expect((await view()).usage).toMatchObject({ appTotal: 0, folderTotal: 0 });
+
+    // What begins after the forget is counted as it always was.
+    learned.usage.appOpened(learned.usage.begin(), NOTES);
+    await learned.idle();
+    expect((await view()).usage.appTotal).toBe(1);
   });
 });

@@ -60,7 +60,7 @@ another PC) is left as it is and put aside, never deleted, when you start fresh,
 The same switch makes Beekeeper count how you use apps and folders. When you ask the bar to open an app it counts the app (its name, how many times and when), and when it asks which of a few
 apps you meant and you press one, it counts the words that you had said (letters and digits, 30 at most) with the app. When it opens a file that it found, or shows one in File Explorer, it counts
 the folder of the file, only below your Documents, Desktop, Downloads or Pictures and by the names of the folders below that place (six at most): never the path of your profile, never the name of
-the file, and a folder that was counted is never opened again from what is kept. A task of the Queen counts no app. A name that looks like a password or a key is not counted. The counts are used for
+the file, and a folder that was counted is never opened again from what is kept. A task of the Queen counts no app. A name that looks like a password or a key is not counted. An app that is being started, or a file that is being opened, when you forget is not counted after it. The counts are used for
 one thing: when Beekeeper asks which app you meant, the app that you opened most (at least twice) is listed first. They are listed in Settings > Memory, where each app and folder can be forgotten, or all
 of them, and they are held to the rules of the record of tasks: the same encrypted file, nothing in a private session, nothing sent, nothing in a log, an audit entry or the history.
 

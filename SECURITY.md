@@ -113,7 +113,7 @@ architecture is built around "renderers cannot do anything the main process has 
   exists, so a label is never kept: it is looked up among the names of the tools that the toolbox knows, and a label that is not one of them is dropped (a model that calls
   `format c`, `constructor` or a sentence leaves nothing in the record but a count of steps). The request, the answer, the model, the notice, the warning and the detail of a step are
   never read by the recorder. A task is recorded when it ends, once, under a ticket that was taken when it was admitted: the ticket is the epoch of the store, which goes up when the
-  switch or the private session changes and the moment that an erase is asked for (and not when it gets its turn), so that a private session that began and ended while the task
+  switch or the private session changes and the moment that a forget (of all of it, of a part of it or of one thing in it) or an erase is asked for (and not when it gets its turn), so that a private session that began and ended while the task
   ran, a switch that was turned off and on, or a forget, makes the record stale and it is not made (the task's own mark of being private is taint, and says nothing of a session that
   overlapped it); the ticket is asked again at the turn of the change and right before each file, the key included, is put in place, as the private session and the switch are. The program's own
   changes (`record`) are refused while the switch is off or a private session is on; the page's (`edit`: forget) are refused in a private session and not when the switch is off. The
