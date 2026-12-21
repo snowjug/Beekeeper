@@ -93,6 +93,8 @@ function setup(
     runTool?: ToolRunner;
     budget?: Partial<PlanBudget>;
     isPrivate?: boolean;
+    /** Whether workflows are on, which is whether what a task did is kept for a draft: on, unless a test says that it is not, or that the manager is not told at all. */
+    capture?: boolean | 'unwired';
     keep?: number;
     memory?: (instruction: string) => string | undefined | Promise<string | undefined>;
   } = {},
@@ -103,6 +105,8 @@ function setup(
   const clock = { now: 1_000_000 };
   // The private session, as the user switches it: Guardian and the manager are told the same thing.
   const session = { on: options.isPrivate ?? false };
+  // The switch of the workflows, as the user turns it.
+  const capturing = { on: options.capture !== false };
   const storage = new MemoryAuditStorage();
   const audit = new AuditLog({ storage, now: () => clock.now });
   const stop = new EmergencyStop();
@@ -158,6 +162,7 @@ function setup(
     budget: () => ({ ...DEFAULT_BUDGET, ...options.budget }),
     now: () => clock.now,
     isPrivate: () => session.on,
+    ...(options.capture === 'unwired' ? {} : { capture: () => capturing.on }),
     resumeScreen,
     ...(options.keep === undefined ? {} : { keep: options.keep }),
     ...(options.memory === undefined ? {} : { memory: options.memory }),
@@ -197,6 +202,7 @@ function setup(
     begin,
     resumeScreen,
     session,
+    capturing,
   };
 }
 
@@ -2396,5 +2402,100 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
 
     expect(manager.list()).toEqual([]);
     expect(manager.recordOf(id)).toBeNull();
+  });
+
+  // The critique of the design of P6-F, item 7: what a task did was kept whether workflows were on or not, and a private session that overlapped a task, without a word said to it, did not stop it.
+  describe('only while workflows are on, and never across a change of the switch or of the private session', () => {
+    const TURNS = [
+      [call('open_app', { value: 'word' }, 'a'), done],
+      [text('Done.'), done],
+    ] as const;
+
+    async function finished(options: Parameters<typeof setup>[0] = {}) {
+      const world = setup({ turns: TURNS, ...options });
+      const id = world.begin('open word');
+      await tick();
+      return { ...world, id };
+    }
+
+    it('keeps nothing of a task that was admitted while workflows were off, and turning them on later does not bring it back', async () => {
+      const { manager, heldAt, capturing, id } = await finished({ capture: false });
+      capturing.on = true;
+      heldAt(0).release();
+      await manager.idle();
+
+      expect(manager.list()[0]).toMatchObject({ id, state: 'succeeded' });
+      expect(manager.recordOf(id)).toBeNull();
+    });
+
+    it('keeps nothing when the manager is not told whether workflows are on: they are off until they are wired', async () => {
+      const { manager, heldAt, id } = await finished({ capture: 'unwired' });
+      heldAt(0).release();
+      await manager.idle();
+
+      expect(manager.list()[0]).toMatchObject({ id, state: 'succeeded' });
+      expect(manager.recordOf(id)).toBeNull();
+    });
+
+    it('is none while workflows are off, whatever was kept before, and is there again when they are on without the hook having been told (it is asked at the moment)', async () => {
+      const { manager, heldAt, capturing, id } = await finished();
+      heldAt(0).release();
+      await manager.idle();
+      expect(manager.recordOf(id)?.instruction).toBe('open word');
+
+      capturing.on = false;
+      expect(manager.recordOf(id)).toBeNull();
+      capturing.on = true;
+      expect(manager.recordOf(id)?.instruction).toBe('open word');
+    });
+
+    it('lets go of what was kept when it is told that the switch or the private session changed, also when the change was undone at once', async () => {
+      const { manager, heldAt, id } = await finished();
+      heldAt(0).release();
+      await manager.idle();
+      expect(manager.recordOf(id)).not.toBeNull();
+
+      manager.captureChanged();
+      expect(manager.recordOf(id)).toBeNull();
+      expect(manager.list()[0]).toMatchObject({ id, state: 'succeeded' });
+    });
+
+    it('keeps nothing of a task that a private session overlapped, though nothing was said to it in the session and it is kept in the list', async () => {
+      const { manager, heldAt, session, id } = await finished();
+      session.on = true;
+      manager.captureChanged();
+      session.on = false;
+      manager.captureChanged();
+      heldAt(0).release();
+      await manager.idle();
+
+      expect(manager.list()[0]).toMatchObject({ id, state: 'succeeded' });
+      expect(manager.recordOf(id)).toBeNull();
+    });
+
+    it('keeps nothing of a task that the switch was turned off and on over', async () => {
+      const { manager, heldAt, capturing, id } = await finished();
+      capturing.on = false;
+      manager.captureChanged();
+      capturing.on = true;
+      manager.captureChanged();
+      heldAt(0).release();
+      await manager.idle();
+
+      expect(manager.recordOf(id)).toBeNull();
+    });
+
+    it('keeps what a task that began after the change keeps, as before', async () => {
+      const { manager, begin, heldAt } = setup({ turns: TURNS });
+      manager.captureChanged();
+      const id = begin('open word');
+      await tick();
+      heldAt(0).release();
+      await manager.idle();
+
+      expect(manager.recordOf(id)?.calls).toEqual([
+        { tool: 'open_app', arguments: '{"value":"word"}', status: 'done' },
+      ]);
+    });
   });
 });
