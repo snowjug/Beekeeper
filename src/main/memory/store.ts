@@ -8,6 +8,7 @@
  * nothing is kept. A private session writes nothing, edits nothing and forgets nothing either. The page of the settings may list, edit and forget what
  * the assistant no longer uses, so neither an edit nor a forget is refused when the switch is off: the page is the user.
  */
+import { holdsSecret } from '@shared/guardian/secret';
 import { asShown } from '@shared/guardian/text';
 import {
   MEMORY_FILE_VERSION,
@@ -28,7 +29,6 @@ import {
   type MemoryLoad,
   type MemoryStorePort,
 } from './ports';
-import { holdsSecret } from './secret';
 import { snapshotOf } from './snapshot';
 import { typedMemoryOf } from './typed';
 

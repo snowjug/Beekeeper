@@ -8,8 +8,8 @@
  * "forget that", "forget number 2", "what do you remember". A request to forget is only taken in these exact words, since "forget it" and
  * "forget that" are also what the user says to dismiss the bar: the rest of them are left to the rest of the assistant.
  */
+import { holdsSecret } from '@shared/guardian/secret';
 import { asShown } from '@shared/guardian/text';
-import { holdsSecret } from './secret';
 
 /** Why words that begin like a request to remember are not kept. */
 export type NotUnderstood =

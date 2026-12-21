@@ -1,10 +1,10 @@
 /**
- * Whether the words of a memory are, or hold, a credential: what the memory never keeps. It is one test for what is said to remember (`parseMemoryRequest`) and
- * for what the page of the settings writes when it edits a memory (`MemoryStore.edit`), so that the same words are kept by both, or refused by both.
+ * Whether words are, or hold, a credential: what the memory never keeps, and what the audit log and the logs never show. It is one test for what is said to remember (`parseMemoryRequest`), for what the page of the
+ * settings writes when it edits a memory (`MemoryStore.edit`) and for the text of a record (`forTheRecord`), so that the same words are refused by all of them.
  */
-import { asMatched } from '@shared/guardian/text';
-import { namesSecret } from '@shared/hive/ui';
-import { redactString } from '@shared/redact';
+import { namesSecret } from '../hive/ui';
+import { redactString } from '../redact';
+import { asMatched } from './text';
 
 /**
  * The key of a network, a licence or a machine is a credential, though its name is not one of the few that the reader of a screen holds
