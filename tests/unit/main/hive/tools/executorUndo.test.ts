@@ -340,6 +340,22 @@ describe('a step of a tool that can be put back', () => {
     expect(registry.list()).toEqual([]);
   });
 
+  it('keeps no receipt of a step that finishes after the private session that its task began in has ended: what it changed was to be forgotten with the session', async () => {
+    const privateNow = { on: true };
+    const { run, task, call, registry, world, audit } = setup({
+      privateMode: () => privateNow.on,
+    });
+    world.services.notes.add('private words');
+    // The session ends while the task is still under way, and the step finishes afterwards.
+    privateNow.on = false;
+
+    expect((await run(call('delete_last_note', {}), task)).status).toBe('done');
+
+    expect(world.state.notes).toEqual([]);
+    expect(registry.list()).toEqual([]);
+    expect(JSON.stringify(audit.recent(100))).not.toContain('private words');
+  });
+
   it('never lets a tool that has no undo claim one: the sentence is the tool\u2019s word and the kind has to be one that something puts back', async () => {
     const before = vi.fn(() => Promise.resolve({ ok: true }));
     const receipt = vi.fn(() => Promise.resolve(null));

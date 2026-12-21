@@ -636,6 +636,60 @@ describe('a task that fails', () => {
     expect(requests).toHaveLength(2);
   });
 
+  it('counts the tool calls that the other agents of the task made with its own: the limit is for the whole task', async () => {
+    const bees = { calls: 0 };
+    const { start, run } = setup(
+      [
+        [call('calculate', { value: '1' }, 'a'), done],
+        [call('calculate', { value: '2' }, 'b'), done],
+      ],
+      () => {
+        // While her first call ran, her bees made three more.
+        bees.calls = 3;
+        return Promise.resolve(outcome());
+      },
+    );
+    const result = await start(
+      { budget: { ...DEFAULT_BUDGET, maxToolCalls: 4 } },
+      control({ others: () => bees.calls }),
+    );
+    // One of her own and three of the bees' are the four that may be made: her second call is not run.
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ state: 'failed', toolCalls: 1 });
+  });
+
+  it('skips a call that it asks for later in the same turn when the other agents used the calls meanwhile', async () => {
+    const bees = { calls: 0 };
+    const { start, run } = setup(
+      [[call('calculate', { value: '1' }, 'a'), call('calculate', { value: '2' }, 'b'), done]],
+      () => {
+        // The first call is the one that hands a part to a bee, which makes three calls of its own.
+        bees.calls = 3;
+        return Promise.resolve(outcome());
+      },
+    );
+    const result = await start(
+      { budget: { ...DEFAULT_BUDGET, maxToolCalls: 4 } },
+      control({ others: () => bees.calls }),
+    );
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ state: 'failed', toolCalls: 1 });
+  });
+
+  it('is done when what the others made leaves it the calls that it used', async () => {
+    const { start, run } = setup([
+      [call('calculate', { value: '1' }, 'a'), done],
+      [call('calculate', { value: '2' }, 'b'), done],
+      [text('Both are done.'), done],
+    ]);
+    const result = await start(
+      { budget: { ...DEFAULT_BUDGET, maxToolCalls: 4 } },
+      control({ others: () => 2 }),
+    );
+    expect(result).toMatchObject({ state: 'succeeded', answer: 'Both are done.', toolCalls: 2 });
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('stops after the time it may take, a pause not counted', async () => {
     const { start, requests } = setup([[text('x'), done]]);
     const result = await start({}, control({ elapsedMs: () => DEFAULT_BUDGET.maxMillis + 1 }));

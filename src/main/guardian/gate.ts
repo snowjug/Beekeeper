@@ -638,17 +638,24 @@ class Task implements GuardTask {
     const again = this.settle(action);
     if (again.verdict === 'deny') return again;
     if (verdict === null) {
-      // It could not be had: the step goes on as it would without it, unless the user asked that no step be done without its look.
-      return this.deps.reviewRequired?.() === true
-        ? synthetic('review-unavailable', again.risk)
-        : again;
+      // It could not be had: the step is refused when the user asked that no step be done without its look (the refusal says why), and goes on as it would without it otherwise, which the audit log is told once.
+      if (this.deps.reviewRequired?.() === true) return synthetic('review-unavailable', again.risk);
+      this.noteReviewGap();
+      return again;
     }
     return verdict.ok ? again : synthetic(VETO_CODES[verdict.why], again.risk);
   }
 
+  /** The audit log is told, once for the task, that the steps went on without the look of the Guardian Bee: it is only said of a step that goes on. */
+  private noteReviewGap(): void {
+    if (this.signal.aborted || this.reviewGapNoted) return;
+    this.reviewGapNoted = true;
+    this.record({ type: 'task', note: REVIEW_GAP_NOTE });
+  }
+
   /**
    * What the Guardian Bee says of a step, or null when it says nothing that can be used: a failure, an answer that is not one of ours, a stop or no answer in `REVIEW_MS`. The
-   * reviewer is told to stop at a stop and at the end of the time. The first time in a task that it could not be had is written to the audit log.
+   * reviewer is told to stop at a stop and at the end of the time.
    */
   private async askReviewer(
     reviewer: StepReviewer,
@@ -676,12 +683,7 @@ class Task implements GuardTask {
       // Whatever is still working for it (a model that is being asked) is told that it is not needed any more.
       own.abort();
     }
-    if (isVerdict(verdict)) return verdict;
-    if (!this.signal.aborted && !this.reviewGapNoted) {
-      this.reviewGapNoted = true;
-      this.record({ type: 'task', note: REVIEW_GAP_NOTE });
-    }
-    return null;
+    return isVerdict(verdict) ? verdict : null;
   }
 
   /** What the policy says of a step, and then what the limits of the agent make of it: the policy decides every step that the limits let through. */

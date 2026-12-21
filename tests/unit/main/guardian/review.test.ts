@@ -407,6 +407,30 @@ describe('when the Guardian Bee cannot be had', () => {
       'decision app.open deny read-only',
     ]);
   });
+
+  it('does not say that the steps went on without its look when a hard no that came meanwhile refused the step: it did not go on', async () => {
+    const t = setup('every');
+    t.review.mockImplementation(() => {
+      t.change({ readOnly: true });
+      return Promise.resolve(null);
+    });
+    const task = t.begin();
+    const execute = vi.fn(() => Promise.resolve('done'));
+
+    const result = await task.run(open, execute);
+
+    expect(result).toMatchObject({ status: 'denied', decision: { code: 'read-only' } });
+    expect(execute).not.toHaveBeenCalled();
+    expect(JSON.stringify(t.entries())).not.toContain('went on');
+    // It is said at the first step that does go on without the look, and once.
+    t.change({ readOnly: false });
+    t.review.mockImplementation(() => Promise.resolve(null));
+    await task.run(query, () => Promise.resolve('done'));
+    await task.run(closeApp, () => Promise.resolve('done'));
+    expect(
+      t.entries().filter((entry) => entry.note?.includes('went on without its look') === true),
+    ).toHaveLength(1);
+  });
 });
 
 describe('when the user asked that no step be done without the look of the Guardian Bee', () => {
@@ -438,6 +462,8 @@ describe('when the user asked that no step be done without the look of the Guard
       expect(t.summary().filter((line) => line.startsWith('decision'))).toEqual([
         'decision app.close deny review-unavailable',
       ]);
+      // The audit log does not say that the step went on: it was refused, and the decision says why.
+      expect(JSON.stringify(t.entries())).not.toContain('went on');
     },
   );
 

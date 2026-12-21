@@ -882,7 +882,8 @@ architecture is built around "renderers cannot do anything the main process has 
 - **What Beekeeper can put back is a closed register, and only you ask for the undo (GU-18).** `src/shared/guardian/rollback.ts` lists, as the catalogue of the
   kinds of step is listed, what can be undone and how: a kind that is not there cannot be recorded, so no tool promises an undo that nothing carries out. What it
   takes to put each thing back is a strict schema of numbers, ids and paths (never a word of a person), checked when it is recorded and again when it is read.
-  The register (`src/main/guardian/rollback.ts`) keeps at most 50 changes in memory, none of them on the disk, and answers the Settings window only: the channels
+  The register (`src/main/guardian/rollback.ts`) keeps at most 50 changes in memory, none of them on the disk (and none of a private session: what it changed is dropped when it ends,
+  and a step of a private task that finishes after the session has ended leaves nothing), and answers the Settings window only: the channels
   `guardian:rollbacks` and `guardian:undo` are for no other window and take nothing but the id of one change; there is no tool of a model for it, so injected text
   can never put anything back, nor make Beekeeper do it. An undo is a change like any other: refused in read-only mode (looked at when it is asked for, again when its
   turn comes, again after the thing was looked at, and at each call that it makes, so that a mode that comes on while the volume is being put back ends it there and says
@@ -919,11 +920,14 @@ architecture is built around "renderers cannot do anything the main process has 
   six parts at most in a task, one at a time); a bee is a task of the same request for Guardian (the tree, the limits of its role, a copy of what you allowed, an id of its role
   in the audit log and fixed words for what it was handed); its toolbox and its runner are its own (the tools of the kits of its role: the executor holds the toolbox that it was
   made with, so a bee that was only shown fewer tools could still call the others), and the gate would refuse the rest. What the model of a bee is told is the request as you said
-  it (with what you changed in it) and then a note of the planning model, of at most 600 characters and framed as a note that does not widen the request; the note is looked at for
+  it, with everything that you changed in it or answered since, all of it (a request that has grown beyond 16,000 characters is not cut: the part is not handed over, and the Queen
+  does it herself), and then a note of the planning model, of at most 600 characters and framed as a note that does not widen the request; the Guardian Bee that looks at the steps
+  of a bee is given the same request, whole, so that what you said last is held against the step; the note is looked at for
   orders before it is handed on, as everything that a model writes may be, and a finding taints the whole request. What a bee answers comes back inside an untrusted block that
   is scanned (a finding taints the whole request, which the Queen's next step and every bee's ask about), cut to 1,500 characters, with how it went in fixed words. A bee ends
   cleanly: its signal is aborted before its task ends, a stop of the Queen's task is a stop of the bee and the emergency stop reaches it by itself, a pause holds it where it
-  holds her, the changes that you make to the request reach it, what it spends is spent from the Queen's budget (its tool calls from the same pool, its time never past what is
+  holds her, the changes that you make to the request reach it, what it spends is spent from the Queen's budget (its tool calls from the same pool, counted with her own against the
+  most that a task may call, so that what the bees used is not there for her to use again; its time never past what is
   left of hers) and the time that it waits for you is not the task's. A task that handed a part over keeps nothing for the draft of a workflow, which would leave the part out.
   What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: a bee
   does not work the screen yet (no screen tool is in any bee's kit), the bees do not run beside each other, and a bee's answer is data for the Queen to weigh and not proof
@@ -946,7 +950,7 @@ architecture is built around "renderers cannot do anything the main process has 
   The request and the step go in as data, each in a block named by a random string that nothing in them can close (the lookalikes are defused and hidden characters are taken
   out), and what is in them is cut to its gist (the end of a long request is kept, where the user's changes are); at worst a step that carries an injection makes the Guardian Bee
   refuse a step, which is the safe way to fail. The gate holds it to a time (eight seconds, and a stop) whatever it is, tells it to stop at both, and when it cannot be had goes on as
-  without it and writes that to the audit log once for the task, unless the user switched on "Do nothing the Guardian Bee could not look at" (`guardianReviewRequired`): then the step
+  without it and writes that to the audit log once for the task (only for a step that does go on: one that is refused has the record of its refusal), unless the user switched on "Do nothing the Guardian Bee could not look at" (`guardianReviewRequired`): then the step
   that it was to look at is refused (`review-unavailable`) and nobody is asked. The step is decided again after the look, so that a stop, read-only mode or a rule that came meanwhile wins over a
   yes. It asks the models that the user set up, held to the same settings as the planner ("Keep questions on this PC", the spending limit, and the memories: when a model of the
   task was given them, what it is asked carries them (`memoryDerived`), so that it goes only to a model that may have them). It is asked only when there are the user's words to hold

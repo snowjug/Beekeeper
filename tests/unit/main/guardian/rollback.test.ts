@@ -134,6 +134,23 @@ describe('recording what can be put back', () => {
     registry.forgetPrivate();
     expect(registry.list().map((view) => view.id)).toEqual(['r1']);
   });
+
+  it('keeps nothing of a change that a private session made when the session is over by the time that it is recorded: it was to be forgotten with it', () => {
+    const { registry, state } = harness();
+    // A task that began in the private session and finishes a step after the session has ended.
+    expect(
+      registry.record({ kind: 'note-added', data: { noteId: 'late' }, taskId: 't', private: true }),
+    ).toBeNull();
+    expect(registry.list()).toEqual([]);
+    // While the session lasts it is kept (and forgotten when the session ends), as before.
+    state.isPrivate = true;
+    expect(
+      registry.record({ kind: 'note-added', data: { noteId: 'now' }, taskId: 't', private: true }),
+    ).toMatchObject({ state: 'ready' });
+    state.isPrivate = false;
+    registry.forgetPrivate();
+    expect(registry.list()).toEqual([]);
+  });
 });
 
 describe('putting a change back', () => {
