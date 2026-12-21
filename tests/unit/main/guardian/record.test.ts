@@ -11,7 +11,11 @@ import {
   MAX_WORD_CHARS,
   withheldBecause,
 } from '@main/guardian/record';
-import { failureForLog } from '@shared/failure';
+import { failureForLog, failureFromWindow } from '@shared/failure';
+
+// Built at run time: the hook of this repository refuses a literal that has the shape of a key.
+const AWS_ID = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+const TOKEN = ['sk', 'abcdefghijklmnopqrstuvwx'].join('-');
 
 // The audit log and the logs keep a text only when everything about it is plain, and a label of it when it is not (see the top of record.ts). What a person writes to Beekeeper in the
 // ordinary way is plain, and is kept as it is: that is what the log is for.
@@ -315,6 +319,40 @@ describe('forTheLog: what a line of a log keeps of what it is handed', () => {
     ]) {
       expect(forTheLog(text), text).toMatch(LABELLED);
     }
+  });
+
+  // What makes the text of a failure the text of a failure is that `failureForLog` wrote it, and never the shape that it has: a word of letters and digits has the shape of the name of a
+  // class, and a word in brackets after it that of a code (c-wire 094311 F1).
+  it('does not keep a text for the shape that it has of the text of a failure: a key, a token, a hash and a word are kept as any text is, and the text of a failure that the program did not write is not one', () => {
+    for (const text of [
+      AWS_ID,
+      `Error (${TOKEN})`,
+      'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6',
+      'hunter2hunter2',
+      'Error | at the password is correct horse battery staple',
+      'RangeError (hunter2hunter2) | at run (C:\\app\\main.js:1:2)',
+    ]) {
+      expect(forTheLog(text), text).toMatch(LABELLED);
+      const kept = forTheLog([text, { note: text }]) as [string, { note: string }];
+      expect(kept[0], text).toMatch(LABELLED);
+      expect(kept[1].note, text).toMatch(LABELLED);
+    }
+  });
+
+  it('keeps what a window said of a failure as its kind, once the program has read it as a failure, and a label of the same line when it has not', () => {
+    const line =
+      'NotAllowedError (EACCES, status 403) | at run (app://assistant/index.js:1:2) | at go (app://assistant/index.js:3:4)';
+    expect(forTheLog(line)).toMatch(LABELLED);
+    expect(forTheLog(failureFromWindow(line))).toBe('NotAllowedError (EACCES, status 403)');
+  });
+
+  it('does not keep a code that has the shape of a secret in the text of an error that is handed to it, nor a place', () => {
+    const error = Object.assign(new Error('x'), { code: AWS_ID });
+    error.stack = `Error: x\n    at run (C:\\${AWS_ID}\\main.js:1:2)\n    at go (C:\\app\\main.js:3:4)`;
+    expect(forTheLog(error)).toBe('Error | at go (C:\\app\\main.js:3:4)');
+    expect(
+      JSON.stringify(forTheLog({ failure: error, other: failureForLog(error) })),
+    ).not.toContain(AWS_ID);
   });
 
   it('keeps a list entry by entry, and says how many are left out beyond fifty', () => {

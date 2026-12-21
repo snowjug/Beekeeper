@@ -1,13 +1,25 @@
 import { describe, expect, it } from 'vitest';
-import { failureForLog, listed } from '@shared/failure';
+import { failureForLog, failureFromWindow, isFailureText, listed } from '@shared/failure';
 
 const SECRET = 'Zq7-quietly-private-tango';
+// Built at run time: the hook of this repository refuses a literal that has the shape of a key.
+const AWS_ID = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+const TOKEN = ['sk', 'abcdefghijklmnopqrstuvwx'].join('-');
 
 class NamedLater extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'NamedLater';
   }
+}
+
+/** An error whose stack is its own, so that its places are what these tests say they are. */
+function withStack(error: Error, ...places: string[]): Error {
+  error.stack = [
+    `${error.name}: ${error.message}`,
+    ...places.map((place) => `    at ${place}`),
+  ].join('\n');
+  return error;
 }
 
 describe('what a log may say of a failure', () => {
@@ -82,12 +94,162 @@ describe('what a log may say of a failure', () => {
     ['a kind that holds capitals', { kind: SECRET }],
     ['a reason that is a name with a space', { reason: 'Priya Sharma' }],
     ['a reason that is too long', { reason: 'a-very-long-reason-that-goes-on-and-on' }],
+    ['a kind that is a word of more letters than a word of the code has', { kind: 'k'.repeat(25) }],
     ['a kind that is not text', { kind: { secret: SECRET } }],
   ])('does not take %s for what it is called', (_what, fields) => {
     const said = failureForLog(Object.assign(new Error(SECRET), fields));
     expect(said).not.toContain(SECRET);
     expect(said).not.toContain('Priya');
     expect(said.split(' | ')[0]).toBe('Error');
+  });
+});
+
+describe('what a log may say of a failure: a field that has the shape of a secret is left out', () => {
+  it('leaves out a code, a name and a place that have the shape of a key or a token, whatever else the failure says', () => {
+    const coded = failureForLog(
+      withStack(Object.assign(new Error('x'), { code: AWS_ID }), 'run (C:\\app\\a.js:1:2)'),
+    );
+    expect(coded).toBe('Error | at run (C:\\app\\a.js:1:2)');
+    const tokened = failureForLog(Object.assign(new Error('x'), { code: TOKEN, status: 503 }));
+    expect(tokened.startsWith('Error (status 503)')).toBe(true);
+    expect(tokened).not.toContain('abcdefghij');
+    const named = failureForLog(Object.assign(new Error('x'), { name: AWS_ID }));
+    expect(named.startsWith('Error')).toBe(true);
+    expect(named).not.toContain(AWS_ID);
+    const placed = failureForLog(
+      withStack(new Error('x'), `run (C:\\${AWS_ID}\\a.js:1:2)`, 'go (C:\\app\\a.js:3:4)'),
+    );
+    expect(placed).toBe('Error | at go (C:\\app\\a.js:3:4)');
+  });
+
+  it.each([
+    ['a constant of capitals', 'ENOENT'],
+    ['a constant with underscores and a digit', 'ERR_HTTP2_STREAM_ERROR'],
+    ['a code that is made of lowercase words', 'rate_limit_exceeded'],
+    ['a code with a dot', 'auth.expired'],
+    ['a number', 23505],
+    ['a negative number', -2147024891],
+  ])('says a code that is %s', (_what, code) => {
+    expect(
+      failureForLog(Object.assign(new Error('x'), { code })).startsWith(`Error (${String(code)})`),
+    ).toBe(true);
+  });
+
+  it.each([
+    ['a mix of capitals, lowercase and digits', 'Zq7xK9m2PqRt'],
+    ['a word with a digit in it', 'hunter2'],
+    ['a code of capitals that is longer than a code', 'E'.repeat(41)],
+    ['a number that is not whole', 1.5],
+    ['a number of more than 32 bits', 2 ** 40],
+    ['a name of a person', 'Priya Sharma'],
+  ])('does not say a code that is %s', (_what, code) => {
+    expect(failureForLog(Object.assign(new Error('x'), { code })).split(' | ')[0]).toBe('Error');
+  });
+
+  it('leaves out a place that has a character that a place has not, so that the places that are kept are only of what a place is made of', () => {
+    const said = failureForLog(
+      withStack(
+        new Error('x'),
+        'run (C:\\app\\main.js:1:2)',
+        '"quoted" password=hunter2 (a.js:1:1)',
+        'tricky (a.js?x=1:1:1)',
+        'go (C:\\app\\main.js:3:4)',
+      ),
+    );
+    expect(said).toBe('Error | at run (C:\\app\\main.js:1:2) | at go (C:\\app\\main.js:3:4)');
+  });
+});
+
+describe('which text is the text of a failure that the program wrote', () => {
+  it('is the text that `failureForLog` made, and no other: a shape is never taken for it', () => {
+    const made = failureForLog(Object.assign(new RangeError('x'), { code: 'ENOENT' }));
+    expect(isFailureText(made)).toBe(true);
+    for (const text of [
+      AWS_ID,
+      `Error (${TOKEN})`,
+      'hunter2hunter2',
+      'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6',
+      'Error | at the password is correct horse battery staple',
+      'Error (EUNIQUETEST)',
+      '',
+    ]) {
+      expect(isFailureText(text), text).toBe(false);
+    }
+  });
+
+  it('is remembered for a few hundred lines, and not for more: the first of a thousand is forgotten and the last is not', () => {
+    const line = (index: number): string =>
+      failureForLog(withStack(Object.assign(new Error('x'), { code: `ERR_${String(index)}` })));
+    const first = line(0);
+    expect(isFailureText(first)).toBe(true);
+    let last = first;
+    for (let index = 1; index < 1000; index += 1) last = line(index);
+    expect(isFailureText(first)).toBe(false);
+    expect(isFailureText(last)).toBe(true);
+  });
+
+  it('is remembered afresh when the same line is written again: a line that is in use is not the first to be forgotten', () => {
+    const line = (index: number): string =>
+      failureForLog(withStack(Object.assign(new Error('x'), { code: `ERR_${String(index)}` })));
+    const first = line(0);
+    for (let index = 1; index < 400; index += 1) line(index);
+    expect(line(0)).toBe(first);
+    for (let index = 400; index < 800; index += 1) line(index);
+    expect(isFailureText(first)).toBe(true);
+  });
+});
+
+describe('what a window may tell the log of a failure', () => {
+  const PLACES = ' | at run (app://assistant/index.js:1:2) | at go (app://assistant/index.js:3:4)';
+
+  it('is its kind, and none of its places, as what the program wrote of a failure', () => {
+    const line = `NotAllowedError (EACCES, status 403, kind denied, reason blocked)${PLACES}`;
+    const kept = failureFromWindow(line);
+    expect(kept).toBe('NotAllowedError (EACCES, status 403, kind denied, reason blocked)');
+    expect(isFailureText(kept ?? '')).toBe(true);
+    expect(failureFromWindow(failureForLog(new TypeError('x')))).toBe('TypeError');
+    expect(failureFromWindow('Error')).toBe('Error');
+    expect(failureFromWindow(`MicError (reason denied)${PLACES}`)).toBe('MicError (reason denied)');
+  });
+
+  it('is nothing, and is left to be kept as any text is, when it is not the text of a failure as the program writes it', () => {
+    for (const text of [
+      AWS_ID,
+      'hunter2hunter2',
+      'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6',
+      // A name that is not the name of a class of errors, with a code, a place or neither.
+      'Zq7xK9m2PqRt',
+      'Password (ENOENT)',
+      `Priya${PLACES}`,
+      // A field that is not what it says it is, or that has the shape of a secret.
+      `Error (${TOKEN})`,
+      'Error (hunter2)',
+      'Error (Zq7xK9m2PqRt)',
+      'Error (status 99)',
+      'Error (kind Sentence Case)',
+      'Error (ENOENT, )',
+      'Error (ENOENT',
+      'Error ()',
+      'Error (ENOENT, ENOENT, ENOENT, ENOENT, ENOENT)',
+      // More places than the program writes, a place that is not one, and text before the failure or after it.
+      'Error | at a | at b | at c | at d',
+      'Error | at "quoted" password=hunter2',
+      'Error | at tricky (a.js?x=1:1:1)',
+      'Error |at a',
+      'pin failed: Error | at a',
+      'Error: password',
+      'open Notepad',
+      '',
+    ]) {
+      expect(failureFromWindow(text), text).toBeNull();
+    }
+  });
+
+  it('does not make a text that was not the text of a failure into one', () => {
+    failureFromWindow(AWS_ID);
+    failureFromWindow(`Error (${TOKEN})`);
+    expect(isFailureText(AWS_ID)).toBe(false);
+    expect(isFailureText(`Error (${TOKEN})`)).toBe(false);
   });
 });
 

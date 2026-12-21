@@ -15,7 +15,7 @@
  * from what the user said. The words of a person are theirs.
  */
 import { createHmac, randomBytes } from 'node:crypto';
-import { failureForLog } from '@shared/failure';
+import { failureForLog, isFailureText } from '@shared/failure';
 import { holdsSecret } from '@shared/guardian/secret';
 import { hasUnseen } from '@shared/guardian/text';
 import { looksSecret } from '@shared/looksSecret';
@@ -294,26 +294,17 @@ export function forTheName(text: string): string {
 
 // --- The logs ------------------------------------------------------------------------------------------------------------------------------------------------------
 
-/**
- * What `failureForLog` writes of a failure: the name of its class, the few fields of it that have the shape of what they are (a code, a status, a kind, a reason), and the first places that it came from. It is the
- * program's own words about itself, and the one text of a log that is not plain: it has the brackets of the fields, the bars between the places, and a path. It is read for its shape, and nothing else is let
- * through for it.
- */
-const FAILURE_WORD = '[a-z][a-z0-9]*(?:-[a-z0-9]+){0,3}';
-const FAILURE_MARK = `(?:[A-Za-z0-9_.-]{1,40}|status [1-5][0-9]{2}|kind ${FAILURE_WORD}|reason ${FAILURE_WORD})`;
-const FAILURE_FRAME = 'at [\\p{L}\\p{M}\\p{N}_$.<>\\[\\]@:\\\\/ ()-]{1,137}';
-const FAILURE_LINE = new RegExp(
-  `^[A-Za-z][A-Za-z0-9]{0,40}(?: \\(${FAILURE_MARK}(?:, ${FAILURE_MARK})*\\))?(?: \\| ${FAILURE_FRAME}){0,3}$`,
-  'u',
-);
-
 /** How deep into an object, and how many entries of it, a log line goes: what is below or beyond is said to be. */
 const MAX_LOG_DEPTH = 4;
 const MAX_LOG_ENTRIES = 50;
 
-/** One text of a log line: the text of a failure as it is written, and any other text as the record keeps it. */
+/**
+ * One text of a log line: the text of a failure that the program wrote (`failureForLog`, which is the program's own words about itself and the one text of a log that is not plain: it has the
+ * brackets of the fields, the bars between the places, and a path), and any other text as the record keeps it. A text is the text of a failure because the program wrote it, and never because of
+ * the shape that it has (a key, a token, a hash or a word has the shape of a name, and of a name with a code): see `isFailureText`.
+ */
 function logText(text: string): string {
-  return FAILURE_LINE.test(text) ? text : forTheRecord(text);
+  return isFailureText(text) ? text : forTheRecord(text);
 }
 
 /**

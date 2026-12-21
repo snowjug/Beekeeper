@@ -262,6 +262,11 @@ All notable changes to Beekeeper are documented here. The format follows
   model is called are kept as they are when their shape is plain, and as a label when it is not. A seeded test plants a secret in about fifty syntaxes under thirty-six names and
   checks that what is kept never holds it. What it cannot cover is said in SECURITY.md: a secret that is plain words in a short line with no word that names it is kept, since
   nothing about it differs from what you said. What you see in the audit log in Settings > Guardian for a request with a bracket, an `=` or a long word in it is a label now.
+- **A key or a word is not kept in a log because it looks like the text of a failure.** The logs kept the text of a failure (its name, its code and its places) as it was written, and a
+  text was taken for one by its shape: a word of letters and digits (an access key of AWS, a hash, a word that a person typed) has the shape of a name, and a word in brackets after it the
+  shape of a code, so such a text went to the file as it was, and a window can send any text to the log. Now a text is the text of a failure only when the program wrote it, never because of
+  its shape. A failure that a window reports is kept as its name, its code and its status, without its places, and only when it is written as the program writes it; a code, a name or a
+  place that has the shape of a secret, or that is made of capitals, lowercase letters and digits together, is left out of a failure, and the rest of it is kept.
 - **What looks like a secret is one test with a yes or a no.** The memory refuses to keep a secret, a task does not type one, and the box that a step types into is not left holding one,
   all by the same test, which no longer works out where a value ends (it had a corner for each way that quotes, escapes and YAML can write one, and was where most of the findings of the last
   days were). It reads the shapes that services give their tokens (OpenAI, GitHub, AWS, Slack and Google keys, a JSON Web Token, the beginning of a private key, 32 hex characters, a Bearer or Basic

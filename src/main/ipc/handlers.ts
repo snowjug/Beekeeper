@@ -1,5 +1,6 @@
 import { app, clipboard, nativeTheme, shell } from 'electron';
 import type { HistoryEntry } from '@shared/cards';
+import { failureFromWindow } from '@shared/failure';
 import type { ConfirmResult, VoiceModelState } from '@shared/ipc/types';
 import type { ModelProgress } from '@shared/models';
 import type { SettingsPatch } from '@shared/settings';
@@ -63,9 +64,11 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
 
   // A window tells the log what kind of failure it had (`failureForLog`) or a text of its own code, and never a stack (it begins with
   // the message of the error, which can hold a name, a word or a path): the schema has no place for one, so one that is sent is dropped.
+  // The text of a failure is read as one by the program (`failureFromWindow`: its name, its fields and none of its places), and any other text
+  // is handed to the log as it came, to be kept as any text is: a text is never taken for the text of a failure because of its shape.
   router.handle('app:log', ({ level, scope, message }) => {
     const scoped = logger.scope(`renderer:${scope}`);
-    scoped[level](message);
+    scoped[level](failureFromWindow(message) ?? message);
   });
 
   router.handle('app:openExternal', async ({ url }) => {

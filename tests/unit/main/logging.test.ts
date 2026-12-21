@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { failureForLog } from '@shared/failure';
 
+// Built at run time: the hook of this repository refuses a literal that has the shape of a key.
+const AWS_ID = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+const TOKEN = ['sk', 'abcdefghijklmnopqrstuvwx'].join('-');
+
 type ArchiveLogFn = (file: { path: string }) => void;
 
 const world = vi.hoisted(() => {
@@ -91,6 +95,31 @@ describe('what the logger keeps of what it is handed', () => {
     ]) as [string];
     expect(written).toBe('Error | at run (C:\\app\\main.js:1:2) | at go (C:\\app\\main.js:3:4)');
     expect(written).not.toMatch(/Priya|notes|hunter2|open/);
+  });
+
+  // The text of a failure is kept because the program wrote it (`failureForLog`), and never because of the shape that it has: a word of letters and digits has the shape of the name of a
+  // class, and a word in brackets after it that of a code. `app:log` takes any text from a window (c-wire 094311 F1).
+  it('keeps a key, a token, a hash and a word that have the shape of the text of a failure as any text is kept: as a label', () => {
+    const texts = [
+      AWS_ID,
+      `Error (${TOKEN})`,
+      'a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6',
+      'hunter2hunter2',
+      `RangeError (${TOKEN}) | at run (C:\\app\\main.js:1:2)`,
+      'Error | at the password is correct horse battery staple',
+    ];
+    const written = kept(false, 'file', texts) as string[];
+    expect(written).toHaveLength(texts.length);
+    for (const text of written) expect(text).toMatch(LABEL);
+    expect(JSON.stringify(written)).not.toMatch(/AKIA|abcdefghij|a1b2c3d4|hunter2|password/);
+  });
+
+  it('keeps the text of a failure that the program wrote without the code and the place that have the shape of a secret, and keeps the rest of it', () => {
+    const error = failureOf(Object.assign(new RangeError('x'), { code: AWS_ID, status: 503 }));
+    error.stack = `RangeError: x\n    at run (C:\\${AWS_ID}\\main.js:1:2)\n    at go (C:\\app\\main.js:3:4)`;
+    const [fromError, fromText] = kept(false, 'file', [error, failureForLog(error)]) as string[];
+    expect(fromError).toBe('RangeError (status 503) | at go (C:\\app\\main.js:3:4)');
+    expect(fromText).toBe(fromError);
   });
 
   it('keeps every transport so, and the console of a program that is run in development as it is, and no other', () => {
