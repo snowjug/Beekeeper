@@ -2541,6 +2541,22 @@ describe('the voice system: read-aloud that is switched off while a reply is on 
       expect(hoisted.playerStop).toHaveBeenCalledTimes(cancelled);
     },
   );
+
+  // No voice begins for words that have nothing to be made of, and none tells an end that a stop could clear the reply with: a reply
+  // that was stopped is not the one that the settings take back later, whatever a newer request is doing by then.
+  it('cancels nothing, and leaves the orb of a newer request as it is, when read-aloud is switched off after a stop of a reply that had nothing to say', async () => {
+    const bed = await boot({ settings: SPOKEN });
+    bed.hooks.speak('... \u2600\uFE0F ...');
+    await settle();
+    bed.hooks.stopSpeaking();
+    store().setOrb('thinking');
+    const cancelled = hoisted.playerStop.mock.calls.length;
+
+    store().setSettings(SILENT);
+
+    expect(hoisted.playerStop).toHaveBeenCalledTimes(cancelled);
+    expect(ui().orb).toBe('thinking');
+  });
 });
 
 describe('the voice system: the voice of ElevenLabs', () => {
@@ -4379,6 +4395,24 @@ describe('the voice system: talking over an answer', () => {
     bed.ring.clear.mockClear();
 
     bed.playing.resolve();
+    await settle();
+
+    expect(bed.ring.clear).toHaveBeenCalledTimes(1);
+  });
+
+  // The voice that is cut tells its end, and so does what takes the answer back: the end is told once, and what was played is forgotten once.
+  it('forgets what was played once when read-aloud is switched off while the answer is being said', async () => {
+    const bed = await talk();
+    await listeningOver(bed);
+    bed.ring.clear.mockClear();
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'natural';
+        view.voice.ttsEnabled = false;
+        view.voice.bargeIn = true;
+      }),
+    );
     await settle();
 
     expect(bed.ring.clear).toHaveBeenCalledTimes(1);
