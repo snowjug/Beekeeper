@@ -78,7 +78,7 @@ import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
 import { createLearned } from './hive/extras/learned/compose';
 import { holdQuit, storeAtQuit } from './hive/extras/quit';
-import { withFolderCounting } from './hive/extras/usage/files';
+import { kindThrough, withFolderCounting } from './hive/extras/usage/files';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
@@ -818,7 +818,7 @@ export function bootstrap(mainDir: string): AppContext {
     revealPath: (path) => shell.showItemInFolder(path),
   });
   // The folders that hold the files that are opened or shown are counted (ME-05, only while "Learn from how I use Beekeeper" is on): nothing that the port finds, opens or shows is changed by it.
-  const filePort = withFolderCounting(filePortBase, learned.usage);
+  const filePort = withFolderCounting(filePortBase, learned.usage, kindThrough(diskFs));
   // The everyday tools of this PC: each has its switch in Settings > Tools and is off until the user turns it on. The commands of the bar get their
   // services, and the Queen her family of tools. What changes the files of the user (sorting a folder) writes down first what it will do, so that it can be put back: the record
   // is a document of the user data folder (kept in memory in a private session), and no file is replaced, copied or deleted by it.

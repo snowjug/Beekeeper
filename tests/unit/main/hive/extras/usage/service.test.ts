@@ -75,8 +75,8 @@ function app(name: string, kind: InstalledApp['kind'] = 'shortcut'): AppMatch {
   };
 }
 
-function setup(places: readonly NamedFolder[] = PLACES) {
-  const files = new FakeFiles();
+function setup(places: readonly NamedFolder[] = PLACES, existing?: FakeFiles) {
+  const files = existing ?? new FakeFiles();
   const mode = { enabled: true, isPrivate: false };
   const store = new SealedStore<LearnedFile>({
     file: new SealedFile({
@@ -374,5 +374,28 @@ describe('UsageCounters: the app that the user said to open for some words (ME-0
     };
     expect(counters.preferred('code', offered)).toBeNull();
     expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('UsageCounters: nothing is read while learning is off', () => {
+  it('does not open the files to put the choices of a question in order, or to look for what is kept', async () => {
+    const first = setup();
+    first.counters.appOpened(first.counters.begin(), app('Notepad').app);
+    await first.settle();
+
+    // The program is made again over the same files, and learning is off.
+    const again = setup(PLACES, first.files);
+    again.mode.enabled = false;
+    again.files.log.length = 0;
+    const offered = [app('Notepad++'), app('Notepad')];
+    expect(again.counters.arrange(offered)).toEqual(offered);
+    expect(again.counters.preferred('notepad', offered)).toBeNull();
+    expect(again.files.reads()).toBe(0);
+    expect(again.files.log).toEqual([]);
+
+    // With learning on, the files are read as they always were.
+    again.mode.enabled = true;
+    again.counters.arrange(offered);
+    expect(again.files.reads()).toBeGreaterThan(0);
   });
 });

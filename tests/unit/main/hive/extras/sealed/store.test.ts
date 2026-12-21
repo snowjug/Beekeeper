@@ -124,7 +124,13 @@ const REFUSALS = ['locked', 'damaged', 'unavailable'] as const;
 describe('SealedStore: what it holds', () => {
   it('has nothing, and has not written anything, until something is recorded', () => {
     const { store, file } = setup();
-    expect(store.view()).toEqual({ state: 'absent', enabled: true, private: false, value: EMPTY });
+    expect(store.view()).toEqual({
+      state: 'absent',
+      enabled: true,
+      private: false,
+      value: EMPTY,
+      problem: null,
+    });
     expect(file.commits).toEqual([]);
   });
 
@@ -214,13 +220,108 @@ describe('SealedStore: what it holds', () => {
     expect(file.stored).toBeNull();
   });
 
-  it('is as it was when a write fails, and tells nobody that it changed', async () => {
+  it('is as it was when a write fails, and tells the page, once, that the last change could not be kept (c-wire F2, c-adv F4)', async () => {
     const { store, file, notices } = setup();
     await store.record(bump);
+    expect(store.view().problem).toBeNull();
     file.fail = 'io';
     expect(await store.record(bump)).toEqual({ ok: false, reason: 'write-failed' });
     expect(store.view().value.n).toBe(1);
+    expect(store.view().problem).toBe('write-failed');
+    // The document is as it was, and the page was told of the problem and not of a change of the document.
+    expect(notices).toEqual([1, 1]);
+    // Another failure is the same problem: it is not told again.
+    expect(await store.record(bump)).toEqual({ ok: false, reason: 'write-failed' });
+    expect(notices).toEqual([1, 1]);
+  });
+
+  it('says to the log each time that a change could not be kept, with nothing of the change', async () => {
+    const failed = vi.fn();
+    const file = new FakeSealed();
+    const store = new SealedStore<Counts>({
+      file,
+      empty: () => structuredClone(EMPTY),
+      enabled: () => true,
+      isPrivate: () => false,
+      failed,
+    });
+    file.fail = 'io';
+    await store.record(bump);
+    await store.edit(bump);
+    file.fail = 'invalid';
+    await store.record(bump);
+    expect(failed.mock.calls).toEqual([['write-failed'], ['write-failed'], ['write-failed']]);
+  });
+
+  it('keeps nothing said of a change that fails to be told: a log that throws does not change what the change answers', async () => {
+    const file = new FakeSealed();
+    const store = new SealedStore<Counts>({
+      file,
+      empty: () => structuredClone(EMPTY),
+      enabled: () => true,
+      isPrivate: () => false,
+      failed: () => {
+        throw new Error('the log is gone');
+      },
+    });
+    file.fail = 'io';
+    expect(await store.record(bump)).toEqual({ ok: false, reason: 'write-failed' });
+  });
+
+  it('clears the problem when a change is kept, and tells the page', async () => {
+    const { store, file, notices } = setup();
+    file.fail = 'io';
+    await store.record(bump);
+    expect(store.view().problem).toBe('write-failed');
+    notices.length = 0;
+    file.fail = 'none';
+    expect(await store.record(bump)).toEqual({ ok: true, result: 1 });
+    expect(store.view().problem).toBeNull();
     expect(notices).toEqual([1]);
+  });
+
+  it('is not a problem when the switch, the private session or an older ticket refuses: that is no failure of the disk', async () => {
+    const { store, file, mode } = setup();
+    mode.enabled = false;
+    expect(await store.record(bump)).toEqual({ ok: false, reason: 'off' });
+    mode.enabled = true;
+    mode.isPrivate = true;
+    expect(await store.record(bump)).toEqual({ ok: false, reason: 'private' });
+    mode.isPrivate = false;
+    const ticket = store.epoch;
+    store.modeChanged();
+    expect(await store.record(bump, ticket)).toEqual({ ok: false, reason: 'stale' });
+    expect(store.view().problem).toBeNull();
+    expect(file.commits).toEqual([]);
+  });
+
+  it('says that it is not known when the file may or may not have been replaced, and clears it when a change is kept', async () => {
+    const { store, file } = setup();
+    file.fail = 'unknown-outcome';
+    await store.record(bump);
+    expect(store.view().problem).toBe('unknown-outcome');
+    file.fail = 'none';
+    await store.record(bump);
+    expect(store.view().problem).toBeNull();
+  });
+
+  it('clears the problem when a document that cannot be had is begun again', async () => {
+    const file = new FakeSealed();
+    // A page that does not look at the document when it is told: the file is read again at the next use.
+    const store = new SealedStore<Counts>({
+      file,
+      empty: () => structuredClone(EMPTY),
+      enabled: () => true,
+      isPrivate: () => false,
+      changed: () => undefined,
+    });
+    file.fail = 'unknown-outcome';
+    await store.record(bump);
+    file.fail = 'none';
+    // What the file holds now cannot be had.
+    file.load_ = { state: 'damaged', reason: 'tag' };
+    expect(await store.startFresh()).toEqual({ ok: true, result: undefined });
+    expect(store.view().problem).toBeNull();
   });
 
   it('says that it is not sure, tells the page, and reads the file again, when the file may or may not have been replaced', async () => {

@@ -1,10 +1,11 @@
 import { matchAliases, queryVariants } from '../../system/appAliases';
 import { canonicalBrowser, isBrowserRequest, type BrowserPreference } from '../../memory/typed';
-import type { AppMatch } from '../../system/types';
+import type { AppMatch, InstalledApp } from '../../system/types';
 import type { CommandResult } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb, stripArticles } from '../text';
 import { defineCommand } from '../types';
+import type { UsageService } from '../../hive/extras/usage/ports';
 import type { ParseContext, RunContext } from '../types';
 import { settingsPageFromText } from '../system-control/settings-pages';
 import { browserFailure, failureResult, statusCard } from './cards';
@@ -194,10 +195,28 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
   },
 
   async run(slots, ctx) {
-    if (isBrowserRequest(slots.query)) return openBrowser(slots, ctx);
-    return openNamed(slots, ctx, { remembered: slots.remembered === true });
+    // What is counted is begun here, before anything is awaited (the apps are looked for, which may take seconds): a private session that ends, a switch that is turned or a forget that is asked
+    // for while they are looked for makes what began before it stale, as it should.
+    const counted = admit(ctx);
+    if (isBrowserRequest(slots.query)) return openBrowser(slots, ctx, counted);
+    return openNamed(slots, ctx, { remembered: slots.remembered === true, counted });
   },
 });
+
+/** What counts the apps that are opened, and the ticket that it gave when the request was admitted. */
+interface Counted {
+  usage: UsageService;
+  ticket: number;
+}
+
+/**
+ * Only what the user asked for themselves is counted: a step of a task has a last word to say (`beforeHandoff`), and an app that a model chose is no use of theirs. The ticket is taken when the
+ * request is admitted, and not when the app is started.
+ */
+function admit(ctx: RunContext): Counted | undefined {
+  const usage = ctx.beforeHandoff === undefined ? ctx.services.usage : undefined;
+  return usage === undefined ? undefined : { usage, ticket: usage.begin() };
+}
 
 /**
  * The page that the button of the card opens when the user's own browser is not known: Windows opens its default browser for an address, never for nothing, and the one page that
@@ -218,7 +237,11 @@ const MISS: Readonly<Record<'off' | 'unavailable' | 'unknown', string>> = {
  * say which browser it is, and they are for the user. What is spoken does not: it may go to a voice in the cloud, and the memories go to the cloud only when the user allows that, so it
  * says "your browser" (and "more than one" for two), in every answer that comes of the memory.
  */
-async function openBrowser(slots: OpenAppSlots, ctx: RunContext): Promise<CommandResult> {
+async function openBrowser(
+  slots: OpenAppSlots,
+  ctx: RunContext,
+  counted: Counted | undefined,
+): Promise<CommandResult> {
   // A step that was checked first was checked for the name that it was given, and "my browser" is no app that could be: the step is not
   // run for another name than the one that was checked, and nothing is opened for it. The memory is not asked again: what is said is what it
   // said when the step was checked.
@@ -226,7 +249,7 @@ async function openBrowser(slots: OpenAppSlots, ctx: RunContext): Promise<Comman
   const preference = ctx.services.memory?.browser() ?? { state: 'unknown' as const };
   switch (preference.state) {
     case 'known':
-      return openNamed({ query: preference.browser }, ctx, { remembered: true });
+      return openNamed({ query: preference.browser }, ctx, { remembered: true, counted });
     case 'conflict':
       return whichBrowser(ctx, preference.browsers);
     case 'off':
@@ -313,9 +336,17 @@ function browserNotChecked(ctx: RunContext, said: BrowserPreference | undefined)
 async function openNamed(
   { query, expect, expectProgram, expectOpaque, expectTarget, from, pick }: OpenAppSlots,
   ctx: RunContext,
-  { remembered = false }: { remembered?: boolean } = {},
+  { remembered = false, counted }: { remembered?: boolean; counted?: Counted } = {},
 ): Promise<CommandResult> {
   const { system } = ctx.services;
+  // The answer to a question is the app that its button names, as the question offered it, and no other. It is not looked for again: the words that its key comes to may rank other apps
+  // before it (a key that begins with an article loses it), and it is not replaced by one that is found when it is gone, or when two apps have the key and nothing tells which was pressed.
+  if (pick !== undefined) {
+    const named = offeredApps(ctx).filter((app) => app.key === pick);
+    const [only] = named;
+    if (only === undefined || named.length > 1) return choiceGone(ctx, named.length > 1);
+    return launch(ctx, { app: only, score: 1 }, { remembered, from, counted });
+  }
   let matches: AppMatch[] = [];
   let lookupError: unknown;
   try {
@@ -328,10 +359,6 @@ async function openNamed(
   if (ctx.signal.aborted) return { cards: [] };
   // The browser that the memory says is opened as that browser, and not as an app that only comes close to its name.
   if (remembered) matches = browserMatches(query, matches);
-
-  // The answer to a question is the app that its button names: the words are looked up again, and they may be as close to another app as they are to this one (and a key that begins with an article is not the words).
-  const answer = pick === undefined ? undefined : matches.find(({ app }) => app.key === pick);
-  if (answer !== undefined) return launch(ctx, answer, remembered, from);
 
   const decision = decideLaunch(query, matches);
   switch (decision.kind) {
@@ -348,7 +375,7 @@ async function openNamed(
       if (expectOpaque !== undefined && expectOpaque !== (decision.match.app.opaque === true)) {
         return notTheOneChecked(ctx);
       }
-      return launch(ctx, decision.match, remembered, from);
+      return launch(ctx, decision.match, { remembered, from, counted });
     case 'site':
       // An app that was checked is no web page: the page of the same name is for the browser, which was not asked about.
       if (typeof expect === 'string') return notTheOneChecked(ctx);
@@ -358,7 +385,7 @@ async function openNamed(
       // task is given neither (a model must not learn what the user prefers from what comes back, nor have it done for it).
       const own = ctx.beforeHandoff === undefined;
       const kept = own ? (ctx.services.usage?.preferred(query, decision.choices) ?? null) : null;
-      if (kept !== null) return launch(ctx, kept, remembered, undefined, query);
+      if (kept !== null) return launch(ctx, kept, { remembered, keptFor: query, counted });
       return askWhich(
         ctx,
         query,
@@ -425,18 +452,22 @@ function isClearWinner(best: AppMatch, runnerUp: AppMatch | undefined): boolean 
   return best.score - runnerUp.score >= LEAD_MARGIN - 1e-9;
 }
 
+interface LaunchOptions {
+  remembered?: boolean;
+  /** What the user had said when they chose this app from a question: it is counted with the app. */
+  from?: string;
+  /** The words that this app was kept for: the card says why the question was not asked. */
+  keptFor?: string;
+  /** What counts the app, with the ticket of the request: none for a step of a task. */
+  counted?: Counted | undefined;
+}
+
 async function launch(
   ctx: RunContext,
   match: AppMatch,
-  remembered = false,
-  from?: string,
-  keptFor?: string,
+  { remembered = false, from, keptFor, counted }: LaunchOptions = {},
 ): Promise<CommandResult> {
   const { name } = match.app;
-  // Only what the user asked for themselves is counted: a step of a task has a last word to say (`beforeHandoff`), and an app that a model chose is no use of theirs. What is counted is taken before
-  // the app is started: a private session that began and ended while it started leaves the count stale, and it is not made.
-  const counting = ctx.beforeHandoff === undefined ? ctx.services.usage : undefined;
-  const ticket = counting?.begin();
   try {
     await ctx.services.system.launchApp(match.app, ctx.signal);
   } catch (error) {
@@ -444,7 +475,7 @@ async function launch(
     // The card is for the user and names the program; what is spoken may go to a voice in the cloud, and says "your browser" when the app is the browser that the memory says.
     return remembered ? { ...failed, speech: "Sorry, I couldn't open your browser." } : failed;
   }
-  if (ticket !== undefined) counting?.appOpened(ticket, match.app, from);
+  counted?.usage.appOpened(counted.ticket, match.app, from);
   return {
     cards: [
       statusCard(ctx, {
@@ -515,8 +546,47 @@ function askWhich(
     pin: true,
     failed: true,
     // The words that the app was asked for, and the apps that were offered: a press of one of the buttons is told by them to be the user's choice (see `afterQuestion`).
-    context: { chooseFrom: { query, keys: choices.map(({ app }) => app.key) } },
+    context: {
+      chooseFrom: {
+        query,
+        keys: choices.map(({ app }) => app.key),
+        apps: choices.map(({ app }) => app),
+      },
+    },
   };
+}
+
+const isInstalledApp = (value: unknown): value is InstalledApp => {
+  if (typeof value !== 'object' || value === null) return false;
+  const app = value as Partial<InstalledApp>;
+  return (
+    typeof app.key === 'string' &&
+    typeof app.name === 'string' &&
+    typeof app.target === 'string' &&
+    (app.kind === 'shortcut' || app.kind === 'uwp' || app.kind === 'builtin')
+  );
+};
+
+/** The apps that the last question offered, as it offered them: what a press of one of its buttons names is one of these. */
+function offeredApps(ctx: RunContext): InstalledApp[] {
+  const offered: unknown = ctx.turns.at(-1)?.context?.['chooseFrom'];
+  if (typeof offered !== 'object' || offered === null) return [];
+  const { apps } = offered as { apps?: unknown };
+  return Array.isArray(apps) ? apps.filter(isInstalledApp) : [];
+}
+
+/** The app that a button of a question named is not there any more, or there are two of that name: nothing is opened, for no other app is the one that was pressed. */
+function choiceGone(ctx: RunContext, several: boolean): CommandResult {
+  const title = several ? 'More than one app has that name' : "I can't find that app any more";
+  const card = statusCard(ctx, {
+    tone: 'warning',
+    icon: 'app',
+    title,
+    detail: several
+      ? 'Nothing was opened, for there is no telling which of them you pressed. Open it from the Start menu.'
+      : 'Nothing was opened. Say what you want opened again.',
+  });
+  return { cards: [card], speech: `${title}.`, failed: true };
 }
 
 function notFound(ctx: RunContext, query: string): CommandResult {

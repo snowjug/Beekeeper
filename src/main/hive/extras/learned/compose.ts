@@ -78,6 +78,8 @@ export function createLearned(deps: LearnedDeps): Learned {
     enabled: deps.enabled,
     isPrivate: deps.isPrivate,
     changed: () => deps.changed(service.view()),
+    // What the disk would not keep is said in the log, in words that are written here and say nothing of what it was: the program's own bookkeeping runs unasked.
+    failed: () => deps.logger.warn('What was learned could not be written to the disk'),
   });
   const service = new LearnedService(store, {
     ...(deps.now === undefined ? {} : { now: deps.now }),

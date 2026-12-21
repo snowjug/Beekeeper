@@ -13,6 +13,7 @@ import {
   kindsInWords,
   LEFTOVER,
   pathInWords,
+  PROBLEM_WORDS,
   RESULT_WORDS,
   tallyInWords,
   timesInWords,
@@ -20,7 +21,7 @@ import {
   totalsInWords,
 } from './words';
 import type { AppUse, Choice, FolderUse } from '@shared/hive/extras/usage';
-import { appIdOf, folderIdOf } from '@shared/hive/extras/usage';
+import { appIdOf, folderIdOf, USAGE_LIMITS } from '@shared/hive/extras/usage';
 
 /** What is said when the user decided something of a preference. */
 const DECIDED: Readonly<Record<PreferInput['op'], string>> = {
@@ -41,9 +42,12 @@ function useNow(everyMs: number): number {
   return now;
 }
 
-/** A name that a program or a model may have written is shown as text of its own direction, and never read as anything but text. */
-function Plain({ children }: { children: string }) {
-  return <bdi>{children}</bdi>;
+/**
+ * A name that a program or a model may have written is shown as text of its own direction, and never read as anything but text. `exact` keeps the spaces of the name as they are (the name of a
+ * folder: two folders of one folder may differ by them, and are shown as they are).
+ */
+function Plain({ children, exact = false }: { children: string; exact?: boolean }) {
+  return <bdi className={exact ? 'whitespace-pre-wrap' : undefined}>{children}</bdi>;
 }
 
 /**
@@ -202,6 +206,11 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
           </div>
         ) : (
           <>
+            {view.problem === null ? null : (
+              <InlineNotice tone="warning" live>
+                {PROBLEM_WORDS[view.problem]}
+              </InlineNotice>
+            )}
             {privateSession ? (
               <InlineNotice icon="lock">
                 A private session is on: nothing is learned and nothing can be forgotten until it
@@ -324,6 +333,11 @@ interface UsageListsProps {
 /** The apps that are opened and the folders that are used, as counters: the names are what a program or a folder chose, shown as text and never as anything else. */
 function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageListsProps) {
   const { apps, choices, folders, appTotal, folderTotal } = view;
+  // A window shows the most used at first, and all that is counted when the user asks: every one of them can be forgotten.
+  const [allApps, setAllApps] = useState(false);
+  const [allFolders, setAllFolders] = useState(false);
+  const shownApps = allApps ? apps : apps.slice(0, USAGE_LIMITS.shown);
+  const shownFolders = allFolders ? folders : folders.slice(0, USAGE_LIMITS.shown);
   return (
     <>
       <div>
@@ -335,7 +349,7 @@ function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageList
         ) : (
           <>
             <ul aria-label="Apps that you open" className="flex flex-col gap-1.5">
-              {apps.map((app) => (
+              {shownApps.map((app) => (
                 <li
                   key={appIdOf(app)}
                   className="flex items-start gap-3 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]"
@@ -360,10 +374,17 @@ function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageList
                 </li>
               ))}
             </ul>
-            {appTotal > apps.length ? (
-              <p className="mt-1 text-[12px] leading-[18px] text-fg-muted">
-                The {apps.length} that you open most, of {appTotal}.
-              </p>
+            {apps.length > USAGE_LIMITS.shown ? (
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] leading-[18px] text-fg-muted">
+                <span>
+                  {allApps
+                    ? `All ${apps.length} that are counted.`
+                    : `The ${USAGE_LIMITS.shown} that you open most, of ${apps.length}.`}
+                </span>
+                <Button size="sm" onClick={() => setAllApps(!allApps)}>
+                  {allApps ? 'Show fewer apps' : `Show all ${apps.length} apps`}
+                </Button>
+              </div>
             ) : null}
           </>
         )}
@@ -380,13 +401,13 @@ function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageList
         ) : (
           <>
             <ul aria-label="Folders that you use" className="flex flex-col gap-1.5">
-              {folders.map((folder) => (
+              {shownFolders.map((folder) => (
                 <li
                   key={folderIdOf(folder)}
                   className="flex items-start gap-3 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]"
                 >
                   <span className="min-w-0 flex-1">
-                    <Plain>{pathInWords(folder.root, folder.parts)}</Plain>:{' '}
+                    <Plain exact>{pathInWords(folder.root, folder.parts)}</Plain>:{' '}
                     {timesInWords(folder.count)}, last{' '}
                     <time dateTime={isoOf(folder.last)}>{howLongAgo(folder.last, now)}</time>.
                   </span>
@@ -403,10 +424,17 @@ function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageList
                 </li>
               ))}
             </ul>
-            {folderTotal > folders.length ? (
-              <p className="mt-1 text-[12px] leading-[18px] text-fg-muted">
-                The {folders.length} that you use most, of {folderTotal}.
-              </p>
+            {folders.length > USAGE_LIMITS.shown ? (
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px] leading-[18px] text-fg-muted">
+                <span>
+                  {allFolders
+                    ? `All ${folders.length} that are counted.`
+                    : `The ${USAGE_LIMITS.shown} that you use most, of ${folders.length}.`}
+                </span>
+                <Button size="sm" onClick={() => setAllFolders(!allFolders)}>
+                  {allFolders ? 'Show fewer folders' : `Show all ${folders.length} folders`}
+                </Button>
+              </div>
             ) : null}
           </>
         )}
