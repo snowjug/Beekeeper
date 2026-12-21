@@ -1111,15 +1111,16 @@ removes it.
 This covers what is built: a preference that you teach in words, and the browser as a typed one. Habits that Beekeeper would learn
 by itself are not built. Memory on, and a default browser of Windows that is not Edge.
 
-1. With nothing remembered, `open my browser` opens `https://www.bing.com/` in the Windows default browser, and the card says that
-   Beekeeper does not know your browser yet.
+1. With nothing remembered, and with Memory off (as it is after an install), `open my browser` opens nothing: no browser window appears, and the card says that
+   Beekeeper does not know your browser yet and that nothing was opened, with the button **Open the Windows default browser** (the card says that it opens bing.com).
+   Press the button: Windows opens its default browser on `https://www.bing.com/`. Write down whether anything opened before you pressed it.
 2. Say or type `remember that my browser is Edge`: the card says "Remembered". `open my browser` opens Edge. Quit and start Beekeeper again,
    and ask again: Edge opens. (`remember that I prefer Edge` says the same. Without `remember that`, nothing is kept: `I prefer Edge` alone
    is not a request to the memory.)
 3. Say `remember that my browser is Chrome`: the card says "I remember a different browser" and offers **Forget it**; nothing is replaced
    behind your back. Press it, say `remember that my browser is Chrome` again, and `open my browser` opens Chrome.
-4. `forget number 1` (after `what do you remember`) or **Forget** in Settings > Memory: `open my browser` opens the Windows default
-   again and says that it does not know your browser. Write down what it said.
+4. `forget number 1` (after `what do you remember`) or **Forget** in Settings > Memory: `open my browser` opens nothing
+   again and says that it does not know your browser, with the button for the Windows default. Write down what it said.
 5. With Chrome as the remembered browser, and both Google Chrome and Chrome Remote Desktop installed, `open my browser` opens Google
    Chrome and never Chrome Remote Desktop. With only Chrome Remote Desktop installed it opens nothing, and the card says that it could
    not find Chrome and tells you to forget it (`what do you remember`) and tell another browser. Write down what the card said.
@@ -1184,8 +1185,8 @@ Set-up: Memory on, `remember that my cat is called Mo` and `remember that my dog
 6. Type `my password is hunter2` in the field and press **Save**: the form stays with what you typed, and under the field it says that this looks like a password, a PIN or a key, that Beekeeper does not keep
    those and that nothing was changed. The sentence never repeats a word of yours. Take it out and save again: it is kept.
 7. A memory that sets something. Say `remember that my browser is Edge`: its row says "Sets the browser that Beekeeper opens for “my browser”". Change its words to `my favourite colour is blue` and press **Save**: a
-   screen reader says "Saved." and then that the words no longer say your browser, and that sentence stays under the row until you edit that row again. `open my browser` opens the Windows default
-   browser and the card says that Beekeeper does not know your browser. Write down what it did.
+   screen reader says "Saved." and then that the words no longer say your browser, and that sentence stays under the row until you edit that row again. `open my browser` opens nothing, and the card says that
+   Beekeeper does not know your browser, with the button for the Windows default browser. Write down what it did.
 8. With the form of a memory open, say `what do you remember` and `forget number N` for the number of that memory: the form closes, the page says that it was already forgotten (when other memories are left;
    with none left the page says that there is nothing), and the focus goes to the heading of the list. Write down anything else that changed the list while a form was open, and what became of the form.
 9. Open the form of one memory, type a word, and press **Edit: <text>** of another row: the form that has words stays, the focus is back in its field, and a note says "Save or cancel the edit that is open first."

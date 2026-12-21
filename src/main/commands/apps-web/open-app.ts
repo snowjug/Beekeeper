@@ -167,10 +167,13 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
   },
 });
 
-/** Where the Windows default browser is taken when the user's own is not known: a page that every browser opens, the search engine. */
+/**
+ * The page that the button of the card opens when the user's own browser is not known: Windows opens its default browser for an address, never for nothing, and the one page that
+ * every browser can be given is the search engine. Nothing opens it but a press of the button: to open it unasked is traffic to Microsoft that nobody asked for (c-docs 112251 F1).
+ */
 const WINDOWS_DEFAULT_PAGE = 'https://www.bing.com/';
 
-/** What is said of a browser that is not known, and why: the command says it before it opens the Windows default, and a step that was checked says it instead of opening. */
+/** What is said of a browser that is not known, and why: the command says it with the button that opens the Windows default, and a step that was checked says it instead of offering it. */
 const MISS: Readonly<Record<'off' | 'unavailable' | 'unknown', string>> = {
   off: 'Memory is off, so I do not know your browser. Turn it on in Settings > Memory and say "remember that my browser is Edge".',
   unavailable: 'I cannot read my memory right now, so I do not know your browser.',
@@ -179,8 +182,8 @@ const MISS: Readonly<Record<'off' | 'unavailable' | 'unknown', string>> = {
 };
 
 /**
- * A request for "my browser": the one that the memory says, by its name; or, when it says none, what is true, and the Windows default. The cards say which browser it
- * is, and they are for the user. What is spoken does not: it may go to a voice in the cloud, and the memories go to the cloud only when the user allows that, so it
+ * A request for "my browser": the one that the memory says, by its name; or, when it says none, what is true, and a button for the Windows default (nothing is opened until it is pressed). The cards
+ * say which browser it is, and they are for the user. What is spoken does not: it may go to a voice in the cloud, and the memories go to the cloud only when the user allows that, so it
  * says "your browser" (and "more than one" for two), in every answer that comes of the memory.
  */
 async function openBrowser(slots: OpenAppSlots, ctx: RunContext): Promise<CommandResult> {
@@ -197,28 +200,29 @@ async function openBrowser(slots: OpenAppSlots, ctx: RunContext): Promise<Comman
     case 'off':
     case 'unavailable':
     case 'unknown':
-      return openWindowsDefault(ctx, MISS[preference.state]);
+      return offerWindowsDefault(ctx, MISS[preference.state]);
   }
 }
 
-async function openWindowsDefault(ctx: RunContext, detail: string): Promise<CommandResult> {
-  let opened = false;
-  try {
-    opened = await ctx.services.ui.openExternal(WINDOWS_DEFAULT_PAGE);
-  } catch (error) {
-    ctx.logger.warn('Could not open the default browser:', failureForLog(error));
-  }
-  if (!opened) return browserFailure(ctx);
-  return {
-    cards: [
-      statusCard(ctx, {
-        tone: 'neutral',
-        icon: 'web',
-        title: 'Opening the Windows default browser',
-        detail,
-      }),
+/**
+ * Nothing is opened for a browser that is not known, whatever the settings are: the default ones have the memory off, and a request for "my browser" that opened a page of the web on its own
+ * would be traffic that nobody asked for. The card says so and offers the Windows default as a button, and the press is the asking. It did not do what was asked, and a task is told so.
+ */
+function offerWindowsDefault(ctx: RunContext, detail: string): CommandResult {
+  const card = statusCard(ctx, {
+    tone: 'warning',
+    icon: 'web',
+    title: 'I do not know your browser yet',
+    detail: `${detail} Nothing was opened. The button opens the Windows default browser on bing.com, a web page of Microsoft.`,
+    actions: [
+      { type: 'url', label: 'Open the Windows default browser', url: WINDOWS_DEFAULT_PAGE },
     ],
-    speech: 'I do not know your browser yet: opening the Windows default.',
+  });
+  return {
+    cards: [card],
+    speech: 'I do not know your browser yet, so I have not opened anything.',
+    pin: true,
+    failed: true,
   };
 }
 

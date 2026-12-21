@@ -30,15 +30,134 @@ const isStatus = (status: number): boolean =>
   Number.isInteger(status) && status >= 100 && status <= 599;
 const isPlace = (place: string): boolean => PLACE.test(place) && !looksSecret(place);
 
-/** The name of a class of errors, as a window writes it: `Error`, or a name that ends in `Error` or in `Exception` (`TypeError`, `NotAllowedError`). A bare word is not one. */
-const WINDOW_NAME = /^(?:Error|[A-Z][A-Za-z0-9]{0,30}(?:Error|Exception))$/;
+/**
+ * What a window may say of a failure, from lists and from nothing else. A window is as far from this process as any text that comes in (`app:log` takes any text from every window, and a page that was taken over
+ * writes what it likes), so a line that a window sends is never taken for the text of a failure because of the shape that it has: a name, a code and a word of the code have the shape of a PIN, an account number,
+ * a passphrase (`Pin4937Exception`, `Error (1234567890)`, `Error (kind pin4937)`), and no rule of shape can tell them from what they say that they are (c-sec 112841 F1). It is kept when every word of it is a word that
+ * these lists have, and then it can hold nothing but what they hold: the choice among a few hundred words is all that a window can write into the log in this way.
+ */
 
-/** A field in the brackets of a line, with the shape of what it says it is and not the shape of a secret. */
-function isMark(mark: string): boolean {
-  if (looksSecret(mark)) return false;
-  if (isCode(mark) || /^status [1-5][0-9]{2}$/.test(mark)) return true;
+/** The classes of errors that a window may name: of the language, of the web platform, and the one of Beekeeper's own that a window raises (`MicError`). */
+const WINDOW_NAMES: ReadonlySet<string> = new Set([
+  'Error',
+  'AggregateError',
+  'EvalError',
+  'RangeError',
+  'ReferenceError',
+  'SyntaxError',
+  'TypeError',
+  'URIError',
+  'AbortError',
+  'ConstraintError',
+  'DataCloneError',
+  'DataError',
+  'EncodingError',
+  'HierarchyRequestError',
+  'IndexSizeError',
+  'InvalidAccessError',
+  'InvalidCharacterError',
+  'InvalidModificationError',
+  'InvalidNodeTypeError',
+  'InvalidStateError',
+  'NamespaceError',
+  'NetworkError',
+  'NoModificationAllowedError',
+  'NotAllowedError',
+  'NotFoundError',
+  'NotReadableError',
+  'NotSupportedError',
+  'OperationError',
+  'OverconstrainedError',
+  'QuotaExceededError',
+  'ReadOnlyError',
+  'SecurityError',
+  'TimeoutError',
+  'TransactionInactiveError',
+  'UnknownError',
+  'VersionError',
+  'WrongDocumentError',
+  'MicError',
+]);
+
+/** The codes that a window may give: the names of the system calls that failed, and the legacy numbers of the exceptions of the web platform (0 to 25). */
+const WINDOW_CODES: ReadonlySet<string> = new Set([
+  'EACCES',
+  'EADDRINUSE',
+  'EADDRNOTAVAIL',
+  'EAGAIN',
+  'EAI_AGAIN',
+  'EBADF',
+  'EBUSY',
+  'ECANCELED',
+  'ECONNABORTED',
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'EEXIST',
+  'EFAULT',
+  'EHOSTUNREACH',
+  'EINTR',
+  'EINVAL',
+  'EIO',
+  'EISDIR',
+  'ELOOP',
+  'EMFILE',
+  'ENAMETOOLONG',
+  'ENETDOWN',
+  'ENETUNREACH',
+  'ENFILE',
+  'ENODEV',
+  'ENOENT',
+  'ENOMEM',
+  'ENOSPC',
+  'ENOSYS',
+  'ENOTDIR',
+  'ENOTEMPTY',
+  'ENOTFOUND',
+  'ENOTSUP',
+  'ENXIO',
+  'EPERM',
+  'EPIPE',
+  'EPROTO',
+  'EROFS',
+  'ESRCH',
+  'ETIMEDOUT',
+  'EXDEV',
+  ...Array.from({ length: 26 }, (_, number) => String(number)),
+]);
+
+/** The statuses of HTTP that its standards name. */
+const HTTP_STATUSES: ReadonlySet<number> = new Set([
+  100, 101, 102, 103, 200, 201, 202, 203, 204, 205, 206, 207, 208, 226, 300, 301, 302, 303, 304,
+  305, 307, 308, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415,
+  416, 417, 418, 421, 422, 423, 424, 425, 426, 428, 429, 431, 451, 500, 501, 502, 503, 504, 505,
+  506, 507, 508, 510, 511,
+]);
+
+/** The kinds and the reasons that a window may give: the kinds of `MicError`, and the few words that say why a thing did not work. */
+const WINDOW_WORDS: ReadonlySet<string> = new Set([
+  'denied',
+  'no-device',
+  'busy',
+  'unknown',
+  'blocked',
+  'timeout',
+  'aborted',
+  'cancelled',
+  'unavailable',
+  'offline',
+  'invalid',
+  'locked',
+  'refused',
+  'failed',
+]);
+
+/** A field in the brackets of a line from a window: a code, a status, or a kind or a reason, each one that the lists have. */
+function isWindowMark(mark: string): boolean {
+  if (WINDOW_CODES.has(mark)) return true;
+  const status = /^status ([1-5][0-9]{2})$/.exec(mark);
+  if (status !== null) return HTTP_STATUSES.has(Number(status[1]));
   const named = /^(?:kind|reason) (.+)$/.exec(mark);
-  return named !== null && isWord(named[1] ?? '');
+  return named !== null && WINDOW_WORDS.has(named[1] ?? '');
 }
 
 /**
@@ -90,22 +209,23 @@ export function failureForLog(error: unknown): string {
 
 /**
  * What a log keeps of the text of a failure that a window sent it, or null when the text is not one. A window writes a failure with the same `failureForLog` (its own copy of it, which this
- * process cannot tell from any other text), so the text is read as the program writes it: the name of a class of errors (`Error`, or a name that ends in `Error` or in `Exception`), the
- * fields in brackets, each with the shape of what it is and none of them like a secret, and no more than a few places that are what a place is made of. It is kept as its kind, with its
- * name and its fields and without its places, which are of the code of the window and are of no use to anyone but a person who has its files; and it is written as a line that the program wrote.
- * A text that is anything else (a word, a key, a token, a hash, a line that has a field that is not what it says it is) is not given the standing of a failure.
+ * process cannot tell from any other text), and a window is any text that comes in: so the text is read as the program writes it and is kept only when every word of it is one that the lists above
+ * have: the name of a class of errors, and in brackets a code, a status, a kind or a reason (no more than four), with no more than a few places that are what a place is made of. It is kept as its
+ * name and its fields, which are all from the lists, and without its places, which are of the code of the window and are of no use to anyone but a person who has its files; and it is written as a
+ * line that the program wrote. A text that is anything else is not given the standing of a failure and is kept as any text is: a word, a key, a token, a hash, a name or a code that the lists do not
+ * have (a PIN, an account number and a passphrase have the shape of one), a line that has a field that is not what it says it is.
  */
 export function failureFromWindow(text: string): string | null {
   const [head = '', ...places] = text.split(' | ');
   if (places.length > MAX_PLACES || !places.every(isPlace)) return null;
   const open = head.indexOf(' (');
   const name = open < 0 ? head : head.slice(0, open);
-  if (!WINDOW_NAME.test(name)) return null;
+  if (!WINDOW_NAMES.has(name)) return null;
   let marks: string[] = [];
   if (open >= 0) {
     if (!head.endsWith(')')) return null;
     marks = head.slice(open + 2, -1).split(', ');
-    if (marks.length > MAX_MARKS || !marks.every(isMark)) return null;
+    if (marks.length > MAX_MARKS || !marks.every(isWindowMark)) return null;
   }
   return remember(lineOf(name, marks, []));
 }

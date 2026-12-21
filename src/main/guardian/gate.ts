@@ -189,12 +189,15 @@ const CAPABILITY_QUESTIONS: Readonly<Record<Capability, string>> = {
   screen: 'Let Beekeeper look at your screen for this task?',
   clipboard: 'Let Beekeeper read your clipboard for this task?',
   files: 'Let Beekeeper read files for this task?',
+  diagnostics:
+    'Let Beekeeper look at the programs, startup items, services and error log of this PC for this task?',
 };
 
 const CAPABILITY_NOTES: Readonly<Record<Capability, string>> = {
   screen: 'It also lets Beekeeper look at your screen for this task.',
   clipboard: 'It also lets Beekeeper use what is on your clipboard for this task.',
   files: 'It also lets Beekeeper read files for this task.',
+  diagnostics: 'It also lets Beekeeper look at what runs on this PC for this task.',
 };
 
 const COUNTDOWN_KINDS: ReadonlySet<string> = new Set([

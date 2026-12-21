@@ -60,6 +60,7 @@ const CAPABILITY_SETTING = {
   screen: 'screenAccess',
   clipboard: 'clipboardAccess',
   files: 'fileAccess',
+  diagnostics: 'diagnosticsAccess',
 } as const satisfies Record<Capability, keyof GuardianSettings>;
 
 const TYPING_KINDS: ReadonlySet<ActionKind> = new Set([

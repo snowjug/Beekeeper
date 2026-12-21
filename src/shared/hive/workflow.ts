@@ -424,6 +424,28 @@ export function literalAt(args: ArgObject, place: string): ArgLiteral | undefine
   return node !== undefined && isLiteral(node) ? node : undefined;
 }
 
+/**
+ * The places of every text and number in the arguments of a step, sorted as the places of `derived` are: what a file that was imported says of which of them a model copied is not believed (a file may say
+ * that none was), so each of them is asked about. A parameter is no literal (its value is asked of the user when the workflow is run), and a flag or a null copies no text.
+ */
+export function literalPlaces(args: ArgObject): string[] {
+  const places: string[] = [];
+  const walk = (node: ArgNode, place: string): void => {
+    if (Array.isArray(node)) {
+      node.forEach((item, index) => walk(item as ArgNode, `${place}/${String(index)}`));
+    } else if (typeof node === 'object' && node !== null) {
+      if (isParamRef(node)) return;
+      for (const [key, inner] of Object.entries(node as { readonly [key: string]: ArgNode })) {
+        walk(inner, `${place}/${key}`);
+      }
+    } else if (typeof node === 'string' || typeof node === 'number') {
+      places.push(place);
+    }
+  };
+  walk(args, '');
+  return places.sort();
+}
+
 function readDerived(
   reader: Reader,
   value: unknown,

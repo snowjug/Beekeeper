@@ -305,9 +305,12 @@ architecture is built around "renderers cannot do anything the main process has 
   you said. What a person types into a box for names (the program and the window title of a rule of Guardian, what a model is called) is kept as it is when its shape is plain, and as a label when it is not. The fields that
   Beekeeper writes itself (the id of a task, the actor, the code, the risk and its notes) are fixed words, and are read for what looks like a secret as a second line (`looksSecret`: the shape of a token, the header that carries a credential, the name of a credential with a value after it; the anchor, the tag or the header of a block of YAML that stands before the value of a name whose value has to be six characters are not read, and nothing is kept through it); the kind of a step, which a model may call anything, is kept as a name is. The logs (`%APPDATA%\Beekeeper\logs`) keep
   what the program hands them in the same way: a text that is plain, a failure as its kind and place (never its message), numbers and booleans, and a label for all else; the value of a field that names a secret is never kept.
-  A text is the text of a failure because the program wrote it (`failureForLog`), and never because of the shape that it has: a key, a token, a hash or a word has the shape of a name and of a name with a code, so a text
-  that a window sends (`app:log` takes any text) is kept as any text is, unless it is a failure that the window wrote as the program does, and then it is kept as its kind, its code and its status, with none of its places. A code,
-  a name or a place that has the shape of a secret, or that is made of what a key and a password are made of (capitals, lowercase letters and digits together), is left out of the failure.
+  A text is the text of a failure because the program wrote it (`failureForLog`), and never because of the shape that it has: a key, a token, a hash, a PIN, an account number or a passphrase has the shape of a name and of a name with a code, so a text
+  that a window sends (`app:log` takes any text, from every window) is kept as any text is, unless it is a failure that the window wrote as the program does, and then it is kept as its kind, its code and its status, with none of its places,
+  and only when every word of it is one that the program lists: the name of a class of errors of the language or of the web platform (and the one of the microphone), a code of the system or one of the legacy numbers 0 to 25 of the exceptions
+  of the web platform, a status that the standards of HTTP name, a kind or a reason from a short list. A line that has any other word (a name, a code, a kind that holds digits, a number of ten digits, words with hyphens) is not given the standing of
+  a failure and is kept as any text is, as a label; a seeded test plants a secret that the logs withhold from any text (a run of more than six digits, a mix of letters and digits of more than six characters, words of more than 24) in twenty-two syntaxes of such a line and checks that nothing of it reaches the file of the log. A code, a name or a place of a failure that the program wrote in its own
+  process has to have the shape of what it is and not that of a secret, and one that is made of what a key and a password are made of (capitals, lowercase letters and digits together) is left out.
   Changes of the Guardian settings are recorded there too. The log is tamper-evident, not
   tamper-proof: whoever can rewrite every file can forge a consistent chain, and nobody can change, insert or remove an
   entry from the middle, or cut entries off the start or the end of the log, while Beekeeper runs and while it is
@@ -498,6 +501,11 @@ architecture is built around "renderers cannot do anything the main process has 
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
   and 10 minutes at first), a call you said no to is not asked again for as long as you do not change the request (when you
   do, the new request may need it, so it may be asked once more), and only one task runs at a time.
+- **What runs on this PC has a permission of its own.** The look of a task at the programs that run, the startup items, the
+  services, the network and the error log (the PC doctor, which comes in the next versions) is the step kind `system.inspect`, which
+  needs the permission **What runs on this PC** (Settings > Guardian: never, ask for each task, always; it asks by default) and is
+  asked of the gate like any other look. The plain figures of "system info" and "battery" (`system.info`) need none. A change of the
+  permission is written to the audit log with the others.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

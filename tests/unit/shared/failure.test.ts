@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { failureForLog, failureFromWindow, isFailureText, listed } from '@shared/failure';
+import { plantedSecret, FAILURE_PLANTINGS } from '../support/plantedSecrets';
+import { property } from '../support/property';
 
 const SECRET = 'Zq7-quietly-private-tango';
 // Built at run time: the hook of this repository refuses a literal that has the shape of a key.
@@ -211,6 +213,80 @@ describe('what a window may tell the log of a failure', () => {
     expect(failureFromWindow('Error')).toBe('Error');
     expect(failureFromWindow(`MicError (reason denied)${PLACES}`)).toBe('MicError (reason denied)');
   });
+
+  it.each([
+    ['a name of the web platform and a legacy number', 'DataCloneError (25)'],
+    ['a code of the file system', 'Error (ENOENT)'],
+    ['a code of the system and a status', 'TypeError (ECONNRESET, status 502)'],
+    ['a kind and a reason', 'MicError (kind no-device, reason unavailable)'],
+    ['four fields', 'Error (EPERM, status 429, kind busy, reason timeout)'],
+  ])('keeps %s as it is', (_what, text) => {
+    expect(failureFromWindow(text)).toBe(text);
+  });
+
+  // A window says only what the lists have (c-sec 112841 F1): a PIN, an account number and a passphrase have the shape of a name of a class of errors, of a code, of a kind, and no rule of shape tells them apart.
+  it.each([
+    ['a name that holds digits before the word of a class', 'Pin4937Exception'],
+    ['a name that holds digits before another word of a class', 'Pin4937Error'],
+    [
+      'a name of letters and digits that is not of a class that the lists have',
+      'Zq7xK9m2PqRtError',
+    ],
+    ['a name of a class that is not in the lists', 'FooBarError'],
+    ['a bare word of a class', 'Exception'],
+    ['a name with a number after it', 'TypeError2'],
+    ['a name that is written with a letter that is not Latin', 'Еrror (ENOENT)'],
+    ['a number of ten digits for a code', 'Error (1234567890)'],
+    ['a number for a code that no exception has', 'Error (26)'],
+    ['a number of four digits for a code', 'Error (4937)'],
+    ['a negative number for a code', 'Error (-1)'],
+    ['a constant of capitals and digits for a code', 'Error (HUNTER22HUNTER22)'],
+    ['a constant that looks like one of the system and is not', 'Error (ENOENTX)'],
+    ['a code of words with hyphens', 'Error (correct-horse-battery-staple)'],
+    [
+      'a code of words with an underscore that the code of the program may have',
+      'Error (rate_limit_exceeded)',
+    ],
+    ['a kind of letters and digits', 'Error (kind pin4937)'],
+    ['a reason of words with a digit', 'Error (reason hunter-two2)'],
+    ['a kind that is a word that no code of a window has', 'Error (kind account)'],
+    ['a status that no standard names', 'Error (status 299)'],
+    ['a status that is a number of three digits that is not one', 'Error (status 999)'],
+    ['a secret after fields that the lists have', 'Error (ENOENT, kind denied, 1234567890)'],
+    ['a secret that is the first of the fields', 'Error (1234567890, ENOENT)'],
+    ['a secret without the space after the comma', 'Error (ENOENT,1234567890)'],
+    ['a field of the lists that has no closing bracket after it', 'Error (status 404x'],
+  ])('does not take %s for the text of a failure', (_what, text) => {
+    expect(failureFromWindow(text), text).toBeNull();
+    expect(isFailureText(text)).toBe(false);
+  });
+
+  it.each([
+    ['AbortError', 20],
+    ['NotFoundError', 8],
+    ['SecurityError', 18],
+    ['QuotaExceededError', 22],
+    ['TimeoutError', 23],
+    ['DataCloneError', 25],
+    ['NotAllowedError', 0],
+  ])('keeps what a window writes of an exception of the web platform: %s', (name, code) => {
+    const exception = new DOMException('words that a person typed', name);
+    expect(exception.code).toBe(code);
+    expect(failureFromWindow(failureForLog(exception))).toBe(`${name} (${String(code)})`);
+  });
+
+  // By construction: a line from a window is kept only when every word of it is in the lists, so what a window plants in a line (in the name, in a field, in a place, in whatever syntax)
+  // is either a line that is not kept, or a line from which it has gone.
+  property(
+    'keeps nothing of what is planted in a line from a window, whatever it is and wherever it is put',
+    (random) => {
+      const secret = plantedSecret(random);
+      const line = random.pick(FAILURE_PLANTINGS)(secret, random);
+      const kept = failureFromWindow(line);
+      if (kept !== null) expect(kept.toLowerCase(), line).not.toContain(secret.toLowerCase());
+    },
+    { runs: 2000 },
+  );
 
   it('is nothing, and is left to be kept as any text is, when it is not the text of a failure as the program writes it', () => {
     for (const text of [

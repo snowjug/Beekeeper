@@ -9,6 +9,8 @@ import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import type { EngineState } from '@shared/hive/drive';
 import { wantsAction } from '@shared/hive/intent';
 import { isTaskFinished } from '@shared/hive/task';
+import type { Workflow } from '@shared/hive/workflow';
+import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { earlierRequests } from '../../ai/prompt';
@@ -25,6 +27,7 @@ import { createDriveTools } from '../drive/tools';
 import { askUserTool } from '../tools/askUser';
 import { COMMAND_TOOLS } from '../tools/commandTools';
 import { createToolRunner } from '../tools/executor';
+import type { ToolFamily } from '../tools/family';
 import { createFileTools } from '../tools/fileTools';
 import type { FilePort, HandlerPort, MailPort } from '../tools/ports';
 import { Toolbox } from '../tools/toolbox';
@@ -86,6 +89,12 @@ export interface QueenDeps {
   rollback?: Pick<RollbackRegistry, 'record'>;
   /** What the commands run on (the system, notes, timers), as they are right now. */
   services: () => CommandServices;
+  /**
+   * Families of tools that are put together elsewhere (each with its own ports) and that the Queen holds to the same executor,
+   * gate and stop as her own: their tools join hers, their modules join the commands that a step may run, and each family says
+   * which of its tools are offered right now.
+   */
+  families?: readonly ToolFamily[];
   commandSettings: () => CommandSettings;
   /** The earlier requests of this conversation, for the planner to know what "it" is. */
   turns: () => readonly ConversationTurn[];
@@ -96,6 +105,16 @@ export interface QueenDeps {
    * switch of the settings), and a task whose model was given them is tainted: see `PlanInput.memory`.
    */
   memory?: (request: string) => string | undefined | Promise<string | undefined>;
+  /**
+   * The workflows, when they are wired. Without it nothing that a task did is kept for the draft of a workflow and no workflow runs. With it: `enabled` is the switch of the settings (what a task
+   * did is kept only while it is on, see `TaskManagerDeps.capture`), `digestOf` is the SHA-256 of the canonical text of a workflow, which a run works out again, and `recording` is asked when
+   * a run begins and gives what the history is handed when it is over (see `TaskManagerDeps.workflows`).
+   */
+  workflows?: {
+    enabled: () => boolean;
+    digestOf: (workflow: Workflow) => string;
+    recording?: () => ((run: RunInput) => void) | null;
+  };
   isPrivate: () => boolean;
   logger: Logger;
   newId: () => string;
@@ -104,6 +123,8 @@ export interface QueenDeps {
 
 export interface Queen {
   manager: TaskManager;
+  /** The tools that a task may call: what a step of a workflow would do is what the plan of its tool says (`toolboxDescriber`), and what a step may be given is what its schema reads. */
+  toolbox: Toolbox;
   /** What the assistant asks: does she take this request, and start it. */
   port: {
     takes(text: string): boolean;
@@ -237,12 +258,27 @@ export function createQueen(deps: QueenDeps): Queen {
         });
   const screenTools = new Set<string>((screen?.tools ?? []).map((tool) => tool.name));
   const handTools = new Set<string>(screen?.hands ?? []);
+  const families = deps.families ?? [];
+  // A tool of a family is offered as its family says; the family of a tool is found by the name of the tool.
+  const familyOfTool = new Map<string, ToolFamily>(
+    families.flatMap((family) =>
+      family.tools.map((tool): [string, ToolFamily] => [tool.name, family]),
+    ),
+  );
   const toolbox = new Toolbox(
-    [...COMMAND_TOOLS, ...fileTools.tools, ...(screen?.tools ?? []), askUserTool],
+    [
+      ...COMMAND_TOOLS,
+      ...fileTools.tools,
+      ...(screen?.tools ?? []),
+      askUserTool,
+      ...families.flatMap((family) => family.tools),
+    ],
     {
       // The tools for the screen are the way out when no other tool can do a step: they are not even shown until
       // the task has asked for them (use_screen) and the user allowed it.
       visible: (tool, scope) => {
+        const family = familyOfTool.get(tool.name);
+        if (family !== undefined) return family.visible?.(tool, scope) ?? true;
         if (screen === null || !screenTools.has(tool.name)) return true;
         if (!screenAllowed()) return false;
         // The way in is shown until it has been taken, and the tools it opens only after that.
@@ -254,10 +290,22 @@ export function createQueen(deps: QueenDeps): Queen {
       },
     },
   );
+  const modules = [
+    ...allCommands,
+    ...fileTools.modules,
+    ...(screen?.modules ?? []),
+    ...families.flatMap((family) => family.modules),
+  ];
+  // A command is found by its id, the first one wins: a module that has the id of another would never run.
+  const ids = new Set<string>();
+  for (const module of modules) {
+    if (ids.has(module.id)) throw new Error(`Two command modules are called "${module.id}"`);
+    ids.add(module.id);
+  }
 
   const runTool = createToolRunner({
     toolbox,
-    modules: [...allCommands, ...fileTools.modules, ...(screen?.modules ?? [])],
+    modules,
     services: deps.services,
     settings: deps.commandSettings,
     // Read-only mode is held at each call of a step that changes something, and is asked of the same settings as the gate.
@@ -295,6 +343,17 @@ export function createQueen(deps: QueenDeps): Queen {
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
     ...(deps.memory === undefined ? {} : { memory: deps.memory }),
+    ...(deps.workflows === undefined
+      ? {}
+      : {
+          capture: deps.workflows.enabled,
+          workflows: {
+            digestOf: deps.workflows.digestOf,
+            ...(deps.workflows.recording === undefined
+              ? {}
+              : { recording: deps.workflows.recording }),
+          },
+        }),
     resumeScreen: async (taskId, signal) => {
       // The user let the task go on after they took over: the engine that paused itself goes on first, and the task after
       // it. It goes on only from the pause that the user saw: a stop or a double Escape that came since (and that the
@@ -419,6 +478,7 @@ export function createQueen(deps: QueenDeps): Queen {
 
   return {
     manager,
+    toolbox,
     port: {
       // She is off until the user turns her on, and she needs a model that can call tools: without one the
       // request keeps going the way it always did (a streamed answer, or a web search).
