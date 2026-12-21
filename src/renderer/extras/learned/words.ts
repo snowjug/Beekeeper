@@ -63,7 +63,15 @@ export function forgetRefusal(reason: LearnedRefusal): string {
     case 'write-failed':
       return 'Beekeeper could not save that. Nothing was changed.';
     case 'not-found':
-      return 'That is not counted any more.';
+      return 'That is not there any more.';
+    case 'full':
+      return 'Beekeeper keeps no more of your decisions. Forget one first.';
+    case 'memory-off':
+      return 'The memory is off, so it cannot be remembered. Turn the memory on above first.';
+    case 'read-only':
+      return 'Read-only mode is on in Settings > Guardian, so nothing is changed now.';
+    case 'memory-refused':
+      return 'The memory did not keep it: it may be full, or it may hold a browser already. Look at the list of memories above.';
     case 'invalid':
       return 'That cannot be done now.';
   }

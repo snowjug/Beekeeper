@@ -18,7 +18,7 @@ import { SealedStore } from '../sealed/store';
 import { learnedCodec } from './codec';
 import { registerLearnedHandlers } from './handlers';
 import { OutcomeRecorder } from './recorder';
-import { LearnedService } from './service';
+import { LearnedService, type BrowserMemory } from './service';
 import type { UsageService } from '../usage/ports';
 import { UsageCounters, type NamedFolder } from '../usage/service';
 import type { TaskView } from '@shared/hive/task';
@@ -38,6 +38,8 @@ export interface LearnedDeps {
   toolNames: () => readonly string[];
   /** The places where the user keeps their documents, with their names, as Windows says where they are now: a folder is counted only below one of them. */
   places: () => readonly NamedFolder[];
+  /** The memory's browser, for the preference of a browser (ME-07): none, and none is suggested. */
+  browser?: BrowserMemory;
   logger: Logger;
   /** The files that it is kept in, where a test puts its own in place of the folder `dir` of the disk. */
   files?: MemoryFiles;
@@ -77,7 +79,10 @@ export function createLearned(deps: LearnedDeps): Learned {
     isPrivate: deps.isPrivate,
     changed: () => deps.changed(service.view()),
   });
-  const service = new LearnedService(store);
+  const service = new LearnedService(store, {
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+    ...(deps.browser === undefined ? {} : { browser: deps.browser }),
+  });
   const usage = new UsageCounters({
     store,
     places: deps.places,

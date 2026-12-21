@@ -21,7 +21,10 @@ const CLOSE: AppMatch[] = [
   hit('Visual Studio Code', 0.78),
 ];
 
-function fakeUsage(order?: (choices: readonly AppMatch[]) => AppMatch[]) {
+function fakeUsage(
+  order?: (choices: readonly AppMatch[]) => AppMatch[],
+  kept?: (query: string, choices: readonly AppMatch[]) => AppMatch | null,
+) {
   const calls: string[] = [];
   const begin = vi.fn((): number => {
     calls.push('begin');
@@ -34,8 +37,18 @@ function fakeUsage(order?: (choices: readonly AppMatch[]) => AppMatch[]) {
     order === undefined ? [...choices] : order(choices),
   );
   // The mock holds the choices as what the command gives it (a match of an app): the port itself takes any choice that names an app.
-  const usage = { begin, appOpened, folderUsed: vi.fn(), arrange } as unknown as UsageService;
-  return { usage, calls, begin, appOpened, arrange };
+  const preferred = vi.fn(
+    (query: string, choices: readonly AppMatch[]): AppMatch | null =>
+      kept?.(query, choices) ?? null,
+  );
+  const usage = {
+    begin,
+    appOpened,
+    folderUsed: vi.fn(),
+    arrange,
+    preferred,
+  } as unknown as UsageService;
+  return { usage, calls, begin, appOpened, arrange, preferred };
 }
 
 function harness(matches: AppMatch[], usage?: UsageService) {
@@ -335,5 +348,80 @@ describe('open-app: the answer to a question is the app that its button named', 
     const asked = await openAppCommand.run({ query: 'code' }, none.ctx);
     expect(asked.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
     expect(none.system.launchApp).not.toHaveBeenCalled();
+  });
+});
+
+describe('open-app: the app that the user said to open for the words, without being asked', () => {
+  const VSC = (choices: readonly AppMatch[]): AppMatch | null =>
+    choices.find((one) => one.app.name === 'Visual Studio Code') ?? null;
+
+  it('opens it instead of asking, says on the card why and where to change it, counts the app and not a choice, and puts nothing in order', async () => {
+    const { usage, appOpened, arrange, preferred } = fakeUsage(undefined, (_query, choices) =>
+      VSC(choices),
+    );
+    const h = harness(CLOSE, usage);
+    const result = await openAppCommand.run({ query: 'code' }, h.ctx);
+    expect(preferred).toHaveBeenCalledWith('code', expect.any(Array));
+    expect(result.cards[0]).toMatchObject({
+      title: 'Opening Visual Studio Code',
+      detail: 'You chose it for \u201Ccode\u201D. You can change that in Settings > Memory.',
+    });
+    expect(result.speech).toBe('Opening Visual Studio Code.');
+    expect(result.failed).toBeUndefined();
+    expect(h.system.launchApp).toHaveBeenCalledTimes(1);
+    expect(h.system.launchApp).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'visual studio code' }),
+      expect.anything(),
+    );
+    expect(appOpened).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ key: 'visual studio code' }),
+      undefined,
+    );
+    expect(arrange).not.toHaveBeenCalled();
+  });
+
+  it('asks as it always did when nothing is kept for the words, in the order of use', async () => {
+    const { usage, preferred, arrange } = fakeUsage((choices) => [...choices].reverse());
+    const h = harness(CLOSE, usage);
+    const result = await openAppCommand.run({ query: 'code' }, h.ctx);
+    expect(preferred).toHaveBeenCalledTimes(1);
+    expect(arrange).toHaveBeenCalledTimes(1);
+    expect(result.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
+    expect(h.system.launchApp).not.toHaveBeenCalled();
+    expect(labels(result)).toEqual([
+      'Open Visual Studio Code',
+      'Open Visual Studio',
+      'Open Code Blocks',
+    ]);
+  });
+
+  it('is not given to a step of a task, which is asked the question: a model must not have it done for it, or learn from it', async () => {
+    const { usage, preferred, begin, appOpened } = fakeUsage(undefined, (_query, choices) =>
+      VSC(choices),
+    );
+    const h = harness(CLOSE, usage);
+    forTask(h);
+    const result = await openAppCommand.run({ query: 'code' }, h.ctx);
+    expect(preferred).not.toHaveBeenCalled();
+    expect(begin).not.toHaveBeenCalled();
+    expect(appOpened).not.toHaveBeenCalled();
+    expect(result.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
+    expect(h.system.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('opens what the user named by pressing a button, and not what is kept: the answer to a question is the answer', async () => {
+    const { usage, appOpened } = fakeUsage(undefined, (_query, choices) => VSC(choices));
+    const h = harness([hit('Visual Studio', 0.8), hit('Visual Studio Code', 0.79)], usage);
+    const result = await openAppCommand.run(
+      { query: 'visual studio', from: 'code', pick: 'visual studio' },
+      h.ctx,
+    );
+    expect(result.cards[0]).toMatchObject({ title: 'Opening Visual Studio' });
+    expect(appOpened).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ key: 'visual studio' }),
+      'code',
+    );
   });
 });

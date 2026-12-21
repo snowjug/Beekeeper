@@ -1,5 +1,6 @@
 import { win32 } from 'node:path';
 import { failureForLog } from '@shared/failure';
+import { keptAppFor } from '@shared/hive/extras/prefs';
 import {
   appIdOf,
   FOLDER_ROOTS,
@@ -114,6 +115,23 @@ export class UsageCounters implements UsageService {
         failureForLog(error),
       );
       return [...choices];
+    }
+  }
+
+  preferred<T extends { app: CountedApp }>(query: string, choices: readonly T[]): T | null {
+    try {
+      const view = this.deps.store.view();
+      if (!view.enabled || view.state !== 'ready') return null;
+      const kept = keptAppFor(view.value.prefs, query);
+      if (kept === null) return null;
+      return choices.find(({ app }) => app.key === kept.key && app.kind === kept.kind) ?? null;
+    } catch (error) {
+      // What cannot be read opens nothing of its own accord: the question is asked.
+      this.deps.logger.warn(
+        'The app that is kept for some words could not be looked up',
+        failureForLog(error),
+      );
+      return null;
     }
   }
 

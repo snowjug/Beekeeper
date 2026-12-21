@@ -1204,6 +1204,29 @@ nor gets its choices in another order, and the folders are only listed. `npm run
    folder: they are not there. The history of the bar does not say what was counted either.
 10. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-05 (the folders are found where Windows keeps them, on OneDrive or on a share too): do it as its text says.
 
+### ME-07: Learn preferred ways of completing tasks
+
+What is built: while **Learn from how I use Beekeeper** (Settings > Memory) is on, Beekeeper notices two things by plain rules and lists them under **What Beekeeper noticed**, each with its evidence: an app that you
+pick for some words (it asked which app you meant at least three times, and you picked the same one in at least 4 of every 5 of them), and the browser that you open most (at least five opens of browsers, 4 of every 5
+of them for one, and the memory holds no browser). Nothing is used until you say so. **Use it** keeps an app for the words: for your own request in the bar, Beekeeper then opens it without asking, and the card says why (a
+task of the Queen is never given it). You can change it to another app that the words were picked for, say **Not this**, or forget what you decided. A browser is remembered when you press **Remember it as my browser**:
+the memory keeps "my browser is Edge" as if you had said it, under its own rules (the memory is on, no private session, no read-only mode, one browser). `npm run verify:windows` runs one check that what was kept is read
+again after the program is made again, on the real file system of Windows, and lists the manual check of step 9 under "Manual checks".
+
+1. Do step 3 of ME-05 first: say `open micro` (or the first letters of two apps of this PC that begin alike) and press the same app three times. Settings > Memory > **What Beekeeper noticed** says "When you say "micro",
+   you pick that app (all 3 times that you were asked)."
+2. Press **Use it**. Say `open micro`: the app opens at once, the card says "Opening ..." and "You chose it for "micro". You can change that in Settings > Memory.", and no question is asked. Write down whether the card
+   stays long enough to be read.
+3. With the Queen on (Settings > AI), ask for a task that opens `micro`: it is asked which app you meant (or says that it could not tell), and nothing is opened for it.
+4. Choose another app in the box of that line and press **Change**: `open micro` opens the other app. Press **Stop using it**: the question is asked again, and the line says that you said no.
+5. Turn **Learn from how I use Beekeeper** off: the question is asked again though the line is listed ("It is not used while learning is off"). Turn it on again: the app opens without asking again.
+6. With nothing remembered as your browser (forget it in the list of memories), open a browser five times (`open edge`, closing it between). The line says that the browser that you open most seems to be Edge. With the
+   memory off, **Remember it as my browser** is off and says where to turn the memory on. Turn the memory on and press it: the list of memories above gets "my browser is Edge", the line goes, and `open my browser`
+   opens it.
+7. Start a private session: the buttons are off, and `open micro` with a line that you kept still opens the app (it only reads what was kept) and writes nothing.
+8. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the words and the name of the app: they are not there. The history of the bar says "Opening ..." as it does for any app.
+9. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-07 (the memory keeps the browser that was suggested, sealed by Windows, and opens it after a restart): do it as its text says.
+
 ### ME-08: Contextual memory retrieval during execution
 
 Needs what the Queen needs (see "HiveDrive: tasks of the Queen"): a model that can use tools, and **Plan tasks** on.
