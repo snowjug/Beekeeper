@@ -1,0 +1,193 @@
+/**
+ * What the doctor says, in plain words: for a person (a card, the voice) and for the model that plans a task (which reads the same words, inside a block that is
+ * marked as data). Everything is made of fixed words, numbers and the names of programs (which are plain names, or nothing: see `programName`).
+ */
+import type { EvidenceRecord } from './evidence';
+import type { Diagnosis, Finding } from './findings';
+import type { ApplyRefusal, ProposalStatus, ProposalView } from './fixes';
+import type { Gap, GapCode, GapPart } from './readings';
+import { describeVerify, type AppliedFix } from './verify';
+
+const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
+  health: 'how busy the PC is',
+  cpu: 'the processor',
+  memory: 'the memory',
+  disks: 'the disks',
+  programs: 'the programs that use the PC',
+};
+
+const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
+  unsupported: 'this PC does not offer it',
+  unavailable: 'it is not available on this PC',
+  denied: 'Windows did not allow it',
+  timeout: 'it took too long',
+  failed: 'it did not work',
+  invalid: 'Windows gave an answer that could not be used',
+  stopped: 'it was stopped',
+};
+
+export function describeGap(gap: Gap): string {
+  return `${GAP_PART_WORDS[gap.part]} (${GAP_CODE_WORDS[gap.code]})`;
+}
+
+const SEVERITY_WORDS = { problem: 'Problem', warning: 'Warning', info: 'Note' } as const;
+
+const count = (n: number, one: string, many: string): string =>
+  `${n.toString()} ${n === 1 ? one : many}`;
+
+/** "no problems", "1 problem", "2 warnings": what a check came to, in the words of its worst finding. */
+export function headlineOf(diagnosis: Diagnosis): string {
+  const problems = diagnosis.findings.filter((finding) => finding.severity === 'problem').length;
+  const others = diagnosis.findings.length - problems;
+  if (diagnosis.findings.length === 0) {
+    return diagnosis.gaps.length > 0 ? 'I could not read everything' : 'nothing looks wrong';
+  }
+  const parts: string[] = [];
+  if (problems > 0) parts.push(count(problems, 'problem', 'problems'));
+  if (others > 0) parts.push(count(others, 'warning or note', 'warnings or notes'));
+  return parts.join(' and ');
+}
+
+function fixLine(fix: ProposalView): string {
+  return `- ${fix.id}: ${fix.title}. ${fix.preview.join(' ')}`;
+}
+
+function evidenceLine(record: EvidenceRecord): string {
+  return `- ${record.id}: ${record.label}: ${record.value}`;
+}
+
+function findingLines(
+  finding: Finding,
+  fixes: ReadonlyMap<string, ProposalView>,
+  index: number,
+): string[] {
+  const offered = finding.fixes.flatMap((id) => fixes.get(id) ?? []);
+  const lines = [
+    `${(index + 1).toString()}. ${SEVERITY_WORDS[finding.severity]}: ${finding.title}. ${finding.summary}`,
+    `   Evidence: ${finding.evidence.join(', ')}.${
+      offered.length === 0
+        ? ''
+        : ` Fix ${offered.map((fix) => fix.id).join(', ')}: ${offered.map((fix) => fix.title).join('; ')}.`
+    }`,
+  ];
+  return lines;
+}
+
+/**
+ * The check, as words for a card and for a model: how many findings, each with what it stands on, the fixes that may be applied by their ids, what could not be
+ * read, and the evidence. The ids are what the model gives back to apply a fix (it never names a program or a process). `note` is one line for the timeline of a
+ * task, and `speech` is for the voice: the worst finding first, with no id and no abbreviation.
+ */
+export function describeDiagnosis(diagnosis: Diagnosis): {
+  text: string;
+  note: string;
+  speech: string;
+} {
+  const fixes = new Map(diagnosis.proposals.map((fix) => [fix.id, fix] as const));
+  const lines: string[] = [`PC check: ${headlineOf(diagnosis)}.`];
+  if (diagnosis.findings.length > 0) {
+    lines.push('');
+    diagnosis.findings.forEach((finding, index) => {
+      lines.push(...findingLines(finding, fixes, index));
+    });
+  } else {
+    const figures = diagnosis.evidence.filter((record) => record.kind === 'metric');
+    if (figures.length > 0) {
+      lines.push('', ...figures.map((record) => `${record.label}: ${record.value}.`));
+    }
+  }
+  if (diagnosis.proposals.length > 0) {
+    lines.push(
+      '',
+      'Fixes that may be applied (the user is asked first):',
+      ...diagnosis.proposals.map(fixLine),
+    );
+  }
+  if (diagnosis.gaps.length > 0) {
+    lines.push('', `Could not read: ${diagnosis.gaps.map(describeGap).join('; ')}.`);
+  }
+  if (diagnosis.evidence.length > 0) {
+    lines.push('', 'Evidence:', ...diagnosis.evidence.map(evidenceLine));
+  }
+  const worst = diagnosis.findings[0];
+  const note =
+    worst === undefined
+      ? diagnosis.gaps.length > 0
+        ? 'could not read everything'
+        : 'nothing looks wrong'
+      : `${headlineOf(diagnosis)}: ${worst.title.charAt(0).toLowerCase()}${worst.title.slice(1)}`;
+  const speech =
+    worst === undefined
+      ? diagnosis.gaps.length > 0
+        ? 'I could not read everything about this PC.'
+        : 'Nothing looks wrong with this PC right now.'
+      : diagnosis.findings.length > 1
+        ? `${worst.spoken} There ${diagnosis.findings.length === 2 ? 'is one more thing' : `are ${(diagnosis.findings.length - 1).toString()} more things`} to look at.`
+        : worst.spoken;
+  return { text: lines.join('\n'), note, speech };
+}
+
+/** Why a check could not be made. */
+export function describeNoCheck(reason: 'off' | 'stopped'): string {
+  return reason === 'off'
+    ? 'The PC doctor is switched off, so nothing was read. It can be switched on in Settings > Doctor.'
+    : 'The check was stopped before it was done, so nothing was read.';
+}
+
+/** Why a fix was not carried out, in words that say that nothing was changed. */
+export function describeRefusal(refusal: ApplyRefusal, status?: ProposalStatus): string {
+  switch (refusal) {
+    case 'off':
+      return 'The PC doctor is switched off, so nothing was changed.';
+    case 'unknown':
+      return 'There is no such fix in this task. Check the PC again to see the fixes that may be applied.';
+    case 'expired':
+      return 'That fix is too old to be applied. Check the PC again.';
+    case 'not-offered':
+      return status === 'applied' || status === 'failed' || status === 'unknown'
+        ? 'That fix was already tried, so it is not tried again. Check the PC again to see what is offered now.'
+        : 'That fix is not offered any more, because the PC was checked again since. Check it again to see what is offered now.';
+    case 'busy':
+      return 'Another fix is being applied right now, so nothing was changed. Try again when it is done.';
+    case 'not-allowed':
+      return 'It is not allowed any more (read-only mode may be on), so nothing was changed.';
+    case 'denied':
+      return 'Windows did not let Beekeeper do that (the program may run with more rights than Beekeeper has), so nothing was changed.';
+    case 'stopped':
+      return 'It was stopped before it began, so nothing was changed.';
+  }
+}
+
+/** What came of a fix that was taken up: whether it was done, what the figures did, and what may follow. */
+export function describeApplied(fix: AppliedFix): { text: string; note: string } {
+  const title = fix.proposal.title;
+  const lines: string[] = [];
+  let note: string;
+  if (fix.partly) {
+    lines.push(
+      `${title}: it was cut off, or its end could not be read, so it may have been done in part. It was not tried again. Look at how the PC stands before you ask for it again.`,
+    );
+    note = 'cut off: it may be done in part';
+  } else if (fix.completion === 'not-confirmed') {
+    lines.push(`${title}: it did not work. The program is still running.`);
+    note = 'it did not work';
+  } else {
+    const done =
+      fix.completion === 'already'
+        ? `${title}: it had already ended, so there was nothing to do.`
+        : `${title}: done.`;
+    lines.push(done);
+    note = fix.completion === 'already' ? 'it had already ended' : 'done';
+  }
+  if (fix.verify !== null) {
+    const said = describeVerify(fix.verify);
+    lines.push(said);
+    if (fix.completion === 'confirmed') note = `${note}. ${said}`;
+  }
+  if (fix.followUp !== null) {
+    lines.push(
+      `A fix is offered for it now: ${fix.followUp.id}: ${fix.followUp.title}. ${fix.followUp.preview.join(' ')} It is for the user to decide.`,
+    );
+  }
+  return { text: lines.join('\n'), note };
+}

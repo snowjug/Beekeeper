@@ -1,0 +1,312 @@
+import { describe, expect, it } from 'vitest';
+import {
+  describeApplied,
+  describeDiagnosis,
+  describeGap,
+  describeNoCheck,
+  describeRefusal,
+  headlineOf,
+} from '@shared/hive/doctor/describe';
+import { GAP_CODES, GAP_PARTS } from '@shared/hive/doctor/readings';
+import { APPLY_REFUSALS, PROPOSAL_STATUSES, type ProposalView } from '@shared/hive/doctor/fixes';
+import type { Diagnosis, Finding } from '@shared/hive/doctor/findings';
+import type { AppliedFix } from '@shared/hive/doctor/verify';
+import { property } from '../../../support/property';
+
+const memoryFinding: Finding = {
+  id: 'memory-full',
+  rule: 'memory-full',
+  severity: 'problem',
+  title: 'Memory is almost full',
+  summary:
+    '93% of the memory is in use (14.9 GB of 16 GB). chrome uses the most: 9.8 GB in 3 processes.',
+  spoken: 'Memory is almost full: 93 percent is in use. chrome uses the most, about 9.8 gigabytes.',
+  evidence: ['mem.used', 'prog.chrome'],
+  fixes: ['f1'],
+};
+
+const closeChrome: ProposalView = {
+  id: 'f1',
+  kind: 'close-app',
+  title: 'Close chrome',
+  preview: [
+    'Asks chrome to close, the way the X button of its window does.',
+    'Memory in use would come down by about 9.8 GB.',
+    'Anything in it that is not saved may be lost.',
+  ],
+  evidence: ['mem.used', 'prog.chrome'],
+  status: 'offered',
+};
+
+const diagnosis = (patch: Partial<Diagnosis> = {}): Diagnosis => ({
+  id: 'd1',
+  takenAt: 1_000,
+  findings: [memoryFinding],
+  evidence: [
+    {
+      id: 'mem.used',
+      kind: 'metric',
+      label: 'Memory in use',
+      value: '93% (14.9 GB of 16 GB)',
+      at: 1,
+    },
+    { id: 'cpu.busy', kind: 'metric', label: 'Processor busy', value: '7% on 8 processors', at: 1 },
+    {
+      id: 'prog.chrome',
+      kind: 'program',
+      label: 'chrome',
+      value: '9.8 GB in 3 processes, 4% of the processors',
+      at: 1,
+    },
+  ],
+  proposals: [closeChrome],
+  gaps: [],
+  ...patch,
+});
+
+describe('the words of a check', () => {
+  it('says what was found, what it stands on and which fix may be applied, with the evidence in full', () => {
+    expect(describeDiagnosis(diagnosis()).text).toBe(
+      [
+        'PC check: 1 problem.',
+        '',
+        '1. Problem: Memory is almost full. 93% of the memory is in use (14.9 GB of 16 GB). chrome uses the most: 9.8 GB in 3 processes.',
+        '   Evidence: mem.used, prog.chrome. Fix f1: Close chrome.',
+        '',
+        'Fixes that may be applied (the user is asked first):',
+        '- f1: Close chrome. Asks chrome to close, the way the X button of its window does. Memory in use would come down by about 9.8 GB. Anything in it that is not saved may be lost.',
+        '',
+        'Evidence:',
+        '- mem.used: Memory in use: 93% (14.9 GB of 16 GB)',
+        '- cpu.busy: Processor busy: 7% on 8 processors',
+        '- prog.chrome: chrome: 9.8 GB in 3 processes, 4% of the processors',
+      ].join('\n'),
+    );
+  });
+
+  it('gives one line for the timeline of a task, and the worst thing first for the voice, with no figure written as a symbol', () => {
+    const said = describeDiagnosis(diagnosis());
+    expect(said.note).toBe('1 problem: memory is almost full');
+    expect(said.speech).toBe(
+      'Memory is almost full: 93 percent is in use. chrome uses the most, about 9.8 gigabytes.',
+    );
+    const several = describeDiagnosis(
+      diagnosis({
+        findings: [
+          memoryFinding,
+          { ...memoryFinding, id: 'cpu-busy', rule: 'cpu-busy', severity: 'warning', fixes: [] },
+        ],
+      }),
+    );
+    expect(several.speech).toMatch(/There is one more thing to look at\.$/);
+    expect(several.note).toBe('1 problem and 1 warning or note: memory is almost full');
+  });
+
+  it('says that nothing looks wrong, with the figures that were looked at', () => {
+    const said = describeDiagnosis(diagnosis({ findings: [], proposals: [] }));
+    expect(said.text.split('\n').slice(0, 4)).toEqual([
+      'PC check: nothing looks wrong.',
+      '',
+      'Memory in use: 93% (14.9 GB of 16 GB).',
+      'Processor busy: 7% on 8 processors.',
+    ]);
+    expect(said.note).toBe('nothing looks wrong');
+    expect(said.speech).toBe('Nothing looks wrong with this PC right now.');
+  });
+
+  it('does not call a PC fine that it could not read', () => {
+    const said = describeDiagnosis(
+      diagnosis({
+        findings: [],
+        proposals: [],
+        evidence: [],
+        gaps: [
+          { part: 'health', code: 'denied' },
+          { part: 'programs', code: 'timeout' },
+        ],
+      }),
+    );
+    expect(said.text).toBe(
+      [
+        'PC check: I could not read everything.',
+        '',
+        'Could not read: how busy the PC is (Windows did not allow it); the programs that use the PC (it took too long).',
+      ].join('\n'),
+    );
+    expect(said.speech).toBe('I could not read everything about this PC.');
+    expect(said.note).toBe('could not read everything');
+  });
+
+  it('says what could not be read next to what was', () => {
+    const said = describeDiagnosis(
+      diagnosis({ gaps: [{ part: 'programs', code: 'unavailable' }] }),
+    );
+    expect(said.text).toContain(
+      'Could not read: the programs that use the PC (it is not available on this PC).',
+    );
+  });
+
+  it('counts findings in words', () => {
+    expect(headlineOf(diagnosis())).toBe('1 problem');
+    expect(
+      headlineOf(
+        diagnosis({
+          findings: [
+            memoryFinding,
+            { ...memoryFinding, severity: 'problem' },
+            { ...memoryFinding, severity: 'warning' },
+          ],
+        }),
+      ),
+    ).toBe('2 problems and 1 warning or note');
+  });
+
+  it('has words for every part and every reason that a reading can fail for', () => {
+    for (const part of GAP_PARTS) {
+      for (const code of GAP_CODES) {
+        const words = describeGap({ part, code });
+        expect(words).toMatch(/^[a-z][^()]* \([A-Za-z][^()]*\)$/);
+        expect(words).not.toMatch(/undefined/);
+      }
+    }
+  });
+
+  it('says why no check was made', () => {
+    expect(describeNoCheck('off')).toMatch(/switched off.*Settings > Doctor/);
+    expect(describeNoCheck('stopped')).toMatch(/stopped/);
+  });
+
+  property('is plain, whatever the findings, and never says what is not there', (random) => {
+    const findings = random.list(0, 3, () => ({
+      ...memoryFinding,
+      severity: random.pick(['info', 'warning', 'problem'] as const),
+      fixes: random.chance(0.5) ? ['f1'] : [],
+    }));
+    const said = describeDiagnosis(
+      diagnosis({
+        findings,
+        proposals: random.chance(0.7) ? [closeChrome] : [],
+        gaps: random.list(0, 2, () => ({
+          part: random.pick(GAP_PARTS),
+          code: random.pick(GAP_CODES),
+        })),
+      }),
+    );
+    for (const words of [said.text, said.note, said.speech]) {
+      expect(words).not.toMatch(/undefined|NaN|null|\[object/);
+      expect(words).not.toMatch(/[\p{Cc}\p{Cf}](?<!\n)/u);
+    }
+    expect(said.speech).not.toMatch(/%|\b(?:mem|cpu|prog)\./);
+  });
+});
+
+describe('the words of a fix that was refused', () => {
+  it.each(APPLY_REFUSALS)('says for %s that nothing is changed, or what to do', (refusal) => {
+    const words = describeRefusal(refusal);
+    expect(words).toMatch(/^[A-Z].*\.$/);
+    expect(words).not.toMatch(/undefined/);
+    if (refusal !== 'unknown' && refusal !== 'expired' && refusal !== 'not-offered') {
+      expect(words).toMatch(/nothing was changed/i);
+    } else {
+      expect(words).toMatch(/Check (?:the PC|it) again/);
+    }
+  });
+
+  it('says whether an offer was tried or was voided, and in no other way for another one', () => {
+    for (const status of PROPOSAL_STATUSES) {
+      const words = describeRefusal('not-offered', status);
+      if (status === 'applied' || status === 'failed' || status === 'unknown') {
+        expect(words, status).toMatch(/already tried/);
+      } else {
+        expect(words, status).toMatch(/not offered any more/);
+      }
+    }
+  });
+});
+
+describe('the words of a fix that was applied', () => {
+  const view = (status: ProposalView['status']): ProposalView => ({ ...closeChrome, status });
+  const fix = (patch: Partial<AppliedFix>): AppliedFix => ({
+    proposal: view('applied'),
+    completion: 'confirmed',
+    verify: {
+      completion: 'confirmed',
+      outcome: 'improved',
+      metric: 'memory-used-percent',
+      before: 93,
+      after: 32,
+      guard: null,
+    },
+    partly: false,
+    followUp: null,
+    ...patch,
+  });
+
+  it('says that it was done and what the figures did, in the figures that were measured', () => {
+    const said = describeApplied(fix({}));
+    expect(said.text).toBe('Close chrome: done.\nMemory in use went from 93% to 32%.');
+    expect(said.note).toBe('done. Memory in use went from 93% to 32%.');
+  });
+
+  it('says that it had already ended, and that no figure is credited to it', () => {
+    const said = describeApplied(
+      fix({
+        completion: 'already',
+        verify: {
+          completion: 'already',
+          outcome: 'inconclusive',
+          metric: 'memory-used-percent',
+          before: 93,
+          after: null,
+          guard: null,
+        },
+      }),
+    );
+    expect(said.text).toBe(
+      'Close chrome: it had already ended, so there was nothing to do.\nIt had already ended before I tried, so I cannot say that closing it helped.',
+    );
+    expect(said.note).toBe('it had already ended');
+  });
+
+  it('says that it did not work, and offers what follows from it as a thing for the user to decide', () => {
+    const forced: ProposalView = {
+      ...closeChrome,
+      id: 'f2',
+      kind: 'force-close-app',
+      title: 'Force chrome to close',
+      preview: [
+        'Asking chrome to close did not work.',
+        'Anything in it that is not saved is lost.',
+      ],
+    };
+    const said = describeApplied(
+      fix({
+        completion: 'not-confirmed',
+        proposal: view('failed'),
+        followUp: forced,
+        verify: {
+          completion: 'not-confirmed',
+          outcome: 'inconclusive',
+          metric: 'memory-used-percent',
+          before: 93,
+          after: null,
+          guard: null,
+        },
+      }),
+    );
+    expect(said.text).toBe(
+      [
+        'Close chrome: it did not work. The program is still running.',
+        'It did not end, so there is nothing to compare.',
+        'A fix is offered for it now: f2: Force chrome to close. Asking chrome to close did not work. Anything in it that is not saved is lost. It is for the user to decide.',
+      ].join('\n'),
+    );
+    expect(said.note).toBe('it did not work');
+  });
+
+  it('says that a fix that was cut off may be done in part, and that it is not tried again', () => {
+    const said = describeApplied(fix({ partly: true, completion: 'unknown', verify: null }));
+    expect(said.text).toMatch(/may have been done in part\. It was not tried again\./);
+    expect(said.note).toBe('cut off: it may be done in part');
+  });
+});

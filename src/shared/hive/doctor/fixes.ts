@@ -89,6 +89,23 @@ export const PROPOSAL_STATUSES = [
 ] as const;
 export type ProposalStatus = (typeof PROPOSAL_STATUSES)[number];
 
+/**
+ * Why a fix was not carried out. `off`: the doctor is switched off. `unknown`, `expired`, `not-offered` (it was taken up before, or voided), `busy` (another fix
+ * is under way): about the offer. `not-allowed`: the last word before the change was no (read-only mode was switched on while the user was asked), or could not be
+ * had. `denied`: Windows did not let it. `stopped`: a stop came before anything was done.
+ */
+export const APPLY_REFUSALS = [
+  'off',
+  'unknown',
+  'expired',
+  'not-offered',
+  'busy',
+  'not-allowed',
+  'denied',
+  'stopped',
+] as const;
+export type ApplyRefusal = (typeof APPLY_REFUSALS)[number];
+
 /** What a person, or a model, is shown of an offer. */
 export interface ProposalView {
   id: string;
