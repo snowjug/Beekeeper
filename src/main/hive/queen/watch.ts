@@ -21,6 +21,10 @@ export function watchForOrders(task: GuardTask, onOrders: () => void): GuardTask
     get tainted() {
       return task.tainted;
     },
+    get tree() {
+      return task.tree;
+    },
+    grants: () => task.grants(),
     authorize: (request) => task.authorize(request),
     run: (request, execute, failed) => task.run(request, execute, failed),
     observe: (content, options) => {

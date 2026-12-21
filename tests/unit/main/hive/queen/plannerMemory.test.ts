@@ -7,6 +7,7 @@ import type { ChatRequest } from '@main/ai/chat';
 import type { RunOptions } from '@main/ai/chatRunner';
 import type { RunEvent } from '@main/ai/fallback';
 import type { GuardTask } from '@main/guardian/gate';
+import { TaskTree } from '@main/guardian/tree';
 import type { StepOutcome } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import { defineTool } from '@main/hive/tools/types';
@@ -89,6 +90,7 @@ const outcome = (): StepOutcome => ({
 class FakeTask {
   readonly controller = new AbortController();
   readonly taskId = 'task-1';
+  readonly tree = new TaskTree('task-1');
   readonly taints: string[] = [];
   get signal(): AbortSignal {
     return this.controller.signal;

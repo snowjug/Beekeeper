@@ -352,6 +352,11 @@ export const DECISION_MESSAGES = {
     'This step carries text with characters that a question cannot show, so Beekeeper did not ask and did not do it. Say it again in plain text.',
   'above-the-ceiling':
     'This step is riskier than the workflow allows it to be, so Beekeeper did not ask and did not do it.',
+  'not-for-this-agent': 'This agent is not allowed to do this kind of step.',
+  'above-the-agent-ceiling':
+    'This step is riskier than this agent is allowed to take, so Beekeeper did not ask and did not do it.',
+  'already-declined':
+    'You already said no to this step for this request, so Beekeeper did not ask again.',
   'audit-failed': 'The audit log could not be written, so Beekeeper did not act.',
 } as const;
 
