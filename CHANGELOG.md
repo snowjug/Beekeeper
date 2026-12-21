@@ -315,7 +315,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
   button. Undo looks first that the thing is as the step left it, and leaves it alone when it was changed again since (by you or by something else); it is
-  refused in read-only mode, written to the audit log before it is done, ended by the emergency stop, done once and one at a time. A question about a step that
+  refused in read-only mode (and stopped there when the mode comes on while it is under way, which it says), written to the audit log before it is done, ended by
+  the emergency stop (also while it waits behind another undo), done once and one at a time. The note that a step wrote or deleted is the one that its own call
+  wrote or took away, and a deleted note is put back only while there is room for it, so that no other note is pushed out. A question about a step that
   matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
   of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends) and a change is
   good for an hour (a day for notes and timers). Moved files have the same register and no adapter yet: the organiser of files that comes with HiveTools will use

@@ -427,8 +427,10 @@ class Task implements GuardTask {
     this.tree = info.tree ?? new TaskTree(info.taskId);
     this.limits = info.agent === undefined ? undefined : freezeLimits(info.agent);
     for (const capability of info.grants ?? []) this.granted.add(capability);
-    // A task that begins in a request that is private is private from its first record.
-    this.startedPrivate = deps.privateMode() || this.tree.isPrivate;
+    // A task that begins in a private session is private from its first record, and so is the whole request: the tree keeps it, so that a bee that is handed a part after the session
+    // has ended is private too (it starts from the tree, and the session is not asked about it then).
+    if (deps.privateMode()) this.tree.markPrivate();
+    this.startedPrivate = this.tree.isPrivate;
   }
 
   get signal(): AbortSignal {

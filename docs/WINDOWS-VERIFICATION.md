@@ -1957,6 +1957,14 @@ first (say 65%), the brightness if the screen has software brightness (a laptop)
 10. Ask `set the volume to 20`, allow it, quit Beekeeper from the tray and start it again: the list is empty (it is kept in memory only; this is the known gap).
 11. Where the screen has no software brightness (a desktop monitor), `set the brightness to 30` is refused by the command and never says that it can be undone.
     On a laptop: the question for `set the brightness to 30` says so, and **Undo** puts the brightness back.
+12. Stop reaches an undo that waits. Ask `set the volume to 20` and, after it, `set the brightness to 30` (or `start a timer for 10 minutes`); allow both. Press **Undo**
+    on one line and at once on the other, then press Esc (or say "stop") within a second: the notice "Left as it is" says "It was stopped. Nothing more was changed." for
+    the one that waited (and for the one that was under way, unless it had begun to set the volume: then "It was stopped part of the way. Look at how it stands before you
+    try again."), and the line that waited still has its **Undo** button on and no pill (press it: it is put back).
+13. Read-only mode that comes on while an undo is under way. Ask `set the volume to 20`, allow it, press **Undo** and switch **Read-only mode** on at once: either "Read-only
+    mode is on, so nothing was changed." (the volume is still 20% in the flyout and the line still has its **Undo** button on) or, when it came on after the volume was set,
+    "Read-only mode came on while it was being put back. Part of it may be back: look at how it stands." (the line says "Could not be put back"). Nothing is set after the mode
+    came on.
 
 ## AI model flexibility
 
