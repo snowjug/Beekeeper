@@ -1477,3 +1477,111 @@ describe('MemoryAssistant: the browser of the user', () => {
     expect(store.items).toEqual([]);
   });
 });
+
+// c-adv 072510 F1 (P0): what "forget that" is about is what the last answer of the memory was about. A browser that is told again while it is kept already was answered with "I already remember that" and left
+// the memory that was kept before it (the cat) as the one that "that" meant, so that "forget that" forgot the cat, of which the user had not spoken. The same for words that were refused or not understood.
+describe('MemoryAssistant: "forget that" after an answer that kept nothing (c-adv 072510 F1)', () => {
+  const EDGE = { key: 'default_browser', value: 'Edge' } as const;
+  const texts = (store: { items: MemoryItem[] }): string[] => store.items.map((item) => item.text);
+
+  it.each(['remember that I prefer Microsoft Edge', 'remember that my browser is Edge'])(
+    'is the browser that is kept already and was told again (%s), and not the memory that was kept before it',
+    async (words) => {
+      const { store, say } = setup();
+      store.add('my browser is Edge', 1, EDGE);
+      await say('remember that my cat is called Mo');
+      expect(texts(store)).toEqual(['my browser is Edge', 'my cat is called Mo']);
+
+      const told = await say(words);
+      expect(statusOf(told?.cards ?? []).title).toBe('I already remember that');
+      const forgotten = await say('forget that');
+      expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
+      expect(texts(store)).toEqual(['my cat is called Mo']);
+    },
+  );
+
+  it('is the browser that another request kept between the look and the turn of this one, and not the memory that was kept before it', async () => {
+    const { store, say } = setup();
+    await say('remember that my cat is called Mo');
+    store.onRemember = () => {
+      store.onRemember = null;
+      store.add('my browser is Edge', 1, EDGE);
+    };
+
+    const told = await say('remember that my browser is Edge');
+    expect(statusOf(told?.cards ?? []).title).toBe('I already remember that');
+    const forgotten = await say('forget that');
+    expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual(['my cat is called Mo']);
+  });
+
+  it('is the old browser that is offered for forgetting when another is told, as it was, and not the memory that was kept before it', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, EDGE);
+    await say('remember that my cat is called Mo');
+    const told = await say('remember that my browser is Chrome');
+    expect(statusOf(told?.cards ?? []).title).toBe('I remember a different browser');
+    await say('forget that');
+    expect(texts(store)).toEqual(['my cat is called Mo']);
+  });
+
+  it.each([
+    ['full', 'My memory is full'],
+    ['invalid', 'That is too long to remember'],
+  ] as const)(
+    'is nothing after words that the memory refused (%s): the memory that was kept before them is not forgotten',
+    async (reason, title) => {
+      const { store, say } = setup();
+      await say('remember that my cat is called Mo');
+      store.refuse = reason;
+      const told = await say('remember that my dog is called Bo');
+      expect(statusOf(told?.cards ?? []).title).toBe(title);
+      store.refuse = null;
+
+      expect(await say('forget that')).toBeNull();
+      expect(texts(store)).toEqual(['my cat is called Mo']);
+    },
+  );
+
+  it.each(['remember that', 'remember that my password is hunter2'])(
+    'is nothing after words that were not understood or are a secret (%s): the memory that was kept before them is not forgotten',
+    async (words) => {
+      const { store, say } = setup();
+      await say('remember that my cat is called Mo');
+      const told = await say(words);
+      expect(told).not.toBeNull();
+
+      expect(await say('forget that')).toBeNull();
+      expect(texts(store)).toEqual(['my cat is called Mo']);
+    },
+  );
+
+  it('keeps what "that" meant when the request was stopped: its answer was never shown, and the last thing that the user saw is the card of the memory that was kept', async () => {
+    const { store, say } = setup();
+    store.add('my browser is Edge', 1, EDGE);
+    await say('remember that my cat is called Mo');
+    const stopped = new AbortController();
+    stopped.abort();
+    await say('remember that my browser is Edge', AT, stopped.signal);
+    await say('remember that', AT, stopped.signal);
+
+    const forgotten = await say('forget that');
+    expect(statusOf(forgotten?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual(['my browser is Edge']);
+  });
+
+  it('is the list that was shown last, when the words that were refused came after the memory but before the list was asked for again', async () => {
+    const { store, say } = setup();
+    await say('remember that my cat is called Mo');
+    await say('remember that my dog is called Bo');
+    await say('what do you remember');
+    store.refuse = 'full';
+    await say('remember that my fish is called Finn');
+    store.refuse = null;
+
+    // The list is still what was shown last: "forget that" asks which of its memories is meant, and forgets none.
+    const answer = await say('forget that');
+    expect(textOf(answer?.cards ?? []).title).toBe('Which one?');
+    expect(texts(store)).toEqual(['my cat is called Mo', 'my dog is called Bo']);
+  });
+});

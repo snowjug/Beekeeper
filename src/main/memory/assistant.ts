@@ -298,6 +298,7 @@ export class MemoryAssistant {
       case 'forget-exact':
         return this.forgetExact(request, now, guard);
       case 'not-understood':
+        this.untouch(guard);
         return this.say(now, NOT_UNDERSTOOD[request.why]);
       default:
         throw new Error('Not a request of the memory');
@@ -314,7 +315,7 @@ export class MemoryAssistant {
     const typed = typedMemoryOf(text);
     if (typed !== null) {
       const held = this.heldOfBrowser(typed.value);
-      if (held?.kind === 'same') return this.say(now, ALREADY);
+      if (held?.kind === 'same') return this.alreadyKept(now, held.item, guard);
       if (held?.kind === 'other') return this.differentBrowser(now, held.item, guard);
     }
     const result =
@@ -324,10 +325,13 @@ export class MemoryAssistant {
     // The store looks again at the turn of the change: another request for the same key may have been kept between what was looked at and now.
     if (!result.ok && result.reason === 'held' && typed !== null) {
       const taken = this.heldOfBrowser(typed.value);
-      if (taken?.kind === 'same') return this.say(now, ALREADY);
+      if (taken?.kind === 'same') return this.alreadyKept(now, taken.item, guard);
       if (taken?.kind === 'other') return this.differentBrowser(now, taken.item, guard);
     }
-    if (!result.ok) return this.say(now, REFUSED[result.reason]);
+    if (!result.ok) {
+      this.untouch(guard);
+      return this.say(now, REFUSED[result.reason]);
+    }
     this.touch([{ id: result.item.id, version: result.item.version }], now, guard);
     return {
       cards: [
@@ -346,7 +350,7 @@ export class MemoryAssistant {
   /** What the memory holds of the browser of the user already: the same one that is told, another, or none. */
   private heldOfBrowser(
     browser: string,
-  ): { kind: 'same' } | { kind: 'other'; item: MemoryItem } | null {
+  ): { kind: 'same'; item: MemoryItem } | { kind: 'other'; item: MemoryItem } | null {
     const view = this.deps.store.view();
     if (view.state !== 'ready') return null;
     let other: MemoryItem | null = null;
@@ -354,7 +358,7 @@ export class MemoryAssistant {
       if (item.key !== BROWSER_KEY || item.value === undefined) continue;
       const kept = canonicalBrowser(item.value);
       if (kept === null) continue;
-      if (kept === browser) return { kind: 'same' };
+      if (kept === browser) return { kind: 'same', item };
       other ??= item;
     }
     return other === null ? null : { kind: 'other', item: other };
@@ -372,6 +376,21 @@ export class MemoryAssistant {
   ): void {
     if (guard() === 'cancelled') return;
     this.touched = this.shownNow(items, now);
+  }
+
+  /**
+   * An answer that is about no memory: what "that" meant before it is not what the user speaks of now, and "forget that" does not reach back to a memory that was kept before the words that
+   * were not kept (a refusal, words that were not understood). A request that was stopped was never answered to the user, and what "that" meant stays, as `touch` has it.
+   */
+  private untouch(guard: MemoryGuard): void {
+    if (guard() === 'cancelled') return;
+    this.touched = null;
+  }
+
+  /** The browser that is told is the one that is kept already: nothing is changed, and "that" is the memory that is kept, which the user has just spoken of. */
+  private alreadyKept(now: number, item: MemoryItem, guard: MemoryGuard): MemoryAnswer {
+    this.touch([{ id: item.id, version: item.version }], now, guard);
+    return this.say(now, ALREADY);
   }
 
   /** Another browser is told than the one that is kept: nothing is changed, and the old one is offered for forgetting, which is the next thing to say. */
