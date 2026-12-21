@@ -343,6 +343,30 @@ describe('a step the policy allows', () => {
     },
   );
 
+  // c-adv 044757 F1, F2 and F3 (P0): the body of a block scalar of YAML under a password, a quoted value of more than twenty lines, and a PIN, were written into the audit log
+  // with the instruction of the task.
+  it.each([
+    ...['|', '|-', '|+', '>', '>-', '>+'].map((style) => [
+      `the body of the block that \`${style}\` opens under a password`,
+      `Type this configuration:\npassword: ${style}\n  FakeSecretPartA\n  FakeSecretPartB`,
+      'FakeSecretPart',
+    ]),
+    [
+      'a value in quotes that closes twenty-two lines on',
+      `Type this configuration:\npassword: "first\n${'  x\n'.repeat(21)}  FakeSecretTail"`,
+      'FakeSecretTail',
+    ],
+    ['a PIN that is named', 'Type pin=4937 to sign in', '4937'],
+    ['a code that is sent', 'Type otp: 482913 and the security code=123 to go on', '482913'],
+  ])(
+    'does not write %s into the audit log from the instruction of a task',
+    (_what, instruction, secret) => {
+      const { guardian, entries } = setup(allowNotepad);
+      guardian.beginTask({ taskId: 't1', actor: 'queen', instruction });
+      expect(JSON.stringify(entries())).not.toContain(secret);
+    },
+  );
+
   // c-adv 191843 F3 and F4 (P0): a private key longer than 12,000 characters, and a value in quotes longer than 100,000, were each hidden as far as
   // what was read and no further, and what came after that point (which the cut of the audit to 200 characters could then bring into view) went
   // into the log. F3 (the armour of a PGP key, whose header has a version in it with dots, and whose end is cut off) was not reproduced on the

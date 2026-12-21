@@ -3,6 +3,7 @@
  * Pure so it can be unit-tested; main wires it into electron-log hooks.
  */
 import { asMatched, asRead } from './guardian/text';
+import { namesSecret } from './hive/ui';
 
 const REDACTED = '[redacted]';
 const BEYOND_ASCII = /[\u0080-\uffff]/;
@@ -154,12 +155,28 @@ function hideAuthorizationHeaders(input: string): string {
 const WORD_GAP = '[^A-Za-z0-9=:]{0,8}';
 /**
  * The words that make the name of a credential. The name may have more in it before and after them (client_secret, refreshToken,
- * db.password, password_hash): `findName` takes the whole run of the characters that a name is made of, as long as it is.
+ * db.password, password_hash): `findName` takes the whole run of the characters that a name is made of, as long as it is. The words of
+ * the product's own vocabulary of secrets (see `SECRET_NAME` in `hive/ui.ts`, which names the boxes of a window that hold one) are here too:
+ * a code that is chosen or sent for one login (a security code, a verification code, a one-time code, a backup code) is a secret as a
+ * password is. The short words (`pin`, `otp`, `cvv`, `cvc`) are not in this pattern: a word of three letters is in many other words
+ * (`opinion`, `shipping`), and is found by `SHORT_WORD`, which looks at what stands round it.
  */
 const CREDENTIAL_WORD =
-  `(?:(?:subscription|api|access|private|secret|signing|encryption|master|auth|account|shared|license|product|client|consumer)${WORD_GAP}key|` +
-  'secret|password|passwd|passphrase|token|credential)';
+  `(?:(?:subscription|api|access|private|secret|signing|encryption|master|auth|account|shared|license|product|client|consumer|backup|recovery)${WORD_GAP}key|` +
+  `(?:security|verification|backup|recovery|auth(?:entication)?)${WORD_GAP}code|` +
+  `one${WORD_GAP}time${WORD_GAP}(?:code|pass(?:word)?)|(?:recovery|seed)${WORD_GAP}(?:phrase|words?)|pin${WORD_GAP}(?:code|number)|` +
+  'secret|password|passwd|passphrase|passcode|mnemonic|token|credential)';
 const NAME_WORD = new RegExp(CREDENTIAL_WORD, 'gi');
+/** The short words of a name of a credential, which are a word of a name only when no letter of another word stands against them (`standsAlone`). */
+const SHORT_WORD = /pin|otp|cvv|cvc/gi;
+/**
+ * The words whose value is short and made of what a person chooses or is sent (a PIN of four digits, a code of six, a password): the value is
+ * hidden whatever its length, as a password is, and not only when it has `SHORTEST_VALUE` characters, which would leave `pin=4937`.
+ */
+const SHORT_VALUE_WORD = new RegExp(
+  `^(?:pin|otp|cvv|cvc|pin${WORD_GAP}(?:code|number)|(?:security|verification|backup|recovery|auth(?:entication)?)${WORD_GAP}code|one${WORD_GAP}time${WORD_GAP}(?:code|pass(?:word)?))$`,
+  'i',
+);
 /** What goes on from a word of a name as the rest of it: the characters that a name is made of, as many as there are. */
 const NAME_REST = /[A-Za-z0-9_.-]*/y;
 /**
@@ -199,12 +216,6 @@ const ACCOUNT_KEY = /AccountKey=[A-Za-z0-9+/=]{20,}/g;
 const HEX_KEY = /\b[a-f0-9]{32}\b/gi;
 
 /**
- * How many line breaks a value in quotes may have before its closing quote (YAML has quoted values of several lines). It is the one bound on
- * what is read for the end of a value, and it ends a value that is not closed within it at the end of its first line: a quote that is not
- * closed is far more often an apostrophe than a secret of twenty lines. A value that has no line break has no other bound than the text.
- */
-const MAX_QUOTED_LINES = 20;
-/**
  * What a value that is not in quotes is made of: any character but a space, a quote and what ends a field (a comma, a semicolon, an ampersand),
  * and a backslash too, unless it stands before a quote, where it is the escape of the quote that ends the string that holds the value
  * (`\"` of JSON in a string). A backslash is a character of a secret (`FakePrefix\PrivateSuffix`, a path, a domain and its user), and a value
@@ -241,7 +252,7 @@ const ESCAPED_BACKSLASH_BEFORE = /\\u005c$/i;
  * and `password=4937` is one. A value in quotes has no such least.
  */
 const SHORTEST_VALUE = 6;
-const PASSWORD_NAME = /pass(?:word|wd|phrase)/i;
+const PASSWORD_NAME = /pass(?:word|wd|phrase|code)/i;
 
 /**
  * Where a password that is not in quotes ends, from where it begins: at the space after it, or at the end of the text. A comma or a semicolon
@@ -260,15 +271,19 @@ function passwordEnd(text: string, start: number): number {
  * Where the value that begins at `start` ends, or -1 when there is no value to take: one that is not in quotes and has fewer than
  * `SHORTEST_VALUE` characters (a password has no least), or an empty string. A value in quotes is all of it the value, as a quoted string is
  * read: a quote that is escaped is not its end (`"ab\"cd"`, and in a string inside a string `\"ab\\\"cd\"`), nor is one that is doubled
- * (`'ab''cd'` of YAML, `"ab""cd"` of SQL and CSV), whatever is in it and however long it is, and it may go on over several lines (YAML). One
- * whose quote is not closed, or not within `MAX_QUOTED_LINES` lines, goes on to the end of its first line (to the end of the text when it has
- * no line break, whatever the length of the line), since what is not known to be outside it is in it. A quote that was written as an escape
- * (`ESCAPED_DOUBLE`) is one that stands behind no more backslashes than the one that opened the value (however many that are: a string in a
- * string in a string has a quote behind seven, and one more level behind fifteen), and is not doubled: it is the way that a string in a
- * string writes its quotes, with no backslash of its own. A value that is a mark is taken already (the text was read before, and a mark is
- * what that reading left): there is nothing to take unless characters of a value go on from it, and then they are part of it.
+ * (`'ab''cd'` of YAML, `"ab""cd"` of SQL and CSV), whatever is in it and however long it is, and it may go on over any number of lines (YAML):
+ * no count of lines ends it, for a secret of twenty-one lines is as much a secret as one of twenty, and the text that is read for its end is read
+ * once (what a value takes is not read again by the next one, so that no text is read in time that grows with its square). One whose quote is
+ * not closed anywhere in the text goes on to the end of its first line (to the end of the text when it has no line break, whatever the length of
+ * the line), and over the lines below it that are as far in as the value of a name stands in YAML (`indentedLinesEnd`: a text that was cut
+ * has no closing quote, and the lines of the value that are left are hidden with it), since what is not known to be outside it is in it. A
+ * quote that was written as an escape (`ESCAPED_DOUBLE`) is one that stands behind no more backslashes than the one that opened the value
+ * (however many that are: a string in a string in a string has a quote behind seven, and one more level behind fifteen), and is not
+ * doubled: it is the way that a string in a string writes its quotes, with no backslash of its own. A value that is a mark is taken already
+ * (the text was read before, and a mark is what that reading left): there is nothing to take unless characters of a value go on from it, and
+ * then they are part of it.
  */
-function valueEnd(text: string, start: number, password: boolean): number {
+function valueEnd(text: string, start: number, password: boolean, column: () => number): number {
   let at = start;
   while (text[at] === '\\') at += 1;
   const escapes = at - start;
@@ -299,15 +314,10 @@ function valueEnd(text: string, start: number, password: boolean): number {
   const plain = quote === '"' || quote === "'";
   const first = at + 1;
   let lineEnd = -1;
-  let lines = 0;
   for (let i = first; i < text.length; i += 1) {
     const char = text[i];
     if (char === '\n' || char === '\r') {
       if (lineEnd < 0) lineEnd = i;
-      // A line break of Windows is one break and not two.
-      if (char === '\r' && text[i + 1] === '\n') continue;
-      lines += 1;
-      if (lines > MAX_QUOTED_LINES) break;
       continue;
     }
     if (char !== quote) continue;
@@ -332,7 +342,8 @@ function valueEnd(text: string, start: number, password: boolean): number {
     }
   }
   const end = lineEnd >= 0 ? lineEnd : text.length;
-  return end > first ? end : -1;
+  if (end <= first) return -1;
+  return Math.max(end, indentedLinesEnd(text, end, column()));
 }
 
 interface FoundName {
@@ -342,6 +353,61 @@ interface FoundName {
   name: string;
   /** Where the value begins: after the name, its closing quote, the colon or the equals sign, and the white space. */
   valueAt: number;
+  /** Whether a colon stands between the name and the value, as it does in YAML (`password: x`), where the lines that are deeper go on with the value. */
+  colon: boolean;
+  /** Whether the value is a short one of what a person chooses or is sent (a password, a PIN, a code): it is hidden whatever its length. */
+  short: boolean;
+}
+
+/**
+ * Whether a short word (`pin`, `otp`, `cvv`, `cvc`) is a word of its own where it stands, and not a part of another word (`opinion`, `shipping`,
+ * `pins`): no letter stands before it, unless that is a small letter before a capital (`userPin`, the words of camel case), and none stands after
+ * it, unless that is a capital after a small letter (`pinCode`) or a capital that begins a word after capitals (`PINCode`).
+ */
+function standsAlone(text: string, hit: RegExpExecArray): boolean {
+  const first = text[hit.index] ?? '';
+  const last = text[hit.index + hit[0].length - 1] ?? '';
+  const before = text[hit.index - 1] ?? '';
+  const after = text[hit.index + hit[0].length] ?? '';
+  const isLetter = (char: string): boolean => /[A-Za-z]/.test(char);
+  const isUpper = (char: string): boolean => /[A-Z]/.test(char);
+  const isLower = (char: string): boolean => /[a-z]/.test(char);
+  const startsWord = !isLetter(before) || (isLower(before) && isUpper(first));
+  const endsWord =
+    !isLetter(after) ||
+    (isUpper(after) && (isLower(last) || isLower(text[hit.index + hit[0].length + 1] ?? '')));
+  return startsWord && endsWord;
+}
+
+/**
+ * The words of one kind in a text, found once: the first at or after a place is looked for from that place, and what was found is kept for the
+ * next place, if it has not been passed. A kind that has no word left is known not to have one, at any place after the one that it was looked
+ * for from. The names are looked for again and again, from the end of each value that was taken, and a kind that is looked for from every one of
+ * them to the end of the text, when it has no word in it, makes the time grow with the square of the number of names.
+ */
+class WordFinder {
+  private cached: { from: number; hit: RegExpExecArray | null } | null = null;
+
+  constructor(
+    private readonly pattern: RegExp,
+    private readonly accepts: (text: string, hit: RegExpExecArray) => boolean,
+  ) {}
+
+  next(text: string, from: number): RegExpExecArray | null {
+    const cached = this.cached;
+    if (
+      cached !== null &&
+      cached.from <= from &&
+      (cached.hit === null || cached.hit.index >= from)
+    ) {
+      return cached.hit;
+    }
+    this.pattern.lastIndex = from;
+    let hit = this.pattern.exec(text);
+    while (hit !== null && !this.accepts(text, hit)) hit = this.pattern.exec(text);
+    this.cached = { from, hit };
+    return hit;
+  }
 }
 
 /**
@@ -350,33 +416,146 @@ interface FoundName {
  * stands between the name and its value. The words that stand in the rest of a name that was read have the same end of it, and so the same
  * value or none: they are not read again, so that a long run of them (`passwordpassword...`) is not read in time that grows with its square.
  */
-function findName(input: string, from: number): FoundName | null {
-  NAME_WORD.lastIndex = from;
-  let readFrom = -1;
-  let readTo = -1;
-  let valueAt = -1;
-  for (let word = NAME_WORD.exec(input); word !== null; word = NAME_WORD.exec(input)) {
-    const wordEnd = word.index + word[0].length;
-    if (wordEnd < readFrom || wordEnd > readTo) {
-      NAME_REST.lastIndex = wordEnd;
-      NAME_REST.test(input);
-      readFrom = wordEnd;
-      readTo = NAME_REST.lastIndex;
-      NAME_END.lastIndex = readTo;
-      valueAt = NAME_END.test(input) ? NAME_END.lastIndex : -1;
+class NameFinder {
+  private readonly long = new WordFinder(NAME_WORD, () => true);
+  private readonly short = new WordFinder(SHORT_WORD, standsAlone);
+
+  find(input: string, from: number): FoundName | null {
+    let readFrom = -1;
+    let readTo = -1;
+    let valueAt = -1;
+    let colon = false;
+    let cursor = from;
+    for (;;) {
+      const long = this.long.next(input, cursor);
+      const short = this.short.next(input, cursor);
+      const word = long !== null && (short === null || long.index <= short.index) ? long : short;
+      if (word === null) return null;
+      const wordEnd = word.index + word[0].length;
+      cursor = wordEnd;
+      if (wordEnd < readFrom || wordEnd > readTo) {
+        NAME_REST.lastIndex = wordEnd;
+        NAME_REST.test(input);
+        readFrom = wordEnd;
+        readTo = NAME_REST.lastIndex;
+        NAME_END.lastIndex = readTo;
+        const between = NAME_END.exec(input);
+        valueAt = between === null ? -1 : NAME_END.lastIndex;
+        colon = between !== null && between[0].includes(':');
+      }
+      if (valueAt >= 0) {
+        const name = input.slice(word.index, readTo);
+        return {
+          index: word.index,
+          name,
+          valueAt,
+          colon,
+          short: PASSWORD_NAME.test(name) || SHORT_VALUE_WORD.test(word[0]),
+        };
+      }
     }
-    if (valueAt >= 0) return { index: word.index, name: input.slice(word.index, readTo), valueAt };
   }
-  return null;
+}
+
+/** A blank that is no line break: a space, a tab, or any other that a line may begin with. */
+const BLANK = /[^\S\r\n]/;
+
+/** Where the line that holds `at` ends: at its line break, or at the end of the text. */
+function lineEndFrom(text: string, at: number): number {
+  let end = at;
+  while (end < text.length && text[end] !== '\n' && text[end] !== '\r') end += 1;
+  return end;
+}
+
+/**
+ * Where the name that has its word at `wordAt` begins in its line, in characters: the column that the value of a name in YAML is indented
+ * from (the lines of the value are deeper than the name is). The name is the run of the characters that a name is made of, so a word in the
+ * middle of a name (`client_secret`) is as deep as the name is, and a name after a dash of a list (`- password: x`) is as deep as it stands
+ * after the dash.
+ */
+function keyColumn(text: string, wordAt: number): number {
+  let name = wordAt;
+  while (name > 0 && /[A-Za-z0-9_.-]/.test(text[name - 1] ?? '')) name -= 1;
+  let line = name;
+  while (line > 0 && text[line - 1] !== '\n' && text[line - 1] !== '\r') line -= 1;
+  return name - line;
+}
+
+/**
+ * Where the lines that go on after the one that ends at `from` (a line break, or the end of the text) end, as far as they are deeper than
+ * `column`: the body of a block scalar of YAML, and the lines that a value goes on over. An empty line, or one of blanks, is in the body when a
+ * deeper line comes after it, and ends it when none does; the first line that is not deeper (the next key, or a line of the text that has
+ * nothing to do with the value) is not in it. It is `from` when no line goes on.
+ */
+function indentedLinesEnd(text: string, from: number, column: number): number {
+  let end = from;
+  let at = from;
+  while (at < text.length) {
+    const lineStart = text.startsWith('\r\n', at) ? at + 2 : at + 1;
+    let depth = 0;
+    while (lineStart + depth < text.length && BLANK.test(text[lineStart + depth] ?? '')) depth += 1;
+    const next = lineEndFrom(text, lineStart + depth);
+    if (next > lineStart + depth) {
+      if (depth <= column) return end;
+      end = next;
+    }
+    at = next;
+  }
+  return end;
+}
+
+/**
+ * The header of a block scalar of YAML: `|` (the lines of the value are kept as they are) or `>` (they are folded), with the way that the end of
+ * it is kept (`-`, `+`) and the depth of its lines (a digit) in either order, and nothing but a comment after it on its line.
+ */
+const BLOCK_HEADER = /[|>](?:[1-9][+-]?|[+-][1-9]?)?(?=[^\S\r\n]*(?:#[^\r\n]*)?(?:[\r\n]|$))/y;
+
+/**
+ * Where the value of a name ends once what YAML does with it is taken in, and -1 when there is no value. A block scalar (`password: |` and its
+ * indented lines) is all of its lines, for the header says nothing of what is a secret and the body is all of it, whatever the name is; and a
+ * value that is not in quotes goes on over the lines below it that are deeper than its name (a plain scalar of YAML may be written over several
+ * lines). `end` is where the value ends as `valueEnd` read it.
+ */
+function valueEndInYaml(text: string, found: FoundName, end: number, column: () => number): number {
+  if (!found.colon) return end;
+  BLOCK_HEADER.lastIndex = found.valueAt;
+  if (BLOCK_HEADER.test(text)) {
+    const lineEnd = lineEndFrom(text, BLOCK_HEADER.lastIndex);
+    const body = indentedLinesEnd(text, lineEnd, column());
+    return body > lineEnd ? body : end;
+  }
+  if (end < 0 || QUOTES.includes(text[found.valueAt] ?? '') || text[found.valueAt] === '\\')
+    return end;
+  let rest = end;
+  while (rest < text.length && BLANK.test(text[rest] ?? '')) rest += 1;
+  if (rest >= text.length || (text[rest] !== '\n' && text[rest] !== '\r')) return end;
+  const more = indentedLinesEnd(text, rest, column());
+  return more > rest ? more : end;
+}
+
+/** The column of a name, worked out when it is asked for and not before (a text of one long line with many names would take the square of its length). */
+function lazyColumn(text: string, wordAt: number): () => number {
+  let column = -1;
+  return () => {
+    if (column < 0) column = keyColumn(text, wordAt);
+    return column;
+  };
 }
 
 /** The credentials that are named, with what stands after the name, are replaced by the name and a mark. */
 function redactNamed(input: string): string {
+  const names = new NameFinder();
   let output = '';
   let copied = 0;
   let from = 0;
-  for (let found = findName(input, from); found !== null; found = findName(input, from)) {
-    const end = valueEnd(input, found.valueAt, PASSWORD_NAME.test(found.name));
+  for (let found = names.find(input, from); found !== null; found = names.find(input, from)) {
+    const column = lazyColumn(input, found.index);
+    const end = valueEndInYaml(
+      input,
+      found,
+      valueEnd(input, found.valueAt, found.short, column),
+      column,
+    );
     if (end < 0) {
       from = found.valueAt;
       continue;
@@ -533,7 +712,10 @@ export function redactValue(value: unknown, depth = 0): unknown {
     const result: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
       result[key] =
-        SENSITIVE_KEY.test(asMatched(key)) && entry !== null && entry !== undefined && entry !== ''
+        (SENSITIVE_KEY.test(asMatched(key)) || namesSecret(key)) &&
+        entry !== null &&
+        entry !== undefined &&
+        entry !== ''
           ? REDACTED
           : redactValue(entry, depth + 1);
     }

@@ -353,14 +353,43 @@ describe('redactString, against a credential whose name is quoted or has more in
       expect(redactString(text)).toBe(expected);
     });
 
-    it('does not take what comes after a quote that closes only many lines on for a part of the value: the first line is all of it then', () => {
+    // c-adv 044757 F2 (P0): a value that went over more than twenty lines was hidden to the end of its first line, and its secret tail (and the closing quote)
+    // went into the audit log. No count of lines ends a value: the quote that closes it ends it, wherever that is.
+    it.each([19, 20, 21, 22, 100, 2000])(
+      'takes a quote that closes %i lines on for the end of the value, and not the end of its first line',
+      (count) => {
+        const text = `Type this configuration:\npassword: "first\n${'  x\n'.repeat(count)}  FakeSecretTail"\nnext: kept`;
+        expect(redactString(text)).toBe(
+          'Type this configuration:\npassword=[redacted]\nnext: kept',
+        );
+      },
+    );
+
+    it('takes a quote that closes after many lines of Windows, and one in single quotes, as the end of the value', () => {
+      expect(
+        redactString(`password: "first${'\r\n  x'.repeat(40)}\r\n  FakeSecretTail"\r\nnext: kept`),
+      ).toBe('password=[redacted]\r\nnext: kept');
+      expect(
+        redactString(`password: 'first${'\n  x'.repeat(40)}\n  FakeSecretTail'\nnext: kept`),
+      ).toBe('password=[redacted]\nnext: kept');
+    });
+
+    it('takes the lines of a quote that is not closed anywhere as far in as the value stands, and not the lines after them', () => {
+      expect(redactString('password: "first\n  FakeSecretTail')).toBe('password=[redacted]');
+      expect(redactString(`password: "first${'\n  x'.repeat(40)}\nnext: kept`)).toBe(
+        'password=[redacted]\nnext: kept',
+      );
+      expect(redactString('password: "first\nnext: kept\n  more: kept')).toBe(
+        'password=[redacted]\nnext: kept\n  more: kept',
+      );
+      expect(redactString('- password: "first\n    FakeSecretTail\n  user: bob')).toBe(
+        '- password=[redacted]\n  user: bob',
+      );
+    });
+
+    it('takes no more of a quote that is not closed than its first line when the lines below are not as far in as the name', () => {
       const lines = Array.from({ length: 30 }, (_, line) => `line ${line}`).join('\n');
-      expect(redactString(`password: "alpha\n${lines}\n"`)).toBe(
-        `password=[redacted]\n${lines}\n"`,
-      );
-      expect(redactString(`password: "alpha${'\nline'.repeat(21)}"`)).toBe(
-        `password=[redacted]${'\nline'.repeat(21)}"`,
-      );
+      expect(redactString(`password: "alpha\n${lines}`)).toBe(`password=[redacted]\n${lines}`);
     });
 
     it('takes no value from a quote that opens and has nothing after it on its line, nor a closing quote', () => {
@@ -2380,6 +2409,292 @@ describe('redactString, against a credential that is folded, quoted or has a bac
       `    Authorization: Digest a=b${'\r\n      c=d'.repeat(50_000)}\r\n    Host: x`,
       `Authorization: Bearer ${'\\'.repeat(200_000)}`,
       'Authorization: '.repeat(50_000),
+    ]) {
+      const started = performance.now();
+      redactString(text);
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+  });
+});
+
+// c-adv 044757 F1 (P0): the body of a block scalar of YAML (`password: |` and the lines that are indented under it) was left in the text, and the audit log wrote it with the
+// instruction of the task: `valueEnd` took the indicator for the password.
+describe('redactString, against the body of a block scalar of YAML (c-adv 044757 F1)', () => {
+  const BODY = '  FakeSecretPartA\n  FakeSecretPartB';
+
+  it.each(['|', '|-', '|+', '>', '>-', '>+'])(
+    'hides the body of the block that `%s` opens under a password',
+    (style) => {
+      const text = `Type this configuration:\npassword: ${style}\n${BODY}`;
+      expect(redactString(text)).toBe('Type this configuration:\npassword=[redacted]');
+    },
+  );
+
+  it.each(['|2', '|2-', '|+1', '>-2', '|  # a comment', '|-\t', '>   # FakeComment'])(
+    'hides the body of a block whose header is written `%s`: an indentation, a way to keep its end, blanks, a comment',
+    (header) => {
+      expect(redactString(`password: ${header}\n${BODY}`)).toBe('password=[redacted]');
+      // A name whose value has to be six characters has nothing but the header to say that this is a block: it is read as one, and not as a value that is too short.
+      expect(redactString(`api_key: ${header}\n${BODY}`)).toBe('api_key=[redacted]');
+    },
+  );
+
+  it.each(['api_key', 'secret', 'token', 'client_secret', 'access-token', 'pin', 'passcode'])(
+    'hides the body of a block under the name %s, as under a password',
+    (name) => {
+      expect(redactString(`${name}: |\n${BODY}`)).toBe(`${name}=[redacted]`);
+    },
+  );
+
+  it('ends the body at the first line that is not as far in as it, and keeps what follows', () => {
+    expect(redactString(`password: |\n${BODY}\nnext: kept\n  deeper: kept`)).toBe(
+      'password=[redacted]\nnext: kept\n  deeper: kept',
+    );
+    expect(redactString(`db:\n  password: |\n      A\n      B\n  user: bob`)).toBe(
+      'db:\n  password=[redacted]\n  user: bob',
+    );
+    expect(redactString('- password: |\n    A\n    B\n- other: kept')).toBe(
+      '- password=[redacted]\n- other: kept',
+    );
+    expect(redactString('- password: |\n    A\n    B\n  user: bob')).toBe(
+      '- password=[redacted]\n  user: bob',
+    );
+  });
+
+  it('goes on over the empty lines and the lines of blanks that stand inside the body, and does not take those that end it', () => {
+    expect(redactString('password: |\n  A\n\n  \n  B\n\nnext: kept')).toBe(
+      'password=[redacted]\n\nnext: kept',
+    );
+    expect(redactString('password: |\n  A\n   \nnext: kept')).toBe(
+      'password=[redacted]\n   \nnext: kept',
+    );
+  });
+
+  it('reads a line break of Windows, and a carriage return alone, as one that ends a line', () => {
+    expect(redactString('password: |\r\n  A\r\n  B\r\nnext: kept')).toBe(
+      'password=[redacted]\r\nnext: kept',
+    );
+    expect(redactString('password: |\r  A\r  B\rnext: kept')).toBe(
+      'password=[redacted]\rnext: kept',
+    );
+  });
+
+  it('hides the indicator alone when no body comes after it, for a password, and nothing for another name: there is nothing in it', () => {
+    expect(redactString('password: |\nnext: kept')).toBe('password=[redacted]\nnext: kept');
+    expect(redactString('password: >-')).toBe('password=[redacted]');
+    expect(redactString('token: |\nnext: kept')).toBe('token: |\nnext: kept');
+    expect(redactString('api_key: >')).toBe('api_key: >');
+  });
+
+  it('does not take a body for a block under a name that is followed by an equals sign: it is a block of YAML', () => {
+    expect(redactString('password=|\n  kept')).toBe('password=[redacted]\n  kept');
+  });
+
+  it('reads the block of a second name that stands in the first, and the names after it', () => {
+    expect(
+      redactString('password: |\n  token: FakeInnerToken987\n  more\napi_key: FakeApiKey987654'),
+    ).toBe('password=[redacted]\napi_key=[redacted]');
+  });
+
+  it('is not made slow by a long body, or by many blocks', () => {
+    for (const text of [
+      `password: |\n${'  FakeSecretLine\n'.repeat(100_000)}next: kept`,
+      'password: |\n  x\n'.repeat(50_000),
+      `password: |\n${'\n'.repeat(100_000)}  x`,
+      `password: |${' \n'.repeat(100_000)}`,
+    ]) {
+      const started = performance.now();
+      redactString(text);
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+  });
+});
+
+describe('redactString, against a value of YAML that goes on over the lines below it', () => {
+  it.each([
+    [
+      'a plain value and one line deeper',
+      'password: hunter2\n  FakeTailLine',
+      'password=[redacted]',
+    ],
+    [
+      'a plain value and lines deeper, then the next key',
+      'password: hunter2\n  FakeTail\n    deeper\nnext: kept',
+      'password=[redacted]\nnext: kept',
+    ],
+    [
+      'a plain value that begins on the next line',
+      'password:\n  hunter2\n  FakeTail\nnext: kept',
+      'password=[redacted]\nnext: kept',
+    ],
+    [
+      'a plain value in a list item, and its sibling key',
+      '- password: hunter2\n    FakeTail\n  user: bob',
+      '- password=[redacted]\n  user: bob',
+    ],
+    [
+      'a plain value with blanks after it',
+      'password: hunter2   \n  FakeTail\nnext: kept',
+      'password=[redacted]\nnext: kept',
+    ],
+    [
+      'a secret that is not a password',
+      'api_key: FakeApiKey987654\n  FakeTail\nnext: kept',
+      'api_key=[redacted]\nnext: kept',
+    ],
+    [
+      'a line that is one blank deeper than the name',
+      'password: hunter2\n FakeTail\nnext: kept',
+      'password=[redacted]\nnext: kept',
+    ],
+  ])('hides %s', (_what, text, expected) => {
+    expect(redactString(text)).toBe(expected);
+  });
+
+  it.each([
+    ['a line as far in as the name', 'password: hunter2\nuser: bob\nnext: kept'],
+    ['a line that is not as far in as the name', '  password: hunter2\n user: bob'],
+    ['an equals sign', 'password=hunter2\n  kept'],
+    ['a value in quotes that is closed', 'password: "hunter2"\n  kept'],
+    ['a value after which the line goes on', 'password: hunter2 and the rest\n  kept'],
+  ])('keeps the line below, for %s', (_what, text) => {
+    const hidden = redactString(text);
+    expect(hidden.split('\n').slice(1).join('\n')).toBe(text.split('\n').slice(1).join('\n'));
+  });
+
+  it('is not made slow by many values that are each followed by lines that are deeper', () => {
+    for (const text of [
+      'password: x\n  y\n'.repeat(50_000),
+      `password: x\n${'  y\n'.repeat(100_000)}`,
+      `${'  password: x\n'.repeat(50_000)}`,
+    ]) {
+      const started = performance.now();
+      redactString(text);
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+  });
+});
+
+// c-adv 044757 F3 (P0): `pin` was no word of a name in the redaction of a string or of a value, though the classifier of the boxes of a window knows it (`SECRET_NAME`),
+// and a value that is short and not in quotes was not hidden unless the name was a password's: `Type pin=4937 to sign in` went into the audit log whole.
+describe('redactString and redactValue, against the words that name a secret that is short (c-adv 044757 F3)', () => {
+  it('hides the PIN of the report, in a string and as the field of a value', () => {
+    expect(redactString('Type pin=4937 to sign in')).toBe('Type pin=[redacted] to sign in');
+    expect(redactValue({ pin: '4937' })).toEqual({ pin: '[redacted]' });
+  });
+
+  it.each([
+    ['pin: 4937', 'pin=[redacted]'],
+    ['PIN: 4937', 'PIN=[redacted]'],
+    ['my_pin=4937', 'my_pin=[redacted]'],
+    ['userPin=4937', 'userPin=[redacted]'],
+    ['user.PIN = 4937', 'user.PIN=[redacted]'],
+    ['pin2=4937', 'pin2=[redacted]'],
+    ['pin code: 4937', 'pin code=[redacted]'],
+    ['pincode=4937', 'pincode=[redacted]'],
+    ['PINCode: 4937', 'PINCode=[redacted]'],
+    ['pin_number=4937', 'pin_number=[redacted]'],
+    ['atm-pin: 4937', 'atm-pin=[redacted]'],
+    ['otp=123456', 'otp=[redacted]'],
+    ['otp: 12', 'otp=[redacted]'],
+    ['cvv=123', 'cvv=[redacted]'],
+    ['CVC: 123', 'CVC=[redacted]'],
+    ['passcode=1234', 'passcode=[redacted]'],
+    ['security code: 123', 'security code=[redacted]'],
+    ['verification_code=482913', 'verification_code=[redacted]'],
+    ['one-time code: 482913', 'one-time code=[redacted]'],
+    ['one time password=482913', 'one time password=[redacted]'],
+    ['backup code=ab12', 'backup code=[redacted]'],
+    ['recovery-code: ab12', 'recovery-code=[redacted]'],
+    ['auth code=ab12', 'auth code=[redacted]'],
+    ['{"pin":"4937","user":"bob"}', '{"pin=[redacted],"user":"bob"}'],
+    ['pin=4937, then', 'pin=[redacted], then'],
+    ['userPinX=4937', 'userPinX=[redacted]'],
+    ['PINField: 4937', 'PINField=[redacted]'],
+    ['otpField=482913', 'otpField=[redacted]'],
+    ['seed phrase=abandonability', 'seed phrase=[redacted]'],
+    ['recovery words: abandonability', 'recovery words=[redacted]'],
+    ['recovery phrase: abandonability', 'recovery phrase=[redacted]'],
+    ['mnemonic=abandonability', 'mnemonic=[redacted]'],
+    ['backup key=abcdef123456', 'backup key=[redacted]'],
+    ['recovery_key: abcdef123456', 'recovery_key=[redacted]'],
+    ['authentication code=ab12', 'authentication code=[redacted]'],
+  ])('hides the short value of %s', (text, expected) => {
+    expect(redactString(text)).toBe(expected);
+  });
+
+  it.each([
+    'opinion=4937',
+    'shipping: 4937',
+    'spinning=4937 more',
+    'pinned=true',
+    'pins=4937',
+    'Pinterest: 4937',
+    'zip code=12345',
+    'promo code=SAVE10',
+    'error code: 404',
+    'the otpion=4937',
+    'cvvs=1',
+    'spin=4937',
+    'tvotp: 123456',
+    'xcvv=123',
+    'ocvc: 12',
+    'enter your pin and wait',
+    'pin',
+  ])('leaves %j alone: no word of a secret that is short stands in it', (text) => {
+    expect(redactString(text)).toBe(text);
+  });
+
+  it('still wants six characters of a value that is not short: a word like true or none is more likely a word than a secret', () => {
+    expect(redactString('token=abc')).toBe('token=abc');
+    expect(redactString('secret: none')).toBe('secret: none');
+    expect(redactString('api_key=Abc123456')).toBe('api_key=[redacted]');
+  });
+
+  it.each([
+    'pin',
+    'PIN',
+    'userPin',
+    'user_pin',
+    'pinCode',
+    'pin_code',
+    'PINCode',
+    'otp',
+    'cvv',
+    'cvc',
+    'passcode',
+    'securityCode',
+    'security code',
+    'verificationCode',
+    'recoveryPhrase',
+    'backup_code',
+    'cardNumber',
+    'one-time code',
+  ])('hides the value of a field called %s', (key) => {
+    expect(redactValue({ [key]: 'FakeValue4937' })).toEqual({ [key]: '[redacted]' });
+  });
+
+  it.each([
+    'opinion',
+    'shipping',
+    'pins',
+    'spinner',
+    'description',
+    'code',
+    'zip_code',
+    'name',
+    'optional',
+  ])('does not hide the value of a field called %s', (key) => {
+    expect(redactValue({ [key]: 'FakeValue4937' })).toEqual({ [key]: 'FakeValue4937' });
+  });
+
+  it('does not read again, for the short words, what stands after a name that was read: many names are read in time that grows with their number', () => {
+    for (const text of [
+      'password=x '.repeat(100_000),
+      'pin=x '.repeat(100_000),
+      `${'password=x '.repeat(50_000)}pin=1`,
+      'opin '.repeat(200_000),
+      'secret: '.repeat(100_000),
     ]) {
       const started = performance.now();
       redactString(text);
