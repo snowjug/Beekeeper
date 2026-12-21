@@ -22,7 +22,7 @@ export function ToolsSection() {
           description={
             'Ask for them in plain words in the bar ("find PDFs about taxes from last month in downloads") or in a task. ' +
             'It looks at the names in your Documents, Desktop, Downloads and Pictures folders, shows what it found and opens a file only when you say so. ' +
-            'Nothing leaves this PC.'
+            'Asking in the bar stays on this PC. In a task, the names and paths that it finds are given to the AI model that plans the task, as the result of any other step is (a model on this PC, or the one in the cloud that you chose under AI).'
           }
           checked={tools.files}
           onChange={files.change}
