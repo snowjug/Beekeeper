@@ -27,7 +27,12 @@ export interface UsageCountersDeps {
   places: () => readonly NamedFolder[];
   logger: Logger;
   now?: () => number;
+  /** A private task has not ended: nothing is counted until it has, whatever the private session is now (c-sec F1). */
+  privateTask?: () => boolean;
 }
+
+/** The ticket of a thing that is not counted: no epoch of what was learned is this one. */
+const NO_TICKET = -1;
 
 /** An app that was opened once is not put before another: it takes more than that to be what the user opens. */
 const MOST_USED_FROM = 2;
@@ -57,6 +62,8 @@ export class UsageCounters implements UsageService {
   constructor(private readonly deps: UsageCountersDeps) {}
 
   begin(): number {
+    // A private task stays private when the session is over, and its next step begins then: what it opens is no business of what was learned.
+    if (this.deps.privateTask?.() === true) return NO_TICKET;
     return this.deps.store.epoch;
   }
 
