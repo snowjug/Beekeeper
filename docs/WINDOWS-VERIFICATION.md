@@ -1308,6 +1308,27 @@ workflow, and was left out.`
    step of it with `"result":"done"`. No name, note, address or answer is in it. Run it again and stop it in the middle: the run is there with `"ending":"stopped"` and the steps after the one that was stopped are `"not-reached"`.
 8. Open `workflows.json` in a text editor: it is plain JSON, with the names and the notes as you wrote them. This is as SECURITY.md says: it is not encrypted.
 
+### UX-13: Delete a workflow, delete them all, repair the list, start it again
+
+1. With two workflows kept, each row of Settings > Workflows has **Run** and **Delete**, and under the list are `2 workflows kept.` and **Delete all…**.
+2. Press **Delete: <name>**. A window of Windows opens over the Settings window and blocks it, headed **Delete this workflow?**, says that it will be deleted from this PC and that this cannot be undone, and
+   names the workflow after `Workflow:` on a line that begins with `| `. **Cancel** is the lit button. Enter, Esc and the close box each leave the workflow where it is, the page says nothing, and the focus is back on that **Delete**.
+3. Press **Delete workflow**: the row is gone and the other is still there, with the focus on its **Delete**. Delete that one too: the page says that none is kept, with the focus there, and **Delete all…** is gone.
+4. Keep three, press **Delete all…**: the window is headed **Delete all your workflows?** and says `3 workflows will be deleted from this PC`; **Cancel** is lit. Press **Delete all**: the list is empty. Keep one and do it
+   again, and press Esc: nothing is deleted.
+5. Press **Delete** and, while the window is open, say `stop` (or press Esc in the bar): the window closes and nothing is deleted. Press it again and begin a private session (the lock in the bar): the window closes, nothing is
+   deleted, and every **Delete**, **Delete all…**, **Repair…** and **Start again…** is off while the private session lasts.
+6. While a window of Windows is open (a **Run** window, say), every control of the list is off, and comes on when it is closed: a press is never ignored without a word.
+7. Repair: quit Beekeeper, open `%APPDATA%\Beekeeper\workflows\workflows.json`, add `{"id":"nope"}` to the list of `records` beside a real one, save it and start Beekeeper. Settings > Workflows lists the real one and
+   says that `1 record in the file of your workflows could not be read`, with **Repair…**; **Delete** on the real one says to repair the list first, and **Keep as a workflow** on a card says that some records could not be read.
+   Press **Repair…**: the window is headed **Repair the list of workflows?** and **Cancel** is lit. Press **Repair**: the notice goes, `workflows.json` holds the real record only, and a copy of the file as it was, named
+   `workflows.json.<time>-<n>.bak`, is in the folder.
+8. Start again: quit Beekeeper, replace `workflows.json` with the text `not json`, and start it. The page says that the file is not what Beekeeper expects, with **Start again…**. Press it: the window is headed
+   **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is never deleted).
+9. Hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell) and open the page: it says that another program has the
+   file open, lists nothing and has no **Repair…** and no **Start again…**. Let go (`$h.Close()`) and open the page again: the list is there.
+10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
+
 ## The Hive: specialized agents
 
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
