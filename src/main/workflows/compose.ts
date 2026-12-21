@@ -1,0 +1,158 @@
+/**
+ * The workflows as the application puts them together: the files over the folder of the user data, the store and the history over them, the approvals, the one native window, and the service that
+ * runs a workflow and keeps a task as one. It is made in one place, in STAGES, because the service needs the Queen (her manager and her tools) and the Queen needs what the workflows give her:
+ *
+ *  1. `createWorkflows` makes the store, the history, the approvals and the window, and `forQueen` is what the Queen is given (the switch, the digest of a workflow, the history of a run);
+ *  2. `attach(queen)` makes the service over her manager and her tools, and from then on the page may ask;
+ *  3. `handle(router)` answers the channels, and is the last: nothing is asked of the workflows before the Queen is there, and asking before `attach` is a mistake that stops the start.
+ *
+ * It is off until the user turns it on (`enabled`), and nothing is read or written for a user who did not: the files are read when they are first used, and a run keeps nothing in the history unless
+ * that switch is on.
+ */
+import { createHash } from 'node:crypto';
+import { workflowDigest, type Sha256 } from '@shared/hive/workflow';
+import type { WorkflowsView } from '@shared/hive/workflowPage';
+import type { Logger } from '@shared/logger';
+import type { Queen, QueenDeps } from '../hive/queen/queen';
+import { toolboxDescriber } from '../hive/workflows/describe';
+import { WorkflowApprovals } from '../hive/workflows/approvals';
+import type { IpcRouter } from '../ipc/router';
+import { Confirmer, type ConfirmPort } from './confirmer';
+import { createDiskWorkflowFiles, pauseSync } from './diskFiles';
+import { WorkflowFile } from './file';
+import { registerWorkflowHandlers } from './handlers';
+import { WorkflowHistory } from './history';
+import { HistoryFile } from './historyFile';
+import type { WorkflowFiles } from './ports';
+import { WorkflowService } from './service';
+import { WorkflowStore } from './store';
+
+export interface WorkflowsDeps {
+  /** The folder of the workflows, inside the folder of the user data. */
+  dir: string;
+  /** The switch of the workflows. */
+  enabled: () => boolean;
+  /** The switch of the history of the runs. */
+  history: () => boolean;
+  /** A private session is on. */
+  isPrivate: () => boolean;
+  /** The page of the settings is told that the workflows changed, with the view as it stands. What this does or throws is of no concern to the change. */
+  changed: (view: WorkflowsView) => void;
+  /** The native window in which the user confirms (Electron's message box, or a fake). */
+  confirm: ConfirmPort;
+  /** An id for a workflow and for a run: random, of letters, digits, `-` and `_`, 8 to 40 of them. */
+  newId: () => string;
+  /** The token of an approval: random, and long. */
+  newToken: () => string;
+  now: () => number;
+  logger: Logger;
+  /** The files that the workflows and the history are kept in, where a test puts its own in place of the folder `dir` of the disk. */
+  files?: WorkflowFiles;
+  /** The SHA-256 of a text, as lower-case hexadecimal. */
+  sha256?: Sha256;
+}
+
+export interface Workflows {
+  store: WorkflowStore;
+  history: WorkflowHistory;
+  /** What the Queen is given (`QueenDeps.workflows`). */
+  forQueen: NonNullable<QueenDeps['workflows']>;
+  /** The Queen is made: the service is made over her manager and her tools. Until then nothing can be asked of the workflows. */
+  attach: (queen: Pick<Queen, 'manager' | 'toolbox'>) => void;
+  /** Answers the channels of the page of the settings and of the button of a card. It needs `attach`. */
+  handle: (router: Pick<IpcRouter, 'handle'>) => void;
+  /**
+   * The switch of the workflows or of the history, or the private session, changed (told by whoever changes it: every start and end of a private session, and every change of a switch, whichever way it was
+   * made): the window that is open is closed, what waits is taken back, the run of a workflow that is under way is ended when workflows are not allowed any more, and the page is told.
+   */
+  modeChanged: () => void;
+  /** A stop was made: the window is closed. How many windows that was, for the report of the stop. */
+  stopped: () => number;
+}
+
+const sha256Of: Sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
+
+export function createWorkflows(deps: WorkflowsDeps): Workflows {
+  const sha256 = deps.sha256 ?? sha256Of;
+  const files = deps.files ?? createDiskWorkflowFiles(deps.dir);
+  let service: WorkflowService | null = null;
+
+  const publish = (): void => {
+    if (service === null) return;
+    try {
+      deps.changed(service.view());
+    } catch {
+      // A page that could not be told sees the change when it asks.
+    }
+  };
+
+  const store = new WorkflowStore({
+    file: new WorkflowFile({ files, sha256, pause: pauseSync }),
+    sha256,
+    newId: deps.newId,
+    now: deps.now,
+    enabled: deps.enabled,
+    isPrivate: deps.isPrivate,
+    changed: publish,
+  });
+  const history = new WorkflowHistory({
+    file: new HistoryFile({ files, pause: pauseSync }),
+    newId: deps.newId,
+    enabled: deps.history,
+    isPrivate: deps.isPrivate,
+    changed: publish,
+  });
+  const approvals = new WorkflowApprovals({
+    now: deps.now,
+    newToken: deps.newToken,
+    isPrivate: deps.isPrivate,
+  });
+  const confirmer = new Confirmer(deps.confirm, publish);
+
+  return {
+    store,
+    history,
+    forQueen: {
+      enabled: deps.enabled,
+      digestOf: (workflow) => workflowDigest(workflow, sha256),
+      // A run is kept only if the history was on and no private session was when it began (the history says so with no ticket), and is put in when the run is over.
+      recording: () => {
+        const ticket = history.begin();
+        return ticket === null
+          ? null
+          : (run) => {
+              void history.finish(ticket, run);
+            };
+      },
+    },
+    attach: (queen) => {
+      service = new WorkflowService({
+        store,
+        approvals,
+        manager: queen.manager,
+        describe: toolboxDescriber({
+          toolbox: queen.toolbox,
+          now: () => new Date(deps.now()),
+        }),
+        schemaOf: (tool) => queen.toolbox.get(tool)?.args,
+        confirmer,
+        enabled: deps.enabled,
+        isPrivate: deps.isPrivate,
+        logger: deps.logger,
+      });
+    },
+    handle: (router) => {
+      if (service === null) {
+        throw new Error('The channels of the workflows were asked for before the Queen was made.');
+      }
+      registerWorkflowHandlers({ router, service });
+    },
+    modeChanged: () => {
+      history.modeChanged();
+      if (service === null) store.modeChanged();
+      else service.modeChanged();
+      publish();
+    },
+    stopped: () => service?.stopped() ?? 0,
+  };
+}

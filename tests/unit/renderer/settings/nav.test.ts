@@ -19,7 +19,8 @@ describe('sections', () => {
   it('has the Memory page between AI and Privacy, with the heading, the sentence and the icon that it is given', () => {
     const ids = SECTIONS.map((section) => section.id);
     expect(ids.indexOf('memory')).toBe(ids.indexOf('ai') + 1);
-    expect(ids.indexOf('privacy')).toBe(ids.indexOf('memory') + 1);
+    expect(ids.indexOf('workflows')).toBe(ids.indexOf('memory') + 1);
+    expect(ids.indexOf('privacy')).toBe(ids.indexOf('workflows') + 1);
     expect(sectionMeta('memory')).toEqual({
       id: 'memory',
       label: 'Memory',
@@ -30,6 +31,19 @@ describe('sections', () => {
     });
     expect(isSettingsPage('memory')).toBe(true);
     expect(parseSection('?section=memory')).toBe('memory');
+  });
+
+  it('has the Workflows page after Memory, with the heading, the sentence and the icon that it is given', () => {
+    expect(sectionMeta('workflows')).toEqual({
+      id: 'workflows',
+      label: 'Workflows',
+      title: 'Workflows',
+      description:
+        'Steps that you kept from a task. A workflow runs only when you press Run and confirm every step in a window of Windows.',
+      icon: 'bolt',
+    });
+    expect(isSettingsPage('workflows')).toBe(true);
+    expect(parseSection('?section=workflows')).toBe('workflows');
   });
 
   it.each([

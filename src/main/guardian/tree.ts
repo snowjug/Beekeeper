@@ -20,6 +20,25 @@
 /** How many declined effects one request remembers: more than any task asks, and a bound all the same. */
 const MAX_DECLINED = 200;
 
+/** What is between the id of a task and the part that it handed over, in the id of a bee's task. The ids of the tasks that the user starts never have it (they are made by `randomUUID`). */
+const PART = '/';
+
+/** The id of the task of a bee: that of the task that handed it the part, and the part ("scout-1"). */
+export function childTaskId(parent: string, part: string): string {
+  return `${parent}${PART}${part}`;
+}
+
+/** The task that the user started and that a task belongs to: the one that handed a bee its part, or the task itself when it is no bee's. */
+export function rootTaskId(taskId: string): string {
+  const at = taskId.indexOf(PART);
+  return at <= 0 ? taskId : taskId.slice(0, at);
+}
+
+/** Whether `taskId` is `task` or the task of a bee that `task` handed a part: what a task did includes what its bees did. */
+export function isWithinTask(taskId: string, task: string): boolean {
+  return taskId === task || taskId.startsWith(`${task}${PART}`);
+}
+
 /** Gives the turn back. Safe to call twice. */
 export type Turn = () => void;
 

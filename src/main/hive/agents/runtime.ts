@@ -1,0 +1,395 @@
+/**
+ * The runtime of the bees: it hands one part of a request to a bee, which is a task of its own for Guardian under the limits of its role, and gives the answer back to the
+ * Queen. It is the one place where a bee is made, so everything that must hold for every bee holds here, in code:
+ *
+ * - **Only the Queen hands parts over, and she does it through `delegate`.** A bee has no `delegate` and no `ask_user` (what it needs from the user it says in its answer, and the
+ *   Queen asks), so the depth is one, and nobody can make a crowd of bees from inside a bee. At most six parts are handed over in a task, one at a time.
+ * - **A bee is the same request.** Its task shares the tree of the Queen's (taint, privacy, the memories that were given, what the user said no to, one question at a time), it
+ *   starts with a copy of the permissions that the user gave so far, and it is held to the limits of its role by the gate for every step (`limitsOf`). Its toolbox is the tools of
+ *   its role and its runner is its own, so a tool that is not its role's is not there to be called, and the gate would refuse it if it were.
+ * - **Words are not trusted by being passed on.** A bee is told the user's request as the user said it, and the Queen's note after it, as a note that does not widen the request
+ *   (and the note is looked at for orders, as everything that a model writes may be). What a bee answers comes back to the Queen inside an untrusted block, scanned, and a finding
+ *   taints the whole request.
+ * - **A bee ends cleanly.** Its signal is aborted before its task is ended, whatever way it ended; a stop of the Queen's task is a stop of the bee; a pause holds it as it holds the
+ *   Queen, and the changes that the user makes to the request reach it. What a bee spends is spent from the Queen's budget: its tool calls come from the same pool, and its time
+ *   cannot run past what is left of the Queen's.
+ * - **A bee leaves no words in the audit log or on the card but fixed ones:** its task begins with words of ours (never the note), and what its steps show on the timeline is
+ *   what a step always shows.
+ */
+import { failureForLog } from '@shared/failure';
+import { singleLine, stripHidden } from '@shared/guardian/text';
+import { limitsOf, type AgentRole } from '@shared/hive/agents/roles';
+import type { AgentState } from '@shared/hive/task';
+import type { Logger } from '@shared/logger';
+import type { ToolCall } from '../../ai/chat';
+import type { RunOptions } from '../../ai/chatRunner';
+import type { GuardTask, TaskInfo } from '../../guardian/gate';
+import { StopError, type StopSource } from '../../guardian/stop';
+import { childTaskId } from '../../guardian/tree';
+import {
+  runPlan,
+  type PlanBudget,
+  type PlanControl,
+  type PlanEvent,
+  type PlannerModel,
+  type PlanInput,
+  type PlanResult,
+} from '../queen/planner';
+import { watchForOrders } from '../queen/watch';
+import type { StepOutcome, ToolRunner } from '../tools/executor';
+import type { Toolbox } from '../tools/toolbox';
+import { describeArgsProblem } from '../tools/types';
+import { DELEGATE, delegateArgs, MAX_NOTE_CHARS } from './delegate';
+import { agentPrompt, briefingOf } from './prompt';
+
+/** The most parts of one task that are handed over, whatever the bees did with them. */
+export const MAX_DELEGATIONS = 6;
+/** The most of the request (with what the user said after it) that a bee is told. */
+export const MAX_REQUEST_CHARS = 4000;
+/** The most of what a bee answers that the Queen is told. */
+export const MAX_ANSWER_CHARS = 1500;
+
+const BROKEN = 'The bee ran into a problem and could not finish its part.';
+const OFF = 'Handing parts of a task to other bees is switched off, so do it yourself.';
+const BUSY =
+  'A bee is working on a part already: wait for its answer before you hand over another.';
+
+/** The tools of a bee and what runs them. */
+export interface AgentKit {
+  toolbox: Toolbox;
+  runTool: ToolRunner;
+}
+
+export interface AgentRuntimeDeps {
+  /** Makes the task that Guardian holds a bee to. */
+  gate: { beginTask(info: TaskInfo): GuardTask };
+  model: PlannerModel;
+  /** The tools of a role and the runner that runs only them under the gate, or null when the role cannot be had now. */
+  kit: (role: AgentRole) => AgentKit | null;
+  /** The bees that may be asked for, in order. */
+  roles: () => readonly AgentRole[];
+  /** Whether the Queen may hand parts over at all: the switch of the settings, asked at every call. */
+  enabled: () => boolean;
+  newId: () => string;
+  now: () => Date;
+  logger: Logger;
+}
+
+type Memory = NonNullable<PlanInput['memory']>;
+
+/** What the runtime needs of one run of the Queen: handed over by whoever runs her. */
+export interface DelegationRun {
+  /** The task of the Queen. */
+  task: GuardTask;
+  /** What the user asked for, as they said it: every bee is told it first. Read when a bee begins, so that what the user changed before that is in it. */
+  request: () => string;
+  /** The pause and the clock of the Queen's task: a bee is held as she is, and its time is part of hers. */
+  control: PlanControl;
+  /** What the Queen may spend: a bee's tool calls and time are taken from it. */
+  budget: PlanBudget;
+  /** How many tool calls the Queen herself has made so far (the calls that handed parts over included): what a bee may spend is what is left of the budget after them and after the other bees. */
+  spent: () => number;
+  emit: (event: PlanEvent) => void;
+  /** What the user changes in the request after a bee began, read by the bee: each call gives a reader that starts at the end of what was said before. */
+  amendmentsFrom: () => () => string[];
+  /** The memories of the user that match the request, as the block that a model is given, or nothing. Only the Memory Bee is given it. */
+  memory?: Memory;
+  /** What a tool of a bee read looked like orders, or could not be read at all. */
+  onOrders: () => void;
+  /** A bee waits for the user to answer a question of Guardian's, or no longer does. */
+  onWaiting?: (waiting: boolean) => void;
+  /** A part was handed over: told before the bee begins, so that what the task did is not taken for all of what was done (see the draft of a workflow). */
+  onDelegated?: () => void;
+}
+
+/** What is counted for one run of the Queen: the parts that were handed over and the tool calls that the bees spent. */
+interface Counted {
+  delegations: number;
+  childCalls: number;
+  busy: boolean;
+  counts: Map<string, number>;
+}
+
+/** One part that is handed over: the bee, its tools, who it is in this task, the note, and what it may spend. */
+interface Part {
+  role: AgentRole;
+  kit: AgentKit;
+  /** "scout-1": the role and the number of the bee of that role in this task. */
+  id: string;
+  note: string;
+  budget: PlanBudget;
+  memory?: Memory;
+}
+
+function outcome(
+  status: StepOutcome['status'],
+  summary: string,
+  observation: string,
+  mayHaveActed = false,
+): StepOutcome {
+  return {
+    tool: DELEGATE,
+    status,
+    summary,
+    observation,
+    cards: [],
+    ...(mayHaveActed ? { mayHaveActed: true } : {}),
+  };
+}
+
+const refused = (message: string): StepOutcome =>
+  outcome('refused', 'Hand a part to a bee: not done', message);
+
+const stopped = (who: string): StepOutcome =>
+  outcome('stopped', `${who}: stopped`, 'The user stopped the task.');
+
+function stopSourceOf(signal: AbortSignal): StopSource {
+  const reason: unknown = signal.reason;
+  return reason instanceof StopError ? reason.source : 'ui';
+}
+
+function stateOf(result: PlanResult): AgentState {
+  return result.state === 'succeeded' ? 'done' : result.state === 'failed' ? 'failed' : 'stopped';
+}
+
+/** The memories for the Memory Bee, or nothing; a memory that cannot be read is no memory. */
+async function memoryOf(memory: Memory | undefined, logger: Logger): Promise<string | undefined> {
+  if (memory === undefined) return undefined;
+  try {
+    const block = await memory();
+    return block === undefined || block === '' ? undefined : block;
+  } catch (error) {
+    logger.warn(
+      'The memories could not be asked for, so the Memory Bee has none',
+      failureForLog(error),
+    );
+    return undefined;
+  }
+}
+
+export class AgentRuntime {
+  constructor(private readonly deps: AgentRuntimeDeps) {}
+
+  /** The bees that may be asked for now: none when the switch is off. */
+  offered(): readonly AgentRole[] {
+    return this.deps.enabled() ? this.deps.roles() : [];
+  }
+
+  /** The handler of `delegate` for one run of the Queen: it keeps what is counted for that run (how many parts, how many tool calls) and nothing outlives the run. */
+  forRun(run: DelegationRun): (call: ToolCall, signal: AbortSignal) => Promise<StepOutcome> {
+    const counted: Counted = { delegations: 0, childCalls: 0, busy: false, counts: new Map() };
+    return async (call, signal) => {
+      if (!this.deps.enabled()) return refused(OFF);
+      if (signal.aborted) return stopped('The bee');
+      if (counted.busy) return refused(BUSY);
+      counted.busy = true;
+      try {
+        const part = await this.admit(run, counted, call, signal);
+        return 'status' in part ? part : await this.work(run, part, counted, signal);
+      } finally {
+        counted.busy = false;
+      }
+    };
+  }
+
+  /** Checks what is asked and what is left to spend, and makes the part: or says, to the Queen, why not. Nothing that costs anything is done before it is all checked. */
+  private async admit(
+    run: DelegationRun,
+    counted: Counted,
+    call: ToolCall,
+    signal: AbortSignal,
+  ): Promise<Part | StepOutcome> {
+    const roles = this.deps.roles();
+    if (roles.length === 0) return refused('There is no bee that can be asked for now.');
+    let raw: unknown;
+    try {
+      raw = JSON.parse(call.arguments.trim() === '' ? '{}' : call.arguments);
+    } catch {
+      return refused('The arguments were not valid JSON.');
+    }
+    const parsed = delegateArgs(roles).safeParse(raw);
+    if (!parsed.success) return refused(describeArgsProblem(parsed.error));
+    const role = roles.find((candidate) => candidate.id === parsed.data.bee);
+    if (role === undefined) return refused('There is no such bee.');
+
+    if (counted.delegations >= MAX_DELEGATIONS) {
+      return refused(
+        `${MAX_DELEGATIONS} parts have been handed to bees in this task, which is the most. Do the rest yourself.`,
+      );
+    }
+    const kit = this.deps.kit(role);
+    if (kit === null) return refused(`The ${role.name} cannot be asked for now.`);
+    const left = run.budget.maxMillis - run.control.elapsedMs();
+    if (left <= 0) return refused('There is no time left in this task to hand a part to a bee.');
+    const calls = Math.min(
+      role.budget.maxToolCalls,
+      run.budget.maxToolCalls - run.spent() - counted.childCalls,
+    );
+    if (role.budget.maxToolCalls > 0 && calls <= 0) {
+      return refused('The tool calls of this task are spent, so no bee can be asked for more.');
+    }
+
+    // The Memory Bee is given the memories and nothing else: with none that match, there is nothing for it to say, and no model is asked.
+    if (role.id === 'memory' && (await memoryOf(run.memory, this.deps.logger)) === undefined) {
+      if (signal.aborted) return stopped(role.name);
+      return outcome(
+        'done',
+        `${role.name}: nothing to say`,
+        'Nothing that Beekeeper remembers matches this request, so the Memory Bee had nothing to say.',
+      );
+    }
+
+    counted.delegations += 1;
+    const number = (counted.counts.get(role.id) ?? 0) + 1;
+    counted.counts.set(role.id, number);
+    // What a model wrote is looked at for orders before it is handed on, as everything that a model writes may be: a finding taints the whole request.
+    const note = singleLine(stripHidden(parsed.data.note), MAX_NOTE_CHARS);
+    run.task.observe(note, { source: 'tool', label: 'the planner\u2019s note', maxChars: 0 });
+    run.onDelegated?.();
+    return {
+      role,
+      kit,
+      id: `${role.id}-${number}`,
+      note,
+      budget: {
+        maxSteps: role.budget.maxSteps,
+        maxToolCalls: calls,
+        maxMillis: Math.min(role.budget.maxMillis, left),
+      },
+      ...(role.id === 'memory' && run.memory !== undefined ? { memory: run.memory } : {}),
+    };
+  }
+
+  private async work(
+    run: DelegationRun,
+    part: Part,
+    counted: Counted,
+    signal: AbortSignal,
+  ): Promise<StepOutcome> {
+    const { role, id } = part;
+    const child = this.deps.gate.beginTask({
+      taskId: childTaskId(run.task.taskId, id),
+      actor: role.id,
+      instruction: `A part of the task, handed to the ${role.name}`,
+      tree: run.task.tree,
+      agent: limitsOf(role),
+      grants: run.task.grants(),
+      ...(run.onWaiting === undefined ? {} : { onWaiting: run.onWaiting }),
+    });
+    // A stop of the Queen's task is a stop of the bee. (A stop of everything reaches it by itself: its task is registered with the emergency stop.)
+    const follow = (): void => child.cancel(stopSourceOf(signal));
+    signal.addEventListener('abort', follow, { once: true });
+    if (signal.aborted) follow();
+
+    const startedAt = run.control.elapsedMs();
+    const control: PlanControl = {
+      proceed: () => run.control.proceed(),
+      amendments: run.amendmentsFrom(),
+      elapsedMs: () => run.control.elapsedMs() - startedAt,
+    };
+    let acted = false;
+    let steps = 0;
+    const emit = (event: PlanEvent): void => {
+      switch (event.type) {
+        case 'step-started':
+          steps += 1;
+          run.emit({ ...event, agent: id });
+          break;
+        case 'step-finished':
+          if (event.outcome.mayHaveActed === true) acted = true;
+          run.emit({ ...event, agent: id });
+          break;
+        case 'memories':
+          run.emit(event);
+          break;
+        default:
+          // What a bee thinks, which model it asked and what it said on the way are not the card's: the answer comes back to the Queen.
+          break;
+      }
+    };
+    const options: RunOptions =
+      role.kits.length === 0 ? { mode: role.mode } : { needs: ['tools'], mode: role.mode };
+
+    run.emit({ type: 'agent-started', id, role: role.id, name: role.name });
+    let result: PlanResult;
+    try {
+      result = await runPlan(
+        {
+          model: this.deps.model,
+          toolbox: part.kit.toolbox,
+          runTool: (toolCall, task) =>
+            part.kit.runTool(
+              toolCall,
+              watchForOrders(task, () => run.onOrders()),
+            ),
+          newId: this.deps.newId,
+          logger: this.deps.logger,
+        },
+        child,
+        {
+          system: agentPrompt(role, this.deps.now()),
+          instruction: run.request().slice(0, MAX_REQUEST_CHARS),
+          briefing: briefingOf(part.note),
+          budget: part.budget,
+          options,
+          ...(part.memory === undefined ? {} : { memory: part.memory }),
+        },
+        control,
+        emit,
+      );
+    } catch (error) {
+      this.deps.logger.error('A bee ended with an error', failureForLog(error));
+      result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
+    } finally {
+      signal.removeEventListener('abort', follow);
+      // The bee's signal is aborted before its task ends, whichever way it ended: nothing of it can go on after.
+      child.cancel('ui');
+    }
+    counted.childCalls += result.toolCalls;
+    try {
+      child.end(
+        result.state === 'succeeded' ? 'ok' : result.state === 'failed' ? 'failed' : 'cancelled',
+      );
+    } catch (error) {
+      this.deps.logger.error(
+        'The end of the task of a bee could not be recorded',
+        failureForLog(error),
+      );
+    }
+    run.emit({ type: 'agent-finished', id, state: stateOf(result) });
+    return this.answerOf(run, role, result, steps, acted);
+  }
+
+  /** What the Queen is told of a bee's part: its answer as data, in an untrusted block that is scanned (a finding taints the request), and how it went in fixed words. */
+  private answerOf(
+    run: DelegationRun,
+    role: AgentRole,
+    result: PlanResult,
+    steps: number,
+    acted: boolean,
+  ): StepOutcome {
+    if (result.state === 'cancelled') {
+      return outcome('stopped', `${role.name}: stopped`, 'The user stopped the task.', acted);
+    }
+    const block = run.task.observe(singleLine(stripHidden(result.answer), MAX_ANSWER_CHARS), {
+      source: 'tool',
+      label: role.id,
+      maxChars: MAX_ANSWER_CHARS,
+    }).text;
+    const taken = `${steps} step${steps === 1 ? '' : 's'}`;
+    if (result.state === 'failed') {
+      return outcome(
+        'failed',
+        `${role.name} could not finish`,
+        `The ${role.name} could not finish its part (${taken}). It said:\n${block}`,
+        acted,
+      );
+    }
+    return outcome(
+      'done',
+      `${role.name} finished`,
+      `The ${role.name} finished its part (${taken}). It said:\n${block}`,
+      acted,
+    );
+  }
+}

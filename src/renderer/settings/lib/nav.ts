@@ -81,6 +81,14 @@ export const SECTIONS: readonly SectionMeta[] = [
     icon: 'note',
   },
   {
+    id: 'workflows',
+    label: 'Workflows',
+    title: 'Workflows',
+    description:
+      'Steps that you kept from a task. A workflow runs only when you press Run and confirm every step in a window of Windows.',
+    icon: 'bolt',
+  },
+  {
     id: 'privacy',
     label: 'Privacy',
     title: 'Privacy',

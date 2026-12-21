@@ -99,6 +99,33 @@ architecture is built around "renderers cannot do anything the main process has 
   already kept reads nothing, and it tries that removal too. A change that waits for a program that has the file open is asked again, right before the file is put
   in place, whether a private session is on: one that began meanwhile is not saved over (the file is not replaced, the temporary file is removed, and the answer
   is that this is a private session).
+- **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
+  task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
+  of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
+  in Settings > Workflows. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
+  window that asked, so that it cannot be clicked past), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
+  only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
+  of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
+  the window closes it). The text of the window is made in the main process from a review of the one frozen copy of the workflow (`reviewWorkflow`: what each
+  step does is what the plan of its tool says, never what the workflow says of itself, and a summary that does not fit its line is a step that is not run), and
+  everything that a workflow, a page or a model wrote is on lines that begin with `| ` (nothing hidden, no tab, a line break of the writer on a line of its own,
+  lines of at most 64 characters, broken by character), so that a value cannot forge a heading or the line that asks to run. Nothing is cut: a review is shown over
+  as many pages as it takes (16 lines each), and one that would take more than twelve is not confirmed, and so is not run or kept. After the last page, in the
+  same turn and with nothing to wait for, the mode, the generation of the store and the digest of the workflow are compared with what was shown, and the
+  approval is issued, redeemed and handed to the manager, which holds the one slot (`WorkflowService.run`): a workflow that was deleted or cleared, a private
+  session that began and ended, the switch turned off or a stop while the window was open is not run. Every step passes the same gate as any task's step, under the
+  ceiling of its workflow; the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
+  a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
+  and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
+  volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
+  The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps and what each parameter asks for, never a
+  step or a value), turn the switches of the workflows on and off as it can any setting, and ask for a run: the window of Windows still asks, and it holds none of what the page
+  said. It cannot keep a task (the button is the assistant's, and names only the card), read a step, or make a draft. Every channel of the workflows answers a refused
+  payload and a failure with one fixed sentence, never the validator's line or the message of the failure. What is limited: the files (`%APPDATA%\Beekeeper\workflows\`
+  `workflows.json`, up to 100 workflows and 8 MB, and `workflow-history.json`, 200 runs) are plain JSON, validated on load, and are not sealed as the memory is, so a
+  note that holds a secret is a secret in a file that anyone who can read your profile can read; a stop ends the run and closes the window, and cannot undo a call that
+  Windows already took; "my browser" is the browser that Beekeeper remembers when the step runs, and the review says so; and a page that was taken over could send
+  what it reads (the summaries) out through `app:openExternal` or `app:log` as it could any text that it shows.
 - **A document of the program (the settings, the notes, the history, the timers) is never left cut off, and what the user kept is not taken for a bad file.**
   Every write is made whole to a file of its own and put in place by a rename that is tried again while Windows or an antivirus has the old file open. The
   write at the end of the program is a file of its own as well (`<file>.exit.tmp`): a disk that fills up leaves the file that was there, and an older save that is
@@ -854,7 +881,32 @@ architecture is built around "renderers cannot do anything the main process has 
   keeps its own reason; and what the limits let through is decided by the policy exactly as for the Queen. The limits are made by the main process and copied and frozen
   when the task of the agent begins (a model or a window cannot widen them), they combine only by narrowing (the lower ceiling, the kinds that both allow, the
   permissions that both have), and the permissions that you gave to a task are copied to the tasks that it hands steps to and never shared. A question of an agent says
-  which one asks, in words of Beekeeper's own (the name of its role), and not in words that a model wrote.
+  which one asks, in words of Beekeeper's own (the name of its role), and not in words that a model wrote; the question about a permission is put whole, with the name in front.
+- **The Queen hands a part of a task to a bee through a tool that she answers herself, and a bee is made in one place (AG-09).** `src/main/hive/agents/runtime.ts` is the only
+  place where a bee is made, so that what must hold for every bee is held in code and not asked of a model: the switch (Settings > AI > Let bees help, off) is asked again at
+  every call, so a bee cannot be asked for once it was switched off; only the Queen hands parts over (a bee has no `delegate` and no `ask_user`, so there is no depth and no crowd:
+  six parts at most in a task, one at a time); a bee is a task of the same request for Guardian (the tree, the limits of its role, a copy of what you allowed, an id of its role
+  in the audit log and fixed words for what it was handed); its toolbox and its runner are its own (the tools of the kits of its role: the executor holds the toolbox that it was
+  made with, so a bee that was only shown fewer tools could still call the others), and the gate would refuse the rest. What the model of a bee is told is the request as you said
+  it (with what you changed in it) and then a note of the planning model, of at most 600 characters and framed as a note that does not widen the request; the note is looked at for
+  orders before it is handed on, as everything that a model writes may be, and a finding taints the whole request. What a bee answers comes back inside an untrusted block that
+  is scanned (a finding taints the whole request, which the Queen's next step and every bee's ask about), cut to 1,500 characters, with how it went in fixed words. A bee ends
+  cleanly: its signal is aborted before its task ends, a stop of the Queen's task is a stop of the bee and the emergency stop reaches it by itself, a pause holds it where it
+  holds her, the changes that you make to the request reach it, what it spends is spent from the Queen's budget (its tool calls from the same pool, its time never past what is
+  left of hers) and the time that it waits for you is not the task's. A task that handed a part over keeps nothing for the draft of a workflow, which would leave the part out.
+  What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: a bee
+  does not work the screen yet (no screen tool is in any bee's kit), the bees do not run beside each other, and a bee's answer is data for the Queen to weigh and not proof
+  that the thing was done.
+- **The tools of the families reach a bee only through its kits, and the one fix of the PC doctor is the Queen's (AG-06).** The PC doctor and the tools of this PC are families of
+  tools that other parts of the app hand to the Queen. A tool is in a bee's hands only when a kit names it (`src/shared/hive/agents/kits.ts`: deny by default, and a test fails
+  for a tool that is in no kit, not the planner's own and not listed as the Queen's alone), and the switch of its family is asked at every look-up, in the bee's toolbox as in
+  the Queen's, so a bee cannot call what was switched off. The **Doctor Bee** has one tool, the doctor's check, which asks for the one permission that it needs ("What runs on
+  this PC", asked in the bee's name) and is held to the kind of step "look at what runs on this PC", at the lowest risk and with no internet; the fix, which closes programs
+  (a high risk, a critical one when forced), is the Queen's alone (`QUEEN_ONLY_TOOLS`), and the gate would refuse it to the bee even if the tool were in its hands (tested). The
+  offers of the doctor belong to the request (`taskScope` takes the first task of it), so that what the bee found is what the Queen may put to you, in a question made from the
+  offer as before and not from any word of a model; each reading replaces the offers of the earlier one, and they are let go when the request ends. What the bees of a task
+  changed is part of what the task changed for the register of what can be put back (`undoTask` and `forgetTask` take a task and the tasks of its bees, and not another task
+  whose id only begins alike).
 
 ## Dependencies
 

@@ -216,6 +216,34 @@ describe('the limits of an agent', () => {
     expect(approvals.asked[2]?.prompt.title).toBe('Click "Save" in Notepad');
   });
 
+  it('put the name in front of a question and cut none of it: not the question about a permission, whatever its length, and not the words of a step to less than the room of a title', async () => {
+    const { guardian, approvals } = setup({ autonomy: 'ask', diagnosticsAccess: 'ask' });
+    approvals.autoAnswer = 'approved';
+    const inspect: GateRequest = {
+      kind: 'system.inspect',
+      summary: 'Check this PC: the programs that run, the startup items and the error log',
+    };
+    const queen = guardian.beginTask({ taskId: 'queen-task', actor: 'queen' });
+    await queen.authorize(inspect);
+    const whole = approvals.asked[0]?.prompt.title ?? '';
+    expect(whole.length).toBeGreaterThan(140);
+
+    const agent = guardian.beginTask({
+      taskId: 'root/worker-1',
+      actor: 'worker',
+      agent: { ...WORKER, name: 'Worker Bee', kinds: null, capabilities: ['diagnostics'] },
+    });
+    await agent.authorize(inspect);
+    expect(approvals.asked[1]?.prompt.title).toBe(`Worker Bee: ${whole}`);
+
+    // The words of a step are cut to the room of a title before the name is put in front, so that the name takes none of it.
+    const long: GateRequest = { ...click, summary: `Click ${'x'.repeat(250)}` };
+    await agent.authorize(long);
+    const title = approvals.asked[2]?.prompt.title ?? '';
+    expect(title.startsWith('Worker Bee: Click xxx')).toBe(true);
+    expect(title.length).toBe('Worker Bee: '.length + 140);
+  });
+
   it('start with the permissions that the user gave to the request, as a copy, and what the user gives later stays with the task that was asked', async () => {
     const { guardian, approvals } = setup({ clipboardAccess: 'ask' });
     const first = guardian.beginTask({ taskId: 'root', actor: 'queen' });

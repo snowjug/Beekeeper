@@ -1215,7 +1215,9 @@ Set-up: Memory on, `remember that my cat is called Mo` and `remember that my dog
 7. A number is a number of the list that you were shown. Say `remember that my cat is called Mo` and `remember that my dog is called Bo`,
    `what do you remember` (Bo is 1 and Mo is 2), then `remember that my rabbit is called Pip`, and then `forget number 1`: the card says
    "Forgotten" and the list that you ask for next has Pip and Mo; Bo is gone, and Pip, which you never saw numbered, is still there.
-   Then say `remember that my hamster is called Ted` and `forget that`: Ted is forgotten, and not something older.
+   Then say `remember that my hamster is called Ted` and `forget that`: Ted is forgotten, and not something older. After that, with Pip and Mo left, say `what do you remember`, then
+   `remember that my parrot is called Kiwi` and `forget number 9`: the card says that there is no number 9 (the list has two). Say `forget that`: nothing is forgotten (Kiwi, Pip and Mo are
+   still there), and `forget number 1` still forgets the first of the list that you were shown.
 8. **Forget all** in Settings forgets the list that it shows. With the page open, say `remember that my fish is called Finn` in the bar:
    the list in Settings gains it at once, and **Forget all** asks about one more thing than before. A request whose list is not the one
    that was confirmed (the memory changed between the question and the answer) is refused with "The memory changed while you were
@@ -1247,6 +1249,72 @@ with about ten memories (`remember that plant 1 is a fern`, `remember that plant
 4. A memory with a very long line, one in Hindi (say `remember that mera naam hai रवि`) and one in Arabic: each is shown whole, wraps anywhere, and takes the direction of its own script. Words that look like markup
    (`remember that <b>x</b> is bold`) are shown as typed.
 5. Write down what the page lacks that you looked for (a search box, groups, an export): none of those is built.
+
+## HiveLearn: workflows
+
+Workflows are off at a fresh install. Set-up for every check below: the packaged app on a Windows 11 PC, with the screen at 100%, and a model for tasks set up (Settings > AI > Tasks with several steps). Open Settings from the
+tray icon and go to **Workflows** (between Memory and Privacy). The files are in `%APPDATA%\Beekeeper\workflows` once there is something to keep. Everything that a workflow shows you to confirm is in a window of Windows that
+Beekeeper opens, and only Windows shows how it looks, how large it is and what its buttons do: that is what these checks are for.
+
+### LE-03: Keep a task as a workflow, and the window that asks
+
+1. Turn on **Keep tasks as workflows, and run them**. Ask for a task that goes well and has two steps that a workflow can have (`open Notepad and set the volume to 30`). When it is done, its card has the button
+   **Keep as a workflow**. (A task that began while the switch was off, one that failed and one that was stopped have no button.)
+2. Press it. A window of Windows opens over the bar, headed with a question mark and **Save this workflow?**, and it says what is kept, the name that it will have after `Name:` on a line that begins with `| `, and each
+   step after `Step 1 of 2:` on lines that begin with `| `. Nothing is cut and no line runs off the window. The button that is lit, that Enter presses, is **Cancel**.
+3. Press Enter: nothing is kept (Settings > Workflows lists none). Do it again and press Esc: nothing is kept. Again, and close the window by its box: nothing is kept. In all three the card says nothing.
+4. Again, and press **Save workflow**: the card says that it was kept (and has no button any more), and Settings > Workflows lists it, with its name, `2 steps`, `kept from a task` and how long ago. Ask for the
+   same task again and keep it: the card says that it was kept, and the list still has one workflow, not two.
+5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then read what is on my screen`: a step that works the screen is not one): the window says that `1 step of the task cannot be in a
+workflow, and was left out.`
+6. Turn the switch off while the window is open (from the Settings window, which the window of Windows blocks: use `stop` by voice, or the tray, instead, and write down which of them closes it): the window closes by itself
+   and nothing is kept.
+
+### LE-05: Run a workflow, and what a long one looks like
+
+1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
+   that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
+2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. If Guardian asks for a step (a volume change under **ask for risky steps**), the question
+   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then).
+3. While the window is open, ask the bar for another task, and press **Keep as a workflow** on a card: the bar says that a window is open already, and no second window opens. Say `stop`: the window closes by itself and
+   nothing runs.
+4. The size: ask for a task of about ten steps (open ten different apps, and add a note of about 900 characters) and keep it, then press Run. The window comes in pages (**Run this workflow? (page 1 of 2)** and so
+   on) and the one that keeps it too (**Save this workflow? (page 1 of 2)**), each with **Next** as the button that goes on and **Cancel** as the one that is lit; each page fits on the screen with its two buttons
+   visible, at 100%, 150% and 200% scaling of Windows and with the text of Windows at its largest. A page that is taller than the screen is a failure of this check: write down the scaling and how many lines were cut
+   off (the pages are sixteen lines of at most 64 characters, which a window of Windows is expected to hold: if it does not, the limits are in `src/main/workflows/confirmation.ts`). Only the last page has
+   **Run workflow**. A task that would take more than twelve pages is not kept, and the card says that it is too long to confirm.
+5. A name, a note or an address that holds a line break and words that look like a heading (`Step 9 of 9:` or `Run workflow`) is shown on lines that begin with `| `: it is never a line without them.
+6. Begin a private session while the window is open (the lock button in the bar): the window closes and nothing runs. Press **Run** in a private session: the page says that a private session is on and shows no window.
+7. Turn on **Keep a history of the runs**, run a workflow and open `%APPDATA%\Beekeeper\workflows\workflow-history.json`: one run, with the id of the workflow, its digest, times, `"ending":"done"` and a step for each
+   step of it with `"result":"done"`. No name, note, address or answer is in it. Run it again and stop it in the middle: the run is there with `"ending":"stopped"` and the steps after the one that was stopped are `"not-reached"`.
+8. Open `workflows.json` in a text editor: it is plain JSON, with the names and the notes as you wrote them. This is as SECURITY.md says: it is not encrypted.
+
+## The Hive: specialized agents
+
+### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, then **Let bees help** on. Settings > Memory on, with one memory saved
+(`remember that I like tea for breakfast`). Guardian on its default level "Ask every time".
+
+1. Ask `check the weather in Paris, tell me what I like for breakfast and set an alarm for 7:30 tomorrow`. The card of the task lists the bees as the Queen asks them, in
+   order: Scout Bee, Memory Bee, Worker Bee, each with a mark (a pulsing dot while it works, a tick when it is done) and its number of steps. Press **Show steps**: each step
+   that a bee took is tagged with its name, the Queen's own lines are not, and a line "Handing a part to a bee..." comes before each part.
+2. The question for the alarm begins with the name of the bee ("Worker Bee: Set an alarm for ..."), and the card carries the warning that the memories were given to a model
+   (every step of the task that changes something asks from then on). Allow it: the alarm is set (ask `list my alarms`). The answer of the card is the Queen's own, and
+   says what the bees found.
+3. Ask the same again and press **Cancel** (or Esc twice) while a bee works: the card says "Stopped", the mark of the bee says stopped and nothing more is asked of any model.
+4. Ask it again, press **Pause** while a bee works: the bee holds before its next step, **Resume** lets it go on. Press **Change the request** and type `make it 8:00`: the
+   bee takes it in before its next step, and the Queen after it.
+5. Switch **Let bees help** off in Settings and ask the same: the Queen does every step herself and no bee is on the card.
+6. Open Settings > Guardian > Audit log (Refresh): the steps of the bees are written under the names `scout`, `worker` and `memory` (and `doctor`, once you did step 8), each task ending in `/scout-1`, `/memory-1`,
+   `/worker-1`; none holds what you asked, what the Queen wrote to a bee or what a bee found.
+7. Start a private session in the bar (the lock) and ask the same: the audit log holds no word of it, and the card is not kept when the task ends.
+8. (AG-06, with Settings > **Doctor** > **Let tasks check this PC** on.) Ask `my computer is slow, find out why and tell me what could be done`. The Queen may hand the part to a
+   **Doctor Bee** (its chip on the card, its step "Check this PC for what slows it down" tagged with its name). The question begins with the bee's name ("Doctor Bee: Let
+   Beekeeper look at the programs, startup items, services and error log ..."). Allow it. The answer names what is wrong, as in DO-06, and nothing was closed: the bee changes
+   nothing. If a fix was offered, the Queen asks about it herself ("Close ...", with what it may cost) and closes the program only after you allow it. Switch the doctor off
+   in Settings > Doctor and ask again: no Doctor Bee is on the card, and the Queen does not look at the PC.
+9. Settings > Guardian > Changes you can undo: a change that a bee made (the volume that the Worker Bee set) is in the list, and **Undo** puts it back.
 
 ## HiveDoctor
 

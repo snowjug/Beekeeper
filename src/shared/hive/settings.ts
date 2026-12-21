@@ -26,4 +26,10 @@ export const aiAgentShape = {
     .min(AGENT_MINUTES.min)
     .max(AGENT_MINUTES.max)
     .default(AGENT_MINUTES.fallback),
+  /**
+   * The Queen may hand a part of a task to another bee (the Worker Bee, the Scout Bee, the Memory Bee), which has only the tools of its role and is held by Guardian to the limits of
+   * its role. It does nothing without `agentEnabled`. Off until the user says so; every step of every bee goes through Guardian as the Queen's own do, and the bees ask the user
+   * one at a time.
+   */
+  agentTeamEnabled: z.boolean().default(false),
 };

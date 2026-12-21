@@ -33,6 +33,7 @@ import {
 import type { Logger } from '@shared/logger';
 import { checkPath } from './policy';
 import type { EmergencyStop } from './stop';
+import { isWithinTask } from './tree';
 
 /** How the world looks to a handler, compared with what the step left. */
 export type UndoVerdict = 'as-left' | 'changed' | 'gone';
@@ -210,7 +211,7 @@ export class RollbackRegistry {
   }
 
   /**
-   * Puts back what a task changed, from its last change to its first. A change that cannot be put back is passed over (what can be is still put
+   * Puts back what a task changed, from its last change to its first: what the bees that it handed parts to changed is part of it. A change that cannot be put back is passed over (what can be is still put
    * back), unless `stopAtRefusal` says that the first one that cannot ends it. Each answer is that of one change, in the order that they were tried.
    */
   async undoTask(
@@ -219,7 +220,10 @@ export class RollbackRegistry {
   ): Promise<UndoResult[]> {
     const ids = [...this.entries.values()]
       .filter(
-        (entry) => entry.taskId === taskId && (entry.state === 'ready' || entry.state === 'failed'),
+        (entry) =>
+          entry.taskId !== null &&
+          isWithinTask(entry.taskId, taskId) &&
+          (entry.state === 'ready' || entry.state === 'failed'),
       )
       .sort((a, b) => b.seq - a.seq)
       .map((entry) => entry.id);
@@ -235,9 +239,9 @@ export class RollbackRegistry {
     return results;
   }
 
-  /** Takes what a task changed off the list (the task is over and its changes are not to be offered any more). */
+  /** Takes what a task changed off the list (the task is over and its changes are not to be offered any more), what its bees changed included. */
   forgetTask(taskId: string): void {
-    this.drop((entry) => entry.taskId === taskId);
+    this.drop((entry) => entry.taskId !== null && isWithinTask(entry.taskId, taskId));
   }
 
   /** A private session ended: what it recorded is forgotten with it. */

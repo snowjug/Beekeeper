@@ -61,6 +61,7 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
       'list_timers',
       'list_notes',
       'find_files',
+      'search_files',
     ],
     kinds: ['system.info', 'info.query', 'file.list'],
     words: 'what this PC, the notes, the timers and the folders of documents hold',
@@ -152,12 +153,22 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
   },
   web: { tools: [], kinds: [], words: 'reading web pages' },
   memory: { tools: [], kinds: [], words: 'what Beekeeper remembers' },
-  doctor: { tools: [], kinds: [], words: 'finding out what is wrong with the PC' },
+  doctor: {
+    tools: ['check_pc'],
+    kinds: ['system.inspect'],
+    words: 'looking at what runs on the PC and what is wrong with it (the fixes are the Queen’s)',
+  },
   developer: { tools: [], kinds: [], words: 'reading and editing the files of one project' },
 };
 
 /** The tools that the planner answers itself, and that no bee is ever given: it asks the user, and it hands steps to the bees. */
 export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate'];
+
+/**
+ * The tools that the Queen uses and no bee does, because what they change is above what a bee is trusted with: the fix of the PC doctor closes programs (which Guardian rates high),
+ * so the bee that found it only says so, and the Queen puts the fix to the user. A tool is in a kit, in this list or in the planner's own: a test fails for one that is in none.
+ */
+export const QUEEN_ONLY_TOOLS: readonly string[] = ['apply_fix'];
 
 const KIT_OF_TOOL: ReadonlyMap<string, ToolKit> = new Map(
   TOOL_KITS.flatMap((kit) => KITS[kit].tools.map((tool): [string, ToolKit] => [tool, kit])),

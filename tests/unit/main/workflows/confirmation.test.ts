@@ -234,6 +234,25 @@ describe('the window that asks before a task is kept as a workflow', () => {
   });
 });
 
+describe('the window that asks before a task is kept, when steps of it are left out', () => {
+  it('says how many steps of the task are left out, in fixed words, before the steps, and says nothing of it when none is', () => {
+    const lines = (leftOut?: number) =>
+      allLines(pagesOf(saveConfirmation(review([step(1)], { name: 'Morning' }), leftOut)));
+    expect(lines(1)).toEqual([
+      'These steps of the task will be kept as a workflow. It runs only',
+      'when you ask, and you are asked again then.',
+      'Name:',
+      '| Morning',
+      '1 step of the task cannot be in a workflow, and was left out.',
+      'Step 1 of 1:',
+      '| Open app1',
+    ]);
+    expect(lines(3)).toContain('3 steps of the task cannot be in a workflow, and were left out.');
+    expect(lines(0).some((line) => line.includes('left out'))).toBe(false);
+    expect(lines().some((line) => line.includes('left out'))).toBe(false);
+  });
+});
+
 describe('the windows that ask before a change that cannot be taken back', () => {
   it.each([
     [

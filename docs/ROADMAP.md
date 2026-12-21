@@ -33,6 +33,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 <!-- snapshot:start -->
 
 **179 requirements** in 11 pillars: **41** shipped, **55** built, **26** with a foundation, **57** planned.
+**179 requirements** in 11 pillars: **41** shipped, **60** built, **25** with a foundation, **53** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -43,11 +44,12 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        5 |             4 |          8 |      17 |
 | HiveTools                    |          4 |        1 |             2 |         12 |      19 |
-| The Hive                     |          0 |        0 |             5 |         12 |      17 |
+| The Hive                     |          0 |        6 |             4 |          7 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        7 |             1 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
 | **All pillars**              |     **41** |   **55** |        **26** |     **57** | **179** |
+| **All pillars**              |     **41** |   **60** |        **25** |     **53** | **179** |
 
 <!-- snapshot:end -->
 
@@ -204,21 +206,21 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 
 | ID    | Requirement                                                              | Status | Today (1.1.1) and what is new                                                                                                                                                                                        |
 | ----- | ------------------------------------------------------------------------ | :----: | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| AG-01 | **Queen Bee**: understands instructions and coordinates the other agents |   🟡   | The Queen plans a request that no command matches, carries it out one step at a time through Guardian and tells you what she did (see DR-03). The other bees and handing steps to them arrive with their own phases. |
-| AG-02 | **Worker Bee**: performs desktop operations and executes tasks           |   🟡   | The injected system layer runs the Windows actions today.                                                                                                                                                            |
-| AG-03 | **Scout Bee**: researches information and discovers relevant resources   |   🟡   | Weather, dictionary, web search and AI answers exist as separate commands.                                                                                                                                           |
+| AG-01 | **Queen Bee**: understands instructions and coordinates the other agents |   🧪   | The Queen plans a request and does it through Guardian; with “Let bees help” on she hands over one part at a time to a bee and answers for the whole task (see AG-09). Unit-tested with fakes, never run on Windows. |
+| AG-02 | **Worker Bee**: performs desktop operations and executes tasks           |   🧪   | The Worker Bee does one part of a task on this PC with the commands (apps, volume, brightness, timers, notes, files, mail drafts) up to medium risk; screen work comes later. Fakes only, never run on Windows.      |
+| AG-03 | **Scout Bee**: researches information and discovers relevant resources   |   🟡   | The Scout Bee looks up the weather, words, sums, units and the time for the Queen, and changes nothing on this PC. Reading web pages comes with its own slice; search and AI answers stay separate commands.         |
 | AG-04 | **Vision Bee**: understands the screen and visual content                |   🟡   | OCR, smart actions and optional vision questions (Circle to Search).                                                                                                                                                 |
-| AG-05 | **Memory Bee**: remembers context, preferences and past experiences      |   🔜   | Depends on HiveMemory.                                                                                                                                                                                               |
-| AG-06 | **Doctor Bee**: diagnoses and troubleshoots computer problems            |   🔜   | Depends on HiveDoctor.                                                                                                                                                                                               |
+| AG-05 | **Memory Bee**: remembers context, preferences and past experiences      |   🧪   | The Memory Bee tells the Queen what the memories you asked Beekeeper to keep say about its part: it is given them and has no tool, and is not asked when none match. Built with fakes, never run on Windows.         |
+| AG-06 | **Doctor Bee**: diagnoses and troubleshoots computer problems            |   🧪   | The Doctor Bee looks at the PC for the Queen (what is busy, what is wrong, with the evidence) and names the fixes it found; the Queen puts a fix to you. Needs the PC doctor on. Fakes only, never run on Windows.   |
 | AG-07 | **Developer Bee**: assists with coding, debugging and development        |   🔜   | Terminal, editor and Git helpers behind Guardian rules.                                                                                                                                                              |
 | AG-08 | **Guardian Bee**: enforces permissions, privacy and execution safety     |   🟡   | Role-checked IPC, confirmations, path guards and encrypted keys ship; a policy engine over agent actions is new.                                                                                                     |
-| AG-09 | Intelligent task delegation                                              |   🔜   | The Queen picks the agent and the engine for each step.                                                                                                                                                              |
+| AG-09 | Intelligent task delegation                                              |   🧪   | The Queen hands a part to a bee with one tool, one at a time (six at most), within her own steps and time; the card shows each bee. The model per bee comes with AI-05. Fakes only, never run on Windows.            |
 | AG-10 | Collaboration between specialized agents                                 |   🔜   | Agents hand results to each other through a shared task context.                                                                                                                                                     |
 | AG-11 | Parallel execution of independent tasks                                  |   🔜   | Limited by one desktop and one mouse: parallel work is for non-GUI steps.                                                                                                                                            |
 | AG-12 | Shared task context                                                      |   🔜   | One typed task object every agent reads and writes.                                                                                                                                                                  |
-| AG-13 | Agent-specific permissions                                               |   🔜   | Each agent gets only the tools its role needs.                                                                                                                                                                       |
+| AG-13 | Agent-specific permissions                                               |   🧪   | Each bee has a role: only the tools of its kits, a risk ceiling, the permissions it needs, the internet or not. Guardian holds it to them for every step and logs refusals. Fakes only, never run on Windows.        |
 | AG-14 | Custom user-created agents                                               |   🔜   | A role, a prompt, a tool list, a permission set.                                                                                                                                                                     |
-| AG-15 | Live agent activity monitoring                                           |   🔜   | A live view of who is doing what.                                                                                                                                                                                    |
+| AG-15 | Live agent activity monitoring                                           |   🟡   | The task card lists the bees and tags each step with the bee that took it, as it happens. A view across tasks, with times and costs, is still to come.                                                               |
 | AG-16 | Agent performance and execution history                                  |   🔜   | Success rate, time and cost per agent.                                                                                                                                                                               |
 | AG-17 | Extensible plugin ecosystem                                              |   🔜   | Plug-in commands are on the 1.x roadmap; they become agent tools.                                                                                                                                                    |
 
