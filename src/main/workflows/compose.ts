@@ -68,6 +68,8 @@ export interface Workflows {
   modeChanged: () => void;
   /** A stop was made: the window is closed. How many windows that was, for the report of the stop. */
   stopped: () => number;
+  /** Whether a window of the workflows is open now, which a stop would close: the assistant does not give "forget that" to the memory while one is. It needs no `attach`. */
+  confirming: () => boolean;
 }
 
 const sha256Of: Sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -154,5 +156,6 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       publish();
     },
     stopped: () => service?.stopped() ?? 0,
+    confirming: () => confirmer.busy,
   };
 }
