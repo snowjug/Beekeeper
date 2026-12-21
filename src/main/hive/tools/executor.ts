@@ -274,6 +274,8 @@ async function keepReceipt(input: {
   before: unknown;
   services: CommandServices;
   taskId: string;
+  /** The request is private (it began in a private session, or was told something in one): what it changed is forgotten with the session, and not kept after it. */
+  isPrivate: boolean;
   signal: AbortSignal;
   rollback: NonNullable<ExecutorDeps['rollback']>;
   logger: Logger;
@@ -281,7 +283,12 @@ async function keepReceipt(input: {
   try {
     const receipt = await input.undo.receipt(input.before, input.services, input.signal);
     if (receipt === null) return;
-    input.rollback.record({ kind: receipt.kind, data: receipt.data, taskId: input.taskId });
+    input.rollback.record({
+      kind: receipt.kind,
+      data: receipt.data,
+      taskId: input.taskId,
+      ...(input.isPrivate ? { private: true } : {}),
+    });
   } catch (error) {
     input.logger.warn('A step did not leave what it takes to put it back', failureForLog(error));
   }
@@ -608,6 +615,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         before: before.value,
         services: deps.services(),
         taskId: task.taskId,
+        isPrivate: task.tree.isPrivate,
         signal: task.signal,
         rollback: deps.rollback,
         logger: deps.logger,

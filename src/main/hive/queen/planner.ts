@@ -59,6 +59,11 @@ export interface PlanControl {
   amendments(): string[];
   /** Active milliseconds so far, a pause not counted. */
   elapsedMs(): number;
+  /**
+   * The tool calls that the other agents of this task made (the bees that she handed parts to): they are counted with her own against the most that a task may call, since the
+   * limit that the user set is for the whole task. None when the task has no other agent.
+   */
+  others?(): number;
 }
 
 export type PlanEvent =
@@ -285,6 +290,8 @@ export async function runPlan(
   const failedCalls = new Map<string, { count: number; outcome: StepOutcome }>();
   let steps = 0;
   let toolCalls = 0;
+  // Every tool call of the task counts against its limit: her own, and those that her bees made for her (they are told by the manager, as they happen).
+  const called = (): number => toolCalls + (control.others?.() ?? 0);
   // A call of the last turn was skipped: what the model asked for is not all done, so it cannot say that it is.
   let cutOff = false;
   // A step that changes the screen has been done since the task was last checked.
@@ -402,7 +409,7 @@ export async function runPlan(
     revise(control.amendments());
     // The limits are on what a model may do, never on saying that it is done: once they are spent it is asked
     // one more time, and only an answer without a tool call ends the task well.
-    const spent = steps >= budget.maxSteps || toolCalls >= budget.maxToolCalls;
+    const spent = steps >= budget.maxSteps || called() >= budget.maxToolCalls;
     if (spent && cutOff) return outOfSteps(steps);
     if (timeIsUp()) return outOfTime();
 
@@ -602,7 +609,7 @@ export async function runPlan(
         });
         continue;
       }
-      if (toolCalls >= budget.maxToolCalls) {
+      if (called() >= budget.maxToolCalls) {
         cutOff = true;
         messages.push({
           role: 'tool',

@@ -78,7 +78,7 @@ export interface RecordInput<K extends RollbackKind = RollbackKind> {
   data: RollbackDataByKind[K];
   /** The task that made the change, for `undoTask`. */
   taskId?: string;
-  /** The change was made in a private session (the registry also asks the session itself). */
+  /** The change was made in a private session (the registry also asks the session itself): when that session is over by the time that it is recorded, it is not kept. */
   private?: boolean;
 }
 
@@ -143,6 +143,8 @@ export class RollbackRegistry {
   record<K extends RollbackKind>(input: RecordInput<K>): RollbackView | null {
     if (!isRollbackKind(input.kind)) return null;
     if (this.deps.handlers()[input.kind] === undefined) return null;
+    // A change of a private session that is over by the time that it is recorded (a task that began in it and finished a step after it ended) is not kept: it was to be forgotten with the session.
+    if (input.private === true && !this.deps.isPrivate()) return null;
     const parsed = RollbackDataSchemas[input.kind].safeParse(input.data);
     if (!parsed.success) return null;
     const label = describeRollback(input.kind, parsed.data);

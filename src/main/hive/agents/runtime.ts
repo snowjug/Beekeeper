@@ -53,8 +53,8 @@ import { agentPrompt, briefingOf } from './prompt';
 
 /** The most parts of one task that are handed over, whatever the bees did with them. */
 export const MAX_DELEGATIONS = 6;
-/** The most of the request (with what the user said after it) that a bee is told. */
-export const MAX_REQUEST_CHARS = 4000;
+/** The most of the request (with what the user said after it) that a bee is told, and that its steps are held against: the manager keeps far less than this, so nothing that the user said is left out. A request that has grown beyond it is not handed over: it is never cut. */
+export const MAX_REQUEST_CHARS = 16_000;
 /** The most of what a bee answers that the Queen is told. */
 export const MAX_ANSWER_CHARS = 1500;
 
@@ -62,6 +62,8 @@ const BROKEN = 'The bee ran into a problem and could not finish its part.';
 const OFF = 'Handing parts of a task to other bees is switched off, so do it yourself.';
 const BUSY =
   'A bee is working on a part already: wait for its answer before you hand over another.';
+const TOO_LONG =
+  'The request, with what the user said since, has grown too long to hand a part of it to a bee, so do this part yourself.';
 
 /** The tools of a bee and what runs them. */
 export interface AgentKit {
@@ -386,6 +388,8 @@ export class AgentRuntime {
     }
     const kit = this.deps.kit(role);
     if (kit === null) return refused(`The ${role.name} cannot be asked for now.`);
+    // A bee is told the request whole, and its steps are held against it whole (the end of it is where the user's changes to it are): one that has grown too long is not cut, and the part is not handed over.
+    if (run.request().length > MAX_REQUEST_CHARS) return refused(TOO_LONG);
     const left = run.budget.maxMillis - run.control.elapsedMs();
     if (left <= 0) return refused('There is no time left in this task to hand a part to a bee.');
     // What is left of the tool calls of the task, less what the parts before this one in the call have been given. (Nobody plans while bees work: one call at a time.)
@@ -512,8 +516,8 @@ export class AgentRuntime {
       taskId: childTaskId(run.task.taskId, id),
       actor: role.id,
       instruction: `A part of the task, handed to the ${role.name}`,
-      // The Guardian Bee holds a bee's steps against what the user asked, as the Queen's are, and never against the note that the Queen wrote.
-      request: () => run.request().slice(0, MAX_REQUEST_CHARS),
+      // The Guardian Bee holds a bee's steps against what the user asked, as the Queen's are, and never against the note that the Queen wrote. It is given all of it, the later words of the user included.
+      request: () => run.request(),
       tree: run.task.tree,
       agent: limitsOf(role),
       grants: run.task.grants(),
@@ -571,7 +575,7 @@ export class AgentRuntime {
         child,
         {
           system: agentPrompt(role, this.deps.now()),
-          instruction: run.request().slice(0, MAX_REQUEST_CHARS),
+          instruction: run.request(),
           briefing: briefingOf(
             part.note,
             // What an earlier bee said, as this bee's own block of data: its words are scanned again here, as any text that a bee reads is.

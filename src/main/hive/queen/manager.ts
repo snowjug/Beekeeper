@@ -217,6 +217,8 @@ interface Run {
   childWaiting: boolean;
   /** How many tool calls the Queen herself has made (a call that handed a part over is one), which is what the bees' tool calls are counted with: the user's cap is for the whole task. */
   queenCalls: number;
+  /** How many tool calls her bees have made, as they begin: the planner of the Queen counts them with her own (`PlanControl.others`), so that what the bees used is not there for her to use again. */
+  beeCalls: number;
   /** The user took over the screen while the task worked it: the engine is paused until the task is resumed. */
   takenOver: boolean;
   /**
@@ -399,6 +401,7 @@ export class TaskManager {
       waiting: false,
       childWaiting: false,
       queenCalls: 0,
+      beeCalls: 0,
       takenOver: false,
       memoriesGiven: null,
       readOrders: false,
@@ -842,6 +845,7 @@ export class TaskManager {
       },
       amendments: () => run.amendments.splice(0),
       elapsedMs: () => run.activeMs + (run.since === null ? 0 : this.deps.now() - run.since),
+      others: () => run.beeCalls,
     };
   }
 
@@ -907,7 +911,10 @@ export class TaskManager {
         break;
       case 'step-started': {
         // A step of the Queen's own that is a tool call (not the check of the result, which is no call) is counted against the cap of the task, with those of her bees.
-        if (event.agent === undefined && event.tool !== 'check') run.queenCalls += 1;
+        if (event.tool !== 'check') {
+          if (event.agent === undefined) run.queenCalls += 1;
+          else run.beeCalls += 1;
+        }
         const words = inWords(event.tool);
         const step: TimelineStep = {
           id: event.id,

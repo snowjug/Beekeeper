@@ -328,7 +328,8 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   the emergency stop (also while it waits behind another undo), done once and one at a time. The note that a step wrote or deleted is the one that its own call
   wrote or took away, and a deleted note is put back only while there is room for it, so that no other note is pushed out. A question about a step that
   matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
-  of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends) and a change is
+  of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends, also what a private task does after
+  the session has ended) and a change is
   good for an hour (a day for notes and timers). Moved files have the same register and no adapter yet: the organiser of files that comes with HiveTools will use
   it. Unit-tested with fakes and, for the effects, against a small simulated world; never run on Windows (see GU-18 in `docs/WINDOWS-VERIFICATION.md`).
 - **Bees: the Queen can hand a part of a task to the Worker Bee, the Scout Bee or the Memory Bee (AG-01, AG-02, AG-03, AG-05, AG-09, AG-13, AG-15).** Settings > AI > Tasks with
@@ -338,7 +339,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   about its part (it has no tool, and is not asked when none fits). Each bee has only the tools of its job, and Guardian holds it to its job for every step, in code and not by what
   it was shown (a refusal is written to the audit log before anyone is asked); the question names the bee ("Worker Bee: Set an alarm ..."), the bees ask you one at a time, and
   what you said no to is not asked again of another bee. What a bee reads taints the whole task, as it does the Queen's, a private session stays private for all of them, Esc
-  stops them with the task, a pause and a change of the request reach them, and what they spend comes from the task's own steps and time. The task card lists the bees, with where
+  stops them with the task, a pause and a change of the request reach them, and what they spend comes from the task's own steps and time (the most that a task may call is for the
+  whole task: what the bees used is not there for the Queen to use again). A bee is told the whole request, with what you said since (a request that has grown too long to
+  hand over is not cut: the Queen does that part herself). The task card lists the bees, with where
   each stands and how many steps it took, and tags each step with the bee that took it, as it happens. A task that handed a part over cannot be saved as a workflow. Unit-tested
   end to end with a scripted model and fakes (a task split between three bees), never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
 - **The Doctor Bee (AG-06).** With **Let bees help** and the PC doctor both on, the Queen may hand "why is my PC slow?" to a fourth bee, the **Doctor Bee**. It has one tool, the PC
