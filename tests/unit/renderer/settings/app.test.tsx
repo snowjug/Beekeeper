@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '@renderer/settings/App';
 import { SettingsController } from '@renderer/settings/controller';
+import { SECTIONS } from '@renderer/settings/lib/nav';
 import { createSettingsStore } from '@renderer/settings/store';
 import {
   clearToasts,
@@ -43,7 +44,7 @@ describe('Settings window', () => {
     renderWithController(<App />, controller);
 
     expect(screen.getByRole('status', { name: 'Loading settings' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(12);
+    expect(screen.getAllByRole('tab')).toHaveLength(SECTIONS.length);
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
 
     open();
@@ -141,9 +142,17 @@ describe('Settings window', () => {
     renderWithController(<App />, h.controller);
     await heading('Privacy');
 
+    // The arrow keys walk the tabs one by one, whatever pages lie between the two.
+    const memory = screen.getByRole('tab', { name: 'Memory' });
     screen.getByRole('tab', { name: 'Privacy' }).focus();
-    await user.keyboard('{ArrowUp}');
-    expect(screen.getByRole('tab', { name: 'Memory' })).toHaveFocus();
+    for (
+      let presses = 0;
+      presses < SECTIONS.length && document.activeElement !== memory;
+      presses += 1
+    ) {
+      await user.keyboard('{ArrowUp}');
+    }
+    expect(memory).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(await heading('Memory')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');

@@ -78,6 +78,7 @@ export const SETTINGS_PAGES = [
   'dictation',
   'ai',
   'memory',
+  'workflows',
   'privacy',
   'guardian',
   'updates',

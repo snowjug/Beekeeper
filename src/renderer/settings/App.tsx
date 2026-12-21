@@ -17,6 +17,7 @@ import { MemorySection } from './sections/MemorySection';
 import { PrivacySection } from './sections/PrivacySection';
 import { UpdatesSection } from './sections/UpdatesSection';
 import { VoiceSection } from './sections/VoiceSection';
+import { WorkflowsSection } from './sections/WorkflowsSection';
 import { SideNav } from './SideNav';
 import { TitleStrip } from './TitleStrip';
 import { SettingsSkeleton } from './ui/Skeleton';
@@ -30,6 +31,7 @@ const SECTION_VIEWS: Record<SettingsPage, ComponentType> = {
   dictation: DictationSection,
   ai: AiSection,
   memory: MemorySection,
+  workflows: WorkflowsSection,
   privacy: PrivacySection,
   guardian: GuardianSection,
   updates: UpdatesSection,
