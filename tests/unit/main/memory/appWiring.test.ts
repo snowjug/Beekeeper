@@ -130,6 +130,7 @@ describe('app.ts puts the memory in', () => {
   // c-adv 021346 F6 (P1): the memory looks at the switch and at the private session only when it is used, so a change that is undone before it is looked at again is missed, unless
   // the one who changes it says so.
   it('tells the memory of every start and end of a private session and of every change of its switch, so that a round trip between two looks at it is not missed (c-adv 021346 F6)', () => {
+    // Others may listen to the private session as well (the register of what can be undone forgets what a private session changed when it ends): the memory is one of them.
     expect(callsOf('privateSession.onChange')).toContainEqual(['() => memory.modeChanged()']);
     const told = everyNode(app).filter(
       (node): node is ts.IfStatement =>

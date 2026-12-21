@@ -1289,6 +1289,96 @@ workflow, and was left out.`
    step of it with `"result":"done"`. No name, note, address or answer is in it. Run it again and stop it in the middle: the run is there with `"ending":"stopped"` and the steps after the one that was stopped are `"not-reached"`.
 8. Open `workflows.json` in a text editor: it is plain JSON, with the names and the notes as you wrote them. This is as SECURITY.md says: it is not encrypted.
 
+## The Hive: specialized agents
+
+### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, then **Let bees help** on. Settings > Memory on, with one memory saved
+(`remember that I like tea for breakfast`). Guardian on its default level "Ask every time".
+
+1. Ask `check the weather in Paris, tell me what I like for breakfast and set an alarm for 7:30 tomorrow`. The card of the task lists the bees as the Queen asks them, in
+   order: Scout Bee, Memory Bee, Worker Bee, each with a mark (a pulsing dot while it works, a tick when it is done) and its number of steps. Press **Show steps**: each step
+   that a bee took is tagged with its name, the Queen's own lines are not, and a line "Handing a part to a bee..." comes before each part.
+2. The question for the alarm begins with the name of the bee ("Worker Bee: Set an alarm for ..."), and the card carries the warning that the memories were given to a model
+   (every step of the task that changes something asks from then on). Allow it: the alarm is set (ask `list my alarms`). The answer of the card is the Queen's own, and
+   says what the bees found.
+3. Ask the same again and press **Cancel** (or Esc twice) while a bee works: the card says "Stopped", the mark of the bee says stopped and nothing more is asked of any model.
+4. Ask it again, press **Pause** while a bee works: the bee holds before its next step, **Resume** lets it go on. Press **Change the request** and type `make it 8:00`: the
+   bee takes it in before its next step, and the Queen after it.
+5. Switch **Let bees help** off in Settings and ask the same: the Queen does every step herself and no bee is on the card.
+6. Open Settings > Guardian > Audit log (Refresh): the steps of the bees are written under the names `scout`, `worker` and `memory`, each task ending in `/scout-1`, `/memory-1`,
+   `/worker-1`; none holds what you asked, what the Queen wrote to a bee or what a bee found.
+7. Start a private session in the bar (the lock) and ask the same: the audit log holds no word of it, and the card is not kept when the task ends.
+
+## HiveDoctor
+
+The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its
+default level, "Ask every time". The doctor is off at a fresh install: turn on Settings > **Doctor** > **Let tasks check this PC**. Open Task Manager (Ctrl+Shift+Esc, the
+Processes tab sorted by Memory) to compare its figures with what Beekeeper says. `npm run verify:windows` reads the real PC with the helper scripts under Windows PowerShell 5.1
+(the processors, the memory, the drives, the programs, and the time that each process began) and closes two windows of its own with the closing script, one politely and one by
+force, and checks that a window of a process that began at another moment is left alone; what only a person can look at is below.
+
+### DO-06: Identify resource-intensive applications
+
+Set-up: open a browser with many tabs, or any program that holds a few gigabytes, and leave Task Manager on the Processes tab.
+
+1. Ask `my computer feels slow, why?`. Guardian asks "Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model
+   that plans it what it finds?" Press **Allow**. The task shows a step "Check this PC for what slows it down" that ends with a line such as "1 problem: memory is almost full"
+   (or "nothing looks wrong" when the PC is fine), and the answer names the program that holds the most memory and says how much.
+2. Compare with Task Manager: expand the program there and add up its processes, in the Memory column. The figure is within about 10% (Beekeeper counts the memory that a
+   program holds for itself, which is what that column shows, and not the memory that programs share).
+3. In the same task say `check again`: Guardian does not ask for the permission again. Start a new task: it asks again (**Ask for each task** is the default). Set Settings >
+   Guardian > **What runs on this PC** to **Never**: the step says "Not allowed" and nothing was read; to **Always**: no question is asked; then put it back to **Ask for each task**.
+4. Make the processor busy (a video encode, or a loop in two or three PowerShell windows, `while ($true) { }`) and ask again: the answer says that the processor is busy, with
+   the percentage, and names the program that uses the most of it (its share of the whole processor, not of one core). Close it. A program that has no window of its own (a loop
+   in a console) is named but is not offered for closing: only a program with a window can be asked to close.
+5. When the program that uses the most is part of Windows itself, of its security or the Beekeeper program (Antimalware Service Executable, the Desktop Window Manager, File
+   Explorer), the answer says that it is a program that it leaves alone, and offers nothing to close for it.
+6. Switch off Settings > Doctor > **Let tasks check this PC** and ask again: the planner has no tool for it and answers in words. Switch it on again.
+
+### DO-12: Recommend evidence-based solutions
+
+1. After step 1 of DO-06, ask `what is that based on?`: the answer names the figures that were read (the memory in use, the biggest program), and they are what Task Manager's
+   Performance tab shows at that moment, within a few points. It states no number that was not read.
+2. On a PC that is fine (nothing big open), `my computer is slow` ends with "nothing looks wrong" and the figures that were looked at (the memory in use, the processor, the room on the
+   drives, how long it has been since a restart); it offers nothing to close and does not make a problem up.
+3. On a PC with a drive that has under 10% and under 25 GB free (or fill a small virtual drive): the answer says "Drive D: is getting full" with the free space and points to
+   Settings > System > Storage. It offers to delete nothing.
+4. On a PC that was not restarted for two weeks or more (a shutdown with fast startup does not count as a restart: Task Manager > Performance > CPU shows "Up time"): the answer says that it has
+   not been restarted for a while, with the same time as Task Manager.
+5. Every offer reads as what it would do, and what it may cost, in words that you could say yourself ("Asks chrome to close, the way the X button of its window does ... Anything in it that
+   is not saved may be lost."): nothing in a question is a sentence that a model wrote.
+
+### DO-13: Execute approved troubleshooting actions
+
+Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least about a twelfth of it) and has a window: a browser with many tabs does.
+
+1. Ask `my computer is slow`, allow the look. The planner offers to close the program: the question is red and reads "Close chrome", "Asks chrome to close, the way the X button of its
+   window does. Memory in use would come down by about N GB. Anything in it that is not saved may be lost." Press **No**: nothing is closed, the task says that you said no, and it does
+   not ask for the same thing again.
+2. Ask again in a new task and press **Allow**: every window of the program closes as if you had pressed X on each, and the step says what came of it (see DO-14).
+3. Open a program that asks before it closes (Notepad with unsaved text, or a browser that asks "Leave site?") and let it be the one that is offered (it must hold enough of the memory;
+   a browser with a page that asks does): after **Allow** the program stays open, the step ends as failed with "it did not work. The program is still running", and a second question is
+   offered on its own, "Force chrome to close", "Ends chrome at once, as Task Manager does. Anything in it that is not saved is lost." Press **No**: the program stays. Do it again and
+   press **Allow** to the second question: the program ends at once, and what was not saved is lost.
+4. Press Esc while a program is still closing (after **Allow**, in the few seconds that it takes): the task stops and nothing more is done.
+5. Switch on **Read-only mode** (Settings > Guardian): the look still works, and the close is refused with "Read-only mode is on". Switch it off. Give the program the rule **Never touch**
+   (Settings > Guardian, the rules for apps): the close is refused, "Not allowed". Remove the rule.
+6. Settings > Guardian > Audit log (press Refresh): the entries read "Check this PC for what slows it down" and "Close a program that the PC doctor found using a lot of the PC"; neither names the program.
+7. Start a program **as administrator** (right-click, Run as administrator) that holds a lot of memory or of the processor, and ask while it is the biggest: the doctor may offer to close it; after
+   **Allow** it does not close (Windows does not let a program that has fewer rights close one that has more), and the step says that it did not work; the force question, if you allow it, ends
+   with "Windows did not let Beekeeper do that ... so nothing was changed". Close it yourself.
+
+### DO-14: Verify whether a fix worked
+
+1. After **Allow** in DO-13 step 2, the step reads "Close chrome: done. Memory in use went from A% to B%.", and A and B are what Task Manager's Performance > Memory "In use" showed before and a
+   few seconds after, within a few points. The answer of the task says the same and no more.
+2. Close the program yourself while the question is open, then press **Allow**: the step says that it had already ended, and the answer does not say that closing it helped.
+3. Make the processor busy with a program that has a window (a video encode, a heavy page) and let it be the one that is offered for the processor: after **Allow** the step reads
+   "Processor busy went from X% to Y%." with what Task Manager's Performance > CPU showed, within about ten points (the processor moves by itself from one second to the next, so a
+   small change is told as no change).
+4. Stop (Esc) after the program was asked to close and before it ended: the step says that the fix may have been done in part, and it is not tried again by itself.
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators
@@ -1673,6 +1763,79 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
    "Task finished" and "Open the bar to see what it did."; neither holds a word of the request, the question or the answer, and nothing of them is in the Notification
    Center of Windows afterwards (open it and look). End the private session before the task ends: the notification of its end is the same. A task of a session that is
    not private still has its words in its notifications ("Which Priya?"). Write down what Windows kept, and whether the notification brought the bar back when it was clicked.
+
+## HiveTools
+
+The everyday tools of this PC are off at a fresh install, each by its own switch. Set-up for every check below: the packaged app (`npm run dist`, or
+the portable exe) on a Windows 11 PC; open Settings from the tray icon and go to **Tools** (after Dictation). `npm run verify:windows` runs four checks
+of the search for files against the real file system of Windows (the hidden attribute, a junction, letters outside ASCII, what is shown in File
+Explorer) in a folder of its own in the temporary folder of the PC, which it removes, and lists the manual check of TO-02 under "Manual checks".
+
+### TO-02: Natural-language file and folder search
+
+Set-up: **Look for files and folders** switched on in Settings > Tools. In Documents: `Budget 2026.xlsx`, `budget notes.txt`, a folder `Budget` with
+`budget deep.txt` in it, `.budget dotted.txt`, a file `budget hidden.txt` whose **Hidden** box is ticked (Properties in File Explorer) and a folder
+`Budget hidden` that is hidden in the same way, with `budget inside.txt` in it. A junction to `Budget`: in `cmd`, `mklink /J "%USERPROFILE%\Documents\budget junction" "%USERPROFILE%\Documents\Budget"`.
+A PDF called `tax return 2025.pdf` in Documents that was last changed last month (right-click it > Properties shows when), a picture in Downloads, and a
+video of more than 100 MB in Downloads. Nothing of this was run on Windows when it was written.
+
+1. Type `find budget` in the bar. The first card says "Found 4 matches" and, under it, what was understood: `Files and folders named "budget".` The list under it has the folder `Budget` first (its name is
+   exactly the word) and then the three files, the one that changed last first: each with its name, the folder it is in, its size (a folder says "folder") and its date, and its full path on a line below. It does not
+   list `.budget dotted.txt`, `budget hidden.txt`, `Budget hidden` or `budget inside.txt`, nor `budget junction`, nor a second copy of `budget deep.txt` through the junction. Untick **Hidden** of `budget hidden.txt`
+   in its Properties and ask again: it is listed now ("Found 5 matches"). Tick it again. Write down whether File Explorer and this list agree on what is hidden.
+2. Type `find PDFs about taxes from last month in my documents`: `tax return 2025.pdf` is listed, and the first card's second line says `PDF files named "taxes", changed in` the month before this one, `in Documents.` (and no
+   other folder was looked in). `find large videos` lists the video of Downloads and no small one, `find photos from this week in downloads` lists the picture (or says "Nothing matches" when it is older), and
+   `where are my tax documents` lists the PDF as well. Write down what each one said it understood.
+3. Type `find budget` again, then `open N` with the number that `Budget 2026.xlsx` has in the list: it is opened by the program that Windows uses for its kind (Excel, or what you chose), and the bar says "Opened". `open 1` for the folder `Budget`
+   does not open it but shows it in File Explorer, selected in Documents (the card says "Showing Budget in File Explorer"). `show N in explorer` for a file shows its folder with the file selected, in a window
+   that was already open or in a new one. `open 12` says that there is no number 12 in a list of four. Write down what File Explorer did (an open window that was brought forward, or a new one, and which folder).
+4. After `find budget`, ask something else (`what time is it`) and then `open 1`: it is not taken for the number of the list, since the answer right before it was not a list. Do `find budget`, then `find taxes`,
+   then `open 1`: it is the first of the list of taxes. Do `find budget`, wait more than ten minutes and `open 1`: it is not the list either. Write down what the bar did with the words each time.
+5. Names with letters outside ASCII: in Documents make `Café menu.txt` and `日本語 メモ.txt`; `find café` and `find cafe` both list the first, `find 日本語` lists the second, and `find cofe` lists nothing. A name that a file
+   system keeps with the accent apart from the letter finds the same way. Make `[click here](www.example.com).txt` and `www.example.com.txt`: `find click here` and `find www.example.com` show each name as it is, in the font of code,
+   and neither can be clicked (no link, no picture).
+6. Off means off. Do `find budget`, then switch **Look for files and folders** off in Settings > Tools and say `open N` for a number of that list: the bar says "Looking for files is off" and where to turn it on, and
+   nothing is opened; `find budget` says the same. Switch it on and turn off Guardian's permission to read files (Settings > Guardian > Your files): the words of both are "Reading your files is off". Turn it back on and
+   Read-only mode on (GU-10): `find budget` works, and `open N` says that Read-only mode refuses it.
+7. A task of the Queen (Settings > AI > **Tasks with several steps** on, and a model that can use tools): `find the budget files and tell me how many there are`. Guardian asks first, with "Look for files and folders named
+   "budget"" in words that the code wrote (and not the words that the model sent), and the folders that are looked in; the answer counts what the list held. Decline once: the Queen is told that it was not allowed. In the Audit log
+   (Settings > Guardian) the entry says "Look for files and folders" and holds no name of a file.
+8. The history: open History (the clock button of the bar): `find budget` is listed with the first line of its answer ("Found 4 matches"), and no file name or path is in it. Start a private session (GU-14) and do
+   `find budget`: History has no entry for it, and `open N` right after it still works.
+9. A folder of Documents that Windows redirected to a share (or a Documents folder on a drive mapped to one): the search lists what it found there like any other and writes nothing to the share (no index, no file); a link in
+   Documents that leads to such a drive is not entered. Write down whether Windows asked to sign in to anything, and which server it named.
+10. A folder of documents that is hidden itself: put `budget picture.png` in Pictures and `find budget`: it is listed. Tick **Hidden** for the `Pictures` folder (Properties in File Explorer; show hidden items to see it) and ask
+    again: the picture is not listed, and `find budget in pictures` says that it could not look in Pictures and that Windows keeps it out of sight. Untick it and delete the picture.
+
+## HiveGuardian: action previews and rollback
+
+### GU-18: Action previews and supported rollback mechanisms
+
+Set-up: the Queen on (Settings > AI > **Plan tasks**) with a model that can use tools, Guardian on its default level "Ask every time". Note the volume of Windows
+first (say 65%), the brightness if the screen has software brightness (a laptop), and write down the notes and the timers that exist.
+
+1. Ask `set the volume to 20`. The question says, under "Your autonomy level is "Ask every time".", "You can undo this afterwards in Settings > Guardian."
+   Allow it: the volume of Windows goes to 20%.
+2. Open Settings > Guardian > **Changes you can undo**: the newest line reads "The volume was changed from 65% to 20%" with an **Undo** button. Press it: the
+   volume of Windows is 65% again (look at the volume flyout), a notice "Put back" says "The volume was put back to 65%", the line now says "Undone" and its
+   button is off.
+3. Ask `set the volume to 20` again, then change the volume yourself in Windows to 50, then press **Undo**: the notice "Left as it is" says "It was changed
+   again since, so it was left as it is.", the volume stays 50, and the line says "Changed again since".
+4. Ask `take a note buy milk`: the question says that it can be undone. After it was done add another note yourself (the bar: `take a note call Maya`), then
+   press **Undo** on the line of the first: it is left as it is (the note is not the newest), and both notes are still there. Undo the note of `call Maya` first
+   by asking `delete the latest note`, then undo that line: the note is written again.
+5. Ask `start a timer for 10 minutes`: **Undo** cancels it (ask `list my timers`: it is gone). Ask for a timer, cancel it yourself (`cancel my timer`), press
+   **Undo**: it says that the timer is not there any more and is left as it is.
+6. Switch on **Read-only mode** (Settings > Guardian), press **Undo** on a line that is ready: "Read-only mode is on, so nothing was changed." and nothing
+   moved. Switch it off: the same button works.
+7. Ask something that cannot be undone and that matters (`empty the recycle bin`): the question says "This cannot be undone. What was in the Recycle Bin is
+   gone for good." Answer No. A question about a small step (`open Notepad`) says nothing about undoing.
+8. Start a private session in the bar (the lock), ask `set the volume to 30`, allow it: the line is listed. End the private session: the line is gone.
+9. In the Audit log (Settings > Guardian, press Refresh): the entries of step 2 read "You asked to undo: The volume was changed from 65% to 20%" and "Change
+   the volume: ok" with the note "The volume was put back to 65%"; neither holds anything but those words.
+10. Ask `set the volume to 20`, allow it, quit Beekeeper from the tray and start it again: the list is empty (it is kept in memory only; this is the known gap).
+11. Where the screen has no software brightness (a desktop monitor), `set the brightness to 30` is refused by the command and never says that it can be undone.
+    On a laptop: the question for `set the brightness to 30` says so, and **Undo** puts the brightness back.
 
 ## AI model flexibility
 

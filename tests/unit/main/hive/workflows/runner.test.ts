@@ -8,6 +8,7 @@ import type { ToolCall } from '@main/ai/chat';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian, type GateRequest, type GuardTask } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
+import { TaskTree } from '@main/guardian/tree';
 import type { PlanControl, PlanEvent } from '@main/hive/queen/planner';
 import type { StepOutcome, ToolRunner } from '@main/hive/tools/executor';
 import { runWorkflow, WORKFLOW_ANSWERS, type RunSummary } from '@main/hive/workflows/runner';
@@ -82,6 +83,8 @@ function fakeTask() {
   const task = {
     taskId: 'run-1',
     signal: controller.signal,
+    tree: new TaskTree('run-1'),
+    grants: () => [],
     tainted: false,
     authorize: (request: GateRequest) => {
       requests.push(request);

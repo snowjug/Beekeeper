@@ -2,7 +2,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
 import { writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import {
   app,
   BrowserWindow,
@@ -20,6 +20,7 @@ import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
+import { isTaskFinished } from '@shared/hive/task';
 import type { UpdateState } from '@shared/ipc/types';
 import { APP_ID } from '@shared/constants';
 import { getModelUrlPath } from '@shared/models';
@@ -61,15 +62,19 @@ import { Guardian } from './guardian/gate';
 import { wirePrivateSession } from './guardian/privateEffects';
 import { PrivateSession } from './guardian/privateSession';
 import { protectedPaths } from './guardian/protectedPaths';
+import { RollbackRegistry } from './guardian/rollback';
 import { auditGuardianSettings } from './guardian/settingsAudit';
 import { STOP_OPERATIONS } from './guardian/stopReport';
 import { createDiskFileSystem } from './hive/files/disk';
 import { createFilePort, createMailPort } from './hive/files/port';
+import { createDoctor } from './doctor';
+import { taskScope } from './hive/doctor/proposals';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
+import { createHiveTools } from './hive/tools/compose';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
@@ -90,6 +95,7 @@ import { createNotesService, openNotesStore } from './services/notes';
 import { SecureKeys } from './services/secureKeys';
 import { SettingsStore } from './services/settingsStore';
 import { createTimersService, openTimersStore } from './services/timers';
+import { createUndoHandlers } from './services/undoHandlers';
 import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
@@ -677,13 +683,42 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   declineWhenBarHides({ assistant, confirmations });
+  // What an agent changed and can be put back (GU-18): kept in memory, put back only when the user asks in Settings > Guardian, held to read-only mode and to the protected
+  // places, written to the audit log, and forgotten with a private session. The effects that it can put back are those of the commands (the volume, the brightness, notes, timers).
+  const rollback = new RollbackRegistry({
+    handlers: () => createUndoHandlers(() => services),
+    audit: () => guardianCore.audit(),
+    readOnly: () => settings.get().guardian.readOnly,
+    protectedPaths: () => protectedRoots,
+    isPrivate: () => privateSession.isOn(),
+    stop,
+    now: Date.now,
+    newId: randomUUID,
+    logger,
+  });
+  rollback.onChange((list) => windows.send('settings', 'guardian:rollbacksChanged', list));
+  privateSession.onChange((on) => {
+    if (!on) rollback.forgetPrivate();
+  });
   registerGuardianHandlers({
     router,
     stop,
     preview: (input) => guardian.preview(input),
     audit: guardianCore.audit,
     privateSession,
+    rollback,
   });
+  // The PC doctor: off until the user turns it on in Settings > Doctor. It reads the PC with helper scripts and offers fixes, which the Queen's tools put to the user through
+  // the gate. Esc and the switch end what it is doing, and it never touches Windows, its security, the shell's own process or Beekeeper (what the commands already keep).
+  const doctor = createDoctor({
+    resourcesDir: paths.resourcesDir,
+    logger,
+    enabled: () => settings.get().doctor.enabled,
+    selfPids: () => [process.pid, ...app.getAppMetrics().map((metric) => metric.pid)],
+    selfName: basename(process.execPath, '.exe'),
+    newId: randomUUID,
+  });
+  stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
   const userFolders = (): string[] =>
@@ -717,27 +752,39 @@ export function bootstrap(mainDir: string): AppContext {
   stop.register(screenEngineStop(screenEngine, logger));
   registerDriveHandlers({ router, engines, release: () => screenEngine.terminate() });
   engines.onChange(() => windows.send('settings', 'drive:status', engines.status()));
+  // The files of the user, for the tools of the Queen and for the everyday tools alike: one port, so that the same rules bind both.
+  const filePort = createFilePort({
+    // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC
+    // (a drive that is mapped to a share looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
+    fs: createDiskFileSystem(
+      createLazyAttributesPort(),
+      undefined,
+      undefined,
+      createLazyDrivePort(),
+    ),
+    roots: userFolders,
+    protectedPaths: () => protectedRoots,
+    openPath: async (path) => (await shell.openPath(path)) === '',
+    // File Explorer, with the file or the folder selected.
+    revealPath: (path) => shell.showItemInFolder(path),
+  });
+  // The everyday tools of this PC: each has its switch in Settings > Tools and is off until the user turns it on. The commands of the bar get their
+  // services, and the Queen her family of tools.
+  const hiveTools = createHiveTools({ files: filePort, settings: () => settings.get() });
+  services.tools = hiveTools.services;
   queen = createQueen({
     guardian,
     chat,
     settings: () => settings.get(),
-    files: createFilePort({
-      // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC
-      // (a drive that is mapped to a share looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
-      fs: createDiskFileSystem(
-        createLazyAttributesPort(),
-        undefined,
-        undefined,
-        createLazyDrivePort(),
-      ),
-      roots: userFolders,
-      protectedPaths: () => protectedRoots,
-      openPath: async (path) => (await shell.openPath(path)) === '',
-    }),
+    files: filePort,
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
+    // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
+    // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
+    families: [hiveTools.family, doctor.family],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
+    rollback,
     drive: {
       desktop: screenEngine,
       // Which window is where, as Windows tells it: a step is asked about as the window it lands in, and Beekeeper's own
@@ -776,6 +823,10 @@ export function bootstrap(mainDir: string): AppContext {
   });
   workflows.attach(queen);
   registerHiveHandlers({ router, manager: queen.manager });
+  // What the doctor offered to a task is let go when the task ends, whichever way it ends.
+  queen.manager.onChange((view) => {
+    if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));
+  });
   memory.handle(router);
   workflows.handle(router);
   presentTasks({
@@ -836,6 +887,8 @@ export function bootstrap(mainDir: string): AppContext {
     }
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
+    // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
+    if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }

@@ -1,0 +1,111 @@
+import { isGuideOnly } from '@shared/guardian/policy';
+import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { useController, useSetter, useView } from '../context';
+import { hasToolModel } from '../lib/agent';
+import { FeatureList, type FeatureItem } from '../ui/FeatureList';
+import { InlineNotice } from '../ui/InlineNotice';
+import { LinkButton } from '../ui/LinkButton';
+import { SectionPage } from '../ui/SectionPage';
+
+const WHAT_IT_DOES: readonly FeatureItem[] = [
+  {
+    icon: 'cpu',
+    title: 'What it reads',
+    text: 'How busy the processor is, how much of the memory is in use, your drives, and which programs use the most. It does not read your files, your screen, your browsing or anything that you type.',
+  },
+  {
+    icon: 'shield',
+    title: 'What it asks first',
+    text: 'Looking at your PC is asked once at the start of a task (Guardian: What runs on this PC), and closing a program is always asked, with what it would do and what it may cost you.',
+  },
+  {
+    icon: 'check',
+    title: 'How it checks',
+    text: 'After a fix it measures again and says whether the figures moved. When it did not help, or it cannot tell, it says that and does not claim a result.',
+  },
+  {
+    icon: 'lock',
+    title: 'What it never touches',
+    text: 'Windows itself (including File Explorer and the desktop), security software and Beekeeper. A program is asked to close first, the way its own window does; ending one by force is a separate question.',
+  },
+  {
+    icon: 'sparkle',
+    title: 'Where what it finds goes',
+    text: 'To the language model that plans the task: with a model in the cloud it leaves this PC, with one on this PC it does not. Beekeeper does not keep it after the task.',
+  },
+];
+
+/** The PC doctor: whether tasks may check this PC for what slows it down, and say what to do about it. */
+export function DoctorSection() {
+  const controller = useController();
+  const { doctor, ai, guardian } = useView();
+  const setDoctor = useSetter('doctor');
+
+  return (
+    <SectionPage section="doctor">
+      <SettingsGroup
+        title="PC doctor"
+        footer="Every look at your PC and every program that it closes goes through Guardian: the questions, read-only mode, the apps that you never want touched and the audit log all apply, and Esc stops everything. It is off until you turn it on."
+      >
+        <ToggleRow
+          label="Let tasks check this PC"
+          description="When you say that your PC is slow, a task can look at how busy it is and which programs use the most, tell you what looks wrong with the figures that it stands on, and offer to close a program that is using a lot. Off, tasks have no such tools."
+          checked={doctor.enabled}
+          onChange={(on) => setDoctor('enabled', on)}
+          below={
+            doctor.enabled ? (
+              <>
+                {!ai.agentEnabled ? (
+                  <InlineNotice
+                    tone="warning"
+                    action={
+                      <LinkButton onClick={() => controller.navigate('ai')}>Open AI</LinkButton>
+                    }
+                  >
+                    Tasks are off, so this does nothing yet. Turn on “Plan tasks” under AI.
+                  </InlineNotice>
+                ) : !hasToolModel(ai) ? (
+                  <InlineNotice
+                    tone="warning"
+                    action={
+                      <LinkButton onClick={() => controller.navigate('ai')}>Open AI</LinkButton>
+                    }
+                  >
+                    No model that can use tools is switched on, so a request like that is answered
+                    in words. Turn on “Can use tools” for a model under Language models.
+                  </InlineNotice>
+                ) : null}
+                {guardian.diagnosticsAccess === 'deny' ? (
+                  <InlineNotice
+                    tone="warning"
+                    action={
+                      <LinkButton onClick={() => controller.navigate('guardian')}>
+                        Open Guardian
+                      </LinkButton>
+                    }
+                  >
+                    Guardian is set to Never for “What runs on this PC”, so a task cannot look at
+                    your PC.
+                  </InlineNotice>
+                ) : null}
+                {isGuideOnly(guardian) ? (
+                  <InlineNotice icon="info">
+                    {guardian.autonomy === 'suggest'
+                      ? '“Suggest only” is on in Guardian'
+                      : 'Read-only mode is on in Guardian'}
+                    , so a task can look at your PC and tell you what it found, but it will not
+                    close anything for you.
+                  </InlineNotice>
+                ) : null}
+              </>
+            ) : undefined
+          }
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="What it does and does not do">
+        <FeatureList items={WHAT_IT_DOES} />
+      </SettingsGroup>
+    </SectionPage>
+  );
+}

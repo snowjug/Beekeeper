@@ -8,6 +8,7 @@ import type { ChatMessage, ChatRequest, ToolCall } from '@main/ai/chat';
 import type { RunOptions } from '@main/ai/chatRunner';
 import type { RunEvent } from '@main/ai/fallback';
 import type { GuardTask } from '@main/guardian/gate';
+import { TaskTree } from '@main/guardian/tree';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import { defineTool } from '@main/hive/tools/types';
 import type { StepOutcome, ToolRunner } from '@main/hive/tools/executor';
@@ -84,6 +85,7 @@ function outcome(overrides: Partial<StepOutcome> = {}): StepOutcome {
 class FakeTask {
   readonly controller = new AbortController();
   readonly taskId = 'task-1';
+  readonly tree = new TaskTree('task-1');
   get signal(): AbortSignal {
     return this.controller.signal;
   }
@@ -221,6 +223,16 @@ describe('a request that needs no tool', () => {
   it('says "Done." when the model has nothing to say', async () => {
     const { start } = setup([[done]]);
     expect(await start()).toMatchObject({ state: 'succeeded', answer: 'Done.' });
+  });
+
+  it('tells a bee the note of the planner as a second message of the user, after the request, and nothing is added when there is none', async () => {
+    const { start, requests } = setup([[text('The weather is mild.'), done]]);
+    await start({ briefing: 'The planner’s note: find the weather in Paris.' });
+    expect(requests[0]?.messages).toEqual([
+      { role: 'system', content: 'SYSTEM' },
+      { role: 'user', content: 'do it' },
+      { role: 'user', content: 'The planner’s note: find the weather in Paris.' },
+    ]);
   });
 });
 
@@ -809,6 +821,26 @@ describe('a task that fails', () => {
 });
 
 describe('a task the user changes while it runs', () => {
+  it('forgets what the user said no to when it is changed: a no was said to the request as it was', async () => {
+    const pending = [['Use the other address'], [] as string[]];
+    const { start, task } = setup([[text('Done.'), done]]);
+    task.tree.decline('send the file to sam', 'root/worker-1');
+    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(true);
+
+    await start({}, control({ amendments: () => pending.shift() ?? [] }));
+
+    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(false);
+  });
+
+  it('keeps what the user said no to when nothing was changed', async () => {
+    const { start, task } = setup([[text('Done.'), done]]);
+    task.tree.decline('send the file to sam', 'root/worker-1');
+
+    await start();
+
+    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(true);
+  });
+
   it('tells the model before its next turn, as a message of the user, and shows it in the timeline', async () => {
     const pending = [['also buy milk'], [] as string[]];
     const { start, requests, events } = setup([

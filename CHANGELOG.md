@@ -263,6 +263,52 @@ All notable changes to Beekeeper are documented here. The format follows
   history of the runs (which workflow, when, how long, how each step went, and no word of what a step said) is kept only if you turn it on, and none of it
   is kept or run in a private session. Nothing runs by itself. The window itself, its size and its default button are for Windows to show: see LE-03 in
   `docs/WINDOWS-VERIFICATION.md`.
+- **Look for files and folders in plain words (Settings > Tools, off until you turn it on).** Say or type "find PDFs about taxes from last month in my
+  downloads", "find large videos", "find files named budget" or "where are my tax documents": Beekeeper reads the words by rules (no model, no network:
+  the name, a kind of file such as photos, spreadsheets or PDFs, when it changed, how big it is, and which of your Documents, Desktop, Downloads and
+  Pictures folders), says back what it understood, and lists the files and folders that match, the closest name first. "Open 2" opens the second one
+  (a document, a picture, sound or video: never a program) and "show 3 in explorer" shows it, or a folder, in File Explorer. It reads names, sizes and
+  dates only, builds no index and keeps nothing; the folders are those that tasks may already look in, and a place that Guardian protects, a link, or
+  what Windows keeps out of sight is never listed. A task of the Queen has the same search as the tool `search_files`, which asks Guardian in words that
+  the code writes from the request. Search by what is inside a file is not built. Built and tested with a simulated disk, never run on Windows: see
+  TO-02 in `docs/WINDOWS-VERIFICATION.md`.
+- **A new page, Settings > Tools, for the everyday tools of this PC** (one switch so far, for files; each tool has its own, and every one is off), and a
+  seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
+- **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
+  the network or the error log of this PC (the PC doctor's reads, which come in the next versions) needs its own permission, like the screen,
+  the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
+  or **Always**. The question says that what is found is told to the AI model that plans the task. The plain figures that "system info" and
+  "battery" give need none. The audit log records a change of it like the others.
+- **The PC doctor (Settings > Doctor, off until you turn it on).** When you say that your PC is slow, a task can check it (after Guardian has asked, once, for what
+  runs on this PC) with two tools of the planner. It reads how busy the processors are, the memory in use, the room on your drives, how long it has been since a
+  restart and which programs use the most (what each holds in memory, as Task Manager shows it under Memory, and its share of the processors), and says what looks
+  wrong with the figures that it stands on: memory almost full, the processor busy, a drive almost full, a PC that was not restarted for weeks. Each finding names
+  its evidence (`mem.used`, `prog.chrome`, `disk.c`). Where closing a program would help it offers to, and the question that you answer is made from what was
+  measured (the program, what it would do, what it may cost) and not from anything that a model wrote: a model can only take an offer up by its number. The program
+  is asked to close the way its own window does; when it does not, ending it by force is a second question of its own. After a fix the PC is given a moment and
+  measured again, and the answer says whether the figures moved, or that it cannot tell; a fix that did not work or was cut off is said so, and is not tried again.
+  Windows itself, its security, the desktop and Beekeeper are never offered and never closed. Built and tested against fakes and, for the helper scripts, a real
+  PowerShell 7 that is not Windows (the closing script was run against real processes, and leaves alone any process that is not the one that was measured); none of
+  it has run on Windows: see DO-06, DO-12, DO-13 and DO-14 in `docs/WINDOWS-VERIFICATION.md`.
+- **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
+  a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
+  were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
+  button. Undo looks first that the thing is as the step left it, and leaves it alone when it was changed again since (by you or by something else); it is
+  refused in read-only mode, written to the audit log before it is done, ended by the emergency stop, done once and one at a time. A question about a step that
+  matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
+  of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends) and a change is
+  good for an hour (a day for notes and timers). Moved files have the same register and no adapter yet: the organiser of files that comes with HiveTools will use
+  it. Unit-tested with fakes and, for the effects, against a small simulated world; never run on Windows (see GU-18 in `docs/WINDOWS-VERIFICATION.md`).
+- **Bees: the Queen can hand a part of a task to the Worker Bee, the Scout Bee or the Memory Bee (AG-01, AG-02, AG-03, AG-05, AG-09, AG-13, AG-15).** Settings > AI > Tasks with
+  several steps has a new switch, **Let bees help** (off). With it on, the Queen may hand one part of a task at a time (six at most) to a bee and answers for the whole task
+  herself: the **Worker Bee** does things on this PC with the commands (apps, volume, brightness, timers, alarms, reminders, notes, files, mail drafts) up to a medium risk, the
+  **Scout Bee** looks up the weather, words, sums, units and the time and changes nothing, and the **Memory Bee** tells what the memories that you asked Beekeeper to keep say
+  about its part (it has no tool, and is not asked when none fits). Each bee has only the tools of its job, and Guardian holds it to its job for every step, in code and not by what
+  it was shown (a refusal is written to the audit log before anyone is asked); the question names the bee ("Worker Bee: Set an alarm ..."), the bees ask you one at a time, and
+  what you said no to is not asked again of another bee. What a bee reads taints the whole task, as it does the Queen's, a private session stays private for all of them, Esc
+  stops them with the task, a pause and a change of the request reach them, and what they spend comes from the task's own steps and time. The task card lists the bees, with where
+  each stands and how many steps it took, and tags each step with the bee that took it, as it happens. A task that handed a part over cannot be saved as a workflow. Unit-tested
+  end to end with a scripted model and fakes (a task split between three bees), never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 

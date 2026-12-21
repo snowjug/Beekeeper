@@ -15,6 +15,7 @@ const ACCESS_FIELDS = [
   ['screenAccess', 'screen access'],
   ['clipboardAccess', 'clipboard access'],
   ['fileAccess', 'file access'],
+  ['diagnosticsAccess', 'diagnostics access'],
 ] as const;
 
 function ruleKey(rule: AppRule): string {

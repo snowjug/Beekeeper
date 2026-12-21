@@ -12,8 +12,9 @@ import { parseWebsite } from '../../commands/apps-web/domain';
 import { findKnownSite } from '../../commands/apps-web/sites';
 import { UNITS } from '../../commands/lib/units';
 import type { HandedOver } from './ports';
-import { defineTool, type HiveTool, type ToolPlan } from './types';
+import { defineTool, type HiveTool, type ToolPlan, type ToolUndo } from './types';
 import { line, paragraph } from './text';
+import { brightnessUndo, noteAddedUndo, noteRemovedUndo, timerUndo, volumeUndo } from './undoPlans';
 
 const MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
 const MIN_AHEAD_MS = 5_000;
@@ -59,6 +60,11 @@ const inTheBrowser = (scheme: 'http' | 'https'): HandedOver => ({ kind: 'address
 
 function refuse(message: string): ToolPlan {
   return { ok: false, message };
+}
+
+/** The same step, with how it is put back (see `ToolUndo`): only for a step that changes something that Beekeeper can undo. */
+function withUndo(planned: ToolPlan, undo: ToolUndo): ToolPlan {
+  return planned.ok ? { ...planned, undo } : planned;
 }
 
 /** A moment from the model, as an epoch time, when it is a sensible time ahead of `now`. */
@@ -348,18 +354,21 @@ const startTimer = defineTool({
     .object({ seconds: z.number().int().min(1).max(86_400), label: line(60).optional() })
     .strict(),
   plan: ({ seconds, label }) =>
-    plan(
-      'timer',
-      {
-        action: 'start',
-        durationMs: seconds * 1000,
-        // The command writes the label with a capital, like the ones it hears.
-        ...(label === undefined ? {} : { label: label.charAt(0).toUpperCase() + label.slice(1) }),
-      },
-      request(
-        'timer.set',
-        `Start a ${describeSeconds(seconds)} timer${label === undefined ? '' : ` for ${label}`}`,
+    withUndo(
+      plan(
+        'timer',
+        {
+          action: 'start',
+          durationMs: seconds * 1000,
+          // The command writes the label with a capital, like the ones it hears.
+          ...(label === undefined ? {} : { label: label.charAt(0).toUpperCase() + label.slice(1) }),
+        },
+        request(
+          'timer.set',
+          `Start a ${describeSeconds(seconds)} timer${label === undefined ? '' : ` for ${label}`}`,
+        ),
       ),
+      timerUndo,
     ),
 });
 
@@ -371,10 +380,13 @@ const setAlarm = defineTool({
   plan: ({ at, repeating }, ctx) => {
     const moment = momentAhead(at, ctx.now);
     if (typeof moment === 'string') return refuse(moment);
-    return plan(
-      'alarm',
-      { at: moment, ...(repeating === true ? { repeating: true } : {}) },
-      request('timer.set', `Set an alarm for ${describeWhen(moment)}`),
+    return withUndo(
+      plan(
+        'alarm',
+        { at: moment, ...(repeating === true ? { repeating: true } : {}) },
+        request('timer.set', `Set an alarm for ${describeWhen(moment)}`),
+      ),
+      timerUndo,
     );
   },
 });
@@ -387,10 +399,13 @@ const setReminder = defineTool({
   plan: ({ text, at, repeating }, ctx) => {
     const moment = momentAhead(at, ctx.now);
     if (typeof moment === 'string') return refuse(moment);
-    return plan(
-      'reminder',
-      { text, at: moment, ...(repeating === true ? { repeating: true } : {}) },
-      request('timer.set', `Remind you "${text}" on ${describeWhen(moment)}`),
+    return withUndo(
+      plan(
+        'reminder',
+        { text, at: moment, ...(repeating === true ? { repeating: true } : {}) },
+        request('timer.set', `Remind you "${text}" on ${describeWhen(moment)}`),
+      ),
+      timerUndo,
     );
   },
 });
@@ -431,11 +446,14 @@ const addNote = defineTool({
     'Save a note for the user, a few lines of text at most, so that they can find it later.',
   args: z.object({ text: paragraph(1000) }).strict(),
   plan: ({ text }) =>
-    plan(
-      'notes',
-      { action: 'add', text },
-      // The text of the note is all of what the step does: the question shows it whole, or does not ask (the gate).
-      request('note.write', 'Save a note', { detail: text, detailIsWhole: true }),
+    withUndo(
+      plan(
+        'notes',
+        { action: 'add', text },
+        // The text of the note is all of what the step does: the question shows it whole, or does not ask (the gate).
+        request('note.write', 'Save a note', { detail: text, detailIsWhole: true }),
+      ),
+      noteAddedUndo,
     ),
 });
 
@@ -456,7 +474,10 @@ const deleteLastNote = defineTool({
   description: 'Delete the most recent note.',
   args: z.object({}).strict(),
   plan: () =>
-    plan('notes', { action: 'delete-last' }, request('note.delete', 'Delete the latest note')),
+    withUndo(
+      plan('notes', { action: 'delete-last' }, request('note.delete', 'Delete the latest note')),
+      noteRemovedUndo,
+    ),
 });
 
 const clearNotes = defineTool({
@@ -512,7 +533,7 @@ const setVolume = defineTool({
     if (slots === null) return refuse('To set the volume, say the percentage to set it to.');
     return args.action === 'get'
       ? plan('volume', slots, request('system.info', 'Read the volume'))
-      : plan('volume', slots, request('system.volume', 'Change the volume'));
+      : withUndo(plan('volume', slots, request('system.volume', 'Change the volume')), volumeUndo);
   },
 });
 
@@ -526,7 +547,10 @@ const setBrightness = defineTool({
     if (slots === null) return refuse('To set the brightness, say the percentage to set it to.');
     return args.action === 'get'
       ? plan('brightness', slots, request('system.info', 'Read the brightness'))
-      : plan('brightness', slots, request('system.brightness', 'Change the brightness'));
+      : withUndo(
+          plan('brightness', slots, request('system.brightness', 'Change the brightness')),
+          brightnessUndo,
+        );
   },
 });
 
@@ -622,4 +646,8 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
   'settings-and-help': "The user opens Beekeeper's own settings and help; a task has no reason to.",
   screenshot:
     'It takes a picture of the whole screen without looking at which windows are in it, so it could capture a program that is never touched. A task sees the screen only through the screen tools, which keep those programs out of every picture.',
+  'search-files':
+    'Its tool is search_files, which takes the same request as arguments and asks Guardian for its own step, in words that the code writes from the request: the phrases of the bar are for the user.',
+  'found-file':
+    'It opens what the last search showed, by its number, which only means something in the conversation with the user: a task opens a file with open_file, by the path that the search gave it.',
 };

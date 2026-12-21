@@ -32,6 +32,10 @@ export function underCeiling(task: GuardTask, limits: StepLimits): GuardTask {
     get tainted() {
       return task.tainted;
     },
+    get tree() {
+      return task.tree;
+    },
+    grants: () => task.grants(),
     authorize: (request) => task.authorize(bound(request)),
     run: (request, execute, failed) => task.run(bound(request), execute, failed),
     observe: (content, options) => task.observe(content, options),

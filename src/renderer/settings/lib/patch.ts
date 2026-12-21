@@ -9,6 +9,7 @@ const PATCH_SECTIONS = [
   'circle',
   'capture',
   'dictation',
+  'tools',
   'ai',
   'privacy',
   'guardian',
@@ -16,6 +17,7 @@ const PATCH_SECTIONS = [
   'onboarding',
   'memory',
   'workflows',
+  'doctor',
 ] as const satisfies readonly PatchSection[];
 
 // A section that a patch can touch and that is not listed above is dropped without a word by `applyPatch`, `isNoopPatch` and `settingsOf`: a switch of its page would send nothing.

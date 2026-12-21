@@ -74,6 +74,10 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   // It saves a PNG into Pictures and opens Capture Studio: a change of the disk, so read-only mode refuses it.
   screenshot: fixed('file.write'),
 
+  // It reads the names of the files and folders of the user and writes nothing. What it shows is opened, or shown in File Explorer, only by the next words.
+  'search-files': fixed('file.list'),
+  'found-file': fixed('app.open'),
+
   'copy-that': fixed('clipboard.write'),
   dictate: fixed('input.type'),
   'circle-to-search': fixed('screen.capture'),

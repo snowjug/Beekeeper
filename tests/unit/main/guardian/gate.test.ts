@@ -1663,6 +1663,51 @@ describe('permission to look', () => {
     expect(approvals.asked).toHaveLength(0);
   });
 
+  describe('for what runs on the PC', () => {
+    const inspect: GateRequest = {
+      kind: 'system.inspect',
+      summary: 'Check this PC: the programs that run, the startup items and the error log',
+    };
+
+    it('is asked once per task, in words that say what is looked at, and is not the permission for the screen', async () => {
+      const { guardian, approvals, summary } = setup();
+      approvals.autoAnswer = 'approved';
+      const task = guardian.beginTask({ taskId: 'a', actor: 'queen' });
+      expect(await task.authorize(inspect)).toMatchObject({
+        status: 'allowed',
+        approvedBy: 'user',
+      });
+      expect(approvals.asked[0]?.prompt.title).toBe(
+        'Let Beekeeper look at the programs, startup items, services and error log of this PC for this task, and tell the AI model that plans it what it finds?',
+      );
+      expect(approvals.asked[0]?.prompt.danger).toBe(false);
+      expect(await task.authorize(inspect)).toMatchObject({
+        status: 'allowed',
+        approvedBy: 'policy',
+        decision: { code: 'granted' },
+      });
+      expect(approvals.asked).toHaveLength(1);
+      // The permission for the PC is not one for the screen.
+      await task.authorize(look);
+      expect(approvals.asked).toHaveLength(2);
+      expect(summary()).toContain('decision system.inspect ask capability-ask');
+    });
+
+    it('is never asked when it is switched off, and not at all when it is always allowed', async () => {
+      const off = setup({ diagnosticsAccess: 'deny' });
+      expect(
+        await off.guardian.beginTask({ taskId: 'a', actor: 'queen' }).authorize(inspect),
+      ).toMatchObject({ status: 'denied', decision: { code: 'capability-off' } });
+      expect(off.approvals.asked).toHaveLength(0);
+
+      const on = setup({ diagnosticsAccess: 'allow' });
+      expect(
+        await on.guardian.beginTask({ taskId: 'a', actor: 'queen' }).authorize(inspect),
+      ).toMatchObject({ status: 'allowed', approvedBy: 'policy' });
+      expect(on.approvals.asked).toHaveLength(0);
+    });
+  });
+
   describe('for a step that uses the clipboard, a paste', () => {
     const paste: GateRequest = {
       kind: 'clipboard.paste',
@@ -1970,5 +2015,103 @@ describe('the question that what a tool says of a step is shown in', () => {
     expect(detail).toContain('looks like a sign-in');
     expect(Array.from(detail).length).toBeLessThanOrEqual(600);
     expect(detail.endsWith('LAST')).toBe(true);
+  });
+});
+
+// GU-18: the question about a step says whether it can be undone afterwards, and says so only when the tool holds what it takes to put it back (a kind is not a promise).
+describe('what the question says of undoing the step', () => {
+  const UNDO = 'You can undo this afterwards in Settings > Guardian.';
+  const volume: GateRequest = { kind: 'system.volume', summary: 'Change the volume' };
+
+  async function questionFor(request: GateRequest): Promise<string> {
+    const { guardian, approvals } = setup();
+    approvals.autoAnswer = 'declined';
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    await task.authorize(request);
+    return approvals.asked[0]?.prompt.detail ?? '';
+  }
+
+  it('says that a step can be undone when its tool holds what it takes to put it back', async () => {
+    const detail = await questionFor({ ...volume, undoable: true });
+    expect(detail).toBe(`Your autonomy level is "Ask every time". ${UNDO}`);
+  });
+
+  it('says nothing of undoing for a step whose tool does not say so, though something puts that kind of step back', async () => {
+    expect(await questionFor(volume)).toBe('Your autonomy level is "Ask every time".');
+    expect(
+      await questionFor({ kind: 'timer.set', summary: 'Cancel all the timers' }),
+    ).not.toContain('undo');
+  });
+
+  it('says that a step that matters cannot be undone, and why, whatever the tool says', async () => {
+    const send: GateRequest = { kind: 'message.send', summary: 'Send the message' };
+    const cannot = 'This cannot be undone. A message that was sent cannot be taken back.';
+    expect(await questionFor(send)).toContain(cannot);
+    expect(await questionFor({ ...send, undoable: true })).toContain(cannot);
+  });
+
+  it('does not call a step undoable that nothing puts back, whatever its tool says', async () => {
+    const detail = await questionFor({
+      kind: 'input.click',
+      summary: 'Click "Save"',
+      undoable: true,
+      target: { app: 'notepad', label: 'Save' },
+    });
+    expect(detail).not.toContain('undo');
+  });
+
+  it('takes the words about undoing out of the room of a text that has to be shown whole', async () => {
+    const note = (extra: Partial<GateRequest>, text: string): GateRequest => ({
+      kind: 'note.write',
+      summary: 'Save a note',
+      detail: text,
+      detailIsWhole: true,
+      ...extra,
+    });
+    // The longest note that the question shows whole without the sentence: with it, the same note is one that the question cannot show.
+    let longest = 0;
+    for (let length = 100; length < 600; length += 1) {
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const result = await task.authorize(note({}, 'a'.repeat(length)));
+      if (result.status === 'denied') break;
+      longest = length;
+    }
+    expect(longest).toBeGreaterThan(300);
+    const { guardian, approvals } = setup();
+    approvals.autoAnswer = 'declined';
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    const result = await task.authorize(note({ undoable: true }, 'a'.repeat(longest)));
+    expect(result).toMatchObject({ status: 'denied', decision: { code: 'too-long-to-show' } });
+    const fits = await task.authorize(
+      note({ undoable: true }, 'a'.repeat(longest - UNDO.length - 1)),
+    );
+    expect(fits.status).toBe('declined');
+    expect(approvals.asked.at(-1)?.prompt.detail).toContain(UNDO);
+  });
+
+  it('keeps the end of a long text that is only more about the step, under the sentence as under the words of Guardian', async () => {
+    const { guardian, approvals } = setup();
+    approvals.autoAnswer = 'declined';
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    await task.authorize({
+      kind: 'note.write',
+      summary: 'Save a note',
+      undoable: true,
+      detail: `FIRST ${'filler '.repeat(280)}LAST`,
+    });
+    const detail = approvals.asked[0]?.prompt.detail ?? '';
+    expect(detail).toContain(UNDO);
+    expect(Array.from(detail).length).toBeLessThanOrEqual(600);
+    expect(detail.endsWith('LAST')).toBe(true);
+  });
+
+  it('refuses a request that says undoable with anything but true', async () => {
+    const { guardian, approvals } = setup();
+    const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+    const result = await task.authorize({ ...volume, undoable: false } as unknown as GateRequest);
+    expect(result).toMatchObject({ status: 'denied', decision: { code: 'invalid-request' } });
+    expect(approvals.asked).toHaveLength(0);
   });
 });

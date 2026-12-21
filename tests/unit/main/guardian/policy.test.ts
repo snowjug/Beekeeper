@@ -183,19 +183,19 @@ describe('read-only mode', () => {
 });
 
 describe('permissions to look', () => {
-  const kinds: Array<[ActionKind, Capability, 'screenAccess' | 'clipboardAccess' | 'fileAccess']> =
-    [
-      ['screen.capture', 'screen', 'screenAccess'],
-      ['screen.read', 'screen', 'screenAccess'],
-      ['window.list', 'screen', 'screenAccess'],
-      ['task.screen', 'screen', 'screenAccess'],
-      ['clipboard.read', 'clipboard', 'clipboardAccess'],
-    ];
+  type Setting = 'screenAccess' | 'clipboardAccess' | 'fileAccess' | 'diagnosticsAccess';
+  const kinds: Array<[ActionKind, Capability, Setting]> = [
+    ['screen.capture', 'screen', 'screenAccess'],
+    ['screen.read', 'screen', 'screenAccess'],
+    ['window.list', 'screen', 'screenAccess'],
+    ['task.screen', 'screen', 'screenAccess'],
+    ['clipboard.read', 'clipboard', 'clipboardAccess'],
+    ['system.inspect', 'diagnostics', 'diagnosticsAccess'],
+  ];
 
-  const mode = (
-    setting: 'screenAccess' | 'clipboardAccess' | 'fileAccess',
-    value: 'deny' | 'ask' | 'allow',
-  ): Partial<GuardianSettings> => ({ [setting]: value });
+  const mode = (setting: Setting, value: 'deny' | 'ask' | 'allow'): Partial<GuardianSettings> => ({
+    [setting]: value,
+  });
 
   it.each(kinds)('%s follows the %s permission', (kind, capability, setting) => {
     expect(run({ kind }, mode(setting, 'deny'))).toMatchObject({
@@ -217,14 +217,37 @@ describe('permissions to look', () => {
     expect(run({ kind: 'clipboard.read' }, { clipboardAccess: 'ask' }, { granted }).verdict).toBe(
       'ask',
     );
+    // A look at what runs on the PC is not made by a permission for the files or the screen, nor the other way round.
+    expect(
+      run(
+        { kind: 'system.inspect' },
+        { diagnosticsAccess: 'ask' },
+        { granted: new Set<Capability>(['screen', 'clipboard', 'files']) },
+      ),
+    ).toMatchObject({ verdict: 'ask', code: 'capability-ask', capability: 'diagnostics' });
+    expect(
+      run(
+        { kind: 'file.read', target: { path: 'C:\\Users\\me\\Documents\\a.txt' } },
+        { fileAccess: 'ask' },
+        { granted: new Set<Capability>(['diagnostics']) },
+      ).verdict,
+    ).toBe('ask');
   });
 
-  it('starts with the clipboard off and the screen and files on request', () => {
+  it('starts with the clipboard off and the screen, the files and what runs on the PC on request', () => {
     expect(run({ kind: 'clipboard.read' }).code).toBe('capability-off');
     expect(run({ kind: 'screen.capture' }).code).toBe('capability-ask');
     expect(
       run({ kind: 'file.read', target: { path: 'C:\\Users\\me\\Documents\\a.txt' } }).code,
     ).toBe('capability-ask');
+    expect(run({ kind: 'system.inspect' }).code).toBe('capability-ask');
+  });
+
+  it('leaves the plain figures of the PC to a step that asks nothing', () => {
+    expect(run({ kind: 'system.info' }, { diagnosticsAccess: 'deny' })).toMatchObject({
+      verdict: 'allow',
+      code: 'observe',
+    });
   });
 
   it('is not skipped by the suggest-only level', () => {
@@ -1308,7 +1331,7 @@ describe('invariants over the whole catalogue', () => {
   const contexts: Array<Omit<PolicyContext, 'settings'>> = [
     {},
     { tainted: true },
-    { granted: new Set<Capability>(['screen', 'clipboard', 'files']) },
+    { granted: new Set<Capability>(['screen', 'clipboard', 'files', 'diagnostics']) },
   ];
   const targets = [
     undefined,
@@ -1330,6 +1353,7 @@ describe('invariants over the whole catalogue', () => {
                   screenAccess: access,
                   clipboardAccess: access,
                   fileAccess: access,
+                  diagnosticsAccess: access,
                   appRules: [{ app: 'notepad', access: 'allow' }],
                 });
                 const input: PolicyInput = target === undefined ? { kind } : { kind, target };

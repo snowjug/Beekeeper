@@ -202,6 +202,18 @@ const PHRASES: Record<string, readonly string[]> = {
     'turn on dictation',
   ],
   briefing: ['good morning', 'brief me', 'daily briefing', 'what does my day look like'],
+  // Files and folders. "found-file" answers what the last search showed, so none of its phrases stands alone: they are tried with a list in view in tests/unit/main/commands/tools/searchFiles.test.ts.
+  'search-files': [
+    'find pdfs about taxes from last month',
+    'find large videos in my downloads',
+    'find files named budget',
+    'find the spreadsheet from last week in documents',
+    'where are my tax documents',
+    'locate photos from yesterday',
+    'search for files named invoice',
+    'look for folders called projects',
+  ],
+  'found-file': [],
   repeat: ['repeat that', 'say that again', 'what did you say'],
   'task-status': ['what are you doing', "how's it going", 'status', 'are you done'],
 };

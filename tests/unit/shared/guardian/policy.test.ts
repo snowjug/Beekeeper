@@ -26,6 +26,7 @@ describe('guardian settings', () => {
       screenAccess: 'ask',
       clipboardAccess: 'deny',
       fileAccess: 'ask',
+      diagnosticsAccess: 'ask',
       appRules: [],
     });
   });

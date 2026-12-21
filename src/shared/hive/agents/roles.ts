@@ -1,0 +1,126 @@
+/**
+ * The bees that the Queen may hand a step to: each is a role, which is data. What a role may do is the whole of what it is: the tools of its kits, a ceiling for the
+ * risk of a step, the permissions it may use, whether it may use the internet, and its own budget. Guardian holds a bee to these limits for every step that it asks, and
+ * not only to the tools that it was shown (see `AgentLimits`), and the limits only ever narrow what the user's own settings and the policy allow.
+ *
+ * Roles are added with the tools that they need: the Vision Bee comes with the screen, the Doctor Bee with HiveDoctor, the Developer Bee and the Guardian Bee with their own
+ * rows. What is here is what can work with the tools that exist.
+ */
+import { riskRank, type Capability, type Risk } from '../../guardian/actions';
+import type { AgentLimits } from '../../guardian/agent';
+import type { AnswerMode } from '../../ai/settings';
+import { KITS, kindsOfKits, type ToolKit } from './kits';
+
+/** The roles that the Queen may hand a step to, by the id that she names (and that the audit log and the timeline carry). */
+export const ROLE_IDS = ['worker', 'scout', 'memory'] as const;
+export type RoleId = (typeof ROLE_IDS)[number];
+
+/** What a step on the timeline is tagged with when it was not the Queen's: the id of the bee that took it. A step with no tag is the Queen's. */
+export type AgentId = RoleId;
+
+export interface RoleBudget {
+  /** Most turns that the model of the bee may take to do things (one more, to say that it is done, is always allowed). */
+  readonly maxSteps: number;
+  /** Most tool calls in all. */
+  readonly maxToolCalls: number;
+  /** Most active time, in milliseconds. */
+  readonly maxMillis: number;
+}
+
+export interface AgentRole {
+  readonly id: RoleId;
+  /** What its questions and its lines on the timeline call it: fixed words of ours. */
+  readonly name: string;
+  /** One line for the Queen (which bee to ask for what) and for the person who looks at the bees. */
+  readonly purpose: string;
+  /** The words that tell the model what it is, after the rules that every bee has (see `agentPrompt`): never in their place. */
+  readonly prompt: string;
+  readonly kits: readonly ToolKit[];
+  /** The highest risk at which a step of this bee may be decided: what the policy would allow or ask about above it is refused, and nobody is asked. */
+  readonly ceiling: Risk;
+  readonly capabilities: readonly Capability[];
+  /** It may send words that were written for it to a service on the internet. */
+  readonly network: boolean;
+  readonly mode: AnswerMode;
+  readonly budget: RoleBudget;
+}
+
+const WORKER: AgentRole = {
+  id: 'worker',
+  name: 'Worker Bee',
+  purpose:
+    'Does things on this PC: opens apps and sites, sets timers, alarms and reminders, writes notes, changes the volume or the brightness, finds files and drafts e-mails.',
+  prompt:
+    'You are the Worker Bee. You do the part of the request that the planner handed you, on this PC, with your tools, and nothing else. Do the steps in order and look at what each tool says before you go on.',
+  kits: ['calc', 'local-info', 'launch', 'timers', 'notes', 'settings', 'mail'],
+  ceiling: 'medium',
+  capabilities: ['files'],
+  network: false,
+  mode: 'fast',
+  budget: { maxSteps: 6, maxToolCalls: 12, maxMillis: 3 * 60_000 },
+};
+
+const SCOUT: AgentRole = {
+  id: 'scout',
+  name: 'Scout Bee',
+  purpose:
+    'Looks things up: the weather of a place, the meaning of a word, a sum, a unit, the time. Cannot change anything, and does not know what is on this PC.',
+  prompt:
+    'You are the Scout Bee. You look things up for the planner: the weather, the meaning of a word, a sum, a unit, the time. You change nothing and you know nothing of what is on this PC. Answer with the facts that you found, and say so when you could not find them.',
+  kits: ['calc', 'web-lookup'],
+  ceiling: 'observe',
+  capabilities: [],
+  network: true,
+  mode: 'fast',
+  budget: { maxSteps: 4, maxToolCalls: 8, maxMillis: 2 * 60_000 },
+};
+
+const MEMORY: AgentRole = {
+  id: 'memory',
+  name: 'Memory Bee',
+  purpose:
+    'Says what Beekeeper remembers of you that bears on the request: your preferences, names, places and habits. Has no tools and cannot do anything.',
+  prompt:
+    'You are the Memory Bee. Beekeeper gives you the notes that the user asked it to remember when they match the request. Say what they tell about the part of the request that the planner handed you: preferences, names, places, habits. Use only what the notes say, never guess, and say that you found nothing when they say nothing about it.',
+  kits: [],
+  ceiling: 'observe',
+  capabilities: [],
+  network: false,
+  mode: 'fast',
+  budget: { maxSteps: 2, maxToolCalls: 0, maxMillis: 60_000 },
+};
+
+/** Every bee that the Queen may hand a step to, in the order that they are offered. */
+export const BUILTIN_ROLES: readonly AgentRole[] = Object.freeze([WORKER, SCOUT, MEMORY]);
+
+export function roleOf(id: string): AgentRole | undefined {
+  return BUILTIN_ROLES.find((role) => role.id === id);
+}
+
+/** The limits that Guardian holds the bee to, made from the role and from nothing that a model said. */
+export function limitsOf(role: AgentRole): AgentLimits {
+  return {
+    name: role.name,
+    ceiling: role.ceiling,
+    kinds: kindsOfKits(role.kits),
+    capabilities: role.capabilities,
+    network: role.network,
+  };
+}
+
+/** The tools of the role, by name, in the order of its kits. */
+export function toolNamesOf(role: AgentRole): string[] {
+  return role.kits.flatMap((kit) => [...KITS[kit].tools]);
+}
+
+/**
+ * Whether the bee may work beside others: it changes nothing and takes nothing from the one screen and the one mouse. A bee that changes things on the PC, or works the screen,
+ * is asked for one at a time, so that two bees never act on the same thing at once.
+ */
+export function mayRunBeside(role: AgentRole): boolean {
+  return (
+    riskRank(role.ceiling) <= riskRank('observe') &&
+    !role.kits.includes('screen') &&
+    !role.kits.includes('window')
+  );
+}

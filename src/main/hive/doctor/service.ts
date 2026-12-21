@@ -1,0 +1,382 @@
+/**
+ * The PC doctor, under every way in to it (the tools of the Queen, the command, the page of the health dashboard): it reads the PC through its ports, judges what it
+ * read by rules that cite their evidence, offers fixes as transactions, carries one out under the stop when it is asked to and measures again whether it helped.
+ * Nothing here knows who asks. What a caller adds is its own business: the Queen's tools ask Guardian before they ask the doctor to apply, and the page does the same
+ * through a task of its own.
+ */
+import { failureForLog } from '@shared/failure';
+import { EvidenceBook } from '@shared/hive/doctor/evidence';
+import { severityRank, type Diagnosis, type Finding } from '@shared/hive/doctor/findings';
+import type {
+  ApplyRefusal,
+  ProposalDraft,
+  ProposalStatus,
+  ProposalView,
+} from '@shared/hive/doctor/fixes';
+import {
+  metricOf,
+  type Gap,
+  type GapPart,
+  type HealthReading,
+  type Reading,
+} from '@shared/hive/doctor/readings';
+import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
+import {
+  judge,
+  type AppliedFix,
+  type Completion,
+  type VerifyResult,
+} from '@shared/hive/doctor/verify';
+import type { Logger } from '@shared/logger';
+import { analyze } from './analyze';
+import type { CloseOutcome, DoctorCollectors, FixPorts, ProgramPolicy } from './ports';
+import { ProposalBook, viewOf, type Proposal, type Scope } from './proposals';
+
+export interface DoctorServiceDeps {
+  collectors: DoctorCollectors;
+  fixes: FixPorts;
+  policy: ProgramPolicy;
+  /** Whether the doctor is switched on, asked at every use. */
+  enabled: () => boolean;
+  now: () => number;
+  /** Waits; a stop ends the wait and rejects with the reason of the stop. */
+  sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  newId: () => string;
+  logger: Logger;
+}
+
+export type DiagnoseResult =
+  { ok: true; diagnosis: Diagnosis } | { ok: false; reason: 'off' | 'stopped' };
+
+export type ApplyResult =
+  { ok: true; fix: AppliedFix } | { ok: false; refusal: ApplyRefusal; status?: ProposalStatus };
+
+export interface ApplyContext {
+  /** The signal of the work that applies: the stop ends it. */
+  signal: AbortSignal;
+  /**
+   * The last word before anything is changed: false says that what was allowed does not hold any more (read-only mode was switched on while the user was asked),
+   * and nothing is done. Asked once the offer is reserved and as the last thing before the port is called.
+   */
+  lastWord?: () => Promise<boolean>;
+}
+
+export interface DoctorService {
+  /** Reads the PC and judges it. The offers of the scope are replaced by those of this reading. */
+  diagnose(scope: Scope, signal: AbortSignal): Promise<DiagnoseResult>;
+  /** The offer of this id in this scope, and where it stands. */
+  proposal(scope: Scope, id: string): { proposal: Proposal; status: ProposalStatus } | undefined;
+  /** The offers of the scope that stand. */
+  offered(scope: Scope): ProposalView[];
+  /** Takes the offer up, carries it out under the signal and measures again. One fix at a time, in the whole program. */
+  apply(scope: Scope, id: string, context: ApplyContext): Promise<ApplyResult>;
+  /** The scope is over (a task ended): what it offered is let go. */
+  forget(scope: Scope): void;
+  /** What the doctor is doing ends: reads, waits, the work of a fix. What was offered stays, and is asked about again when it is taken up. Returns how many things were ended. */
+  cancelAll(): number;
+  /** The doctor was switched off: all of that, and every offer is voided, so that nothing that was offered before can be taken up after. */
+  disable(): void;
+  /** A fix is under way. */
+  busy(): boolean;
+}
+
+interface Activity {
+  controller: AbortController;
+  generation: number;
+  release(): void;
+}
+
+export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
+  const book = new ProposalBook({ now: deps.now, lifetimeMs: THRESHOLDS.offerMs });
+  const activities = new Set<Activity>();
+  // A switch off, or a stop, ends what is under way; what an activity of an earlier generation brings back after that is dropped.
+  let generation = 0;
+
+  function begin(signal: AbortSignal): Activity {
+    const controller = new AbortController();
+    const onAbort = (): void => controller.abort(signal.reason);
+    if (signal.aborted) controller.abort(signal.reason);
+    else signal.addEventListener('abort', onAbort, { once: true });
+    const activity: Activity = {
+      controller,
+      generation,
+      release: () => {
+        signal.removeEventListener('abort', onAbort);
+        activities.delete(activity);
+      },
+    };
+    activities.add(activity);
+    return activity;
+  }
+
+  const over = (activity: Activity): boolean =>
+    activity.controller.signal.aborted || activity.generation !== generation;
+
+  /** A reader never throws what the PC said; one that does anyway is a gap, and what it said is not repeated. */
+  async function read<T>(
+    part: GapPart,
+    reader: (signal: AbortSignal) => Promise<Reading<T>>,
+    signal: AbortSignal,
+  ): Promise<Reading<T>> {
+    try {
+      return await reader(signal);
+    } catch (error) {
+      if (signal.aborted) return { status: 'gap', gap: { part, code: 'stopped' } };
+      deps.logger.warn(`The doctor could not read ${part}`, failureForLog(error));
+      return { status: 'gap', gap: { part, code: 'failed' } };
+    }
+  }
+
+  async function diagnose(scope: Scope, signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const { signal: own } = activity.controller;
+      // One after the other: what is measured is the PC, and not the two readers that are measuring it at the same time.
+      const health = await read('health', (s) => deps.collectors.health(s), own);
+      const programs = await read('programs', (s) => deps.collectors.programs(s), own);
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      const gaps: Gap[] = [];
+      if (health.status === 'gap') gaps.push(health.gap);
+      else gaps.push(...health.data.gaps);
+      if (programs.status === 'gap') gaps.push(programs.gap);
+      else gaps.push(...programs.data.gaps);
+
+      const evidence = new EvidenceBook();
+      const outputs = analyze({
+        health: health.status === 'ok' ? health.data : null,
+        programs: programs.status === 'ok' ? programs.data : null,
+        policy: deps.policy,
+        book: evidence,
+      });
+
+      // Two findings can offer the same thing (closing the same program): it is offered once, and both findings name it.
+      const drafts: ProposalDraft[] = [];
+      const draftOf = new Map<string, number>();
+      const owned: number[][] = outputs.map(() => []);
+      outputs.forEach((output, index) => {
+        for (const draft of output.drafts) {
+          const key = `${draft.kind}:${draft.target.kind}:${draft.target.name}`;
+          let at = draftOf.get(key);
+          if (at === undefined) {
+            at = drafts.length;
+            draftOf.set(key, at);
+            drafts.push(draft);
+          }
+          owned[index]?.push(at);
+        }
+      });
+      const offers = book.offer(scope, drafts);
+
+      const findings: Finding[] = outputs.map((output, index) => ({
+        ...output.finding,
+        fixes: [...new Set((owned[index] ?? []).flatMap((at) => offers[at]?.id ?? []))],
+      }));
+      findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+
+      const at = Math.max(
+        health.status === 'ok' ? health.data.at : 0,
+        programs.status === 'ok' ? programs.data.at : 0,
+      );
+      return {
+        ok: true,
+        diagnosis: {
+          id: deps.newId(),
+          takenAt: at > 0 ? at : deps.now(),
+          findings,
+          evidence: evidence.records(),
+          proposals: offers.map((offer) => viewOf(offer, 'offered')),
+          gaps,
+        },
+      };
+    } finally {
+      activity.release();
+    }
+  }
+
+  /** The processes that were measured, as the port is asked to close them. */
+  function closeRequest(proposal: Proposal, mode: 'polite' | 'force') {
+    return {
+      name: proposal.target.name,
+      members: proposal.target.members.map(({ pid, startedAt }) => ({ pid, startedAt })),
+      mode,
+    } as const;
+  }
+
+  async function measureAgain(
+    proposal: Proposal,
+    signal: AbortSignal,
+  ): Promise<HealthReading | null> {
+    try {
+      await deps.sleep(proposal.expect.settleMs, signal);
+      const reading = await deps.collectors.health(signal);
+      return reading.status === 'ok' ? reading.data : null;
+    } catch (error) {
+      if (!signal.aborted)
+        deps.logger.warn('The doctor could not measure again', failureForLog(error));
+      return null;
+    }
+  }
+
+  const completionOf = (outcome: CloseOutcome['status']): Completion | null => {
+    switch (outcome) {
+      case 'closed':
+        return 'confirmed';
+      case 'not-running':
+        return 'already';
+      case 'still-running':
+        return 'not-confirmed';
+      default:
+        return null;
+    }
+  };
+
+  async function apply(scope: Scope, id: string, context: ApplyContext): Promise<ApplyResult> {
+    if (!deps.enabled()) return { ok: false, refusal: 'off' };
+    // Taking the offer up is decided here, in this one call, before anything is awaited.
+    const reserved = book.reserve(scope, id);
+    if (!reserved.ok) {
+      return {
+        ok: false,
+        refusal: reserved.reason,
+        ...(reserved.status === undefined ? {} : { status: reserved.status }),
+      };
+    }
+    const { proposal } = reserved;
+    const activity = begin(context.signal);
+    const { signal } = activity.controller;
+    let settled = false;
+    const settle = (status: 'applied' | 'failed' | 'unknown'): void => {
+      if (settled) return;
+      settled = true;
+      book.settle(scope, id, status);
+    };
+    const failed = (refusal: ApplyRefusal): ApplyResult => {
+      settle('failed');
+      return { ok: false, refusal };
+    };
+    try {
+      // The mutation boundary: the doctor is still on, nothing stopped it, and the last word is still yes.
+      if (!deps.enabled()) return failed('off');
+      if (over(activity)) return failed('stopped');
+      if (context.lastWord !== undefined) {
+        // A last word that cannot be had is a no.
+        let allowed = false;
+        try {
+          allowed = await context.lastWord();
+        } catch (error) {
+          deps.logger.warn('The last word before a fix could not be had', failureForLog(error));
+        }
+        if (!allowed) return failed('not-allowed');
+      }
+      if (!deps.enabled()) return failed('off');
+      if (over(activity)) return failed('stopped');
+
+      const mode = proposal.kind === 'force-close-app' ? 'force' : 'polite';
+      let outcome: CloseOutcome;
+      try {
+        outcome = await deps.fixes.closePrograms(closeRequest(proposal, mode), signal);
+      } catch (error) {
+        // It was started: what it did is not known, and a failure of its own is no more known than a stop.
+        if (!signal.aborted) deps.logger.warn('A fix of the doctor failed', failureForLog(error));
+        outcome = { status: 'unknown' };
+      }
+      if (outcome.status === 'denied') return failed('denied');
+
+      const completion = completionOf(outcome.status);
+      if (completion === null) {
+        settle('unknown');
+        return {
+          ok: true,
+          fix: {
+            proposal: viewOf(proposal, 'unknown'),
+            completion: 'unknown',
+            verify: null,
+            partly: true,
+            followUp: null,
+          },
+        };
+      }
+
+      // A program that did not close politely may be forced, but only that program, as it was measured, and never one that must not be ended by force.
+      let followUp: ProposalView | null = null;
+      if (
+        outcome.status === 'still-running' &&
+        mode === 'polite' &&
+        !deps.policy.noForce(proposal.target.name)
+      ) {
+        const forced = book.add(scope, {
+          kind: 'force-close-app',
+          title: `Force ${proposal.target.name} to close`,
+          preview: [
+            `Asking ${proposal.target.name} to close did not work.`,
+            `Ends ${proposal.target.name} at once, as Task Manager does.`,
+            'Anything in it that is not saved is lost.',
+          ],
+          target: proposal.target,
+          evidence: proposal.evidence,
+          expect: proposal.expect,
+        });
+        if (forced !== undefined) followUp = viewOf(forced, 'offered');
+      }
+
+      let verify: VerifyResult | null;
+      if (completion === 'confirmed') {
+        const after = await measureAgain(proposal, signal);
+        const symptom = proposal.expect.symptom;
+        verify = judge(proposal.expect, {
+          completion,
+          after: symptom === null ? null : metricOf(after, symptom.metric),
+          guardAfter: symptom?.guard === undefined ? null : metricOf(after, symptom.guard.metric),
+        });
+      } else {
+        verify = judge(proposal.expect, { completion, after: null, guardAfter: null });
+      }
+      const status = completion === 'not-confirmed' ? 'failed' : 'applied';
+      settle(status);
+      return {
+        ok: true,
+        fix: {
+          proposal: viewOf(proposal, status),
+          completion,
+          verify,
+          partly: false,
+          followUp,
+        },
+      };
+    } finally {
+      // Whatever ended it, the offer is not left applying: a fix that nothing settled is one whose end is not known.
+      settle('unknown');
+      activity.release();
+    }
+  }
+
+  return {
+    diagnose,
+    proposal: (scope, id) => {
+      const proposal = book.get(scope, id);
+      const status = book.statusOf(scope, id);
+      return proposal === undefined || status === undefined ? undefined : { proposal, status };
+    },
+    offered: (scope) => book.offered(scope),
+    apply,
+    forget: (scope) => {
+      book.forget(scope);
+    },
+    cancelAll: () => {
+      const running = [...activities];
+      for (const activity of running)
+        activity.controller.abort(new Error('The doctor was stopped.'));
+      return running.length;
+    },
+    disable: () => {
+      generation += 1;
+      book.voidAll();
+      for (const activity of [...activities])
+        activity.controller.abort(new Error('The doctor was switched off.'));
+    },
+    busy: () => book.applying,
+  };
+}

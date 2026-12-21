@@ -8,6 +8,7 @@ import { createChatRunner } from '@main/ai/chatRunner';
 import { AiError } from '@main/ai/errors';
 import { UsageMeter, type UsageStore } from '@main/ai/usageMeter';
 import type { GuardTask } from '@main/guardian/gate';
+import { TaskTree } from '@main/guardian/tree';
 import { runPlan, type PlanControl } from '@main/hive/queen/planner';
 import type { StepOutcome } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
@@ -65,6 +66,7 @@ class Store implements UsageStore {
 class FakeTask {
   readonly controller = new AbortController();
   readonly taskId = 'task-1';
+  readonly tree = new TaskTree('task-1');
   get signal(): AbortSignal {
     return this.controller.signal;
   }

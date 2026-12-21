@@ -1,0 +1,105 @@
+/**
+ * The PC doctor as the app puts it together: the readers and the fixes of Windows (helper scripts of PowerShell), the rules for what may be done to a program, the
+ * service that judges and carries out, and the family of tools that hands it to the Queen. Everything that touches the PC is injectable, so that the whole is
+ * tried against fakes; `app.ts` hands in what is the app's own (the folder of the scripts, the settings, the process ids of this program).
+ */
+import { win32 } from 'node:path';
+import type { Logger } from '@shared/logger';
+import { createDoctorService, type DoctorService } from '../hive/doctor/service';
+import { createDoctorTools } from '../hive/doctor/tools';
+import type { ToolFamily } from '../hive/tools/family';
+import { defaultExecFile, getEnv, resolveSystemPaths, type ExecFileFn } from '../system/exec';
+import { createPowerShellRunner, type PowerShellRunner } from '../system/powershell';
+import { createCollectors } from './collectors';
+import { createFixPorts } from './fixes';
+import { createProgramPolicy } from './policy';
+
+export interface DoctorOptions {
+  /** The folder that holds `scripts/`: the resources of the app when it is packaged, the folder `resources` of the project when it is not. */
+  resourcesDir: string;
+  logger: Logger;
+  /** Whether the doctor is switched on (Settings > Doctor), asked at every use. */
+  enabled: () => boolean;
+  /** The process ids of this program (its main process and its helpers): never counted, never closed. */
+  selfPids: () => readonly number[];
+  /** The process id of the main process: the programs that are read leave out what started the helpers. Default: this process. */
+  selfPid?: number;
+  /** The name of this program's own file without ".exe". */
+  selfName: string;
+  newId: () => string;
+  exec?: ExecFileFn;
+  platform?: NodeJS.Platform;
+  env?: NodeJS.ProcessEnv;
+  now?: () => number;
+  /** Waits, and ends at once with the reason of the stop when it is stopped. Default: really waits. */
+  sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+  /** The runner of the helper scripts, when the caller has one that it wants to use. */
+  runner?: PowerShellRunner;
+}
+
+export interface Doctor {
+  service: DoctorService;
+  /** The tools for the Queen: pass it to `createQueen({ families })`. */
+  family: ToolFamily;
+}
+
+/** Waits for a time; a stop ends the wait with the reason of the stop, and a wait that was stopped before it began is not begun. */
+function waitFor(milliseconds: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason as Error);
+      return;
+    }
+    const onAbort = (): void => {
+      clearTimeout(timer);
+      reject(signal.reason as Error);
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, milliseconds);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+function cacheDirOf(env: NodeJS.ProcessEnv): string | undefined {
+  const localAppData = getEnv(env, 'LOCALAPPDATA');
+  return localAppData === undefined || localAppData === ''
+    ? undefined
+    : win32.join(localAppData, 'Beekeeper', 'cache');
+}
+
+export function createDoctor(options: DoctorOptions): Doctor {
+  const env = options.env ?? process.env;
+  const platform = options.platform ?? process.platform;
+  const now = options.now ?? Date.now;
+  const runner =
+    options.runner ??
+    createPowerShellRunner({
+      exec: options.exec ?? defaultExecFile,
+      powershellPath: resolveSystemPaths(env).powershell,
+      scriptsDir: win32.join(options.resourcesDir, 'scripts'),
+      cacheDir: cacheDirOf(env),
+      platform,
+      logger: options.logger,
+      now,
+    });
+  const policy = createProgramPolicy({
+    selfPids: options.selfPids,
+    selfName: options.selfName,
+  });
+  const service = createDoctorService({
+    collectors: createCollectors({ runner, now, selfPid: options.selfPid ?? process.pid }),
+    fixes: createFixPorts({ runner, policy, logger: options.logger }),
+    policy,
+    enabled: options.enabled,
+    now,
+    sleep: options.sleep ?? waitFor,
+    newId: options.newId,
+    logger: options.logger,
+  });
+  return {
+    service,
+    family: createDoctorTools({ service, enabled: options.enabled }),
+  };
+}

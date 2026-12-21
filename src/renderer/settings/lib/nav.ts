@@ -59,6 +59,13 @@ export const SECTIONS: readonly SectionMeta[] = [
     icon: 'mic',
   },
   {
+    id: 'tools',
+    label: 'Tools',
+    title: 'Everyday tools',
+    description: 'What the everyday tools of this PC may do. Each one is off until you turn it on.',
+    icon: 'app',
+  },
+  {
     id: 'ai',
     label: 'AI',
     title: 'AI (optional)',
@@ -87,6 +94,14 @@ export const SECTIONS: readonly SectionMeta[] = [
     title: 'Privacy',
     description: 'You decide what stays on this PC.',
     icon: 'shield',
+  },
+  {
+    id: 'doctor',
+    label: 'Doctor',
+    title: 'PC doctor',
+    description:
+      'Find out why your PC feels slow, with the figures to show for it, and fix it with your say-so.',
+    icon: 'cpu',
   },
   {
     id: 'guardian',
