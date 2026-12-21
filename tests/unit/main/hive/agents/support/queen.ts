@@ -8,6 +8,7 @@ import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
+import { createStepReviewer } from '@main/hive/agents/reviewer';
 import { createQueen, type QueenDeps } from '@main/hive/queen/queen';
 import { createFakeLogger, createFakeServices, NOW } from '../../../commands/helpers';
 import { FakeApprovals } from '../../../guardian/fakeApprovals';
@@ -27,6 +28,8 @@ export interface QueenWorldOptions {
   workflows?: boolean;
   /** The user's answer to every question of Guardian; none leaves each question open. */
   autoAnswer?: 'approved' | 'declined' | null;
+  /** The families of tools that other parts of the app hand to the Queen (the doctor's, the tools of this PC). */
+  families?: QueenDeps['families'];
 }
 
 export function queenWorld(options: QueenWorldOptions = {}) {
@@ -39,6 +42,7 @@ export function queenWorld(options: QueenWorldOptions = {}) {
   const approvals = new FakeApprovals();
   approvals.autoAnswer = options.autoAnswer === undefined ? 'approved' : options.autoAnswer;
   const audit = new AuditLog({ storage: new MemoryAuditStorage(), now: () => NOW.getTime() });
+  const { model, requests, optionsSeen } = scriptedModel(options.turns);
   const guardian = new Guardian({
     settings: () => settings.guardian,
     audit,
@@ -47,8 +51,11 @@ export function queenWorld(options: QueenWorldOptions = {}) {
     privateMode: () => options.isPrivate ?? false,
     protectedPaths: () => [],
     newNonce: () => 'abcdef123456',
+    // The Guardian Bee, as the app wires it: off until the settings say so, and then it asks the same models as the planner, from the same script.
+    reviewer: createStepReviewer({ model, newNonce: () => 'abcdef123456' }),
+    reviewMode: () => settings.ai.guardianReview,
+    reviewRequired: () => settings.ai.guardianReviewRequired,
   });
-  const { model, requests, optionsSeen } = scriptedModel(options.turns);
   let counter = 0;
   const queen = createQueen({
     guardian,
@@ -75,6 +82,7 @@ export function queenWorld(options: QueenWorldOptions = {}) {
     newId: () => `id-${(counter += 1)}`,
     now: () => NOW,
     ...(options.memory === undefined ? {} : { memory: options.memory }),
+    ...(options.families === undefined ? {} : { families: options.families }),
     ...(options.workflows === true
       ? { workflows: { enabled: () => true, digestOf: () => 'a'.repeat(64) } }
       : {}),

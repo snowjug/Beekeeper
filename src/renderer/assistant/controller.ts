@@ -588,9 +588,11 @@ export class AssistantController {
         case 'executed':
           state.replaceCard(
             matches,
-            forAgent
-              ? statusCard('neutral', 'check', 'Allowed')
-              : statusCard('success', 'check', 'Done'),
+            // An action that says what it did (the files that were moved) is what the card becomes.
+            outcome.card ??
+              (forAgent
+                ? statusCard('neutral', 'check', 'Allowed')
+                : statusCard('success', 'check', 'Done')),
           );
           break;
         case 'failed':

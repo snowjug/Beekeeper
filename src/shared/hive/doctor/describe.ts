@@ -14,6 +14,11 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   memory: 'the memory',
   disks: 'the disks',
   programs: 'the programs that use the PC',
+  network: 'the network',
+  adapters: 'the network adapters',
+  connectivity: 'what Windows says of the connection',
+  proxy: 'the proxy settings',
+  probes: 'the internet checks',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
@@ -73,25 +78,47 @@ function findingLines(
   return lines;
 }
 
+/** What a check is about: the words of its heading, which records are the figures that it looked at, and how it speaks of what it looked at. */
+const SUBJECTS = {
+  pc: { heading: 'PC check', figures: ['metric'], whole: 'this PC' },
+  network: { heading: 'Network check', figures: ['network', 'probe'], whole: 'the network' },
+  internet: {
+    heading: 'Internet check',
+    figures: ['network', 'probe'],
+    whole: 'the internet connection',
+  },
+} as const satisfies Record<
+  string,
+  { heading: string; figures: readonly EvidenceRecord['kind'][]; whole: string }
+>;
+
+export type CheckSubject = keyof typeof SUBJECTS;
+
 /**
  * The check, as words for a card and for a model: how many findings, each with what it stands on, the fixes that may be applied by their ids, what could not be
  * read, and the evidence. The ids are what the model gives back to apply a fix (it never names a program or a process). `note` is one line for the timeline of a
  * task, and `speech` is for the voice: the worst finding first, with no id and no abbreviation.
  */
-export function describeDiagnosis(diagnosis: Diagnosis): {
+export function describeDiagnosis(
+  diagnosis: Diagnosis,
+  subject: CheckSubject = 'pc',
+): {
   text: string;
   note: string;
   speech: string;
 } {
+  const about = SUBJECTS[subject];
   const fixes = new Map(diagnosis.proposals.map((fix) => [fix.id, fix] as const));
-  const lines: string[] = [`PC check: ${headlineOf(diagnosis)}.`];
+  const lines: string[] = [`${about.heading}: ${headlineOf(diagnosis)}.`];
   if (diagnosis.findings.length > 0) {
     lines.push('');
     diagnosis.findings.forEach((finding, index) => {
       lines.push(...findingLines(finding, fixes, index));
     });
   } else {
-    const figures = diagnosis.evidence.filter((record) => record.kind === 'metric');
+    const figures = diagnosis.evidence.filter((record) =>
+      (about.figures as readonly string[]).includes(record.kind),
+    );
     if (figures.length > 0) {
       lines.push('', ...figures.map((record) => `${record.label}: ${record.value}.`));
     }
@@ -119,8 +146,8 @@ export function describeDiagnosis(diagnosis: Diagnosis): {
   const speech =
     worst === undefined
       ? diagnosis.gaps.length > 0
-        ? 'I could not read everything about this PC.'
-        : 'Nothing looks wrong with this PC right now.'
+        ? `I could not read everything about ${about.whole}.`
+        : `Nothing looks wrong with ${about.whole} right now.`
       : diagnosis.findings.length > 1
         ? `${worst.spoken} There ${diagnosis.findings.length === 2 ? 'is one more thing' : `are ${(diagnosis.findings.length - 1).toString()} more things`} to look at.`
         : worst.spoken;
@@ -128,10 +155,25 @@ export function describeDiagnosis(diagnosis: Diagnosis): {
 }
 
 /** Why a check could not be made. */
-export function describeNoCheck(reason: 'off' | 'stopped'): string {
-  return reason === 'off'
-    ? 'The PC doctor is switched off, so nothing was read. It can be switched on in Settings > Doctor.'
-    : 'The check was stopped before it was done, so nothing was read.';
+export function describeNoCheck(reason: 'off' | 'stopped' | 'internet-off'): string {
+  switch (reason) {
+    case 'off':
+      return 'The PC doctor is switched off, so nothing was read. It can be switched on in Settings > Doctor.';
+    case 'internet-off':
+      return 'The internet checks are switched off, so nothing was sent and nothing was read. They can be switched on in Settings > Doctor.';
+    case 'stopped':
+      return 'The check was stopped before it was done, so nothing was read.';
+  }
+}
+
+/**
+ * What a check of the network did not look at, for the model that tells the user: the internet itself. When the user has the internet checks off, the way to have them is said;
+ * when they are on, the tool that makes them is. Said at the end of the check, so that a model does not say that the internet works when it was not asked.
+ */
+export function describeNotTested(internetChecksOn: boolean): string {
+  return internetChecksOn
+    ? 'Not tested by this check: the internet itself. The tool test_internet tests it.'
+    : 'Not tested: the internet itself. The internet checks are switched off; the user can switch them on in Settings > Doctor, and then a check asks the router to answer, looks up the name of a Microsoft test address and fetches a small page of it. Nothing of the user is sent.';
 }
 
 /** Why a fix was not carried out, in words that say that nothing was changed. */

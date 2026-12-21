@@ -3,10 +3,13 @@
  * (Settings > Tools), and each has a default, so that a settings file from before they existed still loads.
  */
 import { z } from 'zod';
+import { DownloadRuleSchema, MAX_DOWNLOAD_RULES } from './downloadRules';
 
 export const ToolsSchema = z.object({
-  /** Look for files and folders, organize and rename them, find duplicates and summarize a document: what reads or changes the files of the user. */
+  /** Look for files and folders, and show or open what was found: what reads the names of the files of the user. */
   files: z.boolean().default(false),
+  /** Sort, rename and clear up the files of the user's folders, always after a preview and a yes, with the last change that can be put back: what changes the files of the user. */
+  fileChanges: z.boolean().default(false),
   /** Keep a history of what was copied (never what looks like a secret, and never from a password manager). In memory only, unless `clipboardKeepOnDisk`. */
   clipboardHistory: z.boolean().default(false),
   /** The history of the clipboard is kept over a restart, sealed so that only this user of Windows on this PC can read it. */
@@ -24,9 +27,21 @@ export const ToolsSchema = z.object({
    * and a task that has read such text goes on only with a model on this PC.
    */
   cloudText: z.boolean().default(false),
+  /**
+   * The user's rules for sorting the Downloads folder, in the order in which they are tried: the first that a file fits sends it to its folder, and a file that fits none is sorted by its
+   * kind. Not a switch: they are used only when "Organize files and folders" is on, and only by what the user asks for.
+   */
+  downloadRules: z.array(DownloadRuleSchema).max(MAX_DOWNLOAD_RULES).default([]),
 });
 
 export type ToolsSettings = z.infer<typeof ToolsSchema>;
 
-/** The names of the switches, for the page of the settings and for the tests. */
-export const TOOLS_SWITCHES = Object.keys(ToolsSchema.shape) as readonly (keyof ToolsSettings)[];
+/** The settings of the tools that are a switch. */
+export type ToolsSwitch = {
+  [Name in keyof ToolsSettings]: ToolsSettings[Name] extends boolean ? Name : never;
+}[keyof ToolsSettings];
+
+/** The names of the switches, for the page of the settings and for the tests: the settings that are on or off, and no other. */
+export const TOOLS_SWITCHES: readonly ToolsSwitch[] = Object.entries(ToolsSchema.shape)
+  .filter(([, field]) => field instanceof z.ZodDefault && field.unwrap() instanceof z.ZodBoolean)
+  .map(([name]) => name as ToolsSwitch);

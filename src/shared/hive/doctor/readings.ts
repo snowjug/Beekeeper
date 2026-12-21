@@ -17,7 +17,18 @@ export const GAP_CODES = [
 export type GapCode = (typeof GAP_CODES)[number];
 
 /** What could not be read. */
-export const GAP_PARTS = ['health', 'cpu', 'memory', 'disks', 'programs'] as const;
+export const GAP_PARTS = [
+  'health',
+  'cpu',
+  'memory',
+  'disks',
+  'programs',
+  'network',
+  'adapters',
+  'connectivity',
+  'proxy',
+  'probes',
+] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
 
 export interface Gap {
@@ -100,6 +111,94 @@ export interface ProgramReading {
   programs: ProgramUse[];
   /** The PC runs more programs than the list holds. */
   cut: boolean;
+  gaps: Gap[];
+}
+
+/** What kind of connection an adapter makes. Anything that is neither is "other" (a cellular modem, a tethered phone). */
+export const ADAPTER_KINDS = ['wifi', 'ethernet', 'other'] as const;
+export type AdapterKind = (typeof ADAPTER_KINDS)[number];
+
+/** Whether an adapter that is up has an address of its own from the network ("assigned"), one that it made up for itself when no network gave it one ("self"), or none. */
+export const ADDRESS_STATES = ['assigned', 'self', 'none'] as const;
+export type AddressState = (typeof ADDRESS_STATES)[number];
+
+/** Whose name servers an adapter uses: the router's (the usual), a public service's, any other (a company's, one set by hand), or none. */
+export const DNS_KINDS = ['router', 'public', 'other', 'none'] as const;
+export type DnsKind = (typeof DNS_KINDS)[number];
+
+/** What Windows itself says that a connection reaches. */
+export const CONNECTIVITY_STATES = ['internet', 'local', 'none'] as const;
+export type Connectivity = (typeof CONNECTIVITY_STATES)[number];
+
+/** Whether Windows sends the traffic of programs through a proxy: none, one that was set by hand, or one that a script says which. The address of a proxy is never read into a reading. */
+export const PROXY_KINDS = ['none', 'manual', 'script'] as const;
+export type ProxyKind = (typeof PROXY_KINDS)[number];
+
+/** One adapter of this PC that is a real one (not a virtual switch, a tunnel or a Bluetooth link). Nothing here names the adapter or the network that it is on. */
+export interface AdapterReading {
+  kind: AdapterKind;
+  /** Windows says that the link is up: a cable that is plugged in, a Wi-Fi that is joined. */
+  up: boolean;
+  /** How fast the link runs, in megabits a second, as Windows says it; null when it did not say or the adapter is not up. */
+  speedMbps: number | null;
+  address: AddressState;
+  /** The adapter has a way out of its own network (a default gateway). */
+  gateway: boolean;
+  dns: DnsKind;
+}
+
+/** The most adapters that a reading holds. */
+export const MAX_ADAPTERS = 8;
+
+/** How the router answered when it was asked to, a few times one after the other. */
+export interface PingResult {
+  /** How many times it was asked. */
+  sent: number;
+  /** How many of those it did not answer in time. */
+  lost: number;
+  /** How long the middle answer took, in milliseconds; null when none came. */
+  ms: number | null;
+}
+
+/** The most that the router is asked in one check, and the most that a reading may say. */
+export const MAX_PINGS = 10;
+
+/**
+ * The one address that the internet checks ask: the one that Windows itself asks to tell whether it is online. Its name is looked up and a small page of it is fetched, with
+ * nothing of the user in either, and no other address is ever asked.
+ */
+export const INTERNET_CHECK_HOST = 'www.msftconnecttest.com';
+
+/** How the looking up of a name ended: the name was found, it was not, or it took too long. */
+export const LOOKUP_RESULTS = ['ok', 'failed', 'timeout'] as const;
+export type LookupResult = (typeof LOOKUP_RESULTS)[number];
+
+/**
+ * How the fetching of a small test page ended: "ok" (the page that was expected), "portal" (a page that is not it, or a redirect: what a sign-in page of a public network or
+ * a filter does), "failed" (the address could not be reached or answered with an error) or "timeout".
+ */
+export const FETCH_RESULTS = ['ok', 'portal', 'failed', 'timeout'] as const;
+export type FetchResult = (typeof FETCH_RESULTS)[number];
+
+/**
+ * What the internet checks found: the router was asked to answer, a name of a Microsoft test address was looked up, and a small page of that address was fetched (only once its
+ * name was found). They are made only when the user switched them on, and each is null when it could not be made (there is no router to ask, or no name to fetch from).
+ */
+export interface ProbeReading {
+  router: PingResult | null;
+  lookup: { result: LookupResult; ms: number | null } | null;
+  fetch: { result: FetchResult; ms: number | null } | null;
+}
+
+export interface NetworkReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  adapters: AdapterReading[];
+  /** What Windows itself says that the PC reaches; null when it could not be read. */
+  connectivity: Connectivity | null;
+  proxy: ProxyKind | null;
+  /** What the internet checks found; null when they were not made (they are off unless the user switched them on). */
+  probes: ProbeReading | null;
   gaps: Gap[];
 }
 

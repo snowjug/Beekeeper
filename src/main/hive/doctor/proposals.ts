@@ -10,11 +10,13 @@
  * `unknown` is a fix that was cut off, or whose end could not be read: it may be done in part, and it is never tried again by itself.
  */
 import type { ProposalDraft, ProposalStatus, ProposalView } from '@shared/hive/doctor/fixes';
+import { rootTaskId } from '../../guardian/tree';
 
 /** Whose offers they are: `task:<id>` for a task of the Queen, `dashboard` for the page of the health dashboard. */
 export type Scope = string;
 export const DASHBOARD_SCOPE: Scope = 'dashboard';
-export const taskScope = (taskId: string): Scope => `task:${taskId}`;
+/** The offers belong to the request and not to the task that made them: what a bee found and offered is the Queen's to take up, in the same request. */
+export const taskScope = (taskId: string): Scope => `task:${rootTaskId(taskId)}`;
 
 export interface Proposal extends ProposalDraft {
   readonly id: string;

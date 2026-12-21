@@ -62,6 +62,33 @@ export function formatPercent(value: number): string {
   return `${Math.round(value).toString()}%`;
 }
 
+/** "866 Mbps", "1 Gbps", "2.5 Gbps": how fast a link runs, in the unit that a person reads it in. */
+export function formatSpeed(megabitsPerSecond: number): string {
+  if (!Number.isFinite(megabitsPerSecond) || megabitsPerSecond < 0) return 'an unknown speed';
+  const whole = Math.round(megabitsPerSecond);
+  if (whole >= 1000) return `${(Math.round(whole / 100) / 10).toString()} Gbps`;
+  return `${whole.toString()} Mbps`;
+}
+
+/** "866 megabits a second", for speech. */
+export function spokenSpeed(megabitsPerSecond: number): string {
+  if (!Number.isFinite(megabitsPerSecond) || megabitsPerSecond < 0) return 'an unknown speed';
+  const whole = Math.round(megabitsPerSecond);
+  if (whole >= 1000) {
+    const gigabits = Math.round(whole / 100) / 10;
+    return `${gigabits.toString()} ${gigabits === 1 ? 'gigabit' : 'gigabits'} a second`;
+  }
+  return `${whole.toString()} ${whole === 1 ? 'megabit' : 'megabits'} a second`;
+}
+
+/** "24 ms", "1.5 s": how long something took, in the unit that a person reads it in. */
+export function formatMillis(milliseconds: number): string {
+  if (!Number.isFinite(milliseconds) || milliseconds < 0) return 'an unknown time';
+  const whole = Math.round(milliseconds);
+  if (whole >= 1000) return `${(Math.round(whole / 100) / 10).toString()} s`;
+  return `${whole.toString()} ms`;
+}
+
 /** "about 4 gigabytes", for speech: no abbreviation that a voice would spell out. */
 export function spokenBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes < 0) return 'an unknown amount';

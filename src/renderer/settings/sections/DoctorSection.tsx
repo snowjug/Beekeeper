@@ -1,4 +1,5 @@
 import { isGuideOnly } from '@shared/guardian/policy';
+import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { useController, useSetter, useView } from '../context';
 import { hasToolModel } from '../lib/agent';
@@ -11,7 +12,7 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'cpu',
     title: 'What it reads',
-    text: 'How busy the processor is, how much of the memory is in use, your drives, and which programs use the most. It does not read your files, your screen, your browsing or anything that you type.',
+    text: 'How busy the processor is, how much of the memory is in use, your drives, which programs use the most, and how this PC is connected to the network (which adapters are up, what Windows says that the connection reaches, whether a proxy is set). It does not read your files, your screen, your browsing, the name of your network, your addresses or anything that you type.',
   },
   {
     icon: 'shield',
@@ -33,6 +34,11 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
     title: 'Where what it finds goes',
     text: 'To the language model that plans the task: with a model in the cloud it leaves this PC, with one on this PC it does not. Beekeeper does not keep it after the task.',
   },
+  {
+    icon: 'wifi',
+    title: 'What it asks on the internet',
+    text: `Nothing, unless you switch on “Let the check test the internet too”: then, when you say that the internet does not work, the check asks your router to answer and one address of Microsoft, the one that Windows itself uses to tell whether you are online (${INTERNET_CHECK_HOST}), for its name and a small page. It sends nothing of yours, and no other address is ever asked.`,
+  },
 ];
 
 /** The PC doctor: whether tasks may check this PC for what slows it down, and say what to do about it. */
@@ -49,7 +55,7 @@ export function DoctorSection() {
       >
         <ToggleRow
           label="Let tasks check this PC"
-          description="When you say that your PC is slow, a task can look at how busy it is and which programs use the most, tell you what looks wrong with the figures that it stands on, and offer to close a program that is using a lot. Off, tasks have no such tools."
+          description="When you say that your PC is slow, or that the internet does not work, a task can look at how busy the PC is and which programs use the most, or at how it is connected, tell you what looks wrong with the figures that it stands on, and offer to close a program that is using a lot. It changes nothing of your network. Off, tasks have no such tools."
           checked={doctor.enabled}
           onChange={(on) => setDoctor('enabled', on)}
           below={
@@ -101,6 +107,14 @@ export function DoctorSection() {
             ) : undefined
           }
         />
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Let the check test the internet too"
+            description={`When you say that the internet does not work, the check can also ask your router to answer, look up the name of ${INTERNET_CHECK_HOST} (the address that Windows itself uses to tell whether you are online) and fetch a small page from it. Microsoft sees this PC’s internet address and the time, as it does for Windows itself; nothing of yours is sent. Off, the check only reads what Windows already knows and sends nothing.`}
+            checked={doctor.internetChecks}
+            onChange={(on) => setDoctor('internetChecks', on)}
+          />
+        ) : null}
       </SettingsGroup>
 
       <SettingsGroup title="What it does and does not do">

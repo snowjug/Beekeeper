@@ -1,0 +1,163 @@
+/**
+ * Making the plan that sorts the files of a folder: it looks at the folder and at the folders that the files would go to, and changes nothing. What it decides is made of names that the
+ * code derived from the disk (the folder's own files, a table of kinds, a month), never of a name that a caller wrote.
+ */
+import { win32 } from 'node:path';
+import type { DownloadRule } from '@shared/hive/tools/downloadRules';
+import { childPath, pathFits, uniqueName } from './names';
+import { bucketOf, STRATEGY_WORDS, tallySkips, whyLeft, type Strategy } from './organize';
+import type { FileOpsPort } from './ports';
+import type { FileFacts, FilePlan, PlanMove, PlanSkip } from './types';
+
+export interface PlanEnv {
+  ops: FileOpsPort;
+  now: () => number;
+  newId: () => string;
+  /** The most that one plan moves, and the most that is looked at. */
+  maxMoves: number;
+  maxLooked: number;
+  /** The rules of the user, for the strategy of the rules: as they are right now. */
+  rules: readonly DownloadRule[];
+}
+
+const byName = (a: string, b: string): number => {
+  const x = a.toLowerCase();
+  const y = b.toLowerCase();
+  return x < y ? -1 : x > y ? 1 : a < b ? -1 : a > b ? 1 : 0;
+};
+
+/** The path of a folder that is `parts` deep in `root`, or null when a name in it is no name or the path is too long. */
+function folderPath(root: string, parts: readonly string[]): string | null {
+  let path = root;
+  for (const part of parts) {
+    const next = childPath(path, part);
+    if (next === null) return null;
+    path = next;
+  }
+  return pathFits(path) ? path : null;
+}
+
+interface Place {
+  exists: boolean;
+  /** A folder that can hold files: one that is there and is a folder, or one that is not there and will be made. */
+  usable: boolean;
+  /** What is in it, in lower case. */
+  taken: Set<string>;
+}
+
+export async function makeOrganizePlan(
+  env: PlanEnv,
+  root: string,
+  rootReal: string,
+  strategy: Strategy,
+  signal: AbortSignal,
+): Promise<FilePlan | 'stopped' | 'unreadable'> {
+  const { ops } = env;
+  const rootName = win32.basename(root);
+  const names = await ops.names(root);
+  if (names === null) return 'unreadable';
+
+  const now = env.now();
+  const looked = [...names].sort(byName).slice(0, env.maxLooked);
+  const skips: PlanSkip[] = [];
+  const candidates: { name: string; facts: FileFacts; bucket: string[] }[] = [];
+  const spelled = new Map<string, string>();
+  for (const name of looked) {
+    if (signal.aborted) return 'stopped';
+    const facts = await ops.facts(win32.join(root, name));
+    const why = whyLeft(name, facts, now);
+    if (why !== null || facts === null) {
+      skips.push({ name, why: why ?? 'unreadable' });
+      continue;
+    }
+    // A folder that two rules spell in two ways is one folder, under the spelling that was met first.
+    const bucket = bucketOf(strategy, name, facts.modifiedAt, rootName, env.rules).map((part) => {
+      const known = spelled.get(part.toLowerCase());
+      if (known !== undefined) return known;
+      spelled.set(part.toLowerCase(), part);
+      return part;
+    });
+    candidates.push({ name, facts, bucket });
+  }
+
+  // Each folder that files would go to: whether it is there, whether it can hold files, and what is in it, so that no name is taken twice.
+  const places = new Map<string, Place>();
+  const placeOf = async (parts: readonly string[]): Promise<Place> => {
+    const id = parts.join('\\').toLowerCase();
+    const known = places.get(id);
+    if (known !== undefined) return known;
+    const path = folderPath(root, parts);
+    let place: Place = { exists: false, usable: path !== null, taken: new Set() };
+    if (path !== null) {
+      const facts = await ops.facts(path);
+      if (facts !== null) {
+        const content = facts.kind === 'folder' ? await ops.names(path) : null;
+        place = {
+          exists: true,
+          usable: content !== null,
+          taken: new Set((content ?? []).map((entry) => entry.toLowerCase())),
+        };
+      }
+    }
+    places.set(id, place);
+    return place;
+  };
+
+  const moves: PlanMove[] = [];
+  const counts = new Map<string, number>();
+  let capped = names.length > env.maxLooked;
+  for (const candidate of candidates) {
+    if (signal.aborted) return 'stopped';
+    if (moves.length >= env.maxMoves) {
+      capped = true;
+      break;
+    }
+    // The folder of the first name, and then the one in it: a folder that is a file or a link holds nothing, and neither does one that is inside such a folder.
+    let place: Place = { exists: true, usable: true, taken: new Set() };
+    for (let depth = 1; depth <= candidate.bucket.length && place.usable; depth += 1) {
+      place = await placeOf(candidate.bucket.slice(0, depth));
+    }
+    const folder = candidate.bucket.join('\\');
+    const destination = place.usable ? folderPath(root, candidate.bucket) : null;
+    if (destination === null) {
+      skips.push({ name: candidate.name, why: place.usable ? 'name' : 'place' });
+      continue;
+    }
+    const free = uniqueName(candidate.name, place.taken);
+    const to = free === null ? null : childPath(destination, free);
+    if (free === null || to === null) {
+      skips.push({ name: candidate.name, why: 'name' });
+      continue;
+    }
+    place.taken.add(free.toLowerCase());
+    counts.set(folder, (counts.get(folder) ?? 0) + 1);
+    moves.push({
+      from: win32.join(root, candidate.name),
+      to,
+      folder,
+      was: {
+        id: candidate.facts.id,
+        sizeBytes: candidate.facts.sizeBytes,
+        modifiedAt: candidate.facts.modifiedAt,
+      },
+    });
+  }
+
+  return {
+    id: env.newId(),
+    kind: 'organize',
+    strategy: STRATEGY_WORDS[strategy],
+    root,
+    rootReal,
+    moves,
+    folders: [...counts].map(([name, count]) => ({
+      name,
+      exists: places.get(name.toLowerCase())?.exists === true,
+      count,
+    })),
+    ...tallySkips(skips),
+    looked: looked.length,
+    capped,
+    createdAt: now,
+  };
+}

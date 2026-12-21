@@ -6,13 +6,16 @@ import type { DoctorCollectors } from '../hive/doctor/ports';
 import { type Gap, type GapCode, type GapPart, type Reading } from '@shared/hive/doctor/readings';
 import type { PowerShellRunner, PowerShellScript, ScriptArgs } from '../system/powershell';
 import { SystemError } from '../system/types';
-import { parseHealth, parsePrograms } from './replies';
+import { parseHealth, parseNetwork, parsePrograms } from './replies';
 
 /** How long the processors and the processes are watched: long enough that a percentage means something, short enough to be waited for. */
 export const SAMPLE_MS = 1000;
 /** The longest that a helper may take (PowerShell takes a while to start, and the first use of a helper compiles what it uses): one that takes longer is stuck. */
 const HEALTH_TIMEOUT_MS = 25_000;
 const PROGRAMS_TIMEOUT_MS = 30_000;
+const NETWORK_TIMEOUT_MS = 25_000;
+/** The internet checks take longer: the router is asked four times, a name is looked up for up to five seconds and a page is fetched for up to as long. */
+const INTERNET_TIMEOUT_MS = 45_000;
 
 export interface CollectorOptions {
   runner: PowerShellRunner;
@@ -79,6 +82,16 @@ export function createCollectors(options: CollectorOptions): DoctorCollectors {
         { SampleMs: SAMPLE_MS, SkipPid: selfPid },
         PROGRAMS_TIMEOUT_MS,
         parsePrograms,
+        signal,
+      ),
+    network: (signal, options) =>
+      read(
+        'network',
+        'doctor-network',
+        // The internet checks are asked for by name and by number, and never by default: the helper makes them only when it is told to.
+        { Probe: options.probes ? 1 : 0 },
+        options.probes ? INTERNET_TIMEOUT_MS : NETWORK_TIMEOUT_MS,
+        (data, at) => parseNetwork(data, at, { probes: options.probes }),
         signal,
       ),
   };

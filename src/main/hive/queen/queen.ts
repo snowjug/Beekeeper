@@ -9,7 +9,12 @@ import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import type { EngineState } from '@shared/hive/drive';
 import { wantsAction } from '@shared/hive/intent';
 import { isTaskFinished } from '@shared/hive/task';
-import { BUILTIN_ROLES, toolNamesOf } from '@shared/hive/agents/roles';
+import {
+  BUILTIN_ROLES,
+  mayRunBeside,
+  toolNamesOf,
+  type AgentRole,
+} from '@shared/hive/agents/roles';
 import type { Workflow } from '@shared/hive/workflow';
 import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
@@ -22,7 +27,7 @@ import type { DesktopPort, EngineStart, ScreenTextPort } from '../drive/ports';
 import type { WindowProbe } from '../drive/windows';
 import type { WindowReader } from '../ui/reader';
 import { sleep } from '../drive/sleep';
-import { DELEGATE, delegateTool } from '../agents/delegate';
+import { DELEGATE, DELEGATE_MANY, delegateManyTool, delegateTool } from '../agents/delegate';
 import { AgentRuntime } from '../agents/runtime';
 import { IdleRelease } from '../drive/idle';
 import { TakeoverWatch } from '../drive/takeover';
@@ -32,8 +37,9 @@ import { COMMAND_TOOLS } from '../tools/commandTools';
 import { createToolRunner } from '../tools/executor';
 import type { ToolFamily } from '../tools/family';
 import { createFileTools } from '../tools/fileTools';
+import type { HiveTool } from '../tools/types';
 import type { FilePort, HandlerPort, MailPort } from '../tools/ports';
-import { Toolbox } from '../tools/toolbox';
+import { Toolbox, type ToolScope } from '../tools/toolbox';
 import { budgetFromSettings } from './budget';
 import { StillTakenOver, TaskManager, type StartResult, type TaskGate } from './manager';
 import type { RollbackRegistry } from '../../guardian/rollback';
@@ -268,14 +274,34 @@ export function createQueen(deps: QueenDeps): Queen {
       family.tools.map((tool): [string, ToolFamily] => [tool.name, family]),
     ),
   );
+  // The tools that a bee may be given: the commands, the file tools and what the families bring. Which of them a bee has is what its kits name, and nothing else.
+  const beeTools = [
+    ...COMMAND_TOOLS,
+    ...fileTools.tools,
+    ...families.flatMap((family) => family.tools),
+  ];
+  // Whether a tool is offered right now: as its family says, to the Queen and to a bee alike, so that a switch in Settings takes effect on the very next call.
+  const offered = (tool: HiveTool, scope: ToolScope): boolean =>
+    familyOfTool.get(tool.name)?.visible?.(tool, scope) ?? true;
   // The bees that she may hand a part of a task to: every role that has tools to work with (or none to need: the Memory Bee, and only where there is a memory to read).
-  const beeTools = [...COMMAND_TOOLS, ...fileTools.tools];
   const beeRoles = BUILTIN_ROLES.filter((role) => {
     if (role.id === 'memory') return deps.memory !== undefined;
     const names = toolNamesOf(role);
     return names.length === 0 || names.some((name) => beeTools.some((tool) => tool.name === name));
   });
+  // The bees that can be asked for at this moment: one whose tools are all switched off is not told to her, and is refused when she asks for it all the same.
+  const beesNow = (): AgentRole[] =>
+    beeRoles.filter((role) => {
+      const names = toolNamesOf(role);
+      return (
+        names.length === 0 ||
+        beeTools.some((tool) => names.includes(tool.name) && offered(tool, {}))
+      );
+    });
   const team = beeRoles.length === 0 ? null : delegateTool(beeRoles);
+  // Two or three parts at the same time, for the bees that look and change nothing: the tool is there only when there is such a bee.
+  const alongside = beeRoles.filter(mayRunBeside);
+  const teamAtOnce = alongside.length === 0 ? null : delegateManyTool(alongside);
   // She hands parts over only while she plans tasks and the user let the bees help: asked at every look-up, so that the switch takes effect on the very next call.
   const teamOn = (): boolean => {
     const { ai } = deps.settings();
@@ -288,15 +314,15 @@ export function createQueen(deps: QueenDeps): Queen {
       ...(screen?.tools ?? []),
       askUserTool,
       ...(team === null ? [] : [team]),
+      ...(teamAtOnce === null ? [] : [teamAtOnce]),
       ...families.flatMap((family) => family.tools),
     ],
     {
       // The tools for the screen are the way out when no other tool can do a step: they are not even shown until
       // the task has asked for them (use_screen) and the user allowed it.
       visible: (tool, scope) => {
-        if (tool.name === DELEGATE) return teamOn();
-        const family = familyOfTool.get(tool.name);
-        if (family !== undefined) return family.visible?.(tool, scope) ?? true;
+        if (tool.name === DELEGATE || tool.name === DELEGATE_MANY) return teamOn();
+        if (familyOfTool.has(tool.name)) return offered(tool, scope);
         if (screen === null || !screenTools.has(tool.name)) return true;
         if (!screenAllowed()) return false;
         // The way in is shown until it has been taken, and the tools it opens only after that.
@@ -349,8 +375,9 @@ export function createQueen(deps: QueenDeps): Queen {
           kit: (role) => {
             const names = new Set(toolNamesOf(role));
             const tools = beeTools.filter((tool) => names.has(tool.name));
-            if (names.size > 0 && tools.length === 0) return null;
-            const bag = new Toolbox(tools);
+            // A role whose tools are not there, or are all switched off now, cannot be had.
+            if (names.size > 0 && !tools.some((tool) => offered(tool, {}))) return null;
+            const bag = new Toolbox(tools, { visible: offered });
             return { toolbox: bag, runTool: runnerFor(bag) };
           },
           roles: () => beeRoles,
@@ -379,7 +406,7 @@ export function createQueen(deps: QueenDeps): Queen {
         screen: screenAllowed(),
         guide: guided(),
         reading: screenTools.has('read_window'),
-        team: teamOn() ? beeRoles : [],
+        team: teamOn() ? beesNow() : [],
       });
     },
     budget: () => budgetFromSettings(deps.settings().ai),
@@ -527,7 +554,9 @@ export function createQueen(deps: QueenDeps): Queen {
       // She is off until the user turns her on, and she needs a model that can call tools: without one the
       // request keeps going the way it always did (a streamed answer, or a web search).
       takes: (text) =>
-        deps.settings().ai.agentEnabled && wantsAction(text) && deps.chat.isAvailable(PLAN_OPTIONS),
+        deps.settings().ai.agentEnabled &&
+        (wantsAction(text) || families.some((family) => family.takes?.(text) === true)) &&
+        deps.chat.isAvailable(PLAN_OPTIONS),
       start: (text) => {
         const result = manager.start(text);
         if (result.ok) rememberEngineState(result.view.id);

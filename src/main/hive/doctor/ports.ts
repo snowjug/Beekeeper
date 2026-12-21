@@ -2,13 +2,24 @@
  * What the doctor needs of the PC: ports, so that everything that decides is tested against fakes and the real ones are thin adapters over Windows (see
  * `src/main/doctor`). Nothing in `src/main/hive` imports an adapter. Every call takes the signal of the work that asked: a stop ends it wherever it is.
  */
-import type { HealthReading, ProgramReading, Reading } from '@shared/hive/doctor/readings';
+import type {
+  HealthReading,
+  NetworkReading,
+  ProgramReading,
+  Reading,
+} from '@shared/hive/doctor/readings';
 
 export interface DoctorCollectors {
   /** How the PC is doing: the processors, the memory, the disks, how long it has been on. A part that cannot be read is null in the reading, and a reading that cannot be made is a gap. It never throws what the PC said. */
   health(signal: AbortSignal): Promise<Reading<HealthReading>>;
   /** Which programs use the PC, grouped by the file that they run from, the heaviest first. The same promise as above. */
   programs(signal: AbortSignal): Promise<Reading<ProgramReading>>;
+  /**
+   * How the PC is connected: which adapters are up and what each has, what Windows itself says that the PC reaches, and whether a proxy is set. What Windows already knows:
+   * nothing is sent to anyone. With `probes` the reading also asks the router to answer, looks up the name of a Microsoft test address and fetches a small page of it: a
+   * reading that was not asked to make them never does, and says none (`probes: null`). The same promise as above.
+   */
+  network(signal: AbortSignal, options: { probes: boolean }): Promise<Reading<NetworkReading>>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */

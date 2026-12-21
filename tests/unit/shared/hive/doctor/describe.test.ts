@@ -4,6 +4,7 @@ import {
   describeDiagnosis,
   describeGap,
   describeNoCheck,
+  describeNotTested,
   describeRefusal,
   headlineOf,
 } from '@shared/hive/doctor/describe';
@@ -174,6 +175,10 @@ describe('the words of a check', () => {
   it('says why no check was made', () => {
     expect(describeNoCheck('off')).toMatch(/switched off.*Settings > Doctor/);
     expect(describeNoCheck('stopped')).toMatch(/stopped/);
+    // The internet checks ask a Microsoft address, and are made only when the user switched them on: when they are not, it is said that nothing was sent.
+    expect(describeNoCheck('internet-off')).toBe(
+      'The internet checks are switched off, so nothing was sent and nothing was read. They can be switched on in Settings > Doctor.',
+    );
   });
 
   property('is plain, whatever the findings, and never says what is not there', (random) => {
@@ -197,6 +202,140 @@ describe('the words of a check', () => {
       expect(words).not.toMatch(/[\p{Cc}\p{Cf}](?<!\n)/u);
     }
     expect(said.speech).not.toMatch(/%|\b(?:mem|cpu|prog)\./);
+  });
+});
+
+describe('the words of a check of the network', () => {
+  const offline: Finding = {
+    id: 'net-offline',
+    rule: 'net-offline',
+    severity: 'problem',
+    title: 'This PC is not connected to a network',
+    summary:
+      'No network adapter is connected. Wi-Fi is off or not joined to a network: turn it on, check that airplane mode is off, and pick your network in the Wi-Fi menu of the taskbar.',
+    spoken: 'This PC is not connected to a network. Turn Wi-Fi on and pick your network.',
+    evidence: ['net.adapters', 'net.verdict'],
+    fixes: [],
+  };
+  const records = [
+    {
+      id: 'net.adapters',
+      kind: 'network',
+      label: 'Network adapters',
+      value: 'Wi-Fi not connected',
+      at: 1,
+    },
+    {
+      id: 'net.verdict',
+      kind: 'network',
+      label: 'What Windows says of the connection',
+      value: 'there is no connection',
+      at: 1,
+    },
+    { id: 'net.proxy', kind: 'network', label: 'Proxy', value: 'none', at: 1 },
+  ] as const;
+  const network = (patch: Partial<Diagnosis> = {}): Diagnosis =>
+    diagnosis({ findings: [offline], evidence: [...records], proposals: [], ...patch });
+
+  it('is headed as a check of the network, and offers no fix', () => {
+    expect(describeDiagnosis(network(), 'network').text).toBe(
+      [
+        'Network check: 1 problem.',
+        '',
+        '1. Problem: This PC is not connected to a network. No network adapter is connected. Wi-Fi is off or not joined to a network: turn it on, check that airplane mode is off, and pick your network in the Wi-Fi menu of the taskbar.',
+        '   Evidence: net.adapters, net.verdict.',
+        '',
+        'Evidence:',
+        '- net.adapters: Network adapters: Wi-Fi not connected',
+        '- net.verdict: What Windows says of the connection: there is no connection',
+        '- net.proxy: Proxy: none',
+      ].join('\n'),
+    );
+  });
+
+  it('says that nothing looks wrong, with what was looked at and not the figures of the PC', () => {
+    const said = describeDiagnosis(
+      network({
+        findings: [],
+        evidence: [
+          ...records,
+          { id: 'mem.used', kind: 'metric', label: 'Memory in use', value: '93%', at: 1 },
+        ],
+      }),
+      'network',
+    );
+    expect(said.text.split('\n').slice(0, 6)).toEqual([
+      'Network check: nothing looks wrong.',
+      '',
+      'Network adapters: Wi-Fi not connected.',
+      'What Windows says of the connection: there is no connection.',
+      'Proxy: none.',
+      '',
+    ]);
+    expect(said.note).toBe('nothing looks wrong');
+    expect(said.speech).toBe('Nothing looks wrong with the network right now.');
+  });
+
+  it('does not call a network fine that it could not read, and says about the network in speech', () => {
+    const said = describeDiagnosis(
+      network({
+        findings: [],
+        evidence: [],
+        gaps: [{ part: 'network', code: 'timeout' }],
+      }),
+      'network',
+    );
+    expect(said.text).toBe(
+      [
+        'Network check: I could not read everything.',
+        '',
+        'Could not read: the network (it took too long).',
+      ].join('\n'),
+    );
+    expect(said.speech).toBe('I could not read everything about the network.');
+  });
+
+  it('is said the same for a voice as the finding says it', () => {
+    expect(describeDiagnosis(network(), 'network').speech).toBe(offline.spoken);
+  });
+
+  it('keeps the words of a check of the PC when no subject is given', () => {
+    expect(describeDiagnosis(diagnosis()).text).toBe(describeDiagnosis(diagnosis(), 'pc').text);
+    expect(describeDiagnosis(diagnosis()).text.startsWith('PC check: ')).toBe(true);
+  });
+
+  it('is headed as a check of the internet when it is one, with the records of the checks as the figures, and speaks of the connection', () => {
+    const probe = {
+      id: 'net.lookup',
+      kind: 'probe',
+      label: 'Looking up a Microsoft test name',
+      value: 'found in 24 ms',
+      at: 1,
+    } as const;
+    const said = describeDiagnosis(
+      network({ findings: [], evidence: [...records, probe] }),
+      'internet',
+    );
+    expect(said.text.split('\n').slice(0, 7)).toEqual([
+      'Internet check: nothing looks wrong.',
+      '',
+      'Network adapters: Wi-Fi not connected.',
+      'What Windows says of the connection: there is no connection.',
+      'Proxy: none.',
+      'Looking up a Microsoft test name: found in 24 ms.',
+      '',
+    ]);
+    expect(said.speech).toBe('Nothing looks wrong with the internet connection right now.');
+  });
+
+  it('says what a check of the network did not look at: the internet itself, and how to have it looked at', () => {
+    expect(describeNotTested(true)).toBe(
+      'Not tested by this check: the internet itself. The tool test_internet tests it.',
+    );
+    expect(describeNotTested(false)).toMatch(
+      /^Not tested: the internet itself\. The internet checks are switched off; the user can switch them on in Settings > Doctor/,
+    );
+    expect(describeNotTested(false)).toContain('Nothing of the user is sent.');
   });
 });
 

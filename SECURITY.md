@@ -560,6 +560,25 @@ architecture is built around "renderers cannot do anything the main process has 
   the doctor picked by a figure is not a program that you named. The audit log says what kind of step
   it was in fixed words and never names the program. What was found is kept in memory for the task and forgotten when it ends, when the doctor is switched off and
   when Beekeeper ends.
+- **The check of the network says words and numbers, and sends nothing.** `resources/scripts/doctor-network.ps1` reads what Windows already knows (the network interfaces of
+  .NET, the answer of the network list manager that Windows keeps for its own icon, and the proxy values of the user in the registry) and, told `-Probe 0` (what it is told, unless the
+  user switched the internet checks on), sends no packet and no request. It takes no argument but that one (a number that is 0 or 1; anything else is refused), and what it prints is a
+  word of a closed list for each thing (the kind of adapter, whether it has an address that a network gave, a way out, whose name servers it uses, what Windows says that it reaches, the
+  kind of proxy) and a speed: the name of an adapter, the name of a network, an address, the name of a server and the text of a proxy setting are read to be told apart and are never
+  printed, and the schema that holds the reply has no field that could carry them (a field that is not named makes the reply no reading). It is the same step kind (`system.inspect`) and
+  the same permission as the rest of the doctor's looks, takes no argument from a model and cannot be pointed at a host.
+- **The internet checks ask one address, and only when the user switched them on.** The setting `doctor.internetChecks` is off by default and is a switch of its own on the Doctor page.
+  Only with it on does the tool `test_internet` exist (it is asked of the planner's toolbox at every look-up, so the switch takes effect on the very next call, and it ends the checks that
+  are under way); the check of the network never makes them, whatever the switch says, and the service judges a reading by none of what it says of the internet when it was not asked for
+  it (a reply that has the findings of the checks when `-Probe 0` was given is no reading). `test_internet` is a look on the internet for Guardian (`info.lookup`, the same kind as the
+  weather and the dictionary: never asked, except that a task that read something that could lead it is asked first, with the address in the question), has no argument, and is the Queen's
+  alone: the Doctor Bee, which may not use the internet, is not given it. The helper asks the router of this PC (a ping, four times: it never leaves the network of the user), the name of
+  `www.msftconnecttest.com` through the resolver of the PC, and, only when the name was found, `GET http://www.msftconnecttest.com/connecttest.txt`: the address is written in the
+  script and is no parameter (the functions that make the checks take it as a parameter of their own so that the tests can ask a server of the machine, and only the script calls them,
+  with its constants, which a test holds to the one address). The request follows no redirect, sends no credentials, no cookie and no referrer, announces itself as "Beekeeper PC doctor
+  (connection check)", is held to five seconds, reads at most 256 bytes and prints none of them: only whether they were the words that the page holds ("ok"), something else or a redirect
+  ("portal", which is what the sign-in page of a public network does), an error ("failed") or too slow ("timeout"). What the helper prints is counts, times and those words: no address that
+  answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -855,6 +874,27 @@ architecture is built around "renderers cannot do anything the main process has 
   ("show me where the File menu is"), nor of a search of the web ("search for pictures of cats"). The history keeps what was
   asked and the first line of the answer ("Found 3 matches. PDF files named "taxes", in Downloads."), never a name of a file.
   Read-only mode lets the search through (it changes nothing) and refuses "open N". Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): sorting the files of a folder.** It is off until you turn on its own switch (Settings > Tools > Organize files and folders; the switch of the search
+  does not turn it on). One engine (`src/main/hive/tools/files/changes/engine.ts`) makes the plan, applies it and undoes it, and everything that moves a file goes through it
+  (the bar's "organize my downloads" today; the tools of a task will), so that no way in can leave a rule out. Only the folders that you keep your documents in, never a place that
+  Guardian protects (looked at by its name and by where it really is, so that a link cannot give it a second name) and never a drive that is not of this PC. Only the files that are
+  directly in the folder (what is in a folder was put there on purpose); never a link, a file that Windows keeps out of sight (the hidden or system attribute, a dot or `~$` at the
+  start), a file that is only in the cloud (reading it would download it), one with more than one name, one that is still being downloaded or changed in the last minute, or one
+  whose name Windows would refuse. A folder that files go to is looked at as it is (a link, or a file of that name, takes nothing, and a folder that is not where it should be at the
+  moment of the move is left alone), and its name comes from a table of kinds of file or from a date, never from a word that a person or a model wrote. **Nothing is replaced, copied
+  or deleted**: a file is moved with Windows' `MoveFileExW` with no flag (Node's `rename` replaces, and is not used), a name that is taken gets " (2)", and a move that would have to
+  copy (another volume) is not made. A file is looked at again right before it is moved, and moved only if it is the same file (the volume and the index that the file system gives
+  it, and not only its name), with the same size and date; whatever turned up after the plan was made is left alone. The plan is a value that is kept for ten minutes (five at most),
+  for the one who asked, and used once; only one change runs at a time. Before the first move, what will be done is written to the audit log ("no audit, no action") and to the record
+  that lets it be undone (every move as `planned`, saved as it goes and at the end, so that a change that was cut off by a power failure can still be undone from what the disk says);
+  when either cannot be written nothing is moved. The emergency stop, and every reason to hold (the switch turned off, Guardian's permission to use files, read-only mode), end the
+  run between two files, and a hold that goes away does not use up a plan. Undo is only for you (there is no tool of a model for it), is held to the same rules, is written to the
+  audit log first, and puts a file back only if it is the file that was moved (by its identity) and its old place is empty; what it cannot put back stays where it is, and the folders
+  that the change made are taken away only when empty. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 sorts and 30
+  days, and in a private session in memory only. The audit log gets the number of files and the name of the folder, never the name of a file (and no words in a private session); what the
+  bar says is written from the plan and the answers of the engine, a name of a file is in a code span and never markup, and what the disk said (an error message) is never shown. What it
+  does not do: it does not watch a folder (nothing moves without a preview and a yes), it does not move files between drives, it does not sort the folders that are inside the folder,
+  and it does not read the contents of a file. Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.
@@ -902,6 +942,46 @@ architecture is built around "renderers cannot do anything the main process has 
   What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: a bee
   does not work the screen yet (no screen tool is in any bee's kit), the bees do not run beside each other, and a bee's answer is data for the Queen to weigh and not proof
   that the thing was done.
+- **The tools of the families reach a bee only through its kits, and the one fix of the PC doctor is the Queen's (AG-06).** The PC doctor and the tools of this PC are families of
+  tools that other parts of the app hand to the Queen. A tool is in a bee's hands only when a kit names it (`src/shared/hive/agents/kits.ts`: deny by default, and a test fails
+  for a tool that is in no kit, not the planner's own and not listed as the Queen's alone), and the switch of its family is asked at every look-up, in the bee's toolbox as in
+  the Queen's, so a bee cannot call what was switched off. The **Doctor Bee** has one tool, the doctor's check, which asks for the one permission that it needs ("What runs on
+  this PC", asked in the bee's name) and is held to the kind of step "look at what runs on this PC", at the lowest risk and with no internet; the fix, which closes programs
+  (a high risk, a critical one when forced), is the Queen's alone (`QUEEN_ONLY_TOOLS`), and the gate would refuse it to the bee even if the tool were in its hands (tested). The
+  offers of the doctor belong to the request (`taskScope` takes the first task of it), so that what the bee found is what the Queen may put to you, in a question made from the
+  offer as before and not from any word of a model; each reading replaces the offers of the earlier one, and they are let go when the request ends. What the bees of a task
+  changed is part of what the task changed for the register of what can be put back (`undoTask` and `forgetTask` take a task and the tasks of its bees, and not another task
+  whose id only begins alike).
+- **The Guardian Bee can only say no, in words that are ours, and the gate does not trust what it says (AG-08).** `src/main/guardian/review.ts` is the contract and
+  `src/main/hive/agents/reviewer.ts` the model. The gate asks it only about a step that the policy (and the limits of the agent) let through or ask about: a refusal is never put to
+  it, so it cannot turn a no into a yes, and a yes from it changes nothing. What it may say is a closed list (`REVIEW_REASONS`: not asked for, injected, unsafe), taken from one
+  strict JSON object of at most 400 characters; anything else (words, a second object, an unknown reason, extra fields) is no answer, and the gate checks the shape again whatever the
+  reviewer returned. No word of the model is kept or shown: the refusal is a decision code of ours with a fixed sentence, which is what the card, the audit log and the planner hold.
+  The request and the step go in as data, each in a block named by a random string that nothing in them can close (the lookalikes are defused and hidden characters are taken
+  out), and what is in them is cut to its gist (the end of a long request is kept, where the user's changes are); at worst a step that carries an injection makes the Guardian Bee
+  refuse a step, which is the safe way to fail. The gate holds it to a time (eight seconds, and a stop) whatever it is, tells it to stop at both, and when it cannot be had goes on as
+  without it and writes that to the audit log once for the task, unless the user switched on "Do nothing the Guardian Bee could not look at" (`guardianReviewRequired`): then the step
+  that it was to look at is refused (`review-unavailable`) and nobody is asked. The step is decided again after the look, so that a stop, read-only mode or a rule that came meanwhile wins over a
+  yes. It asks the models that the user set up, held to the same settings as the planner ("Keep questions on this PC", the spending limit, and the memories: when a model of the
+  task was given them, what it is asked carries them (`memoryDerived`), so that it goes only to a model that may have them). It is asked only when there are the user's words to hold
+  the step against: a task of a workflow, which the user approved as a whole, has none.
+- **What a bee found is passed on by name, as data, and never to a bee that goes on the internet if it was found on this PC (AG-10, AG-12).** `src/main/hive/agents/context.ts` keeps
+  the answers of the bees of one run of the Queen (`TaskContext`, made by `forRun`): at most eight, as plain words cut to 1,500 characters and cleaned of what a person cannot see,
+  in memory, gone with the task and never written down. `delegate` takes up to three names (`inputs`, each of the shape `scout-1`, checked against a pattern and looked up, and
+  used for nothing else), and a bee is given the answer that a name stands for in a block that its own task made (a random boundary, the same scan for orders as for any text that
+  a bee reads, a finding taints the whole request) under words that say that it is data; what a bee that was stopped had not finished saying is not kept. The rule that keeps what
+  is learned outside apart from what is known on this PC (no bee has both kits) holds here too, in code: a bee whose role has the internet is given only what a bee that has it found
+  (`mayRead`), so the Scout Bee cannot be handed the Worker Bee's file names or the Memory Bee's memories whatever the Queen asks, and the refusal is in words of ours and says nothing
+  of what was found. Nothing is passed unless the Queen names it, and nothing outside the task can be named.
+- **Bees work at the same time only when they look and change nothing, and a call is checked whole before any of them begins (AG-11).** `delegate_many` hands two or three parts over (the
+  schema takes no fewer and no more, and the same part schema as `delegate`). `mayRunBeside` (a ceiling of "look only" and no screen kit) is the rule, held in the runtime and not only in
+  what the tool offers: one desktop and one mouse, so a bee that changes things on the PC or works the screen is refused beside another, whatever the Queen's model sends. Every part is
+  planned first, with everything that `delegate` checks (the switch, the bee, the permissions, the answers named for it, the parts left, the time, the tool calls), and the parts
+  before it in the call counted as spent; one that cannot be handed over refuses the call, and nothing has begun, none of the notes has been looked at and nothing is counted. The tool calls that
+  are left are shared between the parts (each gets an equal part of what is left, less what the earlier ones were given), so that together they never take more than the task has, and one
+  call is made at a time, whichever of the two tools: nobody is handed a part while others work on theirs. Each bee is a task of its own for Guardian (its own id, its own limits, a copy
+  of the permissions, the tree of the request: one question to the user at a time, taint and privacy for all), a stop reaches each, a bee that fails does not take down the others, and the
+  step of the Queen tells how each went in words of ours. The time of the task stops counting only while every bee that works waits for the user, and starts again as soon as one goes on.
 
 ## Dependencies
 

@@ -122,7 +122,23 @@ describe('the bees', () => {
       worker: false,
       scout: true,
       memory: true,
+      doctor: true,
     });
+  });
+
+  it('give the Doctor Bee the one tool that looks at the PC and the permission for it, and nothing that changes anything: the fix is the Queen’s', () => {
+    const doctor = roleOf('doctor');
+    if (doctor === undefined) throw new Error('no doctor');
+    expect(toolNamesOf(doctor)).toEqual(['check_pc']);
+    expect(limitsOf(doctor)).toEqual({
+      name: 'Doctor Bee',
+      ceiling: 'observe',
+      kinds: ['system.inspect'],
+      capabilities: ['diagnostics'],
+      network: false,
+    });
+    expect(limitsOf(doctor).kinds).not.toContain('app.close');
+    expect(limitsOf(doctor).kinds).not.toContain('app.forceClose');
   });
 
   it('have plain words of ours for what they are told and what they are called, and a budget that is bounded', () => {

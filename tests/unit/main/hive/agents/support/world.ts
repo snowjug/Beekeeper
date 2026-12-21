@@ -56,9 +56,50 @@ export const asks = (name: string, args: unknown, id = `call-${name}`): readonly
   { type: 'done', reason: 'tool-calls' },
 ];
 
-/** What the model does the next time that it is asked: events (or a function that makes them from the request), a failure, or nothing until it is stopped. */
+/** A turn that is answered only when something that the test holds has happened: the model waits for `after`, and then says `events`. */
+export interface GatedTurn {
+  after: Promise<unknown>;
+  events: readonly RunEvent[];
+}
+
+/** What the model does the next time that it is asked: events (or a function that makes them from the request, or a turn that waits), a failure, or nothing until it is stopped. */
 export type Turn =
-  readonly RunEvent[] | ((request: ChatRequest) => readonly RunEvent[]) | Error | 'hang';
+  | readonly RunEvent[]
+  | GatedTurn
+  | ((request: ChatRequest) => readonly RunEvent[] | GatedTurn)
+  | Error
+  | 'hang';
+
+/**
+ * Turns for bees that ask at the same time: each is answered from a queue of its own, found by the words that tell it what it is ("scout"), or by that and a word of the note that it was
+ * given ("scout:Paris"), whatever the order in which they ask, so that a test says what each bee does and not who asks first. `enough` turns are made, the same dispatcher each; a queue
+ * that runs dry is an error of the test.
+ */
+export function perBee(queues: Readonly<Record<string, readonly Turn[]>>, enough = 24): Turn[] {
+  const rest = new Map(Object.entries(queues).map(([key, turns]) => [key, [...turns]]));
+  const dispatch = (request: ChatRequest): readonly RunEvent[] | GatedTurn => {
+    const system = textOf(request.messages[0]);
+    const briefing = textOf(request.messages[2]);
+    const matches = [...rest.keys()].filter((key) => {
+      const [role = '', needle] = key.split(':');
+      return (
+        system.includes(`You are the ${titleOf(role)} Bee.`) &&
+        (needle === undefined || briefing.includes(needle))
+      );
+    });
+    // The more exact key first: a queue for a note is before the queue for the whole role.
+    const key = matches.find((candidate) => candidate.includes(':')) ?? matches[0];
+    const next = key === undefined ? undefined : rest.get(key)?.shift();
+    if (next === undefined) throw new Error(`no turn is left for the bee that asked (${key})`);
+    if (typeof next === 'function' || next instanceof Error || next === 'hang') {
+      throw new Error('a turn of a bee that asks at the same time must be events or a gated turn');
+    }
+    return next;
+  };
+  return Array.from({ length: enough }, () => dispatch);
+}
+
+const titleOf = (id: string): string => `${id.charAt(0).toUpperCase()}${id.slice(1)}`;
 
 export interface WorldOptions {
   guardian?: Partial<GuardianSettings>;
@@ -114,7 +155,13 @@ export function scriptedModel(turns: readonly Turn[] | undefined) {
       yield { type: 'provider', info: MODEL };
       // The runner says that it gave the memories, when the request carries them and the provider may have them.
       if (request.memory !== undefined) yield { type: 'memory', info: MODEL, included: true };
-      yield* typeof turn === 'function' ? turn(request) : turn;
+      const said = typeof turn === 'function' ? turn(request) : turn;
+      if ('after' in said) {
+        await said.after;
+        yield* said.events;
+      } else {
+        yield* said;
+      }
     },
   };
   return { model, requests, optionsSeen, aborted };
@@ -269,11 +316,26 @@ export function agentWorld(options: WorldOptions = {}) {
       flags.delegated += 1;
     },
   };
-  const delegate = runtime.forRun(run);
-  const ask = (bee: string, note: string, id = `delegate-${counter}`): ToolCall => ({
+  const handlers = runtime.handlersFor(run);
+  const delegate = handlers.delegate;
+  const many = handlers.delegateMany;
+  const askMany = (
+    jobs: ReadonlyArray<{ bee: string; note: string; inputs?: readonly string[] }>,
+    id = `many-${counter}`,
+  ): ToolCall => ({
+    id,
+    name: 'delegate_many',
+    arguments: JSON.stringify({ jobs }),
+  });
+  const ask = (
+    bee: string,
+    note: string,
+    id = `delegate-${counter}`,
+    inputs?: readonly string[],
+  ): ToolCall => ({
     id,
     name: 'delegate',
-    arguments: JSON.stringify({ bee, note }),
+    arguments: JSON.stringify({ bee, note, ...(inputs === undefined ? {} : { inputs }) }),
   });
   const entries = (): AuditEntry[] => audit.recent(500).reverse();
   const of = (taskId: string): AuditEntry[] => entries().filter((entry) => entry.taskId === taskId);
@@ -288,7 +350,9 @@ export function agentWorld(options: WorldOptions = {}) {
     runtime,
     run,
     delegate,
+    many,
     ask,
+    askMany,
     root,
     events,
     requests,

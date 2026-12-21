@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { TaskView } from '@shared/hive/task';
-import { asks, says, textOf } from './support/world';
+import { asks, perBee, says, textOf } from './support/world';
 import { queenWorld } from './support/queen';
 
 // The done-when of the phase: a task is split between at least three bees, and the card shows each step of each of them as it happens. The Queen, the planner, the manager, the runtime of the
@@ -190,6 +190,171 @@ describe('a task that is not split', () => {
     expect(view.state).toBe('succeeded');
     expect(view.agents).toBeUndefined();
     expect(view.steps.map((step) => step.agent)).toEqual([undefined]);
+  });
+});
+
+describe('a part that depends on an earlier part', () => {
+  it('is handed the answer of the earlier bee by its name, exactly as it was said, and the Queen is told the name', async () => {
+    const w = queenWorld({
+      turns: [
+        asks('delegate', { bee: 'scout', note: 'Find the weather in Paris for today.' }),
+        asks('get_weather', { place: 'Paris' }),
+        says('Paris is 18 degrees and partly cloudy.'),
+        asks(
+          'delegate',
+          {
+            bee: 'worker',
+            note: 'Set a reminder at 8:00 that says what the weather is.',
+            inputs: ['scout-1'],
+          },
+          'call-2',
+        ),
+        asks('set_reminder', { text: 'Weather: 18 degrees', at: '2026-11-11T08:00:00' }),
+        says('The reminder is set.'),
+        says('The weather is 18 degrees and the reminder is set for 8:00.'),
+      ],
+    });
+
+    const view = await w.say('Check the weather in Paris and remind me about it at 8:00.');
+
+    expect(view.state).toBe('succeeded');
+    expect(view.agents?.map((agent) => [agent.id, agent.state])).toEqual([
+      ['scout-1', 'done'],
+      ['worker-1', 'done'],
+    ]);
+    // The Queen was told the name of the first answer, and the Worker Bee is given what the Scout Bee said, in a block of its own.
+    expect(textOf(w.requests[3]?.messages.at(-1))).toContain('Its answer is called scout-1.');
+    const briefing = textOf(w.requests[4]?.messages[2]);
+    expect(briefing).toContain('Paris is 18 degrees and partly cloudy.');
+    expect(briefing).toContain('label="the answer of the Scout Bee"');
+    expect(textOf(w.requests[0]?.messages[0])).toContain('name that answer in "inputs"');
+  });
+
+  it('is refused for a bee that goes on the internet when the answer is what another bee found on this PC, and the Queen is told so', async () => {
+    const w = queenWorld({
+      turns: [
+        asks('delegate', { bee: 'worker', note: 'List my timers.' }),
+        says('You have no timers.'),
+        asks(
+          'delegate',
+          { bee: 'scout', note: 'Look up the weather where the user is.', inputs: ['worker-1'] },
+          'call-2',
+        ),
+        says('I will look it up myself.'),
+      ],
+    });
+
+    const view = await w.say('What is the weather where I am?');
+
+    expect(view.steps.map((step) => [step.agent ?? 'queen', step.state])).toEqual([
+      ['queen', 'done'],
+      ['queen', 'refused'],
+    ]);
+    expect(textOf(w.requests[3]?.messages.at(-1))).toContain('works with the internet');
+    expect(view.agents?.map((agent) => agent.id)).toEqual(['worker-1']);
+  });
+});
+
+describe('parts that work at the same time', () => {
+  it('are handed over together by the Queen, and the card shows both bees at work, each step tagged with its bee, and her one step with the answer of each', async () => {
+    const w = queenWorld({
+      turns: [
+        asks('delegate_many', {
+          jobs: [
+            { bee: 'scout', note: 'Find the weather in Paris.' },
+            { bee: 'scout', note: 'Find the weather in Rome.' },
+          ],
+        }),
+        ...perBee(
+          {
+            'scout:Paris': [asks('get_weather', { place: 'Paris' }), says('Paris is 18 degrees.')],
+            'scout:Rome': [asks('get_weather', { place: 'Rome' }), says('Rome is 24 degrees.')],
+          },
+          4,
+        ),
+        says('Paris is 18 degrees and Rome is 24.'),
+      ],
+    });
+
+    const view = await w.say('Compare the weather in Paris and in Rome.');
+
+    expect(view.state).toBe('succeeded');
+    expect(view.answer).toBe('Paris is 18 degrees and Rome is 24.');
+    expect(view.agents?.map((agent) => [agent.id, agent.state, agent.steps])).toEqual([
+      ['scout-1', 'done', 1],
+      ['scout-2', 'done', 1],
+    ]);
+    expect(
+      view.steps
+        .filter((step) => step.agent === undefined)
+        .map((step) => [step.tool, step.summary]),
+    ).toEqual([['delegate many', '2 bees finished']]);
+    expect(
+      view.steps
+        .filter((step) => step.agent !== undefined)
+        .map((step) => step.agent)
+        .sort(),
+    ).toEqual(['scout-1', 'scout-2']);
+    // While they worked, the card said what the Queen was doing, in words of ours, and showed both bees at work.
+    const live = w.views.find(
+      (one) => one.agents?.filter((bee) => bee.state === 'working').length === 2,
+    );
+    expect(live?.steps.find((step) => step.agent === undefined)?.summary).toBe(
+      'Handing parts to bees\u2026',
+    );
+    // What she was told is each answer under its name.
+    const told = textOf(w.requests.at(-1)?.messages.at(-1));
+    expect(told).toContain('Its answer is called scout-1.');
+    expect(told).toContain('Its answer is called scout-2.');
+    expect(JSON.stringify(w.views)).not.toContain('Find the weather in Paris.');
+  });
+
+  it('are told to the Queen with the tool for them, and only while the bees help, and the prompt says which bees may work together', async () => {
+    const on = queenWorld({ turns: [says('Done.')] });
+    await on.say('Hello');
+    expect(on.requests[0]?.tools?.map((tool) => tool.name)).toContain('delegate_many');
+    expect(textOf(on.requests[0]?.messages[0])).toContain('delegate_many');
+    expect(textOf(on.requests[0]?.messages[0])).toContain('always works alone');
+    // The bees that she may name for the parts that run together are those that change nothing: the Worker Bee is for her to hand over alone.
+    const beesOf = (tool: string): string =>
+      JSON.stringify(on.requests[0]?.tools?.find((one) => one.name === tool)?.parameters);
+    expect(beesOf('delegate_many')).toContain('"scout"');
+    expect(beesOf('delegate_many')).not.toContain('"worker"');
+    expect(beesOf('delegate')).toContain('"worker"');
+
+    const off = queenWorld({
+      settings: { ai: { agentTeamEnabled: false } },
+      turns: [says('Done.')],
+    });
+    await off.say('Hello');
+    expect(off.requests[0]?.tools?.map((tool) => tool.name)).not.toContain('delegate_many');
+    expect(textOf(off.requests[0]?.messages[0])).not.toContain('delegate_many');
+  });
+
+  it('are refused for a bee that changes things on this PC, and the Queen hands it over alone instead', async () => {
+    const w = queenWorld({
+      turns: [
+        asks('delegate_many', {
+          jobs: [
+            { bee: 'scout', note: 'Find the weather in Paris.' },
+            { bee: 'worker', note: 'Set an alarm for 7:30.' },
+          ],
+        }),
+        asks('delegate', { bee: 'worker', note: 'Set an alarm for 7:30.' }, 'call-2'),
+        asks('set_alarm', { at: '2026-11-11T07:30:00' }),
+        says('The alarm is set.'),
+        says('The alarm is set for 7:30.'),
+      ],
+    });
+
+    const view = await w.say('Check the weather in Paris and set an alarm for 7:30.');
+
+    expect(view.state).toBe('succeeded');
+    expect(view.steps.filter((step) => step.agent === undefined).map((step) => step.state)).toEqual(
+      ['refused', 'done'],
+    );
+    expect(textOf(w.requests[1]?.messages.at(-1))).toContain('The Worker Bee works alone');
+    expect(view.agents?.map((agent) => agent.id)).toEqual(['worker-1']);
   });
 });
 

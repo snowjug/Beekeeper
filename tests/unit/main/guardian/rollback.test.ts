@@ -488,4 +488,48 @@ describe('putting back everything that a task changed', () => {
     registry.forgetTask('a');
     expect(registry.list().map((view) => view.taskId)).toEqual(['b']);
   });
+
+  it('counts what the bees of a task changed as the task’s own, from the last change to the first, and leaves a task whose id only begins alike', async () => {
+    const order: string[] = [];
+    const { registry } = harness({
+      handlers: () => ({
+        'note-added': {
+          verify: () => Promise.resolve('as-left'),
+          undo: (data) => {
+            order.push(data.noteId);
+            return Promise.resolve();
+          },
+        },
+      }),
+    });
+    registry.record({ kind: 'note-added', data: { noteId: 'queen' }, taskId: 'run-1' });
+    registry.record({ kind: 'note-added', data: { noteId: 'bee' }, taskId: 'run-1/worker-1' });
+    registry.record({ kind: 'note-added', data: { noteId: 'near' }, taskId: 'run-10' });
+    registry.record({
+      kind: 'note-added',
+      data: { noteId: 'near-bee' },
+      taskId: 'run-10/worker-1',
+    });
+    const results = await registry.undoTask('run-1');
+    expect(results.map((result) => result.ok)).toEqual([true, true]);
+    expect(order).toEqual(['bee', 'queen']);
+    expect(
+      registry
+        .list()
+        .filter((view) => view.state === 'ready')
+        .map((view) => view.taskId),
+    ).toEqual(['run-10/worker-1', 'run-10']);
+  });
+
+  it('forgets what the bees of a task changed with the task, and what one bee changed does not take the task’s own with it', () => {
+    const { registry } = harness();
+    registry.record({ kind: 'volume', data: VOLUME, taskId: 'a' });
+    registry.record({ kind: 'volume', data: VOLUME, taskId: 'a/worker-1' });
+    registry.record({ kind: 'volume', data: VOLUME, taskId: 'ab' });
+    registry.forgetTask('a/worker-1');
+    expect(registry.list().map((view) => view.taskId)).toEqual(['ab', 'a']);
+    registry.record({ kind: 'volume', data: VOLUME, taskId: 'a/worker-2' });
+    registry.forgetTask('a');
+    expect(registry.list().map((view) => view.taskId)).toEqual(['ab']);
+  });
 });

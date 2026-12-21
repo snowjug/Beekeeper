@@ -1,0 +1,344 @@
+/**
+ * What the user is told about changing files: what would be done (before anything is), what was done, and why nothing was. The words are written here from the plan and the
+ * answers of the engine, never from what a task or a page said; a name of a file is shown as a code span, as the search shows it, so that it cannot become a link or a heading.
+ */
+import type { Card, CardAction, TextCard } from '@shared/cards';
+import { statusCard } from '../../../../commands/lib/status';
+import type { RunContext } from '../../../../commands/types';
+import { codeSpan, shownText } from '../present';
+import type { ApplyOutcome, HoldReason, PlanOutcome, UndoOutcome } from './engine';
+import type { FilePlan, SkipReason } from './types';
+
+const plural = (count: number, one: string, many = `${one}s`): string =>
+  `${String(count)} ${count === 1 ? one : many}`;
+
+/** What is not done, and what to do about it, when something holds changes back. */
+export function heldCard(ctx: RunContext, held: HoldReason): Card {
+  switch (held) {
+    case 'off':
+      return statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'settings',
+        title: 'Organizing files is off',
+        detail:
+          'Turn it on in Settings > Tools. It sorts the files of one of your folders into folders of it, after it has shown you what it would do and you said yes.',
+      });
+    case 'denied':
+      return statusCard(ctx, {
+        tone: 'warning',
+        icon: 'lock',
+        title: 'Using your files is off',
+        detail: "You turned off Beekeeper's permission to use files in Settings > Guardian.",
+      });
+    case 'read-only':
+      return statusCard(ctx, {
+        tone: 'warning',
+        icon: 'lock',
+        title: 'Read-only mode is on',
+        detail:
+          'Nothing is changed while it is on, so no file was moved. You can turn it off in Settings > Guardian.',
+      });
+  }
+}
+
+/** Why there is no plan. `folders` are the names of the folders that can be sorted. */
+export function planRefusalCard(
+  ctx: RunContext,
+  outcome: Extract<PlanOutcome, { ok: false }>,
+  folders: readonly string[],
+): Card {
+  switch (outcome.reason) {
+    case 'held':
+      return heldCard(ctx, outcome.held ?? 'off');
+    case 'no-such-folder':
+      return statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'search',
+        title: "I don't sort that folder",
+        detail: `I sort ${folders.length > 0 ? folders.join(', ') : 'the folders of your documents'}.`,
+      });
+    case 'no-rules':
+      return statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'settings',
+        title: 'You have no rules yet',
+        detail:
+          'Add them in Settings > Tools: a folder, and the kinds of file or the words in a name that go to it.',
+      });
+    case 'rules-elsewhere':
+      return statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'info',
+        title: 'Your rules are for Downloads',
+        detail:
+          'The rules that you wrote sort your Downloads folder. Say "organize my downloads by my rules".',
+      });
+    case 'protected':
+      return statusCard(ctx, {
+        tone: 'warning',
+        icon: 'lock',
+        title: 'That folder is protected',
+        detail: 'Beekeeper keeps its hands off it (Settings > Guardian).',
+      });
+    case 'not-local':
+      return statusCard(ctx, {
+        tone: 'warning',
+        icon: 'warning',
+        title: 'That folder is not on this PC',
+        detail: 'It is on a network drive. I only change the files of folders on this PC.',
+      });
+    case 'stopped':
+      return statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'stop',
+        title: 'Stopped',
+        detail: 'Nothing was changed.',
+      });
+    case 'unreadable':
+      return statusCard(ctx, {
+        tone: 'warning',
+        icon: 'warning',
+        title: 'I could not read that folder',
+        detail: 'It may have moved, or Windows would not let me look in it. Nothing was changed.',
+      });
+  }
+}
+
+const SKIP_WORDS: Readonly<Record<SkipReason, readonly [string, string]>> = {
+  folder: ['folder', 'folders'],
+  link: ['link', 'links'],
+  hidden: ['hidden file', 'hidden files'],
+  placeholder: ['file that is only in the cloud', 'files that are only in the cloud'],
+  downloading: ['file that is still downloading', 'files that are still downloading'],
+  recent: ['file changed a moment ago', 'files changed a moment ago'],
+  linked: ['file with more than one name', 'files with more than one name'],
+  name: ['file whose name Windows would refuse', 'files whose names Windows would refuse'],
+  place: [
+    'file whose folder is taken by something else',
+    'files whose folder is taken by something else',
+  ],
+  unreadable: ['thing that could not be read', 'things that could not be read'],
+};
+
+/** What is left where it is, in words: "3 folders, 2 hidden files". */
+export function leftWords(counts: FilePlan['skippedCount']): string {
+  const parts = (Object.keys(SKIP_WORDS) as SkipReason[]).flatMap((reason) => {
+    const count = counts[reason] ?? 0;
+    const [one, many] = SKIP_WORDS[reason];
+    return count === 0 ? [] : [`${String(count)} ${count === 1 ? one : many}`];
+  });
+  return parts.join(', ');
+}
+
+/** The names that a line of the preview lists of one folder, and how many more there are. */
+const NAMES_PER_FOLDER = 4;
+const MAX_FOLDER_LINES = 14;
+
+function nameOf(path: string): string {
+  return shownText(path.split(/[\\/]/).at(-1) ?? path, 60);
+}
+
+/** What would be done, as the user reads it: a line for each folder that files would go to, with a few of the names. */
+export function planLines(plan: FilePlan): string {
+  const byFolder = new Map<string, string[]>();
+  for (const move of plan.moves)
+    byFolder.set(move.folder, [...(byFolder.get(move.folder) ?? []), nameOf(move.from)]);
+  const ordered = [...plan.folders].sort(
+    (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+  );
+  const lines = ordered.slice(0, MAX_FOLDER_LINES).map((folder) => {
+    const names = byFolder.get(folder.name) ?? [];
+    const shown = names.slice(0, NAMES_PER_FOLDER).map((name) => codeSpan(name));
+    const more = names.length - shown.length;
+    const list = more > 0 ? `${shown.join(', ')} and ${String(more)} more` : shown.join(', ');
+    return `- **${shownText(folder.name, 60)}** \u00b7 ${plural(folder.count, 'file')}${folder.exists ? '' : ' \u00b7 new folder'}: ${list}`;
+  });
+  const hidden = ordered.length - MAX_FOLDER_LINES;
+  if (hidden > 0) lines.push(`- and ${plural(hidden, 'more folder')}`);
+  return lines.join('\n');
+}
+
+/** The cards that show a plan before anything is done: what it comes to, and what each folder would get. */
+export function previewCards(ctx: RunContext, plan: FilePlan): Card[] {
+  const rootName = shownText(plan.root.split(/[\\/]/).at(-1) ?? plan.root, 60);
+  const left = leftWords(plan.skippedCount);
+  const detail = [
+    `${plural(plan.moves.length, 'file')} into ${plural(plan.folders.length, 'folder')}.`,
+    left === '' ? '' : `Left where they are: ${left}.`,
+    plan.capped ? 'This is the first part of the folder: ask again for the rest.' : '',
+  ]
+    .filter((part) => part !== '')
+    .join(' ');
+  const list: TextCard = {
+    kind: 'text',
+    id: ctx.newId(),
+    createdAt: ctx.now.getTime(),
+    markdown: planLines(plan),
+  };
+  return [
+    statusCard(ctx, {
+      tone: 'neutral',
+      icon: 'app',
+      title: `Sort ${rootName} ${plan.strategy}`,
+      detail,
+    }),
+    list,
+  ];
+}
+
+/** The title and the words of the question that asks whether to do it. */
+export function questionWords(plan: FilePlan): { title: string; detail: string } {
+  const rootName = shownText(plan.root.split(/[\\/]/).at(-1) ?? plan.root, 60);
+  return {
+    title: `Move ${plural(plan.moves.length, 'file')} into ${plural(plan.folders.length, 'folder')} in ${rootName}?`,
+    detail: 'Nothing is replaced or deleted. Say "undo" afterwards to put them back.',
+  };
+}
+
+const UNDO: CardAction = { type: 'command', label: 'Undo', text: 'undo' };
+
+/** What was done, or why nothing was. */
+export function appliedCard(ctx: RunContext, outcome: ApplyOutcome, total: number): Card {
+  if (!outcome.ok) {
+    switch (outcome.reason) {
+      case 'held':
+        return heldCard(ctx, outcome.held ?? 'off');
+      case 'missing':
+      case 'expired':
+      case 'not-yours':
+        return statusCard(ctx, {
+          tone: 'warning',
+          icon: 'info',
+          title: 'That plan is out of date',
+          detail: 'Ask me again and I will look at the folder as it is now. Nothing was changed.',
+        });
+      case 'no-record':
+        return statusCard(ctx, {
+          tone: 'error',
+          icon: 'error',
+          title: 'I changed nothing',
+          detail:
+            'I could not write down what I was going to do: the record that lets you undo it, and the log of what Beekeeper does. Try again in a moment.',
+        });
+      case 'stopped':
+        return statusCard(ctx, {
+          tone: 'neutral',
+          icon: 'stop',
+          title: 'Stopped',
+          detail: 'Nothing was moved.',
+        });
+      case 'protected':
+      case 'not-local':
+      case 'not-a-folder':
+      case 'moved':
+        return statusCard(ctx, {
+          tone: 'warning',
+          icon: 'warning',
+          title: 'That folder is not as it was',
+          detail:
+            'It is protected now, not on this PC, or not where it was when I made the plan. Nothing was changed.',
+        });
+      case 'failed':
+        return statusCard(ctx, {
+          tone: 'error',
+          icon: 'error',
+          title: 'Something went wrong',
+          detail: 'Some files may have been moved: say "undo" to put back what was.',
+          actions: [UNDO],
+        });
+    }
+  }
+  const { moved, skipped, failed, stoppedBy } = outcome;
+  const stopped =
+    stoppedBy === null
+      ? ''
+      : stoppedBy === 'stop'
+        ? `I was stopped after ${String(moved)} of ${String(total)}.`
+        : `Changes were turned off, so I stopped after ${String(moved)} of ${String(total)}.`;
+  const rest = [
+    skipped > 0 && stoppedBy === null
+      ? `${plural(skipped, 'file')} changed since the preview and stayed where ${skipped === 1 ? 'it was' : 'they were'}.`
+      : '',
+    failed > 0
+      ? `${plural(failed, 'file')} could not be moved (a program has ${failed === 1 ? 'it' : 'them'} open, perhaps).`
+      : '',
+  ];
+  const detail = [moved > 0 ? 'Say "undo" to put them back.' : '', ...rest, stopped]
+    .filter((part) => part !== '')
+    .join(' ');
+  return statusCard(ctx, {
+    tone: moved === 0 ? 'warning' : 'success',
+    icon: 'check',
+    title: moved === 0 ? 'No file was moved' : `Moved ${plural(moved, 'file')}`,
+    ...(detail === '' ? {} : { detail }),
+    ...(moved > 0 ? { actions: [UNDO] } : {}),
+  });
+}
+
+/** What taking the last change back came to. */
+export function undoneCard(ctx: RunContext, outcome: UndoOutcome): Card {
+  if (!outcome.ok) {
+    switch (outcome.reason) {
+      case 'nothing':
+        return statusCard(ctx, {
+          tone: 'neutral',
+          icon: 'info',
+          title: 'There is nothing to undo',
+        });
+      case 'not-the-last':
+        return statusCard(ctx, {
+          tone: 'warning',
+          icon: 'info',
+          title: 'That is not the last change any more',
+          detail:
+            'Another change was made, or this one was put back, since you were asked. Nothing was put back: say "undo" to see the last change.',
+        });
+      case 'held':
+        return heldCard(ctx, outcome.held ?? 'off');
+      case 'stopped':
+        return statusCard(ctx, {
+          tone: 'neutral',
+          icon: 'stop',
+          title: 'Stopped',
+          detail: 'Nothing was moved.',
+        });
+      case 'no-record':
+        return statusCard(ctx, {
+          tone: 'error',
+          icon: 'error',
+          title: 'I changed nothing',
+          detail:
+            'I could not write down that I was going to put the files back, in the log of what Beekeeper does. Try again in a moment.',
+        });
+      case 'failed':
+        return statusCard(ctx, {
+          tone: 'error',
+          icon: 'error',
+          title: 'Something went wrong',
+          detail: 'Some files may have been put back. Say "undo" again to go on.',
+        });
+      default:
+        return statusCard(ctx, {
+          tone: 'warning',
+          icon: 'warning',
+          title: 'That folder is not as it was',
+          detail: 'It is protected now, not on this PC, or not where it was. Nothing was moved.',
+        });
+    }
+  }
+  const { restored, left, stoppedBy } = outcome;
+  const detail = [
+    left > 0
+      ? `${plural(left, 'file')} stayed where ${left === 1 ? 'it is' : 'they are'}: changed since, or the old place is taken.`
+      : '',
+    stoppedBy === null ? '' : 'I stopped early: say "undo" again to put back the rest.',
+  ]
+    .filter((part) => part !== '')
+    .join(' ');
+  return statusCard(ctx, {
+    tone: restored === 0 ? 'warning' : 'success',
+    icon: 'check',
+    title: restored === 0 ? 'No file was put back' : `Put back ${plural(restored, 'file')}`,
+    ...(detail === '' ? {} : { detail }),
+  });
+}

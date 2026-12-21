@@ -50,12 +50,14 @@ describe('PC doctor page', () => {
     ]) {
       expect(screen.getByText(title)).toBeInTheDocument();
     }
-    // The page does not promise what the doctor does not do: it says that it does not read files, the screen or what is typed.
+    // The page does not promise what the doctor does not do: it says that it does not read files, the screen, the names of networks or what is typed,
+    // and it says that the connection is something that it reads.
     expect(
       screen.getByText(
-        /does not read your files, your screen, your browsing or anything that you type/,
+        /does not read your files, your screen, your browsing, the name of your network, your addresses or anything that you type/,
       ),
     ).toBeInTheDocument();
+    expect(screen.getByText(/how this PC is connected to the network/)).toBeInTheDocument();
     expect(screen.getByText(/cloud it leaves this PC/)).toBeInTheDocument();
     // Nothing is said of a thing that is switched on while it is off.
     expect(screen.queryByText(/Tasks are off, so this does nothing yet/)).toBeNull();
@@ -81,6 +83,57 @@ describe('PC doctor page', () => {
     await userEvent.setup().click(toggle());
     expect(h.inputsOf('settings:update').map(asPatch)).toEqual([{ doctor: { enabled: false } }]);
     h.stop();
+  });
+
+  describe('the internet checks', () => {
+    const internet = () =>
+      screen.getByRole('switch', { name: 'Let the check test the internet too' });
+
+    it('are not offered while the doctor is off, and say nothing of themselves', async () => {
+      const { h } = await mount();
+      expect(
+        screen.queryByRole('switch', { name: 'Let the check test the internet too' }),
+      ).toBeNull();
+      h.stop();
+    });
+
+    it('are off when the doctor is turned on, and are one key of the same section when they are turned on', async () => {
+      const { h } = await mount((view) => {
+        view.doctor.enabled = true;
+      });
+      expect(internet()).not.toBeChecked();
+      await userEvent.setup().click(internet());
+      expect(h.inputsOf('settings:update').map(asPatch)).toEqual([
+        { doctor: { internetChecks: true } },
+      ]);
+      expect(h.main.view.doctor.internetChecks).toBe(true);
+      expect(internet()).toBeChecked();
+      expect(h.main.view.doctor.enabled).toBe(true);
+      h.stop();
+    });
+
+    it('turn off the same way, and say what they would ask before they are turned on: the router, one Microsoft address, nothing of yours', async () => {
+      const { h } = await mount((view) => {
+        view.doctor.enabled = true;
+        view.doctor.internetChecks = true;
+      });
+      expect(internet()).toBeChecked();
+      // The address is said where the switch is, and among what the doctor asks, and nowhere else.
+      expect(screen.getAllByText(/www\.msftconnecttest\.com/)).toHaveLength(2);
+      expect(screen.getByText(/nothing of yours is sent/i)).toBeInTheDocument();
+      await userEvent.setup().click(internet());
+      expect(h.inputsOf('settings:update').map(asPatch)).toEqual([
+        { doctor: { internetChecks: false } },
+      ]);
+      h.stop();
+    });
+
+    it('are said on the page among what the doctor asks, as nothing unless they are on', async () => {
+      const { h } = await mount();
+      expect(screen.getByText('What it asks on the internet')).toBeInTheDocument();
+      expect(screen.getByText(/Nothing, unless you switch on/)).toBeInTheDocument();
+      h.stop();
+    });
   });
 
   it('says that it does nothing while tasks are off, with the way to turn them on', async () => {

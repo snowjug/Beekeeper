@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
   formatBytes,
   formatDuration,
+  formatMillis,
   formatPercent,
+  formatSpeed,
   MAX_PROGRAM_NAME,
   plain,
   programName,
   slug,
   spokenBytes,
+  spokenSpeed,
 } from '@shared/hive/doctor/text';
 import { property, TROUBLE } from '../../../support/property';
 
@@ -165,5 +168,46 @@ describe('sizes, percentages and times', () => {
   it('does not make a time of what is not one', () => {
     expect(formatDuration(-5)).toBe('an unknown time');
     expect(formatDuration(Number.NaN)).toBe('an unknown time');
+  });
+
+  it.each([
+    [1, '1 Mbps', '1 megabit a second'],
+    [54, '54 Mbps', '54 megabits a second'],
+    [866.7, '867 Mbps', '867 megabits a second'],
+    [999.4, '999 Mbps', '999 megabits a second'],
+    [999.6, '1 Gbps', '1 gigabit a second'],
+    [1000, '1 Gbps', '1 gigabit a second'],
+    [2500, '2.5 Gbps', '2.5 gigabits a second'],
+    [10_000, '10 Gbps', '10 gigabits a second'],
+  ])('says a link of %d megabits as %s', (speed, written, spoken) => {
+    expect(formatSpeed(speed)).toBe(written);
+    expect(spokenSpeed(speed)).toBe(spoken);
+  });
+
+  it('does not make a speed of what is not one', () => {
+    for (const speed of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+      expect(formatSpeed(speed)).toBe('an unknown speed');
+      expect(spokenSpeed(speed)).toBe('an unknown speed');
+    }
+  });
+
+  it.each([
+    [0, '0 ms'],
+    [3, '3 ms'],
+    [24.4, '24 ms'],
+    [999.4, '999 ms'],
+    [999.6, '1 s'],
+    [1000, '1 s'],
+    [1540, '1.5 s'],
+    [5000, '5 s'],
+    [61_000, '61 s'],
+  ])('says %d milliseconds as %s', (milliseconds, words) => {
+    expect(formatMillis(milliseconds)).toBe(words);
+  });
+
+  it('does not make a time of what is not one, in milliseconds either', () => {
+    for (const milliseconds of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+      expect(formatMillis(milliseconds)).toBe('an unknown time');
+    }
   });
 });

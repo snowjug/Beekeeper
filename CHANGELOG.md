@@ -272,14 +272,26 @@ All notable changes to Beekeeper are documented here. The format follows
   what Windows keeps out of sight is never listed. A task of the Queen has the same search as the tool `search_files`, which asks Guardian in words that
   the code writes from the request. Search by what is inside a file is not built. Built and tested with a simulated disk, never run on Windows: see
   TO-02 in `docs/WINDOWS-VERIFICATION.md`.
-- **A new page, Settings > Tools, for the everyday tools of this PC** (one switch so far, for files; each tool has its own, and every one is off), and a
+- **Sort the files of a folder after a preview, and put them back (Settings > Tools > Organize files and folders, off until you turn it on).** Say or type "organize my downloads by
+  type" (or "by month", "by type and month", "tidy up my desktop"; "organize my files" asks which folder). Beekeeper looks at the files that are directly in Documents, Desktop,
+  Downloads or Pictures and shows what would go into which folder, what it would leave where it is and why, and moves nothing until you press **Move the files**. A file is moved only
+  if it is still the file that was looked at; none is replaced, copied or deleted (a name that is taken gets "(2)"); what Windows keeps out of sight, a file that is only in the
+  cloud, one that is still downloading or changed a moment ago, a link, a folder and a file with more than one name stay where they are. The result card has **Undo** ("undo that",
+  "put my files back"): every file that is still where the sorting put it goes back, and the folders that it made are removed when they are empty. What is about to be done is written
+  to the audit log and to a record on disk (`file-changes.json`: paths, sizes and dates; the last 20 sorts for 30 days; in memory only in a private session) before the first file is
+  moved, and when either cannot be written nothing is moved. The emergency stop and read-only mode end a sorting between two files. It keeps its own record and not the list of
+  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, the tools of the Queen for it, rules for Downloads, watching a folder.
+  Built and tested with a simulated disk; the parts that are Windows' own (the hidden attribute, a move that never replaces, a junction) have checks in
+  `tests/windows/tools/fileChanges.windows.test.ts`, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
+- **A new page, Settings > Tools, for the everyday tools of this PC** (two switches so far, one for looking for files and one for sorting them; each tool has its own, and every one is off), and a
   seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
   the network or the error log of this PC (the PC doctor's reads, which come in the next versions) needs its own permission, like the screen,
   the clipboard and the files: **Never**, **Ask for each task** (the default: one question at the start of a task, remembered for that task only)
   or **Always**. The question says that what is found is told to the AI model that plans the task. The plain figures that "system info" and
   "battery" give need none. The audit log records a change of it like the others.
-- **The PC doctor (Settings > Doctor, off until you turn it on).** When you say that your PC is slow, a task can check it (after Guardian has asked, once, for what
+- **The PC doctor (Settings > Doctor, off until you turn it on).** When you say that your PC is slow (a complaint or a question is no order, so the planner would not take it; while
+  the doctor is on it does, and with the doctor off it is answered in words as before), a task can check it (after Guardian has asked, once, for what
   runs on this PC) with two tools of the planner. It reads how busy the processors are, the memory in use, the room on your drives, how long it has been since a
   restart and which programs use the most (what each holds in memory, as Task Manager shows it under Memory, and its share of the processors), and says what looks
   wrong with the figures that it stands on: memory almost full, the processor busy, a drive almost full, a PC that was not restarted for weeks. Each finding names
@@ -290,6 +302,24 @@ All notable changes to Beekeeper are documented here. The format follows
   Windows itself, its security, the desktop and Beekeeper are never offered and never closed. Built and tested against fakes and, for the helper scripts, a real
   PowerShell 7 that is not Windows (the closing script was run against real processes, and leaves alone any process that is not the one that was measured); none of
   it has run on Windows: see DO-06, DO-12, DO-13 and DO-14 in `docs/WINDOWS-VERIFICATION.md`.
+- **The PC doctor checks the network too.** When you say that the internet is slow, the Wi-Fi is down or it keeps dropping (`my internet is slow`, `my wifi isn't working`, `no
+internet`, `is my internet working`), a task can check how the PC is connected, with a third tool of the planner (after the same question, once, for what runs on this PC). It
+  reads which of the real network adapters (Wi-Fi, Ethernet, a mobile modem: not a virtual switch, a tunnel or a Bluetooth link) are up and how fast, whether the network gave
+  each an address, whether it has a way out (a gateway) and a name server, what Windows itself says that the PC reaches (the internet, or only the local network) and whether a
+  proxy is set; and says what looks wrong with the evidence it stands on (`net.adapters`, `net.verdict`, `net.proxy`): not connected, no address from the network, connected but
+  not to the internet, no name server, a proxy that may be in the way, a slow Wi-Fi link or cable. It sends nothing over the network, changes nothing of it and offers no fix (it can
+  not change a network without administrator rights); the finding says in plain words what you can do (restart the router, turn Wi-Fi off and on, sign in to a public Wi-Fi, switch the
+  proxy off in Settings). It never says the name of an adapter or of a network, an address, the name of a server or the text of a proxy setting. Built and tested against fakes and a
+  real PowerShell 7 that is not Windows; none of it has run on Windows: see DO-03 in `docs/WINDOWS-VERIFICATION.md`.
+- **The PC doctor can test the internet too, if you switch it on (Settings > Doctor > "Let the check test the internet too", off until you do).** The check of the network reads what
+  Windows already knows and sends nothing; with this switch on, a fourth tool, `test_internet`, also asks your router to answer (a ping, which does not leave your network), looks up
+  the name of `www.msftconnecttest.com` (the address that Windows itself asks to tell whether it is online) and fetches one tiny page from it, and says where it stops: a router that
+  does not answer, names that cannot be looked up, a sign-in page in the way (a public Wi-Fi that wants you to sign in), an internet that cannot be reached, or a connection that is
+  slow (the router, the lookup, the page), each with its evidence (`net.router`, `net.lookup`, `net.fetch`) and what to try. A router that answers no ping but carries the traffic is
+  told as that, and is no finding. Microsoft sees this PC's internet address and the time, as it does for Windows itself; no cookie, no sign-in, nothing of yours is sent, no other
+  address is ever asked, and the page is not shown or kept. The tool is a look on the internet for Guardian, is gone on the very next call when you switch the checks off (and ends
+  one that is under way), and the check of the network never makes them. See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
+  real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
@@ -309,6 +339,35 @@ All notable changes to Beekeeper are documented here. The format follows
   stops them with the task, a pause and a change of the request reach them, and what they spend comes from the task's own steps and time. The task card lists the bees, with where
   each stands and how many steps it took, and tags each step with the bee that took it, as it happens. A task that handed a part over cannot be saved as a workflow. Unit-tested
   end to end with a scripted model and fakes (a task split between three bees), never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
+- **The Doctor Bee (AG-06).** With **Let bees help** and the PC doctor both on, the Queen may hand "why is my PC slow?" to a fourth bee, the **Doctor Bee**. It has one tool, the PC
+  doctor's check (the same look at what runs on the PC, asked of you first as "Doctor Bee: Let Beekeeper look at ..."), and says what it found, with the evidence and the
+  fixes that were offered by their ids. It changes nothing: a fix is put to you by the Queen, who is shown the offers that the bee's check made (they belong to the request),
+  with the question that is made from the offer as before. The bee is not offered while the doctor is off. The tools of the PC (the search for files) are now the Worker
+  Bee's too, while their own switch is on. What the bees of a task changed is part of what the task changed for its undo. Unit-tested end to end with a scripted model and a fake
+  PC, never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
+- **The Guardian Bee (AG-08).** Settings > AI > Tasks with several steps has a new choice, **Guardian Bee** (off): a second look at a step before Beekeeper asks you about it or
+  does it, by a quick language model that is shown your request and the step as data and that can only say no, for one of three reasons that are Beekeeper's own words (the step is
+  not part of what you asked for, it looks as if text that was read made it happen, it could do more harm than you meant). On "Steps that change something that matters" it looks at
+  what the policy rates medium or more (and at any change once something that was read gave orders), on "Every step" at all of them. It is asked after the policy and the limits of the
+  agent have said allow or ask, never about a step that was refused (so it cannot turn a no into a yes), and the step is decided again after the look, so that a stop or read-only
+  mode that came meanwhile wins over a yes. When it cannot be had (no model, a failure, an answer that is not a verdict, no answer in eight seconds) the step goes on as before and the
+  audit log says so once, unless you switched on **Do nothing the Guardian Bee could not look at**: then a step that it was to look at is refused instead (`review-unavailable`,
+  "the Guardian Bee could not be asked" on the card). A step that it said no to is refused before you are asked, written to the audit log with its reason (`vetoed-injected`,
+  `vetoed-not-asked`, `vetoed-unsafe`) and shown on the card as "the Guardian Bee said no": no word of its model reaches the card, the log or the planner. It is not asked about the
+  steps of a workflow, which you approved as a whole. Unit-tested with a scripted model, never run on Windows (see AG-08 in `docs/WINDOWS-VERIFICATION.md`).
+- **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
+  called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
+  its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
+  own words). An answer that was cut off by a stop is not kept, one that a bee could not finish is passed on as that, and what is kept is only the answers of this task (at most
+  eight, in memory, gone with the task). A bee that goes on the internet (the Scout Bee) is never given what a bee found on this PC (the Worker Bee's files and notes, the Doctor
+  Bee's findings, what the Memory Bee knows): the Queen is told so and puts what it needs in her own words. Unit-tested with a scripted model, never run on Windows.
+- **Bees that work at the same time (AG-11).** With **Let bees help** on, the Queen has a second tool, `delegate_many`, for two or three independent parts that only need something
+  looked up (the weather in two cities, what a word means and what a sum is): the Scout Bee, the Memory Bee and the Doctor Bee, which look and change nothing, work together and she
+  is given every answer, under its name, in the order of her parts. A bee that changes something on this PC (the Worker Bee) always works alone, because there is one desktop and
+  one mouse: a call that asks for it beside another bee is refused whole, in words of ours, and nothing begins. Every part is checked before any begins; the tool calls of the task
+  that are left are shared between the bees, so that together they never take more than the Queen has; each bee is a task of its own for Guardian under the limits of its role,
+  they ask you one at a time, and a stop stops them all. The task's time stops counting only while every bee that works waits for you. The card shows the bees at work together,
+  each step tagged with its bee. Unit-tested with a scripted model, never run on Windows.
 
 ### Changed
 

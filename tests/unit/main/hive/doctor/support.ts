@@ -4,8 +4,11 @@
  */
 import type { ProposalDraft } from '@shared/hive/doctor/fixes';
 import type {
+  AdapterReading,
   Gap,
   HealthReading,
+  NetworkReading,
+  ProbeReading,
   ProgramReading,
   ProgramUse,
   Reading,
@@ -159,12 +162,54 @@ export interface FakeWorld {
   fixes: FixPorts;
   /** What was asked of the fix port, in order. */
   closes: CloseRequest[];
-  /** Reads that were made, in order. */
+  /** Reads that were made, in order: "internet" is a reading of the network that was asked to make the internet checks. */
   reads: string[];
-  /** What the next health reading and program reading are, instead of the machine: a gap, or a reading made by the test. */
-  override: { health?: Reading<HealthReading>; programs?: Reading<ProgramReading> };
+  /** What each reading of the network was asked, in order. */
+  networkCalls: Array<{ probes: boolean }>;
+  /** What the next readings are, instead of the machine: a gap, or a reading made by the test. */
+  override: {
+    health?: Reading<HealthReading>;
+    programs?: Reading<ProgramReading>;
+    network?: Reading<NetworkReading>;
+  };
   /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
   closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
+}
+
+/** A Wi-Fi adapter that is joined, has an address and a router that gives the way out: what a PC that is online has. */
+export function adapter(overrides: Partial<AdapterReading> = {}): AdapterReading {
+  return {
+    kind: 'wifi',
+    up: true,
+    speedMbps: 866,
+    address: 'assigned',
+    gateway: true,
+    dns: 'router',
+    ...overrides,
+  };
+}
+
+/** The network of a PC that is online by Wi-Fi, and what a test changes of it. The internet checks were not made. */
+export function networkOf(overrides: Partial<NetworkReading> = {}, at = START): NetworkReading {
+  return {
+    at,
+    adapters: [adapter()],
+    connectivity: 'internet',
+    proxy: 'none',
+    probes: null,
+    gaps: [],
+    ...overrides,
+  };
+}
+
+/** What the internet checks find on a PC that is online: the router answers fast, a name is found at once and the page is the one that was expected. */
+export function probesOf(overrides: Partial<ProbeReading> = {}): ProbeReading {
+  return {
+    router: { sent: 4, lost: 0, ms: 3 },
+    lookup: { result: 'ok', ms: 24 },
+    fetch: { result: 'ok', ms: 83 },
+    ...overrides,
+  };
 }
 
 export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeWorld {
@@ -172,6 +217,7 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
     world: initial,
     closes: [],
     reads: [],
+    networkCalls: [],
     override: {},
     closeBehaviour: null,
     collectors: {
@@ -187,6 +233,14 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
         if (signal.aborted) return Promise.resolve(gap('programs', 'stopped'));
         return Promise.resolve(
           state.override.programs ?? { status: 'ok', data: programsOf(state.world, clock.now) },
+        );
+      },
+      network: (signal, options) => {
+        state.reads.push(options.probes ? 'internet' : 'network');
+        state.networkCalls.push({ probes: options.probes });
+        if (signal.aborted) return Promise.resolve(gap('network', 'stopped'));
+        return Promise.resolve(
+          state.override.network ?? { status: 'ok', data: networkOf({}, clock.now) },
         );
       },
     },
@@ -233,7 +287,7 @@ export interface Setup {
   service: DoctorService;
   world: FakeWorld;
   clock: FakeClock;
-  state: { enabled: boolean };
+  state: { enabled: boolean; internetChecks: boolean };
   sleeps: number[];
   logger: ReturnType<typeof createFakeLogger>;
 }
@@ -245,7 +299,7 @@ export function setup(
 ): Setup {
   const clock = new FakeClock();
   const world = fakeWorld(clock, initial);
-  const state = { enabled: true };
+  const state = { enabled: true, internetChecks: false };
   const sleeps: number[] = [];
   const logger = createFakeLogger();
   let counter = 0;
@@ -254,6 +308,7 @@ export function setup(
     fixes: world.fixes,
     policy,
     enabled: () => state.enabled,
+    internetChecks: () => state.internetChecks,
     now: clock.read,
     sleep:
       options.sleep ??
