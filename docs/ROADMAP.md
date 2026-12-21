@@ -32,8 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **63** built, **25** with a foundation, **50** planned.
-**179 requirements** in 11 pillars: **41** shipped, **66** built, **25** with a foundation, **47** planned.
+**179 requirements** in 11 pillars: **41** shipped, **67** built, **25** with a foundation, **46** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -42,20 +41,13 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveLive                     |          9 |        3 |             2 |          0 |      14 |
 | HiveMemory                   |          0 |        6 |             2 |          6 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
-| HiveDoctor                   |          0 |        5 |             4 |          8 |      17 |
-| HiveTools                    |          4 |        2 |             3 |         10 |      19 |
-| The Hive                     |          0 |        7 |             3 |          7 |      17 |
-| HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
-| AI model flexibility         |          3 |        7 |             1 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **63** |        **25** |     **50** | **179** |
 | HiveDoctor                   |          0 |        6 |             4 |          7 |      17 |
-| HiveTools                    |          4 |        1 |             3 |         11 |      19 |
+| HiveTools                    |          4 |        2 |             3 |         10 |      19 |
 | The Hive                     |          0 |       10 |             3 |          4 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        7 |             1 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **66** |        **25** |     **47** | **179** |
+| **All pillars**              |     **41** |   **67** |        **25** |     **46** | **179** |
 
 <!-- snapshot:end -->
 
