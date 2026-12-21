@@ -54,6 +54,14 @@ function callsOf(callee: string): string[][] {
   );
 }
 
+/** Whether a node is inside an argument of a call of this function. */
+function within(node: ts.Node, callee: string): boolean {
+  for (let up: ts.Node | undefined = node.parent; up !== undefined; up = up.parent) {
+    if (ts.isCallExpression(up) && up.expression.getText(app) === callee) return true;
+  }
+  return false;
+}
+
 describe('app.ts puts the memory in', () => {
   it('makes it once, in the folder of the user data, sealed by the cipher of Windows, and from the switch, read-only mode and the private session as they are when it is used', () => {
     const made = givenTo('createMemory');
@@ -116,6 +124,21 @@ describe('app.ts puts the memory in', () => {
     expect(runners[0]?.memoryAllowed).toMatch(/^memoryFilter\(/);
     expect(givenTo('memoryFilter')).toEqual([
       { memory: '() => settings.get().memory', isLive: '(block) => memory.isLive(block)' },
+    ]);
+  });
+
+  // c-adv 021346 F6 (P1): the memory looks at the switch and at the private session only when it is used, so a change that is undone before it is looked at again is missed, unless
+  // the one who changes it says so.
+  it('tells the memory of every start and end of a private session and of every change of its switch, so that a round trip between two looks at it is not missed (c-adv 021346 F6)', () => {
+    expect(callsOf('privateSession.onChange')).toEqual([['() => memory.modeChanged()']]);
+    const told = everyNode(app).filter(
+      (node): node is ts.IfStatement =>
+        ts.isIfStatement(node) &&
+        within(node, 'settings.onChange') &&
+        node.thenStatement.getText(app).includes('memory.modeChanged()'),
+    );
+    expect(told.map((node) => node.expression.getText(app))).toEqual([
+      'next.memory.enabled !== previous.memory.enabled',
     ]);
   });
 });

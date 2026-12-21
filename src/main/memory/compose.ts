@@ -68,6 +68,11 @@ export interface Memory {
    * was first given stays not good once the memory changed, whatever is given after it.
    */
   isLive: (block: string) => boolean;
+  /**
+   * The switch or the private session changed (told by whoever changes it): what was begun before is stale, also when the change was undone before the memory was looked
+   * at again, as a private session that began and ended is. See `MemoryStore.modeChanged`.
+   */
+  modeChanged: () => void;
   /** Answers the four channels of the page of the settings. */
   handle: (router: Pick<IpcRouter, 'handle'>) => void;
 }
@@ -114,6 +119,7 @@ export function createMemory(deps: MemoryDeps): Memory {
     },
     // The switch and the private session are in the epoch: a block that was made before either changed is not good.
     isLive: (block) => given.epoch === store.epoch && given.blocks.includes(block),
+    modeChanged: () => store.modeChanged(),
     handle: (router) => registerMemoryHandlers({ router, store }),
   };
 }

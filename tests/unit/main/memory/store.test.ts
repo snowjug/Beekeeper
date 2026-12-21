@@ -2003,6 +2003,39 @@ describe('MemoryStore: the generation', () => {
     await store.forget('memory-nothing', 1);
     expect(store.generation).toBe(start);
   });
+
+  // c-adv 021346 F6 (P1): the mode is looked at only when the memory is used, so a private session that began and ended (or the switch that was turned off and
+  // on) between two looks left everything as it was seen, and what was begun before it (a list, the words that "forget that" is about) stayed good. Whoever
+  // changes the mode says so, and every change that is told of counts, whether or not it was undone before the memory was looked at.
+  it('goes up for every change of the switch or of the private session that is told of, also for one that was undone before the memory was looked at', () => {
+    const { store, mode } = setup();
+    const start = store.generation;
+    mode.isPrivate = true;
+    store.modeChanged();
+    mode.isPrivate = false;
+    store.modeChanged();
+    expect(store.generation).toBe(start + 2);
+    mode.enabled = false;
+    store.modeChanged();
+    mode.enabled = true;
+    store.modeChanged();
+    expect(store.generation).toBe(start + 4);
+    expect(store.epoch).toBe(start + 4);
+  });
+
+  it('counts a change that is told of once, and not again when the memory is looked at after it', () => {
+    const { store, mode } = setup();
+    const start = store.generation;
+    mode.isPrivate = true;
+    store.modeChanged();
+    expect(store.generation).toBe(start + 1);
+    store.view();
+    store.mode();
+    expect(store.generation).toBe(start + 1);
+    // What is not told of is seen as before, against what was seen last.
+    mode.isPrivate = false;
+    expect(store.generation).toBe(start + 2);
+  });
 });
 
 // p5-code-review P0 #2: a forget that waits behind another change has not been made, and what it is about is not used meanwhile. The epoch goes up

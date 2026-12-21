@@ -342,6 +342,9 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
     now: Date.now,
   });
+  // The memory looks at the private session only when it is used, so a round trip between two looks (it began and it ended) would leave what was begun before it good
+  // (a list that was shown, "forget that", a block that was given to a planner): every start and every end of it is told to the memory.
+  privateSession.onChange(() => memory.modeChanged());
 
   const chat = createChatRunner({
     registry: createRegistry({
@@ -797,6 +800,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.general.theme !== previous.general.theme) nativeTheme.themeSource = next.general.theme;
     // Read-only mode began: what was waiting for a click or counting down is not done after it.
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
+    // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
+    if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     if (next.general.startWithWindows !== previous.general.startWithWindows) {

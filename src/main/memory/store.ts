@@ -132,6 +132,16 @@ export class MemoryStore implements MemoryStorePort {
     return { enabled: this.deps.enabled(), private: this.deps.isPrivate() };
   }
 
+  /**
+   * The switch or the private session changed, which whoever changes it says. The mode is looked at only when the memory is used, and a change that is undone
+   * before it is looked at again (a private session that began and ended, the switch turned off and on) leaves it as it was seen: what was begun before it (a
+   * list that was shown, the words that "forget that" is about, a block that was given) is stale all the same. Every change that is told of counts once.
+   */
+  modeChanged(): void {
+    this.changes += 1;
+    this.seen = { enabled: this.deps.enabled(), isPrivate: this.deps.isPrivate() };
+  }
+
   remember(
     text: string,
     kind: MemoryKind = 'fact',

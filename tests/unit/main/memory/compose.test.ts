@@ -648,6 +648,27 @@ describe('the memory as the application puts it together: whether a block that w
         return Promise.resolve();
       },
     ],
+    // c-adv 021346 F6: the memory is not looked at between the two changes, and the one that undoes the first leaves it as it was seen; what is told of is not missed.
+    [
+      'a private session began and ended, and the memory was not looked at between the two',
+      (made: Awaited<ReturnType<typeof gave>>) => {
+        made.state.isPrivate = true;
+        made.memory.modeChanged();
+        made.state.isPrivate = false;
+        made.memory.modeChanged();
+        return Promise.resolve();
+      },
+    ],
+    [
+      'the switch was turned off and on again, and the memory was not looked at between the two',
+      (made: Awaited<ReturnType<typeof gave>>) => {
+        made.state.enabled = false;
+        made.memory.modeChanged();
+        made.state.enabled = true;
+        made.memory.modeChanged();
+        return Promise.resolve();
+      },
+    ],
   ])('says no to a block that it gave once %s', async (_what, change) => {
     const made = await gave();
     await change(made);
@@ -1435,5 +1456,37 @@ describe('the memory as the application puts it together: an older copy of the f
       ok: true,
     });
     expect(titleOf(await say('remember that my fish is Finn'))).toBe('Remembered');
+  });
+});
+
+// c-adv 021346 F6 (P1): the mode (the switch, a private session) is looked at only when the memory is used, so a private session that began and ended between two looks left everything
+// as it was seen. Whoever changes it tells the memory (app.ts does, for the private session and for the switch), and what was begun before is not what "forget that" means after it.
+describe('the memory as the application puts it together: "forget that" after the mode went away and came back', () => {
+  it.each([
+    ['a private session began and ended', 'isPrivate', true],
+    ['the switch was turned off and on again', 'enabled', false],
+  ] as const)(
+    'forgets nothing when %s after the memory was kept, with the memory not looked at between the two',
+    async (_what, key, during) => {
+      const made = world();
+      made.state.enabled = true;
+      await made.say('remember that my cat is Mo');
+      const before = made.state[key];
+      made.state[key] = during;
+      made.memory.modeChanged();
+      made.state[key] = before;
+      made.memory.modeChanged();
+      const answer = await made.say('forget that');
+      expect(JSON.stringify(answer.cards)).not.toContain('Forgotten');
+      expect(made.memory.store.view().items.map((one) => one.text)).toEqual(['my cat is Mo']);
+    },
+  );
+
+  it('still forgets what was kept when nothing changed in between, so that the test above is about the change and not about "forget that"', async () => {
+    const made = world();
+    made.state.enabled = true;
+    await made.say('remember that my cat is Mo');
+    expect(titleOf(await made.say('forget that'))).toBe('Forgotten');
+    expect(made.memory.store.view().items).toEqual([]);
   });
 });
