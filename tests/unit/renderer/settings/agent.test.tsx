@@ -111,6 +111,47 @@ describe('Plan tasks', () => {
   });
 });
 
+describe('Let bees help', () => {
+  it('is not offered while tasks are not planned, and is off, with its own words, once they are', async () => {
+    const before = await mount();
+    expect(within(card()).queryByRole('switch', { name: 'Let bees help' })).toBeNull();
+    before.h.stop();
+    before.unmount();
+
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+    const toggle = within(card()).getByRole('switch', { name: 'Let bees help' });
+    expect(toggle).not.toBeChecked();
+    expect(within(card()).getByText(/Each bee has only the tools of its job/)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('is saved as that setting alone when it is switched on, and again when it is switched off', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(withAi({ llmProviders: [OLLAMA], agentEnabled: true }));
+    const toggle = within(card()).getByRole('switch', { name: 'Let bees help' });
+
+    await user.click(toggle);
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { agentTeamEnabled: true } }]),
+    );
+    expect(toggle).toBeChecked();
+
+    await user.click(toggle);
+    await waitFor(() => expect(h.inputsOf('settings:update')).toHaveLength(2));
+    expect(h.inputsOf('settings:update')[1]).toEqual({ ai: { agentTeamEnabled: false } });
+    h.stop();
+  });
+
+  it('can always be switched off, and says that it does nothing without planned tasks', async () => {
+    const { h } = await mount(
+      withAi({ llmProviders: [OLLAMA], agentEnabled: false, agentTeamEnabled: true }),
+    );
+    expect(within(card()).getByRole('switch', { name: 'Let bees help' })).toBeChecked();
+    expect(within(card()).getByText(/switch on “Plan tasks” too/)).toBeInTheDocument();
+    h.stop();
+  });
+});
+
 describe('The limits of a task', () => {
   it('lists the numbers of steps and minutes, marks the defaults, and saves the pick as one number', async () => {
     const user = userEvent.setup();

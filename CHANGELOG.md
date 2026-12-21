@@ -262,6 +262,16 @@ All notable changes to Beekeeper are documented here. The format follows
   of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends) and a change is
   good for an hour (a day for notes and timers). Moved files have the same register and no adapter yet: the organiser of files that comes with HiveTools will use
   it. Unit-tested with fakes and, for the effects, against a small simulated world; never run on Windows (see GU-18 in `docs/WINDOWS-VERIFICATION.md`).
+- **Bees: the Queen can hand a part of a task to the Worker Bee, the Scout Bee or the Memory Bee (AG-01, AG-02, AG-03, AG-05, AG-09, AG-13, AG-15).** Settings > AI > Tasks with
+  several steps has a new switch, **Let bees help** (off). With it on, the Queen may hand one part of a task at a time (six at most) to a bee and answers for the whole task
+  herself: the **Worker Bee** does things on this PC with the commands (apps, volume, brightness, timers, alarms, reminders, notes, files, mail drafts) up to a medium risk, the
+  **Scout Bee** looks up the weather, words, sums, units and the time and changes nothing, and the **Memory Bee** tells what the memories that you asked Beekeeper to keep say
+  about its part (it has no tool, and is not asked when none fits). Each bee has only the tools of its job, and Guardian holds it to its job for every step, in code and not by what
+  it was shown (a refusal is written to the audit log before anyone is asked); the question names the bee ("Worker Bee: Set an alarm ..."), the bees ask you one at a time, and
+  what you said no to is not asked again of another bee. What a bee reads taints the whole task, as it does the Queen's, a private session stays private for all of them, Esc
+  stops them with the task, a pause and a change of the request reach them, and what they spend comes from the task's own steps and time. The task card lists the bees, with where
+  each stands and how many steps it took, and tags each step with the bee that took it, as it happens. A task that handed a part over cannot be saved as a workflow. Unit-tested
+  end to end with a scripted model and fakes (a task split between three bees), never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 

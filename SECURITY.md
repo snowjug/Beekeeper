@@ -812,7 +812,22 @@ architecture is built around "renderers cannot do anything the main process has 
   keeps its own reason; and what the limits let through is decided by the policy exactly as for the Queen. The limits are made by the main process and copied and frozen
   when the task of the agent begins (a model or a window cannot widen them), they combine only by narrowing (the lower ceiling, the kinds that both allow, the
   permissions that both have), and the permissions that you gave to a task are copied to the tasks that it hands steps to and never shared. A question of an agent says
-  which one asks, in words of Beekeeper's own (the name of its role), and not in words that a model wrote.
+  which one asks, in words of Beekeeper's own (the name of its role), and not in words that a model wrote; the question about a permission is put whole, with the name in front.
+- **The Queen hands a part of a task to a bee through a tool that she answers herself, and a bee is made in one place (AG-09).** `src/main/hive/agents/runtime.ts` is the only
+  place where a bee is made, so that what must hold for every bee is held in code and not asked of a model: the switch (Settings > AI > Let bees help, off) is asked again at
+  every call, so a bee cannot be asked for once it was switched off; only the Queen hands parts over (a bee has no `delegate` and no `ask_user`, so there is no depth and no crowd:
+  six parts at most in a task, one at a time); a bee is a task of the same request for Guardian (the tree, the limits of its role, a copy of what you allowed, an id of its role
+  in the audit log and fixed words for what it was handed); its toolbox and its runner are its own (the tools of the kits of its role: the executor holds the toolbox that it was
+  made with, so a bee that was only shown fewer tools could still call the others), and the gate would refuse the rest. What the model of a bee is told is the request as you said
+  it (with what you changed in it) and then a note of the planning model, of at most 600 characters and framed as a note that does not widen the request; the note is looked at for
+  orders before it is handed on, as everything that a model writes may be, and a finding taints the whole request. What a bee answers comes back inside an untrusted block that
+  is scanned (a finding taints the whole request, which the Queen's next step and every bee's ask about), cut to 1,500 characters, with how it went in fixed words. A bee ends
+  cleanly: its signal is aborted before its task ends, a stop of the Queen's task is a stop of the bee and the emergency stop reaches it by itself, a pause holds it where it
+  holds her, the changes that you make to the request reach it, what it spends is spent from the Queen's budget (its tool calls from the same pool, its time never past what is
+  left of hers) and the time that it waits for you is not the task's. A task that handed a part over keeps nothing for the draft of a workflow, which would leave the part out.
+  What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: a bee
+  does not work the screen yet (no screen tool is in any bee's kit), the bees do not run beside each other, and a bee's answer is data for the Queen to weigh and not proof
+  that the thing was done.
 
 ## Dependencies
 
