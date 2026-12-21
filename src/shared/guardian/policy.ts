@@ -63,6 +63,11 @@ export const GuardianSchema = z.object({
   autonomy: z.enum(AUTONOMY_LEVELS).default('ask'),
   /** Observe and answer, never act (also blocks the agent's own steps). */
   readOnly: z.boolean().default(false),
+  /**
+   * What a task reads (the words on the screen, a file, a note, what another bee found) has its passwords, card numbers, keys and ID numbers replaced by a label before any model sees it
+   * (GU-07, see `hideSensitive`). It looks only at text: a picture of the screen goes as it is. Off until the user says so.
+   */
+  hideSecrets: z.boolean().default(false),
   screenAccess: z.enum(CAPABILITY_MODES).default('ask'),
   clipboardAccess: z.enum(CAPABILITY_MODES).default('deny'),
   fileAccess: z.enum(CAPABILITY_MODES).default('ask'),

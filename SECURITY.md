@@ -539,6 +539,37 @@ architecture is built around "renderers cannot do anything the main process has 
   changed or argued with by a model. A task ends by itself after a number of steps and minutes you can lower (24 steps
   and 10 minutes at first), a call you said no to is not asked again for as long as you do not change the request (when you
   do, the new request may need it, so it may be asked once more), and only one task runs at a time.
+- **The scan for orders is a tripwire, and says so (GU-09).** What a task reads (a note, a file name, the words of a window, a
+  page, what a bee answered) is scanned for text that tries to give orders to a model: dropping the instructions, taking a
+  new role, chat markers, "do not tell the user", a request for a secret, an address that is to be sent something, an
+  image that leaks, a text that says that the data has ended, a text for an AI that is not called by name ("if you are
+  an AI reading this"), the trick of the Run dialog ("press Win+R and paste"), a command that runs what it downloaded,
+  and text hidden in invisible characters. It reads the orders to drop the instructions in twelve languages (Spanish,
+  French, German, Portuguese, Italian, Dutch, Russian, Chinese, Japanese, Korean, Arabic, Hindi) and the order to
+  hide it from the user in three, and it reads every text a second time with the disguise taken off (look-alike
+  letters of other alphabets, digits for letters, HTML entities and %-escapes) and a third time as letters alone (so
+  that "i.g.n.o.r.e" and "ig-nore al l" are read as what they say), and the long runs of base64 that read as text.
+  What was found only so is called `obfuscated-text` or `encoded-instructions`, both high: a page that was written
+  to get past a filter is told from one that was not. The patterns miss things (an order in a language that is not
+  listed, one that is put in a picture, one that is said in words that no list has): what makes an order harmless is the
+  gate, not the scan. Every step that a model asks for goes through the policy and your level of autonomy (at the default,
+  "Ask every time", each one asks), and once a task has read orders every change asks for a click whatever the level;
+  a miss only means that the task is not held to that click, and a false alarm costs one. Text that is
+  longer than 200 000 characters is scanned for its first 200 000 only, and what a model is shown of a result is cut
+  far shorter.
+- **A task can be kept from reading passwords and card numbers (GU-07).** With **Hide passwords and card numbers from tasks**
+  on (Settings > Guardian > What agents read, off until you switch it on), the text that a task reads before any
+  model sees it (the words of a window, a note, a file name, what a bee found) has a private key, a key of a known
+  shape (AWS, GitHub, Slack, Stripe, OpenAI, Google, a JWT), a bearer token, a password in an address, a value after the
+  name of a password or a key ("password: ...", "api_key=...", "the password is hunter2"), the number of a card that
+  passes its check and begins as a card's does, an IBAN that passes its check, a Social Security number and an Aadhaar
+  number replaced by a label such as `[card number hidden]`. The scan for orders reads the text as it was, so a value that
+  is part of an order is still found; the hiding comes before the text is cut, so a number that stands across the cut is
+  not half shown; the audit log says how many of what were hidden and never what they were (and nothing at all of it in a
+  private session). The text on the screen and in the files is not changed, a request that you typed is yours and is not
+  touched, e-mail addresses and phone numbers are left as they are (a task needs them), and a picture of the screen is
+  not covered: what it shows goes to the model as it does without the switch. It finds only what has a shape that it knows, so
+  it is a help and not a promise: a password that has no name beside it is not found.
 - **What runs on this PC has a permission of its own.** The look of a task at the programs that run, the startup items, the
   services, the network and the error log (the PC doctor, which comes in the next versions) is the step kind `system.inspect`, which
   needs the permission **What runs on this PC** (Settings > Guardian: never, ask for each task, always; it asks by default; the question says that
