@@ -2,11 +2,17 @@ import { describe, expect, it } from 'vitest';
 import {
   RUN_ENDINGS,
   STEP_RESULTS,
+  WORKFLOW_HISTORY_CLEAR_OUTCOMES,
   WORKFLOW_HISTORY_LIMITS,
+  WORKFLOW_RECORD_OUTCOMES,
+  type RunEnding,
   type RunInput,
   type RunRecord,
+  type StepResult,
 } from '@shared/hive/workflowHistory';
 import { reportOf } from '@shared/hive/workflowReport';
+import type { StepStatus } from '@main/hive/tools/executor';
+import type { WORKFLOW_ANSWERS } from '@main/hive/workflows/runner';
 import { WorkflowHistory, type RunTicket } from '@main/workflows/history';
 import type { HistoryFileApi, HistoryLoad } from '@main/workflows/historyFile';
 import { WorkflowWriteError } from '@main/workflows/ports';
@@ -170,6 +176,40 @@ function idsFrom(n: number): () => string {
   let next = n;
   return () => runIdOf(next++);
 }
+
+describe('the closed words of the history, and what the runner of a workflow says', () => {
+  // The word of a way that the runner ends, one for each of its answers: a new answer of the runner is a key that is missing here, and tsc says so.
+  const ENDING_OF_ANSWER = {
+    done: 'done',
+    stopped: 'stopped',
+    declined: 'declined',
+    refused: 'refused',
+    failed: 'failed',
+    notAllowed: 'not-allowed',
+    notApproved: 'not-approved',
+    missingValue: 'missing-value',
+    tooLong: 'too-long',
+  } as const satisfies Record<keyof typeof WORKFLOW_ANSWERS, RunEnding>;
+  // The word of a result for each status that a step can end with, and the word of a step that was never reached.
+  const RESULT_OF_STATUS = {
+    done: 'done',
+    declined: 'declined',
+    stopped: 'stopped',
+    denied: 'denied',
+    refused: 'refused',
+    failed: 'failed',
+  } as const satisfies Record<StepStatus, StepResult>;
+
+  it('has a word of the endings for every way that the runner ends, and none that it does not', () => {
+    expect(Object.values(ENDING_OF_ANSWER).sort()).toEqual([...RUN_ENDINGS].sort());
+  });
+
+  it('has a word of the results for every status of a step, and the word of a step that was never reached', () => {
+    expect([...Object.values(RESULT_OF_STATUS), 'not-reached'].sort()).toEqual(
+      [...STEP_RESULTS].sort(),
+    );
+  });
+});
 
 describe('WorkflowHistory: what it holds', () => {
   it('has nothing, and has not been written, until a run is recorded', () => {
@@ -1276,6 +1316,80 @@ describe('WorkflowHistory: starting fresh', () => {
     const ticket = ticketOf(world);
     await world.history.startFresh();
     expect(await world.history.finish(ticket, inputOf(1))).toEqual({ outcome: 'recorded' });
+  });
+});
+
+describe('WorkflowHistory: the answers', () => {
+  it('says every word of the closed list of what a run comes to, and no other: each is the answer to a run of its own', async () => {
+    const said = new Set<string>();
+    const note = async (promise: Promise<{ outcome: string }>): Promise<void> => {
+      said.add((await promise).outcome);
+    };
+    const plain = setup();
+    await note(plain.history.finish(plain.history.begin(), inputOf(1)));
+    await note(plain.history.finish(null, inputOf(1)));
+
+    const session = setup();
+    const inPrivate = ticketOf(session);
+    setPrivate(session, true);
+    await note(session.history.finish(inPrivate, inputOf(1)));
+
+    const clearing = setup();
+    const beforeClear = ticketOf(clearing);
+    await clearing.history.clear();
+    await note(clearing.history.finish(beforeClear, inputOf(1)));
+
+    const switching = setup();
+    const beforeSwitch = ticketOf(switching);
+    setEnabled(switching, false);
+    await note(switching.history.finish(beforeSwitch, inputOf(1)));
+
+    const locked = setup();
+    locked.file.load_ = { state: 'locked' };
+    await note(locked.history.finish(locked.history.begin(), inputOf(1)));
+
+    const invalid = setup();
+    await note(invalid.history.finish(ticketOf(invalid), hostile(null)));
+
+    const failing = setup();
+    failing.file.script.push('io');
+    await note(failing.history.finish(failing.history.begin(), inputOf(1)));
+
+    const unknown = setup();
+    unknown.file.script.push('unknown-outcome');
+    await note(unknown.history.finish(unknown.history.begin(), inputOf(1)));
+
+    expect([...said].sort()).toEqual([...WORKFLOW_RECORD_OUTCOMES].sort());
+  });
+
+  it('says every word of the closed list of what a clear comes to, and no other: each is the answer to a clear of its own', async () => {
+    const said = new Set<string>();
+    const note = async (promise: Promise<{ outcome: string }>): Promise<void> => {
+      said.add((await promise).outcome);
+    };
+    const plain = setup();
+    await keep(plain, 1);
+    await note(plain.history.clear());
+
+    const session = setup();
+    setPrivate(session, true);
+    await note(session.history.clear());
+
+    const locked = setup();
+    locked.file.load_ = { state: 'locked' };
+    await note(locked.history.clear());
+
+    const failing = setup();
+    await keep(failing, 1);
+    failing.file.script.push('io');
+    await note(failing.history.clear());
+
+    const unknown = setup();
+    await keep(unknown, 1);
+    unknown.file.script.push('unknown-outcome');
+    await note(unknown.history.clear());
+
+    expect([...said].sort()).toEqual([...WORKFLOW_HISTORY_CLEAR_OUTCOMES].sort());
   });
 });
 
