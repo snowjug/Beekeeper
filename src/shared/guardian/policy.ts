@@ -280,7 +280,8 @@ const requestShape = {
   detail: z.string().max(2000).optional(),
   /**
    * Set by a tool whose `detail` is the whole of what the step does (the text of a note): the question must show it whole, and a step whose detail it cannot show whole
-   * is not asked about and is not done (`too-long-to-show`). A detail that is only more about the step (a place that a look-up sends, a command line) is cut to fit.
+   * is not asked about and is not done (`too-long-to-show`, or `unseen-text` for a text that has characters that no question shows). A detail that is only more about the
+   * step (a place that a look-up sends, a command line) is cut to fit.
    */
   detailIsWhole: z.literal(true).optional(),
   /**
@@ -341,6 +342,8 @@ export const DECISION_MESSAGES = {
   'invalid-request': 'The request was malformed, so it was dropped.',
   'too-long-to-show':
     'This step carries more text than a question can show whole, so Beekeeper did not ask and did not do it. Say it again with a shorter text.',
+  'unseen-text':
+    'This step carries text with characters that a question cannot show, so Beekeeper did not ask and did not do it. Say it again in plain text.',
   'above-the-ceiling':
     'This step is riskier than the workflow allows it to be, so Beekeeper did not ask and did not do it.',
   'audit-failed': 'The audit log could not be written, so Beekeeper did not act.',

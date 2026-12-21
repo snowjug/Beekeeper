@@ -600,6 +600,29 @@ describe('the arguments a model sends', () => {
     expect(toolNamed('add_note').args.safeParse({ text: 'milk\u0000' }).success).toBe(false);
   });
 
+  // c-sec 055126 F1 (P1): a question shows the text of a note with what is not seen left out, and the note that was kept had it in it: the note is refused at its arguments, and the model is told why.
+  it('refuse a character that is not seen in a note, say it once, and allow the joiners that writing needs', () => {
+    const noteOf = (text: string) => toolNamed('add_note').args.safeParse({ text });
+    for (const hidden of ['\u200b', '\u202e', '\u00ad', '\ufeff', String.fromCodePoint(0xe0041)]) {
+      expect(noteOf(`milk${hidden}eggs`).success, JSON.stringify(hidden)).toBe(false);
+    }
+    const unseen = noteOf('milk\u200beggs');
+    expect(unseen.success).toBe(false);
+    if (unseen.success) return;
+    expect(describeArgsProblem(unseen.error)).toContain('characters that cannot be seen');
+    // A control character is one problem, said once, and is not said to be one that is not seen as well.
+    const control = noteOf('milk\u0000');
+    expect(control.success).toBe(false);
+    if (control.success) return;
+    expect(describeArgsProblem(control.error)).toContain('control characters');
+    expect(describeArgsProblem(control.error)).not.toContain('cannot be seen');
+    expect(
+      noteOf(
+        'family \u{1F468}\u200d\u{1F469}\u200d\u{1F467}, \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645',
+      ).success,
+    ).toBe(true);
+  });
+
   it('refuse numbers that make no sense', () => {
     const bad = (name: string, args: unknown): boolean =>
       !toolNamed(name).args.safeParse(args).success;

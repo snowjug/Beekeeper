@@ -1,6 +1,6 @@
 /** The shapes of text a tool takes from a model: nothing in it that could hide something from the person who reads it. */
 import { z } from 'zod';
-import { isControlCodePoint } from '@shared/guardian/text';
+import { hasUnseen, isControlCodePoint } from '@shared/guardian/text';
 
 export function isPlain(text: string): boolean {
   return [...text].every((character) => !isControlCodePoint(character.codePointAt(0) ?? 0));
@@ -13,14 +13,19 @@ export const line = (max: number) =>
 /** Whether a text has no control characters but line breaks and tabs, which a few lines of text may have. */
 const isPlainLines = (text: string): boolean => isPlain(text.replace(/[\n\t]/g, ' '));
 
-/** A few lines of text: line breaks and tabs are fine, other control characters are not. */
+/**
+ * A few lines of text: line breaks and tabs are fine, other control characters are not, and neither is a character that is not seen (a zero-width space,
+ * a mark that turns the direction of the text, a tag): a text that a question shows with them left out is not the text that is kept with them in it. The
+ * joiners of emoji and of the letters of Hindi and Persian pass where they join (see `hasUnseen`).
+ */
 export const paragraph = (max: number) =>
   z
     .string()
     .trim()
     .min(1)
     .max(max)
-    .refine(isPlainLines, 'Use plain text without control characters.');
+    .refine(isPlainLines, { message: 'Use plain text without control characters.', abort: true })
+    .refine((text) => !hasUnseen(text), 'Use plain text without characters that cannot be seen.');
 
 /**
  * Text that is used exactly as it is given, as what is typed is: its blanks and line breaks, at the ends too, are part

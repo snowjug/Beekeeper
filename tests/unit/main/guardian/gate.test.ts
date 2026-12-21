@@ -871,6 +871,59 @@ describe('a step that needs the human', () => {
       });
     });
 
+    // c-sec 055126 F1 (P1): the question shows the text with what is not seen left out, and the note that was kept had it in it: the user approved a text that was not the one that was saved.
+    it.each([
+      ['a zero-width space', 'SECRETWORD buy milk\u200b and eggs'],
+      ['a right-to-left override', 'SECRETWORD call \u202eMaya'],
+      ['a soft hyphen', 'SECRETWORD meet at the sta\u00adtion'],
+      ['a tag character', `SECRETWORD keep ${String.fromCodePoint(0xe0041)} this`],
+      ['a joiner at the end', 'SECRETWORD buy milk\u200d'],
+    ])(
+      'is not asked about, and is not done, when the text has %s: the question would leave it out',
+      async (_name, text) => {
+        const { guardian, approvals, summary, entries } = setup();
+        approvals.autoAnswer = 'declined';
+        const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+        const execute = vi.fn(() => Promise.resolve('saved'));
+        const result = await task.run(note(text), execute);
+        expect(result).toMatchObject({ status: 'denied', decision: { code: 'unseen-text' } });
+        expect(approvals.asked).toHaveLength(0);
+        expect(execute).not.toHaveBeenCalled();
+        expect(summary().at(-1)).toBe('decision note.write deny unseen-text');
+        expect(JSON.stringify(entries())).not.toContain('SECRETWORD');
+      },
+    );
+
+    it('tells the model why in the words of the refusal, so that it can write the note in plain text', async () => {
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const result = await task.authorize(note('buy milk\u200b'));
+      expect(result).toMatchObject({
+        status: 'denied',
+        decision: { message: expect.stringContaining('plain text') as string },
+      });
+    });
+
+    it('says that it cannot be shown when the text has both a character that is not seen and more than the room: the first is the reason', async () => {
+      const room = await roomOf();
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const result = await task.authorize(note(`a\u200b${'a'.repeat(room + 1)}`));
+      expect(result).toMatchObject({ status: 'denied', decision: { code: 'unseen-text' } });
+    });
+
+    it('is asked about when the text has the joiners that writing needs: an emoji of a family, Persian letters, Hindi letters', async () => {
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const text =
+        '\u{1F468}\u200d\u{1F469}\u200d\u{1F467} \u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645 \u0915\u094d\u200d\u0937';
+      await task.authorize(note(text));
+      expect(approvals.asked).toHaveLength(1);
+    });
+
     it('is a step like any other when it does not say so: a long detail is cut in the middle, as it was, and the question is asked', async () => {
       const { guardian, approvals } = setup();
       approvals.autoAnswer = 'declined';
@@ -878,6 +931,15 @@ describe('a step that needs the human', () => {
       await task.authorize({ kind: 'note.write', summary: 'Save a note', detail: 'a'.repeat(900) });
       expect(approvals.asked).toHaveLength(1);
       expect(approvals.asked[0]?.prompt.detail).toContain('\u2026');
+    });
+
+    it('is a step like any other when it does not say so: a character that is not seen in a detail is left out of the question, as it was', async () => {
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      await task.authorize({ kind: 'note.write', summary: 'Save a note', detail: 'a\u200bb' });
+      expect(approvals.asked).toHaveLength(1);
+      expect(approvals.asked[0]?.prompt.detail).toContain('ab');
     });
   });
 

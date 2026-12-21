@@ -18,7 +18,7 @@ import {
   type DecisionCode,
   type GuardianSettings,
 } from '@shared/guardian/policy';
-import { singleLine, singleLineCut, singleLineEnds } from '@shared/guardian/text';
+import { hasUnseen, singleLine, singleLineCut, singleLineEnds } from '@shared/guardian/text';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { AuditSink } from './audit';
 import { decide } from './policy';
@@ -230,13 +230,18 @@ function roomFor(decision: Decision): number {
 }
 
 /**
- * Whether the question shows all of what the step does, when the tool says that its detail is that (the text of a note): a text that the question cuts (to fit under what
- * Guardian itself says) is a text that the user is not shown whole, and the cut is in the middle. A permission question shows no detail at all, and a step that is not
+ * Why the question cannot show all of what the step does, when the tool says that its detail is that (the text of a note), or nothing when it can. A text with a character that
+ * is not seen (a zero-width space, a mark that turns the direction of the text) is shown with it left out, and what is kept would have it in it. A text that the question cuts (to
+ * fit under what Guardian itself says) is a text that the user is not shown whole, and the cut is in the middle. A permission question shows no detail at all, and a step that is not
  * about one text is not asked about here.
  */
-function showsWhole(action: ActionRequest, decision: Decision): boolean {
-  if (action.detail === undefined || action.detailIsWhole !== true) return true;
-  return !singleLineCut(action.detail, roomFor(decision)).cut;
+function cannotShowWhole(
+  action: ActionRequest,
+  decision: Decision,
+): 'unseen-text' | 'too-long-to-show' | null {
+  if (action.detail === undefined || action.detailIsWhole !== true) return null;
+  if (hasUnseen(action.detail)) return 'unseen-text';
+  return singleLineCut(action.detail, roomFor(decision)).cut ? 'too-long-to-show' : null;
 }
 
 function promptFor(action: ActionRequest, decision: Decision): ApprovalPrompt {
@@ -527,8 +532,9 @@ class Task implements GuardTask {
   private async askOnce(action: ActionRequest, decision: Decision): Promise<GateOutcome> {
     // The question must show all of what the step does when the tool says that this is its detail: a text that it cannot show whole is not asked about, and is not done.
     // A permission question shows no detail and is no question about the text, so it is asked as it was.
-    if (decision.code !== 'capability-ask' && !showsWhole(action, decision)) {
-      const refusal = synthetic('too-long-to-show', decision.risk);
+    const unshown = decision.code === 'capability-ask' ? null : cannotShowWhole(action, decision);
+    if (unshown !== null) {
+      const refusal = synthetic(unshown, decision.risk);
       const audited = this.record({
         type: 'decision',
         kind: action.kind,
