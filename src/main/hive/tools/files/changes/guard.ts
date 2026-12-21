@@ -15,6 +15,21 @@ const key = (path: string): string =>
 /** Whether two paths name the same place: Windows does not tell case, nor a slash from a backslash. */
 export const samePath = (a: string, b: string): boolean => key(a) === key(b);
 
+/** Whether two paths are the same but for the case of some letters: a file that is renamed so is found at its new place already, since Windows does not tell case. */
+export const onlyCase = (a: string, b: string): boolean =>
+  win32.normalize(a) !== win32.normalize(b) && samePath(a, b);
+
+/** Whether the place that a file is moved to (`target`) is free: nothing is there, or only the very file that is moved, under its name in another case. */
+export async function placeIsFree(
+  ops: FileOpsPort,
+  source: string,
+  target: string,
+  id: string,
+): Promise<boolean> {
+  const there = await ops.facts(target);
+  return there === null || (onlyCase(source, target) && there.id === id);
+}
+
 /** Whether `path` is `folder` or something in it. */
 export function inside(folder: string, path: string): boolean {
   const base = key(folder);

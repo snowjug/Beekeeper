@@ -447,11 +447,23 @@ describe('taking the last sorting back', () => {
   });
 
   it('asks the engine to put back the change that the question was about, and no other one, whichever is the last when it is answered', async () => {
-    let current: LastChange = { id: 'batch-a', at: NOW.getTime(), root: DOWNLOADS, files: 3 };
+    let current: LastChange = {
+      id: 'batch-a',
+      kind: 'organize',
+      at: NOW.getTime(),
+      root: DOWNLOADS,
+      files: 3,
+    };
     const { ctx, undo, services } = world({ last: () => current });
     await undoFileChangesCommand.run({}, ctx);
     // Another change was made, and a second question was asked about that one.
-    current = { id: 'batch-b', at: NOW.getTime() + 1, root: DOCUMENTS, files: 5 };
+    current = {
+      id: 'batch-b',
+      kind: 'organize',
+      at: NOW.getTime() + 1,
+      root: DOCUMENTS,
+      files: 5,
+    };
     await undoFileChangesCommand.run({}, ctx);
     expect(asked(services, 0).title).toBe('Put back 3 files in Downloads?');
     expect(asked(services, 1).title).toBe('Put back 5 files in Documents?');
@@ -524,7 +536,7 @@ describe('taking the last sorting back', () => {
 
   it('says "1 file" for one, and what folder', async () => {
     const { ctx, services } = world({
-      last: { id: 'batch-1', at: NOW.getTime(), root: DOWNLOADS, files: 1 },
+      last: { id: 'batch-1', kind: 'organize', at: NOW.getTime(), root: DOWNLOADS, files: 1 },
     });
     await undoFileChangesCommand.run({}, ctx);
     expect(asked(services).title).toBe('Put back 1 file in Downloads?');

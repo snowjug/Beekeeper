@@ -56,16 +56,44 @@ export interface FakeChangesOptions {
   /** Whether the user has rules for sorting Downloads. */
   hasRules?: boolean;
   plan?: PlanOutcome;
+  /** What `planRename` answers; a plan that renames files of Downloads when it is not set. */
+  planRename?: PlanOutcome;
   apply?: ApplyOutcome;
   undo?: UndoOutcome;
   last?: LastChange | null | (() => LastChange | null);
 }
+
+/** A plan that renames three files of Downloads: photos that get the name of a holiday. */
+export const RENAME_PLAN: FilePlan = {
+  id: 'plan-2',
+  kind: 'rename',
+  strategy: '',
+  steps: [{ op: 'replace', find: 'IMG', with: 'Holiday' }],
+  root: DOWNLOADS,
+  rootReal: DOWNLOADS,
+  moves: ['1', '2', '3'].map((number, index) => ({
+    from: `${DOWNLOADS}\\IMG_${number}.jpg`,
+    to: `${DOWNLOADS}\\Holiday_${number}.jpg`,
+    folder: '',
+    was: { id: `v:${String(index)}`, sizeBytes: 1000, modifiedAt: NOW - 86_400_000 },
+  })),
+  folders: [],
+  skipped: [],
+  skippedCount: {},
+  looked: 3,
+  capped: false,
+  createdAt: NOW,
+};
 
 /** The service that the commands of the bar use for changing files, with spies and the answers that a test sets. */
 export function fakeChanges(options: FakeChangesOptions = {}) {
   const plan = vi.fn(
     (_request: Parameters<FileChanges['plan']>[0], _owner: string, _signal: AbortSignal) =>
       Promise.resolve<PlanOutcome>(options.plan ?? { ok: true, plan: SAMPLE_PLAN }),
+  );
+  const planRename = vi.fn(
+    (_request: Parameters<FileChanges['planRename']>[0], _owner: string, _signal: AbortSignal) =>
+      Promise.resolve<PlanOutcome>(options.planRename ?? { ok: true, plan: RENAME_PLAN }),
   );
   const apply = vi.fn((_id: string, _owner: string, _signal: AbortSignal) =>
     Promise.resolve<ApplyOutcome>(
@@ -90,14 +118,17 @@ export function fakeChanges(options: FakeChangesOptions = {}) {
     folders: () => options.folders ?? ['Documents', 'Downloads', 'Pictures'],
     hasRules: () => options.hasRules ?? false,
     plan,
+    planRename,
     apply,
     undo,
     peek: () => null,
     lastChange: () => {
       const last = options.last;
       if (typeof last === 'function') return last();
-      return last === undefined ? { id: 'batch-7', at: NOW, root: DOWNLOADS, files: 7 } : last;
+      return last === undefined
+        ? { id: 'batch-7', kind: 'organize', at: NOW, root: DOWNLOADS, files: 7 }
+        : last;
     },
   };
-  return { service, plan, apply, undo };
+  return { service, plan, planRename, apply, undo };
 }

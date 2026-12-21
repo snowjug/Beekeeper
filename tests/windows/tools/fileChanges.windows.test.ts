@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { DownloadRule } from '@shared/hive/tools/downloadRules';
+import { EVERY_FILE } from '@shared/hive/tools/fileRename';
 import { createDiskFileSystem } from '@main/hive/files/disk';
 import { createDiskFileOps } from '@main/hive/tools/files/changes/disk';
 import { createFileChanges, USER, type FileChanges } from '@main/hive/tools/files/changes/engine';
@@ -426,6 +427,128 @@ describe.skipIf(!enabled)(
       expect(tree(root), 'the folder that was there stays, with what was in it').toEqual(
         ['Invoice March.pdf', 'Invoices\\', 'Invoices\\old.pdf', 'deck.pptx', 'photo.png'].sort(),
       );
+    });
+
+    it('[TO-07] gives files other names by the steps, in the letters that the steps say (a name that only changes in case included), and puts the old names back, the files being the same files', async () => {
+      const { root } = scratch();
+      write(join(root, 'IMG_1.jpg'), 'first bytes');
+      write(join(root, 'Photo.PNG'), 'second bytes');
+      write(join(root, 'old name.txt'), 'third bytes');
+      const changes = engineOver(root);
+      const planned = await changes.planRename(
+        {
+          folder: 'Downloads',
+          selection: EVERY_FILE,
+          steps: [
+            { op: 'replace', find: 'IMG', with: 'Holiday' },
+            { op: 'spaces', to: 'underscore' },
+            { op: 'case', to: 'lower' },
+          ],
+        },
+        USER,
+        signal,
+      );
+      if (!planned.ok) throw new Error(`The plan was refused: ${planned.reason}`);
+      expect(planned.plan.moves).toHaveLength(3);
+      expect(await changes.apply(planned.plan.id, USER, signal)).toMatchObject({
+        ok: true,
+        moved: 3,
+        skipped: 0,
+        failed: 0,
+      });
+      expect(
+        tree(root),
+        'each name in the letters that the steps made, `Photo.PNG` included',
+      ).toEqual(['holiday_1.jpg', 'old_name.txt', 'photo.png']);
+      expect(readFileSync(join(root, 'holiday_1.jpg'), 'utf8')).toBe('first bytes');
+      expect(readFileSync(join(root, 'photo.png'), 'utf8')).toBe('second bytes');
+
+      expect(await undoLast(changes)).toMatchObject({ ok: true, restored: 3, left: 0 });
+      expect(tree(root), 'the names that the files had, in the letters that they had').toEqual([
+        'IMG_1.jpg',
+        'Photo.PNG',
+        'old name.txt',
+      ]);
+      expect(readFileSync(join(root, 'Photo.PNG'), 'utf8')).toBe('second bytes');
+    });
+
+    it('[TO-07] never replaces a file: a name that turned up after the plan is left, and a name that another file has in other letters is not planned', async () => {
+      const { root } = scratch();
+      write(join(root, 'a.txt'), 'a bytes');
+      write(join(root, 'b.txt'), 'b bytes');
+      write(join(root, 'REPORT.txt'), 'report bytes');
+      write(join(root, 'report draft.txt'), 'draft bytes');
+      const changes = engineOver(root);
+      const taken = await changes.planRename(
+        {
+          folder: 'Downloads',
+          selection: EVERY_FILE,
+          steps: [{ op: 'replace', find: ' draft', with: '' }],
+        },
+        USER,
+        signal,
+      );
+      if (!taken.ok) throw new Error(`The plan was refused: ${taken.reason}`);
+      expect(taken.plan.moves, '`report.txt` is `REPORT.txt` to Windows').toEqual([]);
+      expect(taken.plan.skippedCount.taken).toBe(1);
+
+      const planned = await changes.planRename(
+        {
+          folder: 'Downloads',
+          selection: { kinds: [], extensions: [], words: ['a.txt', 'b.txt'] },
+          steps: [{ op: 'prefix', text: 'x-' }],
+        },
+        USER,
+        signal,
+      );
+      if (!planned.ok) throw new Error(`The plan was refused: ${planned.reason}`);
+      expect(planned.plan.moves).toHaveLength(2);
+      write(join(root, 'x-a.txt'), 'another file');
+      expect(await changes.apply(planned.plan.id, USER, signal)).toMatchObject({
+        ok: true,
+        moved: 1,
+        skipped: 1,
+      });
+      expect(readFileSync(join(root, 'x-a.txt'), 'utf8')).toBe('another file');
+      expect(readFileSync(join(root, 'a.txt'), 'utf8')).toBe('a bytes');
+      expect(readFileSync(join(root, 'x-b.txt'), 'utf8')).toBe('b bytes');
+    });
+
+    manualCheck(
+      '[TO-07] the bar renames the files of a folder after a preview, and takes the old names back',
+      {
+        steps: [
+          'Settings > Tools: switch on "Organize files and folders". Put in Downloads `IMG_1.jpg`, `IMG_2.jpg`, `Holiday Notes.TXT`, and a file you saved a few seconds ago.',
+          'In the bar type `rename the photos in my downloads folder: replace "IMG" with "Trip"` and read the cards. Do not press Yes yet: look in Downloads, and find that nothing was renamed.',
+          'Press Yes. Open Downloads in File Explorer.',
+          'Type `rename my files in downloads: replace spaces with underscores and make them lowercase`, press Yes, and look at `Holiday Notes.TXT`.',
+          'Type `undo the renaming`, press Yes, and look at the names; do it once more for the first renaming.',
+        ],
+        expected:
+          'The first card says "Rename files in Downloads" with a count and what is left (the file saved a moment ago), and lists `IMG_1.jpg` -> `Trip_1.jpg` and `IMG_2.jpg` -> `Trip_2.jpg` as code. Nothing is renamed before Yes. After Yes the two photos have the new names, the result card has an Undo button, and the ending of every name (.jpg) is as it was. `Holiday Notes.TXT` becomes `holiday_notes.txt` (the ending too is in small letters: that is the only change that an ending ever gets). The undo gives every file the name that it had, letter for letter (`Holiday Notes.TXT`). No file was replaced, copied or deleted.',
+      },
+    );
+
+    manualCheck(
+      '[TO-07] a file that only changes the case of its letters is renamed, and its old letters come back',
+      {
+        steps: [
+          'Put `Report.PDF` in Downloads, which is the only file there that is older than a minute.',
+          'In the bar type `rename my files in downloads to lowercase`, press Yes, and read the name in File Explorer (not in a Windows search, which does not tell case).',
+          'Type `undo the renaming`, press Yes, and read the name again.',
+        ],
+        expected:
+          'The result card says "Renamed 1 file" and File Explorer shows `report.pdf`; after the undo it shows `Report.PDF` again. If the result card says that the file "changed since the preview and kept its name" in either step, Windows refused the rename of a name to itself in other letters: this is the check that the engine does not rename by a temporary name, and the finding to report.',
+      },
+    );
+
+    manualCheck('[TO-07] a request that is not understood says what was not, and changes nothing', {
+      steps: [
+        'In the bar type `rename my files in downloads` (no steps), `rename my files` (no folder), and `rename my files in downloads: replace "a with "b"` (a quote that is not closed).',
+        'Type `rename my files in downloads: add "a/b" at the start`.',
+      ],
+      expected:
+        'Each of the first three answers with a card that says what is missing and gives an example, and nothing else happens (no preview, no question, no file touched, and the words are not sent to the assistant). The fourth says that it could not make sense of the request: a slash is not a part of a name.',
     });
 
     manualCheck('[TO-09] the rules that are written in Settings sort Downloads, in their order', {

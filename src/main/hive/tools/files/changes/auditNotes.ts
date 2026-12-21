@@ -19,16 +19,26 @@ export interface FileChangesAuditDeps {
 
 const plural = (count: number): string => `${String(count)} ${count === 1 ? 'file' : 'files'}`;
 
+const BEGINNING: Readonly<Record<AuditNote['what'], string>> = {
+  organize: 'Sorting',
+  rename: 'Renaming',
+  undo: 'Putting back',
+};
+const ENDING: Readonly<Record<AuditNote['what'], string>> = {
+  organize: 'Moved',
+  rename: 'Renamed',
+  undo: 'Put back',
+};
+
 /**
  * The words of a note, from its numbers and the name of the folder. The name is the name of a folder of the user's PC, which is whatever they called it: it has been through `forTheName`, so
  * that one that is the shape of a word that names a secret and its value (`pin: 4937`) is a label and not a word of the log.
  */
 export function wordsOf(note: AuditNote): string {
   const folder = forTheName(note.folder);
-  if (note.phase === 'begin') {
-    return `${note.what === 'undo' ? 'Putting back' : 'Sorting'} up to ${plural(note.files)} in ${folder}`;
-  }
-  return `${note.what === 'undo' ? 'Put back' : 'Moved'} ${plural(note.files)} in ${folder}`;
+  return note.phase === 'begin'
+    ? `${BEGINNING[note.what]} up to ${plural(note.files)} in ${folder}`
+    : `${ENDING[note.what]} ${plural(note.files)} in ${folder}`;
 }
 
 /** The function that the engine is given as its `audit`. */

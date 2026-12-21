@@ -18,7 +18,7 @@ const identity = z.object({
 const batch = z.object({
   id: z.string().max(100),
   at: z.number(),
-  kind: z.literal('organize'),
+  kind: z.enum(['organize', 'rename']),
   root: z.string().max(1000),
   rootReal: z.string().max(1000),
   madeFolders: z.array(z.string().max(1000)).max(2000),
