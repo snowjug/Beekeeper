@@ -379,7 +379,12 @@ architecture is built around "renderers cannot do anything the main process has 
   behind another counts it (`cancelMemory()` returns how many), so it is told and it leaves a line in the audit log. A change of the memory
   whose write has begun (the guard of the assistant passed) is finished whole, because a file is never left half written, and is not counted
   as cancelled: `cancelMemory()` then returns the count with `incomplete` set, and the stop says that something that it reached could not be
-  stopped ("could not cancel memory" in the audit log), as it does for the screen engine.
+  stopped ("could not cancel memory" in the audit log), as it does for the screen engine. The bar that Esc or "stop" closes would take the
+  card that says that the change was made with it, so a stop of the bar that could not end all that it reached (`assistant:close` with Esc,
+  the stop command of a spoken "stop", and `assistant:cancelPending` without a question) is told in a notice of Windows
+  (`AssistantService.tellOfIncompleteStop`, which says "Not everything could be stopped"): that the change of the memory had begun and was
+  finished, and where to see it, or that something may run still. The notice holds no word of what was remembered or forgotten, and a notice
+  that cannot be shown does not touch the stop.
 - **A look-up on the internet that sends words that a model wrote asks once a task is tainted.** A look asks nothing on its own, and a task
   is tainted once it read text that looks like orders or was given the memories. The weather of a named place and a word for the dictionary
   (`get_weather` with a place, `define_word`: the kind `info.lookup`, risk observe, marked as a network step) send words that a model wrote
@@ -850,6 +855,27 @@ architecture is built around "renderers cannot do anything the main process has 
   ("show me where the File menu is"), nor of a search of the web ("search for pictures of cats"). The history keeps what was
   asked and the first line of the answer ("Found 3 matches. PDF files named "taxes", in Downloads."), never a name of a file.
   Read-only mode lets the search through (it changes nothing) and refuses "open N". Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): sorting the files of a folder.** It is off until you turn on its own switch (Settings > Tools > Organize files and folders; the switch of the search
+  does not turn it on). One engine (`src/main/hive/tools/files/changes/engine.ts`) makes the plan, applies it and undoes it, and everything that moves a file goes through it
+  (the bar's "organize my downloads" today; the tools of a task will), so that no way in can leave a rule out. Only the folders that you keep your documents in, never a place that
+  Guardian protects (looked at by its name and by where it really is, so that a link cannot give it a second name) and never a drive that is not of this PC. Only the files that are
+  directly in the folder (what is in a folder was put there on purpose); never a link, a file that Windows keeps out of sight (the hidden or system attribute, a dot or `~$` at the
+  start), a file that is only in the cloud (reading it would download it), one with more than one name, one that is still being downloaded or changed in the last minute, or one
+  whose name Windows would refuse. A folder that files go to is looked at as it is (a link, or a file of that name, takes nothing, and a folder that is not where it should be at the
+  moment of the move is left alone), and its name comes from a table of kinds of file or from a date, never from a word that a person or a model wrote. **Nothing is replaced, copied
+  or deleted**: a file is moved with Windows' `MoveFileExW` with no flag (Node's `rename` replaces, and is not used), a name that is taken gets " (2)", and a move that would have to
+  copy (another volume) is not made. A file is looked at again right before it is moved, and moved only if it is the same file (the volume and the index that the file system gives
+  it, and not only its name), with the same size and date; whatever turned up after the plan was made is left alone. The plan is a value that is kept for ten minutes (five at most),
+  for the one who asked, and used once; only one change runs at a time. Before the first move, what will be done is written to the audit log ("no audit, no action") and to the record
+  that lets it be undone (every move as `planned`, saved as it goes and at the end, so that a change that was cut off by a power failure can still be undone from what the disk says);
+  when either cannot be written nothing is moved. The emergency stop, and every reason to hold (the switch turned off, Guardian's permission to use files, read-only mode), end the
+  run between two files, and a hold that goes away does not use up a plan. Undo is only for you (there is no tool of a model for it), is held to the same rules, is written to the
+  audit log first, and puts a file back only if it is the file that was moved (by its identity) and its old place is empty; what it cannot put back stays where it is, and the folders
+  that the change made are taken away only when empty. The record is on the disk (`file-changes.json`: paths, sizes, dates and identities, never contents) for the last 20 sorts and 30
+  days, and in a private session in memory only. The audit log gets the number of files and the name of the folder, never the name of a file (and no words in a private session); what the
+  bar says is written from the plan and the answers of the engine, a name of a file is in a code span and never markup, and what the disk said (an error message) is never shown. What it
+  does not do: it does not watch a folder (nothing moves without a preview and a yes), it does not move files between drives, it does not sort the folders that are inside the folder,
+  and it does not read the contents of a file. Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

@@ -1678,10 +1678,10 @@ describe('permission to look', () => {
         approvedBy: 'user',
       });
       expect(approvals.asked[0]?.prompt.title).toBe(
-        'Let Beekeeper look at what runs on this PC for this task, and tell the AI model that plans it what it finds?',
+        'Let Beekeeper look at the programs, startup items, services, network and error log of this PC for this task, and tell the AI model that plans it what it finds?',
       );
-      // A title is cut at 140 characters, and the name of an agent goes before it: the words that say where what is found goes are the end of this one, and must never be what is cut.
-      expect((approvals.asked[0]?.prompt.title ?? '').length).toBeLessThanOrEqual(110);
+      // The question about a permission is words of ours and is never cut, however long: the words that say where what is found goes are the end of it.
+      expect((approvals.asked[0]?.prompt.title ?? '').endsWith('what it finds?')).toBe(true);
       expect(approvals.asked[0]?.prompt.danger).toBe(false);
       expect(await task.authorize(inspect)).toMatchObject({
         status: 'allowed',

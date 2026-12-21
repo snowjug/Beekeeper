@@ -238,6 +238,8 @@ export type ConfirmAction =
   | 'sleep'
   | 'empty-recycle-bin'
   | 'force-close'
+  /** Files of the user's folders are moved (sorted, or put back where they were); the card says how many. */
+  | 'file-changes'
   /** A step that an agent wants to take; Guardian asks before it runs. */
   | 'agent-action';
 

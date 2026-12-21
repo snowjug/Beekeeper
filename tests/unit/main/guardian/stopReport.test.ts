@@ -3,6 +3,7 @@ import type { StopResult } from '@main/guardian/stop';
 import {
   cancelledTotal,
   describeStop,
+  incompleteStopNotice,
   pendingCounts,
   STOP_OPERATIONS,
   stopMattered,
@@ -58,5 +59,37 @@ describe('what a stop reports', () => {
     expect(describeStop(result({ cancelled: { a: 2, b: 1 }, failed: ['a', 'speech'] }))).toBe(
       'cancelled a 2, b 1; could not cancel all of a, speech',
     );
+  });
+
+  // c-wire 043204 F1 [P1]: a bar that Esc or "stop" has closed cannot show what the stop could not end, so it is told in a notice of Windows.
+  describe('what the user is told of a stop that could not end everything', () => {
+    it('is nothing when the stop ended all of what it reached, whatever it cancelled', () => {
+      expect(incompleteStopNotice(result())).toBeNull();
+      expect(incompleteStopNotice(result({ cancelled: { 'task:7f3a': 1 } }))).toBeNull();
+    });
+
+    it('says that a change of the memory that had begun was finished, and where to see it, and does not tell the user to stop again', () => {
+      const notice = incompleteStopNotice(result({ failed: [STOP_OPERATIONS.memory] }));
+      expect(notice).toEqual({
+        title: 'Not everything could be stopped',
+        body: 'A change to your memory had already begun, so it was finished. You can see it in Settings > Memory.',
+      });
+    });
+
+    it('says that something may run still, and what to do, for anything else that could not be ended', () => {
+      expect(incompleteStopNotice(result({ failed: ['task:7f3a', 'speech'] }))).toEqual({
+        title: 'Not everything could be stopped',
+        body: 'Something may still be running. Stop it again, and if it stays, restart Beekeeper.',
+      });
+    });
+
+    it('says both, the memory first, when both could not be ended', () => {
+      const body = incompleteStopNotice(
+        result({ failed: ['speech', STOP_OPERATIONS.memory] }),
+      )?.body;
+      expect(body).toBe(
+        'A change to your memory had already begun, so it was finished. You can see it in Settings > Memory. Something may still be running. Stop it again, and if it stays, restart Beekeeper.',
+      );
+    });
   });
 });

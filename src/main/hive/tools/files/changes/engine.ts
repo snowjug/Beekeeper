@@ -1,0 +1,279 @@
+/**
+ * The engine that changes the files of the user: it makes a plan of what would be moved (and changes nothing), applies a plan that was agreed to, and takes the last change back. It is the
+ * one place that enforces the rules, for the user's own commands and for the tools of the Queen alike, so that no way in can leave one out:
+ *
+ * - only the folders that the user keeps their documents in, never a place that Guardian protects, never a drive that is not of this PC;
+ * - a file is moved only if it is still the file that the plan was made for (the same file, the same size and date, one name, in sight, whole on this PC), and only into a folder of the
+ *   same folder, under a name that nothing has: nothing is ever replaced, copied or deleted;
+ * - the record that lets the change be undone is written before the first move, and nothing is moved when it cannot be;
+ * - one change at a time, a plan once and by whoever made it; a stop ends the loop between two files, and a reason to hold (the switch, read-only mode) is looked at before each.
+ */
+import { win32 } from 'node:path';
+import { applyOrganizePlan, undoBatch, type Applied, type Undone } from './apply';
+import { checkRoot, samePath, type Places } from './guard';
+import type { UndoJournal } from './journal';
+import type { Strategy } from './organize';
+import { makeOrganizePlan } from './plan';
+import type { FileOpsPort } from './ports';
+import type { PlanStore } from './store';
+import type { FilePlan, UndoBatch } from './types';
+
+export const MAX_MOVES = 500;
+export const MAX_LOOKED = 5000;
+const SAVE_EVERY = 50;
+
+/** Why nothing may be changed now: the switch of Settings > Tools is off, Guardian's permission to use the files is off, or read-only mode is on. */
+export type HoldReason = 'off' | 'denied' | 'read-only';
+
+export interface FileChangesDeps extends Places {
+  ops: FileOpsPort;
+  plans: PlanStore;
+  journal: UndoJournal;
+  now: () => number;
+  newId: () => string;
+  /** Why nothing may be changed now, or null. Asked before anything is done and before each move. */
+  hold: () => HoldReason | null;
+  /**
+   * What is done and what was done, for the audit log, in numbers and the name of the folder, never a name of a file. `begin` is asked before the first change, and `false` is that it could not
+   * be written: then nothing is changed. `by` is who asked: `user` for the user's own words, or the owner of the task.
+   */
+  audit?: (note: AuditNote) => boolean;
+  limits?: Partial<{ moves: number; looked: number; saveEvery: number }>;
+}
+
+export interface AuditNote {
+  what: 'organize' | 'undo';
+  phase: 'begin' | 'end';
+  files: number;
+  /** The folder that was sorted, by its name: one of the folders of the user. */
+  folder: string;
+  by: string;
+}
+
+/** The owner of what the user's own words ask for. */
+export const USER = 'user';
+
+/** What a call that was not done says: why, and for `held` what holds changes back, and for `failed` a short account of what the disk said (never a path). */
+interface Refused<Reason extends string> {
+  ok: false;
+  reason: Reason;
+  held?: HoldReason;
+  message?: string;
+}
+
+export type PlanRefusal =
+  'held' | 'no-such-folder' | 'protected' | 'not-local' | 'unreadable' | 'stopped';
+export type PlanOutcome = { ok: true; plan: FilePlan } | Refused<PlanRefusal>;
+
+export type ApplyRefusal =
+  | 'missing'
+  | 'expired'
+  | 'not-yours'
+  | 'held'
+  | 'not-a-folder'
+  | 'protected'
+  | 'moved'
+  | 'not-local'
+  | 'no-record'
+  | 'stopped'
+  | 'failed';
+export type ApplyOutcome = ({ ok: true } & Applied) | Refused<ApplyRefusal>;
+
+export type UndoRefusal =
+  | 'nothing'
+  | 'held'
+  | 'not-a-folder'
+  | 'protected'
+  | 'moved'
+  | 'not-local'
+  | 'no-record'
+  | 'stopped'
+  | 'failed';
+export type UndoOutcome = ({ ok: true } & Undone) | Refused<UndoRefusal>;
+
+/** What the last change did, for the words that ask whether to take it back. */
+export interface LastChange {
+  at: number;
+  root: string;
+  /** The files that it moved and that have not been put back. */
+  files: number;
+}
+
+export interface FileChanges {
+  /** Looks at the folder and says what would be moved where. Changes nothing; a plan that moves something is kept for `owner`. */
+  plan(
+    request: { folder: string; strategy: Strategy },
+    owner: string,
+    signal: AbortSignal,
+  ): Promise<PlanOutcome>;
+  /** Does what the plan says, once, if its owner claims it. */
+  apply(planId: string, owner: string, signal: AbortSignal): Promise<ApplyOutcome>;
+  /** Puts back what the last change moved. */
+  undo(signal: AbortSignal): Promise<UndoOutcome>;
+  /** The plan, to show it again. */
+  peek(planId: string, owner: string): FilePlan | null;
+  /** What `undo` would put back, or null when there is nothing. */
+  lastChange(): LastChange | null;
+}
+
+const countMoved = (batch: UndoBatch): number =>
+  batch.moves.filter((move) => move.state === 'moved' || move.state === 'planned').length;
+
+export function createFileChanges(deps: FileChangesDeps): FileChanges {
+  const { ops } = deps;
+  let busy: Promise<unknown> = Promise.resolve();
+
+  /** Writes a note to the audit log. A log that was not given is a log that writes everything: there is nothing that could fail. */
+  const note = (record: AuditNote): boolean => {
+    try {
+      return deps.audit === undefined || deps.audit(record);
+    } catch {
+      return false;
+    }
+  };
+
+  /** One change at a time: the next begins when the one before has ended, however it ended. */
+  const alone = <T>(job: () => Promise<T>): Promise<T> => {
+    const run = busy.then(job, job);
+    busy = run.catch(() => undefined);
+    return run;
+  };
+
+  const message = (error: unknown): string =>
+    error instanceof Error ? error.message.slice(0, 160) : 'The disk said no.';
+
+  const applyEnv = {
+    ops,
+    journal: deps.journal,
+    now: deps.now,
+    newId: deps.newId,
+    hold: deps.hold,
+    saveEvery: deps.limits?.saveEvery ?? SAVE_EVERY,
+  };
+
+  return {
+    peek: (planId, owner) => deps.plans.peek(planId, owner),
+
+    lastChange() {
+      const batch = deps.journal.latest();
+      return batch === null ? null : { at: batch.at, root: batch.root, files: countMoved(batch) };
+    },
+
+    async plan(request, owner, signal) {
+      const held = deps.hold();
+      if (held !== null) return { ok: false, reason: 'held', held };
+      const root = deps
+        .roots()
+        .find(
+          (candidate) => win32.basename(candidate).toLowerCase() === request.folder.toLowerCase(),
+        );
+      if (root === undefined) return { ok: false, reason: 'no-such-folder' };
+      try {
+        const checked = await checkRoot(ops, deps, root, null);
+        if (!checked.ok) {
+          return {
+            ok: false,
+            reason: checked.refusal === 'moved' ? 'unreadable' : checked.refusal,
+          };
+        }
+        const plan = await makeOrganizePlan(
+          {
+            ops,
+            now: deps.now,
+            newId: deps.newId,
+            maxMoves: deps.limits?.moves ?? MAX_MOVES,
+            maxLooked: deps.limits?.looked ?? MAX_LOOKED,
+          },
+          root,
+          checked.real,
+          request.strategy,
+          signal,
+        );
+        if (plan === 'stopped' || plan === 'unreadable') return { ok: false, reason: plan };
+        if (plan.moves.length > 0) deps.plans.put(plan, owner);
+        return { ok: true, plan };
+      } catch (error) {
+        return { ok: false, reason: 'unreadable', message: message(error) };
+      }
+    },
+
+    apply(planId, owner, signal) {
+      return alone(async (): Promise<ApplyOutcome> => {
+        // Asked before the plan is claimed, so that a plan is not lost to a reason that goes away (read-only mode that is turned off, a stop that was a moment ago).
+        const held = deps.hold();
+        if (held !== null) return { ok: false, reason: 'held', held };
+        if (signal.aborted) return { ok: false, reason: 'stopped' };
+        const claim = deps.plans.claim(planId, owner);
+        if (!claim.ok) return { ok: false, reason: claim.reason };
+        const { plan } = claim;
+        try {
+          if (!deps.roots().some((root) => samePath(root, plan.root))) {
+            return { ok: false, reason: 'not-a-folder' };
+          }
+          const checked = await checkRoot(ops, deps, plan.root, plan.rootReal);
+          if (!checked.ok) {
+            return {
+              ok: false,
+              reason: checked.refusal === 'unreadable' ? 'moved' : checked.refusal,
+            };
+          }
+          // No audit, no change: what is about to be done is written to the log of Guardian first, and when it cannot be written nothing is moved.
+          const folder = win32.basename(plan.root);
+          if (
+            !note({ what: 'organize', phase: 'begin', files: plan.moves.length, folder, by: owner })
+          ) {
+            return { ok: false, reason: 'no-record' };
+          }
+          let moved = 0;
+          try {
+            const applied = await applyOrganizePlan(applyEnv, plan, checked.real, signal);
+            if (typeof applied === 'string') return { ok: false, reason: applied };
+            moved = applied.moved;
+            return { ok: true, ...applied };
+          } finally {
+            // Whatever came of it, the log says that it is over, and how many files it moved.
+            note({ what: 'organize', phase: 'end', files: moved, folder, by: owner });
+          }
+        } catch (error) {
+          return { ok: false, reason: 'failed', message: message(error) };
+        }
+      });
+    },
+
+    undo(signal) {
+      return alone(async (): Promise<UndoOutcome> => {
+        const held = deps.hold();
+        if (held !== null) return { ok: false, reason: 'held', held };
+        const batch = deps.journal.latest();
+        if (batch === null) return { ok: false, reason: 'nothing' };
+        if (signal.aborted) return { ok: false, reason: 'stopped' };
+        try {
+          if (!deps.roots().some((root) => samePath(root, batch.root))) {
+            return { ok: false, reason: 'not-a-folder' };
+          }
+          const checked = await checkRoot(ops, deps, batch.root, batch.rootReal);
+          if (!checked.ok) {
+            return {
+              ok: false,
+              reason: checked.refusal === 'unreadable' ? 'moved' : checked.refusal,
+            };
+          }
+          const folder = win32.basename(batch.root);
+          if (!note({ what: 'undo', phase: 'begin', files: countMoved(batch), folder, by: USER })) {
+            return { ok: false, reason: 'no-record' };
+          }
+          let restored = 0;
+          try {
+            const undone = await undoBatch(applyEnv, batch, signal);
+            restored = undone.restored;
+            return { ok: true, ...undone };
+          } finally {
+            note({ what: 'undo', phase: 'end', files: restored, folder, by: USER });
+          }
+        } catch (error) {
+          return { ok: false, reason: 'failed', message: message(error) };
+        }
+      });
+    },
+  };
+}

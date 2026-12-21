@@ -2,8 +2,19 @@
  * What the commands of the bar may use of the everyday tools of this PC, as one object that `app.ts` hands in (like the memory): a command that needs
  * one of them says that it is off when it is not there. Every feature has its own switch in Settings > Tools, which its service looks at.
  */
+import type { FileChanges, HoldReason } from './files/changes/engine';
 import type { FileToolsService } from './files/service';
+
+/** The engine that changes files, with the switch of Settings > Tools, Guardian's permission and read-only mode looked at for it. */
+export interface FileChangesService extends FileChanges {
+  /** Why nothing may be changed now, or null. */
+  unavailable(): HoldReason | null;
+  /** The folders that can be sorted, by the names that the user knows them by. */
+  folders(): string[];
+}
 
 export interface ToolsServices {
   files: FileToolsService;
+  /** Absent in a build that gives the engine no disk: a command that needs it says that organizing files is off. */
+  changes?: FileChangesService;
 }

@@ -272,7 +272,18 @@ All notable changes to Beekeeper are documented here. The format follows
   what Windows keeps out of sight is never listed. A task of the Queen has the same search as the tool `search_files`, which asks Guardian in words that
   the code writes from the request. Search by what is inside a file is not built. Built and tested with a simulated disk, never run on Windows: see
   TO-02 in `docs/WINDOWS-VERIFICATION.md`.
-- **A new page, Settings > Tools, for the everyday tools of this PC** (one switch so far, for files; each tool has its own, and every one is off), and a
+- **Sort the files of a folder after a preview, and put them back (Settings > Tools > Organize files and folders, off until you turn it on).** Say or type "organize my downloads by
+  type" (or "by month", "by type and month", "tidy up my desktop"; "organize my files" asks which folder). Beekeeper looks at the files that are directly in Documents, Desktop,
+  Downloads or Pictures and shows what would go into which folder, what it would leave where it is and why, and moves nothing until you press **Move the files**. A file is moved only
+  if it is still the file that was looked at; none is replaced, copied or deleted (a name that is taken gets "(2)"); what Windows keeps out of sight, a file that is only in the
+  cloud, one that is still downloading or changed a moment ago, a link, a folder and a file with more than one name stay where they are. The result card has **Undo** ("undo that",
+  "put my files back"): every file that is still where the sorting put it goes back, and the folders that it made are removed when they are empty. What is about to be done is written
+  to the audit log and to a record on disk (`file-changes.json`: paths, sizes and dates; the last 20 sorts for 30 days; in memory only in a private session) before the first file is
+  moved, and when either cannot be written nothing is moved. The emergency stop and read-only mode end a sorting between two files. It keeps its own record and not the list of
+  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, the tools of the Queen for it, rules for Downloads, watching a folder.
+  Built and tested with a simulated disk; the parts that are Windows' own (the hidden attribute, a move that never replaces, a junction) have checks in
+  `tests/windows/tools/fileChanges.windows.test.ts`, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
+- **A new page, Settings > Tools, for the everyday tools of this PC** (two switches so far, one for looking for files and one for sorting them; each tool has its own, and every one is off), and a
   seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
   the network or the error log of this PC (the PC doctor's reads, which come in the next versions) needs its own permission, like the screen,
@@ -546,6 +557,13 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   change of the memory that is already being written is finished whole (a file is never left half written) and is not counted as
   cancelled: the stop says that something that it reached could not be stopped, and the audit log says "could not cancel memory", where it
   said that one thing was cancelled while the memory was kept all the same.
+- **Esc and "stop" say it too, when the bar that they close cannot.** A "remember that" or "forget that" whose write had begun is finished
+  whole, and the bar that Esc or "stop" closes took the card "Remembered" or "Forgotten" with it, so nothing told you that the memory had
+  changed after a stop that looked as if it had worked. When a stop of the bar (Esc, "stop", "never mind", or the bar's own stop of all that is
+  pending) could not end all that it reached, Windows now shows a notice, "Not everything could be stopped": for the memory, that the change
+  had already begun and was finished, and where to see it (Settings > Memory); for anything else, that something may still be running, to
+  stop it again, and to restart Beekeeper if it stays. The notice holds none of the words that were remembered. **Stop now** in Settings
+  keeps its own warning.
 - A task that was given your memories, or that read text that looks like orders, asks before it looks up a place or a word on the
   internet. The weather of a named place (open-meteo.com) and the dictionary (dictionaryapi.dev) send words that a model wrote, and they
   asked nothing at any level of Guardian, so a model that had read a memory could send it out as the "place" or the "word". They now ask,

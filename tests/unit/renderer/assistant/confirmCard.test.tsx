@@ -65,6 +65,23 @@ describe('the confirmation card of an agent step', () => {
     expect(screen.getByRole('heading', { name: 'Please confirm' })).toBeInTheDocument();
   });
 
+  it('asks a change of files in the same way: please confirm, a plain button, and Cancel first', async () => {
+    const user = userEvent.setup();
+    const controller = show(
+      card({
+        action: 'file-changes',
+        title: 'Move 37 files into 6 folders in Downloads?',
+        detail: 'Nothing is replaced or deleted. You can say "undo" afterwards.',
+        confirmLabel: 'Move the files',
+        danger: false,
+      }),
+    );
+    expect(screen.getByRole('heading', { name: 'Please confirm' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Move the files' }));
+    expect(controller.confirm).toHaveBeenCalledWith('confirm-1');
+  });
+
   it('breaks a file name and a path that have no space to break at, so that the bar does not cut off the end the user has to read before allowing', () => {
     const name = `${'AnnualReportFinal2026'.repeat(6)}.docx`;
     const path = `C:\\Users\\priya\\Documents\\${name}`;

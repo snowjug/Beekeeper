@@ -13,6 +13,7 @@ import {
   type QueenPort,
 } from '@main/assistant/assistantService';
 import type { MemoryAnswer } from '@main/memory/assistant';
+import type { StopResult } from '@main/guardian/stop';
 import type { MemoryRequest } from '@main/memory/grammar';
 import type { StartResult } from '@main/hive/queen/manager';
 import { builtinApps } from '@main/system/builtinApps';
@@ -1491,5 +1492,44 @@ describe('helpers', () => {
       weatherLocation: { mode: 'auto', city: '' },
       aiConfigured: true,
     });
+  });
+});
+
+// c-wire 043204 F1 [P1]: the bar that Esc or "stop" closes cannot show that a change of the memory was made after all, so the user is told in a notice of Windows.
+describe('AssistantService.tellOfIncompleteStop', () => {
+  const stopResult = (failed: string[]): StopResult => ({
+    source: 'esc',
+    cancelled: {},
+    failed,
+    operations: 2,
+    durationMs: 1,
+  });
+
+  it('says it in a notice when the stop could not end all of what it reached, and says nothing when it could', () => {
+    const notify = vi.fn();
+    const { service } = setup({ notify });
+
+    service.tellOfIncompleteStop(stopResult([]));
+    expect(notify).not.toHaveBeenCalled();
+
+    service.tellOfIncompleteStop(stopResult(['memory']));
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({
+      title: 'Not everything could be stopped',
+      body: expect.stringContaining('A change to your memory had already begun') as string,
+    });
+  });
+
+  it('is not stopped by a notice that cannot be shown: the log says so', () => {
+    const { service, logger } = setup({
+      notify: () => {
+        throw new Error('The notification centre is off.');
+      },
+    });
+
+    expect(() => service.tellOfIncompleteStop(stopResult(['task:7f3a']))).not.toThrow();
+    expect(loggedText(logger)).toContain(
+      'A notice of what a stop could not end could not be shown',
+    );
   });
 });

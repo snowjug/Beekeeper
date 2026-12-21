@@ -9,7 +9,8 @@ import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
-import { StopError, type CancelCount, type StopSource } from '../guardian/stop';
+import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
+import { incompleteStopNotice } from '../guardian/stopReport';
 import { kindOfCommand } from '../hive/tools/effects';
 import type { StartResult } from '../hive/queen/manager';
 import type { MemoryAnswer } from '../memory/assistant';
@@ -86,7 +87,7 @@ export interface AssistantServiceDeps {
   isPrivate?: () => boolean;
   /**
    * Where something is told that the bar can no longer show: what a stop could not undo (a picture that is still on the
-   * disk), when the request that was stopped has closed the bar. Default: nowhere.
+   * disk), when the request that was stopped has closed the bar, and what a stop could not end (`tellOfIncompleteStop`). Default: nowhere.
    */
   notify?: (notice: { title: string; body: string }) => void;
   now?: () => Date;
@@ -192,6 +193,24 @@ export class AssistantService {
       else stopped += 1;
     }
     return begun === 0 ? stopped : { cancelled: stopped, incomplete: true };
+  }
+
+  /**
+   * A stop of the bar (Esc, "stop") was made and could not wind down all of what it reached: the change of the memory that had begun is finished whole, and a task may run still. The bar
+   * closes with the stop and takes with it the card that would have said so (the answer of a request that was stopped is dropped), so the user is told in a notice. The stop is not
+   * touched by a notice that cannot be shown. Nothing is told for a stop that ended all of what it reached.
+   */
+  tellOfIncompleteStop(result: StopResult): void {
+    const notice = incompleteStopNotice(result);
+    if (notice === null) return;
+    try {
+      this.deps.notify?.(notice);
+    } catch (error) {
+      this.deps.logger.warn(
+        'A notice of what a stop could not end could not be shown',
+        failureForLog(error),
+      );
+    }
   }
 
   getTurns(): readonly ConversationTurn[] {

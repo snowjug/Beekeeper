@@ -488,7 +488,10 @@ on its own line`) and move the mouse while it types. The task stops moving the p
    engine cannot be ended (a security product that blocks `taskkill` for it, if you can arrange that), **Stop now** shows the warning
    "Not everything could be stopped" for ten seconds, with what was cancelled and that something may still be running, and not a plain
    "Stopped"; press it again once `taskkill` is allowed: it ends the program and the toast is a plain "Stopped". The tests make this by a
-   `taskkill` that fails; it has not been seen on Windows.
+   `taskkill` that fails; it has not been seen on Windows. The same stop from the bar says it in a notice of Windows, for the bar closes: say
+   "remember that" and a sentence while another program holds `memory.bin` in `%APPDATA%\Beekeeper\memory` open (so that the write waits), say
+   "stop" or press Esc once the write has begun, and Windows shows "Not everything could be stopped": a change to your memory had already
+   begun, so it was finished. The memory holds the sentence. It has not been seen on Windows either.
 8. A second stop is not undone by the task that comes after the first. Press Escape twice with no task running (the
    program stops). Ask for something that uses the screen, and press Escape twice again while you answer the first
    question, the one about using the screen. The task must end as stopped ("Stopped. Nothing more was done.") and
@@ -1311,7 +1314,7 @@ Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model
 7. Start a private session in the bar (the lock) and ask the same: the audit log holds no word of it, and the card is not kept when the task ends.
 8. (AG-06, with Settings > **Doctor** > **Let tasks check this PC** on.) Ask `my computer is slow, find out why and tell me what could be done`. The Queen may hand the part to a
    **Doctor Bee** (its chip on the card, its step "Check this PC for what slows it down" tagged with its name). The question begins with the bee's name ("Doctor Bee: Let
-   Beekeeper look at the programs, startup items, services and error log ..."). Allow it. The answer names what is wrong, as in DO-06, and nothing was closed: the bee changes
+   Beekeeper look at the programs, startup items, services, network and error log ..."). Allow it. The answer names what is wrong, as in DO-06, and nothing was closed: the bee changes
    nothing. If a fix was offered, the Queen asks about it herself ("Close ...", with what it may cost) and closes the program only after you allow it. Switch the doctor off
    in Settings > Doctor and ask again: no Doctor Bee is on the card, and the Queen does not look at the PC.
 9. Settings > Guardian > Changes you can undo: a change that a bee made (the volume that the Worker Bee set) is in the list, and **Undo** puts it back.
@@ -1352,8 +1355,8 @@ the task appears. With the doctor off it is answered in words, as before.
 
 Set-up: open a browser with many tabs, or any program that holds a few gigabytes, and leave Task Manager on the Processes tab.
 
-1. Ask `my computer feels slow, why?`. A task starts (its card appears in the bar), and Guardian asks "Let Beekeeper look at what runs on this PC for this task, and tell the AI model that
-   plans it what it finds?" Press **Allow**. The task shows a step "Check this PC for what slows it down" that ends with a line such as "1 problem: memory is almost full"
+1. Ask `my computer feels slow, why?`. A task starts (its card appears in the bar), and Guardian asks "Let Beekeeper look at the programs, startup items, services, network and error log of this PC
+   for this task, and tell the AI model that plans it what it finds?" Press **Allow**. The task shows a step "Check this PC for what slows it down" that ends with a line such as "1 problem: memory is almost full"
    (or "nothing looks wrong" when the PC is fine), and the answer names the program that holds the most memory and says how much.
 2. Compare with Task Manager: expand the program there and add up its processes, in the Memory column. The figure is within about 10% (Beekeeper counts the memory that a
    program holds for itself, which is what that column shows, and not the memory that programs share).
@@ -1415,7 +1418,7 @@ Set-up: the set-up of the section; a PC with Wi-Fi, and a way to turn it off (th
 knows: Beekeeper sends nothing to anyone for it. A complaint about the internet (`my internet is slow`, `my wifi isn't working`, `no internet`, `is my internet working`) is taken as a
 task, as a complaint about the PC is; `do a speed test` is not (the doctor measures no bandwidth).
 
-1. With the connection fine, ask `is my internet working`. Guardian asks the same question as for the PC ("Let Beekeeper look at what runs on this PC ..."): press **Allow**. The step
+1. With the connection fine, ask `is my internet working`. Guardian asks the same question as for the PC ("Let Beekeeper look at the programs, startup items, services, network and error log ..."): press **Allow**. The step
    "Check this PC's network connection" ends with "nothing looks wrong", and the answer says what was looked at: the adapters ("Wi-Fi connected, 866 Mbps"), what Windows says of the
    connection ("it reaches the internet") and the proxy ("none"). Compare: Settings > Network & internet > Wi-Fi > the properties of the network shows the same **Link speed** (within
    rounding), and the Wi-Fi icon of the taskbar shows no warning. In a Windows PowerShell, `Get-NetAdapter | Where-Object Status -eq Up` shows the same adapter up.
@@ -1831,7 +1834,9 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 The everyday tools of this PC are off at a fresh install, each by its own switch. Set-up for every check below: the packaged app (`npm run dist`, or
 the portable exe) on a Windows 11 PC; open Settings from the tray icon and go to **Tools** (after Dictation). `npm run verify:windows` runs four checks
 of the search for files against the real file system of Windows (the hidden attribute, a junction, letters outside ASCII, what is shown in File
-Explorer) in a folder of its own in the temporary folder of the PC, which it removes, and lists the manual check of TO-02 under "Manual checks".
+Explorer) and six of the engine that sorts files (a sort and its undo, a move that never puts a file over another, what Windows keeps out of sight, a
+file that a program has open, a junction in the place of a folder), each in a folder of its own in the temporary folder of the PC, which it removes,
+and lists the manual checks of TO-02 and TO-06 under "Manual checks".
 
 ### TO-02: Natural-language file and folder search
 
@@ -1868,6 +1873,57 @@ video of more than 100 MB in Downloads. Nothing of this was run on Windows when 
    Documents that leads to such a drive is not entered. Write down whether Windows asked to sign in to anything, and which server it named.
 10. A folder of documents that is hidden itself: put `budget picture.png` in Pictures and `find budget`: it is listed. Tick **Hidden** for the `Pictures` folder (Properties in File Explorer; show hidden items to see it) and ask
     again: the picture is not listed, and `find budget in pictures` says that it could not look in Pictures and that Windows keeps it out of sight. Untick it and delete the picture.
+
+### TO-06: Intelligent file organization
+
+Set-up: **Organize files and folders** switched on in Settings > Tools (it is a switch of its own: **Look for files and folders** does not turn it on). In Downloads, all of them last
+changed more than a minute ago: `Report 2026.pdf`, `photo café.JPG`, `budget.xlsx`, `talk.pptx`, `song.mp3`, `clip.mp4`, `setup.exe`, `old.zip`, `notes` (no extension), `movie.mp4.crdownload`, a
+file `hidden.txt` whose **Hidden** box is ticked (Properties in File Explorer), a folder `Old stuff` with a file in it, a junction to it (in `cmd`, `mklink /J "%USERPROFILE%\Downloads\old junction" "%USERPROFILE%\Downloads\Old stuff"`),
+a hard link (`mklink /H "%USERPROFILE%\Downloads\second name.txt" "%USERPROFILE%\Downloads\first name.txt"`, with `first name.txt` made first), and a file that you save just before the check. In Documents: a
+file that is only in the cloud (OneDrive: right-click > **Free up space**). Nothing of this was run on Windows when it was written.
+
+1. Type `organize my downloads by type`. Three cards come back: the first says `Sort Downloads by kind of file` and, under it, how many files go into how many folders and what is left where it is
+   ("Left where they are: 1 folder, 1 link, 1 hidden file, 1 file that is still downloading, 1 file changed a moment ago, 2 files with more than one name"); the second has a line for each folder
+   (**Documents** · 1 file · new folder: `Report 2026.pdf`), the names in the font of code; the third asks "Move 9 files into 9 folders in Downloads?" with **Move the files**. No file name is in the
+   first card. Look in Downloads in File Explorer: nothing has moved. Close the question without answering it, and look again: nothing has moved. Write down what each card said.
+2. Say `organize my downloads by type` again and press **Move the files**. The card turns into "Moved 9 files" with an **Undo** button, and in Downloads there are the folders `Documents`, `Spreadsheets`,
+   `Presentations`, `Images`, `Audio`, `Videos`, `Installers`, `Archives` and `Other`, each with its files; `photo café.JPG` is in `Images` with its accent; the file with no extension is in `Other`. What was left (the
+   folder, the junction, `movie.mp4.crdownload`, `hidden.txt`, the hard link's two names, the file saved a moment ago) is where it was. Open one of the moved files: it is the file that it was (the date of
+   change is the old one). The Recycle Bin has nothing new in it, and nothing was copied (the free space of the drive did not change).
+3. Press **Undo**, or type `undo that` (a bare `undo` is taken for the sorting only when the answer right before it was about sorting, and no more than 30 minutes ago; `undo the sorting` and
+   `put my files back` work at any time). The question says "Put back 9 files in Downloads?" with **Put them back**; press it. The card says "Put back 9 files", every file is where it was, and the nine folders that the
+   sorting made are gone (`Old stuff` was never touched). `undo the sorting` again says that there is nothing to undo.
+4. A file that is not as the sorting left it: sort again, and then put a new file called `budget.xlsx` in Downloads and undo. The sorted `budget.xlsx` stays in `Spreadsheets` (its old place is taken), the new file is
+   not touched, the card says that 1 file stayed ("changed since, or the old place is taken"), and the other eight are back. Sort again and delete `Images\photo café.JPG` before the undo: the card says that 1 file
+   stayed, and nothing else is changed.
+5. A name that is taken: put `Report 2026.pdf` in Downloads again, with an older file `Documents\Report 2026.pdf` already in place, and `organize my downloads by type`: the line of `Documents` has no "new folder"
+   (it is there already), and after **Move the files** the file is called `Report 2026 (2).pdf` in it, and the older file is as it was. `report 2026.PDF` and `Report 2026.pdf` are the same name (Windows does not tell
+   the case): the second one is numbered in the same way.
+6. `organize my downloads by month` makes folders named like `2026-11` (the year, a dash and the month of the date that each file was last changed, in the time zone of the PC);
+   `organize my downloads by type and month` puts the month folders inside the kind folders; `organize my desktop`, `sort my pictures` and `tidy up my documents` use the folder that they name; `organize my files` asks which folder, with a button for each
+   (Documents, Desktop, Downloads, Pictures). `sort my music` is not read as sorting a folder (only those four are named).
+7. A file that a program has open: put `Report 2026.docx` in Downloads, open it in Word and leave it open (Word keeps the file locked and makes a hidden `~$` file beside it), then sort. The other files are sorted, the
+   open one stays, and the card says that 1 file could not be moved ("a program has it open, perhaps"); Word carries on as before, and its `~$` file is never moved. Close Word and sort again: the file is moved now.
+8. A file that is only in the cloud: sort Documents. The online-only file is listed as left ("1 file that is only in the cloud") and it is still online-only afterwards: no download was started (look at the OneDrive
+   icon and at the network use of the PC in Task Manager).
+9. A folder in the way: make a file called `Images` (no extension) in Downloads, and sort a folder that has a photo in it: the photo is left where it is ("1 file whose folder is taken by something else"), and nothing
+   is put in or over `Images` (the file `Images` is itself sorted, into `Other`). Do it again with a junction called `Images` that leads to a folder somewhere else (`mklink /J`): the photo is left, and nothing is
+   put in the folder that the junction leads to. Then make the junction only after the preview (say the words, make the junction, and press **Move the files**): the photo stays where it was and the folder that the
+   junction leads to stays empty.
+10. A Downloads folder that Windows moved to a share or to a drive mapped to one (Properties > Location of Downloads) is refused ("That folder is not on this PC"): no file is touched and Windows did not ask to
+    sign in to anything. Write down the server that it named, if it asked.
+11. Off means off: switch **Organize files and folders** off in Settings > Tools and say `organize my downloads`, then `undo the sorting`: both say that organizing files is off and where to turn it on. Switch it on
+    and turn off Guardian's permission to use files (Settings > Guardian > Your files): "Using your files is off". Turn it back on and Read-only mode on (GU-10): the preview is not made and the card says "Read-only
+    mode is on". Turn read-only mode on after the preview and press **Move the files**: nothing moves.
+12. The stop: sort a folder with hundreds of files (copy a few hundred small files into Downloads first), press **Move the files** and then the emergency stop (GU-04: Escape twice) while it moves: it stops between two
+    files, the card says how far it got ("I was stopped after N of M"), and **Undo** puts back what was moved.
+13. The audit log and the history: Settings > Guardian > Audit log has an entry before the move ("Sorting up to 9 files in Downloads") and one after it ("Moved 9 files in Downloads"), and one each for the undo; none holds the
+    name of a file. In History (the clock button of the bar) `organize my downloads by type` is listed with the first line of its answer ("Sort Downloads by kind of file"), and no file name is in it. In a private
+    session (GU-14) do the sort: the audit entries say only that a change was made, History has no entry, and Undo still works until the session ends and then says that there is nothing to undo. Write down what the
+    audit log said.
+14. The record that lets a sort be undone: quit Beekeeper from the tray icon after a sort, start it again and say `undo`: the files are put back (the record is `file-changes.json` in the folder of Beekeeper's data, and
+    holds paths and sizes, no file contents). It keeps the last 20 sorts and nothing older than 30 days. Kill the process in Task Manager while a few hundred files are moving, start Beekeeper again and say `undo`:
+    what was moved is put back, and a file that was not moved yet is not touched.
 
 ## HiveGuardian: action previews and rollback
 

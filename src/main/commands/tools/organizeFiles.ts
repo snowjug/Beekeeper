@@ -1,0 +1,222 @@
+import { statusCard } from '../lib/status';
+import { defineCommand, type ParseContext, type RunContext } from '../types';
+import { USER, type ApplyOutcome, type UndoOutcome } from '../../hive/tools/files/changes/engine';
+import type { Strategy } from '../../hive/tools/files/changes/organize';
+import {
+  appliedCard,
+  heldCard,
+  planRefusalCard,
+  previewCards,
+  questionWords,
+  undoneCard,
+} from '../../hive/tools/files/changes/present';
+import type { FileChangesService } from '../../hive/tools/services';
+
+// ---------------------------------------------------------------------------------------------------------------------
+// "organize my downloads", "sort my downloads by month"
+// ---------------------------------------------------------------------------------------------------------------------
+
+const VERB = String.raw`(?:please\s+)?(?:organi[sz]e|sort(?:\s+out)?|tidy(?:\s+up)?|clean\s+up|clear\s+up|arrange)`;
+/** The folders of the user that the words stand for, and what they are called on this PC. */
+const FOLDER_WORDS: Readonly<Record<string, string>> = {
+  downloads: 'downloads',
+  download: 'downloads',
+  documents: 'documents',
+  docs: 'documents',
+  pictures: 'pictures',
+  photos: 'pictures',
+  desktop: 'desktop',
+};
+const FOLDER = String.raw`(downloads?|documents|docs|pictures|photos|desktop)`;
+
+const NAMED = new RegExp(
+  String.raw`^${VERB}\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?(?:\s+(?:by|according\s+to)\s+(.+))?$`,
+);
+const GENERIC = new RegExp(
+  String.raw`^${VERB}\s+(?:all\s+)?(?:my\s+|the\s+)?(?:files|folders|stuff|things)(?:\s+(?:by|according\s+to)\s+.+)?$`,
+);
+
+/** How the words say that the files are to be sorted: nothing said is by kind of file. */
+function strategyOf(by: string | undefined): Strategy | null {
+  if (by === undefined) return 'kind';
+  const kind = /\b(?:file\s+)?(?:type|kind|extension)s?\b/.test(by);
+  const month = /\b(?:month|date|time|when|year)s?\b/.test(by);
+  if (kind && month) return 'kind-and-month';
+  if (kind) return 'kind';
+  if (month) return 'month';
+  return null;
+}
+
+interface OrganizeSlots {
+  /** The folder by the name that the user knows it by, or none when the words did not say. */
+  folder: string | undefined;
+  strategy: Strategy;
+}
+
+export const organizeFilesCommand = defineCommand<OrganizeSlots>({
+  id: 'organize-files',
+  number: 52,
+  group: 'productivity',
+  title: 'Organize a folder',
+  icon: 'app',
+  examples: ['Organize my downloads', 'Sort my downloads by month', 'Tidy up my desktop'],
+
+  match(input) {
+    const named = NAMED.exec(input.text);
+    if (named !== null) {
+      const strategy = strategyOf(named[2]);
+      const folder = FOLDER_WORDS[named[1] ?? ''];
+      return strategy === null || folder === undefined
+        ? null
+        : { slots: { folder, strategy }, score: 0.96 };
+    }
+    return GENERIC.test(input.text)
+      ? { slots: { folder: undefined, strategy: 'kind' }, score: 0.9 }
+      : null;
+  },
+
+  async run({ folder, strategy }, ctx) {
+    const changes = ctx.services.tools?.changes;
+    if (changes === undefined) return { cards: [heldCard(ctx, 'off')] };
+    const held = changes.unavailable();
+    if (held !== null) return { cards: [heldCard(ctx, held)] };
+    if (folder === undefined) return { cards: [whichFolderCard(ctx, changes)] };
+
+    const planned = await changes.plan({ folder, strategy }, USER, ctx.signal);
+    if (!planned.ok) return { cards: [planRefusalCard(ctx, planned, changes.folders())] };
+    const { plan } = planned;
+    if (plan.moves.length === 0) {
+      return {
+        cards: [
+          statusCard(ctx, {
+            tone: 'neutral',
+            icon: 'check',
+            title: 'There is nothing to sort',
+            detail: `I found no file in ${folder} that I may move.`,
+          }),
+        ],
+        speech: 'There is nothing to sort.',
+      };
+    }
+
+    let result: ApplyOutcome | undefined;
+    const words = questionWords(plan);
+    const question = ctx.services.confirm.request({
+      action: 'file-changes',
+      title: words.title,
+      detail: words.detail,
+      confirmLabel: 'Move the files',
+      danger: false,
+      run: async (signal) => {
+        result = await changes.apply(plan.id, USER, signal);
+      },
+      outcome: () =>
+        result === undefined ? undefined : appliedCard(ctx, result, plan.moves.length),
+    });
+    return {
+      cards: [...previewCards(ctx, plan), question],
+      speech: `${words.title} Please confirm on the screen.`,
+      pin: true,
+    };
+  },
+});
+
+/** The folders that can be sorted, each as a button that says the words for it. */
+function whichFolderCard(ctx: RunContext, changes: FileChangesService) {
+  return {
+    ...statusCard(ctx, {
+      tone: 'neutral',
+      icon: 'app',
+      title: 'Which folder should I sort?',
+      detail: `I can sort ${changes.folders().join(', ')}.`,
+    }),
+    actions: changes.folders().map((name) => ({
+      type: 'command' as const,
+      label: name,
+      text: `organize my ${name.toLowerCase()}`,
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// "undo the sorting", "put my files back", and "undo" right after a sorting
+// ---------------------------------------------------------------------------------------------------------------------
+
+const UNDO_VERB = String.raw`(?:please\s+)?(?:undo|revert|reverse|roll\s+back)`;
+const CHANGE = String.raw`(?:file\s+|files\s+|folder\s+)?(?:sorting|sort|organi[sz]ing|organi[sz]ation|organi[sz]e|changes?|moves?|clean\s*up|tidying)`;
+const EXPLICIT_UNDO = new RegExp(
+  String.raw`^${UNDO_VERB}\s+(?:the\s+|my\s+|that\s+|last\s+|latest\s+|previous\s+)*${CHANGE}(?:\s+of\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?)?(?:\s+(?:of|in)\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?)?$`,
+);
+const ORGANIZED = new RegExp(
+  String.raw`^${UNDO_VERB}\s+(?:organi[sz]ing|sorting|tidying(?:\s+up)?|cleaning\s+up)\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?$`,
+);
+const PUT_BACK = new RegExp(
+  String.raw`^(?:please\s+)?put\s+(?:back\s+)?(?:all\s+)?(?:my\s+|the\s+)?(?:files|downloads|documents|docs|pictures|photos)\s+back(?:\s+where\s+(?:they\s+were|i\s+had\s+them))?$`,
+);
+const BARE_UNDO = /^(?:please\s+)?undo(?:\s+(?:that|it|this))?$/;
+
+/** How long after a sorting a bare "undo" is taken to be about it. */
+const FOLLOW_UP_MS = 30 * 60 * 1000;
+
+/** Whether the answer right before this one was about sorting or putting back, and recent: only then does a bare "undo" mean the sorting. */
+function followsSorting(ctx: ParseContext): boolean {
+  const last = ctx.turns.at(-1);
+  return (
+    last !== undefined &&
+    (last.commandId === 'organize-files' || last.commandId === 'undo-file-changes') &&
+    ctx.now.getTime() - last.at <= FOLLOW_UP_MS
+  );
+}
+
+export const undoFileChangesCommand = defineCommand<Record<string, never>>({
+  id: 'undo-file-changes',
+  number: 53,
+  group: 'productivity',
+  title: 'Undo sorting files',
+  icon: 'app',
+  examples: ['Undo the file sorting', 'Put my files back'],
+
+  match(input, ctx) {
+    if (
+      EXPLICIT_UNDO.test(input.text) ||
+      ORGANIZED.test(input.text) ||
+      PUT_BACK.test(input.text) ||
+      (BARE_UNDO.test(input.text) && followsSorting(ctx))
+    ) {
+      return { slots: {}, score: 0.97 };
+    }
+    return null;
+  },
+
+  run(_slots, ctx) {
+    const changes = ctx.services.tools?.changes;
+    if (changes === undefined) return { cards: [heldCard(ctx, 'off')] };
+    const held = changes.unavailable();
+    if (held !== null) return { cards: [heldCard(ctx, held)] };
+    const last = changes.lastChange();
+    if (last === null) {
+      return {
+        cards: [
+          statusCard(ctx, { tone: 'neutral', icon: 'info', title: 'There is nothing to undo' }),
+        ],
+        speech: 'There is nothing to undo.',
+      };
+    }
+    const folder = last.root.split(/[\\/]/).at(-1) ?? last.root;
+    let result: UndoOutcome | undefined;
+    const title = `Put back ${String(last.files)} ${last.files === 1 ? 'file' : 'files'} in ${folder}?`;
+    const question = ctx.services.confirm.request({
+      action: 'file-changes',
+      title,
+      detail:
+        'They go back where they were. A file that changed since, or whose old place is taken, stays where it is.',
+      confirmLabel: 'Put them back',
+      danger: false,
+      run: async (signal) => {
+        result = await changes.undo(signal);
+      },
+      outcome: () => (result === undefined ? undefined : undoneCard(ctx, result)),
+    });
+    return { cards: [question], speech: `${title} Please confirm on the screen.`, pin: true };
+  },
+});
