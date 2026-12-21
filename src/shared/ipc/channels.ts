@@ -14,6 +14,7 @@ import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
 import { WORKFLOWS_EVENTS, WORKFLOWS_INVOKE } from './areas/workflows.channels';
+import { WORKSPACES_INVOKE } from './areas/workspaces.channels';
 
 type Roles = readonly WindowRole[];
 
@@ -45,6 +46,7 @@ export const INVOKE_CHANNELS = {
   ...LEARNED_INVOKE,
   ...WORKFLOWS_INVOKE,
   ...CLIPBOARD_INVOKE,
+  ...WORKSPACES_INVOKE,
 
   // app
   'app:info': ALL,

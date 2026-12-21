@@ -19,6 +19,7 @@ import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
 import { workflowsEventSchemas, workflowsInvokeSchemas } from './areas/workflows.contract';
+import { workspacesInvokeSchemas } from './areas/workspaces.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
 import type {
   AiTestResult,
@@ -112,6 +113,7 @@ export const invokeSchemas = {
   ...learnedInvokeSchemas,
   ...workflowsInvokeSchemas,
   ...clipboardInvokeSchemas,
+  ...workspacesInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({

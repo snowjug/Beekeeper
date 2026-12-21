@@ -41,6 +41,19 @@ export interface ConfirmationServiceOptions {
 
 /** The kind of request that is a question of Guardian, and not a change that the user agreed to. */
 const GUARDIAN_QUESTION: ConfirmAction = 'agent-action';
+
+/**
+ * What read-only mode does not hold back, besides the questions of Guardian: a request that only makes Beekeeper forget what it kept of the user (the history of the clipboard, a workspace). It changes nothing
+ * on the PC, and the Forget buttons of Settings work in every mode as well, so what the user asked to be forgotten always can be.
+ */
+const FORGETTING: ReadonlySet<ConfirmAction> = new Set<ConfirmAction>([
+  'clipboard-history',
+  'workspace-delete',
+]);
+
+/** Whether read-only mode has nothing to say to a request: the questions of Guardian (the gate looks at the mode again once they are answered), and the forgetting of what was kept. */
+const notHeldByMode = (action: ConfirmAction): boolean =>
+  action === GUARDIAN_QUESTION || FORGETTING.has(action);
 const READ_ONLY_REASON =
   'Read-only mode is on, so nothing was changed. You can turn it off in Settings > Guardian.';
 const READ_ONLY_CANCELLED =
@@ -54,6 +67,8 @@ const COUNTDOWN_TITLES: Readonly<Record<ConfirmAction, string>> = {
   'force-close': 'Closing the app',
   'file-changes': 'Changing files',
   'clipboard-history': 'Clearing the clipboard history',
+  workspace: 'Using the workspace',
+  'workspace-delete': 'Deleting the workspace',
   'agent-action': 'Running the step',
 };
 
@@ -65,6 +80,8 @@ const FAILURE_PHRASES: Readonly<Record<ConfirmAction, string>> = {
   'force-close': 'close that app',
   'file-changes': 'change the files',
   'clipboard-history': 'clear the clipboard history',
+  workspace: 'use the workspace',
+  'workspace-delete': 'delete the workspace',
   'agent-action': 'do that step',
 };
 
@@ -233,10 +250,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
   cancelChanges(): number {
     let cancelled = 0;
     for (const [confirmId, entry] of [...this.entries]) {
-      if (
-        entry.request.action !== GUARDIAN_QUESTION &&
-        this.cancelWith(confirmId, READ_ONLY_CANCELLED)
-      ) {
+      if (!notHeldByMode(entry.request.action) && this.cancelWith(confirmId, READ_ONLY_CANCELLED)) {
         cancelled += 1;
       }
     }
@@ -294,7 +308,7 @@ export class ConfirmationServiceImpl implements ConfirmationService {
    * a no.
    */
   private heldBy(entry: Entry): string | null {
-    if (this.readOnly === undefined || entry.request.action === GUARDIAN_QUESTION) return null;
+    if (this.readOnly === undefined || notHeldByMode(entry.request.action)) return null;
     try {
       return this.readOnly() ? READ_ONLY_REASON : null;
     } catch (error) {

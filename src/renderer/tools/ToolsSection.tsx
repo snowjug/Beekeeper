@@ -5,6 +5,7 @@ import { ClipboardGroup } from './ClipboardGroup';
 import { DownloadRulesGroup } from './DownloadRulesGroup';
 import { useToolsSwitch } from './useToolsSwitch';
 import { WindowsGroup } from './WindowsGroup';
+import { WorkspacesGroup } from './WorkspacesGroup';
 
 /** Settings > Tools: what the everyday tools of this PC may do. Every switch is off until it is turned on. */
 export function ToolsSection() {
@@ -43,6 +44,7 @@ export function ToolsSection() {
       <DownloadRulesGroup />
       <ClipboardGroup />
       <WindowsGroup />
+      <WorkspacesGroup />
     </SectionPage>
   );
 }

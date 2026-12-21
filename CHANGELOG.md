@@ -409,8 +409,22 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   window that Windows will not move (a program that runs as administrator) or that does not stay where it was put is named in the answer. Every answer names the programs that moved, never the title of a
   window, and has a button, or the words "put my windows back", that put them back as they were (the last 10 arrangements, for half an hour, in memory only, and a window that was moved by somebody else since
   is left alone). It does not close windows, type, click or change the focus. Read-only mode refuses it, and read-only mode turned on (or the switch turned off) while windows are being moved or put back ends it at once:
-  the windows that were not reached are left as they are, and the answer says so. Not built: a tool for the Queen, workspaces. Built and tested with simulated windows and monitors; the
+  the windows that were not reached are left as they are, and the answer says so. Not built: a tool for the Queen. Built and tested with simulated windows and monitors; the
   calls to Windows have checks in `tests/windows/tools2/windowPlacer.windows.test.ts`, never run on Windows: see TO-10 in `docs/WINDOWS-VERIFICATION.md`.
+- **Workspaces: a name for a few programs, files and pages that open together (Settings > Tools > Workspaces, off until you turn on "Start workspaces").** Say "save my windows as writing" to keep the programs that
+  are open (the name of each as the Start menu knows it, and the place of its window when it is on a half, a third, a quarter or the center of its monitor: never a title of a window, and a window that is minimized
+  or on another desktop is not kept), then "start my writing workspace": the bar lists what will open (a program by its name and place, a file by its full path, a page by its address with no query) and asks first; after
+  your yes each item is opened one after the other, and a program that is not installed, that two apps come to equally, a file that may not be opened (the files tool is off, or the file is outside your folders or is
+  a program) or an address that is not https is said by name and nothing is opened in its place. Nothing is ever closed. Windows are given their places when they come (every half second, ten seconds in all), found by
+  the program that was started and never by a word in a title, and all of them are put back by one "put my windows back". "List my workspaces", "what's in my writing workspace" and "delete the writing workspace"
+  (it asks first) do the rest; Settings > Tools > Workspaces lists them, and adds, changes (eight items, twenty workspaces) and deletes them. What you said yes to is what is started: a workspace that was changed since,
+  or a switch that went off and on, opens nothing. It has its own switch (turning on arranging windows does not turn it on); read-only mode refuses starting and making one (not deleting, not the list), and turning the
+  switch off or read-only mode on while it runs ends it at once, with the items that were not reached said so. A private session keeps no record of the programs that are open: making a workspace is refused there.
+  Words that are about an app and not about a workspace ("open citrix workspace") still open the app, as they did before there were workspaces: they go to a workspace only when one is called so, and a start that
+  opened nothing says so first and what the workspaces have to say after it.
+  The workspaces are in `%APPDATA%\Beekeeper\workspaces.json`, plain, with names, paths and addresses only; a file that cannot be read is left alone and a file that is not one is put aside. Not built: a tool for the
+  Queen. Built and tested with simulated programs, files and windows, never run on Windows: see TO-11 in `docs/WINDOWS-VERIFICATION.md`. A confirmation that only makes Beekeeper forget what it kept (the clipboard
+  history, a workspace) is no longer held back by read-only mode, as the Forget buttons are not.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's

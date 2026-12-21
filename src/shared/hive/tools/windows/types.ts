@@ -77,8 +77,8 @@ export type Operation =
 export type Subject =
   /** The window that was in front when the bar was opened. */
   | { kind: 'this' }
-  /** The windows of programs that were named, the one on top of each. */
-  | { kind: 'apps'; names: readonly string[] }
+  /** The windows of programs that were named, the one on top of each. `byProgram`: the names are those of programs, as the windows have them, and a title is not looked in. */
+  | { kind: 'apps'; names: readonly string[]; byProgram?: boolean }
   /** Every window that can be arranged on the monitor of the one in front, up to a limit. */
   | { kind: 'all' };
 

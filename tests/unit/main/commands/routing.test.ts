@@ -251,6 +251,16 @@ const PHRASES: Record<string, readonly string[]> = {
     'put chrome and notepad side by side',
     'put my windows back',
   ],
+  // Workspaces: a name for a few apps, files and pages that are opened together (tried in tests/unit/main/commands/tools/workspace.test.ts).
+  workspace: [
+    'start my writing workspace',
+    'open the reading workspace',
+    'switch to my work workspace',
+    'list my workspaces',
+    "what's in my writing workspace",
+    'save my windows as writing',
+    'delete the writing workspace',
+  ],
 };
 
 const TYPOS: Array<[string, string]> = [
