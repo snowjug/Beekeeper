@@ -1311,7 +1311,7 @@ Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model
 7. Start a private session in the bar (the lock) and ask the same: the audit log holds no word of it, and the card is not kept when the task ends.
 8. (AG-06, with Settings > **Doctor** > **Let tasks check this PC** on.) Ask `my computer is slow, find out why and tell me what could be done`. The Queen may hand the part to a
    **Doctor Bee** (its chip on the card, its step "Check this PC for what slows it down" tagged with its name). The question begins with the bee's name ("Doctor Bee: Let
-   Beekeeper look at the programs, startup items, services and error log ..."). Allow it. The answer names what is wrong, as in DO-06, and nothing was closed: the bee changes
+   Beekeeper look at the programs, startup items, services, network and error log ..."). Allow it. The answer names what is wrong, as in DO-06, and nothing was closed: the bee changes
    nothing. If a fix was offered, the Queen asks about it herself ("Close ...", with what it may cost) and closes the program only after you allow it. Switch the doctor off
    in Settings > Doctor and ask again: no Doctor Bee is on the card, and the Queen does not look at the PC.
 9. Settings > Guardian > Changes you can undo: a change that a bee made (the volume that the Worker Bee set) is in the list, and **Undo** puts it back.
@@ -1349,8 +1349,8 @@ the task appears. With the doctor off it is answered in words, as before.
 
 Set-up: open a browser with many tabs, or any program that holds a few gigabytes, and leave Task Manager on the Processes tab.
 
-1. Ask `my computer feels slow, why?`. A task starts (its card appears in the bar), and Guardian asks "Let Beekeeper look at what runs on this PC for this task, and tell the AI model that
-   plans it what it finds?" Press **Allow**. The task shows a step "Check this PC for what slows it down" that ends with a line such as "1 problem: memory is almost full"
+1. Ask `my computer feels slow, why?`. A task starts (its card appears in the bar), and Guardian asks "Let Beekeeper look at the programs, startup items, services, network and error log of this PC
+   for this task, and tell the AI model that plans it what it finds?" Press **Allow**. The task shows a step "Check this PC for what slows it down" that ends with a line such as "1 problem: memory is almost full"
    (or "nothing looks wrong" when the PC is fine), and the answer names the program that holds the most memory and says how much.
 2. Compare with Task Manager: expand the program there and add up its processes, in the Memory column. The figure is within about 10% (Beekeeper counts the memory that a
    program holds for itself, which is what that column shows, and not the memory that programs share).
@@ -1412,7 +1412,7 @@ Set-up: the set-up of the section; a PC with Wi-Fi, and a way to turn it off (th
 knows: Beekeeper sends nothing to anyone for it. A complaint about the internet (`my internet is slow`, `my wifi isn't working`, `no internet`, `is my internet working`) is taken as a
 task, as a complaint about the PC is; `do a speed test` is not (the doctor measures no bandwidth).
 
-1. With the connection fine, ask `is my internet working`. Guardian asks the same question as for the PC ("Let Beekeeper look at what runs on this PC ..."): press **Allow**. The step
+1. With the connection fine, ask `is my internet working`. Guardian asks the same question as for the PC ("Let Beekeeper look at the programs, startup items, services, network and error log ..."): press **Allow**. The step
    "Check this PC's network connection" ends with "nothing looks wrong", and the answer says what was looked at: the adapters ("Wi-Fi connected, 866 Mbps"), what Windows says of the
    connection ("it reaches the internet") and the proxy ("none"). Compare: Settings > Network & internet > Wi-Fi > the properties of the network shows the same **Link speed** (within
    rounding), and the Wi-Fi icon of the taskbar shows no warning. In a Windows PowerShell, `Get-NetAdapter | Where-Object Status -eq Up` shows the same adapter up.
