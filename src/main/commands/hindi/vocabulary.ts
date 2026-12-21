@@ -1,3 +1,5 @@
+import { HINDI_STOP_WORDS } from '@shared/assistant/stopWords';
+
 /**
  * The Hindi / Hinglish concept vocabulary: every word the command rules care about, in Devanagari
  * (with the spellings speech recognisers produce) and in Latin script.
@@ -312,7 +314,7 @@ const VERBS: readonly VocabularyEntry[] = [
     'हटाओ हटा हटाइए हटाइये हटाएँ हटाएं हटाना मिटाओ मिटा मिटाइए मिटाना मिटाएँ डिलीट डीलीट रिमूव इरेज़ ' +
       'hatao hata hatana mitao mita delete remove erase',
   ],
-  ['CANCEL', 'रद्द रद रदद कैंसल कैन्सल कैंसिल निरस्त cancel'],
+  ['CANCEL', HINDI_STOP_WORDS.CANCEL],
   [
     'SEARCH',
     'सर्च खोज खोजो खोजिए खोजें ढूंढो ढूँढो ढूँढ़ो ढूंढ ढूँढ तलाश search find lookup khojo dhundo',
@@ -320,13 +322,9 @@ const VERBS: readonly VocabularyEntry[] = [
   ['CALC', 'कैलकुलेट कैल्कुलेट कैलक्युलेट गणना हिसाब निकालो निकाल सॉल्व calculate calc solve'],
   ['CONVERT', 'कन्वर्ट रूपांतरित convert'],
   ['CHANGE', '!!बदल बदलो बदलिए चेंज टॉगल स्विच toggle switch change badlo'],
-  ['STOPW', 'रुको रुक रोको रोक स्टॉप स्टाप बस ruko ruk roko stop bas'],
-  ['QUIET', 'चुप शांत ख़ामोश खामोश chup shant quiet'],
-  [
-    'NEVERMIND',
-    'रहने_दो छोड़ो छोड़_दो जाने_दो भूल_जाओ कोई_बात_नहीं नेवर_माइंड नेवरमाइंड कुछ_नहीं rehne_do ' +
-      'chhodo koi_baat_nahi nevermind never_mind',
-  ],
+  ['STOPW', HINDI_STOP_WORDS.STOPW],
+  ['QUIET', HINDI_STOP_WORDS.QUIET],
+  ['NEVERMIND', HINDI_STOP_WORDS.NEVERMIND],
 ];
 
 /** Calculator, dictionary and web-address words. */

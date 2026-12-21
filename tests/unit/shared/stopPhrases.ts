@@ -111,3 +111,82 @@ export const NOT_STOPS: readonly string[] = [
   '   ',
   '.',
 ];
+
+/**
+ * Hindi and Hinglish, as a recogniser writes them: a complete request to stop, which the bar must not keep for itself as the answer to a
+ * question and which the commands run as a stop. Each of the words that may stand beside a stop is in one of them at least.
+ */
+export const HINDI_STOPS: readonly string[] = [
+  'रुको',
+  'रुको।',
+  'रुको!',
+  'रुको?',
+  'रुक जाओ',
+  'रुक जा',
+  'रोको',
+  'बस',
+  'बस करो',
+  'बस कर दो',
+  'अब बस',
+  'अभी रुको',
+  'स्टॉप',
+  'चुप',
+  'चुप हो जाओ',
+  'शांत',
+  'कैंसल',
+  'कैंसल करो',
+  'रद्द करो',
+  'कृपया रुको',
+  'रुको रुको',
+  'Hey Beekeeper, रुको',
+  'रहने दो',
+  'छोड़ो',
+  'जाने दो',
+  'भूल जाओ',
+  'कोई बात नहीं',
+  'ruko',
+  'Ruko.',
+  'roko',
+  'chup',
+  'chup ho jao',
+  'ruko ja',
+  'ab ruko',
+  'abhi stop',
+  'bas karo',
+  'bas kar',
+  'stop karo',
+  'cancel karo',
+  'koi baat nahi',
+];
+
+/** What holds a Hindi stop word and is not the stop: a request or an answer of its own, or words that the commands read as English. */
+export const HINDI_NOT_STOPS: readonly string[] = [
+  'बस स्टॉप कहाँ है',
+  'बस नंबर बयालीस',
+  'रुको मत',
+  'मत रुको',
+  'चुप रहो और सुनो',
+  'कैंसल मत करो',
+  'ruko mat',
+  'bus stop kahan hai',
+  // The stop, the cancel and the "be quiet" are not said with a "never mind", and a "never mind" has no "go" or "now" beside it.
+  'रुको रहने दो',
+  'रहने दो रुको',
+  'रहने दो जाओ',
+  // The words that stand beside a stop are no stop by themselves.
+  'करो',
+  'जाओ',
+  'कृपया',
+  // "बंद" and "off" are an answer as often as a stop ("on or off?"): the commands take them for a stop, the bar does not.
+  'बंद',
+  'बंद करो',
+  'ऑफ',
+  'band karo',
+  // Latin script with no word that the commands take for Hindi is English to them; and a danda is not a letter of Devanagari.
+  'bas',
+  'ruk',
+  'shant',
+  'chhodo',
+  'rehne do',
+  'stop।',
+];
