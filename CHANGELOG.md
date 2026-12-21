@@ -402,6 +402,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   list or that has no list, a forget that read-only mode refused, a private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it)
   "that" is nothing, and the numbers of the list that was shown are still its numbers ("forget number 1"); asking what you remember again makes the list "that" again. This is made
   for every answer in one place, so that an answer added later cannot leave "that" as an earlier one made it, and an answer that changes nothing no longer tells Esc that a change has begun.
+  It is told for each answer when that answer ends, and not by what the answers around it did: with one memory kept, a "remember that" that waited for the disk, "what do you remember" asked while it
+  waited, and the write then refused ("I could not save that"), "forget that" forgot the memory of the list, though the last thing that you were told was that nothing was saved. It is now
+  nothing, and the numbers of the list that you were shown are still its numbers. A write that was kept after the list is what "that" is about, as it was.
 - **Circle to Search says when another model took over.** When a model in the cloud answers a circled picture because the model on this PC failed, the overlay says so, in the words
   of the bar and before the answer, with the two models by their names and the reason. It still does not say which model answered when none took over, and never shows a model name, an address or a key.
 - The log no longer repeats what a request was about. A command that failed used to write the name, the address, the
