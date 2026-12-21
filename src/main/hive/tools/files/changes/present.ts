@@ -340,6 +340,8 @@ interface DoneWords {
   noFile: string;
   done: (count: number) => string;
   undoHint: string;
+  /** What is said when the change was made and there is nothing to put it back with: the record was dropped, because a private session ended while the files were changed. */
+  noUndo: string;
   stayed: (count: number) => string;
   couldNot: (count: number) => string;
   someDone: string;
@@ -351,6 +353,8 @@ const DONE_WORDS: Readonly<Record<PlanKind, DoneWords>> = {
     noFile: 'No file was moved',
     done: (count) => `Moved ${plural(count, 'file')}`,
     undoHint: 'Say "undo" to put them back.',
+    noUndo:
+      'The private session ended while they were being moved, so nothing was kept to put them back: they cannot be undone.',
     stayed: (count) =>
       `${plural(count, 'file')} changed since the preview and stayed where ${count === 1 ? 'it was' : 'they were'}.`,
     couldNot: (count) =>
@@ -362,6 +366,8 @@ const DONE_WORDS: Readonly<Record<PlanKind, DoneWords>> = {
     noFile: 'No file was renamed',
     done: (count) => `Renamed ${plural(count, 'file')}`,
     undoHint: 'Say "undo" to put the old names back.',
+    noUndo:
+      'The private session ended while they were being renamed, so nothing was kept to put the old names back: they cannot be undone.',
     stayed: (count) =>
       `${plural(count, 'file')} changed since the preview and kept ${count === 1 ? 'its' : 'their'} ${count === 1 ? 'name' : 'names'}.`,
     couldNot: (count) =>
@@ -427,7 +433,7 @@ export function appliedCard(
         });
     }
   }
-  const { moved, skipped, failed, stoppedBy } = outcome;
+  const { moved, skipped, failed, stoppedBy, undoable } = outcome;
   const stopped =
     stoppedBy === null
       ? ''
@@ -438,15 +444,15 @@ export function appliedCard(
     skipped > 0 && stoppedBy === null ? words.stayed(skipped) : '',
     failed > 0 ? words.couldNot(failed) : '',
   ];
-  const detail = [moved > 0 ? words.undoHint : '', ...rest, stopped]
+  const detail = [moved > 0 ? (undoable ? words.undoHint : words.noUndo) : '', ...rest, stopped]
     .filter((part) => part !== '')
     .join(' ');
   return statusCard(ctx, {
-    tone: moved === 0 ? 'warning' : 'success',
+    tone: moved === 0 || !undoable ? 'warning' : 'success',
     icon: 'check',
     title: moved === 0 ? words.noFile : words.done(moved),
     ...(detail === '' ? {} : { detail }),
-    ...(moved > 0 ? { actions: [UNDO] } : {}),
+    ...(moved > 0 && undoable ? { actions: [UNDO] } : {}),
   });
 }
 
@@ -504,12 +510,21 @@ export function undoneCard(ctx: RunContext, outcome: UndoOutcome): Card {
   const { restored, left, stoppedBy } = outcome;
   const detail = [
     left > 0
-      ? `${plural(left, 'file')} stayed where ${left === 1 ? 'it is' : 'they are'}: changed since, or the old place is taken.`
+      ? `${plural(left, 'file')} stayed where ${left === 1 ? 'it is' : 'they are'}: changed since, not there any more, or the old place is taken.`
       : '',
     stoppedBy === null ? '' : 'I stopped early: say "undo" again to put back the rest.',
   ]
     .filter((part) => part !== '')
     .join(' ');
+  // Every file was where it was already (a putting back that was cut off had done it): there was nothing to move, and nothing is wrong.
+  if (restored === 0 && left === 0 && stoppedBy === null) {
+    return statusCard(ctx, {
+      tone: 'neutral',
+      icon: 'check',
+      title: 'The files are where they were',
+      detail: 'Nothing needed to be moved.',
+    });
+  }
   return statusCard(ctx, {
     tone: restored === 0 ? 'warning' : 'success',
     icon: 'check',

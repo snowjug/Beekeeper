@@ -866,6 +866,12 @@ export function bootstrap(mainDir: string): AppContext {
         logger,
       }),
       newId: randomUUID,
+      // The record of what was moved is cleared of what is older than 30 days when the program begins and every few hours after (it would not go while no file is changed).
+      every: (ms, run) => {
+        const timer = setInterval(run, ms);
+        timer.unref();
+        return () => clearInterval(timer);
+      },
     },
     // The smart clipboard history (Settings > Tools, off until the user turns it on). It asks Windows about the clipboard without opening it (who put a copy there, and whether the program says that it is not to be
     // recorded), reads the text through Electron, and asks a probe of its own which window is in front; what Beekeeper itself copies is not recorded.

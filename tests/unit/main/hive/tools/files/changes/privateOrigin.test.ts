@@ -7,6 +7,7 @@ import { createHiveTools } from '@main/hive/tools/compose';
 import { fileChangesAudit } from '@main/hive/tools/files/changes/auditNotes';
 import { createUndoJournal } from '@main/hive/tools/files/changes/journal';
 import type { UndoBatch } from '@main/hive/tools/files/changes/types';
+import { ConfirmationServiceImpl } from '@main/services/confirmation';
 import { createFakeServices, runContext } from '../../../../commands/helpers';
 import {
   changesDeps,
@@ -478,5 +479,32 @@ describe('a plan that is being made when the private session that it is made in 
     };
     const planned = await changes.plan({ folder: 'downloads', strategy: 'kind' }, 'user', signal);
     expect(planned).toMatchObject({ ok: true });
+  });
+
+  it('is told, when the session ends while the files are moved, as a sorting that cannot be undone: the card has no button for it', async () => {
+    const { ops, source, hive, endSession } = toolsWorld();
+    const confirm = new ConfirmationServiceImpl({ setTimer: () => 0, clearTimer: () => {} });
+    const services = createFakeServices([], { tools: hive.services, confirm });
+    const asked = await organizeFilesCommand.run(
+      { folder: 'downloads', strategy: 'kind' },
+      runContext({ services }),
+    );
+    const question = asked.cards.find((card) => card.kind === 'confirm');
+    if (question?.kind !== 'confirm') throw new Error('no question was asked');
+    ops.onCall = (call) => {
+      if (call !== 'move') return;
+      ops.onCall = null;
+      endSession();
+    };
+    const outcome = await confirm.confirm(question.confirmId);
+    const card = outcome.status === 'executed' ? outcome.card : undefined;
+    expect(ops.has(source)).toBe(false);
+    expect(card).toMatchObject({ kind: 'status', tone: 'warning', title: 'Moved 1 file' });
+    if (card?.kind !== 'status') throw new Error('no card');
+    expect(card.detail).toContain('private session ended');
+    expect(card.detail).toContain('cannot be undone');
+    expect(card.detail).not.toContain('Say "undo"');
+    expect(card.actions).toBeUndefined();
+    expect(JSON.stringify(card)).not.toContain('private-report');
   });
 });

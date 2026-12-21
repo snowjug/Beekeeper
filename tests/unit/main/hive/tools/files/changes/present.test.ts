@@ -232,6 +232,7 @@ const applied = (
   failed: 0,
   stoppedBy: null,
   folders: [],
+  undoable: true,
   ...over,
 });
 
@@ -246,6 +247,19 @@ describe('what is said of a change that was made', () => {
       actions: [{ type: 'command', label: 'Undo', text: 'undo' }],
     });
     expect(status(appliedCard(ctx, applied({ moved: 1 }), 1)).title).toBe('Moved 1 file');
+  });
+
+  it('says that the change cannot be undone, with no button for it, when the record of it was dropped', () => {
+    const card = status(appliedCard(ctx, applied({ moved: 3, undoable: false }), 3));
+    expect(card).toMatchObject({ tone: 'warning', icon: 'check', title: 'Moved 3 files' });
+    expect(card.detail).toBe(
+      'The private session ended while they were being moved, so nothing was kept to put them back: they cannot be undone.',
+    );
+    expect(card.actions).toBeUndefined();
+    // Nothing was moved: there is nothing to undo, and nothing is said of it.
+    expect(
+      status(appliedCard(ctx, applied({ moved: 0, undoable: false }), 3)).detail,
+    ).toBeUndefined();
   });
 
   it('says what changed since the preview, and what a program held, in numbers', () => {
@@ -343,10 +357,22 @@ describe('what is said of a change that was taken back', () => {
     expect(status(undoneCard(ctx, undone())).detail).toBeUndefined();
     expect(status(undoneCard(ctx, undone({ restored: 1 }))).title).toBe('Put back 1 file');
     expect(status(undoneCard(ctx, undone({ restored: 5, left: 2 }))).detail).toBe(
-      '2 files stayed where they are: changed since, or the old place is taken.',
+      '2 files stayed where they are: changed since, not there any more, or the old place is taken.',
     );
     expect(status(undoneCard(ctx, undone({ restored: 6, left: 1 }))).detail).toBe(
-      '1 file stayed where it is: changed since, or the old place is taken.',
+      '1 file stayed where it is: changed since, not there any more, or the old place is taken.',
+    );
+  });
+
+  it('says that nothing needed to be moved when every file was where it was already', () => {
+    expect(status(undoneCard(ctx, undone({ restored: 0, left: 0 })))).toMatchObject({
+      tone: 'neutral',
+      title: 'The files are where they were',
+      detail: 'Nothing needed to be moved.',
+    });
+    // A stop that came before anything was done is not that: the rest is still to be put back.
+    expect(status(undoneCard(ctx, undone({ restored: 0, left: 0, stoppedBy: 'stop' }))).title).toBe(
+      'No file was put back',
     );
   });
 

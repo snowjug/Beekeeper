@@ -81,7 +81,7 @@ describe('taking the last change back', () => {
     });
   });
 
-  it('puts back a file that was edited since, and does not put back one that is not the file that was moved', async () => {
+  it('leaves a file that was edited since, as the question said, and does not put back one that is not the file that was moved', async () => {
     const world = changesWorld();
     const ids = messyDownloads(world.ops);
     await sorted(world);
@@ -90,12 +90,13 @@ describe('taking the last change back', () => {
     world.ops.remove(`${DOWNLOADS}\\Spreadsheets\\budget.xlsx`);
     const other = world.ops.file(`${DOWNLOADS}\\Spreadsheets\\budget.xlsx`, KB, NOW);
     const result = await undoLast(world);
-    expect(result).toMatchObject({ ok: true, restored: 6, left: 1 });
-    expect(world.ops.pathOf(ids['report'] ?? '')).toBe(`${DOWNLOADS}\\Q3 report.docx`);
+    expect(result).toMatchObject({ ok: true, restored: 5, left: 2 });
+    expect(world.ops.pathOf(ids['report'] ?? '')).toBe(`${DOWNLOADS}\\Documents\\Q3 report.docx`);
     expect(world.ops.pathOf(other)).toBe(`${DOWNLOADS}\\Spreadsheets\\budget.xlsx`);
-    // The folder with a file in it is not taken away.
+    // The folders with a file in them are not taken away.
     expect(world.ops.has(`${DOWNLOADS}\\Spreadsheets`)).toBe(true);
-    expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(false);
+    expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(true);
+    expect(world.ops.has(`${DOWNLOADS}\\Images`)).toBe(false);
   });
 
   it('does not put a file where another file is now', async () => {
