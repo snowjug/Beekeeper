@@ -13,6 +13,8 @@ describe('the settings of the Queen', () => {
       agentEnabled: false,
       driveEnabled: false,
       agentTeamEnabled: false,
+      guardianReview: 'off',
+      guardianReviewRequired: false,
       agentMaxSteps: AGENT_STEPS.fallback,
       agentMaxMinutes: AGENT_MINUTES.fallback,
     });
@@ -29,6 +31,8 @@ describe('the settings of the Queen', () => {
       agentEnabled: false,
       driveEnabled: false,
       agentTeamEnabled: false,
+      guardianReview: 'off',
+      guardianReviewRequired: false,
       agentMaxSteps: 24,
       agentMaxMinutes: 10,
     });
@@ -42,6 +46,8 @@ describe('the settings of the Queen', () => {
           agentEnabled: true,
           driveEnabled: true,
           agentTeamEnabled: true,
+          guardianReview: 'risky',
+          guardianReviewRequired: true,
           agentMaxSteps: 8,
           agentMaxMinutes: 3,
         },
@@ -51,6 +57,8 @@ describe('the settings of the Queen', () => {
       agentEnabled: true,
       driveEnabled: true,
       agentTeamEnabled: true,
+      guardianReview: 'risky',
+      guardianReviewRequired: true,
       agentMaxSteps: 8,
       agentMaxMinutes: 3,
     });
@@ -66,6 +74,11 @@ describe('the settings of the Queen', () => {
       { driveEnabled: 'yes' },
       { agentTeamEnabled: 'yes' },
       { agentTeamEnabled: 1 },
+      { guardianReview: 'always' },
+      { guardianReview: true },
+      { guardianReview: 'Risky' },
+      { guardianReviewRequired: 'yes' },
+      { guardianReviewRequired: 1 },
     ]) {
       expect(SettingsPatchSchema.safeParse({ ai: bad }).success, JSON.stringify(bad)).toBe(false);
     }

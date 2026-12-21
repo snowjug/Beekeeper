@@ -105,6 +105,13 @@ function parseArguments(text: string): { ok: true; value: unknown } | { ok: fals
   }
 }
 
+/** What the card says of a step that Guardian refused: a step that the Guardian Bee said no to, or could not look at when it was required, is told as that, and not only as not allowed. */
+function deniedWords(code: string): string {
+  if (code.startsWith('vetoed-')) return 'the Guardian Bee said no';
+  if (code === 'review-unavailable') return 'the Guardian Bee could not be asked';
+  return 'not allowed';
+}
+
 /** Why Guardian did not let a step run, in words for the model, and what the user sees. */
 function notRun(
   tool: string,
@@ -116,7 +123,7 @@ function notRun(
       return outcome(
         tool,
         'denied',
-        `${summary}: not allowed`,
+        `${summary}: ${deniedWords(run.decision.code)}`,
         `Not allowed: ${run.decision.message}`,
       );
     case 'declined':

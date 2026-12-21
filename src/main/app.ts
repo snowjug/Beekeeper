@@ -73,6 +73,7 @@ import { emptyJournal, parseJournalFile } from './hive/tools/files/changes/journ
 import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDoctor } from './doctor';
 import { taskScope } from './hive/doctor/proposals';
+import { createStepReviewer } from './hive/agents/reviewer';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
@@ -687,6 +688,10 @@ export function bootstrap(mainDir: string): AppContext {
     privateMode: () => privateSession.isOn(),
     protectedPaths: () => protectedRoots,
     programsOf,
+    // The Guardian Bee: a second look at a step before anyone is asked, by a quick language model that can only say no. Off until the user says so (Settings > AI), asked at every step.
+    reviewer: createStepReviewer({ model: chat }),
+    reviewMode: () => settings.get().ai.guardianReview,
+    reviewRequired: () => settings.get().ai.guardianReviewRequired,
     logger,
   });
   declineWhenBarHides({ assistant, confirmations });

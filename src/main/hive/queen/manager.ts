@@ -364,6 +364,15 @@ export class TaskManager {
       taskId: id,
       actor: spec.actor,
       instruction: spec.audited,
+      // What the Guardian Bee holds the steps of a task of the Queen against: the user's own words, as they stand now. A workflow, which the user approved as a whole, has none.
+      ...(spec.kind === 'queen'
+        ? {
+            request: () => {
+              const current = this.active;
+              return current !== null && current.view.id === id ? this.requestOf(current) : '';
+            },
+          }
+        : {}),
       // The time the user takes to decide on a step is theirs, as the time of a pause or of a question is.
       onWaiting: (waiting) => {
         const current = this.active;

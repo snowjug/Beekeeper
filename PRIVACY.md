@@ -172,6 +172,15 @@ the startup items, the services, the error log), under the same question (Settin
 of the bee and, in what the bee answers, to the Queen's, under the rules above for the bees and under those of the PC doctor in this file. It changes nothing: a fix that it
 found is put to you by the Queen, as when she checks the PC herself.
 
+The Guardian Bee (Settings > AI > Tasks with several steps > Guardian Bee, off until you switch it on) gives a step a second look before you are asked about it, with a quick
+language model, one of those that you set up under Language models ("Keep questions on this PC" keeps it on this PC, and a spending limit applies). It is told who asks (the Queen
+or the name of a bee), what kind of step it is and how risky, the words of the step as the question to you would put them (a file name, the text of a note, the address of an
+e-mail draft), whether something that was read has tried to give orders, and your request as you said it with what you said since (the beginning and the end of it, a thousand
+characters at most). It is not told what a step returned, nor your memories (when a model of the task was given them, what it is asked is treated as holding them, so that it
+goes only to a model that may have them). It is asked about the steps that change something that matters, or about every step, as you choose, and never about the steps of a
+workflow. What it answers is not kept: the audit log has, for a step that it said no to, the code of the refusal (`vetoed-not-asked`, `vetoed-injected` or `vetoed-unsafe`) and
+what it holds of every step, and nothing at all of the words in a private session.
+
 Using the screen (Settings > AI > Using the screen, off until you switch it on, and it needs the screen engine, a program
 you download once) adds pictures to that. When a task looks at your screen, it asks you first, then takes one picture of
 the whole screen (all monitors side by side, or one monitor when the task asks to see that one larger), shrinks it to fit
