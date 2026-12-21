@@ -23,6 +23,7 @@ import { createDiskMemoryFiles } from '@main/memory/diskFiles';
 import { MemoryFile } from '@main/memory/memoryFile';
 import { MemoryWriteError, type MemoryCipher } from '@main/memory/ports';
 import { MemoryStore } from '@main/memory/store';
+import { createDurableMove } from '@main/system/win32Move';
 import type { MemoryItem, MemoryResult } from '@shared/memory/types';
 import { holdFile, type FileHolder } from './support/fileHolder';
 import { manualCheck } from './support/manual';
@@ -272,6 +273,56 @@ describe.skipIf(!enabled)('the files of the memory, on the real file system of W
     await files.write('memory.bin', fresh);
     expectSame(files.read('memory.bin'), fresh, 'the memory written after the failure');
     observe(task, `The write failed after ${String(waited)} ms: ${failed.message}.`);
+  });
+
+  it('[ME-01] puts the files in place with MoveFileExW and write-through (the move that is on the disk when it returns): it replaces a file and reads it back, waits for a program that has the old file open for half a second, and leaves no temporary file', async ({
+    task,
+  }) => {
+    const dir = join(scratch(), 'memory');
+    const durableMove = createDurableMove();
+    expect(
+      durableMove,
+      'There is no move that is on the disk to ask for on this platform.',
+    ).toBeDefined();
+    expect(
+      typeof (await durableMove?.()),
+      'The move was not given: koffi could not be loaded, or MoveFileExW could not be bound.',
+    ).toBe('function');
+    const files = createDiskMemoryFiles(dir, { durableMove });
+    const key = someBytes(120, 21);
+    const first = someBytes(70_000, 22);
+    const second = someBytes(31, 23);
+    await files.write('memory.key', key);
+    await files.write('memory.bin', first);
+    expectSame(files.read('memory.key'), key, 'the key');
+    expectSame(files.read('memory.bin'), first, 'the memory');
+    await files.write('memory.bin', second);
+    expectSame(files.read('memory.bin'), second, 'the memory that replaced it');
+    expect(readdirSync(dir).sort(), 'what is in the folder after the writes').toEqual([
+      'memory.bin',
+      'memory.key',
+    ]);
+    // A refusal of Windows (the error numbers 5 and 32 of the move) is told as the codes that are waited for, as the rename's are.
+    const third = someBytes(2_500, 24);
+    const holder = await holding(join(dir, 'memory.bin'), HOLD_BRIEFLY_MS);
+    const started = performance.now();
+    await files.write('memory.bin', third);
+    const waited = Math.round(performance.now() - started);
+    await holder.released;
+    expect(
+      waited,
+      'The write did not wait: the move put the file in place while another program had the old one open, or the file was not held.',
+    ).toBeGreaterThanOrEqual(250);
+    expect(waited, 'The write took far longer than the file was held for.').toBeLessThan(3_000);
+    expectSame(files.read('memory.bin'), third, 'the memory written while the file was held');
+    expect(readdirSync(dir).sort(), 'what is in the folder after the last write').toEqual([
+      'memory.bin',
+      'memory.key',
+    ]);
+    observe(
+      task,
+      `The move that writes through was held up for ${String(waited)} ms by a file that was held for ${String(HOLD_BRIEFLY_MS)} ms.`,
+    );
   });
 
   it('[ME-11] puts the memory aside while another program has a file of it open: it either fails as an I/O error or moves the whole folder, and loses nothing', async ({
