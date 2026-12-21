@@ -121,7 +121,8 @@ const ToolCallSchema = z.object({
 /**
  * One choice of a frame: which alternative of the answer it is, what is new in it, and why it stopped when it did. The last delta
  * may be null. The index is a whole number from 0 on, as a server that numbers its choices writes it, or nothing: a choice that is
- * not numbered is the first. One that is numbered with anything else cannot be read, and is not guessed at.
+ * not numbered is the first. One that is numbered with anything else cannot be read, and is not guessed at, and neither are two
+ * choices of one frame that are the same alternative (see `distinctAlternatives`).
  */
 const ChoiceSchema = z.object({
   index: z.number().int().min(0).nullish(),
@@ -148,6 +149,16 @@ const ANSWER = 0;
 
 /** The alternative that a choice is of: one that is not numbered is the first. */
 const alternativeOf = (choice: Choice): number => choice.index ?? ANSWER;
+
+/**
+ * Whether the choices of a frame are all different alternatives, as they are when a server says which is which. Two that are the
+ * same (numbered alike, or both without a number, which makes both of them the first) do not say which of them goes on from which:
+ * the name of a call that one wrote and the arguments that the other wrote would be put together as one call that no model made.
+ * They are not told apart by guessing, and a frame that holds them is not read (see `frame`).
+ */
+function distinctAlternatives(choices: readonly Choice[]): boolean {
+  return new Set(choices.map(alternativeOf)).size === choices.length;
+}
 
 /** One piece of a tool call, as a choice holds it. */
 type ToolCallPiece = NonNullable<NonNullable<Choice['delta']>['tool_calls']>[number];
@@ -401,10 +412,12 @@ class Assembler {
     }
 
     // What cannot be read is not passed over: a piece that is lost may be one of a call, or the reason why the answer
-    // stopped. (A refusal has been taken out of the frame by now, so nothing in it is a refusal that cannot be read.) What can
-    // be read in a frame that is lost was written all the same, and is counted.
+    // stopped. (A refusal has been taken out of the frame by now, so nothing in it is a refusal that cannot be read.) Nor are
+    // choices that cannot be told apart, and that is settled before any choice is put together with anything: a call made of what
+    // two choices wrote is a call that no model made. What can be read in a frame that is lost was written all the same, and is
+    // counted.
     const choices = readChoices(chunk.choices);
-    if (choices.unreadable) {
+    if (choices.unreadable || !distinctAlternatives(choices.list)) {
       this.account(writtenIn(chunk.choices));
       throw new AiError('server', failureMessage('server', this.label));
     }
@@ -455,17 +468,23 @@ class Assembler {
     this.account(writtenIn(choices));
   }
 
-  /** Counts what choices wrote, and hands none of it over: not a word, not a refusal, not a call. */
+  /**
+   * Counts what choices wrote, and hands none of it over: not a word, not a refusal, not a call. Only the first choice of the answer
+   * in the frame goes on from the calls that were begun: a second one is another completion, and is counted by itself, as the choices
+   * of the other alternatives are, so that what it wrote is not counted as if it was more of the first.
+   */
   private account(choices: readonly Choice[]): void {
+    let answerSeen = false;
     for (const [position, choice] of choices.entries()) {
       // The calls of this choice that the stream had not got to when it crossed its limit in it: see `holdBackRest`.
       let calls: readonly ToolCallPiece[] = [];
       let taken = 0;
       try {
-        if (alternativeOf(choice) !== ANSWER) {
+        if (alternativeOf(choice) !== ANSWER || answerSeen) {
           this.discard(choice);
           continue;
         }
+        answerSeen = true;
         calls = choice.delta?.tool_calls ?? [];
         const written = (choice.delta?.content?.length ?? 0) + (choice.delta?.refusal?.length ?? 0);
         this.heldBackChars += written;
@@ -498,11 +517,11 @@ class Assembler {
   }
 
   /**
-   * What an alternative that is not the answer wrote. It was billed all the same, so it is counted as written, and it is handed
-   * over to no one: not its words, and not its calls, which are not put together at all (they are not the calls of the answer,
-   * and a piece that has no index does not continue one of them), nor does it say when the answer ends. A server that repeats
-   * the name of a call in each of its pieces is counted for it each time: what is not handed over is counted on the side of the
-   * limit, up to the same bound as any answer.
+   * What an alternative that is not the answer wrote (or a second choice of the answer in a frame that is not read: see `account`).
+   * It was billed all the same, so it is counted as written, and it is handed over to no one: not its words, and not its calls,
+   * which are not put together at all (they are not the calls of the answer, and a piece that has no index does not continue one of
+   * them), nor does it say when the answer ends. A server that repeats the name of a call in each of its pieces is counted for it
+   * each time: what is not handed over is counted on the side of the limit, up to the same bound as any answer.
    */
   private discard(choice: Choice): void {
     this.others = true;
