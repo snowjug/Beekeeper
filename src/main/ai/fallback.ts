@@ -69,12 +69,14 @@ export interface FallbackOptions {
   allow?: (info: ProviderInfo) => void;
   /**
    * Whether the memories may be given to this provider: a model on this PC, or one in the cloud when the user lets it. It is asked in
-   * two ways. With the block (`block` is its text), when the request carries one: may this block go to this provider now, for every
-   * attempt, when the provider has been opened and before its request is sent. With no block, when the request holds what was made
-   * from the memories (`memoryDerived`): may that conversation go to this provider, for every provider before it is let in and once
-   * more when its request is made; a provider that may not have it is kept out of the run (kind `memory`), and when the answer has
-   * changed by the second time the run ends. Anything but `true` is no: an answer that is not a boolean, or a filter that throws, keeps
-   * the memories out and never stops the run. Not given: the memories go to no provider.
+   * two ways. With the block (`block` is its text) of the request, when it carries one: may this block go to this provider now, for every
+   * attempt, when the provider has been opened and before its request is sent. And with the block that a conversation was made from, when
+   * the request holds what was made from the memories (`memoryDerived`): may that conversation go to this provider, for every provider
+   * before it is let in and once more when its request is made. The answer holds the user's word about the cloud and whether the memory is
+   * still what that block was made from, so that what was forgotten, or switched off, since is not given again to any provider. A provider
+   * that may not have the conversation is kept out of the run (kind `memory`), and when the answer has changed by the second time the run
+   * ends. Anything but `true` is no: an answer that is not a boolean, or a filter that throws, keeps the memories out and never stops the
+   * run. Not given: the memories go to no provider.
    */
   memory?: (info: ProviderInfo, block?: string) => boolean;
   /** Most providers to try for one request. Default 3. */
@@ -87,6 +89,13 @@ const DEFAULT_MAX_ATTEMPTS = 3;
 /** The memories that a request carries, when it carries some: a block of text that is not empty. */
 function memoryOf(request: ChatRequest): string | undefined {
   return typeof request.memory === 'string' && request.memory !== '' ? request.memory : undefined;
+}
+
+/** The block that the conversation of a request was made from, when it holds what the memories said: a block of text that is not empty. */
+function derivedFrom(request: ChatRequest): string | undefined {
+  return typeof request.memoryDerived === 'string' && request.memoryDerived !== ''
+    ? request.memoryDerived
+    : undefined;
 }
 
 /** Whether a request carries memories to be given to a provider. */
@@ -203,9 +212,11 @@ export async function* streamWithFallback(
   const maxAttempts = options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
   const failures: Failure[] = [];
   let attempts = 0;
-  // A conversation that holds what the memories said goes only where they may go, block or no block. Any other is let go as it is.
+  // A conversation that holds what the memories said goes only where they may go, block or no block, and only while the memory is what the block that it was
+  // made from was made of. Any other is let go as it is.
+  const madeFrom = derivedFrom(request);
   const conversationMayGoTo = (info: ProviderInfo): boolean =>
-    request.memoryDerived !== true || mayGive(options.memory, info, undefined, logger);
+    madeFrom === undefined || mayGive(options.memory, info, madeFrom, logger);
   const keptOutOfMemories = (info: ProviderInfo): AiError =>
     new AiError('memory', failureMessage('memory', info.label));
 

@@ -98,7 +98,7 @@ export function failureMessage(kind: AiErrorKind, label: string, local = false):
     case 'local-only':
       return 'Questions have to stay on this PC, so no cloud model is used. Turn that off in Settings > AI, or use a model on this PC.';
     case 'memory':
-      return 'This task has used your memories, and they may not go to a model in the cloud (Settings > Memory), so no cloud model is used. Use a model on this PC, or allow it there.';
+      return 'This task has used your memories, and they may not go to this model now: a model in the cloud has them only when Settings > Memory allows it, and nothing that was forgotten, or switched off, since is used again. Use a model on this PC, allow it there, or ask again.';
   }
 }
 

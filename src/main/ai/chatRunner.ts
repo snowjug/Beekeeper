@@ -43,9 +43,10 @@ export interface ChatRunnerDeps {
   logger: Logger;
   /**
    * Whether the memories may be given to a provider: the block of a request, and a conversation that holds what was made from them
-   * (`memoryDerived`; asked with no block). The runner asks it for every provider that it tries, and a provider that may not have the block
-   * is sent the request without it, and one that may not have the conversation is kept out. Not given: only a model on this PC has them,
-   * so that a model in the cloud never does unless the one who wires the runner says so.
+   * (`memoryDerived`, asked with the block that it was made from, which is good only while the memory is still what that block was made
+   * from). The runner asks it for every provider that it tries, and a provider that may not have the block is sent the request without
+   * it, and one that may not have the conversation is kept out. Not given: only a model on this PC has them, so that a model in the cloud
+   * never does unless the one who wires the runner says so.
    */
   memoryAllowed?: (info: ProviderInfo, block?: string) => boolean;
 }

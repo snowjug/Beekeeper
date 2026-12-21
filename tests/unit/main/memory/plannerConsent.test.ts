@@ -12,7 +12,7 @@ import { runPlan, type PlanControl } from '@main/hive/queen/planner';
 import type { StepOutcome } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import { defineTool } from '@main/hive/tools/types';
-import { memoriesMayGoTo } from '@main/memory/consent';
+import { memoryFilter } from '@main/memory/consent';
 import { createFakeLogger } from '../commands/helpers';
 
 // c-wire 222913 F1, p5-code-review P0 #1, p5-security-review #1: the planner and the real runner together, with the real answer of the user
@@ -93,6 +93,8 @@ function world(
   useWithCloud: boolean,
 ) {
   const consent = { useWithCloud };
+  /** The memory as it is now: what the user forgot, or switched off, is gone, and the block that was made before is not good any more. */
+  const memoryNow = { live: true };
   const settings = SettingsSchema.parse({});
   const queues = { local: [...scripts.local], cloud: [...scripts.cloud] };
   const received: Array<{ id: 'local' | 'cloud'; request: ChatRequest }> = [];
@@ -119,7 +121,10 @@ function world(
     }),
     settings: () => settings,
     logger: createFakeLogger(),
-    memoryAllowed: (chosen) => memoriesMayGoTo(chosen, consent),
+    memoryAllowed: memoryFilter({
+      memory: () => consent,
+      isLive: (block) => memoryNow.live && block === BLOCK,
+    }),
   });
   const tool = defineTool({
     name: 'send_message',
@@ -144,13 +149,17 @@ function world(
         logger: createFakeLogger(),
       },
       new FakeTask() as unknown as GuardTask,
-      { system: 'SYSTEM', instruction: 'text my sister', memory: () => BLOCK },
+      {
+        system: 'SYSTEM',
+        instruction: 'text my sister',
+        memory: () => (memoryNow.live ? BLOCK : undefined),
+      },
       control,
       () => undefined,
     );
   const asked = (id: 'local' | 'cloud'): ChatRequest[] =>
     received.filter((entry) => entry.id === id).map((entry) => entry.request);
-  return { consent, start, asked, whenRun };
+  return { consent, memoryNow, start, asked, whenRun };
 }
 
 describe('a task whose model on this PC was given the memories, and that goes on with a model in the cloud', () => {
@@ -205,6 +214,52 @@ describe('a task whose model on this PC was given the memories, and that goes on
     const result = await start();
     expect(result.state).toBe('succeeded');
     expect(asked('cloud')).toHaveLength(2);
+    expect(JSON.stringify(asked('cloud'))).not.toContain(MARK);
+  });
+});
+
+// c-sec 233454 F2 (P1): the same planner and runner, with the user forgetting what the model on this PC said, or switching the memory off, while the task is
+// under way (while a step runs, or the user answers a question that carries it). The conversation was made from the memories as they were: it is given to no
+// model once they are not, the cloud model that the user allowed the memories to go to included.
+describe('a task whose conversation holds a memory that the user forgot, or switched off, while it was under way', () => {
+  it('is given to no model, the cloud one that the user allowed included, and ends: the model on this PC said the memory, the user forgot it, and the model failed', async () => {
+    const { start, asked, whenRun, memoryNow } = world(
+      { local: [saysToCall(`to ${MARK}`), failsToAnswer], cloud: [saysDone] },
+      true,
+    );
+    whenRun.do = () => {
+      memoryNow.live = false;
+    };
+    const result = await start();
+    expect(result.state).toBe('failed');
+    expect(asked('cloud')).toEqual([]);
+    // Not given again to the model on this PC either: what was forgotten is not used after that.
+    expect(asked('local')).toHaveLength(1);
+    expect(result.answer).toMatch(/memories/);
+    expect(result.answer).not.toContain(MARK);
+  });
+
+  it('goes on as before while nothing was forgotten, and the conversation goes to the cloud model that the user allowed', async () => {
+    const { start, asked } = world(
+      { local: [saysToCall(`to ${MARK}`), failsToAnswer], cloud: [saysDone] },
+      true,
+    );
+    const result = await start();
+    expect(result.state).toBe('succeeded');
+    expect(asked('cloud')).toHaveLength(1);
+  });
+
+  it('is not stopped by what was forgotten when no model that was given the memories said anything: the conversation holds nothing of them, and no block is given', async () => {
+    const { start, asked, whenRun, memoryNow } = world(
+      { local: [failsToAnswer, failsToAnswer], cloud: [saysToCall('hello'), saysDone] },
+      false,
+    );
+    whenRun.do = () => {
+      memoryNow.live = false;
+    };
+    const result = await start();
+    expect(result.state).toBe('succeeded');
+    expect(asked('cloud').every((request) => !('memory' in request))).toBe(true);
     expect(JSON.stringify(asked('cloud'))).not.toContain(MARK);
   });
 });

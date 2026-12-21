@@ -362,8 +362,10 @@ export async function runPlan(
   // card says where they went: it is the one place that the user is not at, and the one that they allowed in Settings.
   const wentTo = new Set<'this PC' | 'the cloud'>();
   // What a model that was given the memories said or asked is in the conversation from the turn that it answered, whether or not the next turn
-  // is given them: the runner keeps such a conversation from a model that the memories may not go to (`ChatRequest.memoryDerived`).
-  let derived = false;
+  // is given them: the runner keeps such a conversation from a model that the memories may not go to, and from every model once the memory is not
+  // what it was made from (`ChatRequest.memoryDerived`: the first block that a model was given, which is good only while nothing that the
+  // conversation holds was forgotten or switched off since).
+  let derived: string | undefined;
   const memoriesGiven = (info: ProviderInfo): void => {
     const where = info.local === true ? 'this PC' : 'the cloud';
     if (wentTo.has(where)) return;
@@ -398,7 +400,7 @@ export async function runPlan(
           tools: deps.toolbox.definitions({ taskId: task.taskId }),
           toolChoice: 'auto',
           ...(memories === undefined ? {} : { memory: memories }),
-          ...(derived ? { memoryDerived: true } : {}),
+          ...(derived === undefined ? {} : { memoryDerived: derived }),
         },
         task.signal,
         options,
@@ -425,7 +427,7 @@ export async function runPlan(
     }
     // What the model said, if it was given the memories, is in the conversation from the next request on: even a turn that is not taken as
     // an answer (it was cut off, or the user changed the request meanwhile) may have asked something that carries them.
-    if (turn.fromMemories) derived = true;
+    if (turn.fromMemories) derived ??= memories;
     // A model that went on to the end though the user cancelled (a stream that is cleaned up on its own time does not
     // stop at the signal) did not finish anything: what it brought is not an answer to take as done.
     if (task.signal.aborted) return stopped();

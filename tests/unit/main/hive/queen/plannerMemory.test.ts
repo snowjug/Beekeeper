@@ -331,8 +331,34 @@ describe('a conversation that holds what a model that was given the memories sai
       { memory: () => BLOCK },
     );
     await world.start();
-    expect(world.requests.map((request) => request.memoryDerived)).toEqual([undefined, true, true]);
+    expect(world.requests.map((request) => request.memoryDerived)).toEqual([
+      undefined,
+      BLOCK,
+      BLOCK,
+    ]);
     expect('memoryDerived' in (world.requests[0] ?? {})).toBe(false);
+  });
+
+  // c-sec 233454 F2 (P1): the conversation holds what the first block said as well as what the latest says, and the memory is under one epoch or another:
+  // the request names the first block, which is good only while nothing was forgotten, switched off or made private since the first model read it.
+  it('names the first block that a model was given, and keeps it when the turns that follow are given other blocks', async () => {
+    const given = [BLOCK, `${BLOCK} and the second`, `${BLOCK} and the third`];
+    const queue = [...given];
+    const world = setup(
+      [
+        [provider(LOCAL), memory(true, LOCAL), call('calculate', {}), done],
+        [provider(LOCAL), memory(true, LOCAL), call('calculate', {}, 'call-2'), done],
+        [text('Done.'), done],
+      ],
+      { memory: () => queue.shift() },
+    );
+    await world.start();
+    expect(world.requests.map((request) => request.memory)).toEqual(given);
+    expect(world.requests.map((request) => request.memoryDerived)).toEqual([
+      undefined,
+      BLOCK,
+      BLOCK,
+    ]);
   });
 
   it('stays marked for a turn that has no block of its own: the memory was switched off, or holds nothing that matches now, but what the model said is still in the conversation', async () => {
@@ -346,7 +372,7 @@ describe('a conversation that holds what a model that was given the memories sai
     );
     await world.start();
     expect('memory' in (world.requests[1] ?? {})).toBe(false);
-    expect(world.requests[1]?.memoryDerived).toBe(true);
+    expect(world.requests[1]?.memoryDerived).toBe(BLOCK);
   });
 
   it('is not marked when the model that answered was not given them: the runner left them out for a model in the cloud, and nothing of them is in what it said', async () => {
@@ -398,7 +424,7 @@ describe('a conversation that holds what a model that was given the memories sai
       { memory: () => BLOCK },
     );
     await world.start();
-    expect(world.requests[1]?.memoryDerived).toBe(true);
+    expect(world.requests[1]?.memoryDerived).toBe(BLOCK);
   });
 
   it('is never marked for a task that asks for no memories', async () => {

@@ -52,11 +52,13 @@ export interface ChatRequest {
   memory?: string;
   /**
    * The conversation holds what was made from the memories: a model that was given them has said or asked something that may
-   * carry them, and that is in `messages` now. Such a conversation goes only where the memories may go, whether a block goes
-   * with it or not: the filter is asked about every provider with no block, and a provider that it says no to is kept out of
-   * the run, as one that a spending limit keeps out is. Providers never see this field.
+   * carry them, and that is in `messages` now. This is the first block that a model of the conversation was given (`memoryBlock`),
+   * which is what the conversation was made from: it goes only where the memories may go, whether a block goes with it or not, and
+   * only while the memory is still what that block was made from (what the user forgot, or switched off, since is not used again,
+   * by any model). The filter is asked about every provider with this block, and a provider that it says no to is kept out of the
+   * run, as one that a spending limit keeps out is. Providers never see this field.
    */
-  memoryDerived?: boolean;
+  memoryDerived?: string;
 }
 
 export type FinishReason = 'stop' | 'tool-calls' | 'length' | 'filtered';

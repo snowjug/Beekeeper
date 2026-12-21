@@ -404,7 +404,7 @@ describe('the memories of a request', () => {
   });
 
   describe('a conversation that holds what the memories said', () => {
-    const said: ChatRequest = { ...REQUEST, memoryDerived: true };
+    const said: ChatRequest = { ...REQUEST, memoryDerived: BLOCK };
 
     it('is not sent to a model in the cloud when nothing says otherwise, though the model on this PC failed: as if that model were not set up', async () => {
       const harness = setup([QUICK, LOCAL], { local: [down], quick: say('From the cloud') });
