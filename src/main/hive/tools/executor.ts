@@ -112,11 +112,16 @@ function deniedWords(code: string): string {
   return 'not allowed';
 }
 
-/** Why Guardian did not let a step run, in words for the model, and what the user sees. */
+/**
+ * Why Guardian did not let a step run, in words for the model, and what the user sees. `begun`: the step had done something (it counted as begun, see `ReadOnlyWatch.changed`) when
+ * the stop that ended it came: what it did stands, and it may have been done in part (c-wire F1: Guardian does not wait for a step that is stopped, so what the step would have said
+ * of itself is thrown away with it).
+ */
 function notRun(
   tool: string,
   summary: string,
   run: Exclude<GateRun<unknown>, { status: 'done' } | { status: 'failed' }>,
+  begun = false,
 ): StepOutcome {
   switch (run.status) {
     case 'denied':
@@ -136,7 +141,14 @@ function notRun(
           : 'The user said no, so the step was not done. Do not try it again unless the user asks.',
       );
     case 'stopped':
-      return outcome(tool, 'stopped', `${summary}: stopped`, 'The user stopped the task.');
+      return begun
+        ? outcome(
+            tool,
+            'stopped',
+            `${summary}: stopped while it was being done, so it may be done in part`,
+            'The user stopped the task while this step was being done. What it had done stands and it may have been done in part: it is not tried again.',
+          )
+        : outcome(tool, 'stopped', `${summary}: stopped`, 'The user stopped the task.');
   }
 }
 
@@ -632,7 +644,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
           'The step failed. Try something else or say so.',
         );
       }
-      if (ran.status !== 'done') return notRun(name, summary, ran);
+      if (ran.status !== 'done') return notRun(name, summary, ran, readOnly.changed());
       result = ran.value;
     } else {
       if (task.signal.aborted) {
@@ -701,8 +713,8 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
       text === '' || text === 'Done.'
         ? ''
         : task.observe(text, {
-            // What a picture came with is text from the screen: the scan treats it as such.
-            source: pictures.length > 0 ? 'screen' : 'tool',
+            // What a picture came with is text from the screen: the scan treats it as such. What a tool says that it read from the web or from a file is of that kind.
+            source: pictures.length > 0 ? 'screen' : (planned.reads ?? 'tool'),
             label: name,
             maxChars: Math.min(
               planned.observationChars ?? MAX_OBSERVATION_CHARS,
@@ -711,7 +723,11 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
           }).text;
     // Words that were read from outside and are not shown (what was hidden in a name) are only checked: a finding taints.
     if (result.scanText !== undefined && result.scanText !== '') {
-      task.observe(result.scanText, { source: 'screen', label: name, maxChars: 0 });
+      task.observe(result.scanText, {
+        source: planned.reads ?? 'screen',
+        label: name,
+        maxChars: 0,
+      });
     }
     const observation = [...lines, data].filter((part) => part !== '').join('\n');
     const finished = outcome(

@@ -8,6 +8,7 @@ import {
   validateDownloadRule,
   type DownloadRule,
 } from '@shared/hive/tools/downloadRules';
+import { ToolsSchema } from '@shared/hive/tools/settings';
 
 const rule = (over: Partial<DownloadRule> = {}): DownloadRule => ({
   folder: 'Invoices',
@@ -33,6 +34,15 @@ describe('the rules for sorting the Downloads folder, as they are stored', () =>
     expect(
       DownloadRuleSchema.parse({ folder: '  Tax Papers ', extensions: [' PDF ', 'Docx'] }),
     ).toMatchObject({ folder: 'Tax Papers', extensions: ['pdf', 'docx'] });
+  });
+
+  it('keep a word without the spaces at its ends, and refuse one that is only spaces', () => {
+    expect(
+      DownloadRuleSchema.parse({ folder: 'Tax', nameContains: [' invoice ', 'bank statement'] }),
+    ).toMatchObject({ nameContains: ['invoice', 'bank statement'] });
+    expect(DownloadRuleSchema.safeParse({ folder: 'Tax', nameContains: ['   '] }).success).toBe(
+      false,
+    );
   });
 
   it.each([
@@ -67,6 +77,11 @@ describe('the rules for sorting the Downloads folder, as they are stored', () =>
     ['a word of forty-one characters', { nameContains: ['w'.repeat(41)] }],
     ['six words', { nameContains: ['a', 'b', 'c', 'd', 'e', 'f'] }],
     ['a word with a line break', { nameContains: ['two\nlines'] }],
+    ['a word with a unit separator', { nameContains: ['a\u001fb'] }],
+    ['a word with a delete character', { nameContains: ['a\u007fb'] }],
+    ['the same word twice', { nameContains: ['invoice', 'invoice'] }],
+    ['the same word twice in other letters', { nameContains: ['Invoice', 'invoice'] }],
+    ['a word that is only spaces', { nameContains: ['   '] }],
     [
       'neither extensions nor words, which would send every file',
       { extensions: [], nameContains: [] },
@@ -87,7 +102,12 @@ describe('the rules for sorting the Downloads folder, as they are stored', () =>
   });
 
   it('are at most twenty in the settings', () => {
-    expect(MAX_DOWNLOAD_RULES).toBe(20);
+    const rules = (count: number) =>
+      Array.from({ length: count }, (_, n) => rule({ folder: `Folder ${String(n)}` }));
+    expect(ToolsSchema.safeParse({ downloadRules: rules(MAX_DOWNLOAD_RULES) }).success).toBe(true);
+    expect(ToolsSchema.safeParse({ downloadRules: rules(MAX_DOWNLOAD_RULES + 1) }).success).toBe(
+      false,
+    );
   });
 });
 
@@ -141,6 +161,8 @@ describe('adding a rule from what the user typed', () => {
     [{ folder: '.Tax' }, 'A folder name cannot start with a dot.'],
     [{ folder: 'NUL' }, 'Windows keeps that name for itself. Choose another.'],
     [{ folder: 'x'.repeat(61) }, 'A folder name can have 60 characters at most.'],
+    [{ folder: 'x'.repeat(300) }, 'A folder name can have 60 characters at most.'],
+    [{ folder: '*'.repeat(61) }, 'A folder name cannot have any of these: \\ / : * ? " < > |'],
     [
       { extensions: '', words: '' },
       'Say which files: an extension such as pdf, or words that the name holds.',
@@ -156,8 +178,23 @@ describe('adding a rule from what the user typed', () => {
       { words: 'bad\tword' },
       'A word cannot hold a tab, a line break or another control character.',
     ],
+    [
+      { words: 'bad\u001fword' },
+      'A word cannot hold a tab, a line break or another control character.',
+    ],
+    [
+      { words: 'bad\u007fword' },
+      'A word cannot hold a tab, a line break or another control character.',
+    ],
   ])('says why it cannot: %j', (input, message) => {
     expect(check(input)).toEqual({ ok: false, message });
+  });
+
+  it('takes the most that a rule may have: ten extensions, five words, a word of forty characters', () => {
+    expect(check({ extensions: 'a b c d e f g h i j' }).ok).toBe(true);
+    expect(check({ words: 'a, b, c, d, e' }).ok).toBe(true);
+    expect(check({ words: 'w'.repeat(40) }).ok).toBe(true);
+    expect(check({ folder: 'x'.repeat(60) }).ok).toBe(true);
   });
 
   it('refuses a rule that is there already, however its letters are cased or its words are ordered', () => {
@@ -177,6 +214,21 @@ describe('adding a rule from what the user typed', () => {
     expect(
       check({ folder: 'Bills', extensions: 'pdf docx', words: 'invoice, receipt' }, existing).ok,
     ).toBe(true);
+  });
+
+  it('takes a rule that shares some of what another has but not all of it, and one that has the same words in other letters than a rule that was written by hand', () => {
+    const existing = [
+      rule({ folder: 'Invoices', extensions: ['pdf'], nameContains: ['Invoice', 'Receipt'] }),
+    ];
+    // Some of the words are shared and one is not: another rule.
+    expect(check({ extensions: 'pdf', words: 'invoice, bill' }, existing).ok).toBe(true);
+    // The same words and the same folder, but other kinds of file: another rule.
+    expect(check({ extensions: 'docx', words: 'invoice, receipt' }, existing).ok).toBe(true);
+    // A rule that was stored with capitals is the same rule as one that is typed in lower case.
+    expect(check({ extensions: 'pdf', words: 'invoice, receipt' }, existing)).toEqual({
+      ok: false,
+      message: 'That rule is there already.',
+    });
   });
 
   it('refuses the twenty-first rule', () => {

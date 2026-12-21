@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import type { FileFacts, UndoBatch } from '@main/hive/tools/files/changes/types';
+import type { UndoBatch } from '@main/hive/tools/files/changes/types';
 import { FakeOps } from '../../support/fakeOps';
+import { Relinked } from '../../support/relinkedOps';
 import {
   changesWorld,
   DOCUMENTS,
@@ -80,7 +81,7 @@ describe('taking the last change back', () => {
     });
   });
 
-  it('puts back a file that was edited since, and does not put back one that is not the file that was moved', async () => {
+  it('leaves a file that was edited since, as the question said, and does not put back one that is not the file that was moved', async () => {
     const world = changesWorld();
     const ids = messyDownloads(world.ops);
     await sorted(world);
@@ -89,12 +90,13 @@ describe('taking the last change back', () => {
     world.ops.remove(`${DOWNLOADS}\\Spreadsheets\\budget.xlsx`);
     const other = world.ops.file(`${DOWNLOADS}\\Spreadsheets\\budget.xlsx`, KB, NOW);
     const result = await undoLast(world);
-    expect(result).toMatchObject({ ok: true, restored: 6, left: 1 });
-    expect(world.ops.pathOf(ids['report'] ?? '')).toBe(`${DOWNLOADS}\\Q3 report.docx`);
+    expect(result).toMatchObject({ ok: true, restored: 5, left: 2 });
+    expect(world.ops.pathOf(ids['report'] ?? '')).toBe(`${DOWNLOADS}\\Documents\\Q3 report.docx`);
     expect(world.ops.pathOf(other)).toBe(`${DOWNLOADS}\\Spreadsheets\\budget.xlsx`);
-    // The folder with a file in it is not taken away.
+    // The folders with a file in them are not taken away.
     expect(world.ops.has(`${DOWNLOADS}\\Spreadsheets`)).toBe(true);
-    expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(false);
+    expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(true);
+    expect(world.ops.has(`${DOWNLOADS}\\Images`)).toBe(false);
   });
 
   it('does not put a file where another file is now', async () => {
@@ -379,38 +381,6 @@ describe('a yes to putting a change back is for the change that it was asked abo
   });
 });
 
-/**
- * A disk on which a folder can be made a link after the files were put in it: what is asked about the folder itself says that it is a link (or only where it really leads), while a
- * file at its old path is still found there, as Windows finds it through a junction.
- */
-class Relinked extends FakeOps {
-  private readonly asLink = new Set<string>();
-  private readonly leads = new Map<string, string>();
-
-  /** The folder is a link to `target` now. */
-  junction(path: string, target: string): this {
-    this.asLink.add(this.key(path));
-    this.leads.set(this.key(path), target);
-    return this;
-  }
-
-  /** The folder is still a folder, but where it really is has changed. */
-  moveReally(path: string, real: string): this {
-    this.leads.set(this.key(path), real);
-    return this;
-  }
-
-  override async facts(path: string): Promise<FileFacts | null> {
-    const found = await super.facts(path);
-    return found !== null && this.asLink.has(this.key(path)) ? { ...found, kind: 'other' } : found;
-  }
-
-  override realpath(path: string): Promise<string | null> {
-    const real = this.leads.get(this.key(path));
-    return real === undefined ? super.realpath(path) : Promise.resolve(real);
-  }
-}
-
 describe('putting back from a folder that is not what it was when the files were put in it', () => {
   async function world(strategy: 'kind' | 'kind-and-month' = 'kind') {
     const w = changesWorld({ ops: new Relinked() });
@@ -475,14 +445,15 @@ describe('putting back from a folder that is not what it was when the files were
     expect(ops.has(`${DOWNLOADS}\\Images\\holiday.jpg`)).toBe(true);
   });
 
-  it('looks at each folder once, however many files are in it', async () => {
+  it('looks at a folder again before each file that is put back from it, and before the folder is taken away: what was found of it for the file before is not kept', async () => {
     const { w, ops } = await world();
     const asked: string[] = [];
     ops.onCall = (call, path) => {
       if (call === 'realpath') asked.push(path);
     };
     await undoLast(w);
-    expect(asked.filter((path) => path === `${DOWNLOADS}\\Images`)).toHaveLength(1);
+    // Two files are in Images: once for each, and once more for the folder itself.
+    expect(asked.filter((path) => path === `${DOWNLOADS}\\Images`)).toHaveLength(3);
   });
 
   it('leaves the files of a folder that leads out, when only the folder above the one that they are in does (a sorting by kind and by month)', async () => {

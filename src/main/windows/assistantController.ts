@@ -1,4 +1,5 @@
 import { screen, type Display } from 'electron';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { AssistantShowEvent } from '@shared/ipc/types';
 import { computeAssistantBounds, pickDisplay, type DisplayLike } from './placement';
@@ -28,6 +29,11 @@ export interface AssistantControllerDeps {
   logger: Logger;
   /** Hide the bar when it loses focus. Automated tests turn this off (other windows steal focus). */
   hideOnBlur?: boolean;
+  /**
+   * Called when the bar is about to be shown (not when it is shown again while it is up), before it takes its place: the last moment at which the window in front is the one that the user
+   * was in, which "this window" means. A failure of it is logged and changes nothing.
+   */
+  beforeShow?: () => void;
 }
 
 /**
@@ -83,6 +89,8 @@ export class AssistantController {
   }
 
   show(event: AssistantShowEvent): void {
+    // Before anything is moved or shown: after this the bar is the window in front.
+    if (!this.visible) this.beforeShow();
     this.preload();
     const win = this.deps.windows.ensure('assistant');
     const display = displayUnderCursor();
@@ -100,6 +108,17 @@ export class AssistantController {
     win.focus();
     this.deps.windows.send('assistant', 'assistant:show', event);
     this.notifyVisibility(true);
+  }
+
+  private beforeShow(): void {
+    try {
+      this.deps.beforeShow?.();
+    } catch (error) {
+      this.deps.logger.warn(
+        'Something that is asked before the bar is shown failed',
+        failureForLog(error),
+      );
+    }
   }
 
   toggle(source: AssistantShowEvent['source']): void {

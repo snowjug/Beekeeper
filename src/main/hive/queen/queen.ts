@@ -15,6 +15,7 @@ import {
   toolNamesOf,
   type AgentRole,
 } from '@shared/hive/agents/roles';
+import { BEE_FIRST_TOOLS } from '@shared/hive/agents/kits';
 import type { Workflow } from '@shared/hive/workflow';
 import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
@@ -137,6 +138,11 @@ export interface Queen {
   /** What the assistant asks: does she take this request, and start it. */
   port: {
     takes(text: string): boolean;
+    /**
+     * Whether a request that a command is sure of is, all the same, one for the tools of a family (a question of which program uses the memory, which `system-info` answers with a
+     * figure of the whole PC): she is switched on, a model can plan, and a family says yes for that command.
+     */
+    claims(text: string, commandId: string): boolean;
     start(text: string): StartResult;
     /** A task runs, is paused, or waits for the user: what a request to stop is meant for, before anything else that its words could mean. */
     active(): boolean;
@@ -307,6 +313,12 @@ export function createQueen(deps: QueenDeps): Queen {
     const { ai } = deps.settings();
     return ai.agentEnabled && ai.agentTeamEnabled;
   };
+  // What is read from the internet is read by a bee while bees help (see `BEE_FIRST_TOOLS`): the planner has the tool when no bee that is asked for has it.
+  const beeHasIt = (name: string): boolean =>
+    teamOn() && beesNow().some((role) => toolNamesOf(role).includes(name));
+  // Whether a tool of a bee is there at this moment (its family says so), for what the planner tells of the bees.
+  const toolIsThere = (name: string): boolean =>
+    beeTools.some((tool) => tool.name === name && offered(tool, {}));
   const toolbox = new Toolbox(
     [
       ...COMMAND_TOOLS,
@@ -322,7 +334,10 @@ export function createQueen(deps: QueenDeps): Queen {
       // the task has asked for them (use_screen) and the user allowed it.
       visible: (tool, scope) => {
         if (tool.name === DELEGATE || tool.name === DELEGATE_MANY) return teamOn();
-        if (familyOfTool.has(tool.name)) return offered(tool, scope);
+        if (familyOfTool.has(tool.name)) {
+          if (BEE_FIRST_TOOLS.includes(tool.name) && beeHasIt(tool.name)) return false;
+          return offered(tool, scope);
+        }
         if (screen === null || !screenTools.has(tool.name)) return true;
         if (!screenAllowed()) return false;
         // The way in is shown until it has been taken, and the tools it opens only after that.
@@ -382,6 +397,7 @@ export function createQueen(deps: QueenDeps): Queen {
           },
           roles: () => beeRoles,
           enabled: teamOn,
+          thinking: () => deps.settings().ai.agentMode,
           newId: deps.newId,
           now: clock,
           logger: deps.logger,
@@ -407,9 +423,12 @@ export function createQueen(deps: QueenDeps): Queen {
         guide: guided(),
         reading: screenTools.has('read_window'),
         team: teamOn() ? beesNow() : [],
+        // The bee that looks things up can read a page of the web only while the user allowed it: only then is the planner told so.
+        pages: BEE_FIRST_TOOLS.some((name) => beeHasIt(name) && toolIsThere(name)),
       });
     },
     budget: () => budgetFromSettings(deps.settings().ai),
+    thinking: () => deps.settings().ai.agentMode,
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
     ...(deps.memory === undefined ? {} : { memory: deps.memory }),
@@ -556,6 +575,10 @@ export function createQueen(deps: QueenDeps): Queen {
       takes: (text) =>
         deps.settings().ai.agentEnabled &&
         (wantsAction(text) || families.some((family) => family.takes?.(text) === true)) &&
+        deps.chat.isAvailable(PLAN_OPTIONS),
+      claims: (text, commandId) =>
+        deps.settings().ai.agentEnabled &&
+        families.some((family) => family.claims?.(text, commandId) === true) &&
         deps.chat.isAvailable(PLAN_OPTIONS),
       start: (text) => {
         const result = manager.start(text);

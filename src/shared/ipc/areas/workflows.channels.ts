@@ -10,6 +10,14 @@ export const WORKFLOWS_INVOKE = {
   'workflows:run': ['settings'],
   /** Keeps the task of a card as a workflow, when the user confirms the draft in a native window. The assistant has the button; the draft is never sent to a page. */
   'workflows:saveTask': ['assistant'],
+  /** Deletes one workflow, from the list that the page saw (its id and the revision of its view), when the user confirms it in a native window. A page that asks changes nothing by itself. Only the settings window. */
+  'workflows:delete': ['settings'],
+  /** Deletes all the workflows, from the list that the page saw, when the user confirms it in a native window. Only the settings window. */
+  'workflows:clear': ['settings'],
+  /** Keeps the file as it is and writes the workflows that could be read, when the file has records that could not, and the user confirms it in a native window. Only the settings window. */
+  'workflows:repair': ['settings'],
+  /** Puts a damaged file aside (it is never deleted) and begins the list again, when the user confirms it in a native window. Only the settings window. */
+  'workflows:startFresh': ['settings'],
 } as const satisfies Record<string, Roles>;
 
 export const WORKFLOWS_EVENTS = {

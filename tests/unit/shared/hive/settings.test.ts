@@ -13,10 +13,13 @@ describe('the settings of the Queen', () => {
       agentEnabled: false,
       driveEnabled: false,
       agentTeamEnabled: false,
+      agentReadPages: false,
       guardianReview: 'off',
       guardianReviewRequired: false,
       agentMaxSteps: AGENT_STEPS.fallback,
       agentMaxMinutes: AGENT_MINUTES.fallback,
+      // As it always was: the careful models first.
+      agentMode: 'deliberate',
     });
   });
 
@@ -31,10 +34,12 @@ describe('the settings of the Queen', () => {
       agentEnabled: false,
       driveEnabled: false,
       agentTeamEnabled: false,
+      agentReadPages: false,
       guardianReview: 'off',
       guardianReviewRequired: false,
       agentMaxSteps: 24,
       agentMaxMinutes: 10,
+      agentMode: 'deliberate',
     });
   });
 
@@ -46,10 +51,12 @@ describe('the settings of the Queen', () => {
           agentEnabled: true,
           driveEnabled: true,
           agentTeamEnabled: true,
+          agentReadPages: true,
           guardianReview: 'risky',
           guardianReviewRequired: true,
           agentMaxSteps: 8,
           agentMaxMinutes: 3,
+          agentMode: 'auto',
         },
       }),
     );
@@ -57,10 +64,12 @@ describe('the settings of the Queen', () => {
       agentEnabled: true,
       driveEnabled: true,
       agentTeamEnabled: true,
+      agentReadPages: true,
       guardianReview: 'risky',
       guardianReviewRequired: true,
       agentMaxSteps: 8,
       agentMaxMinutes: 3,
+      agentMode: 'auto',
     });
     expect(on.ai.personality).toBe(DEFAULT_SETTINGS.ai.personality);
 
@@ -74,6 +83,11 @@ describe('the settings of the Queen', () => {
       { driveEnabled: 'yes' },
       { agentTeamEnabled: 'yes' },
       { agentTeamEnabled: 1 },
+      { agentReadPages: 'yes' },
+      { agentReadPages: 1 },
+      { agentMode: 'slow' },
+      { agentMode: 'Fast' },
+      { agentMode: true },
       { guardianReview: 'always' },
       { guardianReview: true },
       { guardianReview: 'Risky' },

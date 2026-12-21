@@ -1,7 +1,59 @@
 import { describe, expect, it } from 'vitest';
 import { wantsAction } from '@shared/hive/intent';
-import { wantsDoctor } from '@shared/hive/doctor/intent';
+import { asksWhatUses, wantsDoctor, wantsEvents, wantsStartup } from '@shared/hive/doctor/intent';
 import { property, TROUBLE } from '../../../support/property';
+
+// c-wire F2: the questions of which program uses the PC, which the command that knows the figure of the whole PC cannot answer.
+describe('a question of which program uses the memory, the processor or the room', () => {
+  it.each([
+    'what is using my memory',
+    'What is using my memory?',
+    "what's using all my ram",
+    'what is eating my cpu',
+    'what is hogging my disk space',
+    'what is using up my space',
+    'what is slowing down my pc',
+    'which program is using my memory',
+    'which program is eating all my ram',
+    'which app uses the most memory',
+    'which apps are using the most cpu',
+    'what process is hogging my cpu',
+    'what program is using the most memory',
+    'which programs use a lot',
+  ])('is one of them, and for the doctor: %j', (words) => {
+    expect(asksWhatUses(words), words).toBe(true);
+    expect(wantsDoctor(words), words).toBe(true);
+  });
+
+  it.each([
+    'how much RAM do I have',
+    "what's my cpu usage",
+    'what is my memory usage',
+    'how much memory is free',
+    'system info',
+    'how long has my pc been on',
+    'what is the capital of France',
+    'which program opens a pdf',
+    'which app is best for notes',
+    'what program is the best for editing photos',
+    'which app uses the least memory',
+    'check my pc',
+    'my computer is slow',
+    '',
+  ])('is not one of them: %j', (words) => {
+    expect(asksWhatUses(words), words).toBe(false);
+  });
+
+  it('is not one of them for what is another job (a virus) or for a text that is long', () => {
+    expect(asksWhatUses('which program is using my memory to scan for a virus')).toBe(false);
+    expect(asksWhatUses('what is using my memory and scan my computer for malware')).toBe(false);
+    const long =
+      'what is using my memory because I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(asksWhatUses(long)).toBe(false);
+    expect(asksWhatUses('what is using my memory')).toBe(true);
+  });
+});
 
 describe('a request about how the PC is doing', () => {
   it.each([
@@ -177,5 +229,161 @@ describe('a request about the internet or the network', () => {
       'my internet is slow and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
     expect(long.split(/\s+/).length).toBeGreaterThan(24);
     expect(wantsDoctor(long)).toBe(false);
+  });
+});
+
+// DO-05: a PC that restarts or shuts down by itself, a blue screen, and the log of Windows asked about outright.
+describe('a request about a restart that nobody asked for, a blue screen or the log of Windows', () => {
+  it.each([
+    'why did my pc restart by itself',
+    'my computer restarted by itself',
+    'my pc keeps restarting',
+    'my laptop keeps rebooting',
+    'my pc shuts down randomly',
+    'my computer turned itself off',
+    'my pc turned off by itself',
+    'my computer just shut down',
+    'why does my pc turn off',
+    'my computer keeps crashing',
+    'my pc crashed again',
+    'i got a blue screen',
+    'my pc had a blue screen of death',
+    'bsod',
+    'why does my laptop blue screen',
+    'what is this stop code',
+    'check the event log',
+    'what is in the windows event viewer',
+    'look at the error log of my pc',
+    'what errors does my computer have',
+    'any errors in windows',
+    'check the system log',
+  ])('is one for the doctor: %j', (text) => {
+    expect(wantsEvents(text), text).toBe(true);
+    expect(wantsDoctor(text), text).toBe(true);
+  });
+
+  it.each([
+    // Orders for the PC, and not reports of what it did: other commands have them.
+    'restart my pc',
+    'restart the computer now',
+    'shut down my laptop',
+    'turn off my computer',
+    'reboot the pc in ten minutes',
+    // What only has a word of it.
+    'the screen of my tv is blue',
+    'play the song blue screen',
+    'my phone restarted by itself',
+    'my tv keeps restarting',
+    'my tv shows a blue screen',
+    'my phone has a blue screen of death',
+    'the log in page of my bank is broken',
+    'write a log of my day',
+    'a crash course in python',
+    'my pc has a virus and keeps restarting',
+    'set a timer for ten minutes',
+    '',
+  ])('is not one for the doctor: %j', (text) => {
+    expect(wantsEvents(text), text).toBe(false);
+  });
+
+  it('is not taken for a request by a long text that has a word of it', () => {
+    const long =
+      'my computer restarted by itself and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsEvents(long)).toBe(false);
+    expect(wantsDoctor(long)).toBe(false);
+    expect(wantsEvents('my computer restarted by itself')).toBe(true);
+  });
+
+  property('never throws, whatever is said', (random) => {
+    const text = random.text(0, 60, TROUBLE);
+    expect(() => wantsEvents(text)).not.toThrow();
+    expect(typeof wantsEvents(text)).toBe('boolean');
+  });
+});
+
+// DO-08: what starts with Windows, and a PC that takes long to start.
+describe('a request about what starts with Windows or a PC that is slow to start', () => {
+  it.each([
+    'what programs start with windows',
+    'what starts with windows',
+    'which apps run at startup',
+    'which programs launch when i log in',
+    'programs that start with windows',
+    'show me the programs that run at boot',
+    'what opens when i turn on my pc',
+    'what starts when windows boots',
+    'stop spotify from starting with windows',
+    'stop steam from opening at startup',
+    'how do i stop programs from starting automatically',
+    'what are my startup programs',
+    'stop my game launcher from starting with windows',
+    'list my startup apps',
+    'which startup items can i disable',
+    'my pc takes forever to start',
+    'my computer takes forever to boot',
+    'my laptop takes 5 minutes to start up',
+    'my pc takes a few minutes to boot',
+    'windows takes ages to start',
+    'windows is slow to boot',
+    'my computer is really slow to start',
+    'my laptop boots really slowly',
+    'slow startup',
+    'my boot time is terrible',
+    'my startup is very slow',
+    'my pc is slow at startup',
+    'too many programs start with windows',
+    'too many startup programs',
+  ])('is one for the doctor: %j', (text) => {
+    expect(wantsStartup(text), text).toBe(true);
+    expect(wantsDoctor(text), text).toBe(true);
+  });
+
+  it.each([
+    // Orders to start a program or the PC, and a program that is slow, are not about what starts with Windows.
+    'start notepad',
+    'start my pc',
+    'open spotify',
+    'launch steam',
+    'open the startup folder',
+    'photoshop takes forever to start',
+    'my browser takes ages to load',
+    'excel is slow to open',
+    'how long does it take to start a car',
+    // Another device, a song or a game.
+    'my phone takes forever to start',
+    'my tv is slow to boot',
+    'which apps run at startup on my phone',
+    'what starts with windows on my tablet',
+    'play the song startup',
+    'my game takes ages to start',
+    // A business that is a startup.
+    'i want to start a startup',
+    'my startup company needs a website',
+    'startup ideas for students',
+    // What only has a word of it.
+    'the log in page of my bank is slow',
+    'the garage door is opening automatically',
+    'does photoshop run with windows 11',
+    'my pc has a virus and takes forever to start',
+    'set a timer for ten minutes',
+    '',
+  ])('is not one for the doctor: %j', (text) => {
+    expect(wantsStartup(text), text).toBe(false);
+  });
+
+  it('is not taken for a request by a long text that has a word of it', () => {
+    const long =
+      'my computer takes forever to start and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsStartup(long)).toBe(false);
+    expect(wantsDoctor(long)).toBe(false);
+    expect(wantsStartup('my computer takes forever to start')).toBe(true);
+  });
+
+  property('never throws, whatever is said', (random) => {
+    const text = random.text(0, 60, TROUBLE);
+    expect(() => wantsStartup(text)).not.toThrow();
+    expect(typeof wantsStartup(text)).toBe('boolean');
   });
 });

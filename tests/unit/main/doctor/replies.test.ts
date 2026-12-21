@@ -3,8 +3,23 @@
  * never a guess, never a throw). The program names are data written by someone else: a name that is not plain is left out.
  */
 import { describe, expect, it } from 'vitest';
-import { MAX_ADAPTERS, MAX_MEMBERS, MAX_PROGRAMS } from '@shared/hive/doctor/readings';
-import { parseClose, parseHealth, parseNetwork, parsePrograms } from '@main/doctor/replies';
+import {
+  MAX_ADAPTERS,
+  MAX_EVENT_GROUPS,
+  MAX_MEMBERS,
+  MAX_PROGRAMS,
+  MAX_STARTUP_ITEMS,
+  MAX_STARTUP_PER_SOURCE,
+  STARTUP_SOURCES,
+} from '@shared/hive/doctor/readings';
+import {
+  parseClose,
+  parseEvents,
+  parseHealth,
+  parseNetwork,
+  parsePrograms,
+  parseStartup,
+} from '@main/doctor/replies';
 import { property } from '../../support/property';
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
@@ -569,34 +584,52 @@ describe('what came of a request to close, as a script counted it', () => {
   });
 
   it.each([
-    ['all that were as measured have ended', counted({}), 'polite', 'closed'],
+    ['all that were as measured have ended', counted({}), 'polite', { status: 'closed' }],
     [
       'none was running as measured',
       counted({ verified: 0, ended: 0, gone: 3 }),
       'polite',
-      'not-running',
+      { status: 'not-running' },
     ],
-    ['some are still running', counted({ ended: 1, remaining: 2 }), 'polite', 'still-running'],
     [
-      'all that were left were refused by Windows',
+      'some are still running, and some have ended',
+      counted({ ended: 1, remaining: 2 }),
+      'polite',
+      { status: 'still-running', ended: 1 },
+    ],
+    [
+      'all are still running',
+      counted({ ended: 0, remaining: 3 }),
+      'polite',
+      { status: 'still-running' },
+    ],
+    [
+      'all that were left were refused by Windows and none ended',
+      counted({ ended: 0, remaining: 3, denied: 3 }),
+      'force',
+      { status: 'denied' },
+    ],
+    // c-win F2, c-cor F1 (P1): a refusal for what was left is no refusal of the whole when some ended: that was changed, and "nothing was changed" would be false.
+    [
+      'all that were left were refused by Windows, and some had ended',
       counted({ ended: 1, remaining: 2, denied: 2 }),
       'force',
-      'denied',
+      { status: 'still-running', ended: 1 },
     ],
     [
       'some that were left were refused, and some are only slow',
       counted({ ended: 1, remaining: 2, denied: 1 }),
       'force',
-      'still-running',
+      { status: 'still-running', ended: 1 },
     ],
     [
       'a polite request is never a refusal of Windows',
       counted({ ended: 0, remaining: 3, denied: 3 }),
       'polite',
-      'still-running',
+      { status: 'still-running' },
     ],
-  ] as const)('says, when %s: %s', (_when, reply, mode, status) => {
-    expect(parseClose(reply, mode)).toEqual({ status });
+  ] as const)('says, when %s: %s', (_when, reply, mode, outcome) => {
+    expect(parseClose(reply, mode)).toEqual(outcome);
   });
 
   it.each([
@@ -611,6 +644,430 @@ describe('what came of a request to close, as a script counted it', () => {
     ['nothing', null],
   ])('is an end that is not known when the reply has %s', (_what, reply) => {
     expect(parseClose(reply, 'polite')).toEqual({ status: 'unknown' });
+  });
+});
+
+const POWER = 'Microsoft-Windows-Kernel-Power';
+const BUGCHECK = 'Microsoft-Windows-WER-SystemErrorReporting';
+
+const logRow = (patch: Record<string, unknown> = {}) => ({
+  provider: POWER,
+  id: 41,
+  level: 'critical',
+  count: 3,
+  days: 2,
+  lastAt: NOW - 5 * 3_600_000,
+  code: null,
+  cut: false,
+  ...patch,
+});
+
+const log = (patch: Record<string, unknown> = {}) => ({
+  takenAt: NOW - 700,
+  windowDays: 7,
+  groups: [logRow()],
+  unread: [],
+  gaps: [],
+  ...patch,
+});
+
+const asked = { windowDays: 7 };
+
+describe('the system log, as a script says it', () => {
+  it('is a reading: for each id and level how many records, on how many days, when the newest was written, and nothing that a record said', () => {
+    expect(parseEvents(log(), NOW, asked)).toEqual({
+      status: 'ok',
+      data: {
+        at: NOW - 700,
+        windowDays: 7,
+        groups: [
+          {
+            provider: POWER,
+            id: 41,
+            level: 'critical',
+            count: 3,
+            days: 2,
+            lastAt: NOW - 5 * 3_600_000,
+            code: null,
+            cut: false,
+          },
+        ],
+        unread: [],
+        gaps: [],
+      },
+    });
+  });
+
+  it('keeps the name of a provider as the table has it, whatever the case that the script wrote', () => {
+    const reading = parseEvents(
+      log({ groups: [logRow({ provider: 'microsoft-windows-kernel-power' })] }),
+      NOW,
+      asked,
+    );
+    expect(reading).toMatchObject({
+      status: 'ok',
+      data: { groups: [{ provider: POWER }] },
+    });
+  });
+
+  it('leaves out what the table does not name: another provider, another id, a level that the pair does not take', () => {
+    const reading = parseEvents(
+      log({
+        groups: [
+          logRow({ provider: 'DistributedCOM', id: 10016, level: 'error' }),
+          logRow({ id: 6008 }),
+          logRow({ level: 'warning' }),
+          logRow({ provider: 'EventLog', id: 6008, level: 'error', count: 1, days: 1 }),
+        ],
+      }),
+      NOW,
+      asked,
+    );
+    expect(reading).toMatchObject({
+      status: 'ok',
+      data: { groups: [{ provider: 'EventLog', id: 6008 }] },
+    });
+  });
+
+  it('keeps the stop code of a blue screen in one way, and of no other pair: a script that sends a code with another pair is not believed', () => {
+    const ok = parseEvents(
+      log({
+        groups: [
+          logRow({
+            provider: BUGCHECK,
+            id: 1001,
+            level: 'error',
+            count: 1,
+            days: 1,
+            code: '0x0000000a',
+          }),
+        ],
+      }),
+      NOW,
+      asked,
+    );
+    expect(ok).toMatchObject({ status: 'ok', data: { groups: [{ code: '0x0000000a' }] } });
+    const short = parseEvents(
+      log({
+        groups: [
+          logRow({ provider: BUGCHECK, id: 1001, level: 'error', count: 1, days: 1, code: '0xa' }),
+        ],
+      }),
+      NOW,
+      asked,
+    );
+    expect(short).toMatchObject({ status: 'ok', data: { groups: [{ code: '0x0000000a' }] } });
+    for (const bad of ['0x0000000A', 'DPC_WATCHDOG_VIOLATION', '0x123456789', '0xg', '', '0x1 2']) {
+      const refused = parseEvents(
+        log({
+          groups: [
+            logRow({
+              provider: BUGCHECK,
+              id: 1001,
+              level: 'error',
+              count: 1,
+              days: 1,
+              code: bad,
+            }),
+          ],
+        }),
+        NOW,
+        asked,
+      );
+      expect(refused, bad).toEqual({ status: 'gap', gap: { part: 'system-log', code: 'invalid' } });
+    }
+    // A code that comes with a pair that has none.
+    expect(parseEvents(log({ groups: [logRow({ code: '0x0000000a' })] }), NOW, asked)).toEqual({
+      status: 'gap',
+      gap: { part: 'system-log', code: 'invalid' },
+    });
+  });
+
+  it('names the providers that could not be read, from the table only, and passes on what the script could not read', () => {
+    const reading = parseEvents(
+      log({
+        groups: [],
+        unread: ['DISK', 'Nobody At All', 'Display'],
+        gaps: [{ part: 'system-log', code: 'denied' }],
+      }),
+      NOW,
+      asked,
+    );
+    expect(reading).toEqual({
+      status: 'ok',
+      data: {
+        at: NOW - 700,
+        windowDays: 7,
+        groups: [],
+        unread: ['disk', 'Display'],
+        gaps: [{ part: 'system-log', code: 'denied' }],
+      },
+    });
+  });
+
+  it('does not trust a clock that is far from this one, and puts no record in the future: the reading is stamped with the time here', () => {
+    expect(parseEvents(log({ takenAt: NOW - 3 * 3_600_000 }), NOW, asked)).toMatchObject({
+      status: 'ok',
+      data: { at: NOW },
+    });
+    const future = parseEvents(log({ groups: [logRow({ lastAt: NOW + 3_600_000 })] }), NOW, asked);
+    expect(future).toMatchObject({ status: 'ok', data: { groups: [{ lastAt: NOW - 700 }] } });
+  });
+
+  it('is no reading when it does not add up: more days than records or than the window has, no record, a window that was not asked for', () => {
+    const gap = { status: 'gap', gap: { part: 'system-log', code: 'invalid' } };
+    expect(parseEvents(log({ groups: [logRow({ count: 1, days: 2 })] }), NOW, asked)).toEqual(gap);
+    expect(parseEvents(log({ groups: [logRow({ count: 40, days: 9 })] }), NOW, asked)).toEqual(gap);
+    expect(parseEvents(log({ groups: [logRow({ count: 0, days: 0 })] }), NOW, asked)).toEqual(gap);
+    expect(parseEvents(log({ windowDays: 30 }), NOW, asked)).toEqual(gap);
+    expect(parseEvents(log(), NOW, { windowDays: 30 })).toEqual(gap);
+    // The same group twice is a script that is wrong, and not two groups.
+    expect(parseEvents(log({ groups: [logRow(), logRow()] }), NOW, asked)).toEqual(gap);
+  });
+
+  it('refuses what is not a field of the reply, in the reply and in a group: a script that sent a message is no reading', () => {
+    const gap = { status: 'gap', gap: { part: 'system-log', code: 'invalid' } };
+    expect(
+      parseEvents(log({ message: 'The computer has rebooted from a bugcheck' }), NOW, asked),
+    ).toEqual(gap);
+    expect(
+      parseEvents(log({ groups: [logRow({ message: 'C:\\Windows\\MEMORY.DMP' })] }), NOW, asked),
+    ).toEqual(gap);
+    expect(parseEvents(log({ groups: [logRow({ level: 'information' })] }), NOW, asked)).toEqual(
+      gap,
+    );
+  });
+
+  it('holds as many groups as a reading may: the codes of the blue screens are many, and a script that made them without end is no reading', () => {
+    const codes = (length: number) =>
+      Array.from({ length }, (_unused, index) =>
+        logRow({
+          provider: BUGCHECK,
+          id: 1001,
+          level: 'error',
+          count: 1,
+          days: 1,
+          code: `0x${(index + 1).toString(16).padStart(8, '0')}`,
+        }),
+      );
+    expect(parseEvents(log({ groups: codes(MAX_EVENT_GROUPS) }), NOW, asked)).toMatchObject({
+      status: 'ok',
+    });
+    expect(parseEvents(log({ groups: codes(MAX_EVENT_GROUPS + 1) }), NOW, asked)).toEqual({
+      status: 'gap',
+      gap: { part: 'system-log', code: 'invalid' },
+    });
+  });
+});
+
+describe('what starts with Windows, as a script says it', () => {
+  const row = (patch: Record<string, unknown> = {}) => ({
+    source: 'run-user',
+    name: 'Spotify',
+    program: 'Spotify',
+    state: 'on',
+    ...patch,
+  });
+  const startup = (patch: Record<string, unknown> = {}) => ({
+    takenAt: NOW - 300,
+    items: [row()],
+    cut: [],
+    unread: [],
+    gaps: [],
+    ...patch,
+  });
+  const invalid = { status: 'gap', gap: { part: 'startup', code: 'invalid' } };
+
+  it('is a reading: for each entry where it is, its name, the program that it starts and whether it is on, and nothing else', () => {
+    expect(parseStartup(startup(), NOW)).toEqual({
+      status: 'ok',
+      data: {
+        at: NOW - 300,
+        items: [{ source: 'run-user', name: 'Spotify', program: 'Spotify', state: 'on' }],
+        cut: [],
+        unread: [],
+        gaps: [],
+      },
+    });
+    const all = parseStartup(
+      startup({
+        items: [
+          row(),
+          row({ source: 'run-machine', name: 'SecurityHealth', program: 'SecurityHealthSystray' }),
+          row({ source: 'run-machine32', name: 'Old', program: null, state: 'off' }),
+          row({ source: 'folder-user', name: 'Dropbox.lnk', program: null, state: 'unknown' }),
+          row({ source: 'folder-common', name: null, program: null }),
+        ],
+      }),
+      NOW,
+    );
+    expect(all).toMatchObject({ status: 'ok' });
+    expect(all.status === 'ok' ? all.data.items.map((item) => item.state) : []).toEqual([
+      'on',
+      'on',
+      'off',
+      'unknown',
+      'on',
+    ]);
+  });
+
+  it('is told as a reading with nothing in it, with the sources that were not read, the ones that were cut, and why', () => {
+    expect(
+      parseStartup(
+        startup({
+          items: [row({ source: 'run-machine' })],
+          unread: ['run-machine32', 'folder-common'],
+          cut: ['run-machine'],
+          gaps: [
+            { part: 'startup', code: 'denied' },
+            { part: 'startup', code: 'partial' },
+          ],
+        }),
+        NOW,
+      ),
+    ).toMatchObject({
+      status: 'ok',
+      data: {
+        unread: ['run-machine32', 'folder-common'],
+        cut: ['run-machine'],
+        gaps: [
+          { part: 'startup', code: 'denied' },
+          { part: 'startup', code: 'partial' },
+        ],
+      },
+    });
+    expect(parseStartup(startup({ items: [] }), NOW)).toMatchObject({
+      status: 'ok',
+      data: { items: [], gaps: [] },
+    });
+  });
+
+  it('keeps an entry whose name or program is not a plain one, as one that has none: it is there, and never cleaned', () => {
+    const reading = parseStartup(
+      startup({
+        items: [
+          row({ name: 'C:\\Users\\ana\\evil.exe', program: 'C:\\evil' }),
+          row({ name: 'say "hi"', program: 'a"b', source: 'run-machine' }),
+          row({ name: 'Drop\u200bbox', program: 'Drop\u200bbox', source: 'run-machine32' }),
+          row({ name: 'a'.repeat(61), program: 'b'.repeat(61), source: 'folder-user' }),
+        ].map((one) => (one.source === 'folder-user' ? { ...one, program: null } : one)),
+      }),
+      NOW,
+    );
+    expect(reading.status === 'ok' ? reading.data.items : []).toEqual([
+      { source: 'run-user', name: null, program: null, state: 'on' },
+      { source: 'run-machine', name: null, program: null, state: 'on' },
+      { source: 'run-machine32', name: null, program: null, state: 'on' },
+      { source: 'folder-user', name: null, program: null, state: 'on' },
+    ]);
+  });
+
+  it('keeps the name of a program as the doctor has it: without the ending of an executable', () => {
+    const reading = parseStartup(startup({ items: [row({ program: 'Spotify.exe' })] }), NOW);
+    expect(reading.status === 'ok' ? reading.data.items[0]?.program : null).toBe('Spotify');
+  });
+
+  it('is no reading when the script says what no script that is right says', () => {
+    for (const bad of [
+      // A field that is not named, a command, a path, a number that is not a number.
+      startup({ items: [row({ command: '"C:\\x\\a.exe" --secret' })] }),
+      startup({ items: [row({ path: 'C:\\x' })] }),
+      startup({ extra: 1 }),
+      startup({ takenAt: 'now' }),
+      startup({ takenAt: 0 }),
+      startup({ items: [row({ state: 'maybe' })] }),
+      startup({ items: [row({ source: 'run-other' })] }),
+      startup({ items: [row({ name: 7 })] }),
+      startup({ items: [row({ program: undefined })] }),
+      startup({ items: [row({ name: 'a'.repeat(257) })] }),
+      startup({ cut: ['nowhere'] }),
+      startup({ gaps: [{ part: 'startup', code: 'because' }] }),
+      startup({ gaps: [{ part: 'elsewhere', code: 'denied' }] }),
+      // A source twice, or in both lists of what is not whole, or unread and with entries.
+      startup({
+        cut: ['run-user', 'run-user'],
+        gaps: [{ part: 'startup', code: 'partial' }],
+      }),
+      startup({
+        unread: ['run-user', 'run-user'],
+        items: [],
+        gaps: [{ part: 'startup', code: 'denied' }],
+      }),
+      startup({
+        cut: ['run-machine'],
+        unread: ['run-machine'],
+        items: [],
+        gaps: [
+          { part: 'startup', code: 'denied' },
+          { part: 'startup', code: 'partial' },
+        ],
+      }),
+      startup({ unread: ['run-user'], gaps: [{ part: 'startup', code: 'denied' }] }),
+      // What is not whole and is not said to be: a list that is told as whole is a list that is.
+      startup({ unread: ['run-machine'], items: [], gaps: [] }),
+      startup({ cut: ['run-user'], gaps: [] }),
+      startup({ cut: ['run-user'], gaps: [{ part: 'startup', code: 'denied' }] }),
+      // A program for what is a file of a folder: nothing is made of the command of a file.
+      startup({ items: [row({ source: 'folder-user', name: 'a.lnk', program: 'a' })] }),
+      startup({ items: [row({ source: 'folder-common', name: 'a.lnk', program: 'a' })] }),
+      // A name twice in a source, whatever the case: Windows has no two of them.
+      startup({ items: [row({ name: 'Spotify' }), row({ name: 'SPOTIFY' })] }),
+    ]) {
+      expect(parseStartup(bad, NOW), JSON.stringify(bad)).toEqual(invalid);
+    }
+  });
+
+  it('takes the same name in two sources, and any number of entries that have no name', () => {
+    const reading = parseStartup(
+      startup({
+        items: [
+          row({ name: 'Spotify' }),
+          row({ name: 'Spotify', source: 'run-machine' }),
+          row({ name: null, program: null }),
+          row({ name: null, program: null }),
+        ],
+      }),
+      NOW,
+    );
+    expect(reading.status).toBe('ok');
+    expect(reading.status === 'ok' ? reading.data.items.length : 0).toBe(4);
+  });
+
+  it('takes as many entries as the doctor reads of a source, and no more; as many as five sources hold, at most', () => {
+    const entries = (source: string, count: number) =>
+      Array.from({ length: count }, (_unused, index) =>
+        row({
+          source,
+          name: `App${index.toString()}`,
+          program: source.startsWith('folder-') ? null : `app${index.toString()}`,
+        }),
+      );
+    const full = STARTUP_SOURCES.flatMap((source) => entries(source, MAX_STARTUP_PER_SOURCE));
+    expect(full).toHaveLength(MAX_STARTUP_ITEMS);
+    const ok = parseStartup(startup({ items: full }), NOW);
+    expect(ok.status === 'ok' ? ok.data.items.length : 0).toBe(MAX_STARTUP_ITEMS);
+    expect(
+      parseStartup(startup({ items: entries('run-user', MAX_STARTUP_PER_SOURCE + 1) }), NOW),
+    ).toEqual(invalid);
+    expect(
+      parseStartup(startup({ items: [...full, row({ source: 'run-user', name: 'More' })] }), NOW),
+    ).toEqual(invalid);
+  });
+
+  it('stamps a reading with the time here when the clock of the script is far from this one, as the other readings are', () => {
+    expect(parseStartup(startup({ takenAt: NOW - 3 * 3_600_000 }), NOW)).toMatchObject({
+      status: 'ok',
+      data: { at: NOW },
+    });
+    expect(parseStartup(startup({ takenAt: NOW + 3 * 3_600_000 }), NOW)).toMatchObject({
+      data: { at: NOW },
+    });
+  });
+
+  it('is a gap for what is not an object at all, and for a script that said nothing', () => {
+    for (const reply of [null, undefined, 'x', 7, [], [startup()], {}]) {
+      expect(parseStartup(reply, NOW), JSON.stringify(reply)).toEqual(invalid);
+    }
   });
 });
 
@@ -635,10 +1092,14 @@ describe('whatever a script says', () => {
     expect(() => parseHealth(reply, NOW)).not.toThrow();
     expect(() => parsePrograms(reply, NOW)).not.toThrow();
     expect(() => parseNetwork(reply, NOW)).not.toThrow();
+    expect(() => parseEvents(reply, NOW, asked)).not.toThrow();
+    expect(() => parseStartup(reply, NOW)).not.toThrow();
     expect(() => parseClose(reply, random.pick(['polite', 'force'] as const))).not.toThrow();
     expect(parseHealth(reply, NOW).status).toBe('gap');
     expect(parsePrograms(reply, NOW).status).toBe('gap');
     expect(parseNetwork(reply, NOW).status).toBe('gap');
+    expect(parseEvents(reply, NOW, asked).status).toBe('gap');
+    expect(parseStartup(reply, NOW).status).toBe('gap');
     expect(parseClose(reply, 'polite')).toEqual({ status: 'unknown' });
   });
 });

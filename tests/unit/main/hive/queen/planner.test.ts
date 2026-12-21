@@ -2167,3 +2167,103 @@ describe('the words that tell a model what it is', () => {
     expect(Date.parse(toLocalIso(NOW))).toBe(NOW.getTime());
   });
 });
+
+describe('a task that began with the quick models (AI-05)', () => {
+  const QUICK: RunOptions = { needs: ['tools'], mode: 'fast' };
+  const CAREFUL: RunOptions = { needs: ['tools'], mode: 'deliberate' };
+  const input = { options: QUICK, escalates: true } as const;
+  const failing = (status: StepOutcome['status']) => () =>
+    Promise.resolve(outcome({ status, observation: 'It did not work.' }));
+
+  it('stays with them while nothing goes wrong, and asks for no more than before', async () => {
+    const { start, optionsSeen } = setup([
+      [call('calculate', { value: '1' }, 'a'), done],
+      [call('calculate', { value: '2' }, 'b'), done],
+      [text('Done.'), done],
+    ]);
+    await start(input);
+    expect(optionsSeen).toEqual([QUICK, QUICK, QUICK]);
+  });
+
+  it.each(['failed', 'refused', 'denied'] as const)(
+    'turns to the careful models after a step that ended as %s, and stays with them',
+    async (status) => {
+      const { start, optionsSeen } = setup(
+        [
+          [call('calculate', { value: '1' }, 'a'), done],
+          [call('calculate', { value: '2' }, 'b'), done],
+          [text('I could not do it.'), done],
+        ],
+        failing(status),
+      );
+      await start(input);
+      expect(optionsSeen).toEqual([QUICK, CAREFUL, CAREFUL]);
+    },
+  );
+
+  it('does not turn to them for a step that the user said no to, and does when it asks for exactly that again', async () => {
+    const { start, optionsSeen } = setup(
+      [
+        [call('calculate', { value: '1' }, 'a'), done],
+        [call('calculate', { value: '1' }, 'b'), done],
+        [text('I stopped.'), done],
+      ],
+      failing('declined'),
+    );
+    await start(input);
+    expect(optionsSeen).toEqual([QUICK, QUICK, CAREFUL]);
+  });
+
+  it('turns to them after a check that found something missing', async () => {
+    const { start, optionsSeen } = setup(
+      [
+        [call('calculate', { value: '1' }), done],
+        [text('Draft.'), done],
+        [text('NOT DONE: the file is not saved'), done],
+        [text('I could not save it.'), done],
+      ],
+      undefined,
+      undefined,
+      { checked: new Set(['calculate']) },
+    );
+    await start(input);
+    // The check itself is asked as the task was: what it found is what makes the next turn a careful one.
+    expect(optionsSeen).toEqual([QUICK, QUICK, QUICK, CAREFUL]);
+  });
+
+  it('turns to them once a picture of the screen is in front of it, and the model that can see is asked for too', async () => {
+    const { start, optionsSeen } = setup(
+      [
+        [call('calculate', { value: '1' }), done],
+        [text('Done.'), done],
+      ],
+      () => Promise.resolve(outcome({ pictures: [{ mimeType: 'image/png', data: 'AAA' }] })),
+    );
+    await start(input);
+    expect(optionsSeen).toEqual([QUICK, { needs: ['tools', 'vision'], mode: 'deliberate' }]);
+  });
+
+  it('does nothing of the kind unless the task was told to: the quick models are kept when the user chose them', async () => {
+    const { start, optionsSeen } = setup(
+      [
+        [call('calculate', { value: '1' }, 'a'), done],
+        [text('I could not do it.'), done],
+      ],
+      failing('failed'),
+    );
+    await start({ options: QUICK });
+    expect(optionsSeen).toEqual([QUICK, QUICK]);
+  });
+
+  it('leaves a task that is careful already as it is', async () => {
+    const { start, optionsSeen } = setup(
+      [
+        [call('calculate', { value: '1' }, 'a'), done],
+        [text('I could not do it.'), done],
+      ],
+      failing('failed'),
+    );
+    await start({ options: CAREFUL, escalates: true });
+    expect(optionsSeen).toEqual([CAREFUL, CAREFUL]);
+  });
+});

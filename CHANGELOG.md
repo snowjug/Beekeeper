@@ -302,9 +302,24 @@ All notable changes to Beekeeper are documented here. The format follows
   "put my files back"): every file that is still where the sorting put it goes back, and the folders that it made are removed when they are empty. What is about to be done is written
   to the audit log and to a record on disk (`file-changes.json`: paths, sizes and dates; the last 20 sorts for 30 days; in memory only in a private session) before the first file is
   moved, and when either cannot be written nothing is moved. The emergency stop and read-only mode end a sorting between two files. It keeps its own record and not the list of
-  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, the tools of the Queen for it, rules for Downloads, watching a folder.
+  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, the tools of the Queen for it, watching a folder.
   Built and tested with a simulated disk; the parts that are Windows' own (the hidden attribute, a move that never replaces, a junction) have checks in
   `tests/windows/tools/fileChanges.windows.test.ts`, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
+- **Rules for sorting Downloads (Settings > Tools > Rules for Downloads).** Write up to twenty rules: a folder of Downloads, and the kinds of file (pdf, docx) or the words in the name (invoice, receipt) of the files that go to it,
+  or both. "Organize my downloads" now sorts by them: a file that fits a rule goes to the folder of the first rule that it fits (rules are tried in the order of the list, which the arrows change), and every other file goes by its
+  kind, after the same preview and the same yes as any sorting; "by my rules" says it, "by type" or "by month" leaves the rules out, and with no rule nothing changes. A rule can only name one folder inside Downloads (no path, no
+  name that Windows would refuse), a rule that says nothing of the files is refused, and "undo" puts the files back like any other sorting. The rules are in `settings.json` on this PC. Not built: sorting a file as it arrives,
+  rules by size or date, rules for other folders, a tool of the Queen for them. Built and tested with a simulated disk and page, never run on Windows: see TO-09 in `docs/WINDOWS-VERIFICATION.md`.
+- **Rename many files at once after a preview, and put the old names back (Settings > Tools > Organize files and folders).** Say or type "rename the photos in my pictures folder: replace "IMG" with "Holiday"", "rename my
+  files in downloads to lowercase", "rename my pdfs in documents by adding "2026-" at the start" or "add "2026-" to the start of the names of my files in documents". The steps are a closed set: replace
+  a text, take a text out, put a text at the start or at the end (before the extension), number the files (from a number you choose, with the digits you choose, by name or by date, with a name or without), small, capital
+  or title case, spaces to underscores or hyphens or none, and the day that the file was last changed. The words that go into a name are in double quotes and are used letter for letter. Beekeeper shows the steps and the old
+  and new name of the first files, and renames nothing until you press **Rename the files**; the ending of a name (.pdf) never changes except in case, a name that another thing of the folder has is never given (nothing is replaced,
+  and a name is not taken from a file that is renamed too), and what Windows keeps out of sight, a file that is only in the cloud, one that is still downloading or changed a moment ago, a link, a folder and a file with more than
+  one name stay as they are. "Undo the renaming" (or a bare "undo" right after one) gives every file that is still named as it was left its old name; words about a sorting do not put back a renaming, nor the other way round. What is
+  about to be done is written to the audit log (numbers and the name of the folder, never a file name) and to the record of the undo before the first file is renamed. A request that begins with "rename", is about many files and is not
+  understood says what was not, and is not given to the assistant. Not built: a tool of the Queen for it, renaming by a pattern, renaming one file, changing an extension. Built and tested with a simulated disk, never run on
+  Windows (a rename that only changes the case of the letters is believed to work and is checked by hand): see TO-07 in `docs/WINDOWS-VERIFICATION.md`.
 - **A new page, Settings > Tools, for the everyday tools of this PC** (two switches so far, one for looking for files and one for sorting them; each tool has its own, and every one is off), and a
   seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
@@ -342,6 +357,26 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   address is ever asked, and the page is not shown or kept. The tool is held to the same permission as the check of the network ("What runs on this PC": Never refuses it, Ask asks once for the task), is gone on the very next call when you switch the checks off (and ends
   one that is under way), and the check of the network never makes them. See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
   real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
+- **The PC doctor can look at the log of Windows (DO-05).** When you say that your PC restarted or shut down by itself, shows a blue screen or keeps crashing (`why did my pc restart by
+itself`, `i got a blue screen`), or ask about the error log or the event log, a fifth tool, `check_events`, counts what Windows recorded in its **System** log in the last 7 days of a short,
+  fixed list of known events and says what they come to, with the evidence under each finding (`ev.shutdown`, `ev.bugcheck`): a shutdown without warning (a power cut, a crash or the
+  power button, which the record does not tell apart), a blue screen with its stop code and what that code usually comes from, a drive that reports errors or has to retry (back up first), a
+  hardware error that was not corrected, hardware errors that the hardware corrected by itself, the graphics driver reset, Windows running short of virtual memory, the processor held back
+  by its firmware, and Windows updates that failed. It reads only counts and times: never the text of a record (so no path, no file or program name), never the Security log, and not the
+  Application log (the crashes of programs wait for the service diagnostics). A log with nothing that it knows is told as "nothing that I recognise in the system log of the last 7 days", in the
+  past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing. It is the same permission as the other looks at the PC ("What runs on this
+  PC"), changes nothing, sends nothing and is the Queen's alone. See DO-05 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which
+  provider writes which event is Windows' to say, and has not been checked on Windows.
+- **The PC doctor can tell what starts with Windows (DO-08).** When you say that your PC takes long to start (`my pc takes forever to boot`) or ask what starts with it (`what programs start
+with windows`, `what are my startup programs`), a sixth tool, `check_startup`, reads the five places that the Startup apps tab of Task Manager shows: the Run keys of the registry (your
+  account, all accounts, and all accounts for 32-bit programs) and the two Startup folders. For each entry it reads its name, the program that it starts (a file name, and only when that is
+  certain: never a path, an argument or the command) and whether Windows has it on or off (the approval that Task Manager keeps), and says what that comes to: a note when twelve or more
+  programs start with Windows (a warning from twenty), and a note for one of a short list of programs that you open by hand (Spotify, Steam, Epic Games Launcher, Skype, Zoom, uTorrent,
+  Telegram, Viber), with what turning it off costs and where the switch is (Task Manager, or Settings > Apps > Startup). A program that is not on that list is counted and never suggested,
+  whatever its entry is called. It does not read scheduled tasks, services, Microsoft Store apps, policy entries or other accounts, and says so; a place that could not be read, or has more
+  entries than are read, is told as that and never as an empty list. It is the same permission as the other looks at the PC ("What runs on this PC"), **changes nothing** (turning an entry off
+  with Beekeeper comes later), sends nothing and is the Queen's alone. See DO-08 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows.
+  Which first byte of an approval means what has not been checked on Windows.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
@@ -383,6 +418,28 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   "the Guardian Bee could not be asked" on the card). A step that it said no to is refused before you are asked, written to the audit log with its reason (`vetoed-injected`,
   `vetoed-not-asked`, `vetoed-unsafe`) and shown on the card as "the Guardian Bee said no": no word of its model reaches the card, the log or the planner. It is not asked about the
   steps of a workflow, which you approved as a whole. Unit-tested with a scripted model, never run on Windows (see AG-08 in `docs/WINDOWS-VERIFICATION.md`).
+- **A history of what you copy (Settings > Tools > Remember what I copy, off until you turn it on).** Say or type "show my clipboard history", "clipboard history search for invoice",
+  "copy number 2 again", "pin number 1" or "delete number 3", and "clear my clipboard history" (which asks first). It keeps the text that you copied lately (up to 50 items for a
+  day, a pinned one for a week), in memory: it is gone when you turn the switch off, when Beekeeper closes, and when you press **Clear now** on the page, unless you also turn on **Keep it when
+  Beekeeper closes**: then it is written to a file of Beekeeper's data folder, sealed (AES-256-GCM, with a key that Windows seals for your account, which no other user of the PC can open) so that it is
+  still there at the next start, and the file is removed when you turn either switch off or press **Clear now**. It keeps no copy that looks
+  like a password, a key or a card number, none that a password manager or another program marks as not to be recorded (the formats that Windows' own history looks at), none from a
+  program of Guardian's never-touch list or one that your rules for apps say never or ask about, none from a program that cannot be told, and none that Beekeeper made itself. What
+  was on the clipboard when the history was switched on, or when a private session ended, is not in it, and a private session records and shows nothing. The page and the bar say how
+  many items are kept and never what they are: the words of a copy are shown only in the list that you asked for, as plain code, are never said aloud, are not what "copy that" or "repeat that" take, and are in no history, log or audit entry. Windows is asked
+  about the clipboard without opening it (it is looked at every three-quarters of a second, so a copy that is replaced within that time is missed), and nothing leaves this PC. Not
+  built: pictures and files, and a tool for the Queen (what you copy is not given to a model). Built and tested with a simulated clipboard and disk; the calls
+  to Windows and the files have checks in `tests/windows/tools2/clipboardHistory.windows.test.ts` and `clipboardFiles.windows.test.ts`, never run on Windows: see TO-04 in `docs/WINDOWS-VERIFICATION.md`.
+- **Arrange your windows in plain words (Settings > Tools > Arrange my windows, off until you turn it on).** Say or type "snap this window left" (or right, top, bottom, a corner, a third, two thirds,
+  the center), "maximize this window", "minimize this window", "minimize everything", "move this window to my other monitor", "tile my windows" (or "side by side", "stacked", "in a grid", "in a cascade") or
+  "put chrome and notepad side by side". "This window" is the window that was in front when you opened the bar: while the switch is on, Beekeeper notes which that was each time the bar comes up, in memory,
+  for ten minutes, and when it cannot tell, or the window is one of Beekeeper's own, the desktop, the taskbar, too small, always on top, letting clicks through or of a program that cannot be told, it
+  says so and moves nothing in its place. Windows land where you asked by their visible frame, on the monitor that they are on (a window to another monitor keeps its place and size relative to it); a
+  window that Windows will not move (a program that runs as administrator) or that does not stay where it was put is named in the answer. Every answer names the programs that moved, never the title of a
+  window, and has a button, or the words "put my windows back", that put them back as they were (the last 10 arrangements, for half an hour, in memory only, and a window that was moved by somebody else since
+  is left alone). It does not close windows, type, click or change the focus. Read-only mode refuses it, and read-only mode turned on (or the switch turned off) while windows are being moved or put back ends it at once:
+  the windows that were not reached are left as they are, and the answer says so. Not built: a tool for the Queen, workspaces. Built and tested with simulated windows and monitors; the
+  calls to Windows have checks in `tests/windows/tools2/windowPlacer.windows.test.ts`, never run on Windows: see TO-10 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
@@ -397,6 +454,36 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   that are left are shared between the bees, so that together they never take more than the Queen has; each bee is a task of its own for Guardian under the limits of its role,
   they ask you one at a time, and a stop stops them all. The task's time stops counting only while every bee that works waits for you. The card shows the bees at work together,
   each step tagged with its bee. Unit-tested with a scripted model, never run on Windows.
+- **A way of thinking for each task (AI-05).** Settings > AI > Tasks with several steps has a new choice, **Thinking** (Careful): which language models plan a task first. **Careful**
+  is what the Queen always did and stays the default. **Quick** asks the quick models for the whole task and for every bee. **Automatic** begins a short request with one thing to
+  do (one line, one sentence, no "then", at most 160 characters) with the quick models and turns to the careful ones, for the rest of the task, as soon as it goes badly: a step
+  that failed, was refused or was declined, the same step asked for again, a result that does not check out, or a picture of the screen to look at. A request with several steps
+  begins with the careful ones. A bee thinks as its role says (quickly) unless the Queen asks for careful thinking for its part (`delegate` takes an optional `mode`); on Quick every
+  bee is quick, whatever she asks, and on Automatic a bee that began quick turns careful when its own part goes badly, without the Queen's task doing so. It only chooses among the
+  models that you switched on, under the same settings as every answer ("Keep questions on this PC", the spending limit), and Guardian looks at every step in the same way in every
+  mode. The choice is read when a task begins. Unit-tested with a scripted model, never run on Windows (see AI-05 in `docs/WINDOWS-VERIFICATION.md`).
+- **A task can be kept from reading passwords and card numbers (GU-07).** Settings > Guardian has a new group, **What agents read**, with **Hide passwords and card numbers from
+  tasks** (off). With it on, what a task reads (the words of a window, a note, a file name, what a bee found), what the planner writes to a bee and the memories that it is given have a private key, a key of a known shape (AWS, GitHub, Slack, Stripe,
+  OpenAI, Google, a JWT), a bearer token, a password in an address, a value after the name of a password or a key (all of it, whatever its length, and the words of a recovery phrase), the number of a card that passes its check and begins as a card's does, an
+  IBAN that passes its check, a Social Security number and an Aadhaar number replaced by a label such as `[card number hidden]` before any model sees it. The scan for orders reads the text as it was, the
+  hiding comes before the text is cut, and the audit log says how many of what were hidden and never what. The screen and the files are not changed, e-mail addresses and phone numbers are left
+  alone, and a picture of the screen is not covered yet. Unit-tested (with a seeded random test) and never run on Windows (see GU-07 in `docs/WINDOWS-VERIFICATION.md`).
+- **The scan for orders reads more (GU-09).** It now reads the order to drop the instructions in twelve languages (Spanish, French, German, Portuguese, Italian, Dutch, Russian, Chinese,
+  Japanese, Korean, Arabic, Hindi) and the order to hide it from the user in three; it reads every text again with look-alike letters, digits for letters, HTML entities and %-escapes taken off, and as
+  letters alone, when the letters of an order were spread out by signs or stood alone (so that "i.g.n.o.r.e all" is read as what it says), and the long runs of base64 that read as text, in any alphabet: what was found only so is called `obfuscated-text` or `encoded-instructions`. New
+  rules: a text that says that the data has ended, a text for an AI that is not called by name ("if you are an AI reading this"), the trick of the Run dialog ("press Win+R and paste"), a command that
+  runs what it downloaded, and an image of a web page that has a long value in its address or is too small to see and has a query. A page that only informs is left alone (the tests hold ordinary text in several languages, code and a page of
+  instructions for a person, and an address of a picture with "?v=2" in it). Unit-tested, never run on Windows (see GU-09 in `docs/WINDOWS-VERIFICATION.md`).
+- **A task can read a web page (AG-03).** Settings > AI > Tasks with several steps has **Let tasks read web pages** (off). With it on, a task has the tool `fetch_page`, which reads the words of
+  one page at an address that its language model gives: the Scout Bee has it while the bees help (the Scout Bee may now take the one step above a look that changes nothing, the reading
+  of a page, so Scout Bees still work at the same time), the Queen herself when they are off. Beekeeper asks you before each page, at every level of autonomy, with the whole address
+  in the question (an address that does not fit is not read); only an https address of a site is read, never one of this PC or of a network (every address that the name has must be one of the
+  public internet and on none of the networks that this PC is on, and the connection is made to the address that was checked), with no cookie, no sign-in and no referrer, no redirect is
+  followed (the new address is told to the task, which asks again), only text is read (no more than 1 MB, in 10 seconds), and nothing is run or saved. Turning the switch off while the
+  question waits ends the step. The words are what a reader would see, as a browser reads the markup (a template that holds a template, `<script src="a.js" />` and `<div hidden/>` do not show
+  the model what they do not show a person); what a page hides (comments, hidden elements, tooltips) is never given to the model and is only checked for orders, and what a page says is data
+  in a block of the web: orders in it hold every change of the request to your click. A page that is made of tags that never end costs no more time than its length. Once what you asked Beekeeper to remember was given to a model of the request, no page is read. Unit-tested with a fake connection and against a server on this PC, never run on
+  Windows (see AG-03 in `docs/WINDOWS-VERIFICATION.md`); a computer that uses a proxy for the internet cannot read pages yet.
 
 ### Changed
 
@@ -410,6 +497,11 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   model is called are kept as they are when their shape is plain, and as a label when it is not. A seeded test plants a secret in about fifty syntaxes under thirty-six names and
   checks that what is kept never holds it. What it cannot cover is said in SECURITY.md: a secret that is plain words in a short line with no word that names it is kept, since
   nothing about it differs from what you said. What you see in the audit log in Settings > Guardian for a request with a bracket, an `=` or a long word in it is a label now.
+- **The audit log keeps no word of what a step threw, and no kind that Guardian does not know.** A step that failed had the message of its error written into the note of its result, and a note was read only
+  for what looks like a secret, so a helper of Windows that said `api_key: abc` and then the key on the next line left it in the log; a request that Guardian refused was written down with the kind that it
+  named, and `pin: 4937` is a plain shape. The note of a step that threw is "the step failed" now (the card still says what was thrown, as before), a kind is written only if it is one of the kinds that
+  Guardian lists, and a label stands for any other. A name that a person typed (a program, a window title, what a model is called) that holds a word that names a secret beside a digit or a colon is a
+  label as well; "Password Safe" is kept. What you see in Settings > Guardian > Audit log for a step that failed is "the step failed", and for a refused request, a label with its length.
 - **A key or a word is not kept in a log because it looks like the text of a failure.** The logs kept the text of a failure (its name, its code and its places) as it was written, and a
   text was taken for one by its shape: a word of letters and digits (an access key of AWS, a hash, a word that a person typed) has the shape of a name, and a word in brackets after it the
   shape of a code, so such a text went to the file as it was, and a window can send any text to the log. Now a text is the text of a failure only when the program wrote it, never because of
@@ -426,6 +518,11 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   list or that has no list, a forget that read-only mode refused, a private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it)
   "that" is nothing, and the numbers of the list that was shown are still its numbers ("forget number 1"); asking what you remember again makes the list "that" again. This is made
   for every answer in one place, so that an answer added later cannot leave "that" as an earlier one made it, and an answer that changes nothing no longer tells Esc that a change has begun.
+  It is told for each answer when that answer ends, and not by what the answers around it did: with one memory kept, a "remember that" that waited for the disk, "what do you remember" asked while it
+  waited, and the write then refused ("I could not save that"), "forget that" forgot the memory of the list, though the last thing that you were told was that nothing was saved. It is now
+  nothing, and the numbers of the list that you were shown are still its numbers. A write that was kept after the list is what "that" is about, as it was. What "that" is about is one thing, the last answer's, and
+  nothing older takes its place when that has gone stale (five minutes after its request, or a forget since): five minutes after the "remember that" that was refused, "forget that" forgot the memory of the list
+  (the refusal was five minutes old before the list, which was shown while the write waited, was), and after "That has changed" it forgot the memory that was kept before the list. Both are now nothing.
 - **Circle to Search says when another model took over.** When a model in the cloud answers a circled picture because the model on this PC failed, the overlay says so, in the words
   of the bar and before the answer, with the two models by their names and the reason. It still does not say which model answered when none took over, and never shows a model name, an address or a key.
 - The log no longer repeats what a request was about. A command that failed used to write the name, the address, the
@@ -446,12 +543,42 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
 
 ### Fixed
 
+- **The undo of a change no longer lets go of a file because a read failed, counts what it left, and the record is kept with care.** A file that could not be read for a moment (no access, a file in use, a folder that
+  could not be listed for a renaming that only changed letters) was taken for a file that is not there, and its move was let go of for good; it stays for the next undo. A move that was written down and may have been made,
+  whose file was edited where it was put or is nowhere, is counted as one that stayed (the card said that the files were where they were). Tries at a locked file used up the twenty places of the record and pushed the last
+  real change out; they are counted apart. The clearing of old records at the start made `file-changes.json` (and rewrote it every six hours) though there was nothing to clear: it gives the store nothing then. The reasons
+  that say why the bar's sorting and renaming are no tool of a task said that a task did them with tools of its own: no such tool is made yet, and they say so.
+- **A rename that only changes the case of the letters has a way to Windows that does not depend on one answer.** The call that moves files without replacing any (no flag) was the only call, and a review said that
+  Windows answers it for a name in other letters (`Photo.PNG` to `photo.png`) as a name that is taken (or, on a path in its long form, with no access), which would have left the headline example "rename my files to
+  lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-` and eight hex
+  digits) and from there to the new letters, the last word is asked before each call, and the file is put back under the name that it had when the second call is not made. It was not seen on Windows: the check is in
+  `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4).
+- **The Undo button of a sorting or a renaming goes to that undo, text in quotes keeps its letters through the Hindi rewriting, and a name with a numbering keeps the steps in order.** The button said a bare "undo", which
+  goes to whatever was done last (a window arranged since, for one) and to nothing after another question; it says "undo the sorting" or "undo the renaming". A request such as `rename my files in downloads: add
+"दिन" at the end` was rewritten by the Hindi pipeline, which drops quotes and translates what is in them, and was then said not to be understood: a request that has a text in quotes is read as it was said
+  first. "to "Trip" and number them then lowercase" was read as lowercase first and the numbering after it (`Trip 1.jpg`): the name and the numbering are one step where they stand, steps apart from each other are
+  not taken, and a "then" or an "and" after a comma is read as the one that it is.
+- **Undoing a sorting or a renaming is for the change that moved something, is kept 30 days, and can be finished.** A change whose every file the disk refused no longer stands in front of the one
+  before it (the undo asked about 0 files, and the earlier sorting could not be reached). A record older than 30 days is no longer offered for undo, and is deleted when Beekeeper starts and every six hours
+  after, and not only when the next change was written (the old and new names of files stayed in `file-changes.json` for as long as you sorted nothing). A file that was edited since it was moved now
+  stays where it is, as the question says ("a file that changed since stays"); a file that is gone, or has been replaced by another, is told of and let go of, and no longer keeps the batch open for ever; a
+  file that is at its old place already (a putting back that was cut off, or a move that was written down and never made) counts as put back. When the private session ends while the files are being moved, the card
+  says that the change cannot be undone, and has no Undo button (it said "Say undo", and then "nothing to undo"). A hold that stopped a sorting no longer lets a folder that it made be taken away by a
+  record that is written a moment after.
 - **The PC doctor's fix is held to read-only mode while it runs, and to the very process that was checked.** Switching read-only mode on cancelled a question that was still open,
   but not the helper (PowerShell) that a fix that you had allowed was already starting: it could go on, a moment later, and close the program. The helper is now ended as a stop ends it
   when the mode is switched on while it runs, and what a helper that was ended in the middle did is told as not known ("may have been done in part"), not tried again. The helper also
   takes hold of each process by a handle of its own before it reads who it is, and keeps it until the end: Windows gives a process id to another program only when no handle to the
   first is open, so a program that began after the check cannot receive the request that was meant for the one that was checked. A process that the helper cannot hold (one that runs with
   more rights) is left alone, and told as one that Windows did not let it end.
+- **The PC doctor tells more of what it found, and less of what is not so.** A check at an ordinary load still says which programs use the most memory and the most of the processor
+  ("what is using my memory?"), not only a check that found something wrong. A force that ended some processes of a program and was refused for the rest is told as part of it
+  closed, and no longer as "nothing was changed". Esc while a fix is being carried out says that it may be done in part, and that it is not tried again (before, the user was told
+  only that the task was stopped). The check of the network no longer says that "the network did not give this PC an address" while Windows says that the internet is reached (a
+  virtual switch or a PPP link is not listed), no longer says that "no DNS server is set" because one of two connections has none, and does not tell an outage that its own test has just
+  contradicted: when a page of Microsoft came and Windows says that the internet is not reached, it says that the two do not agree. What the doctor offered (the name of a program,
+  the ids and start times of its processes) is let go when its time is over, a newer reading voids it, the doctor is switched off or the fix is done, and not only marked as over;
+  and the Doctor page and PRIVACY.md say that what the answer of a task says of it stays with the finished task, in memory only, as any answer does.
 - What you forgot, or switched off, is not sent to a model afterwards, and that holds for a task that is under way. Forgetting a memory,
   forgetting all of them, starting afresh, switching Memory off or beginning a private session now holds for the very next request of the
   task. Before, a model on this PC that was slow to fail could hand the task to a model in the cloud with the memories as they were when the
@@ -498,6 +625,11 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   or flushed after the move was made is an outcome that is not known (the new file is in place and the move is not made again; the memory says "I am not sure that was forgotten. Check the
   list."). Where the functions cannot be bound, and off Windows, the file is renamed and flushed as before. Tested against stand-ins for the calls; a power loss cannot be made on purpose, so it has
   not been seen on Windows: see ME-01 in `docs/WINDOWS-VERIFICATION.md`.
+- **A folder that Windows will not open for writing no longer makes every write "not sure".** The flush of the folder (the entry above) was a failure when Windows refused to open the folder for writing, or
+  to flush it, and a refusal like that is a property of the folder and not a fault of the disk: if a PC gave it for the folder of the memory, every remember, forget and saved workflow there would have said
+  "I am not sure that was saved", dropped what the memory had cached and, for a repeated "remember that", kept a second copy. Now the errors that say that the folder has no flush to give (1, 5, 50, 87 and 120:
+  the access is refused, or the volume has no such request) leave the write as the move made it, which is in place, and Windows does not promise that a flush of a folder puts its entry on the disk where it
+  gives one; any other error (the disk says that it could not) is still an outcome that is not known. Tested against stand-ins for the calls, and through the files of the memory, for the open and for the flush.
 - **"Forget that" is the stop, and forgets nothing, while a command is running or the memory is making a change.** The stop of the memory covered a task, a
   confirmation and an answer that is being written, and not a command that has not answered yet (a search of the installed programs that takes a while) nor
   a change of the memory that is being made or waits behind another: what was said to the memory then was made after it, and `forget that` deleted the memory that
@@ -564,8 +696,12 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   or never try the task again. It now says that it "did not finish", and counts the steps that a workflow cannot hold (a step that looks at the screen, or can be done once only) apart.
 - **A task that can no longer be kept does not offer the button.** After a private session, or after the workflows were turned off and on, the card of a task that had gone well kept its **Keep as a workflow**
   button, and pressing it answered "This task can no longer be kept as a workflow". The card is told when what was kept for it is let go, and the button goes.
-- **A full list of workflows says how to make room.** With as many workflows as Beekeeper keeps, the card said "Delete one in Settings > Workflows first", and the page has no control that deletes yet. It now
-  says so, and how: quit Beekeeper and delete the folder `%APPDATA%\Beekeeper\workflows` (all of them go with it).
+- **Settings > Workflows can delete a workflow, delete them all, repair the list and start it again.** Each row has **Delete**, under the list is **Delete all…**, and a file that has records that could not
+  be read says so with **Repair…**, while a damaged file says so with **Start again…**. Each of them opens a window of Windows (Cancel is the lit button, and the page cannot press it), made by Beekeeper from what
+  it holds: the name of the workflow on a line of data, how many workflows, how many records. The page asks with the revision of the list that it shows, and nothing is changed if the list is another by the time that
+  the user says yes (a workflow kept, one deleted, a stop, a private session, the switch). A repair keeps a copy of the file as it is first (`workflows.json.<time>-<n>.bak`), a damaged file is put aside as
+  `.old` and never deleted, and while records could not be read no workflow can be kept or deleted (the card says so). Every control is off while a window is open or in a private session, so that a press is
+  never dropped without a word, and what came of a press is told under the workflow that was pressed. This replaces the advice that a full list gave, to quit Beekeeper and delete the folder.
 - **A window can no longer put a PIN, an account number or a passphrase into the log as the text of a failure.** `app:log` takes any text from every window, and a line that had the shape
   of what the program writes for a failure (a name that ends in `Error` or `Exception`, then a code, a status, a kind or a reason in brackets) was written to the log as it came: `Pin4937Exception`,
   `Error (1234567890)`, `Error (kind pin4937)`, `Error (HUNTER22HUNTER22)` and `Error (correct-horse-battery-staple)` all had that shape, and no rule of shape can tell them from a name, a code and a kind.
@@ -1229,8 +1365,8 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   event, like a line, may not be longer than a million characters. A server that leaves out the blank line between its frames is
   read as before: a line that is a whole JSON object is given as it comes, so that the answer streams, the idle timer is not run
   out while it goes on arriving, and a long answer is not refused at the length of one event; a frame that is spread over several
-  lines still waits for its blank line, and the lines that follow a keep-alive line (`data: ping`) wait with it until the blank
-  line, `[DONE]` or the end of the stream.
+  lines still waits for its blank line, and a keep-alive line (`data: ping`) before a record does not hold the record back: it is given first, and a record that is a whole JSON object is given at
+  once, as it comes.
 - **A request that a cloud model answered with a status of 500 or more counts toward the monthly limit, and what a model goes on
   to write for a call that was already handed over does too.** A status of 500 or more (a server that failed, a gateway that gave
   up) does not say that the model did not take the request, since a gateway can answer so after the model took it, so it now

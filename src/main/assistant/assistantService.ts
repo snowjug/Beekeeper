@@ -34,6 +34,11 @@ export interface AnswerStreamer {
 export interface QueenPort {
   /** She is switched on, a model can plan, and the words ask for something to be done. */
   takes: (text: string) => boolean;
+  /**
+   * She is switched on, a model can plan, and a family of tools says that this request, which a command is sure of, is for it all the same (which program uses the memory: the command
+   * knows the figure of the whole PC). Without it a command that is sure of a request keeps it, as it always did.
+   */
+  claims?: (text: string, commandId: string) => boolean;
   /** Starts the task, or says why not (one at a time). */
   start: (text: string) => StartResult;
   /**
@@ -96,13 +101,16 @@ export interface AssistantServiceDeps {
 
 const MAX_TURNS = 5;
 const SUMMARY_LENGTH = 120;
+/** A text between double quotes, straight or curly: what a person means to be used as it is written. */
+const QUOTED_TEXT = /["\u201c\u201d][^"\u201c\u201d]+["\u201c\u201d]/;
 /** From this score a command matched what was said and not just something like it ("open notepad" is 0.93). */
 const SURE_MATCH = 0.9;
 /** What a request for a second task is answered with, said as well as shown: it says what to do about it. */
 const ALREADY_WORKING = 'I am already working on a task. Say stop to end it, or wait for it.';
 
-/** Text of the card the user most likely means by "copy that". */
+/** Text of the card the user most likely means by "copy that". An answer that has a `sensitive` card has none: what the user keeps private is not copied or said again by a word. */
 export function answerTextOf(cards: readonly Card[]): string | null {
+  if (cards.some((card) => card.sensitive === true)) return null;
   for (const card of cards) {
     if (card.copyText) return card.copyText;
     if ((card.kind === 'text' || card.kind === 'answer') && card.markdown.trim()) {
@@ -268,7 +276,9 @@ export class AssistantService {
 
   /**
    * What the commands make of the words: the command for the words as the Hindi pipeline has rewritten them, and when that is no command (or the words were not changed) for the
-   * words as they were said. A request is run as this, and a question about what a request would be asks it (`readsAsStop`), so that the two never read the same words differently.
+   * words as they were said; except that words that have a text in quotes are read as they were said first, since the rewriting drops the quotes and translates what was in them, and
+   * what a person puts in quotes (a name for files, say) is to be used letter for letter. A request is run as this, and a question about what a request would be asks it
+   * (`readsAsStop`), so that the two never read the same words differently.
    */
   private matchOf(
     text: string,
@@ -276,10 +286,10 @@ export class AssistantService {
     now: Date,
   ): ParsedIntent | null {
     const parseContext = { now, turns: this.turns };
-    return (
-      this.deps.engine.parse(spoken.text, parseContext) ??
-      (spoken.changed ? this.deps.engine.parse(text, parseContext) : null)
-    );
+    const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
+    const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
+    if (!spoken.changed) return rewritten();
+    return QUOTED_TEXT.test(text) ? (asSaid() ?? rewritten()) : (rewritten() ?? asSaid());
   }
 
   /**
@@ -318,7 +328,10 @@ export class AssistantService {
     const spoken = normalizeUtterance(text);
     const matched = this.matchOf(text, spoken, now);
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
-    const intent = matched !== null && this.isForTheQueen(matched.score, text) ? null : matched;
+    const intent =
+      matched !== null && this.isForTheQueen(matched.score, matched.command.id, text)
+        ? null
+        : matched;
     const context: RunContext = {
       now,
       turns: this.turns,
@@ -375,6 +388,8 @@ export class AssistantService {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
       const answer = answerTextOf(result.cards);
       if (answer) this.lastAnswer = answer;
+      // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
+      else if (result.cards.some((card) => card.sensitive === true)) this.lastAnswer = null;
     }
 
     // Private when the request began in a private session, and also when one began while it ran.
@@ -459,10 +474,13 @@ export class AssistantService {
   /**
    * "open Notepad then Word" fits the command that opens an app, as an app with a long name, but only as a guess:
    * said in several steps, and matched at less than a sure score, it is a request for the Queen when she takes it.
-   * A command that is sure of what was said (a note with a "then" in it) keeps it.
+   * A command that is sure of what was said (a note with a "then" in it) keeps it, unless a family of her tools says that the request is
+   * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it.
    */
-  private isForTheQueen(score: number, text: string): boolean {
-    return score < SURE_MATCH && inSeveralSteps(text) && (this.deps.queen?.takes(text) ?? false);
+  private isForTheQueen(score: number, commandId: string, text: string): boolean {
+    const queen = this.deps.queen;
+    if (score < SURE_MATCH) return inSeveralSteps(text) && (queen?.takes(text) ?? false);
+    return queen?.claims?.(text, commandId) ?? false;
   }
 
   /**

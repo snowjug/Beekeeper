@@ -4,6 +4,8 @@ import {
   describeDiagnosis,
   describeGap,
   describeNoCheck,
+  describeNotRead,
+  describeNotReadStartup,
   describeNotTested,
   describeRefusal,
   headlineOf,
@@ -113,6 +115,9 @@ describe('the words of a check', () => {
     ]);
     expect(said.note).toBe('nothing looks wrong');
     expect(said.speech).toBe('Nothing looks wrong with this PC right now.');
+    // c-wire F3: the programs that use the most are among the figures of a check at an ordinary load, so that "what is using my memory?" is answered.
+    const figures = said.text.split('\n\nEvidence:')[0] ?? '';
+    expect(figures).toContain('chrome: 9.8 GB in 3 processes, 4% of the processors.');
   });
 
   it('does not call a PC fine that it could not read', () => {
@@ -339,6 +344,217 @@ describe('the words of a check of the network', () => {
   });
 });
 
+// DO-05: the log is the past, and evidence and no proof; an empty check says what it looked for and does not say that the PC is fine.
+describe('the words of a check of the system log', () => {
+  const shutdown: Finding = {
+    id: 'ev-unexpected-shutdown',
+    rule: 'ev-unexpected-shutdown',
+    severity: 'warning',
+    title: 'The PC shut down without warning',
+    summary:
+      'Windows recorded 1 time in the last 7 days that the PC did not shut down properly (the last 5 hours ago).',
+    spoken: 'The PC shut down without warning once this week.',
+    evidence: ['ev.shutdown'],
+    fixes: [],
+  };
+  const records = [
+    {
+      id: 'ev.shutdown',
+      kind: 'event',
+      label: 'Unexpected shutdowns',
+      value: '1 in the last 7 days, the last 5 hours ago (Kernel-Power 41: 1)',
+      at: 1,
+    },
+    {
+      id: 'ev.bugcheck',
+      kind: 'event',
+      label: 'Blue screens',
+      value: 'none in the last 7 days',
+      at: 1,
+    },
+  ] as const;
+  const log = (patch: Partial<Diagnosis> = {}): Diagnosis =>
+    diagnosis({ findings: [shutdown], evidence: [...records], proposals: [], ...patch });
+
+  it('is headed as a check of the system log, and offers no fix', () => {
+    expect(describeDiagnosis(log(), 'log').text).toBe(
+      [
+        'System log check: 1 warning or note.',
+        '',
+        '1. Warning: The PC shut down without warning. Windows recorded 1 time in the last 7 days that the PC did not shut down properly (the last 5 hours ago).',
+        '   Evidence: ev.shutdown.',
+        '',
+        'Evidence:',
+        '- ev.shutdown: Unexpected shutdowns: 1 in the last 7 days, the last 5 hours ago (Kernel-Power 41: 1)',
+        '- ev.bugcheck: Blue screens: none in the last 7 days',
+      ].join('\n'),
+    );
+    expect(describeDiagnosis(log(), 'log').speech).toBe(shutdown.spoken);
+  });
+
+  it('says that it found nothing that it recognises, in the past, and never that nothing looks wrong: a quiet log is not a PC that is fine', () => {
+    const said = describeDiagnosis(log({ findings: [] }), 'log');
+    expect(said.text.split('\n').slice(0, 5)).toEqual([
+      'System log check: nothing that I recognise in the system log of the last 7 days.',
+      '',
+      'Unexpected shutdowns: 1 in the last 7 days, the last 5 hours ago (Kernel-Power 41: 1).',
+      'Blue screens: none in the last 7 days.',
+      '',
+    ]);
+    expect(said.note).toBe('nothing that I recognise in the system log of the last 7 days');
+    expect(said.speech).toBe(
+      'I found nothing that I recognise in the system log of the last 7 days. That is about the past, and I did not read the Application log.',
+    );
+    expect(said.text).not.toContain('nothing looks wrong');
+    expect(said.speech).not.toContain('right now');
+    expect(headlineOf(log({ findings: [] }), 'log')).toBe(
+      'nothing that I recognise in the system log of the last 7 days',
+    );
+  });
+
+  it('does not call a log quiet that it could not read, and says about the log in speech', () => {
+    const said = describeDiagnosis(
+      log({ findings: [], evidence: [], gaps: [{ part: 'system-log', code: 'denied' }] }),
+      'log',
+    );
+    expect(said.text).toBe(
+      [
+        'System log check: I could not read everything.',
+        '',
+        'Could not read: the system log (Windows did not allow it).',
+      ].join('\n'),
+    );
+    expect(said.speech).toBe('I could not read everything about the system log.');
+    expect(said.note).toBe('could not read everything');
+  });
+
+  it('keeps the headline of the other checks when no subject is given', () => {
+    expect(headlineOf(log({ findings: [] }))).toBe('nothing looks wrong');
+    expect(headlineOf(log({ findings: [shutdown] }), 'log')).toBe('1 warning or note');
+  });
+
+  it('says what a check of the log did not read: the Application log, the Security log and the text of the records, and that a log is evidence and no proof', () => {
+    const words = describeNotRead();
+    expect(words).toMatch(/^Not read by this check: /);
+    for (const part of ['Application log', 'Security log', 'text of the records', 'evidence']) {
+      expect(words, part).toContain(part);
+    }
+    expect(words).toContain('not proof');
+  });
+});
+
+// DO-08: what starts with Windows is advised on and never changed here; a list that was not read in full is never told as one that is clear.
+describe('the words of a check of what starts with Windows', () => {
+  const optional: Finding = {
+    id: 'startup-optional',
+    rule: 'startup-optional',
+    severity: 'info',
+    title: 'Spotify starts with Windows and does not need to',
+    summary: 'You can stop this program from starting with Windows, and open it when you want it.',
+    spoken:
+      'Spotify starts with Windows and does not need to. You can turn that off in Task Manager.',
+    evidence: ['su.optional', 'su.count'],
+    fixes: [],
+  };
+  const records = [
+    {
+      id: 'su.count',
+      kind: 'startup',
+      label: 'Programs that start with Windows',
+      value: '3 entries: 3 on, 0 off',
+      at: 1,
+    },
+    {
+      id: 'su.on',
+      kind: 'startup',
+      label: 'What starts with Windows now',
+      value: 'Spotify, OneDrive, SecurityHealthSystray',
+      at: 1,
+    },
+  ] as const;
+  const startup = (patch: Partial<Diagnosis> = {}): Diagnosis =>
+    diagnosis({ findings: [optional], evidence: [...records], proposals: [], ...patch });
+
+  it('is headed as a check of what starts with Windows, and offers no fix', () => {
+    expect(describeDiagnosis(startup(), 'startup').text).toBe(
+      [
+        'Startup check: 1 warning or note.',
+        '',
+        '1. Note: Spotify starts with Windows and does not need to. You can stop this program from starting with Windows, and open it when you want it.',
+        '   Evidence: su.optional, su.count.',
+        '',
+        'Evidence:',
+        '- su.count: Programs that start with Windows: 3 entries: 3 on, 0 off',
+        '- su.on: What starts with Windows now: Spotify, OneDrive, SecurityHealthSystray',
+      ].join('\n'),
+    );
+    expect(describeDiagnosis(startup(), 'startup').speech).toBe(optional.spoken);
+  });
+
+  it('says that it found nothing to suggest turning off, with what it looked at, and never that nothing looks wrong', () => {
+    const said = describeDiagnosis(startup({ findings: [] }), 'startup');
+    expect(said.text.split('\n').slice(0, 5)).toEqual([
+      'Startup check: nothing that I would suggest turning off.',
+      '',
+      'Programs that start with Windows: 3 entries: 3 on, 0 off.',
+      'What starts with Windows now: Spotify, OneDrive, SecurityHealthSystray.',
+      '',
+    ]);
+    expect(said.note).toBe('nothing that I would suggest turning off');
+    expect(said.speech).toBe(
+      'I found nothing among what starts with Windows that I would suggest turning off. I read only the startup lists and the Startup folders.',
+    );
+    expect(said.text).not.toContain('nothing looks wrong');
+    expect(headlineOf(startup({ findings: [] }), 'startup')).toBe(
+      'nothing that I would suggest turning off',
+    );
+  });
+
+  it('does not call a list clear that it could not read in full, and says about what starts with Windows in speech', () => {
+    const said = describeDiagnosis(
+      startup({
+        findings: [],
+        evidence: [],
+        gaps: [
+          { part: 'startup', code: 'denied' },
+          { part: 'startup', code: 'partial' },
+        ],
+      }),
+      'startup',
+    );
+    expect(said.text).toBe(
+      [
+        'Startup check: I could not read everything.',
+        '',
+        'Could not read: the programs that start with Windows (Windows did not allow it); the programs that start with Windows (only part of it could be read).',
+      ].join('\n'),
+    );
+    expect(said.speech).toBe('I could not read everything about what starts with Windows.');
+    expect(said.note).toBe('could not read everything');
+  });
+
+  it('keeps the headline of the other checks when no subject is given', () => {
+    expect(headlineOf(startup({ findings: [] }))).toBe('nothing looks wrong');
+    expect(headlineOf(startup(), 'startup')).toBe('1 warning or note');
+  });
+
+  it('says what a check of what starts with Windows did not read: scheduled tasks, services, Store apps, policies and other accounts, and that what is not listed may still start', () => {
+    const words = describeNotReadStartup();
+    expect(words).toMatch(/^Not read by this check: /);
+    for (const part of [
+      'scheduled tasks',
+      'services',
+      'Microsoft Store',
+      'policy',
+      'other accounts',
+      'may still start',
+    ]) {
+      expect(words, part).toContain(part);
+    }
+    expect(words).not.toContain('nothing starts');
+  });
+});
+
 describe('the words of a fix that was refused', () => {
   it.each(APPLY_REFUSALS)('says for %s that nothing is changed, or what to do', (refusal) => {
     const words = describeRefusal(refusal);
@@ -447,5 +663,20 @@ describe('the words of a fix that was applied', () => {
     const said = describeApplied(fix({ partly: true, completion: 'unknown', verify: null }));
     expect(said.text).toMatch(/may have been done in part\. It was not tried again\./);
     expect(said.note).toBe('cut off: it may be done in part');
+  });
+
+  // c-win F2, c-cor F1 (P1): some of the processes of the program ended and some did not: that is known, and it is no "it did not work" and no "nothing was changed".
+  it('says that part of a program closed and the rest is still running, and not that it did not work', () => {
+    const said = describeApplied(
+      fix({
+        completion: 'not-confirmed',
+        someEnded: true,
+        proposal: view('failed'),
+        verify: null,
+      }),
+    );
+    expect(said.text).toBe('Close chrome: part of it closed, but it is still running.');
+    expect(said.note).toBe('part of it closed, but it is still running');
+    expect(said.text).not.toMatch(/did not work|nothing was changed/);
   });
 });

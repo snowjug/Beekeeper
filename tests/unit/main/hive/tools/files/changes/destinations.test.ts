@@ -1,0 +1,190 @@
+import { describe, expect, it } from 'vitest';
+import {
+  changesWorld,
+  DAY,
+  DOWNLOADS,
+  KB,
+  NOW,
+  OCTOBER,
+  OWN_DATA,
+  type ChangesWorld,
+} from '../../support/changesHarness';
+import { Relinked } from '../../support/relinkedOps';
+
+async function planFor(world: ChangesWorld, strategy: 'kind' | 'kind-and-month' = 'kind') {
+  const result = await world.changes.plan({ folder: 'downloads', strategy }, 'user', world.signal);
+  if (!result.ok) throw new Error(`no plan: ${result.reason}`);
+  return result.plan;
+}
+
+describe('where the files of a sorting may go: the folders that are in the sorted folder, and never one that Guardian protects', () => {
+  it('plans no move into a folder of the sorted folder that Guardian protects, whether the folder is there or not', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\photo.png`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\song.mp3`, KB, NOW - DAY);
+    world.ops.folder(`${DOWNLOADS}\\Documents`);
+    world.protectedList.push(`${DOWNLOADS}\\Documents`, `${DOWNLOADS}\\Images`);
+    const plan = await planFor(world);
+    expect(plan.moves.map((move) => move.to)).toEqual([`${DOWNLOADS}\\Audio\\song.mp3`]);
+    expect(plan.skipped).toEqual([
+      { name: 'Documents', why: 'folder' },
+      { name: 'photo.png', why: 'place' },
+      { name: 'report.pdf', why: 'place' },
+    ]);
+    expect(plan.skippedCount).toEqual({ folder: 1, place: 2 });
+    expect(plan.folders.map((folder) => folder.name)).toEqual(['Audio']);
+  });
+
+  it('does not list a folder that Guardian protects, nor one that is not a folder, nor one that is a link, to find out that no file may go into it', async () => {
+    const world = changesWorld({
+      ops: new Relinked(),
+      rules: [
+        { folder: 'Beekeeper data', extensions: ['pdf'], nameContains: [] },
+        { folder: 'Linked', extensions: ['png'], nameContains: [] },
+        { folder: 'Plain', extensions: ['mp3'], nameContains: [] },
+      ],
+    });
+    const { ops } = world;
+    ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\photo.png`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\song.mp3`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\Beekeeper data\\private.txt`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\Linked\\elsewhere.txt`, KB, NOW - DAY);
+    ops.file(`${DOWNLOADS}\\Plain\\old.mp3`, KB, NOW - DAY);
+    world.protectedList.push(`${DOWNLOADS}\\Beekeeper data`);
+    (ops as Relinked).junction(`${DOWNLOADS}\\Linked`, `${OWN_DATA}\\Linked`);
+    const listed: string[] = [];
+    ops.onCall = (call, path) => {
+      if (call === 'names') listed.push(path);
+    };
+    const result = await world.changes.plan(
+      { folder: 'downloads', strategy: 'rules' },
+      'user',
+      world.signal,
+    );
+    if (!result.ok) throw new Error(`no plan: ${result.reason}`);
+    // Only the folder that files may go into is read (to give no name twice), and the sorted folder itself.
+    expect(listed.sort()).toEqual([DOWNLOADS, `${DOWNLOADS}\\Plain`].sort());
+    expect(result.plan.moves.map((move) => move.to)).toEqual([`${DOWNLOADS}\\Plain\\song.mp3`]);
+  });
+
+  it('plans no move into a folder inside a folder of the plan that Guardian protects', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, OCTOBER);
+    world.protectedList.push(`${DOWNLOADS}\\Documents\\2026-10`);
+    const plan = await planFor(world, 'kind-and-month');
+    expect(plan.moves).toEqual([]);
+    expect(plan.skipped).toEqual([{ name: 'report.pdf', why: 'place' }]);
+  });
+
+  it('puts nothing in a folder that is protected after the plan was made, and does not even make it, nor look at the files again', async () => {
+    const world = changesWorld();
+    const source = `${DOWNLOADS}\\report.pdf`;
+    const id = world.ops.file(source, KB, NOW - DAY);
+    const plan = await planFor(world);
+    world.protectedList.push(`${DOWNLOADS}\\Documents`);
+    let looks = 0;
+    world.ops.onCall = (call, path) => {
+      if (call === 'facts' && path === source) looks += 1;
+    };
+    const result = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(result).toMatchObject({ ok: true, moved: 0, skipped: 1, stoppedBy: null });
+    expect(world.ops.pathOf(id)).toBe(source);
+    expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(false);
+    expect(world.ops.log).toEqual([]);
+    // Once, before the record was written: the folder was found to be no place for it after that.
+    expect(looks).toBe(1);
+  });
+
+  it('puts nothing in a folder that is protected by where it really is, and leaves the file, when the folder was there already', async () => {
+    const ops = new Relinked();
+    const world = changesWorld({ ops });
+    const source = `${DOWNLOADS}\\report.pdf`;
+    const id = ops.file(source, KB, NOW - DAY);
+    ops.folder(`${DOWNLOADS}\\Documents`);
+    const plan = await planFor(world);
+    expect(plan.moves).toHaveLength(1);
+    // Between the plan and the move the folder is made to lead into a place that is protected.
+    ops.moveReally(`${DOWNLOADS}\\Documents`, `${OWN_DATA}\\Documents`);
+    const result = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(result).toMatchObject({ ok: true, moved: 0, skipped: 1 });
+    expect(ops.pathOf(id)).toBe(source);
+  });
+});
+
+describe('a folder that files go into, looked at before each of them and not only before the first', () => {
+  it('looks at none of the files of a folder that is found to be a link when the folders are made, and moves none', async () => {
+    const ops = new Relinked();
+    const world = changesWorld({ ops });
+    const a = ops.file(`${DOWNLOADS}\\a.jpg`, KB, NOW - DAY);
+    const b = ops.file(`${DOWNLOADS}\\b.jpg`, KB, NOW - DAY);
+    ops.folder(`${DOWNLOADS}\\Images`);
+    const plan = await planFor(world);
+    ops.junction(`${DOWNLOADS}\\Images`, `${OWN_DATA}\\Images`);
+    const looks = new Map<string, number>();
+    ops.onCall = (call, path) => {
+      if (call === 'facts') looks.set(path, (looks.get(path) ?? 0) + 1);
+    };
+    const result = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(result).toMatchObject({ ok: true, moved: 0, skipped: 2 });
+    expect(ops.pathOf(a)).toBe(`${DOWNLOADS}\\a.jpg`);
+    expect(ops.pathOf(b)).toBe(`${DOWNLOADS}\\b.jpg`);
+    // Once each, before the record was written: the folder was found to be no place for them after that, and they were not looked at again.
+    expect(looks.get(`${DOWNLOADS}\\a.jpg`)).toBe(1);
+    expect(looks.get(`${DOWNLOADS}\\b.jpg`)).toBe(1);
+  });
+
+  it.each<[string, (ops: Relinked) => void]>([
+    [
+      'a link now',
+      (ops) => {
+        ops.junction(`${DOWNLOADS}\\Images`, `${OWN_DATA}\\Images`);
+      },
+    ],
+    [
+      'moved into a place that Guardian protects, and still a folder by its own name',
+      (ops) => {
+        ops.moveReally(`${DOWNLOADS}\\Images`, `${OWN_DATA}\\Images`);
+      },
+    ],
+    [
+      'moved out of the sorted folder',
+      (ops) => {
+        ops.moveReally(`${DOWNLOADS}\\Images`, 'D:\\Elsewhere\\Images');
+      },
+    ],
+    [
+      'led to the sorted folder itself',
+      (ops) => {
+        ops.moveReally(`${DOWNLOADS}\\Images`, DOWNLOADS);
+      },
+    ],
+  ])('sends no more files into it when it is %s after the first', async (_what, change) => {
+    const ops = new Relinked();
+    const world = changesWorld({ ops });
+    const first = ops.file(`${DOWNLOADS}\\a.jpg`, KB, NOW - DAY);
+    const second = ops.file(`${DOWNLOADS}\\b.jpg`, KB, NOW - DAY);
+    const third = ops.file(`${DOWNLOADS}\\c.jpg`, KB, NOW - DAY);
+    const plan = await planFor(world);
+    ops.afterMove = () => {
+      ops.afterMove = null;
+      change(ops);
+    };
+    const moved: string[] = [];
+    ops.onCall = (call, path) => {
+      if (call === 'move') moved.push(path);
+    };
+    const result = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(result).toMatchObject({ ok: true, moved: 1, skipped: 2, stoppedBy: null });
+    expect(ops.pathOf(first)).toBe(`${DOWNLOADS}\\Images\\a.jpg`);
+    expect(ops.pathOf(second)).toBe(`${DOWNLOADS}\\b.jpg`);
+    expect(ops.pathOf(third)).toBe(`${DOWNLOADS}\\c.jpg`);
+    expect(moved).toEqual([`${DOWNLOADS}\\a.jpg`]);
+    expect(world.storage.state.file.batches[0]?.moves.map((move) => move.state)).toEqual([
+      'moved',
+      'skipped',
+      'skipped',
+    ]);
+  });
+});

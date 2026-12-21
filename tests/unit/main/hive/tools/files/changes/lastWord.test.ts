@@ -94,9 +94,10 @@ describe('the last word, right before a file is touched', () => {
     expect(world.ops.pathOf(third)).toBe(`${DOWNLOADS}\\c.pdf`);
     expect(world.storage.state.file.batches[0]?.moves.map((move) => move.state)).toEqual([
       'moved',
-      'planned',
-      'planned',
+      'skipped',
+      'skipped',
     ]);
+    expect(world.changes.lastChange()).toMatchObject({ files: 1 });
   });
 
   it('does not look at the next file once a stop has come between two files', async () => {
@@ -142,9 +143,15 @@ describe('the last word, right before a file is touched', () => {
     world.ops.afterMove = () => {
       stop.abort();
     };
+    let asked = 0;
+    world.ops.onCall = (call) => {
+      if (call === 'removeFolderIfEmpty') asked += 1;
+    };
     const result = await world.changes.apply(plan.id, 'user', stop.signal);
     expect(result).toMatchObject({ ok: true, moved: 1, stoppedBy: 'stop' });
     expect(world.ops.log.filter((line) => line.startsWith('rmdir '))).toEqual([]);
+    // Not so much as asked about: the stop was heard before the first folder was looked at.
+    expect(asked).toBe(0);
     expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(true);
     expect(world.storage.state.file.batches[0]?.madeFolders).toEqual([
       `${DOWNLOADS}\\Images`,
@@ -177,6 +184,27 @@ describe('the last word, right before a file is touched', () => {
     expect(result).toMatchObject({ ok: true, restored: 1, stoppedBy: 'hold' });
     expect(world.ops.log.filter((line) => line.startsWith('rmdir '))).toEqual([]);
     expect(world.ops.has(`${DOWNLOADS}\\Images`)).toBe(true);
+  });
+
+  it('takes no folder away, and does not so much as ask about one, when a reason to hold comes as the last file is put back', async () => {
+    const world = changesWorld();
+    const id = world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    const plan = await planFor(world);
+    await world.changes.apply(plan.id, 'user', world.signal);
+    const last = world.changes.lastChange();
+    if (last === null) throw new Error('no change to take back');
+    world.ops.afterMove = () => {
+      world.hold.reason = 'read-only';
+    };
+    let asked = 0;
+    world.ops.onCall = (call) => {
+      if (call === 'removeFolderIfEmpty') asked += 1;
+    };
+    const result = await world.changes.undo(last.id, world.signal);
+    expect(result).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
+    expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\a.pdf`);
+    expect(asked).toBe(0);
+    expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(true);
   });
 
   it('does not look at the next file once a stop has come between two files that are put back', async () => {
@@ -219,6 +247,81 @@ describe('the last word, right before a file is touched', () => {
       `rmdir ${DOWNLOADS}\\Documents\\2026-10`,
     ]);
     expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(true);
+  });
+
+  it('takes no folder away when a reason to hold comes while the folder is looked at right before, and says nothing more of it', async () => {
+    const world = changesWorld();
+    const busy = `${DOWNLOADS}\\a.pdf`;
+    const id = world.ops.file(busy, KB, NOW - DAY);
+    world.ops.held.add(world.ops.key(busy));
+    const plan = await planFor(world);
+    world.ops.onCall = (call) => {
+      if (call === 'removeFolderIfEmpty') world.hold.reason = 'read-only';
+    };
+    const result = await world.changes.apply(plan.id, 'user', world.signal);
+    // Nothing could be moved, and the folder that was made for it is left, empty, since the last word said no.
+    expect(result).toMatchObject({ ok: true, moved: 0, failed: 1, stoppedBy: null });
+    expect(world.ops.pathOf(id)).toBe(busy);
+    expect(world.ops.log.filter((line) => line.startsWith('rmdir '))).toEqual([]);
+    expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(true);
+    expect(world.storage.state.file.batches[0]?.madeFolders).toEqual([`${DOWNLOADS}\\Documents`]);
+  });
+
+  it('keeps in the record a folder that it made and could not take away, since something was put in it by then', async () => {
+    const world = changesWorld();
+    const busy = `${DOWNLOADS}\\a.pdf`;
+    world.ops.file(busy, KB, OCTOBER);
+    world.ops.held.add(world.ops.key(busy));
+    const plan = await planFor(world, 'kind-and-month');
+    world.ops.onCall = (call, path) => {
+      if (call === 'move' && path === busy) {
+        world.ops.onCall = null;
+        world.ops.file(`${DOWNLOADS}\\Documents\\2026-10\\other.txt`, KB, OCTOBER);
+      }
+    };
+    const result = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(result).toMatchObject({ ok: true, moved: 0, failed: 1 });
+    expect(world.ops.log.filter((line) => line.startsWith('rmdir '))).toEqual([]);
+    expect(world.storage.state.file.batches[0]?.madeFolders).toEqual([
+      `${DOWNLOADS}\\Documents`,
+      `${DOWNLOADS}\\Documents\\2026-10`,
+    ]);
+  });
+
+  it('takes no folder away when a reason to hold comes while the folder is looked at right before, in the undo, and the files are back', async () => {
+    const world = changesWorld();
+    const id = world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    const plan = await planFor(world);
+    await world.changes.apply(plan.id, 'user', world.signal);
+    const last = world.changes.lastChange();
+    if (last === null) throw new Error('no change to take back');
+    world.ops.onCall = (call) => {
+      if (call === 'removeFolderIfEmpty') world.hold.reason = 'denied';
+    };
+    const result = await world.changes.undo(last.id, world.signal);
+    expect(result).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
+    expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\a.pdf`);
+    expect(world.ops.log.filter((line) => line.startsWith('rmdir '))).toEqual([]);
+    expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(true);
+  });
+
+  it('does not look at the next folder once the last word has said no to the first', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    const plan = await planFor(world, 'kind-and-month');
+    await world.changes.apply(plan.id, 'user', world.signal);
+    const last = world.changes.lastChange();
+    if (last === null) throw new Error('no change to take back');
+    const asked: string[] = [];
+    world.ops.onCall = (call, path) => {
+      if (call === 'removeFolderIfEmpty') {
+        asked.push(path);
+        world.hold.reason = 'off';
+      }
+    };
+    await world.changes.undo(last.id, world.signal);
+    // The month folder, which is the deepest, is asked about first, and the folder above it is not asked about after that.
+    expect(asked).toHaveLength(1);
   });
 
   it('does not go on to move files when a reason to hold came while the folders were made and has gone by the time they are done', async () => {

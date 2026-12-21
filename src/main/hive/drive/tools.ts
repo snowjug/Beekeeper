@@ -13,7 +13,7 @@ import { z } from 'zod';
 import type { CommandResult, Picture, TextCard } from '@shared/cards';
 import { specOf, type ActionKind } from '@shared/guardian/actions';
 import { RISKY_LABEL, type ActionTarget } from '@shared/guardian/policy';
-import { asMatched } from '@shared/guardian/text';
+import { asMatched, hasUnseen } from '@shared/guardian/text';
 import {
   chordKind,
   MAX_LABEL_CHARS,
@@ -36,7 +36,7 @@ import { looksSecret } from '@shared/looksSecret';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
-import { line, literal } from '../tools/text';
+import { line, literal, UNSEEN_PROBLEM } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
 import {
   DesktopError,
@@ -1467,17 +1467,21 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     name: 'type_text',
     description: `Type text where the keyboard focus is (click the field first). It is typed exactly as given, spaces and line breaks too (a line break presses Enter). At most ${MAX_TYPED_CHARS} characters. Never type a password, a key or any other secret: the user does that.`,
     args: z.object({ text: literal(MAX_TYPED_CHARS) }).strict(),
+    // A text with a character that no reader sees is not typed: the question shows it with that left out, and it would be typed with it in. A secret is looked for first, as it is of
+    // a text that hides one in such characters.
     step: ({ text }) =>
       looksSecret(text)
         ? 'That text looks like a password or a key. Never type secrets: the user types them.'
-        : {
-            action: { type: 'type', text },
-            kind: 'input.type',
-            summary: `Type "${shorten(text)}"${keyWords(text)}`,
-            detail: text,
-            edit: { kind: 'type', text },
-            done: 'Typed it.',
-          },
+        : hasUnseen(text)
+          ? UNSEEN_PROBLEM
+          : {
+              action: { type: 'type', text },
+              kind: 'input.type',
+              summary: `Type "${shorten(text)}"${keyWords(text)}`,
+              detail: text,
+              edit: { kind: 'type', text },
+              done: 'Typed it.',
+            },
   });
 
   const pressKeys = actionTool({

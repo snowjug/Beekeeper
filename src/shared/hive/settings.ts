@@ -7,6 +7,19 @@ export const AGENT_STEPS = { min: 4, max: 40, fallback: 24 } as const;
 /** The fewest and most minutes of work one task may take; a pause and waiting for an answer do not count. */
 export const AGENT_MINUTES = { min: 1, max: 30, fallback: 10 } as const;
 
+/**
+ * How the Queen thinks about a task (AI-05): with the careful models first (what she always did, and the default), with the quick ones first, or automatically: quick for a short
+ * request with one thing to do, and careful once the task goes badly (a step that failed or was refused again, a result that did not check out, a picture to look at).
+ */
+export const AGENT_MODES = ['deliberate', 'fast', 'auto'] as const;
+export type AgentMode = (typeof AGENT_MODES)[number];
+
+export const AGENT_MODE_LABELS: Readonly<Record<AgentMode, string>> = {
+  deliberate: 'Careful',
+  fast: 'Quick',
+  auto: 'Automatic',
+};
+
 export const aiAgentShape = {
   /** The Queen plans requests that no command matches and carries them out step by step. Off until the user says so. */
   agentEnabled: z.boolean().default(false),
@@ -28,11 +41,23 @@ export const aiAgentShape = {
     .max(AGENT_MINUTES.max)
     .default(AGENT_MINUTES.fallback),
   /**
+   * Which kind of language model the Queen asks first for a task (see `AGENT_MODES`): the careful ones (the default, as it was), the quick ones, or automatically. It only chooses among the
+   * models that the user set up, held to the same settings as the rest ("Keep questions on this PC", the spending limit); Guardian does not change with it. The bees keep the mode of their
+   * role (quick) unless the Queen asks for a careful one for a part, and "Quick" holds every bee to it.
+   */
+  agentMode: z.enum(AGENT_MODES).default('deliberate'),
+  /**
    * The Queen may hand a part of a task to another bee (the Worker Bee, the Scout Bee, the Memory Bee), which has only the tools of its role and is held by Guardian to the limits of
    * its role. It does nothing without `agentEnabled`. Off until the user says so; every step of every bee goes through Guardian as the Queen's own do, and the bees ask the user
    * one at a time.
    */
   agentTeamEnabled: z.boolean().default(false),
+  /**
+   * A task may read the words of a page of the web, at an address that a model gives it (the tool `fetch_page`: the Scout Bee has it while the bees help, the Queen herself when they do not). Off
+   * until the user says so. Each page is asked about with the whole address in the question, only an https address of a site is read, and nothing is sent to the site but the request for the
+   * page (see `src/main/net/pageFetch.ts`); once the user's memories were given to a model of the request no page is read.
+   */
+  agentReadPages: z.boolean().default(false),
   /**
    * The Guardian Bee: a second look at a step before anyone is asked, by a quick language model that can only say no (see `src/main/guardian/review.ts`): off, the steps that change
    * something that matters, or every step. Off until the user says so: it asks a model about each step that it looks at, which takes a moment and goes to the same models as the rest.

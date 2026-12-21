@@ -420,22 +420,28 @@ describe('making a plan by the rules of the user', () => {
     );
   });
 
-  it('is one folder in the plan for two rules that spell it in two ways', async () => {
-    const world = changesWorld({
-      rules: [
-        { folder: 'Bills', extensions: [], nameContains: ['electric'] },
-        { folder: 'bills', extensions: [], nameContains: ['water'] },
-      ],
-    });
-    world.ops.file(`${DOWNLOADS}\\electric.pdf`, KB, NOW - DAY);
-    world.ops.file(`${DOWNLOADS}\\water.pdf`, KB, NOW - DAY);
-    const { plan } = await planned(world, 'rules');
-    expect(plan.folders).toEqual([{ name: 'Bills', exists: false, count: 2 }]);
-    expect(plan.moves.map((move) => move.to).sort()).toEqual([
-      `${DOWNLOADS}\\Bills\\electric.pdf`,
-      `${DOWNLOADS}\\Bills\\water.pdf`,
-    ]);
-  });
+  it.each([
+    ['Bills', 'bills'],
+    ['bills', 'Bills'],
+  ])(
+    'is one folder in the plan for two rules that spell it in two ways (%s, then %s), under the spelling that was met first',
+    async (first, second) => {
+      const world = changesWorld({
+        rules: [
+          { folder: first, extensions: [], nameContains: ['electric'] },
+          { folder: second, extensions: [], nameContains: ['water'] },
+        ],
+      });
+      world.ops.file(`${DOWNLOADS}\\electric.pdf`, KB, NOW - DAY);
+      world.ops.file(`${DOWNLOADS}\\water.pdf`, KB, NOW - DAY);
+      const { plan } = await planned(world, 'rules');
+      expect(plan.folders).toEqual([{ name: first, exists: false, count: 2 }]);
+      expect(plan.moves.map((move) => move.to).sort()).toEqual([
+        `${DOWNLOADS}\\${first}\\electric.pdf`,
+        `${DOWNLOADS}\\${first}\\water.pdf`,
+      ]);
+    },
+  );
 
   it('does not make a folder of the name of the folder that is sorted', async () => {
     const world = changesWorld({
@@ -459,13 +465,17 @@ describe('making a plan by the rules of the user', () => {
 });
 
 describe('asking for the rules when there is nothing to ask them of', () => {
-  it('says that there are no rules, when the user has written none', async () => {
+  it('says that there are no rules, when the user has written none, whatever folder is asked for', async () => {
     const world = changesWorld();
     messyDownloads(world.ops);
+    world.ops.file(`${DOCUMENTS}\\Invoice.pdf`, KB, NOW - DAY);
     expect(await world.changes.plan(request('rules'), 'user', world.signal)).toEqual({
       ok: false,
       reason: 'no-rules',
     });
+    expect(
+      await world.changes.plan({ folder: 'documents', strategy: 'rules' }, 'user', world.signal),
+    ).toEqual({ ok: false, reason: 'no-rules' });
     expect(world.ops.log).toEqual([]);
   });
 

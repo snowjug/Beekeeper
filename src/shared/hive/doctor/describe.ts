@@ -6,6 +6,7 @@ import type { EvidenceRecord } from './evidence';
 import type { Diagnosis, Finding } from './findings';
 import type { ApplyRefusal, ProposalStatus, ProposalView } from './fixes';
 import type { Gap, GapCode, GapPart } from './readings';
+import { THRESHOLDS } from './thresholds';
 import { describeVerify, type AppliedFix } from './verify';
 
 const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
@@ -19,6 +20,8 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   connectivity: 'what Windows says of the connection',
   proxy: 'the proxy settings',
   probes: 'the internet checks',
+  'system-log': 'the system log',
+  startup: 'the programs that start with Windows',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
@@ -29,6 +32,7 @@ const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
   failed: 'it did not work',
   invalid: 'Windows gave an answer that could not be used',
   stopped: 'it was stopped',
+  partial: 'only part of it could be read',
 };
 
 export function describeGap(gap: Gap): string {
@@ -40,12 +44,13 @@ const SEVERITY_WORDS = { problem: 'Problem', warning: 'Warning', info: 'Note' } 
 const count = (n: number, one: string, many: string): string =>
   `${n.toString()} ${n === 1 ? one : many}`;
 
-/** "no problems", "1 problem", "2 warnings": what a check came to, in the words of its worst finding. */
-export function headlineOf(diagnosis: Diagnosis): string {
+/** "no problems", "1 problem", "2 warnings": what a check came to, in the words of its worst finding. A check of the log that found nothing says what it looked for and that it is the past. */
+export function headlineOf(diagnosis: Diagnosis, subject: CheckSubject = 'pc'): string {
   const problems = diagnosis.findings.filter((finding) => finding.severity === 'problem').length;
   const others = diagnosis.findings.length - problems;
   if (diagnosis.findings.length === 0) {
-    return diagnosis.gaps.length > 0 ? 'I could not read everything' : 'nothing looks wrong';
+    if (diagnosis.gaps.length > 0) return 'I could not read everything';
+    return SUBJECTS[subject].clear;
   }
   const parts: string[] = [];
   if (problems > 0) parts.push(count(problems, 'problem', 'problems'));
@@ -78,18 +83,57 @@ function findingLines(
   return lines;
 }
 
-/** What a check is about: the words of its heading, which records are the figures that it looked at, and how it speaks of what it looked at. */
+/**
+ * What a check is about: the words of its heading, which records are the figures that it looked at, how it speaks of what it looked at, and what it says when it found nothing
+ * (`clear` for the headline and the line of the timeline, `quiet` for the voice). A check of the log is about the past, and a quiet log is no proof that the PC is fine: it says what
+ * it looked for and not "nothing looks wrong".
+ */
 const SUBJECTS = {
-  pc: { heading: 'PC check', figures: ['metric'], whole: 'this PC' },
-  network: { heading: 'Network check', figures: ['network', 'probe'], whole: 'the network' },
+  pc: {
+    heading: 'PC check',
+    figures: ['metric', 'program'],
+    whole: 'this PC',
+    clear: 'nothing looks wrong',
+    quiet: 'Nothing looks wrong with this PC right now.',
+  },
+  network: {
+    heading: 'Network check',
+    figures: ['network', 'probe'],
+    whole: 'the network',
+    clear: 'nothing looks wrong',
+    quiet: 'Nothing looks wrong with the network right now.',
+  },
   internet: {
     heading: 'Internet check',
     figures: ['network', 'probe'],
     whole: 'the internet connection',
+    clear: 'nothing looks wrong',
+    quiet: 'Nothing looks wrong with the internet connection right now.',
+  },
+  log: {
+    heading: 'System log check',
+    figures: ['event'],
+    whole: 'the system log',
+    clear: `nothing that I recognise in the system log of the last ${THRESHOLDS.events.windowDays.toString()} days`,
+    quiet: `I found nothing that I recognise in the system log of the last ${THRESHOLDS.events.windowDays.toString()} days. That is about the past, and I did not read the Application log.`,
+  },
+  startup: {
+    heading: 'Startup check',
+    figures: ['startup'],
+    whole: 'what starts with Windows',
+    clear: 'nothing that I would suggest turning off',
+    quiet:
+      'I found nothing among what starts with Windows that I would suggest turning off. I read only the startup lists and the Startup folders.',
   },
 } as const satisfies Record<
   string,
-  { heading: string; figures: readonly EvidenceRecord['kind'][]; whole: string }
+  {
+    heading: string;
+    figures: readonly EvidenceRecord['kind'][];
+    whole: string;
+    clear: string;
+    quiet: string;
+  }
 >;
 
 export type CheckSubject = keyof typeof SUBJECTS;
@@ -109,7 +153,7 @@ export function describeDiagnosis(
 } {
   const about = SUBJECTS[subject];
   const fixes = new Map(diagnosis.proposals.map((fix) => [fix.id, fix] as const));
-  const lines: string[] = [`${about.heading}: ${headlineOf(diagnosis)}.`];
+  const lines: string[] = [`${about.heading}: ${headlineOf(diagnosis, subject)}.`];
   if (diagnosis.findings.length > 0) {
     lines.push('');
     diagnosis.findings.forEach((finding, index) => {
@@ -141,13 +185,13 @@ export function describeDiagnosis(
     worst === undefined
       ? diagnosis.gaps.length > 0
         ? 'could not read everything'
-        : 'nothing looks wrong'
-      : `${headlineOf(diagnosis)}: ${worst.title.charAt(0).toLowerCase()}${worst.title.slice(1)}`;
+        : about.clear
+      : `${headlineOf(diagnosis, subject)}: ${worst.title.charAt(0).toLowerCase()}${worst.title.slice(1)}`;
   const speech =
     worst === undefined
       ? diagnosis.gaps.length > 0
         ? `I could not read everything about ${about.whole}.`
-        : `Nothing looks wrong with ${about.whole} right now.`
+        : about.quiet
       : diagnosis.findings.length > 1
         ? `${worst.spoken} There ${diagnosis.findings.length === 2 ? 'is one more thing' : `are ${(diagnosis.findings.length - 1).toString()} more things`} to look at.`
         : worst.spoken;
@@ -164,6 +208,23 @@ export function describeNoCheck(reason: 'off' | 'stopped' | 'internet-off'): str
     case 'stopped':
       return 'The check was stopped before it was done, so nothing was read.';
   }
+}
+
+/**
+ * What a check of the startup entries did not read, for the model that tells the user: the scheduled tasks and the services that start with Windows, the apps of the Microsoft Store that
+ * start with it (the new Teams is one), the entries that a policy sets, and the entries of other accounts. Said at the end of the check, so that a model does not say that nothing starts
+ * with Windows, or that a program cannot start, on what is a part of the places that Windows has.
+ */
+export function describeNotReadStartup(): string {
+  return 'Not read by this check: scheduled tasks and services that start with Windows, apps of the Microsoft Store that start with it, entries that a policy sets, and the entries of other accounts. Only the startup lists of this account and of all accounts and the two Startup folders were read, and of each entry only its name, the program that it starts when that is certain, and whether it is on. A program that is not listed may still start in one of the ways that were not read.';
+}
+
+/**
+ * What a check of the System log did not read, for the model that tells the user: the Application log (the crashes of programs), the Security log and the text of the records, which
+ * it never reads. Said at the end of the check, so that a model does not say that nothing crashed, or that the PC is fine, on what is the past and a short list of events.
+ */
+export function describeNotRead(): string {
+  return `Not read by this check: the Application log (the crashes of programs), the Security log, the text of the records, and anything older than ${THRESHOLDS.events.windowDays.toString()} days; only the counts and times of a short list of known events were read. The log is evidence of what happened in the past, not proof of what is wrong now.`;
 }
 
 /**
@@ -211,8 +272,13 @@ export function describeApplied(fix: AppliedFix): { text: string; note: string }
     );
     note = 'cut off: it may be done in part';
   } else if (fix.completion === 'not-confirmed') {
-    lines.push(`${title}: it did not work. The program is still running.`);
-    note = 'it did not work';
+    if (fix.someEnded === true) {
+      lines.push(`${title}: part of it closed, but it is still running.`);
+      note = 'part of it closed, but it is still running';
+    } else {
+      lines.push(`${title}: it did not work. The program is still running.`);
+      note = 'it did not work';
+    }
   } else {
     const done =
       fix.completion === 'already'

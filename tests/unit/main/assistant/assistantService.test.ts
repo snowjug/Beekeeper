@@ -31,6 +31,9 @@ import {
   sampleForecast,
 } from '../commands/helpers';
 import { createMemoryFs } from '../system/support';
+import { done, text } from '../hive/tools/support/queenHarness';
+import { queenFor } from '../hive/doctor/queenSupport';
+import { setup as doctorWorld } from '../hive/doctor/support';
 
 /** The same object, with every function of it writing its name in `calls` before it does what it did. */
 function recording<T extends object>(target: T, name: string, calls: string[]): T {
@@ -895,6 +898,71 @@ describe('a request for the Queen', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  // c-wire F2 (P1): "what is using my memory" fits `system-info` at a sure score and was answered by it with the figure of the whole PC, so that the doctor's tools were never reached by the
+  // question that DO-06 is for. With the doctor on, the question of which program uses the PC is the Queen's; a question of a figure stays with the command.
+  describe('a question of which program uses the PC', () => {
+    const asked = async (request: string, doctor = true) => {
+      const world = doctorWorld();
+      const built = queenFor(world, [[text('Chrome holds the most memory.'), done]], {
+        settings: { doctor: { enabled: doctor } },
+      });
+      const { service, effects } = setup({ queen: built.queen.port });
+      const result = await service.submit(request, 'text');
+      await built.queen.manager.idle();
+      return { result, built, effects };
+    };
+
+    it.each([
+      'what is using my memory',
+      'what is using my cpu',
+      "what's using all my ram",
+      'which program is eating my memory',
+      'which app uses the most memory',
+    ])(
+      '"%s" starts a task of the Queen, and is not answered with the figure of the whole PC',
+      async (request) => {
+        const { result, built, effects } = await asked(request);
+        expect(result.speech).toBe('On it.');
+        expect(result.pin).toBe(true);
+        expect(result.cards.map((card) => card.kind)).not.toContain('sysinfo');
+        expect(built.queen.manager.list()).toHaveLength(1);
+        expect(effects).not.toContain('system.getSystemInfo');
+      },
+    );
+
+    it('is answered by the command, as it always was, when the doctor is off', async () => {
+      const { result, built, effects } = await asked('what is using my memory', false);
+      expect(result.cards.map((card) => card.kind)).toContain('sysinfo');
+      expect(built.queen.manager.list()).toHaveLength(0);
+      expect(effects).toContain('system.getSystemInfo');
+    });
+
+    it.each([
+      'how much RAM do I have',
+      "what's my cpu usage",
+      'how long has my pc been on',
+      'system info',
+    ])(
+      'keeps "%s", a question of a figure, for the command, whatever the doctor is',
+      async (request) => {
+        const { result, built, effects } = await asked(request);
+        expect(result.cards.map((card) => card.kind)).toContain('sysinfo');
+        expect(built.queen.manager.list()).toHaveLength(0);
+        expect(effects).toContain('system.getSystemInfo');
+      },
+    );
+
+    it('asks the Queen about a request that a command is sure of with the id of that command, and leaves it to the command when she says no', async () => {
+      const claims = vi.fn((_text: string, _commandId: string) => false);
+      const port = { ...queen().port, claims } satisfies QueenPort;
+      const { service, effects } = setup({ queen: port });
+      const result = await service.submit('what is using my memory', 'text');
+      expect(claims).toHaveBeenCalledWith('what is using my memory', 'system-info');
+      expect(result.cards.map((card) => card.kind)).toContain('sysinfo');
+      expect(effects).toContain('system.getSystemInfo');
+    });
+  });
+
   describe('a request for a second task', () => {
     const BUSY = 'I am working on a task already. Wait for it to end, or cancel it first.';
     const ALREADY = 'I am already working on a task. Say stop to end it, or wait for it.';
@@ -1468,6 +1536,23 @@ describe('helpers', () => {
     expect(answerTextOf([])).toBeNull();
   });
 
+  it('finds none in an answer that has a sensitive card, whatever else the answer holds', () => {
+    const sensitive = {
+      kind: 'text' as const,
+      id: '2',
+      createdAt: 0,
+      markdown: 'private words',
+      sensitive: true,
+    };
+    expect(answerTextOf([sensitive])).toBeNull();
+    expect(
+      answerTextOf([
+        { kind: 'text', id: '1', createdAt: 0, markdown: 'public', copyText: 'public' },
+        sensitive,
+      ]),
+    ).toBeNull();
+  });
+
   it('summarises the first card for the history list', () => {
     expect(summarizeCards([])).toBe('');
     expect(
@@ -1562,6 +1647,7 @@ describe('the requests that the checks of the Queen ask for', () => {
     'first find out where my files say that I live, then look up the weather there',
     'first check the weather in Paris, then check the weather in Rome',
     'first check the weather in Paris, then set an alarm for 7:30',
+    'first list my notes, then tell me the time',
   ];
   // What one command knows: it is run by that command, which is why no check asks for these where it is about the steps of a task.
   const FOR_A_COMMAND = ['set the volume to 20', 'what is 2 plus 2', 'take a note buy milk'];

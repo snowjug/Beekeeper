@@ -256,6 +256,40 @@ describe('making and taking away folders', () => {
     expect((await port.facts(join(dir, 'a.txt')))?.kind).toBe('file');
   });
 
+  it('asks the last word right before the folder is taken away, after what it looked at was awaited, and takes nothing away when it says no', async () => {
+    const dir = scratch();
+    mkdirSync(join(dir, 'empty'));
+    const real = await import('node:fs/promises');
+    let allowed = true;
+    const rmdir = vi.fn((_path: string) => Promise.resolve());
+    const { port } = ops({
+      node: {
+        // The look at the folder is slow: what happens while it is awaited is heard before the call.
+        lstat: async (path, options) => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          allowed = false;
+          return real.lstat(path, options);
+        },
+        rmdir,
+      },
+    });
+    expect(await port.removeFolderIfEmpty(join(dir, 'empty'), () => allowed)).toBe('held');
+    expect(rmdir).not.toHaveBeenCalled();
+    allowed = true;
+    const yes = ops({ node: { rmdir } });
+    expect(await yes.port.removeFolderIfEmpty(join(dir, 'empty'), () => true)).toBe('removed');
+    expect(rmdir).toHaveBeenCalledTimes(1);
+    // A last word that cannot be told is no word: nothing is taken away.
+    mkdirSync(join(dir, 'other'));
+    const unsure = ops({ node: { rmdir } });
+    expect(
+      await unsure.port.removeFolderIfEmpty(join(dir, 'other'), () => {
+        throw new Error('the settings cannot be read');
+      }),
+    ).toBe('failed');
+    expect(rmdir).toHaveBeenCalledTimes(1);
+  });
+
   it('says that a folder could not be taken away when the disk says another no', async () => {
     const dir = scratch();
     mkdirSync(join(dir, 'empty'));

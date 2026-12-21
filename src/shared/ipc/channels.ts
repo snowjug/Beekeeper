@@ -4,6 +4,7 @@
  * out of their bundles. Payload schemas live in ./schemas.ts and must cover every channel here.
  */
 import type { WindowRole } from '../windows';
+import { CLIPBOARD_INVOKE } from './areas/clipboard.channels';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
 import { DRIVE_EVENTS, DRIVE_INVOKE } from './areas/drive.channels';
 import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from './areas/guardian.channels';
@@ -43,6 +44,7 @@ export const INVOKE_CHANNELS = {
   ...MEMORY_INVOKE,
   ...LEARNED_INVOKE,
   ...WORKFLOWS_INVOKE,
+  ...CLIPBOARD_INVOKE,
 
   // app
   'app:info': ALL,

@@ -84,14 +84,18 @@ import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
+import { createSealedStorage } from './hive/tools/clipboard/sealed';
 import { createHiveTools } from './hive/tools/compose';
+import { createWebTools } from './hive/web/tools';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
 import { initLogging } from './logging';
 import { createMemory } from './memory/compose';
+import { createMemoryCipher } from './memory/cipher';
 import { memoryFilter } from './memory/consent';
+import { createPageFetcher } from './net/pageFetch';
 import { resolveAppPaths } from './paths';
 import { registerAppProtocol } from './protocol';
 import { installSecurity, isTrustedUrl } from './security';
@@ -110,12 +114,18 @@ import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
+import { createClipboardForeground } from './system/clipboardForeground';
+import { createDiskSealedFiles } from './system/clipboardFiles';
+import { createLazyClipboardProbe } from './system/clipboardProbe';
+import { createElectronClipboardText } from './system/clipboardText.electron';
 import { createLazyDrivePort } from './system/drives';
 import { createLazyFileFlagsPort } from './system/fileFlags';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
+import { createElectronMonitors } from './system/monitors.electron';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
+import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -251,7 +261,14 @@ export function bootstrap(mainDir: string): AppContext {
   const openers = new WindowOpeners(windows, (role) => {
     windows.send(role, 'voice:wakeStatus', wake.status);
   });
-  const assistant = new AssistantController({ windows, logger, hideOnBlur: !e2e });
+  // The window in front is noted right before the bar is shown, for "this window" (the everyday tools set this once they are made, below).
+  let noteForeground: () => void = () => undefined;
+  const assistant = new AssistantController({
+    windows,
+    logger,
+    hideOnBlur: !e2e,
+    beforeShow: () => noteForeground(),
+  });
   const edgeGlow = new EdgeGlowController(windows);
 
   // ---- services ---------------------------------------------------------------------------------
@@ -359,6 +376,7 @@ export function bootstrap(mainDir: string): AppContext {
     enabled: () => settings.get().memory.enabled,
     readOnly: () => settings.get().guardian.readOnly,
     isPrivate: () => privateSession.isOn(),
+    hideSecrets: () => settings.get().guardian.hideSecrets,
     changed: (view) => windows.send('settings', 'memory:changed', view),
     newId: randomUUID,
     now: Date.now,
@@ -765,6 +783,13 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
+  // port, an address of the public internet only), follows no redirect, sends no cookie and reads text only; each page is asked about with the whole address in the question. A stop ends a read that is
+  // under way: it is made with the signal of the task.
+  const pageReader = createWebTools({
+    fetcher: createPageFetcher(),
+    enabled: () => settings.get().ai.agentReadPages,
+  });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
   const userFolders = (): string[] =>
@@ -822,6 +847,14 @@ export function bootstrap(mainDir: string): AppContext {
     parse: parseJournalFile,
     logger,
   });
+  // The windows that can be seen, and where windows are put, for the everyday tools: the window in front when a copy is made, and the windows that are arranged. Loaded when asked, except the one
+  // that is asked about the window in front right before the bar is shown, which is loaded at the start (the answer cannot wait for it).
+  const toolsWindowProbe = createLazyWindowProbe({
+    selfPid: process.pid,
+    ownImages: () => [process.execPath, engines.imagePath()],
+  });
+  const windowPlacer = createLazyWindowPlacer();
+  void windowPlacer.warm();
   const hiveTools = createHiveTools({
     files: filePort,
     settings: () => settings.get(),
@@ -842,11 +875,55 @@ export function bootstrap(mainDir: string): AppContext {
         logger,
       }),
       newId: randomUUID,
+      // The record of what was moved is cleared of what is older than 30 days when the program begins and every few hours after (it would not go while no file is changed).
+      every: (ms, run) => {
+        const timer = setInterval(run, ms);
+        timer.unref();
+        return () => clearInterval(timer);
+      },
+    },
+    // The smart clipboard history (Settings > Tools, off until the user turns it on). It asks Windows about the clipboard without opening it (who put a copy there, and whether the program says that it is not to be
+    // recorded), reads the text through Electron, and asks a probe of its own which window is in front; what Beekeeper itself copies is not recorded.
+    clipboard: {
+      probe: createLazyClipboardProbe(),
+      text: createElectronClipboardText(),
+      foreground: createClipboardForeground(toolsWindowProbe),
+      selfPid: process.pid,
+      isPrivate: () => privateSession.isOn(),
+      // What the history keeps over a restart, when the user asks for that: sealed, in a folder of the user data, with a key that Windows seals for this user.
+      storage: createSealedStorage({
+        files: createDiskSealedFiles({ folder: join(paths.userData, 'clipboard') }),
+        cipher: createMemoryCipher(safeStorage),
+        random: randomBytes,
+        logger,
+      }),
+      every: (ms, run) => {
+        const timer = setInterval(run, ms);
+        timer.unref();
+        return () => clearInterval(timer);
+      },
+      newId: randomUUID,
+      logger,
+    },
+    // Arranging windows (Settings > Tools, off until the user turns it on): the windows that can be seen are the probe's, where they are put is user32's (through koffi), the monitors are Electron's.
+    windows: {
+      probe: toolsWindowProbe,
+      placer: windowPlacer,
+      monitors: createElectronMonitors(),
+      selfPid: process.pid,
+      logger,
     },
   });
+  // "This window" is the window that was in front when the bar was opened.
+  noteForeground = () => hiveTools.noteForeground();
   privateSession.onChange((on) => {
     if (!on) hiveTools.endPrivateSession();
   });
+  // A private session began or ended: the clipboard history pauses, or starts again from where the clipboard stands then.
+  privateSession.onChange(() => hiveTools.refresh());
+  hiveTools.handle(router);
+  // A history that was left on in an earlier session starts looking again with the program.
+  hiveTools.refresh();
   services.tools = hiveTools.services;
   queen = createQueen({
     guardian,
@@ -856,7 +933,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
     // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
-    families: [hiveTools.family, doctor.family],
+    families: [hiveTools.family, doctor.family, pageReader],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
@@ -971,6 +1048,14 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
+    // A switch of the everyday tools turned, or read-only mode did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, and the windows that are being arranged
+    // or put back are ended (the service looks at the switch and at the mode again at every window, and this is what tells it at once).
+    if (
+      JSON.stringify(next.tools) !== JSON.stringify(previous.tools) ||
+      next.guardian.readOnly !== previous.guardian.readOnly
+    ) {
+      hiveTools.refresh();
+    }
     // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
     if (previous.doctor.internetChecks && !next.doctor.internetChecks)
       doctor.service.stopInternet();
@@ -1098,6 +1183,7 @@ export function bootstrap(mainDir: string): AppContext {
     updates.stop();
     timers.dispose();
     wake.dispose();
+    hiveTools.dispose();
     circleService.end();
     void ocr.dispose();
     void features?.dispose();

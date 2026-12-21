@@ -127,14 +127,18 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the three of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the seven of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
     attached(w);
     expect([...w.handlers.keys()].sort()).toEqual([
+      'workflows:clear',
+      'workflows:delete',
+      'workflows:repair',
       'workflows:run',
       'workflows:saveTask',
+      'workflows:startFresh',
       'workflows:view',
     ]);
   });

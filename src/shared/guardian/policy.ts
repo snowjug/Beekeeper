@@ -63,6 +63,11 @@ export const GuardianSchema = z.object({
   autonomy: z.enum(AUTONOMY_LEVELS).default('ask'),
   /** Observe and answer, never act (also blocks the agent's own steps). */
   readOnly: z.boolean().default(false),
+  /**
+   * What a task reads (the words on the screen, a file, a note, what another bee found) has its passwords, card numbers, keys and ID numbers replaced by a label before any model sees it
+   * (GU-07, see `hideSensitive`). It looks only at text: a picture of the screen goes as it is. Off until the user says so.
+   */
+  hideSecrets: z.boolean().default(false),
   screenAccess: z.enum(CAPABILITY_MODES).default('ask'),
   clipboardAccess: z.enum(CAPABILITY_MODES).default('deny'),
   fileAccess: z.enum(CAPABILITY_MODES).default('ask'),
@@ -350,6 +355,8 @@ export const DECISION_MESSAGES = {
   'invalid-request': 'The request was malformed, so it was dropped.',
   'too-long-to-show':
     'This step carries more text than a question can show whole, so Beekeeper did not ask and did not do it. Say it again with a shorter text.',
+  'memory-given':
+    'What you asked Beekeeper to remember was given to a model in this request, so it does not read a page on the internet: the address could carry it.',
   'unseen-text':
     'This step carries text with characters that a question cannot show, so Beekeeper did not ask and did not do it. Say it again in plain text.',
   'above-the-ceiling':

@@ -48,4 +48,31 @@ export const THRESHOLDS = {
   settleMs: 2500,
   /** How long an offer of a fix stays good. */
   offerMs: 30 * 60_000,
+  /**
+   * What the system log is judged by (DO-05). The log is read for the last `windowDays` days, at most `maxPerProvider` records for each provider that the table names (a provider that
+   * wrote more is told as "at least"). Records are not incidents: a single stall of a drive writes dozens of retries, and a processor held back by its firmware writes a report for each
+   * of its cores, so the numbers go by reports where a report is an event of its own (a blue screen, a hardware error that was not corrected), by days where a repeat is what matters
+   * (a drive that retries, a processor that is held back), and the shutdowns are counted as incidents (see `eventlog.ts`). Each is a number of reports in the window unless said.
+   */
+  events: {
+    windowDays: 7,
+    maxPerProvider: 1000,
+    /** Incidents of an unexpected shutdown: a warning at one, a problem at three. */
+    shutdown: { warn: 1, problem: 3 },
+    /** Retries of a drive: a note at this many reports, a warning at this many days (at least) or this many reports. */
+    retries: { note: 3, warnDays: 3, warnCount: 20 },
+    /** The graphics driver that was reset: a warning at this many. */
+    display: { warn: 3 },
+    /** Hardware errors that the hardware corrected itself: a note at this many, never more. */
+    corrected: { note: 5 },
+    /** A processor held back by its firmware: a note at this many days. */
+    throttle: { noteDays: 2 },
+    /** Windows updates that failed: a note at this many. */
+    update: { note: 2 },
+  },
+  /**
+   * What starts with Windows, counted as the entries that are on: a note at this many, a warning at this many. A PC has six to a dozen that it needs (drivers, security, sync, the
+   * programs of the user), and every one that is on makes signing in take a little longer and keeps some memory; a PC with a score of them is worth a look, and says nothing of which.
+   */
+  startup: { note: 12, warn: 20 },
 } as const;

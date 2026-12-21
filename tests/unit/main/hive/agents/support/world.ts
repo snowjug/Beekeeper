@@ -6,6 +6,7 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import type { AuditEntry } from '@shared/guardian/audit';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
 import { BUILTIN_ROLES, toolNamesOf, type AgentRole } from '@shared/hive/agents/roles';
+import type { AgentMode } from '@shared/hive/settings';
 import { AiError } from '@main/ai/errors';
 import type { ChatMessage, ChatRequest, ToolCall } from '@main/ai/chat';
 import type { RunOptions } from '@main/ai/chatRunner';
@@ -19,6 +20,7 @@ import type { PlanBudget, PlanEvent } from '@main/hive/queen/planner';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
 import { createToolRunner } from '@main/hive/tools/executor';
 import { createFileTools } from '@main/hive/tools/fileTools';
+import { createWebTools } from '@main/hive/web/tools';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import { createFakeLogger, createFakeServices, NOW } from '../../../commands/helpers';
 import { FakeApprovals } from '../../../guardian/fakeApprovals';
@@ -122,6 +124,8 @@ export interface WorldOptions {
   services?: Parameters<typeof createFakeServices>[1];
   /** What the user said, as the Queen's run would give it to a bee. */
   request?: string;
+  /** How the user chose that tasks think (`ai.agentMode`): the careful models, as always, by default. */
+  thinking?: AgentMode;
 }
 
 /**
@@ -209,7 +213,22 @@ export function agentWorld(options: WorldOptions = {}) {
     },
     mail: { compose: () => Promise.resolve(true) },
   });
-  const tools = [...COMMAND_TOOLS, ...files.tools];
+  // The reading of a page, which a bee of the kit `web` is given: a connection that answers with a short page.
+  const web = createWebTools({
+    fetcher: {
+      fetch: (url) =>
+        Promise.resolve({
+          ok: true,
+          url,
+          status: 200,
+          contentType: 'text/plain',
+          body: 'A short page.',
+          truncated: false,
+        }),
+    },
+    enabled: () => true,
+  });
+  const tools = [...COMMAND_TOOLS, ...files.tools, ...web.tools];
   const services = createFakeServices(allCommands, options.services);
   let counter = 0;
   const newId = (): string => `id-${(counter += 1)}`;
@@ -223,7 +242,7 @@ export function agentWorld(options: WorldOptions = {}) {
     );
     const run = createToolRunner({
       toolbox,
-      modules: [...allCommands, ...files.modules],
+      modules: [...allCommands, ...files.modules, ...web.modules],
       services: () => services,
       settings: () => ({
         units: 'metric',
@@ -250,6 +269,8 @@ export function agentWorld(options: WorldOptions = {}) {
     kit,
     roles: () => options.roles ?? BUILTIN_ROLES,
     enabled: () => state.enabled,
+    // Without a choice there is no setting to ask, as it was before AI-05.
+    ...(options.thinking === undefined ? {} : { thinking: () => options.thinking ?? 'deliberate' }),
     newId,
     now: () => NOW,
     logger: createFakeLogger(),

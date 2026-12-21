@@ -83,6 +83,10 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
   const retried = useRef(false);
   const takesFocus = useRef(focusOnMount);
   const [problem, setProblem] = useState<string | null>(null);
+  /** The memory whose forget is under way: every button that changes the list is off meanwhile, and the one that was pressed says what it is doing. */
+  const [pending, setPending] = useState<string | null>(null);
+  const problemRef = useRef<HTMLDivElement>(null);
+  const forgetButtons = useRef(new Map<string, HTMLButtonElement>());
   const [announcement, setAnnouncement] = useState<{ n: number; text: string } | null>(null);
   const [edit, setEdit] = useState<Edit | null>(null);
   // What an edit said of the memory that it left without its key, for each such memory: until it is edited again, or the page is left.
@@ -104,13 +108,27 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
     const current = plan.current;
     if (current === null) return;
     if (items.some((item) => item.id === current.gone)) {
-      if (current.answered) plan.current = null;
+      if (current.answered) {
+        plan.current = null;
+        // Nothing was forgotten: the button of the row was off while the request was under way, and a button that is off keeps no focus, so it is given back, unless the user moved it meanwhile.
+        const active = document.activeElement;
+        if (active === null || active === document.body) {
+          forgetButtons.current.get(current.gone)?.focus();
+        }
+      }
       return;
     }
     plan.current = null;
     const next = current.next === null ? undefined : rows.current.get(current.next);
     (next ?? heading.current)?.focus();
   }, [items]);
+
+  // A refusal is said under the list, which may be under the window as well: it is brought into view, and the focus stays where it is. (jsdom has no `scrollIntoView`.)
+  useEffect(() => {
+    const notice = problemRef.current;
+    if (problem === null || notice === null || typeof notice.scrollIntoView !== 'function') return;
+    notice.scrollIntoView({ block: 'nearest' });
+  }, [problem]);
 
   // The form is closed: the focus goes to the Edit button of its row, which the row has again.
   useEffect(() => {
@@ -258,6 +276,7 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
   const forget = async (item: MemoryItem): Promise<void> => {
     if (forgetting.current) return;
     forgetting.current = true;
+    setPending(item.id);
     const at = items.findIndex((one) => one.id === item.id);
     plan.current = {
       gone: item.id,
@@ -279,6 +298,7 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
     }
     if (plan.current !== null) plan.current.answered = true;
     forgetting.current = false;
+    setPending(null);
     await refresh();
   };
 
@@ -349,13 +369,18 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
                 }}
                 item={item}
                 now={now}
-                disabled={inPrivateSession}
+                disabled={inPrivateSession || pending !== null}
+                pending={pending === item.id}
                 lost={lost.get(item.id) ?? null}
                 onForget={(one) => void forget(one)}
                 onEdit={openEdit}
                 editRef={(node) => {
                   if (node) editButtons.current.set(item.id, node);
                   else editButtons.current.delete(item.id);
+                }}
+                forgetRef={(node) => {
+                  if (node) forgetButtons.current.set(item.id, node);
+                  else forgetButtons.current.delete(item.id);
                 }}
                 form={
                   edit !== null && edit.id === item.id ? (
@@ -384,7 +409,7 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
                 : `Forget all ${pluralize(items.length, 'thing')}? This cannot be undone.`
             }
             confirmLabel="Forget all"
-            disabled={items.length === 0 || inPrivateSession}
+            disabled={items.length === 0 || inPrivateSession || pending !== null}
             about={view.snapshot}
             onConfirm={forgetAll}
             onWithdrawn={() => setProblem(FORGET_ALL_WITHDRAWN)}
@@ -419,7 +444,7 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
         <div className="bk-glass-card divide-y divide-line rounded-card">{body}</div>
         <div role="status">
           {problem === null ? null : (
-            <div className="mt-2">
+            <div ref={problemRef} className="mt-2">
               <InlineNotice tone="warning">{problem}</InlineNotice>
             </div>
           )}

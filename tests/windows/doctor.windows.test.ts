@@ -164,6 +164,67 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     expect(raw).not.toMatch(/msftconnecttest|Connect Test|\d+\.\d+\.\d+\.\d+/i);
   }, 180_000);
 
+  it('[DO-05] reads the System log under Windows PowerShell 5.1: counts of the events that the table names, no provider unread, and not a word of a record', async () => {
+    const reading = await collectors.events(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { groups, unread, gaps, windowDays } = reading.data;
+    expect(gaps, 'a part of the system log could not be read').toEqual([]);
+    expect(unread, 'a provider could not be read').toEqual([]);
+    expect(windowDays).toBe(7);
+    // Every group is of a pair that the table names, and is a count: not a message, a path or a name.
+    for (const group of groups) {
+      expect(group.count).toBeGreaterThanOrEqual(1);
+      expect(group.days).toBeGreaterThanOrEqual(1);
+      expect(group.days).toBeLessThanOrEqual(group.count);
+      expect(group.lastAt).toBeLessThanOrEqual(Date.now() + 60_000);
+    }
+    // The raw reply: nothing but the fields of a group, and no text that Windows wrote in a record. A day of the log holds no more than a week of it.
+    const week = await runner.run(
+      'doctor-events',
+      { Days: 7, MaxPerProvider: 1000 },
+      { signal, timeoutMs: 90_000 },
+    );
+    const day = await runner.run(
+      'doctor-events',
+      { Days: 1, MaxPerProvider: 1000 },
+      { signal, timeoutMs: 90_000 },
+    );
+    const total = (reply: unknown): number =>
+      (reply as { groups: Array<{ count: number }> }).groups.reduce(
+        (sum, group) => sum + group.count,
+        0,
+      );
+    expect(total(day)).toBeLessThanOrEqual(total(week));
+    expect(JSON.stringify(week)).not.toMatch(
+      /\\Device|Harddisk|C:\\|The previous system shutdown|has rebooted from a bugcheck/i,
+    );
+  }, 180_000);
+
+  it('[DO-08] reads what starts with Windows under Windows PowerShell 5.1: the Run keys and the Startup folders of this PC, each entry by its name with the program that it starts and whether it is on, and not a command, a path or an argument', async () => {
+    const reading = await collectors.startup(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { items, unread, cut, gaps } = reading.data;
+    expect(gaps, 'a place could not be read').toEqual([]);
+    expect(unread, 'a place could not be read').toEqual([]);
+    expect(cut, 'a place has more entries than the doctor reads').toEqual([]);
+    for (const item of items) {
+      // The entry of a Startup folder is a file: nothing is made of what a shortcut points at. (A state that is not known is the doctor's safe answer for an approval that it does not understand, and is for a person to compare with Task Manager.)
+      if (item.source.startsWith('folder-')) expect(item.program, item.source).toBeNull();
+    }
+    // The raw reply: the fields of an entry and no more, and a program that is a file name and never a path.
+    const raw = (await runner.run(
+      'doctor-startup',
+      { MaxPerSource: 40 },
+      { signal, timeoutMs: 90_000 },
+    )) as { items: Array<Record<string, string | null>> } & Record<string, unknown>;
+    expect(Object.keys(raw).sort()).toEqual(['cut', 'gaps', 'items', 'takenAt', 'unread']);
+    for (const item of raw.items) {
+      expect(Object.keys(item).sort()).toEqual(['name', 'program', 'source', 'state']);
+      expect(item['program'] ?? '').not.toMatch(/[\\/]/);
+      expect((item['name'] ?? '').length).toBeLessThanOrEqual(64);
+    }
+  }, 180_000);
+
   it('[WIN-HELPERS] says the same of the helpers that the scripts share under Windows PowerShell 5.1 as under PowerShell 7: numbers with a point, one word for why, a name as hexadecimal', () => {
     const out = runHelperCases({
       executable: WINDOWS_POWERSHELL,

@@ -3,10 +3,12 @@
  * `src/main/doctor`). Nothing in `src/main/hive` imports an adapter. Every call takes the signal of the work that asked: a stop ends it wherever it is.
  */
 import type {
+  EventsReading,
   HealthReading,
   NetworkReading,
   ProgramReading,
   Reading,
+  StartupReading,
 } from '@shared/hive/doctor/readings';
 
 export interface DoctorCollectors {
@@ -20,6 +22,18 @@ export interface DoctorCollectors {
    * reading that was not asked to make them never does, and says none (`probes: null`). The same promise as above.
    */
   network(signal: AbortSignal, options: { probes: boolean }): Promise<Reading<NetworkReading>>;
+  /**
+   * What the System log of Windows holds of the pairs of provider and event id that the doctor watches (`events.ts`), for the last days: how many records, on how many days and
+   * when the newest was written, never a word of a record. A provider that could not be read is named in the reading, and what it would have said is not known. The same promise
+   * as above.
+   */
+  events(signal: AbortSignal): Promise<Reading<EventsReading>>;
+  /**
+   * What starts when the user signs in: the entries of the startup lists of the account and of all accounts, and the files of the two Startup folders, each with its name when that is
+   * a plain name, the program that it starts when that is known for certain, and whether Windows has it on or off. Never a command, a path or an argument. A source that could not be
+   * read is named in the reading, and what it holds is not known. The same promise as above.
+   */
+  startup(signal: AbortSignal): Promise<Reading<StartupReading>>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */
@@ -50,8 +64,11 @@ export type CloseOutcome =
   | { status: 'closed' }
   /** None of the processes of the request was running any more. Nothing was done. */
   | { status: 'not-running' }
-  /** Some were asked to close, or ended, and some are still running after the wait. */
-  | { status: 'still-running' }
+  /**
+   * Some were asked to close, or ended, and some are still running after the wait. `ended` says how many ended, when some did: a program that is partly closed is not one that
+   * nothing was done to, and is told so (c-win F2).
+   */
+  | { status: 'still-running'; ended?: number }
   /** Windows did not let it (a program that runs with more rights than Beekeeper). Nothing was ended. */
   | { status: 'denied' }
   /** The work was cut off, or its answer could not be read: what was done is not known, and may be part of it. */

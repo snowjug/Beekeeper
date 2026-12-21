@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { folderStaysInside, inside, samePath } from '@main/hive/tools/files/changes/guard';
+import {
+  folderStaysInside,
+  inside,
+  protectedFolder,
+  samePath,
+} from '@main/hive/tools/files/changes/guard';
 import { FakeOps } from '../../support/fakeOps';
 import { DOCUMENTS, DOWNLOADS, OWN_DATA } from '../../support/changesHarness';
 
@@ -88,5 +93,63 @@ describe('whether a folder is still a plain folder of the folder that is changed
     expect(await stays(ops, `${DOWNLOADS}\\Plain`)).toBe(false);
     expect(await stays(ops, `${DOWNLOADS}\\Plain\\Inside`)).toBe(false);
     expect(await stays(ops, `${DOWNLOADS}\\Linked`)).toBe(false);
+  });
+});
+
+describe('whether a folder of the folder that is changed, one that need not be there, is in a place that Guardian protects', () => {
+  const protectedHere = (
+    ops: FakeOps,
+    folder: string,
+    rootReal = DOWNLOADS,
+    list: readonly string[] = [OWN_DATA],
+  ) =>
+    protectedFolder(
+      ops,
+      { roots: () => [DOWNLOADS], protectedPaths: () => list },
+      DOWNLOADS,
+      rootReal,
+      folder,
+    );
+
+  it('is so by the name that the folder has, whether it is there or not', async () => {
+    const ops = new FakeOps();
+    ops.folder(`${DOWNLOADS}\\Documents`);
+    const list = [`${DOWNLOADS}\\Documents`, `${DOWNLOADS}\\Images\\2026-10`];
+    expect(await protectedHere(ops, `${DOWNLOADS}\\Documents`, DOWNLOADS, list)).toBe(true);
+    expect(await protectedHere(ops, `${DOWNLOADS}\\documents\\2026-10`, DOWNLOADS, list)).toBe(
+      true,
+    );
+    expect(await protectedHere(ops, `${DOWNLOADS}\\Images\\2026-10`, DOWNLOADS, list)).toBe(true);
+    expect(await protectedHere(ops, `${DOWNLOADS}\\Images`, DOWNLOADS, list)).toBe(false);
+    expect(await protectedHere(ops, `${DOWNLOADS}\\Documents2`, DOWNLOADS, list)).toBe(false);
+    // The name that the user knows it by counts when the folder that is changed is reached through a link, too.
+    expect(await protectedHere(ops, `${DOWNLOADS}\\Documents`, 'D:\\Data\\Downloads', list)).toBe(
+      true,
+    );
+  });
+
+  it('is so by where the folder would really be, when the folder that is changed is reached through a link', async () => {
+    const ops = new FakeOps();
+    const list = ['D:\\Data\\Downloads\\Images'];
+    expect(await protectedHere(ops, `${DOWNLOADS}\\Images`, 'D:\\Data\\Downloads', list)).toBe(
+      true,
+    );
+    expect(await protectedHere(ops, `${DOWNLOADS}\\Documents`, 'D:\\Data\\Downloads', list)).toBe(
+      false,
+    );
+    // Not by a name that it does not have: the same list, with the folder that is changed where it is named.
+    expect(await protectedHere(ops, `${DOWNLOADS}\\Images`, DOWNLOADS, list)).toBe(false);
+  });
+
+  it('is so by where a protected place really is, when it is named by a link', async () => {
+    const ops = new FakeOps();
+    ops.folder(`${DOWNLOADS}\\Images`);
+    ops.link('C:\\Shortcut', `${DOWNLOADS}\\Images`);
+    expect(
+      await protectedHere(ops, `${DOWNLOADS}\\Images\\2026-10`, DOWNLOADS, ['C:\\Shortcut']),
+    ).toBe(true);
+    expect(await protectedHere(ops, `${DOWNLOADS}\\Documents`, DOWNLOADS, ['C:\\Shortcut'])).toBe(
+      false,
+    );
   });
 });

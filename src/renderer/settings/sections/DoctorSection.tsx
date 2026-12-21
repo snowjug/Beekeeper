@@ -12,7 +12,7 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'cpu',
     title: 'What it reads',
-    text: 'How busy the processor is, how much of the memory is in use, your drives, which programs use the most, and how this PC is connected to the network (which adapters are up, what Windows says that the connection reaches, whether a proxy is set). It does not read your files, your screen, your browsing, the name of your network, your addresses or anything that you type.',
+    text: 'How busy the processor is, how much of the memory is in use, your drives, which programs use the most, how this PC is connected to the network (which adapters are up, what Windows says that the connection reaches, whether a proxy is set) and, when you ask why it restarted or crashed, how many times each of a short list of known events was recorded in the System log of Windows in the last 7 days (a shutdown without warning, a blue screen and its stop code, errors of a drive, and so on) and, when you ask what starts with Windows or why it is slow to start, which programs start when you sign in (the name of each, the program that it starts and whether it is turned on). It does not read your files, your screen, your browsing, the name of your network, your addresses or anything that you type. Of the log it reads only counts and times, never the text of a record, and of the startup entries never the command or the path.',
   },
   {
     icon: 'shield',
@@ -32,7 +32,7 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'sparkle',
     title: 'Where what it finds goes',
-    text: 'To the language model that plans the task: with a model in the cloud it leaves this PC, with one on this PC it does not. Beekeeper does not keep it after the task.',
+    text: 'To the language model that plans the task: with a model in the cloud it leaves this PC, with one on this PC it does not. What it finds is forgotten when the task ends, when you switch the doctor off, and half an hour after it was found. What the answer of the task says of it stays with the finished task, in memory only (the last ten tasks, and none in a private session), until Beekeeper ends.',
   },
   {
     icon: 'wifi',
