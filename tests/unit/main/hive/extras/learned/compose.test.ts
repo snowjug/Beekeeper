@@ -5,10 +5,12 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { HistoryEntry } from '@shared/cards';
+import type { TaskView } from '@shared/hive/task';
 import type { LearnedView } from '@shared/hive/extras/learned';
 import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
+import type { TaskViewInfo } from '@main/hive/queen/manager';
 import { createLearned, type Learned } from '@main/hive/extras/learned/compose';
 import { DAILY } from '@main/hive/extras/learned/daily';
 import type { BrowserMemory } from '@main/hive/extras/learned/service';
@@ -535,6 +537,55 @@ describe('what Beekeeper learns of the apps and the folders, put together', () =
       ok: true,
     });
     expect((await view()).usage).toMatchObject({ folderTotal: 0, appTotal: 0 });
+  });
+
+  it('counts nothing that a private task does, though the private session is over when it does it, and counts again once the task has ended (c-sec F1)', async () => {
+    const { mode, learned, view, files } = world();
+    mode.enabled = true;
+    const listeners: Array<(view: TaskView, info: TaskViewInfo) => void> = [];
+    learned.watch({
+      onChange: (listener) => {
+        listeners.push(listener);
+      },
+    });
+    const tell = (state: TaskView['state'], isPrivate: boolean): void => {
+      for (const listener of listeners) {
+        listener(
+          { id: 'task-private', instruction: 'x', state, steps: [], startedAt: 1 },
+          { isPrivate },
+        );
+      }
+    };
+    const port: FileSearchPort = {
+      roots: () => ['C:\\Users\\Me\\Documents'],
+      find: () => Promise.resolve([]),
+      search: () => Promise.resolve({ found: [], truncated: false, searched: [] }),
+      open: () => Promise.resolve(true),
+      reveal: () => Promise.resolve(true),
+    };
+    const counting = withFolderCounting(port, learned.usage, () => Promise.resolve('file'));
+    const signal = new AbortController().signal;
+
+    // The task begins in a private session, waits for a question, and the session ends: the task is private still.
+    mode.isPrivate = true;
+    learned.modeChanged();
+    tell('running', true);
+    mode.isPrivate = false;
+    learned.modeChanged();
+    await counting.open('C:\\Users\\Me\\Documents\\Clients\\plan.docx', signal);
+    learned.usage.appOpened(learned.usage.begin(), {
+      key: 'notes',
+      name: 'Notes',
+      kind: 'shortcut',
+    });
+    await learned.idle();
+    expect((await view()).usage).toMatchObject({ folders: [], apps: [] });
+    expect(files.stored.size).toBe(0);
+
+    tell('succeeded', true);
+    await counting.open('C:\\Users\\Me\\Documents\\Clients\\plan.docx', signal);
+    await learned.idle();
+    expect((await view()).usage.folders).toMatchObject([{ root: 'documents', parts: ['Clients'] }]);
   });
 
   it('forgets one app, and the choices that named it, and refuses a request that is not one that the channel takes', async () => {

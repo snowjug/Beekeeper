@@ -23,6 +23,7 @@ import { SuggestService, type SuggestDeps } from '../suggest/service';
 import { OutcomeRecorder } from './recorder';
 import { LearnedService, type BrowserMemory } from './service';
 import type { UsageService } from '../usage/ports';
+import { PrivateTasks } from '../usage/privateTasks';
 import { UsageCounters, type NamedFolder } from '../usage/service';
 import type { TaskView } from '@shared/hive/task';
 
@@ -102,10 +103,12 @@ export function createLearned(deps: LearnedDeps): Learned {
     ...(deps.browser === undefined ? {} : { browser: deps.browser }),
   });
   const suggest = new SuggestService({ learned: service, ...deps.suggestions });
+  const privateTasks = new PrivateTasks();
   const usage = new UsageCounters({
     store,
     places: deps.places,
     logger: deps.logger,
+    privateTask: () => privateTasks.active(),
     ...(deps.now === undefined ? {} : { now: deps.now }),
   });
   const recorder = new OutcomeRecorder({
@@ -128,6 +131,7 @@ export function createLearned(deps: LearnedDeps): Learned {
     usage,
     watch: (source) => {
       source.onChange(recorder.onTask);
+      source.onChange(privateTasks.onTask);
     },
     modeChanged: () => {
       service.modeChanged();
