@@ -304,7 +304,8 @@ function promptFor(action: ActionRequest, decision: Decision, agent?: string): A
   // that is risky on its own) is a question about the step, which says that the permission goes with it.
   if (decision.capability !== undefined && decision.code === 'capability-ask') {
     return {
-      title: singleLine(who(CAPABILITY_QUESTIONS[decision.capability]), 140),
+      // The question about a permission is words of ours and is never cut: only the name of the bee is put in front of it.
+      title: who(CAPABILITY_QUESTIONS[decision.capability]),
       detail: singleLine(`${action.summary} ${decision.message}`, DETAIL_CHARS),
       confirmLabel: 'Allow',
       danger: false,
@@ -321,7 +322,8 @@ function promptFor(action: ActionRequest, decision: Decision, agent?: string): A
     ...(action.detail === undefined ? [] : [singleLineEnds(action.detail, room)]),
   ].join(' ');
   return {
-    title: singleLine(who(action.summary), 140),
+    // The words of the step are cut to the room of a title, and the name of the bee is put in front of what is left: it never takes room from them.
+    title: who(singleLine(action.summary, 140)),
     detail: singleLine(detail, DETAIL_CHARS),
     confirmLabel: 'Allow',
     danger: decision.risk === 'high' || decision.risk === 'critical',
