@@ -1137,7 +1137,9 @@ All notable changes to Beekeeper are documented here. The format follows
   after that of a short one that followed it, and a clip that could not be decoded let the sentences behind it go ahead of an earlier
   one that was still being decoded. A clip that cannot be decoded no longer makes the speech be told over while the
   others still play (a conversation opened the microphone over them), and a first sentence that cannot be played stops what was
-  queued after it, tells no end and lets the voice of Windows say the whole answer.
+  queued after it, tells no end and lets the voice of Windows say the whole answer. The voice of Windows begins at once when the first
+  sentence cannot be played: it no longer waits for the other sentences that were still being decoded, which the player cannot stop
+  (a decoder that was slow, or never answered, kept the whole answer silent), and what they give later is not played.
 - **A value in quotes that has a doubled quote in it, or that goes over several lines, is redacted whole.** `password: 'alpha''bravo'`
   (YAML writes an apostrophe inside single quotes as two), `"alpha""bravo"` (SQL and CSV) and a value in quotes that went over a
   line break were read up to the first of the two quotes, or the first line break, and the rest of the credential stayed in the
