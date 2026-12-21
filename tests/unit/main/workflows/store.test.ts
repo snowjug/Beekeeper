@@ -1845,6 +1845,33 @@ describe('WorkflowStore: a clear while changes wait', () => {
 });
 
 describe('WorkflowStore: the generation', () => {
+  // The first sight of the mode has nothing to differ from: it is not a change of it, whichever mode the store is first used in and whatever is done first, so that a store that nothing changed has
+  // the generation that it began with, 0.
+  it('does not count the first sight of the mode as a change of it: what is done first, and changes nothing, leaves the generation at 0', async () => {
+    const firsts: Array<[string, (world: World) => unknown]> = [
+      ['a view', (world) => world.store.view()],
+      ['a list', (world) => world.store.list()],
+      ['a get', (world) => world.store.get(idOf(1))],
+      ['a save', (world) => world.store.save(workflowOf(1))],
+      ['a delete of what is not there', (world) => world.store.delete(idOf(9), 0)],
+      ['a repair that is not needed', (world) => world.store.repair(0)],
+      ['a start fresh that is not needed', (world) => world.store.startFresh(0)],
+    ];
+    const modes = [
+      { enabled: true, isPrivate: false },
+      { enabled: false, isPrivate: false },
+      { enabled: true, isPrivate: true },
+    ];
+    for (const mode of modes) {
+      for (const [what, first] of firsts) {
+        const world = setup();
+        Object.assign(world.mode, mode);
+        await first(world);
+        expect(world.store.generation, `${what}, ${JSON.stringify(mode)}`).toBe(0);
+      }
+    }
+  });
+
   it('goes up at every delete, delete all and start fresh, and at no save or look', async () => {
     const { store } = setup();
     const start = store.generation;
