@@ -289,6 +289,21 @@ describe('a step the policy allows', () => {
       'PrivateSuffix987654',
     ],
     ['after an escape that is a space', 'Authorization: Bearer\\u0020TOKEN987', 'TOKEN987'],
+    // The security review and the code review of the phase 5 delta, and c-cor 014445 F1 (P0): the parameters of a scheme on the line below it, the response of a Digest header with
+    // SHA-256 below its scheme, and a credential that stands behind two folds.
+    ['a parameter below its scheme', 'Authorization: Hawk\r\n mac="FakeMac987"', 'FakeMac987'],
+    [
+      'a Digest response below its scheme',
+      'Authorization: Digest\r\n username="alice", algorithm=SHA-256, response="a3f5b7c9d1e3f50718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9"',
+      'a3f5b7c9d1e3f507',
+    ],
+    ['behind two folds', 'Authorization:\r\n \r\n Bearer FakeTk987', 'FakeTk987'],
+    ['of Basic, behind a fold of blanks', 'Authorization: Basic\r\n \r\n YWxpOnB3', 'YWxpOnB3'],
+    [
+      'of the proxy, behind three folds',
+      'Proxy-Authorization: Bearer\r\n \r\n \r\n FakeTk987',
+      'FakeTk987',
+    ],
   ])(
     'does not write a credential %s of an Authorization header into the audit log from the instruction of a task',
     (_what, instruction, secret) => {

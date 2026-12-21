@@ -41,14 +41,26 @@ const BEARER = /\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{12,}/gi;
  * `ali:pw`) and a token may have five, and `BEARER` would leave both. A scheme that names a token (`Bearer`, `Basic`, `Token`, ...) stays, for it says what kind of credential
  * it was, and the credential after it is hidden up to a space or a quote: it may stand on the line below the scheme (a line break, with a space or a tab after it when the header is
  * folded as HTTP folds one, or with nothing after it when a text was wrapped), it may be in quotes, which stay, and a backslash is a part of it unless it writes an escaped quote.
- * A header whose value begins on the line below its name (a fold) is read as one that has it on the same line. A scheme that has parameters (`Digest username="...", response="..."`)
- * stays, and the rest of the line is hidden, and the lines of its parameters that it is folded over; any other value, a credential with no scheme or a scheme that is not known, is
- * all of it hidden as far as a quote or the end of the line. A scheme of a token that no credential follows (a blank line, or nothing, comes after it) is left to `BEARER`.
+ * A header whose value begins on the line below its name (a fold) is read as one that has it on the same line, and a header may be folded over any number of lines (`FOLD`: a line of
+ * nothing but blanks is one of them, and a line of nothing at all ends the headers). A scheme that has parameters (`Digest username="...", response="..."`) stays, and what follows it
+ * is hidden: the rest of its line, and every line below it that is indented deeper than the line that the header is on (a fold, whatever it holds: a comma, the second half of a
+ * value in quotes), but not a line of the headers around it, which stand as far in; its first parameter may be on the line below it. Any other value, a credential with no scheme or a
+ * scheme that is not known, is all of it hidden as far as a quote or the end of the line. A scheme of a token that no credential follows (a blank line, or nothing, comes after it) is
+ * left to `BEARER`.
  */
 const HEADER_QUOTE = String.raw`["'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]`;
 /** A space of any kind that is no line break (`\s` is every space of Unicode, and the separators of lines and of paragraphs among them), and a line break: CR, LF or both. */
 const HSPACE = String.raw`[^\S\r\n]`;
 const LINE_BREAK = String.raw`(?:\r\n?|\n)`;
+/**
+ * What a header is folded over: a blank, and a line break that a blank follows. A line of nothing but blanks is one fold, and there is no limit to how many of them stand together; a
+ * line break that another line break follows is the empty line that ends the headers, and it is not one.
+ */
+const FOLD = String.raw`(?:${HSPACE}|${LINE_BREAK}(?=${HSPACE}))`;
+/** What stands between two words of a header: folds, and as the last of them a line break that a word follows (a text that was wrapped). */
+const GAP = String.raw`${FOLD}*(?:${HSPACE}|${LINE_BREAK})`;
+/** The name of a parameter of a scheme (`username`, `oauth_token`, `Credential`), or the word that stands where a reading hid one (the text is read more than once). */
+const FIRST_PARAMETER = String.raw`(?:[\w.-]+${HSPACE}*=|\[redacted\])`;
 /** A backslash is a part of a credential, and of a value, unless a quote follows it: that is how a quote is written in a text in a text, and it ends the value. */
 const NOT_AN_ESCAPED_QUOTE = String.raw`\\(?!["'${ESCAPED_DOUBLE}${ESCAPED_SINGLE}])`;
 /** One character of a credential: any but a space and a quote, and a backslash that is not the start of an escaped quote. */
@@ -57,12 +69,32 @@ const CREDENTIAL_CHAR = String.raw`(?:[^\s"'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}
 const VALUE_CHAR = String.raw`(?:[^\r\n"'\\${ESCAPED_DOUBLE}${ESCAPED_SINGLE}]|${NOT_AN_ESCAPED_QUOTE})`;
 const TOKEN_SCHEMES = 'Bearer|Basic|Token|ApiKey|Api-Key|Bot|NTLM|Negotiate';
 const AUTHORIZATION_HEADER = new RegExp(
-  String.raw`\b(Authorization${HEADER_QUOTE}*${HSPACE}*[:=](?:${HSPACE}*${LINE_BREAK}${HSPACE}+)?${HSPACE}*${HEADER_QUOTE}*)` +
-    String.raw`(?:(${TOKEN_SCHEMES})((?:${HSPACE}+|${HSPACE}*${LINE_BREAK}${HSPACE}*)${HEADER_QUOTE}*)${CREDENTIAL_CHAR}+` +
-    String.raw`|(Digest|Hawk|OAuth|AWS4-HMAC-SHA256)(${HSPACE}+)[^\r\n]+(?:${LINE_BREAK}${HSPACE}+[\w.-]+${HSPACE}*=[^\r\n]*)*` +
+  String.raw`\b(Authorization${HEADER_QUOTE}*${HSPACE}*[:=]${FOLD}*${HEADER_QUOTE}*)` +
+    String.raw`(?:(${TOKEN_SCHEMES})(${GAP}${HEADER_QUOTE}*)${CREDENTIAL_CHAR}+` +
+    String.raw`|(Digest|Hawk|OAuth|AWS4-HMAC-SHA256)(${HSPACE}+|${GAP}(?=${FIRST_PARAMETER}))[^\r\n]+((?:${LINE_BREAK}${HSPACE}+[^\r\n]*)*)` +
     String.raw`|(?!(?:${TOKEN_SCHEMES})\s)${CREDENTIAL_CHAR}${VALUE_CHAR}*)`,
   'gi',
 );
+const FOLDED_LINES = new RegExp(String.raw`${LINE_BREAK}(${HSPACE}+)[^\r\n]*`, 'g');
+
+/** How many blanks the line that holds `offset` begins with. */
+function indentationBefore(text: string, offset: number): number {
+  let start = offset;
+  while (start > 0 && text[start - 1] !== '\n' && text[start - 1] !== '\r') start -= 1;
+  let end = start;
+  while (end < offset && /[^\S\r\n]/.test(text[end] ?? '')) end += 1;
+  return end - start;
+}
+
+/** How much of `folded` (lines that a blank begins) is indented deeper than `indentation`: the lines of a header that is folded, as far as a line of the same depth as its own. */
+function lengthFoldedUnder(folded: string, indentation: number): number {
+  let length = 0;
+  for (const line of folded.matchAll(FOLDED_LINES)) {
+    if ((line[1] ?? '').length <= indentation) break;
+    length = line.index + line[0].length;
+  }
+  return length;
+}
 
 /** What the header is made of, with the credential hidden: the name and what stands before the value as they were written, the scheme when there is one, and a mark. */
 function hideAuthorization(
@@ -72,10 +104,15 @@ function hideAuthorization(
   tokenSpace: string | undefined,
   paramScheme: string | undefined,
   paramSpace: string | undefined,
+  folded: string | undefined,
+  offset: number,
+  text: string,
 ): string {
   if (tokenScheme !== undefined) return `${head}${tokenScheme}${tokenSpace ?? ' '}${MARKED}`;
-  if (paramScheme !== undefined) return `${head}${paramScheme}${paramSpace ?? ' '}${MARKED}`;
-  return `${head}${MARKED}`;
+  if (paramScheme === undefined) return `${head}${MARKED}`;
+  const lines = folded ?? '';
+  const hidden = lines === '' ? 0 : lengthFoldedUnder(lines, indentationBefore(text, offset));
+  return `${head}${paramScheme}${paramSpace ?? ' '}${MARKED}${lines.slice(hidden)}`;
 }
 /**
  * What may stand between the two words of the name of a credential (`API key`, `api-key`, `api_key`, `api.key`): any run of what is no letter

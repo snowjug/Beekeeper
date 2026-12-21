@@ -1739,6 +1739,8 @@ describe('redactString, against the header that carries a credential, whatever t
 describe('redactString, against a credential that is folded, quoted or has a backslash in it (c-cor 003954 F1, c-sec 004618 F1)', () => {
   const BASIC = Buffer.from('ali:pw').toString('base64');
   const TWELVE = 'abcdefghijkl';
+  // The response of a Digest header with SHA-256 is 64 hexadecimal digits, which no other rule of the redaction takes (`HEX_KEY` takes 32).
+  const SHA256 = 'a3f5b7c9d1e3f50718293a4b5c6d7e8f9a0b1c2d3e4f5061728394a5b6c7d8e9';
 
   it.each([
     ['a line break', `Authorization: Bearer\n${TWELVE}`, `Authorization: Bearer\n[redacted]`],
@@ -1821,6 +1823,166 @@ describe('redactString, against a credential that is folded, quoted or has a bac
     const folded =
       'Authorization: Digest username="Mufasa",\r\n realm="x",\r\n response="r3sp0nse"\r\nHost: example.com';
     expect(redactString(folded)).toBe('Authorization: Digest [redacted]\r\nHost: example.com');
+  });
+
+  // c-cor 014445 F1 (P0): a scheme with parameters (Hawk, Digest, OAuth, AWS4-HMAC-SHA256) read its parameters only after a space or a tab, so a header whose parameters
+  // begin on the line below its scheme (a fold) was taken for a scheme alone, and the parameters stayed.
+  it.each([
+    ['Hawk', 'Authorization: Hawk\r\n mac="FakeMac987"', 'Authorization: Hawk\r\n [redacted]'],
+    [
+      'Hawk, with a line feed and a tab',
+      'Authorization: Hawk\n\tmac="FakeMac987"',
+      'Authorization: Hawk\n\t[redacted]',
+    ],
+    [
+      'Digest, with two blanks before the first parameter',
+      'Authorization: Digest\r\n  username="Mufasa",\r\n response="FakeMac987"',
+      'Authorization: Digest\r\n  [redacted]',
+    ],
+    [
+      'OAuth, of the proxy',
+      'Proxy-Authorization: OAuth\n oauth_token="FakeMac987"',
+      'Proxy-Authorization: OAuth\n [redacted]',
+    ],
+    [
+      'AWS4-HMAC-SHA256, in three lines',
+      'Authorization: AWS4-HMAC-SHA256\r\n Credential=AKIDEXAMPLE/20150830/us-east-1/s3/aws4_request,\r\n SignedHeaders=host;x-amz-date,\r\n Signature=FakeMac987',
+      'Authorization: AWS4-HMAC-SHA256\r\n [redacted]',
+    ],
+    [
+      'a value that begins on the line below the name, and a scheme folded again',
+      'Authorization:\r\n Hawk\r\n id="FakeId987", mac="FakeMac987"',
+      'Authorization:\r\n Hawk\r\n [redacted]',
+    ],
+    [
+      'a text that was wrapped, with nothing before the parameter',
+      'Authorization: Hawk\nmac="FakeMac987"',
+      'Authorization: Hawk\n[redacted]',
+    ],
+    [
+      'two folds, one of them a line of blanks',
+      'Authorization: Digest\r\n \r\n username="x", response="FakeMac987"',
+      'Authorization: Digest\r\n \r\n [redacted]',
+    ],
+  ])(
+    'hides the parameters of a scheme that begin on the line below it: %s',
+    (_what, text, hidden) => {
+      expect(redactString(text)).toBe(hidden);
+    },
+  );
+
+  it('hides the parameters that stand after blanks and a fold, as it does the parameters on the line of the scheme', () => {
+    const out = redactString('Authorization: Hawk  \r\n mac="FakeMac987"');
+    expect(out).not.toContain('FakeMac987');
+    expect(out).toContain('Authorization: Hawk');
+    expect(redactString('Authorization: Digest FakeCred987')).toBe(
+      'Authorization: Digest [redacted]',
+    );
+  });
+
+  it('does not take the line below a scheme for its parameters when it holds none, and does not read past the empty line that ends the headers', () => {
+    expect(redactString('Authorization: Hawk\r\n  Host: example.com')).toBe(
+      'Authorization: [redacted]\r\n  Host: example.com',
+    );
+    expect(redactString('headers:\n  Authorization: Digest\n  Host: example.com')).toBe(
+      'headers:\n  Authorization: [redacted]\n  Host: example.com',
+    );
+    expect(redactString('Authorization: Digest\r\n\r\n mac="FakeMac987"')).toBe(
+      'Authorization: [redacted]\r\n\r\n mac="FakeMac987"',
+    );
+  });
+
+  // code review of the phase 5 delta, P0: the response of a Digest header that is folded: below its scheme, before a comma, or inside the quotes of a value.
+  it.each([
+    [
+      'below its scheme',
+      `Authorization: Digest\r\n username="alice", algorithm=SHA-256, response="${SHA256}"\r\nHost: example.com`,
+      'Authorization: Digest\r\n [redacted]\r\nHost: example.com',
+    ],
+    [
+      'before a comma',
+      `Authorization: Digest username="alice"\r\n , response="${SHA256}"\r\nHost: example.com`,
+      'Authorization: Digest [redacted]\r\nHost: example.com',
+    ],
+    [
+      'inside the quotes of a value',
+      `Authorization: Digest username="alice", response="${SHA256.slice(0, 20)}\r\n ${SHA256.slice(20)}"\r\nHost: example.com`,
+      'Authorization: Digest [redacted]\r\nHost: example.com',
+    ],
+  ])('hides the response of a Digest header that is folded %s', (_what, text, hidden) => {
+    expect(redactString(text)).toBe(hidden);
+    expect(redactString(text)).not.toContain(SHA256.slice(0, 20));
+  });
+
+  it('hides the lines below a scheme with parameters that are indented deeper than its header, and not the lines that stand as far in', () => {
+    expect(
+      redactString(
+        `GET / HTTP/1.1\r\nHost: x\r\nAuthorization: Digest username="x",\r\n , response="${SHA256}"\r\n\t realm="r"\r\nAccept: */*\r\n\r\nbody`,
+      ),
+    ).toBe(
+      'GET / HTTP/1.1\r\nHost: x\r\nAuthorization: Digest [redacted]\r\nAccept: */*\r\n\r\nbody',
+    );
+    expect(
+      redactString(
+        'headers:\n  Authorization: Digest username="x",\n    response="FakeMac987"\n  Host: example.com',
+      ),
+    ).toBe('headers:\n  Authorization: Digest [redacted]\n  Host: example.com');
+    expect(
+      redactString(
+        '  Authorization: Hawk id="x",\n      mac="FakeMac987"\n  Host: example.com\n      deeper: later',
+      ),
+    ).toBe('  Authorization: Hawk [redacted]\n  Host: example.com\n      deeper: later');
+    // A carriage return alone ends a line as well, and a header that does not begin its line is as deep as the line that it is on.
+    expect(
+      redactString(
+        'headers:\r  Authorization: Digest username="x",\r    response="FakeMac987"\r  Host: example.com',
+      ),
+    ).toBe('headers:\r  Authorization: Digest [redacted]\r  Host: example.com');
+    expect(
+      redactString(
+        'curl -H \'Authorization: Digest username="x",\n  response="FakeMac987"\' https://example.com',
+      ),
+    ).toBe("curl -H 'Authorization: Digest [redacted]");
+  });
+
+  // The security review and c-sec 020336 F1 (P0): a header that is folded over more than one line before its scheme or before its credential (a line of blanks is a fold, too).
+  it.each([
+    [
+      'before the scheme',
+      'Authorization:\r\n \r\n Bearer t0ken',
+      'Authorization:\r\n \r\n Bearer [redacted]',
+    ],
+    [
+      'between the scheme and the credential',
+      'Authorization: Bearer\r\n \r\n t0ken',
+      'Authorization: Bearer\r\n \r\n [redacted]',
+    ],
+    [
+      'of a Basic credential, between the scheme and the credential',
+      'Authorization: Basic\r\n \r\n YWxpOnB3',
+      'Authorization: Basic\r\n \r\n [redacted]',
+    ],
+    [
+      'of the proxy, behind three of them',
+      'Proxy-Authorization: Bearer\r\n \r\n \r\n t0ken\r\nHost: x',
+      'Proxy-Authorization: Bearer\r\n \r\n \r\n [redacted]\r\nHost: x',
+    ],
+    [
+      'before and after the scheme, with tabs and line feeds',
+      'Authorization:\n\t\n\t Basic\n \n\t YWxpOnB3\nHost: x',
+      'Authorization:\n\t\n\t Basic\n \n\t [redacted]\nHost: x',
+    ],
+  ])('hides a credential that stands behind several folds: %s', (_what, text, hidden) => {
+    expect(redactString(text)).toBe(hidden);
+  });
+
+  it('does not read a credential that stands behind the empty line that ends the headers', () => {
+    expect(redactString('Authorization:\r\n\r\n Bearer t0ken')).toBe(
+      'Authorization:\r\n\r\n Bearer t0ken',
+    );
+    expect(redactString('Authorization: Bearer\r\n\r\nt0ken')).toBe(
+      'Authorization: Bearer\r\n\r\nt0ken',
+    );
   });
 
   it.each([
@@ -1937,6 +2099,11 @@ describe('redactString, against a credential that is folded, quoted or has a bac
       `Authorization: Basic "${BASIC}"`,
       'Authorization: Bearer FakePrefix\\PrivateSuffix987654',
       'Authorization: Digest username="Mufasa",\r\n response="r3sp0nse"',
+      'Authorization: Hawk\r\n mac="FakeMac987"',
+      'Authorization: Hawk\nmac="FakeMac987"',
+      `Authorization: Digest\r\n username="alice", response="${SHA256}"\r\nHost: example.com`,
+      'Authorization:\r\n \r\n Bearer t0ken',
+      'headers:\n  Authorization: Digest username="x",\n    response="FakeMac987"\n  Host: example.com',
     ]) {
       const once = redactString(text);
       expect(redactString(once), text).toBe(once);
@@ -1947,8 +2114,13 @@ describe('redactString, against a credential that is folded, quoted or has a bac
     for (const text of [
       `Authorization: Bearer${' '.repeat(100_000)}"`,
       `Authorization:${'\n '.repeat(50_000)}`,
+      `Authorization:${' \r\n'.repeat(50_000)}`,
       `Authorization: Bearer${'\n '.repeat(50_000)}`,
+      `Authorization: Hawk${'\r\n '.repeat(50_000)}mac=x`,
+      `Authorization: Hawk${'\r\n '.repeat(50_000)}zzz`,
       `Authorization: Digest x${'\r\n y'.repeat(50_000)}`,
+      `Authorization: Digest a=b${'\r\n  '.repeat(50_000)}`,
+      `    Authorization: Digest a=b${'\r\n      c=d'.repeat(50_000)}\r\n    Host: x`,
       `Authorization: Bearer ${'\\'.repeat(200_000)}`,
       'Authorization: '.repeat(50_000),
     ]) {
