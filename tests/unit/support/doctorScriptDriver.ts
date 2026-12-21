@@ -131,6 +131,46 @@ const CASES = [
   "$lost = Invoke-DnsProbe ('a' * 300) 5000",
   '$out.lookupLostOk = $lost.Ok',
   '$out.lookupLost = $lost.Json',
+  // A process that was found by its id is held by a handle FIRST and read after (c-win F1, c-sec F2). The real handle of this very process, where a handle can be had (on Windows it is the one of
+  // the code of the doctor, compiled here, with the least rights; elsewhere the one that the Process keeps): it is a handle, and what lets it go is asked and does not fail.
+  'Import-DoctorPin',
+  '$ownHandle = Get-ProcessHandle ([System.Diagnostics.Process]::GetCurrentProcess())',
+  '$out.pinOwn = $ownHandle.ToInt64() -ne 0',
+  'Close-ProcessHandle $ownHandle',
+  '$out.pinOwnLetGo = $true',
+  // These stand in for a Process of Windows and for the one function that asks it for its handle, and say in what order they were asked. A refusal is an exception; a getter that fails may also
+  // read as nothing, which is no handle either.
+  'function New-FakeProcess { param($Log, [long]$Began, [string]$Name, [string]$HandleMode) $startTime = [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc).AddMilliseconds($Began).ToLocalTime(); $fake = [pscustomobject]@{ Id = 4242; Log = $Log; HandleMode = $HandleMode }; $fake | Add-Member -MemberType ScriptProperty -Name StartTime -Value ({ $Log.Add("start"); $startTime }.GetNewClosure()); $fake | Add-Member -MemberType ScriptProperty -Name ProcessName -Value ({ $Log.Add("name"); $Name }.GetNewClosure()); return $fake }',
+  'function Get-ProcessHandle { param($Process) $Process.Log.Add("handle"); switch ($Process.HandleMode) { "ok" { return [IntPtr]7 } "zero" { return [IntPtr]::Zero } "nothing" { return $null } "denied" { throw [System.UnauthorizedAccessException]::new("x") } "win32denied" { throw [System.ComponentModel.Win32Exception]::new(5) } "exited" { throw [System.InvalidOperationException]::new("has exited") } } }',
+  '$log = [System.Collections.Generic.List[string]]::new()',
+  "$out.heldSame = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'ok') 1766318400000 'chrome'",
+  '$out.heldSameLog = @($log)',
+  '$log.Clear()',
+  "$out.heldNameCase = Get-HeldTarget (New-FakeProcess $log 1766318400000 'Chrome' 'ok') 1766318400000 'chrome'",
+  '$log.Clear()',
+  "$out.heldOtherStart = Get-HeldTarget (New-FakeProcess $log 1766318460000 'chrome' 'ok') 1766318400000 'chrome'",
+  '$out.heldOtherStartLog = @($log)',
+  '$log.Clear()',
+  "$out.heldOtherName = Get-HeldTarget (New-FakeProcess $log 1766318400000 'firefox' 'ok') 1766318400000 'chrome'",
+  '$out.heldOtherNameLog = @($log)',
+  '$log.Clear()',
+  // No handle: a refusal, a handle that is nothing, a handle that is zero. The process is read all the same, and left alone.
+  "$out.heldDenied = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'denied') 1766318400000 'chrome'",
+  '$out.heldDeniedLog = @($log)',
+  '$log.Clear()',
+  "$out.heldDeniedWin32 = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'win32denied') 1766318400000 'chrome'",
+  '$log.Clear()',
+  "$out.heldNothing = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'nothing') 1766318400000 'chrome'",
+  '$out.heldNothingLog = @($log)',
+  '$log.Clear()',
+  "$out.heldZero = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'zero') 1766318400000 'chrome'",
+  '$log.Clear()',
+  "$out.heldNothingOther = Get-HeldTarget (New-FakeProcess $log 1766318460000 'chrome' 'nothing') 1766318400000 'chrome'",
+  '$log.Clear()',
+  "$out.heldDeniedOther = Get-HeldTarget (New-FakeProcess $log 1766318460000 'chrome' 'denied') 1766318400000 'chrome'",
+  '$log.Clear()',
+  "$out.heldExited = Get-HeldTarget (New-FakeProcess $log 1766318400000 'chrome' 'exited') 1766318400000 'chrome'",
+  '$out.heldExitedLog = @($log)',
   '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
 ];
 
@@ -252,6 +292,35 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       for (const key of ['hexEmpty', 'hexOdd', 'hexNotHex', 'hexUpper', 'hexBadUtf8']) {
         expect(out[key], key).toBeNull();
       }
+    },
+  },
+  {
+    name: 'hold a process that was found by its id by a handle FIRST and read it after, so that its id cannot go to another program in between, and leave alone what is not the one that was measured or cannot be held (c-win F1, c-sec F2)',
+    check: (out) => {
+      // The real handle of this very process is a handle: not nothing and not zero.
+      expect(out['pinOwn']).toBe(true);
+      expect(out['pinOwnLetGo']).toBe(true);
+      // The handle is asked before anything is read of the process, and what was read of it is its start and, only when that was right, its name.
+      expect(out['heldSame']).toBe('held');
+      expect(out['heldSameLog']).toEqual(['handle', 'start', 'name']);
+      expect(out['heldNameCase']).toBe('held');
+      expect([out['heldOtherStart'], out['heldOtherName']]).toEqual(['gone', 'gone']);
+      expect(out['heldOtherStartLog']).toEqual(['handle', 'start']);
+      expect(out['heldOtherNameLog']).toEqual(['handle', 'start', 'name']);
+      // A process that Windows will not let this one hold (a refusal, or a handle that is nothing or zero: a getter that fails may read as nothing) is read all the same, and is told as the one
+      // that was measured (denied) or as none (gone); it is never "held", since a handle that does not exist holds nothing.
+      expect([
+        out['heldDenied'],
+        out['heldDeniedWin32'],
+        out['heldNothing'],
+        out['heldZero'],
+      ]).toEqual(['denied', 'denied', 'denied', 'denied']);
+      expect(out['heldDeniedLog']).toEqual(['handle', 'start', 'name']);
+      expect(out['heldNothingLog']).toEqual(['handle', 'start', 'name']);
+      expect([out['heldDeniedOther'], out['heldNothingOther']]).toEqual(['gone', 'gone']);
+      // A process that has ended when the handle is asked for is gone, and nothing is read of it.
+      expect(out['heldExited']).toBe('gone');
+      expect(out['heldExitedLog']).toEqual(['handle']);
     },
   },
   {

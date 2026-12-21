@@ -123,11 +123,11 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
    * A script of the folder, run with the loop of events of this program free: a process that is ended is a process of this one, and it is only gone for the one that
    * runs the script once this program has been told that it ended (`spawnSync` would hold that up, and the script would wait for a process that cannot go).
    */
-  function scriptAsync(name: string, args: string[]): Promise<Ran> {
+  function scriptAsync(name: string, args: string[], inFolder = folder): Promise<Ran> {
     return new Promise((resolve, reject) => {
       const started = spawn(
         PWSH,
-        ['-NoProfile', '-NonInteractive', '-File', join(folder, name), ...args],
+        ['-NoProfile', '-NonInteractive', '-File', join(inFolder, name), ...args],
         {
           env: env(),
         },
@@ -357,6 +357,105 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
         'polite',
       ]);
       expect(dataOf(ran)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
+    }, 120_000);
+
+    // c-win F1 (P0), c-sec F2: a Process that is only asked for its name and its start holds nothing between two questions, so its id could go to another program after the check
+    // and before the act. The script takes hold of each process by a handle first (Get-HeldTarget), and acts only on what it holds.
+    it('takes hold of each process by Get-HeldTarget, which opens a handle before it reads anything of the process, and reads nothing of a process itself', () => {
+      const closing = readFileSync(join(SCRIPTS, 'doctor-close.ps1'), 'utf8')
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('#'))
+        .join('\n');
+      expect(closing).toContain('Get-HeldTarget');
+      // The code that holds is made ready before the first process is held, and the handles are let go at the end whatever happened.
+      expect(closing.indexOf('Import-DoctorPin')).toBeGreaterThan(-1);
+      expect(closing.indexOf('Import-DoctorPin')).toBeLessThan(closing.indexOf('Get-HeldTarget'));
+      expect(closing).toMatch(/finally \{[\s\S]*?Remove-Pins/);
+      expect(closing).not.toMatch(/Get-StartMs|\.ProcessName|\.StartTime/);
+      const shared = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+      const bodyOf = (name: string): string => {
+        const from = shared.indexOf(`function ${name} {`);
+        expect(from, name).toBeGreaterThan(-1);
+        return shared.slice(from, shared.indexOf('\n}\n', from));
+      };
+      // The handle that a Process keeps is the one that its Handle gives (anywhere but Windows), and on Windows the one that a handle of our own gives: a name or a start gives none that lasts.
+      expect(bodyOf('Get-ProcessHandle')).toContain('$Process.Handle');
+      expect(bodyOf('Get-ProcessHandle')).toContain('[Beekeeper.DoctorPin]::Hold(');
+      const held = bodyOf('Get-HeldTarget');
+      const handle = held.indexOf('Get-ProcessHandle');
+      expect(handle).toBeGreaterThan(-1);
+      expect(handle).toBeLessThan(held.indexOf('Get-StartMs'));
+      expect(handle).toBeLessThan(held.indexOf('.ProcessName'));
+      // No handle is no hold: what it gave is checked, and a process that was not held is never given back as one that was.
+      expect(held).toMatch(/\$held = \(\$null -ne \$handle\) -and \(\$handle\.ToInt64\(\) -ne 0\)/);
+    });
+
+    // The code that holds a process on Windows cannot be run here, but what can be seen of it is held: it compiles, it asks for the least rights that will do (to know who the process is
+    // and to wait for it: not to read its memory, to change it or to end it), and it uses nothing that the compiler of Windows PowerShell 5.1 (C# 5) does not know.
+    it('has C# that compiles and that asks for the least rights, and no more than C# 5', () => {
+      const shared = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+      const source = /\$script:PinSource = @'\r?\n([\s\S]*?)\r?\n'@/.exec(shared)?.[1] ?? '';
+      expect(source).toContain('class DoctorPin');
+      expect(source).toMatch(/QueryLimitedInformation = 0x1000;/);
+      expect(source).toMatch(/Synchronize = 0x100000;/);
+      expect(source).toContain(
+        'OpenProcess(QueryLimitedInformation | Synchronize, false, processId)',
+      );
+      // Nothing else is asked for: no right to read the memory, to write it, to terminate, to change the rights.
+      expect([...source.matchAll(/= (0x[0-9A-Fa-f]+);/g)].map((one) => one[1])).toEqual([
+        '0x1000',
+        '0x100000',
+      ]);
+      expect(source).not.toMatch(/=>|\?\.|\?\?|\$"|nameof\(|out var|\bis not\b/);
+      const compiled = pwsh([
+        '-Command',
+        [
+          `. '${join(folder, '_common.ps1')}'; . '${join(folder, '_doctor.ps1')}'`,
+          'Add-Type -TypeDefinition $script:PinSource',
+          '[Console]::Out.Write(([Beekeeper.DoctorPin].GetMethods() | Where-Object { $_.IsPublic -and $_.DeclaringType.Name -eq "DoctorPin" -and $_.Name -in "Hold", "Release" } | ForEach-Object { $_.Name + "(" + (($_.GetParameters() | ForEach-Object { $_.ParameterType.Name }) -join ",") + "):" + $_.ReturnType.Name } | Sort-Object) -join ";")',
+        ].join('; '),
+      ]);
+      expect(compiled.status).toBe(0);
+      expect(compiled.stdout.trim()).toBe('Hold(UInt32):IntPtr;Release(IntPtr):Void');
+    }, 120_000);
+
+    /**
+     * A copy of the folder in which a process that is named cannot be held (as one that runs with more rights cannot): `Get-HeldTarget` says "denied" for it and is the real one
+     * for the rest.
+     */
+    function withUnheld(pid: number): string {
+      return withRows(
+        [
+          '$script:RealHeld = ${function:Get-HeldTarget}',
+          `function Get-HeldTarget { param($Process, [long]$Start, [string]$Name) if ($Process.Id -eq ${pid.toString()}) { return 'denied' }; return (& $script:RealHeld $Process $Start $Name) }`,
+        ].join('\n'),
+      );
+    }
+    const targetOf = (pid: number): string =>
+      `${pid.toString()}:${start(pid).toString()}:${hexOf('sleep')}`;
+
+    it('leaves alone a process that was measured but that Windows will not let it hold, tells it as one that is still running and was denied, and ends only what it holds', async () => {
+      const held = child();
+      const unheld = child();
+      const ran = await scriptAsync(
+        'doctor-close.ps1',
+        ['-Targets', [unheld, held].map(targetOf).join('|'), '-Mode', 'force', '-WaitMs', '3000'],
+        withUnheld(unheld),
+      );
+      expect(dataOf(ran)).toEqual({ verified: 2, ended: 1, remaining: 1, denied: 1, gone: 0 });
+      expect(alive(held)).toBe(false);
+      expect(alive(unheld)).toBe(true);
+    }, 120_000);
+
+    it('asks nothing of a process that it cannot hold, and does not compile what it needs for a window for it', async () => {
+      const unheld = child();
+      const ran = await scriptAsync(
+        'doctor-close.ps1',
+        ['-Targets', targetOf(unheld), '-Mode', 'polite'],
+        withUnheld(unheld),
+      );
+      expect(dataOf(ran)).toEqual({ verified: 1, ended: 0, remaining: 1, denied: 1, gone: 0 });
+      expect(alive(unheld)).toBe(true);
     }, 120_000);
   });
 

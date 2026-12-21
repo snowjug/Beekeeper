@@ -1376,6 +1376,8 @@ Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least 
 7. Start a program **as administrator** (right-click, Run as administrator) that holds a lot of memory or of the processor, and ask while it is the biggest: the doctor may offer to close it; after
    **Allow** it does not close (Windows does not let a program that has fewer rights close one that has more), and the step says that it did not work; the force question, if you allow it, ends
    with "Windows did not let Beekeeper do that ... so nothing was changed". Close it yourself.
+8. Press **Allow** on a close (step 2) and switch on **Read-only mode** within a second (Settings > Guardian, or its hotkey): the helper is ended, and the step says that the fix "may have been
+   done in part" and is not tried again (if you were slower than the helper, the program is closed and the step says "done"). Switch the mode off.
 
 ### DO-14: Verify whether a fix worked
 
@@ -1430,7 +1432,8 @@ is online: for its name, and for a tiny page. A packet monitor (`pktmon`, Wiresh
    The planner has no tool `test_internet` (ask `use test_internet`: it says that there is no such tool).
 2. Turn the switch **on**: the row says what is asked and by whom ("Microsoft sees this PC's internet address and the time, as it does for Windows itself; nothing of yours is sent"), and "What
    it asks on the internet" on the page names the same address. Ask `my internet is not working`: the task runs the check of the network and then the test of the internet
-   ("Test whether this PC reaches the internet"), and Guardian asks nothing more than the one question for looking at the PC (a look on the internet is not asked about). The answer is headed
+   ("Test whether this PC reaches the internet"), and Guardian asks nothing more than the one question for looking at the PC (the test of the internet is held to the same permission, as what it tells
+   includes what the check of the network says, and sends nothing of the task). The answer is headed
    "Internet check", and lists "The router answers: 4 of 4 answered, the middle one in N ms", "Looking up a Microsoft test name: found in N ms" and "Fetching a small test page from
    Microsoft: the page that was expected, in N ms". Compare: `ping` of your router (`ipconfig` shows its address) gives the same time within noise; `Measure-Command { Resolve-DnsName
 www.msftconnecttest.com }` the same order of time; `curl.exe http://www.msftconnecttest.com/connecttest.txt` prints `Microsoft Connect Test`. The packet monitor shows one lookup, one
@@ -1447,8 +1450,9 @@ www.msftconnecttest.com }` the same order of time; `curl.exe http://www.msftconn
    are named the same way.
 9. While a check runs against an internet that is down (it takes up to about fifteen seconds), switch **Let the check test the internet too** off: the step ends "The internet checks are
    switched off, so nothing was sent and nothing was read", and nothing that it found is told. Ask again: the tool is not there.
-10. Settings > Guardian > Audit log (Refresh): the entry reads "Test the internet connection of this PC" (a look on the internet), and says nothing of what was found. The Doctor Bee never makes
-    this check (ask `my computer is slow, find out why`: the bee has no such tool).
+10. Settings > Guardian > Audit log (Refresh): the entry reads "Test the internet connection of this PC" (a look at what runs on this PC), and says nothing of what was found. The Doctor Bee never makes
+    this check (ask `my computer is slow, find out why`: the bee has no such tool). Set **What runs on this PC** (Settings > Guardian) to **Never** and ask `my internet is not working` in a new task:
+    the test of the internet is refused with "Not allowed", and a packet monitor shows no ping and no request. Set it back to **Ask for each task**.
 11. Set a proxy that does not exist (Settings > Network & internet > Proxy > `127.0.0.1`, port `9`) and ask: the page is asked through the proxy as a browser would, and fails: "The internet
     cannot be reached" (the proxy is not named; the check of the network, in the same answer, says "A proxy is set" when Windows says that the internet is not reached). Switch the proxy off.
 12. `npm run verify:windows` runs the checks under Windows PowerShell 5.1 against the real address (on a PC that is online): the lookup is found and the page is the one that was expected,

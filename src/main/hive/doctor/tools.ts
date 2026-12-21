@@ -137,10 +137,11 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-internet',
         slots: {},
-        // A look on the internet: the question (asked of a task that read something that could lead it) says which address is asked and that nothing of the user goes to it, and
-        // what the audit log says is fixed.
+        // What it tells includes what the check of the network tells (the adapters, what Windows says of the connection, the proxy), so it is a look at this PC for Guardian, held to the
+        // same permission (c-adv F1): "Never" refuses it and "Ask" asks, once for the task. Nothing of the task goes to the internet (the words that it asks are fixed and are said in the
+        // question), so the internet is the user's own switch of the doctor and not a second question here. What the audit log says is fixed.
         gate: {
-          kind: 'info.lookup',
+          kind: 'system.inspect',
           summary: 'Test whether this PC reaches the internet',
           detail: `This PC asks its router to answer, looks up the name of ${INTERNET_CHECK_HOST} and fetches a small page from it. Nothing of yours is sent.`,
           audit: 'Test the internet connection of this PC',
