@@ -280,9 +280,14 @@ All notable changes to Beekeeper are documented here. The format follows
   "put my files back"): every file that is still where the sorting put it goes back, and the folders that it made are removed when they are empty. What is about to be done is written
   to the audit log and to a record on disk (`file-changes.json`: paths, sizes and dates; the last 20 sorts for 30 days; in memory only in a private session) before the first file is
   moved, and when either cannot be written nothing is moved. The emergency stop and read-only mode end a sorting between two files. It keeps its own record and not the list of
-  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, the tools of the Queen for it, rules for Downloads, watching a folder.
+  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, the tools of the Queen for it, watching a folder.
   Built and tested with a simulated disk; the parts that are Windows' own (the hidden attribute, a move that never replaces, a junction) have checks in
   `tests/windows/tools/fileChanges.windows.test.ts`, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
+- **Rules for sorting Downloads (Settings > Tools > Rules for Downloads).** Write up to twenty rules: a folder of Downloads, and the kinds of file (pdf, docx) or the words in the name (invoice, receipt) of the files that go to it,
+  or both. "Organize my downloads" now sorts by them: a file that fits a rule goes to the folder of the first rule that it fits (rules are tried in the order of the list, which the arrows change), and every other file goes by its
+  kind, after the same preview and the same yes as any sorting; "by my rules" says it, "by type" or "by month" leaves the rules out, and with no rule nothing changes. A rule can only name one folder inside Downloads (no path, no
+  name that Windows would refuse), a rule that says nothing of the files is refused, and "undo" puts the files back like any other sorting. The rules are in `settings.json` on this PC. Not built: sorting a file as it arrives,
+  rules by size or date, rules for other folders, a tool of the Queen for them. Built and tested with a simulated disk and page, never run on Windows: see TO-09 in `docs/WINDOWS-VERIFICATION.md`.
 - **A new page, Settings > Tools, for the everyday tools of this PC** (two switches so far, one for looking for files and one for sorting them; each tool has its own, and every one is off), and a
   seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,

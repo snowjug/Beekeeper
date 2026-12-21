@@ -1,6 +1,7 @@
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { useSetter, useView } from '@renderer/settings/context';
 import { SectionPage } from '@renderer/settings/ui/SectionPage';
+import { DownloadRulesGroup } from './DownloadRulesGroup';
 
 /** Settings > Tools: what the everyday tools of this PC may do. Every switch is off until it is turned on. */
 export function ToolsSection() {
@@ -33,6 +34,7 @@ export function ToolsSection() {
           onChange={(on) => setTools('fileChanges', on)}
         />
       </SettingsGroup>
+      <DownloadRulesGroup />
     </SectionPage>
   );
 }

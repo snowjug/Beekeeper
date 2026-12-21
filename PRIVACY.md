@@ -132,7 +132,8 @@ shown you what it would do and you pressed the button for it. It never replaces,
 leaves the PC. Before the first file is moved it writes down what it is about to do, so that "undo" can put the files back: in the audit log of Guardian
 (the number of files and the name of the folder, never the name of a file, and no words at all in a private session) and in the record in the table above
 (paths, sizes and dates). The history, when you keep it, holds what you asked and the first line of the answer ("Sort Downloads by kind of file"), never the
-name of a file.
+name of a file. The rules that you may write for Downloads (a folder name, and the extensions or words of the files that go to it) are kept in `settings.json` with the
+other settings, on this PC, and are never sent anywhere.
 
 A model you add in Settings > AI starts turned off. Beekeeper only sends a question to an address you typed yourself, over
 https; plain http is accepted only for an address on this PC (for example a local Ollama or LM Studio). Keys for these models

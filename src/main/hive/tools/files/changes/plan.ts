@@ -1,6 +1,7 @@
 /**
  * Making the plan that sorts the files of a folder: it looks at the folder and at the folders that the files would go to, and changes nothing. What it decides is made of names that the
- * code derived from the disk (the folder's own files, a table of kinds, a month), never of a name that a caller wrote.
+ * code derived from the disk (the folder's own files), a table of kinds, a month, or the one name of a rule that the user wrote in the settings (checked again when the path is made), never of a
+ * name that a caller or a model wrote.
  */
 import { win32 } from 'node:path';
 import type { DownloadRule } from '@shared/hive/tools/downloadRules';
