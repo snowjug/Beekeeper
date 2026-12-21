@@ -86,6 +86,7 @@ vi.mock('node:fs/promises', async (original) => {
 });
 
 const { JsonStore } = await import('@main/services/jsonStore');
+const { StoreLockedError } = await import('@shared/storeLocked');
 
 let dir: string;
 
@@ -299,7 +300,7 @@ describe('JsonStore: a file that a program has open is not a bad file, and does 
   const defaults = (): { enabled: boolean } => ({ enabled: false });
   type Holder = { get(): { enabled: boolean } };
 
-  it('starts on the defaults and leaves the file where it is when it cannot be read, put aside or removed (c-adv 021346 F3)', () => {
+  it('starts on the safe value and leaves the file where it is when it cannot be read, put aside or removed (c-adv 021346 F3)', () => {
     const filePath = saved();
     fault.locked = { ending: 'settings.json', reads: 1000, renames: 1000, removals: 1000 };
     const logger = spyLogger();
@@ -307,9 +308,10 @@ describe('JsonStore: a file that a program has open is not a bad file, and does 
     expect(() => {
       store = new JsonStore({ filePath, defaults, logger });
     }).not.toThrow();
-    fault.locked = { ending: '', reads: 0, renames: 0, removals: 0 };
+    // The file is still held: what the document is, is what stands for it, and it is not the saved one.
     expect(store?.get()).toEqual({ enabled: false });
     expect(logger.error).toHaveBeenCalled();
+    fault.locked = { ending: '', reads: 0, renames: 0, removals: 0 };
     expect(readFileSync(filePath, 'utf8')).toBe(SAVED);
     expect(readdirSync(dir)).toEqual(['settings.json']);
   });
@@ -322,20 +324,151 @@ describe('JsonStore: a file that a program has open is not a bad file, and does 
     expect(readdirSync(dir)).toEqual(['settings.json']);
   });
 
-  it('does not write over a file that it could not read, when it is changed, flushed, or the process ends: the next start reads it', async () => {
-    const filePath = saved();
-    fault.locked = { ending: 'settings.json', reads: 1000, renames: 0, removals: 0 };
-    const store = new JsonStore({ filePath, defaults, logger: spyLogger(), debounceMs: 1 });
-    fault.locked = { ending: '', reads: 0, renames: 0, removals: 0 };
-    store.set({ enabled: false });
-    expect(await store.flush()).toBe(false);
-    store.flushSync();
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(readFileSync(filePath, 'utf8')).toBe(SAVED);
-    expect(readdirSync(dir)).toEqual(['settings.json']);
-    // The next start reads what is there.
-    expect(new JsonStore({ filePath, defaults, logger: spyLogger() }).get()).toEqual({
-      enabled: true,
+  // c-adv 095539 F1 [P0]: a lock that lasted a moment at the start made the document the defaults for the whole session: the restrictions that the user had kept were off, a note was said to be
+  // saved and was not, and what was spent was forgotten. The file is read again when the document is asked for, and until it can be read the document is the safe one and cannot be changed.
+  describe('a file that is read again when the program lets go of it', () => {
+    type Doc = { enabled: boolean; safe?: boolean };
+    const safe = (): Doc => ({ enabled: false, safe: true });
+    const locked = (options: Partial<{ debounceMs: number }> = {}) => {
+      const filePath = saved();
+      fault.locked = { ending: 'settings.json', reads: 1000, renames: 0, removals: 0 };
+      const logger = spyLogger();
+      const store = new JsonStore<Doc>({ filePath, defaults, locked: safe, logger, ...options });
+      const unlock = (): void => {
+        fault.locked = { ending: '', reads: 0, renames: 0, removals: 0 };
+      };
+      return { store, filePath, logger, unlock };
+    };
+
+    it('is the safe value while the file cannot be read, and is not ready', () => {
+      const { store } = locked();
+      expect(store.get()).toEqual({ enabled: false, safe: true });
+      expect(store.isReady()).toBe(false);
+    });
+
+    it('is the document that the file holds as soon as the file can be read, with nothing of the safe value in it', () => {
+      const { store, unlock, filePath } = locked();
+      unlock();
+
+      expect(store.get()).toEqual({ enabled: true });
+      expect(store.isReady()).toBe(true);
+      expect(readFileSync(filePath, 'utf8')).toBe(SAVED);
+      expect(readdirSync(dir)).toEqual(['settings.json']);
+    });
+
+    it('says what it read, and what stood for it, to the one who asked to be told, once', () => {
+      const { store, unlock } = locked();
+      const told: unknown[] = [];
+      store.onRecovered((value, previous) => told.push([value, previous]));
+      unlock();
+
+      store.get();
+      store.get();
+      store.isReady();
+
+      expect(told).toEqual([[{ enabled: true }, { enabled: false, safe: true }]]);
+    });
+
+    it('goes on with a listener that fails, and with the ones that come after it', () => {
+      const { store, unlock, logger } = locked();
+      const told: string[] = [];
+      store.onRecovered(() => {
+        throw new Error('listener failed');
+      });
+      store.onRecovered(() => told.push('second'));
+      unlock();
+
+      expect(store.get()).toEqual({ enabled: true });
+      expect(told).toEqual(['second']);
+      expect(logger.error).toHaveBeenCalledTimes(2);
+    });
+
+    it('refuses a change while the file cannot be read, with an error that says nothing of the file, and writes nothing', async () => {
+      const { store, filePath, unlock } = locked({ debounceMs: 1 });
+
+      expect(() => store.set({ enabled: false })).toThrow(StoreLockedError);
+      expect(() => store.update((doc) => ({ ...doc, enabled: false }))).toThrow(StoreLockedError);
+      try {
+        store.set({ enabled: false });
+      } catch (error) {
+        expect((error as Error).message).not.toMatch(/settings|json|\\|\//i);
+      }
+      expect(await store.flush()).toBe(false);
+      store.flushSync();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      // The program lets go of the file only for this look at it.
+      unlock();
+      expect(readFileSync(filePath, 'utf8')).toBe(SAVED);
+      expect(readdirSync(dir)).toEqual(['settings.json']);
+    });
+
+    it('makes a change on the document that the file holds once it can be read, and writes it: nothing that was kept is lost', async () => {
+      const { store, unlock, filePath } = locked({ debounceMs: 1 });
+      unlock();
+
+      store.update((doc) => ({ ...doc, enabled: false, extra: 1 }) as Doc);
+      expect(await store.flush()).toBe(true);
+
+      expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ enabled: false, extra: 1 });
+    });
+
+    it('does not put a document that was made from the safe value over a file that can be read by now: the change is refused, and the next look at the document finds the file', async () => {
+      const clock = vi.spyOn(Date, 'now');
+      try {
+        clock.mockReturnValue(1_000_000);
+        const { store, unlock, filePath } = locked({ debounceMs: 1 });
+        const stale = store.get();
+        expect(stale).toEqual({ enabled: false, safe: true });
+
+        // The program lets go of the file, and the next try is due, between the look at the document and the change that is made from what it showed.
+        unlock();
+        clock.mockReturnValue(1_000_300);
+        expect(() => store.set({ ...stale, enabled: true, safe: false })).toThrow(StoreLockedError);
+        expect(await store.flush()).toBe(false);
+        expect(readFileSync(filePath, 'utf8')).toBe(SAVED);
+
+        expect(store.get()).toEqual({ enabled: true });
+        expect(store.isReady()).toBe(true);
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('does not read the file again within a quarter of a second of the last try, and reads it again after it', () => {
+      const clock = vi.spyOn(Date, 'now');
+      try {
+        clock.mockReturnValue(1_000_000);
+        const { store, unlock } = locked();
+        const reads = (): number => fault.locked.reads;
+        const afterStart = reads();
+
+        store.get();
+        expect(reads()).toBe(afterStart - 1);
+        store.get();
+        store.isReady();
+        clock.mockReturnValue(1_000_200);
+        store.get();
+        expect(reads()).toBe(afterStart - 1);
+
+        clock.mockReturnValue(1_000_300);
+        store.get();
+        expect(reads()).toBe(afterStart - 2);
+
+        unlock();
+        clock.mockReturnValue(1_000_700);
+        expect(store.get()).toEqual({ enabled: true });
+      } finally {
+        clock.mockRestore();
+      }
+    });
+
+    it('puts aside a file that it reads and cannot take for the document, as it does at the start, and goes on with the defaults', () => {
+      const { store, unlock, filePath } = locked();
+      writeFileSync(filePath, '{ not json');
+      unlock();
+
+      expect(store.get()).toEqual({ enabled: false });
+      expect(readdirSync(dir).some((name) => name.startsWith('settings.json.corrupt-'))).toBe(true);
     });
   });
 

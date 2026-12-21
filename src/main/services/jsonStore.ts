@@ -3,11 +3,17 @@ import { rename, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
+import { StoreLockedError } from '@shared/storeLocked';
 
 export interface JsonStoreOptions<T> {
   filePath: string;
   /** Value used when the file is missing or unreadable. */
   defaults: () => T;
+  /**
+   * The value that stands for the document while its file is there and cannot be read (a program has it open): it should be the safe one (the document with its restrictions on, with no
+   * spending to be had), for the defaults are the document of a user who has kept nothing. Without it the defaults. A change is refused while it stands (`StoreLockedError`).
+   */
+  locked?: () => T;
   /** Optional validator/migrator. Throw to reject the stored value. */
   parse?: (raw: unknown) => T;
   /** Delay before a change is written to disk. Default 200 ms. */
@@ -68,11 +74,23 @@ function readWithRetry(path: string): string {
   }
 }
 
+/** The shortest time between two tries to read a file that could not be read: `get` is asked a great many times, and a lock lasts a moment. */
+const RECOVERY_MS = 250;
+
+/** What reading the file of the document comes to: the document, or that the file is there and cannot be read now (with why). */
+type Loaded<T> =
+  | { readonly state: 'value'; readonly value: T }
+  | { readonly state: 'locked'; readonly error: unknown };
+
 /**
  * Small persistent JSON document: synchronous reads, debounced atomic writes.
  * Windows (antivirus, OneDrive) can briefly lock files, so renames are retried.
  * A write that fails is told (`flush` says whether what was changed is on disk) and is not forgotten: the change stays
  * pending, is written again after a while, and at the end of the process.
+ *
+ * A file that cannot be read at the start (a program has it open) is not a document that is empty: until it can be read the document is `locked` (what stands for it is
+ * `options.locked`, which should be the safe value, and a change throws `StoreLockedError`), and it is read again when it is asked for, at most every quarter of a second, so that a
+ * lock that lasts a moment is a moment of a safe document and not a session of one that has lost what the user kept (c-adv 095539 F1).
  */
 export class JsonStore<T> {
   private value: T;
@@ -81,8 +99,10 @@ export class JsonStore<T> {
   /** Goes up at every change. The file holds `persisted` of it; what is above that is waiting to be written. */
   private version = 0;
   private persisted = 0;
-  /** The file was there and could not be read at the start (a program had it open): it is left as it is, and nothing is written to it by this run. */
-  private unreadable = false;
+  /** The file was there and could not be read (a program had it open): it is left as it is, nothing is written to it, and it is read again when it is needed. */
+  private locked = false;
+  private lastTry = 0;
+  private readonly recoveredListeners = new Set<(value: T, previous: T) => void>();
   /** How many writes failed one after the other. */
   private failures = 0;
   private readonly debounceMs: number;
@@ -93,21 +113,55 @@ export class JsonStore<T> {
     this.debounceMs = options.debounceMs ?? 200;
     this.retryMs = options.retryMs ?? 5_000;
     this.logger = options.logger ?? silentLogger;
-    this.value = this.load();
+    const loaded = this.read(true);
+    if (loaded.state === 'value') {
+      this.value = loaded.value;
+    } else {
+      this.locked = true;
+      this.value = this.safe();
+      this.logger.error(
+        'JsonStore: the file cannot be read, so it is left as it is and nothing is saved to it until it can be',
+        basename(options.filePath),
+        failureForLog(loaded.error),
+      );
+    }
   }
 
   get(): T {
+    this.recover();
     return this.value;
   }
 
-  /** Replaces the value and schedules a write. */
+  /** Whether the document is the file's: false while the file cannot be read, when the document is the safe value and cannot be changed. */
+  isReady(): boolean {
+    this.recover();
+    return !this.locked;
+  }
+
+  /**
+   * Tells what holds the document, when the file that could not be read has been read: the document that it holds, and the safe value that stood for it (what was begun on that, a
+   * timer that was not armed, a setting that was applied, is to be done again). It is told from the call that found the file readable.
+   */
+  onRecovered(listener: (value: T, previous: T) => void): () => void {
+    this.recoveredListeners.add(listener);
+    return () => {
+      this.recoveredListeners.delete(listener);
+    };
+  }
+
+  /**
+   * Replaces the value and schedules a write. Throws `StoreLockedError` while the file cannot be read. The file is not read again here: `next` was made from the document as it was when it was last asked
+   * for, and when that was the safe value it must not be put over what the file holds, which a try that finds the file readable now would do (`update` reads it again first, and mutates what it holds).
+   */
   set(next: T): void {
+    if (this.locked) throw new StoreLockedError();
     this.value = next;
     this.changed();
   }
 
-  /** Mutates in place (or returns a replacement) and schedules a write. */
+  /** Mutates in place (or returns a replacement) and schedules a write. Throws `StoreLockedError` while the file cannot be read. */
   update(mutate: (current: T) => T | void): T {
+    this.mustBeReadable();
     const result = mutate(this.value);
     if (result !== undefined) this.value = result;
     this.changed();
@@ -123,7 +177,8 @@ export class JsonStore<T> {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (this.unreadable) return false;
+    // What cannot be changed has nothing to write: a file that cannot be read is not written over, and it is not read here (the changes that need it do that).
+    if (this.locked) return false;
     const target = this.version;
     this.writing = this.writing
       .then(() => this.write())
@@ -154,7 +209,7 @@ export class JsonStore<T> {
       clearTimeout(this.timer);
       this.timer = null;
     }
-    if (this.unreadable || this.persisted >= this.version) return;
+    if (this.locked || this.persisted >= this.version) return;
     const version = this.version;
     const { filePath } = this.options;
     const temp = `${filePath}.exit.tmp`;
@@ -188,33 +243,65 @@ export class JsonStore<T> {
     this.timer.unref();
   }
 
-  private load(): T {
-    const { filePath, defaults, parse } = this.options;
-    if (!existsSync(filePath)) return defaults();
-    let text: string;
-    try {
-      text = readWithRetry(filePath);
-    } catch (error) {
-      const code = (error as NodeJS.ErrnoException).code ?? '';
-      if (code === 'ENOENT') return defaults();
-      if (INACCESSIBLE.has(code)) {
-        // The file is there and cannot be read now (a program has it open, or the user may not read it): it is not known to be bad, so it is left where it
-        // is and is not written over while it cannot be read. This run goes on with the defaults and saves nothing to it; the next start reads the file.
-        this.unreadable = true;
+  /** What stands for the document while its file cannot be read. */
+  private safe(): T {
+    return (this.options.locked ?? this.options.defaults)();
+  }
+
+  /** The file is read again when it could not be, if it was not tried a moment ago: what was read is the document, the safe value is no more, and who holds it is told. */
+  private recover(): void {
+    if (!this.locked) return;
+    const now = Date.now();
+    if (now - this.lastTry < RECOVERY_MS) return;
+    this.lastTry = now;
+    const loaded = this.read(false);
+    if (loaded.state === 'locked') return;
+    const previous = this.value;
+    this.value = loaded.value;
+    this.locked = false;
+    this.version = 0;
+    this.persisted = 0;
+    this.failures = 0;
+    this.logger.info('JsonStore: the file can be read again', basename(this.options.filePath));
+    for (const listener of [...this.recoveredListeners]) {
+      try {
+        listener(loaded.value, previous);
+      } catch (error) {
         this.logger.error(
-          'JsonStore: the file cannot be read, so it is left as it is and nothing is saved to it',
-          basename(filePath),
+          'JsonStore: what was told that the file was read failed',
           failureForLog(error),
         );
-        return defaults();
       }
-      return this.startedAgain(error);
+    }
+  }
+
+  private mustBeReadable(): void {
+    this.recover();
+    if (this.locked) throw new StoreLockedError();
+  }
+
+  /**
+   * Reads the file: the document (the defaults when there is none, and when the file is bad and is put aside), or that the file is there and cannot be read now (a program has it
+   * open, or the user may not read it): it is not known to be bad, so it is left where it is and is not written over while it cannot be read. `retry` is for the start, which waits for a
+   * program to let go of it (half a second at the most); a later try is made once.
+   */
+  private read(retry: boolean): Loaded<T> {
+    const { filePath, defaults, parse } = this.options;
+    if (!existsSync(filePath)) return { state: 'value', value: defaults() };
+    let text: string;
+    try {
+      text = retry ? readWithRetry(filePath) : readFileSync(filePath, 'utf8');
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code ?? '';
+      if (code === 'ENOENT') return { state: 'value', value: defaults() };
+      if (INACCESSIBLE.has(code)) return { state: 'locked', error };
+      return { state: 'value', value: this.startedAgain(error) };
     }
     try {
       const raw: unknown = JSON.parse(text);
-      return parse ? parse(raw) : (raw as T);
+      return { state: 'value', value: parse ? parse(raw) : (raw as T) };
     } catch (error) {
-      return this.startedAgain(error);
+      return { state: 'value', value: this.startedAgain(error) };
     }
   }
 

@@ -1,4 +1,5 @@
 import type { CommandResult, NoteItem, NotesCard } from '@shared/cards';
+import { StoreLockedError } from '@shared/storeLocked';
 import { matchLeadingVerb, stripArticles } from '../text';
 import {
   defineCommand,
@@ -314,7 +315,26 @@ function addNote(text: string, ctx: RunContext): CommandResult {
       failed: true,
     };
   }
-  const note = ctx.services.notes.add(text);
+  let note: NoteItem;
+  try {
+    note = ctx.services.notes.add(text);
+  } catch (error) {
+    // A file of notes that another program holds cannot be written (`StoreLockedError`): the note was not saved, and it is not said to be (c-cor 042713 F3).
+    if (!(error instanceof StoreLockedError)) throw error;
+    return {
+      cards: [
+        statusCard(ctx, {
+          tone: 'error',
+          icon: 'note',
+          title: 'That note was not saved',
+          detail: 'The file of your notes is in use by another program. Try again in a moment.',
+        }),
+      ],
+      speech: 'That note was not saved.',
+      autoCloseMs: 4000,
+      failed: true,
+    };
+  }
   return {
     cards: [
       statusCard(ctx, {

@@ -1777,6 +1777,14 @@ You need the cloud model of AI-01 step 7 (any OpenAI-compatible key) next to "Qu
    added. Point it at one that answers 500 or 503 (a service that is down): the answer fails and one request is added. Write down what **Refresh** shows after the network was off:
    how Windows words a connection that could not be made may differ from what Beekeeper knows as such, and a request that is
    counted for it is the known limit (the estimate errs on the side of counting).
+8. A file that another program holds is not a file that holds nothing. Write `5` as the limit, quit Beekeeper and, in a PowerShell window that you leave open, hold the count:
+   `$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\usage.json", 'Open', 'Read', 'None')`. Start Beekeeper and ask the cloud model a question: the card reads "What was spent this month cannot be
+   read right now (its file is in use by another program), so no model in the cloud is used until it can be. A model on this PC still works.", a model on this PC answers, and nothing was sent to the
+   cloud. In PowerShell run `$h.Close()` and ask again: the cloud model answers, and **Refresh** shows the count of before. Do the same with `settings.json` (with **Save conversation history** on and
+   **Keep questions on this PC** off, if you have set them so): Beekeeper starts with Read-only mode on, no history saved and the questions on this PC; a change in Settings says that the file is in use and that nothing was saved; after `$h.Close()` your own
+   settings are back within a moment. Write down how long the lock lasted and whether the Settings window showed them again without being opened anew. In the menu of the tray, with `settings.json` held, untick
+   **Start with Windows**: the box goes back to ticked, and `%APPDATA%\Beekeeper\logs\main.log` says "The setting could not be saved". With `notes.json` held, say `take a note buy milk`: the card says
+   "That note was not saved" and the list of notes has no new note; let go of the file and say it again: it is saved with the notes that were there.
 
 ### AI-11: Custom AI instructions and personalities
 

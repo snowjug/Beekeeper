@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { HistoryEntry } from '@shared/cards';
 import type { Logger } from '@shared/logger';
+import { StoreLockedError } from '@shared/storeLocked';
 import type { HistoryService } from '../commands/types';
 import { JsonStore } from './jsonStore';
 
@@ -97,10 +98,15 @@ export class HistoryServiceImpl implements HistoryService {
       commandId: entry.commandId,
       summary: entry.summary.trim().slice(0, MAX_SUMMARY_LENGTH),
     };
-    this.store.update((file) => ({
-      ...file,
-      entries: [created, ...file.entries].slice(0, MAX_HISTORY_ENTRIES),
-    }));
+    try {
+      this.store.update((file) => ({
+        ...file,
+        entries: [created, ...file.entries].slice(0, MAX_HISTORY_ENTRIES),
+      }));
+    } catch (error) {
+      // A history that cannot be kept now (its file is in use) is dropped: it is no reason for the request that it is of to fail.
+      if (!(error instanceof StoreLockedError)) throw error;
+    }
     return { ...created };
   }
 

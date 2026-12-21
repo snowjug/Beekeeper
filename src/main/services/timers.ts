@@ -151,6 +151,10 @@ export class TimersServiceImpl implements TimersService {
     this.clearTimer = options.clearTimer ?? defaultClearTimer;
     this.newId = options.newId ?? randomUUID;
     this.logger = options.logger ?? silentLogger;
+    // The timers that the file holds are armed when it can be read, after a start that could not: nothing was armed from the safe document, which has none.
+    this.store.onRecovered(() => {
+      this.start();
+    });
   }
 
   startTimer(options: { durationMs: number; label?: string }): TimerRecord {

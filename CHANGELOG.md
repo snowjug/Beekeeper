@@ -344,6 +344,15 @@ All notable changes to Beekeeper are documented here. The format follows
   buttons of its cards write; the page said "Beekeeper neither reads nor writes it" beside an Edit button that worked. They now say that the page lists, edits and forgets what was kept
   before, as you ask, with the switch off and with read-only mode on (a private session refuses it), that the assistant has no edit, and that the page says "The assistant neither reads
   nor writes it". A test holds that every channel of the memory is named in SECURITY.md, and a check of ME-10 on Windows (step 12) tries the page with the switch off and read-only mode on.
+- **A file that another program holds is read again, and until it can be read nothing is taken for what you kept.** The run went on with the defaults for the
+  whole session when a file was held for more than half a second at the start (an antivirus, a backup, OneDrive): the settings were the defaults, with the restrictions that
+  you had kept off (read-only mode, no history, the questions kept on this PC), a note or a timer was said to be saved and was not, and what was spent this month was forgotten, so that a
+  limit on spending did not hold. Until the file can be read the settings are the safe ones (read-only mode on, no history, the questions on this PC), the count of what was spent lets no
+  model in the cloud in while a limit is set (the message says that the file is in use, and a model on this PC still works), and a change to a note, a timer, a key or a setting
+  is refused with an error that says that the file is in use and that nothing was saved: a history entry or a count that cannot be kept is dropped, and the request that it was of goes on; a note
+  that cannot be saved says "That note was not saved" and no longer "Note saved". The file is read
+  again whenever the document is asked for, at most four times a second: when it can be read the document is the file's, the settings are applied again (and the windows told), and the
+  timers that it holds are armed. The choice "Start with Windows" in the menu of the tray, when the settings cannot be written, is written down and the box goes back to what is kept.
 - **A stop said in Hindi or Hinglish as the answer to a question of a task is a stop.** `रुको`, `बस करो`, `चुप हो जाओ`, `chup ho jao`, `ruko` and
   `रहने दो`, said after **Answer by voice**, were taken for the answer (the task was told `The user answered: "रुको"`) and nothing stopped, though
   the commands run the same words as a stop. The bar and the commands now read one list of those words, and a stop is one of them with, beside it, the

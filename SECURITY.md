@@ -103,8 +103,13 @@ architecture is built around "renderers cannot do anything the main process has 
   Every write is made whole to a file of its own and put in place by a rename that is tried again while Windows or an antivirus has the old file open. The
   write at the end of the program is a file of its own as well (`<file>.exit.tmp`): a disk that fills up leaves the file that was there, and an older save that is
   still under way cannot put its value over the last one (when a program kept its temporary file from being taken away, the last value is written again after
-  it). A file that cannot be read at the start (another program holds it for more than half a second) is not taken for a bad one and is not written over: the run
-  goes on with the defaults and saves nothing to it, and the next start reads it; a bad file that cannot be put aside or removed no longer ends the start.
+  it). A file that cannot be read (another program holds it: at the start for more than half a second) is not taken for a bad one, is not written over, and is not taken for a
+  document that holds nothing: until it can be read what stands for the document fails closed (the settings have read-only mode on, no history kept and the questions kept on this
+  PC, since nothing that you chose is known of them; the count of what was spent lets no model in the cloud in while a limit is set, and a model on this PC is let in; the notes, the
+  timers and the keys are empty), a change to it is refused with an error and is never said to be saved (a history entry or a count that cannot be kept is dropped, and the request that it
+  was of goes on), and the file is read again whenever the document is asked for, at most four times a second, so that a lock that lasts a moment is a moment of a safe document and not a
+  session of one that has lost what you kept: when the file can be read the document is the file's, the settings are applied again and the timers that it holds are armed. A bad file
+  that cannot be put aside or removed no longer ends the start.
 - **Each window is given only the part of the settings that its page reads.** The settings hold your standing instructions,
   the addresses of the models, the allow-list of Guardian, the place of the weather and your folders, and only the Settings
   window is given all of it. Every other window (the bar, Circle, Capture Studio, the first-run tour and the rest) is given

@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { NotesCard, StatusCard } from '@shared/cards';
+import { StoreLockedError } from '@shared/storeLocked';
 import { notesCommand } from '@main/commands/productivity/notes';
 import { normalizeInput } from '@main/commands/text';
 import { MAX_NOTE_LENGTH } from '@main/services/notes';
@@ -69,6 +70,34 @@ describe('adding notes', () => {
     const kept = await execute(h, notesCommand, `take a note ${'x'.repeat(MAX_NOTE_LENGTH)}`);
     expect(kept.failed).toBeUndefined();
     expect(h.notes.list().notes[0]?.text).toHaveLength(MAX_NOTE_LENGTH);
+  });
+
+  it('does not say that a note was saved when the file of the notes is held by another program, and says what happened (c-cor 042713 F3)', async () => {
+    const h = createHarness();
+    vi.spyOn(h.notes, 'add').mockImplementation(() => {
+      throw new StoreLockedError();
+    });
+
+    const result = await execute(h, notesCommand, 'take a note buy milk');
+
+    expect(result.failed).toBe(true);
+    expect(result.speech).toBe('That note was not saved.');
+    expect(statusOf(result.cards[0])).toMatchObject({
+      tone: 'error',
+      title: 'That note was not saved',
+      detail: 'The file of your notes is in use by another program. Try again in a moment.',
+    });
+  });
+
+  it('does not hide another failure of the notes behind that message', async () => {
+    const h = createHarness();
+    vi.spyOn(h.notes, 'add').mockImplementation(() => {
+      throw new Error('the disk is full');
+    });
+
+    await expect(execute(h, notesCommand, 'take a note buy milk')).rejects.toThrow(
+      'the disk is full',
+    );
   });
 });
 

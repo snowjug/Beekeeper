@@ -18,6 +18,21 @@ export interface SettingsStoreOptions {
   retryMs?: number;
 }
 
+/**
+ * The settings that stand for a file that cannot be read now (a program has it open): nothing that the user kept is known, so what restricts is on until the file can be read (read-only
+ * mode, no history, the questions kept on this PC), and everything that is off by default is off. They cannot be changed (`StoreLockedError`), and they are replaced by the settings that the
+ * file holds, and the listeners are told, as soon as it can be read (c-adv 095539 F1).
+ */
+export function lockedSettings(): Settings {
+  const settings = structuredClone(DEFAULT_SETTINGS);
+  return {
+    ...settings,
+    guardian: { ...settings.guardian, readOnly: true },
+    privacy: { ...settings.privacy, saveHistory: false },
+    ai: { ...settings.ai, localOnly: true },
+  };
+}
+
 /** Validated, persisted settings with change notifications ("apply live without restart"). */
 export class SettingsStore {
   private readonly store: JsonStore<Settings>;
@@ -27,11 +42,14 @@ export class SettingsStore {
     this.store = new JsonStore<Settings>({
       filePath: options.filePath,
       defaults: () => structuredClone(DEFAULT_SETTINGS),
+      locked: lockedSettings,
       parse: parseStoredSettings,
       logger: options.logger ?? silentLogger,
       ...(options.debounceMs === undefined ? {} : { debounceMs: options.debounceMs }),
       ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     });
+    // What was applied from the settings that stood for the file is applied again from the file's own.
+    this.store.onRecovered((next, previous) => this.notify(next, previous));
   }
 
   get(): Settings {
@@ -73,6 +91,10 @@ export class SettingsStore {
   private commit(next: Settings, previous: Settings): void {
     if (JSON.stringify(next) === JSON.stringify(previous)) return;
     this.store.set(next);
+    this.notify(next, previous);
+  }
+
+  private notify(next: Settings, previous: Settings): void {
     for (const listener of this.listeners) {
       try {
         listener(next, previous);

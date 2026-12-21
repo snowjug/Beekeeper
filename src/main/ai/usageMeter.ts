@@ -23,6 +23,7 @@ import {
 } from '@shared/ai/usage';
 import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
+import { StoreLockedError } from '@shared/storeLocked';
 import type { ChatEvent, ChatRequest } from './chat';
 import { AiError, failureMessage } from './errors';
 import { requestForProvider, type RunEvent } from './fallback';
@@ -31,6 +32,8 @@ import { requestForProvider, type RunEvent } from './fallback';
 export interface UsageStore {
   get(): UsageFile;
   update(mutate: (current: UsageFile) => UsageFile | void): UsageFile;
+  /** False while the file of the count cannot be read (a program has it open): what is counted is not known then. A store that has no such state is always ready. */
+  isReady?(): boolean;
 }
 
 export interface UsageMeterDeps {
@@ -97,6 +100,10 @@ function believable(value: number | undefined): number | undefined {
   return whole >= 1 && whole <= MAX_TOKENS ? whole : undefined;
 }
 
+/** What a cloud model is not used for while the count of what was spent cannot be read. */
+const UNKNOWN_SPENDING =
+  'What was spent this month cannot be read right now (its file is in use by another program), so no model in the cloud is used until it can be. A model on this PC still works.';
+
 /** What a request that is being answered is expected to cost, in dollars, until what it used is counted. */
 export interface Reservation {
   readonly usd: number;
@@ -113,7 +120,7 @@ export class UsageMeter {
     this.logger = deps.logger ?? silentLogger;
   }
 
-  /** Adds one request to this month's counts for a provider. */
+  /** Adds one request to this month's counts for a provider. A count that cannot be kept (its file is in use) is dropped: a model in the cloud is not let in then (`assertRoom`), and one on this PC is free. */
   record(info: ProviderInfo, tokens: { inputTokens: number; outputTokens: number }): void {
     const now = this.now();
     const month = monthKeyOf(now);
@@ -127,28 +134,39 @@ export class UsageMeter {
       costUsd: cost ?? 0,
       unpricedRequests: cost === null ? 1 : 0,
     };
-    this.deps.store.update((file) => {
-      const months = { ...file.months };
-      const providers = { ...(months[month] ?? {}) };
-      // An id is the user's own word, and "constructor" is one: an object has a "constructor" of its own that is not a
-      // count, so only what was stored under the id itself is read.
-      const before = Object.hasOwn(providers, info.id) ? providers[info.id] : undefined;
-      providers[info.id] = addUsage(before ?? emptyUsage(), delta);
-      months[month] = providers;
-      return { version: 1, months: pruneMonths(months, now) };
-    });
+    try {
+      this.deps.store.update((file) => {
+        const months = { ...file.months };
+        const providers = { ...(months[month] ?? {}) };
+        // An id is the user's own word, and "constructor" is one: an object has a "constructor" of its own that is not a
+        // count, so only what was stored under the id itself is read.
+        const before = Object.hasOwn(providers, info.id) ? providers[info.id] : undefined;
+        providers[info.id] = addUsage(before ?? emptyUsage(), delta);
+        months[month] = providers;
+        return { version: 1, months: pruneMonths(months, now) };
+      });
+    } catch (error) {
+      if (!(error instanceof StoreLockedError)) throw error;
+      this.logger.warn('A request could not be counted: the file of the count is in use');
+    }
   }
 
   /**
    * Deletes the months that are older than thirteen calendar months, whether or not anything is recorded: called at
    * start-up and once a day, so that old usage does not stay in the file for as long as nothing new is counted. The file
-   * is not written when there is nothing to delete. Returns how many months went.
+   * is not written when there is nothing to delete, nor while it cannot be read. Returns how many months went.
    */
   prune(): number {
-    const before = Object.keys(this.deps.store.get().months).length;
-    const kept = pruneMonths(this.deps.store.get().months, this.now());
-    const dropped = before - Object.keys(kept).length;
-    if (dropped > 0) this.deps.store.update(() => ({ version: 1, months: kept }));
+    const { months } = this.deps.store.get();
+    const kept = pruneMonths(months, this.now());
+    const dropped = Object.keys(months).length - Object.keys(kept).length;
+    if (dropped <= 0) return 0;
+    try {
+      this.deps.store.update(() => ({ version: 1, months: kept }));
+    } catch (error) {
+      if (!(error instanceof StoreLockedError)) throw error;
+      return 0;
+    }
     return dropped;
   }
 
@@ -189,6 +207,10 @@ export class UsageMeter {
   private assertRoom(info: ProviderInfo, expected: number): void {
     const limit = this.deps.limitUsd();
     if (limit === null || info.local) return;
+    // What was spent this month is in a file that cannot be read now: nothing is known of it, and a limit that does not hold is no limit. A model on this PC is free, and still works.
+    if (this.deps.store.isReady?.() === false) {
+      throw new AiError('budget', UNKNOWN_SPENDING);
+    }
     if (info.price === null) {
       throw new AiError('unpriced', failureMessage('unpriced', info.label));
     }

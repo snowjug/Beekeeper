@@ -1,6 +1,7 @@
 import { execFile } from 'node:child_process';
 import { basename, join } from 'node:path';
 import { Menu, nativeImage, Tray, type NativeImage } from 'electron';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { namedWakePhrase } from '@shared/wake/phrase';
 import { parseTaskbarTheme, TASKBAR_THEME_QUERY_ARGS } from './taskbarTheme';
@@ -169,11 +170,24 @@ export class TrayController {
         label: 'Start with Windows',
         type: 'checkbox',
         checked: this.deps.startWithWindows(),
-        click: (item) => actions.setStartWithWindows(item.checked),
+        click: (item) => this.chooseStartWithWindows(item.checked),
       },
       { label: 'Check for updates', click: () => actions.checkForUpdates() },
       { type: 'separator' },
       { label: 'Quit', click: () => actions.quit() },
     ]);
+  }
+
+  /**
+   * The choice is kept when it can be. A settings file that another program has open cannot be written (`StoreLockedError`): the tray is not made to fail for it, and the menu is made
+   * again from what is kept, so that the box is not left ticked for a choice that was not saved.
+   */
+  private chooseStartWithWindows(enabled: boolean): void {
+    try {
+      this.deps.actions.setStartWithWindows(enabled);
+    } catch (error) {
+      this.deps.logger.warn('The setting could not be saved', failureForLog(error));
+      this.refresh();
+    }
   }
 }
