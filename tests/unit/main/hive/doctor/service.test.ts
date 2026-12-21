@@ -553,9 +553,11 @@ describe('the doctor reads, and is switched off or stopped', () => {
       });
     const pending = s.service.diagnose(TASK, signal());
     await vi.waitFor(() => expect(started).toBe(true));
-    s.service.cancelAll();
+    // It tells how many things it ended, which is what the report of a stop says; and a second stop finds nothing to end.
+    expect(s.service.cancelAll()).toBe(1);
     release();
     expect(await pending).toEqual({ ok: false, reason: 'stopped' });
+    expect(s.service.cancelAll()).toBe(0);
     expect(s.service.proposal(TASK, 'f1')?.status).toBe('offered');
   });
 
