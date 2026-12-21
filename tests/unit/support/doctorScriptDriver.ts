@@ -193,24 +193,29 @@ const CASES = [
   '$out.stopNoRecord = Get-StopCodeOf $null',
   '$diskWatch = @{ Provider = "disk"; Ids = @(7, 153) }',
   '$diskRecords = @((New-FakeRecord 153 3 $d1 $null), (New-FakeRecord 153 3 $d2 $null), (New-FakeRecord 153 3 $d3 $null), (New-FakeRecord 7 2 $d1 $null), (New-FakeRecord 99 2 $d1 $null), (New-FakeRecord 7 4 $d1 $null), (New-FakeRecord 7 2 $null $null), (New-FakeRecord 153 "x" $d1 $null))',
-  '$diskLines = Get-EventGroups $diskWatch $diskRecords $false',
+  '$diskLines = Get-EventGroups $diskWatch $diskRecords 1000',
   '$out.groupsType = $diskLines.GetType().Name',
   '$out.groups = @($diskLines)',
-  '$cutLines = Get-EventGroups $diskWatch $diskRecords $true',
+  // The limit is for each id (the log is asked once for each id): the id that has as many records as the limit is cut, and another id of the same provider is not.
+  '$cutLines = Get-EventGroups $diskWatch $diskRecords 4',
   '$out.groupsCut = @($cutLines)',
-  '$emptyLines = Get-EventGroups $diskWatch @() $false',
+  '$emptyLines = Get-EventGroups $diskWatch @() 1000',
   '$out.groupsEmpty = @($emptyLines).Count',
   '$bugWatch = @{ Provider = "Microsoft-Windows-WER-SystemErrorReporting"; Ids = @(1001); StopCodeId = 1001 }',
   '$bugRecords = @((New-FakeRecord 1001 2 $d1 "0x0000000A (0x1)"), (New-FakeRecord 1001 2 $d2 "0x0000000a (0x2)"), (New-FakeRecord 1001 2 $d3 "garbage"), (New-FakeRecord 1001 2 $d3 $null))',
-  '$bugLines = Get-EventGroups $bugWatch $bugRecords $false',
+  '$bugLines = Get-EventGroups $bugWatch $bugRecords 1000',
   '$out.groupsBug = @($bugLines)',
   // A pair that has no stop code never has one, whatever the first value of its records is.
-  '$noCodeLines = Get-EventGroups @{ Provider = "disk"; Ids = @(7) } @((New-FakeRecord 7 2 $d1 "0x00000133")) $false',
+  '$noCodeLines = Get-EventGroups @{ Provider = "disk"; Ids = @(7) } @((New-FakeRecord 7 2 $d1 "0x00000133")) 1000',
   '$out.groupsNoCode = @($noCodeLines)',
   '$manyRecords = @(); foreach ($n in 1..60) { $manyRecords += ,(New-FakeRecord 1001 2 $d1 ("0x{0:x8}" -f $n)) }',
-  '$cappedLines = Get-EventGroups $bugWatch $manyRecords $false',
-  '$out.groupsCapped = @($cappedLines).Count',
-  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:asked = [ordered]@{ keys = @($FilterHashtable.Keys | Sort-Object); log = $FilterHashtable.LogName; provider = $FilterHashtable.ProviderName; ids = @($FilterHashtable.Id); levels = @($FilterHashtable.Level); start = ($FilterHashtable.StartTime -is [DateTime]); max = $MaxEvents }; if ($script:mode -eq "none") { throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new("No events were found that match the specified selection criteria."), "NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand", [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null) }; if ($script:mode -eq "denied") { throw [System.UnauthorizedAccessException]::new("x") }; return @((New-FakeRecord 41 1 $d1 $null), (New-FakeRecord 41 1 $d2 $null)) }',
+  '$cappedLines = Get-EventGroups $bugWatch $manyRecords 1000',
+  '$out.groupsCapped = @($cappedLines)',
+  // What the cap leaves out is not dropped: it is added to the group of the same id and level that has no code (made when there is none), so that the total of the records stays the total.
+  '$mixedRecords = @($manyRecords | Select-Object -First 40) + @((New-FakeRecord 1001 2 $d2 "garbage"), (New-FakeRecord 1001 2 $d2 "garbage"), (New-FakeRecord 1001 2 $d2 "garbage"))',
+  '$mixedLines = Get-EventGroups $bugWatch $mixedRecords 1000',
+  '$out.groupsMixed = @($mixedLines)',
+  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:askedCount = [int]$script:askedCount + 1; $script:asked = [ordered]@{ keys = @($FilterHashtable.Keys | Sort-Object); log = $FilterHashtable.LogName; provider = $FilterHashtable.ProviderName; ids = @($FilterHashtable.Id); levels = @($FilterHashtable.Level); start = ($FilterHashtable.StartTime -is [DateTime]); max = $MaxEvents }; if ($script:mode -eq "none") { throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new("No events were found that match the specified selection criteria."), "NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand", [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null) }; if ($script:mode -eq "denied") { throw [System.UnauthorizedAccessException]::new("x") }; return @((New-FakeRecord 41 1 $d1 $null), (New-FakeRecord 41 1 $d2 $null)) }',
   '$script:mode = "records"',
   '$read = Read-WatchedEvents @{ Provider = "Microsoft-Windows-Kernel-Power"; Ids = @(41) } $d1 50',
   '$out.readCount = @($read).Count',
@@ -220,6 +225,19 @@ const CASES = [
   '$out.readNone = @($none).Count',
   '$script:mode = "denied"',
   'try { [void](Read-WatchedEvents @{ Provider = "disk"; Ids = @(7) } $d1 50); $out.readDenied = "no error" } catch { $out.readDenied = Get-GapCode $_.Exception }',
+  // The log is asked once for each id of a provider, in the order of its row (a noisy id fills its own share of records and no other id's), and the records come back together. The time of the whole
+  // script is looked at between two ids: when it is spent nothing more is asked and the provider is not read (a half of a provider is not what it says that it is).
+  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:idsAsked += ,([string]$FilterHashtable.Id + "/" + [string]$MaxEvents); if ($FilterHashtable.Id -eq 7) { return @((New-FakeRecord 7 2 $d1 $null)) }; if ($FilterHashtable.Id -eq 153) { return @((New-FakeRecord 153 3 $d2 $null), (New-FakeRecord 153 3 $d3 $null)) }; throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new("none"), "NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand", [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null) }',
+  '$script:idsAsked = @()',
+  '$perId = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153, 11) } $d1 50',
+  '$out.perIdAsked = @($script:idsAsked)',
+  '$out.perIdCount = @($perId).Count',
+  '$out.perIdType = $perId.GetType().Name',
+  '$script:idsAsked = @()',
+  '$script:EventsDeadline = [DateTime]::UtcNow.AddMilliseconds(-1)',
+  'try { [void](Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153) } $d1 50); $out.spent = "no error" } catch { $out.spent = Get-GapCode $_.Exception }',
+  '$out.spentAsked = @($script:idsAsked).Count',
+  '$script:EventsDeadline = $null',
   // What starts with Windows (DO-08): the program that a command starts is the file name when that is certain and none otherwise; whether an entry is on comes from the first byte of its approval;
   // and the files of a Startup folder are the files, by name, without desktop.ini. The commands are written here, so that the cases do not depend on the machine that they run on.
   '$progs = [ordered]@{}',
@@ -511,8 +529,12 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
           cut: false,
         },
       ]);
-      // The query that reached its limit says so on every line of it.
-      expect(linesOf(out['groupsCut']).map((line) => line['cut'])).toEqual([true, true]);
+      // The limit is for each id: the id that has as many records as the limit says (153 has four of them, whatever their level) is cut, and the other id of the provider (7 has three) is not.
+      expect(linesOf(out['groupsCut']).map((line) => [line['id'], line['cut']])).toEqual([
+        [153, true],
+        [7, false],
+      ]);
+      expect(linesOf(out['groups']).map((line) => line['cut'])).toEqual([false, false]);
       expect(out['groupsEmpty']).toBe(0);
       // A blue screen is told by its code, and a record with no code at the beginning of its value is a group of its own with none.
       expect(linesOf(out['groupsBug'])).toEqual([
@@ -539,8 +561,40 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       ]);
       // Only the row that has a stop code reads one.
       expect(linesOf(out['groupsNoCode']).map((line) => line['code'])).toEqual([null]);
-      // A provider made to write records with many codes cannot make the reply long.
-      expect(out['groupsCapped']).toBe(32);
+      // A provider made to write records with many codes cannot make the reply long: 32 groups, and the rest is one group with no code (c-adv F6: the groups that were over the cap were dropped, and
+      // a crash history of 40 records was told as 32 blue screens, as if it were complete).
+      const capped = linesOf(out['groupsCapped']);
+      expect(capped).toHaveLength(33);
+      expect(capped.reduce((sum, line) => sum + (line['count'] as number), 0)).toBe(60);
+      expect(capped.filter((line) => line['code'] === null)).toEqual([
+        {
+          provider: 'Microsoft-Windows-WER-SystemErrorReporting',
+          id: 1001,
+          level: 'error',
+          count: 28,
+          days: 1,
+          lastAt: d1,
+          code: null,
+          cut: false,
+        },
+      ]);
+      expect(capped.filter((line) => line['code'] !== null)).toHaveLength(32);
+      // A group with no code that is there is the one that the rest is added to (and never a second one of the same id and level), and the days are the days of both.
+      const mixed = linesOf(out['groupsMixed']);
+      expect(mixed).toHaveLength(32);
+      expect(mixed.reduce((sum, line) => sum + (line['count'] as number), 0)).toBe(43);
+      expect(mixed.filter((line) => line['code'] === null)).toEqual([
+        {
+          provider: 'Microsoft-Windows-WER-SystemErrorReporting',
+          id: 1001,
+          level: 'error',
+          count: 12,
+          days: 2,
+          lastAt: d2,
+          code: null,
+          cut: false,
+        },
+      ]);
       // The one query: the log is the System log, the provider, ids and levels are those of the row and of the table, the start is a time and the limit is the one that was given.
       expect(out['readCount']).toBe(2);
       expect(out['readAsked']).toEqual({
@@ -555,6 +609,13 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       // A provider that wrote none of them gives none (Windows says it as an error that is known by its id), and any other failure is not hidden: the caller tells it by one word.
       expect(out['readNone']).toBe(0);
       expect(out['readDenied']).toBe('denied');
+      // One query for each id, in the order of the row, each for the limit that was given; the records of all of them come back together, as a list that is not unrolled.
+      expect(out['perIdAsked']).toEqual(['7/50', '153/50', '11/50']);
+      expect(out['perIdCount']).toBe(3);
+      expect(out['perIdType']).toMatch(/^List/);
+      // The time of the whole script is spent: nothing is asked, and the provider is one that was not read (told as a time out).
+      expect(out['spent']).toBe('timeout');
+      expect(out['spentAsked']).toBe(0);
     },
   },
   {

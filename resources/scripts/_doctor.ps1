@@ -494,19 +494,25 @@ function Get-StopCodeOf {
   return '0x' + $found.Groups[1].Value.Substring(2).ToLowerInvariant().PadLeft(8, '0')
 }
 
-# The most groups that one provider may give: a provider that is made to write records of many ids or codes cannot make the reply long.
+# The most groups that one provider may give (apart from the group with no code that takes the rest of them, see Get-EventGroups): a provider that is made to write records of many ids or
+# codes cannot make the reply long.
 $script:MaxGroupsPerProvider = 32
 
 # What the records of ONE provider come to, as one line of JSON for each id, level and (for the provider that has one) stop code: how many records, on how many different days of
 # this PC, when the newest was written, and whether the query that made them reached its limit. `$Watch` is a row of the table of doctor-events.ps1: @{ Provider; Ids; StopCodeId }.
-# A record of an id that is not in the row, of a level that is no level, or with no time, is not counted. The lines are returned as a list (never unrolled), the largest group first.
+# The log is asked once for each id of a row (see Read-WatchedEvents), so the limit `$Max` is for each id: an id that has as many records as the limit has been cut (the older ones were
+# not given), and another id of the same row, that has fewer, has not. A record of an id that is not in the row, of a level that is no level, or with no time, is not counted. The lines
+# are returned as a list (never unrolled), the largest group first.
 function Get-EventGroups {
-  param($Watch, $Records, [bool]$Cut)
+  param($Watch, $Records, [int]$Max)
   $groups = @{}
+  $returned = @{}
   foreach ($record in $Records) {
     $id = 0
     try { $id = [int]$record.Id } catch { continue }
     if ($Watch.Ids -notcontains $id) { continue }
+    # What the log gave for this id, whatever the level and the time of the record: it is what the limit was asked of.
+    $returned[[string]$id] = [int]$returned[[string]$id] + 1
     $level = ConvertTo-LevelWord $record.Level
     if ($null -eq $level) { continue }
     $when = $null
@@ -527,27 +533,56 @@ function Get-EventGroups {
   }
   $lines = [System.Collections.Generic.List[string]]::new()
   $ordered = @($groups.Values | Sort-Object -Property @{ Expression = { $_.Total }; Descending = $true }, @{ Expression = { $_.Id } }, @{ Expression = { $_.Level } }, @{ Expression = { [string]$_.Code } })
-  foreach ($group in ($ordered | Select-Object -First $script:MaxGroupsPerProvider)) {
+  $kept = @($ordered | Select-Object -First $script:MaxGroupsPerProvider)
+  if ($ordered.Count -gt $kept.Count) {
+    # What the cap leaves out is not dropped (a crash history with many codes would be told as a smaller one, and as a whole): it is added to the group of the same id and level that has no
+    # code, which is made when there is none, so that the records are all counted and the codes of the smaller groups are not told.
+    $rest = @{}
+    foreach ($group in $kept) { if ($null -eq $group.Code) { $rest[[string]$group.Id + '|' + [string]$group.Level] = $group } }
+    foreach ($group in @($ordered | Select-Object -Skip $script:MaxGroupsPerProvider)) {
+      $key = [string]$group.Id + '|' + [string]$group.Level
+      if (-not $rest.ContainsKey($key)) {
+        $rest[$key] = [pscustomobject]@{ Id = $group.Id; Level = $group.Level; Code = $null; Total = 0; Seen = @{}; Newest = [long]0 }
+        $kept += $rest[$key]
+      }
+      $into = $rest[$key]
+      $into.Total = [int]$into.Total + [int]$group.Total
+      foreach ($day in $group.Seen.Keys) { $into.Seen[$day] = $true }
+      if ([long]$group.Newest -gt [long]$into.Newest) { $into.Newest = [long]$group.Newest }
+    }
+  }
+  foreach ($group in $kept) {
     $codeJson = 'null'
     if ($null -ne $group.Code) { $codeJson = '"' + $group.Code + '"' }
+    $cut = $Max -gt 0 -and [int]$returned[[string]$group.Id] -ge $Max
     $lines.Add('{"provider":"' + $Watch.Provider + '","id":' + [string]$group.Id + ',"level":"' + $group.Level + '","count":' + [string]$group.Total +
-      ',"days":' + [string]$group.Seen.Count + ',"lastAt":' + [string]$group.Newest + ',"code":' + $codeJson + ',"cut":' + (ConvertTo-JsonBool $Cut) + '}')
+      ',"days":' + [string]$group.Seen.Count + ',"lastAt":' + [string]$group.Newest + ',"code":' + $codeJson + ',"cut":' + (ConvertTo-JsonBool $cut) + '}')
   }
   return , $lines
 }
 
-# One query for one provider: the records of its ids in the last days, at the levels that are taken, the newest `$Max` of them at most. A provider that wrote none of them gives
-# none, and that is no failure (Windows says it as an error that is known by its id, never by its text). The one place that asks the log of Windows: the tests of this helper put
-# their own records in its place.
+# The records of ONE provider: the log is asked once for each id of its row, in the order of the row, each time for the records of that id in the last days, at the levels that are taken,
+# the newest `$Max` of them at most. (One query for the whole row gives the newest `$Max` of ALL its ids: a week of one noisy id fills it, and an older bad block or a predicted failure
+# of a quiet id never comes: that provider is told as read all the same.) The records of all the ids come back together, as a list that is not unrolled. An id that wrote none gives none, and
+# that is no failure (Windows says it as an error that is known by its id, never by its text). The time of the whole script (`$script:EventsDeadline`, set by doctor-events.ps1) is looked at
+# before each id: when it is spent nothing more is asked, and the whole provider is one that was not read (a half of a provider is not what it says that it is), told as a time out by the
+# caller. The one place that asks the log of Windows: the tests of this helper put their own records in its place.
 function Read-WatchedEvents {
   param($Watch, [DateTime]$Since, [int]$Max)
-  $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int[]]$Watch.Ids; Level = [int[]]@(1, 2, 3); StartTime = $Since }
-  try {
-    return , @(Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop)
-  } catch {
-    if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return , @() }
-    throw
+  $all = [System.Collections.Generic.List[object]]::new()
+  foreach ($id in $Watch.Ids) {
+    if ($null -ne $script:EventsDeadline -and [DateTime]::UtcNow -gt $script:EventsDeadline) {
+      throw [System.TimeoutException]::new('The time for the system log is spent.')
+    }
+    $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int]$id; Level = [int[]]@(1, 2, 3); StartTime = $Since }
+    try {
+      foreach ($record in @(Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop)) { $all.Add($record) }
+    } catch {
+      if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { continue }
+      throw
+    }
   }
+  return , $all
 }
 
 # ---- What starts with Windows (doctor-startup) ------------------------------------------------------------------------------------------------------------------------------

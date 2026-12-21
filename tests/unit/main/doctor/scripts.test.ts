@@ -23,8 +23,11 @@ import { hostname, networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INTERNET_CHECK_HOST, MAX_ADAPTERS, STARTUP_SOURCES } from '@shared/hive/doctor/readings';
+import { EvidenceBook } from '@shared/hive/doctor/evidence';
 import { WATCHED_PROVIDERS } from '@shared/hive/doctor/events';
 import { KNOWN_STARTUP } from '@shared/hive/doctor/startup';
+import { programName } from '@shared/hive/doctor/text';
+import { analyzeEvents } from '@main/hive/doctor/eventlog';
 import {
   parseEvents,
   parseHealth,
@@ -106,10 +109,10 @@ describe('the scripts of the doctor, as text', () => {
     expect(readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8')).toMatch(
       /^param\(\r?\n {2}\[ValidateRange\(0, 1\)\]\[int\]\$Probe = 0\r?\n\)/m,
     );
-    // The helper of the system log is told how far back to read and how many records to take of each provider, and nothing that names a log, a provider or an id: the table is its own.
-    expect(paramsOf('doctor-events.ps1')).toEqual(['Days', 'MaxPerProvider']);
+    // The helper of the system log is told how far back to read and how many records to take of each id of each provider, and nothing that names a log, a provider or an id: the table is its own.
+    expect(paramsOf('doctor-events.ps1')).toEqual(['Days', 'MaxPerId']);
     expect(readFileSync(join(SCRIPTS, 'doctor-events.ps1'), 'utf8')).toMatch(
-      /^param\(\r?\n {2}\[ValidateRange\(1, 31\)\]\[int\]\$Days = 7,\r?\n {2}\[ValidateRange\(10, 5000\)\]\[int\]\$MaxPerProvider = 1000\r?\n\)/m,
+      /^param\(\r?\n {2}\[ValidateRange\(1, 31\)\]\[int\]\$Days = 7,\r?\n {2}\[ValidateRange\(10, 5000\)\]\[int\]\$MaxPerId = 1000\r?\n\)/m,
     );
     // The helper of the startup entries is told how many entries of a source to tell, and nothing that names a key, a folder or a program: the places are its own table.
     expect(paramsOf('doctor-startup.ps1')).toEqual(['MaxPerSource']);
@@ -576,6 +579,39 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
       expect(dataOf(ran)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
     }, 120_000);
 
+    // c-win F5, c-adv F4 (P2): the helper held a name to 240 digits (120 bytes), and 41 letters of a script that takes three bytes each are 246, so a name that the doctor measures and offers was
+    // refused when it was approved. A name is at most 60 letters of at most four bytes each: 480 digits.
+    it.each([
+      ['41 letters of three bytes each', '\u6e38'.repeat(41)],
+      [
+        'the longest name that the doctor tells: 60 letters of four bytes each',
+        '\u{20000}'.repeat(60),
+      ],
+    ])(
+      'takes the name of a program that the doctor tells as an argument that it understands: %s',
+      async (_what, name) => {
+        expect(programName(name)).toBe(name);
+        const ran = await scriptAsync('doctor-close.ps1', [
+          '-Targets',
+          `4194000:1766318400000:${hexOf(name)}`,
+          '-Mode',
+          'polite',
+        ]);
+        expect(dataOf(ran)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
+      },
+      120_000,
+    );
+
+    it('refuses a name of more than 480 digits as an argument that was not understood', async () => {
+      const ran = await scriptAsync('doctor-close.ps1', [
+        '-Targets',
+        `4194000:1766318400000:${'ab'.repeat(241)}`,
+        '-Mode',
+        'polite',
+      ]);
+      expect(() => dataOf(ran)).toThrow(/targets were not understood/);
+    }, 120_000);
+
     // c-win F1 (P0), c-sec F2: a Process that is only asked for its name and its start holds nothing between two questions, so its id could go to another program after the check
     // and before the act. The script takes hold of each process by a handle first (Get-HeldTarget), and acts only on what it holds.
     it('takes hold of each process by Get-HeldTarget, which opens a handle before it reads anything of the process, and reads nothing of a process itself', () => {
@@ -980,7 +1016,7 @@ function Read-WatchedEvents {
     default { return , @() }
   }
 }`);
-      const ran = eventsRun(copy, ['-MaxPerProvider', '10']);
+      const ran = eventsRun(copy, ['-MaxPerId', '10']);
       expect(ran.stdout).not.toContain('SECRET');
       const reading = readingOf(ran);
       expect(reading.status).toBe('ok');
@@ -1005,6 +1041,102 @@ function Read-WatchedEvents {
       ]);
     }, 120_000);
 
+    // c-win F1 (P1): `-MaxEvents` is the newest N records of the WHOLE filter, so a week of one noisy id (disk 153, corrected hardware errors) filled the limit and an older bad block (disk 7),
+    // a predicted failure (52) or a fatal hardware error never reached the reply, while the provider was told as read. The log is now asked once for each id of a provider.
+    it('says that the limit was reached for the id that reached it and for no other id of the provider: a noisy id does not make its quiet neighbours cut', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  if ($Watch.Provider -eq 'disk') {
+    $noisy = @(); foreach ($n in 1..$Max) { $noisy += ,(Rec 153 3 2 $null) }
+    return , @($noisy + @((Rec 7 2 100 $null)))
+  }
+  return , @()
+}`);
+      const reading = readingOf(eventsRun(copy, ['-MaxPerId', '10']));
+      expect(reading.status).toBe('ok');
+      const groups = reading.status === 'ok' ? reading.data.groups : [];
+      expect(groups.map((group) => [group.id, group.count, group.cut])).toEqual([
+        [153, 10, true],
+        [7, 1, false],
+      ]);
+    }, 120_000);
+
+    it('asks the log once for each id of each provider, in the order of the table, each for the days and the limit that it was given: an id that is noisy fills its own share and no other', () => {
+      const asked = join(home, 'asked-ids.txt');
+      const copy = withRows(`
+function Test-WindowsHere { return $true }
+function Get-WinEvent {
+  [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+  $days = [math]::Round(((Get-Date) - $FilterHashtable.StartTime).TotalDays, 1)
+  [System.IO.File]::AppendAllText($env:BK_ASKED, $FilterHashtable.LogName + ' ' + $FilterHashtable.ProviderName + ' ' + (@($FilterHashtable.Id) -join ',') + ' ' + [string]$MaxEvents + ' ' + [string]$days + ' ' + (@($FilterHashtable.Level) -join ',') + [Environment]::NewLine)
+  throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('none'), 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+}`);
+      const ran = eventsRun(copy, ['-Days', '7', '-MaxPerId', '25'], { BK_ASKED: asked });
+      expect(readingOf(ran)).toMatchObject({
+        status: 'ok',
+        data: { groups: [], unread: [], gaps: [] },
+      });
+      const lines = readFileSync(asked, 'utf8').trim().split(/\r?\n/);
+      expect(lines).toEqual(
+        WATCHED_PROVIDERS.flatMap((watched) =>
+          watched.events.map(
+            (event) => `System ${watched.provider} ${event.id.toString()} 25 7 1,2,3`,
+          ),
+        ),
+      );
+    }, 120_000);
+
+    it('does not tell of a half of a provider: when the time is spent between two ids, the provider and every one after it are unread (told as a time out), and what was read before stands', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Get-WinEvent {
+  [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 7) {
+    $script:EventsDeadline = [DateTime]::UtcNow.AddMilliseconds(-1)
+    return @((Rec 7 2 5 $null))
+  }
+  if ($FilterHashtable.ProviderName -eq 'Microsoft-Windows-Kernel-Power') { return @((Rec 41 1 5 $null)) }
+  throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('none'), 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+}`);
+      const reading = readingOf(eventsRun(copy));
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      // The record of disk 7 that was read is not told: its provider is one that was not read.
+      expect(reading.data.groups.map((group) => [group.provider, group.id])).toEqual([
+        ['Microsoft-Windows-Kernel-Power', 41],
+      ]);
+      const names = WATCHED_PROVIDERS.map((watched) => watched.provider);
+      expect(reading.data.unread).toEqual(names.slice(names.indexOf('disk')));
+      expect(reading.data.gaps).toEqual([{ part: 'system-log', code: 'timeout' }]);
+    }, 120_000);
+
+    // c-adv F6 (P2): the groups over the cap of 32 were dropped and told as nothing, so 40 blue screens of 40 different codes were told as 32, as if that were all of them.
+    it('counts every record when a provider has more groups than the cap: 40 blue screens of 40 codes are told as 40, the ones over the cap as one group with no code', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  if ($Watch.Provider -eq 'Microsoft-Windows-WER-SystemErrorReporting') {
+    $all = @(); foreach ($n in 1..40) { $all += ,(Rec 1001 2 3 ('0x{0:x8}' -f $n)) }
+    return , $all
+  }
+  return , @()
+}`);
+      const reading = readingOf(eventsRun(copy));
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      const bugchecks = reading.data.groups.filter((group) => group.id === 1001);
+      expect(bugchecks.reduce((sum, group) => sum + group.count, 0)).toBe(40);
+      expect(bugchecks.filter((group) => group.code === null)).toHaveLength(1);
+      const finding = analyzeEvents({ events: reading.data, book: new EvidenceBook() }).find(
+        (output) => output.finding.rule === 'ev-bugcheck',
+      )?.finding;
+      expect(finding?.title).toBe('Windows stopped with a blue screen 40 times');
+      expect(finding?.summary).toContain('40 times');
+    }, 120_000);
+
     it('asks each provider once, in the order of the table, for the days and the limit that it was given', () => {
       const asked = join(home, 'asked.txt');
       const copy = withRows(`
@@ -1015,7 +1147,7 @@ function Read-WatchedEvents {
   [System.IO.File]::AppendAllText($env:BK_ASKED, $Watch.Provider + ' ' + [string]$Max + ' ' + [string]$days + ' ' + (($Watch.Ids | ForEach-Object { [string]$_ }) -join ',') + [Environment]::NewLine)
   return , @()
 }`);
-      const ran = eventsRun(copy, ['-Days', '3', '-MaxPerProvider', '25'], { BK_ASKED: asked });
+      const ran = eventsRun(copy, ['-Days', '3', '-MaxPerId', '25'], { BK_ASKED: asked });
       expect(readingOf(ran)).toMatchObject({ status: 'gap' });
       const lines = readFileSync(asked, 'utf8').trim().split(/\r?\n/);
       expect(lines).toEqual(
@@ -1067,8 +1199,8 @@ function Read-WatchedEvents {
       for (const args of [
         ['-Days', '0'],
         ['-Days', '32'],
-        ['-MaxPerProvider', '9'],
-        ['-MaxPerProvider', '5001'],
+        ['-MaxPerId', '9'],
+        ['-MaxPerId', '5001'],
         ['-Log', 'Security'],
       ]) {
         const ran = eventsRun(folder, args);

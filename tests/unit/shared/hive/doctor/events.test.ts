@@ -34,14 +34,27 @@ describe('the table of what the doctor looks for in the system log', () => {
     }
   });
 
-  it('is small: one query a provider is the budget of the check, and no provider is asked for more than its share of ids', () => {
+  it('is small: the log is asked once for each id, which is the budget of the check, and no provider is asked for more than its share of ids', () => {
     expect(WATCHED_PROVIDERS.length).toBeLessThanOrEqual(16);
     for (const watched of WATCHED_PROVIDERS) expect(watched.events.length).toBeLessThanOrEqual(8);
+    expect(watchedPairs().length).toBeLessThanOrEqual(24);
   });
 
   it('has every area, so that no rule is left without a pair that could feed it', () => {
     const areas = new Set(watchedPairs().map((pair) => pair.area));
     expect([...areas].sort()).toEqual([...EVENT_AREAS].sort());
+  });
+
+  // c-win F2 (P1): event 15 is "the device is not ready for access yet" and is no retry; event 51 is an error during a paging operation (what a failing drive or a cable does).
+  it('keeps a drive that is not ready (disk 15) out of the table, and a paging error (disk 51) with the signs of a failing drive and not with the retries', () => {
+    expect(watchedEvent('disk', 15)).toBeUndefined();
+    expect(watchedEvent('disk', 51)).toMatchObject({ area: 'disk' });
+    const idsOf = (area: string) =>
+      watchedPairs()
+        .filter((pair) => pair.area === area)
+        .map((pair) => `${pair.provider}:${pair.id.toString()}`);
+    expect(idsOf('disk')).toEqual(['disk:7', 'disk:11', 'disk:52', 'disk:51', 'Ntfs:55']);
+    expect(idsOf('retries')).toEqual(['disk:153', 'storahci:129', 'stornvme:129']);
   });
 
   it('finds a pair whatever the case of the name of its provider, and none that is not in the table', () => {

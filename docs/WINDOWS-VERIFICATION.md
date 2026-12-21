@@ -1693,12 +1693,17 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
    example **BugCheck**), no blue screen is found and this is a bug of the table: write down the name). A code that is not in the table is told as "I have no words for the stop code 0x...".
 4. Drive and hardware events: they are rare on a good PC, so look at what is there. In Event Viewer, filter the System log by the sources **disk**, **Ntfs**, **storahci**, **stornvme**,
    **Microsoft-Windows-WHEA-Logger**, **Display**, **Microsoft-Windows-Resource-Exhaustion-Detector**, **Microsoft-Windows-Kernel-Processor-Power** and **Microsoft-Windows-WindowsUpdateClient**
-   for the last 7 days (ids in the check: disk 7, 11, 15, 51, 52, 153; Ntfs 55; storahci and stornvme 129; WHEA-Logger 17, 18, 19, 47; Display 4101; Resource-Exhaustion-Detector 2004;
-   Kernel-Processor-Power 37; WindowsUpdateClient 20, 31). For each id and level that is there, the check counts the same number (the count of the check is "N reports"; for the retries and the
+   for the last 7 days (ids in the check: disk 7, 11, 51, 52, 153; Ntfs 55; storahci and stornvme 129; WHEA-Logger 17, 18, 19, 47; Display 4101; Resource-Exhaustion-Detector 2004;
+   Kernel-Processor-Power 37; WindowsUpdateClient 20, 31; disk 15, "the device is not ready for access yet", is not in it: it is what a boot, a card reader or an optical drive writes, and no sign of
+   a drive that retries). For each id and level that is there, the check counts the same number (the count of the check is "N reports"; for the retries and the
    processor held back it goes by days). A PC with a hundred of Kernel-Processor-Power 37 on one day is told nothing, and one with two days of them gets a note, "The firmware held the
-   processor below its full speed".
+   processor below its full speed". Disk 51 ("an error during a paging operation") is one of the signs of a failing drive and is told with disk 7, 11 and 52 as "an error while Windows read or wrote
+   its paging file". The log is asked once for each id (at most 1000 records of each), so a week of one noisy id of a provider does not hide an older, rarer one of the same provider: on a PC that
+   has both a hundred and more of disk 153 and one disk 7 from the first day of the week, Event Viewer shows the 7 and so does the check.
 5. Ask on a PC with a very big System log (a server, or a PC that was never cleared): the check ends in well under a minute; if a provider took too long it is said ("Could not read: the system log (it
-   took too long)") and what was read is told, and the area of that provider is not called quiet.
+   took too long)") and what was read is told, and the area of that provider is not called quiet. When one provider of an area could not be read and another of it did count something
+   (the disk was read and Ntfs was not, for one), what was counted is told as "at least", with the provider that was not read named ("could not be read, so there may be more"); the area is never
+   told as "none" while a provider of it was not read.
 6. Run Event Viewer > Clear Log on a test PC, restart, ask again: none in the last 7 days is "nothing that I recognise ...", and the check says that it did not read the Application log.
 7. Settings > Guardian > Audit log (Refresh): the entry reads "Check the system log of this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing
    was read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only).
