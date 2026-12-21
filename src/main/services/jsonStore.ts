@@ -23,6 +23,19 @@ export interface JsonStoreOptions<T> {
   logger?: Logger;
 }
 
+/**
+ * A clear of private data was made, and a copy of it that the end of the process left (`<file>.exit.tmp`, see `JsonStore.assertNoExitSnapshot`) is still on the disk, because a program has it open.
+ * The words are the ones that the page shows for an error, and they say what is left and where, in no more than the page shows of one.
+ */
+export class ExitCopyLeftError extends Error {
+  constructor(what: string, file: string) {
+    super(
+      `Your ${what} were cleared, but a copy of them that Beekeeper made when it last closed is still on your disk: ${file} is in use by another program. Close that program, and clear again.`,
+    );
+    this.name = 'ExitCopyLeftError';
+  }
+}
+
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
 /** What a read is tried again for at the start, a moment later: a program has the file open, or the user may not read it. Any other failure but a missing file leaves the file as it is as well, but is not waited for (`read`). */
 const INACCESSIBLE = new Set([...RETRYABLE, 'EAGAIN', 'EMFILE', 'ENFILE']);
@@ -52,12 +65,19 @@ function renameSyncWithRetry(from: string, to: string): void {
   }
 }
 
-/** Removes a file that is of no use, and does not mind when it cannot be (it is a temporary file: it is not there, or a program has it). */
-function discard(path: string): void {
+/**
+ * Removes a file that is of no use, and does not mind when it cannot be (it is a temporary file: a program has it). Says why it could not, and null when it is gone. What says that a file is
+ * gone is the removal itself, and not a look at it: a file that a program has open exclusively is refused a look as well, and `existsSync` takes it for a file that is not there (see `read`). So the
+ * file is gone when the removal did not fail, or failed because it is not there (`ENOENT`, and `ENOTDIR` when a folder on its path is a file), and it is there when it failed for any other reason.
+ */
+function discard(path: string): unknown {
   try {
     rmSync(path, { force: true });
-  } catch {
+    return null;
+  } catch (error) {
     // Left where it is: it is replaced the next time that a write is made.
+    const code = (error as NodeJS.ErrnoException).code;
+    return code === 'ENOENT' || code === 'ENOTDIR' ? null : error;
   }
 }
 
@@ -105,6 +125,8 @@ export class JsonStore<T> {
   private readonly recoveredListeners = new Set<(value: T, previous: T) => void>();
   /** How many writes failed one after the other. */
   private failures = 0;
+  /** The copy that the end of the process left could not be taken away the last time that it was tried: that is told once, and so is that it is gone. */
+  private exitCopyStuck = false;
   private readonly debounceMs: number;
   private readonly retryMs: number;
   private readonly logger: Logger;
@@ -125,6 +147,7 @@ export class JsonStore<T> {
         failureForLog(loaded.error),
       );
     }
+    this.dropExitSnapshot();
   }
 
   get(): T {
@@ -230,12 +253,46 @@ export class JsonStore<T> {
       this.persisted = version;
     } catch (error) {
       this.logger.error('JsonStore sync write failed', basename(filePath), failureForLog(error));
-      discard(temp);
+      this.dropExitSnapshot();
     }
   }
 
   private serialize(): string {
     return `${JSON.stringify(this.value, null, 2)}\n`;
+  }
+
+  /**
+   * For what clears private data (the notes, the history): takes away the copy that the end of the process left, and throws `ExitCopyLeftError` when it cannot be taken away (a program has it
+   * open), so that a clear does not say that the text of the user is gone while a copy of it is on the disk (c-win 43b1c0d F2).
+   */
+  assertNoExitSnapshot(what: string): void {
+    if (!this.dropExitSnapshot()) {
+      throw new ExitCopyLeftError(what, `${basename(this.options.filePath)}.exit.tmp`);
+    }
+  }
+
+  /**
+   * Takes away the copy of the document that the end of the process made and could not put in place (`<file>.exit.tmp`: a program had the file or the copy open, and the copy could not be removed
+   * either). It holds the document as it was at that end, which is the plaintext of what the user may have cleared since, and nothing reads it (it is not known to be newer than the file, and
+   * what is read from it could bring back what was cleared). It is taken away when the process starts and after every write that puts the document in place, and when a clear asks.
+   * Says whether none is left.
+   */
+  private dropExitSnapshot(): boolean {
+    const stuck = discard(`${this.options.filePath}.exit.tmp`);
+    if (stuck !== null && !this.exitCopyStuck) {
+      this.logger.warn(
+        'JsonStore: the copy made at the end of the program could not be taken away, and is tried again',
+        basename(this.options.filePath),
+        failureForLog(stuck),
+      );
+    } else if (stuck === null && this.exitCopyStuck) {
+      this.logger.info(
+        'JsonStore: the copy made at the end of the program is gone',
+        basename(this.options.filePath),
+      );
+    }
+    this.exitCopyStuck = stuck !== null;
+    return stuck === null;
   }
 
   private changed(): void {
@@ -360,6 +417,8 @@ export class JsonStore<T> {
         const newer = this.persisted > version;
         this.persisted = version;
         this.failures = 0;
+        // The document is in place: a copy of it that the end of the process left beside it is of no use, and holds what may have been cleared since.
+        this.dropExitSnapshot();
         if (newer) this.flushSync();
         return;
       } catch (error) {

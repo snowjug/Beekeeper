@@ -2,8 +2,9 @@
  * Clearing what a file that a program has open holds, through the handlers that the pages call (c-cor aa44e55 F6, P1): Settings > Privacy "Clear notes" came back as a success ("Cleared 0 notes")
  * while every note was still on the disk, because the clear counted the notes in the empty document that stands for a file that cannot be read and took "nothing to clear" for its answer. The page is
  * told with an error, in the words of what it asked, that nothing was deleted; the notes, the history, the timers and the count of what was spent are as they were when the program lets go.
+ * And a clear that is made while a copy of the document that the end of the program left cannot be taken away is an error as well, which names the copy (c-win 43b1c0d F2, P1).
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -213,6 +214,36 @@ describe('Clear history, in Settings > Privacy and in the history of the bar, wh
     await expect(call('privacy:clearNotes')).rejects.toThrow('the disk is full');
     await expect(call('assistant:clearHistory')).rejects.toThrow('the disk is full');
   });
+});
+
+describe('Clear notes and Clear history, while a copy that the end of the program left cannot be taken away', () => {
+  it.each([
+    ['notes', 'privacy:clearNotes', 'notes.json', NOTES],
+    ['saved conversations', 'assistant:clearHistory', 'history.json', HISTORY],
+  ])(
+    'are errors that name the copy, within what the page shows of an error, and the %s are cleared all the same',
+    async (what, channel, file, document) => {
+      keep(file, document);
+      // The program that ended before left a copy of the document that it could not put in place and could not take away.
+      writeFileSync(join(dir, `${file}.exit.tmp`), 'the plaintext of what was kept');
+      locks.hold(`${file}.exit.tmp`, ['remove']);
+      const { call, notes, history } = core();
+
+      const error = await call(channel).catch((failure: unknown) => failure);
+
+      expect(error).toBeInstanceOf(Error);
+      const message = (error as Error).message;
+      expect(message).toContain(`Your ${what} were cleared`);
+      expect(message).toMatch(/still on your disk/);
+      expect(message).toContain(`${file}.exit.tmp`);
+      expect(message.length).toBeLessThan(240);
+      expect(notes.list().total + history.list().length).toBe(0);
+
+      locks.release();
+      await expect(call(channel)).resolves.toBe(0);
+      expect(readdirSync(dir)).not.toContain(`${file}.exit.tmp`);
+    },
+  );
 });
 
 describe('Cancelling a timer, from its card, while the file of the timers cannot be read', () => {

@@ -126,6 +126,8 @@ export class HistoryServiceImpl implements HistoryService {
     this.store.assertReadable();
     const count = this.store.get().entries.length;
     if (count > 0) this.store.update((file) => ({ ...file, entries: [] }));
+    // And nothing that was cleared is left in the copy that the end of the program could not put in place: it is told when it is (c-win 43b1c0d F2).
+    this.store.assertNoExitSnapshot('saved conversations');
     return count;
   }
 

@@ -108,6 +108,8 @@ export function createNotesService(options: NotesServiceOptions): NotesService {
       store.assertReadable();
       const count = store.get().notes.length;
       if (count > 0) store.update((file) => ({ ...file, notes: [] }));
+      // And nothing that was cleared is left in the copy that the end of the program could not put in place: it is told when it is (c-win 43b1c0d F2).
+      store.assertNoExitSnapshot('notes');
       return count;
     },
   };
