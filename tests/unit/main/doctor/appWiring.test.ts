@@ -1,0 +1,105 @@
+/**
+ * `app.ts` is the one place where the PC doctor is put into the application, and it is not run by any test: so what it must do is read from the file as it is, and a
+ * line that is taken out (or that is given to nothing) stops the test. The doctor itself, with the readers, the fixes and the tools, is run by `adapters.test.ts`; here is
+ * only that `app.ts` makes it from the right things (the switch of Settings, the folder of the scripts), gives its tools to the Queen, lets the stop and the switch end what
+ * it is doing, and lets go of what it offered to a task that is over.
+ */
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+const APP = join(resolve(__dirname, '..', '..', '..', '..'), 'src/main/app.ts');
+const app = ts.createSourceFile(APP, readFileSync(APP, 'utf8'), ts.ScriptTarget.Latest, true);
+
+function everyNode(node: ts.Node): ts.Node[] {
+  return [node, ...node.getChildren(app).flatMap(everyNode)];
+}
+
+/** What each property of an object is given, as it is written. */
+function properties(object: ts.ObjectLiteralExpression): Record<string, string> {
+  return Object.fromEntries(
+    object.properties
+      .filter(ts.isPropertyAssignment)
+      .map((property) => [property.name.getText(app), property.initializer.getText(app)]),
+  );
+}
+
+/** The objects that are the first argument of every call of this function, as the properties that they give. */
+function givenTo(callee: string): Array<Record<string, string>> {
+  return everyNode(app).flatMap((node) => {
+    if (!ts.isCallExpression(node) || node.expression.getText(app) !== callee) return [];
+    const [first] = node.arguments;
+    return first !== undefined && ts.isObjectLiteralExpression(first) ? [properties(first)] : [];
+  });
+}
+
+/** The function that is the first argument of every call of this function. */
+function callbacksOf(callee: string): ts.FunctionLikeDeclaration[] {
+  return everyNode(app).flatMap((node) => {
+    if (!ts.isCallExpression(node) || node.expression.getText(app) !== callee) return [];
+    const [first] = node.arguments;
+    return first !== undefined && (ts.isArrowFunction(first) || ts.isFunctionExpression(first))
+      ? [first]
+      : [];
+  });
+}
+
+/** The statements `if (condition) statement` in a node, as the condition and the statement are written. */
+function conditions(node: ts.Node): Array<[string, string]> {
+  return everyNode(node).flatMap((inner) =>
+    ts.isIfStatement(inner)
+      ? [[inner.expression.getText(app), inner.thenStatement.getText(app)] as [string, string]]
+      : [],
+  );
+}
+
+describe('app.ts puts the PC doctor in', () => {
+  it('makes it once, from the switch of Settings as it is when it is used, the folder of the scripts, and the processes of this program', () => {
+    const made = givenTo('createDoctor');
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({
+      resourcesDir: 'paths.resourcesDir',
+      enabled: '() => settings.get().doctor.enabled',
+      selfName: "basename(process.execPath, '.exe')",
+    });
+    // The processes of this program are those that it has now, and not those that it had when it was made.
+    expect(made[0]?.['selfPids']).toContain('app.getAppMetrics()');
+    expect(made[0]?.['selfPids']).toContain('process.pid');
+  });
+
+  it('hands its tools to the Queen as one family, and to no other place', () => {
+    const queens = givenTo('createQueen');
+    expect(queens).toHaveLength(1);
+    expect(queens[0]?.['families']).toBe('[doctor.family]');
+  });
+
+  it('lets a stop end what it is doing, as an operation of the stop of its own', () => {
+    const registered = givenTo('stop.register').filter(
+      (operation) => operation['id'] === 'STOP_OPERATIONS.doctor',
+    );
+    expect(registered).toHaveLength(1);
+    expect(registered[0]?.['cancel']).toBe('() => doctor.service.cancelAll()');
+  });
+
+  it('ends what it is doing, and voids what it offered, when it is switched off, and only then', () => {
+    const [change] = callbacksOf('settings.onChange');
+    if (change === undefined) throw new Error('nothing is told of a change of the settings');
+    const found = conditions(change).filter(([, statement]) =>
+      statement.includes('doctor.service.disable()'),
+    );
+    expect(found).toEqual([
+      ['previous.doctor.enabled && !next.doctor.enabled', 'doctor.service.disable();'],
+    ]);
+  });
+
+  it('lets go of what it offered to a task when the task is over, whichever way it ends, and of no other scope', () => {
+    const ends = callbacksOf('queen.manager.onChange');
+    expect(ends).toHaveLength(1);
+    const [end] = ends;
+    if (end === undefined) throw new Error('the manager of the Queen is not watched');
+    expect(conditions(end)).toEqual([
+      ['isTaskFinished(view.state)', 'doctor.service.forget(taskScope(view.id));'],
+    ]);
+  });
+});

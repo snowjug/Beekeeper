@@ -1,0 +1,85 @@
+/**
+ * The readers of the doctor on Windows: a helper script of PowerShell for each, run with the signal of the work that asked, and its reply held to a strict shape
+ * (see `replies.ts`). A reader never throws what the PC said: whatever goes wrong comes back as a gap, told by one word of a closed list.
+ */
+import type { DoctorCollectors } from '../hive/doctor/ports';
+import { type Gap, type GapCode, type GapPart, type Reading } from '@shared/hive/doctor/readings';
+import type { PowerShellRunner, PowerShellScript, ScriptArgs } from '../system/powershell';
+import { SystemError } from '../system/types';
+import { parseHealth, parsePrograms } from './replies';
+
+/** How long the processors and the processes are watched: long enough that a percentage means something, short enough to be waited for. */
+export const SAMPLE_MS = 1000;
+/** The longest that a helper may take (PowerShell takes a while to start, and the first use of a helper compiles what it uses): one that takes longer is stuck. */
+const HEALTH_TIMEOUT_MS = 25_000;
+const PROGRAMS_TIMEOUT_MS = 30_000;
+
+export interface CollectorOptions {
+  runner: PowerShellRunner;
+  now: () => number;
+  /** The process id of this program: the programs that are read leave out what started the helper. */
+  selfPid: number;
+}
+
+const gapOf = (part: GapPart, code: GapCode): { status: 'gap'; gap: Gap } => ({
+  status: 'gap',
+  gap: { part, code },
+});
+
+/** What a failed run of a helper means, in the closed list of why a reading could not be made. */
+export function gapCodeOf(error: unknown): GapCode {
+  if (!(error instanceof SystemError)) return 'failed';
+  switch (error.code) {
+    case 'unsupported':
+      return 'unsupported';
+    case 'timeout':
+      return 'timeout';
+    case 'not-found':
+      return 'unavailable';
+    case 'failed':
+    case 'invalid-argument':
+      return 'failed';
+  }
+}
+
+export function createCollectors(options: CollectorOptions): DoctorCollectors {
+  const { runner, now, selfPid } = options;
+
+  async function read<T>(
+    part: GapPart,
+    script: PowerShellScript,
+    args: ScriptArgs,
+    timeoutMs: number,
+    parse: (data: unknown, at: number) => Reading<T>,
+    signal: AbortSignal,
+  ): Promise<Reading<T>> {
+    if (signal.aborted) return gapOf(part, 'stopped');
+    try {
+      const data = await runner.run(script, args, { signal, timeoutMs });
+      return parse(data, now());
+    } catch (error) {
+      return gapOf(part, signal.aborted ? 'stopped' : gapCodeOf(error));
+    }
+  }
+
+  return {
+    health: (signal) =>
+      read(
+        'health',
+        'doctor-health',
+        { SampleMs: SAMPLE_MS },
+        HEALTH_TIMEOUT_MS,
+        parseHealth,
+        signal,
+      ),
+    programs: (signal) =>
+      read(
+        'programs',
+        'doctor-programs',
+        { SampleMs: SAMPLE_MS, SkipPid: selfPid },
+        PROGRAMS_TIMEOUT_MS,
+        parsePrograms,
+        signal,
+      ),
+  };
+}
