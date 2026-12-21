@@ -3,17 +3,26 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as NodeFs from 'node:fs';
+import type * as NodeFsPromises from 'node:fs/promises';
 import type { Logger } from '@shared/logger';
 
 // c-adv 021346 F1, F2 and F3 (P0), and c-win 013146 F1 (P1): what a store does at the end of the process (it writes its document whole, and an older write that is under
 // way cannot replace it) and at the start of it (a file that a program has open is not taken for a bad one, and never ends the start).
 
-const fault = vi.hoisted(() => ({
-  /** `writeFileSync` leaves the first byte of the document and then fails, as a disk that fills up does. */
-  full: false,
-  /** `readFileSync`, `renameSync` and `rmSync` of a file whose path ends with `ending` fail, as for a file that a program has open, this many times each. */
-  locked: { ending: '', reads: 0, renames: 0, removals: 0 },
-}));
+const fault = vi.hoisted(() => {
+  /** The asynchronous `rename` and `writeFile` that wait, after they said that they were called. */
+  const held: Record<'rename' | 'write', null | { entered: () => void; gate: Promise<void> }> = {
+    rename: null,
+    write: null,
+  };
+  return {
+    /** `writeFileSync` leaves the first byte of the document and then fails, as a disk that fills up does. */
+    full: false,
+    /** `readFileSync`, `renameSync` and `rmSync` of a file whose path ends with `ending` fail, as for a file that a program has open, this many times each. */
+    locked: { ending: '', reads: 0, renames: 0, removals: 0 },
+    held,
+  };
+});
 
 const inUse = (): Error =>
   Object.assign(new Error('the process cannot access the file because it is in use'), {
@@ -55,6 +64,27 @@ vi.mock('node:fs', async (original) => {
   };
 });
 
+vi.mock('node:fs/promises', async (original) => {
+  const fs = await original<typeof NodeFsPromises>();
+  const waiting = async (call: 'rename' | 'write'): Promise<void> => {
+    const held = fault.held[call];
+    if (held === null) return;
+    held.entered();
+    await held.gate;
+  };
+  return {
+    ...fs,
+    writeFile: async (...args: Parameters<typeof fs.writeFile>) => {
+      await waiting('write');
+      return fs.writeFile(...args);
+    },
+    rename: async (...args: Parameters<typeof fs.rename>) => {
+      await waiting('rename');
+      return fs.rename(...args);
+    },
+  };
+});
+
 const { JsonStore } = await import('@main/services/jsonStore');
 
 let dir: string;
@@ -63,11 +93,13 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'beekeeper-store-exit-'));
   fault.full = false;
   fault.locked = { ending: '', reads: 0, renames: 0, removals: 0 };
+  fault.held = { rename: null, write: null };
 });
 
 afterEach(() => {
   fault.full = false;
   fault.locked = { ending: '', reads: 0, renames: 0, removals: 0 };
+  fault.held = { rename: null, write: null };
   rmSync(dir, { recursive: true, force: true });
 });
 
@@ -78,6 +110,26 @@ const spyLogger = () => ({
   warn: vi.fn<Logger['warn']>(),
   error: vi.fn<Logger['error']>(),
 });
+
+/** Makes the next `rename` or `writeFile` of the asynchronous half wait until it is released. */
+function hold(call: 'rename' | 'write') {
+  let entered!: () => void;
+  const inside = new Promise<void>((resolve) => {
+    entered = resolve;
+  });
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  fault.held[call] = { entered, gate };
+  return {
+    inside,
+    release: () => {
+      fault.held[call] = null;
+      release();
+    },
+  };
+}
 
 describe('JsonStore: the write at the end of the process leaves the file whole', () => {
   it('leaves the file that was there as it was when the disk fills up after the write began, and writes the change at the next end of the process (c-adv 021346 F1)', () => {
@@ -136,5 +188,55 @@ describe('JsonStore: the write at the end of the process leaves the file whole',
     expect(logger.error).toHaveBeenCalledOnce();
     expect(readFileSync(filePath, 'utf8')).toBe(before);
     expect(readdirSync(dir)).toEqual(['notes.json']);
+  });
+});
+
+describe('JsonStore: an older write that is under way does not replace the write at the end of the process', () => {
+  it('does not put an older snapshot in place after the end of the process wrote the newer one, when the older one was waiting to be renamed (c-adv 021346 F2, c-win 013146 F1)', async () => {
+    const filePath = join(dir, 'settings.json');
+    const logger = spyLogger();
+    const store = new JsonStore({ filePath, defaults: () => ({ value: 'initial' }), logger });
+    const held = hold('rename');
+    store.set({ value: 'old' });
+    const pending = store.flush();
+    await held.inside;
+    store.set({ value: 'new' });
+    store.flushSync();
+    expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ value: 'new' });
+    held.release();
+    // What the older write was asked for is on disk (in the newer one), and it is not told as a failure.
+    expect(await pending).toBe(true);
+    expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ value: 'new' });
+    expect(logger.error).not.toHaveBeenCalled();
+    expect(readdirSync(dir)).toEqual(['settings.json']);
+  });
+
+  it('does not put an older snapshot in place when it was still being written to its temporary file when the end of the process came', async () => {
+    const filePath = join(dir, 'settings.json');
+    const logger = spyLogger();
+    const store = new JsonStore({ filePath, defaults: () => ({ value: 'initial' }), logger });
+    const held = hold('write');
+    store.set({ value: 'old' });
+    const pending = store.flush();
+    await held.inside;
+    store.set({ value: 'new' });
+    store.flushSync();
+    held.release();
+    expect(await pending).toBe(true);
+    expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ value: 'new' });
+    expect(logger.error).not.toHaveBeenCalled();
+    // The temporary file that the older write made is not left behind.
+    expect(readdirSync(dir)).toEqual(['settings.json']);
+  });
+
+  it('goes on writing as before after the end of the process was written: a change that comes later is written by the next write', async () => {
+    const filePath = join(dir, 'settings.json');
+    const store = new JsonStore({ filePath, defaults: () => ({ value: 'initial' }) });
+    store.set({ value: 'one' });
+    store.flushSync();
+    store.set({ value: 'two' });
+    expect(await store.flush()).toBe(true);
+    expect(JSON.parse(readFileSync(filePath, 'utf8'))).toEqual({ value: 'two' });
+    expect(readdirSync(dir)).toEqual(['settings.json']);
   });
 });

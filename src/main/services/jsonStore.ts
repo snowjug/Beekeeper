@@ -192,7 +192,7 @@ export class JsonStore<T> {
   }
 
   private async write(): Promise<void> {
-    if (this.persisted === this.version) return;
+    if (this.persisted >= this.version) return;
     const { filePath } = this.options;
     const temp = `${filePath}.tmp`;
     // What is written is what the value is now, and it is the file's only when the file has been replaced: a change that comes in while
@@ -202,13 +202,24 @@ export class JsonStore<T> {
     mkdirSync(dirname(filePath), { recursive: true });
     await writeFile(temp, data, 'utf8');
     for (let attempt = 0; ; attempt += 1) {
+      // The end of the process wrote a newer value while this one was written or waited (`flushSync`): this one is of no use, and it must not replace that.
+      if (this.persisted >= version) {
+        discard(temp);
+        this.failures = 0;
+        return;
+      }
       try {
         await rename(temp, filePath);
-        this.persisted = version;
+        this.persisted = Math.max(this.persisted, version);
         this.failures = 0;
         return;
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code ?? '';
+        // The end of the process took the temporary file away to keep this older value from replacing its own, and the file is its.
+        if (code === 'ENOENT' && this.persisted >= version) {
+          this.failures = 0;
+          return;
+        }
         if (!RETRYABLE.has(code) || attempt >= 5) throw error;
         await sleep(40 * (attempt + 1));
       }
