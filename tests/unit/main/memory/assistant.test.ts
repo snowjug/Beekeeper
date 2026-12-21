@@ -5,6 +5,7 @@ import {
   type MemoryItem,
   type MemoryKind,
   type MemoryRefusal,
+  type MemoryRemoval,
   type MemoryResult,
   type MemoryState,
   type MemoryView,
@@ -24,6 +25,8 @@ class FakeStore implements Omit<MemoryStorePort, 'edit'> {
   private = false;
   generation = 0;
   refuse: MemoryRefusal | null = null;
+  /** When it is set, what is forgotten is told with an older copy of the file that could not be removed, as the store tells it. */
+  leftover = false;
   /** When it is set, it runs as a request to keep something is made: another request that is made at the same time gets in before the turn of this one. */
   onRemember: (() => void) | null = null;
   /** When it is set, a change waits for it before it is made, as one that is queued behind another does in the real store. */
@@ -98,7 +101,11 @@ class FakeStore implements Omit<MemoryStorePort, 'edit'> {
     return { ok: true, item: this.add(text, 1, typed) };
   }
 
-  async forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult> {
+  async forget(
+    id: string,
+    version: number,
+    guard?: MemoryGuard,
+  ): Promise<MemoryResult<MemoryRemoval>> {
     this.calls.push(`forget ${id} ${version}`);
     if (this.hold !== null) await this.hold;
     const stopped = guard?.() ?? null;
@@ -110,7 +117,7 @@ class FakeStore implements Omit<MemoryStorePort, 'edit'> {
     if (found.version !== version) return { ok: false, reason: 'stale' };
     this.items = this.items.filter((item) => item.id !== id);
     this.generation += 1;
-    return { ok: true };
+    return this.leftover ? { ok: true, leftover: true } : { ok: true };
   }
 
   forgetAll(): Promise<MemoryResult> {
@@ -376,6 +383,34 @@ describe('MemoryAssistant: forgetting', () => {
     await say('what do you remember');
     await say('forget that');
     expect(store.calls).toEqual(['forget memory-0001 1']);
+  });
+
+  // p5-code-review P1 (CR5-7): a forget that was made while an older copy of the file could not be removed says so, in words that do not repeat what was forgotten, and is a warning
+  // and not a plain success.
+  it('says that an older copy of the file could not be removed yet, when what is forgotten is forgotten all the same', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    store.add('my cat is Mo');
+    store.leftover = true;
+    await say('what do you remember');
+    const forgot = await say('forget number 1');
+    expect(store.items.map((item) => item.text)).toEqual(['I prefer Edge']);
+    const card = statusOf(forgot?.cards ?? []);
+    expect(card.title).toBe('Forgotten, but an older copy is still on this PC');
+    expect(card.tone).toBe('warning');
+    expect(card.detail).toMatch(/another program/i);
+    expect(card.detail).toMatch(/every change|every time/);
+    expect(card.detail).not.toContain('my cat');
+    expect(forgot?.speech).toBe('Forgotten, but an older copy could not be removed yet.');
+  });
+
+  it('says only "Forgotten" when there is no older copy that stays', async () => {
+    const { store, say } = setup();
+    store.add('I prefer Edge');
+    await say('what do you remember');
+    const forgot = await say('forget that');
+    expect(statusOf(forgot?.cards ?? [])).toMatchObject({ title: 'Forgotten', tone: 'success' });
+    expect(forgot?.speech).toBe('Forgotten.');
   });
 
   it('forgets the number of the list that was shown, and not of the memory as it is now', async () => {

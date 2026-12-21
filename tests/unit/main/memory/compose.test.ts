@@ -46,6 +46,8 @@ class FakeFiles implements MemoryFiles {
   /** How many times the files were read and cleaned: what is said to a memory that is off must not do either. */
   reads = 0;
   removals = 0;
+  /** When it is set, removing what a write that was cut off left behind fails, as it does while a program has the temporary file open. */
+  staleError: Error | null = null;
 
   /**
    * When it is set, the next write of the memory fails: before the file was put in place (the old one is still there), or after it (the new
@@ -79,6 +81,7 @@ class FakeFiles implements MemoryFiles {
 
   removeStale(): void {
     this.removals += 1;
+    if (this.staleError !== null) throw this.staleError;
   }
 
   /** Everything that is on the disk, as one text of bytes written one for one, to look for what must not be there. */
@@ -1310,5 +1313,59 @@ describe('the memory as the application puts it together: editing from the page 
       expect(textsOf(memory.store.view()), words).toEqual(['my cat is Mo']);
       expect(files.everything(), words).toBe(kept);
     }
+  });
+});
+
+// p5-code-review P1 (CR5-7): a temporary file that a write that was cut off left behind, and that could not be removed (a program has it open), holds an older memory sealed with the key that
+// is still in place. The answer to a forget, to forgetting all and to an edit says that it is still there, by the channel of the page and by the words of the bar, and is not refused for it.
+describe('the memory as the application puts it together: an older copy of the file that could not be removed', () => {
+  async function withTwo() {
+    const made = world();
+    made.files.staleError = new Error('The file is in use by another program.');
+    made.state.enabled = true;
+    await made.say('remember that my cat is Mo');
+    await made.say('remember that my dog is Bo');
+    const view = (await made.ask('settings', 'memory:view')) as MemoryView;
+    return { ...made, view };
+  }
+
+  it('is said in the answer of the page to a forget, to an edit and to forgetting all, and the changes are made all the same', async () => {
+    const { ask, files, secret, view } = await withTwo();
+    const [dog, cat] = view.items;
+    if (dog === undefined || cat === undefined) throw new Error('two memories were kept');
+    expect(
+      await ask('settings', 'memory:edit', { id: cat.id, version: 1, text: 'my cat is Maya' }),
+    ).toMatchObject({ ok: true, leftover: true, item: { text: 'my cat is Maya' } });
+    expect(await ask('settings', 'memory:forget', { id: dog.id, version: 1 })).toEqual({
+      ok: true,
+      leftover: true,
+    });
+    expect(sealedContent(files, secret).items.map((one) => one.text)).toEqual(['my cat is Maya']);
+    const rest = (await ask('settings', 'memory:view')) as MemoryView;
+    expect(
+      await ask('settings', 'memory:forgetAll', { confirm: true, snapshot: rest.snapshot }),
+    ).toEqual({ ok: true, leftover: true });
+    expect(sealedContent(files, secret).items).toEqual([]);
+  });
+
+  it('is said by the words of the bar, which is a warning and says nothing of what was forgotten', async () => {
+    const { say } = await withTwo();
+    await say('what do you remember');
+    const forgot = await say('forget number 1');
+    expect(statusOf(forgot)).toMatchObject({
+      title: 'Forgotten, but an older copy is still on this PC',
+      tone: 'warning',
+    });
+    expect(JSON.stringify(forgot.cards)).not.toContain('dog');
+  });
+
+  it('is no longer said once it is removed: the next write looks through the folder again and the answer is the plain one', async () => {
+    const { say, ask, files, view } = await withTwo();
+    const [dog] = view.items;
+    files.staleError = null;
+    expect(await ask('settings', 'memory:forget', { id: dog?.id, version: 1 })).toEqual({
+      ok: true,
+    });
+    expect(titleOf(await say('remember that my fish is Finn'))).toBe('Remembered');
   });
 });

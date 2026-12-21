@@ -96,6 +96,16 @@ const STOPPED: Words = {
 /** What is said when the user tells again what is remembered already. */
 const ALREADY: Words = { title: 'I already remember that', speech: 'I already know that.' };
 
+/** What is said of a memory that was forgotten, and of one that was forgotten while an older copy of the file could not be removed: nothing of what was forgotten is said. */
+const FORGOTTEN: Words = { title: 'Forgotten', speech: 'Forgotten.' };
+const FORGOTTEN_LEFTOVER: Words = {
+  title: 'Forgotten, but an older copy is still on this PC',
+  detail:
+    'Another program has an older version of the memory file open, so I could not remove it yet. It is encrypted, and I try again at every change and when I start.',
+  speech: 'Forgotten, but an older copy could not be removed yet.',
+  tone: 'warning',
+};
+
 /** What is said when the words to be kept name a credential, or look like one: nothing of them is said back. */
 const SECRET: Words = {
   title: 'I do not keep secrets like that',
@@ -460,7 +470,11 @@ export class MemoryAssistant {
     // Whatever the answer is, what was shown is not what the numbers, or "that", mean any more.
     this.listed = null;
     this.touched = null;
-    if (result.ok) return this.say(now, { title: 'Forgotten', speech: 'Forgotten.' }, 'success');
+    if (result.ok) {
+      return result.leftover === true
+        ? this.say(now, FORGOTTEN_LEFTOVER)
+        : this.say(now, FORGOTTEN, 'success');
+    }
     return this.say(now, NOT_FORGOTTEN[result.reason] ?? REFUSED[result.reason]);
   }
 

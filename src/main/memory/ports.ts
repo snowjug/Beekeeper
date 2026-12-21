@@ -7,6 +7,7 @@ import type {
   MemoryItem,
   MemoryKind,
   MemoryRefusal,
+  MemoryRemoval,
   MemoryResult,
   MemoryView,
 } from '@shared/memory/types';
@@ -70,6 +71,12 @@ export interface MemoryFileApi {
   commit(items: readonly MemoryItem[]): Promise<void>;
   /** Puts the files aside (never deletes them); the next `load` finds nothing. */
   startFresh(): void;
+  /**
+   * Whether an older copy of the file (a temporary file that a write which was cut off left behind) could not be removed at the last try. It holds an older
+   * memory sealed with the key that is still in place, so a change that takes something out of the memory says that it stands (`MemoryRemoval`). A file that
+   * cannot tell leaves it out, and it is as if there were none.
+   */
+  leftover?(): boolean;
 }
 
 /**
@@ -107,9 +114,10 @@ export interface MemoryStorePort {
   /**
    * Forgets one memory, named by its id and the version that was seen. `stale` when it was edited since, `not-found` when it is gone, and
    * `private` in a private session. Not refused when the switch is off: the page may delete what the assistant no longer uses. `guard` is
-   * asked first of all when the turn of the change comes, and what it says is the refusal.
+   * asked first of all when the turn of the change comes, and what it says is the refusal. When it was made while an older copy of the file could
+   * not be removed, the answer carries `leftover` (`MemoryRemoval`), as that of an edit and of forgetting all does: it is never refused for it.
    */
-  forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult>;
+  forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult<MemoryRemoval>>;
   /**
    * Puts new words in place of the words of one memory, named by its id and the version that was seen: the version goes up by one and the time of
    * the edit is put on it, and its id, its kind and the time that it was made stay. The words are taken as what is said to remember is (what is not
@@ -131,14 +139,18 @@ export interface MemoryStorePort {
    * model-callable write was left to be), so nothing that stops what the assistant changes (read-only mode of Guardian, the stop of what it is
    * doing) is asked of it, and none of them cancels an edit that the page asked for.
    */
-  edit(id: string, version: number, text: string): Promise<MemoryResult<{ item: MemoryItem }>>;
+  edit(
+    id: string,
+    version: number,
+    text: string,
+  ): Promise<MemoryResult<{ item: MemoryItem } & MemoryRemoval>>;
   /**
    * Forgets all of them in one write, which is the only way that is not done one by one. Same refusals as `forget`. Given the snapshot of the list
    * that the user confirmed (`MemoryView.snapshot`), it forgets them only while the memory is that list, and is refused as `stale` when something
    * was kept, forgotten or edited since: it is asked when the turn of the change comes. Without one it forgets whatever is there, for the code that
    * has no list that anyone confirmed.
    */
-  forgetAll(snapshot?: string): Promise<MemoryResult>;
+  forgetAll(snapshot?: string): Promise<MemoryResult<MemoryRemoval>>;
   /** For a memory that is locked or damaged: its files are put aside (never deleted) and it begins again. Refused in a private session. */
   startFresh(): Promise<MemoryResult>;
   /**

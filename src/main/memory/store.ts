@@ -18,6 +18,7 @@ import {
   type MemoryItem,
   type MemoryKind,
   type MemoryRefusal,
+  type MemoryRemoval,
   type MemoryResult,
   type MemoryView,
 } from '@shared/memory/types';
@@ -175,12 +176,16 @@ export class MemoryStore implements MemoryStorePort {
     });
   }
 
-  async forget(id: string, version: number, guard?: MemoryGuard): Promise<MemoryResult> {
+  async forget(
+    id: string,
+    version: number,
+    guard?: MemoryGuard,
+  ): Promise<MemoryResult<MemoryRemoval>> {
     // From now on, and not from the turn of the change: what is asked to be forgotten is not used while the change waits.
     this.asked += 1;
     this.forgetting.set(id, (this.forgetting.get(id) ?? 0) + 1);
     try {
-      return await this.locked(async (): Promise<MemoryResult> => {
+      return await this.locked(async (): Promise<MemoryResult<MemoryRemoval>> => {
         const stopped = guard?.() ?? null;
         if (stopped !== null) return refused(stopped);
         if (this.deps.isPrivate()) return refused('private');
@@ -194,6 +199,7 @@ export class MemoryStore implements MemoryStorePort {
         return this.put(
           items.filter((item) => item.id !== id),
           { ok: true },
+          true,
         );
       });
     } finally {
@@ -207,7 +213,7 @@ export class MemoryStore implements MemoryStorePort {
     id: string,
     version: number,
     text: string,
-  ): Promise<MemoryResult<{ item: MemoryItem }>> {
+  ): Promise<MemoryResult<{ item: MemoryItem } & MemoryRemoval>> {
     // From now on, and not from the turn of the change, as for a forget: what is asked to be edited is not used while the change waits, and is used
     // again when it is over, with its new words if the edit was made and with its old ones if it was not.
     this.asked += 1;
@@ -226,7 +232,7 @@ export class MemoryStore implements MemoryStorePort {
     id: string,
     version: number,
     text: string,
-  ): Promise<MemoryResult<{ item: MemoryItem }>> {
+  ): Promise<MemoryResult<{ item: MemoryItem } & MemoryRemoval>> {
     // No guard, and not refused when the switch is off: see `MemoryStorePort.edit`.
     if (this.deps.isPrivate()) return refused('private');
     const items = this.itemsToChange();
@@ -257,14 +263,14 @@ export class MemoryStore implements MemoryStorePort {
     if (sizeOf(next) > MEMORY_LIMITS.fileBytes) return refused('full');
     // Whatever was made from the old words and is still under way is no longer good, so that is said before the file is changed.
     this.changes += 1;
-    return this.put(next, { ok: true, item });
+    return this.put(next, { ok: true, item }, true);
   }
 
-  async forgetAll(snapshot?: string): Promise<MemoryResult> {
+  async forgetAll(snapshot?: string): Promise<MemoryResult<MemoryRemoval>> {
     this.asked += 1;
     this.forgettingAll += 1;
     try {
-      return await this.locked(async (): Promise<MemoryResult> => {
+      return await this.locked(async (): Promise<MemoryResult<MemoryRemoval>> => {
         if (this.deps.isPrivate()) return refused('private');
         const items = this.itemsToChange();
         if ('reason' in items) return items;
@@ -273,7 +279,7 @@ export class MemoryStore implements MemoryStorePort {
         if (snapshot !== undefined && snapshotOf(items) !== snapshot) return refused('stale');
         this.changes += 1;
         // A memory with nothing in it has nothing to forget, and no file is made for that.
-        return items.length === 0 ? { ok: true } : this.put([], { ok: true });
+        return items.length === 0 ? { ok: true } : this.put([], { ok: true }, true);
       });
     } finally {
       this.forgettingAll -= 1;
@@ -324,11 +330,16 @@ export class MemoryStore implements MemoryStorePort {
     return refused(load.state);
   }
 
-  /** Puts the memories in the file, and says `done` when that is over, or why it is not. */
+  /**
+   * Puts the items in place of the file, and says `done` when that is over, or why it is not. A change that takes something out of the memory (`removes`: a
+   * forget, forgetting all, an edit) says in its answer that an older copy of the file stands, when it does after the write: the file looks through its
+   * folder when it writes, so it is asked after, and what the write removed is not said.
+   */
   private async put<Done extends object>(
     items: readonly MemoryItem[],
     done: { ok: true } & Done,
-  ): Promise<MemoryResult<Done>> {
+    removes = false,
+  ): Promise<MemoryResult<Done & MemoryRemoval>> {
     try {
       await this.deps.file.commit(items);
     } catch (error) {
@@ -342,7 +353,7 @@ export class MemoryStore implements MemoryStorePort {
     }
     this.current = { state: 'ready', items: [...items] };
     this.notice();
-    return done;
+    return removes && this.deps.file.leftover?.() === true ? { ...done, leftover: true } : done;
   }
 
   /** Says that the memory changed. What the one who is told does with it is its own concern. */

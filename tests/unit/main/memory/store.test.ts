@@ -56,6 +56,7 @@ class FakeFile implements MemoryFileApi {
       if (fate === 'sealing') throw new MemoryWriteError('sealing', 'no sealing');
       this.stored = [...items];
       this.load_ = null;
+      if (this.staleAfterCommit !== null) this.stale = this.staleAfterCommit;
       if (fate === 'unknown-outcome') throw new MemoryWriteError('unknown-outcome', 'maybe');
     } finally {
       this.active -= 1;
@@ -67,6 +68,15 @@ class FakeFile implements MemoryFileApi {
     this.freshened += 1;
     this.stored = null;
     this.load_ = null;
+  }
+
+  /** What `leftover` says: an older copy of the file that could not be removed from the disk yet. */
+  stale = false;
+  /** When it is set, what a commit leaves of it: the look through the folder that a write makes may remove it, or may not. */
+  staleAfterCommit: boolean | null = null;
+
+  leftover(): boolean {
+    return this.stale;
   }
 }
 
@@ -743,6 +753,98 @@ async function keep(world: World, ...texts: string[]): Promise<MemoryItem[]> {
 
 const idOf = (item: MemoryItem | undefined): string => item?.id ?? '';
 const textsOf = (store: MemoryStore): string[] => store.view().items.map((item) => item.text);
+
+// p5-code-review P1 (CR5-7), the second half: an older copy of the file (a temporary file of a write that was cut off, sealed with the key that is still in place) that could not be removed
+// is said in the answer to a change that takes something out of the memory: a forget, forgetting all, an edit. None of them is refused for it (a file that another program holds for good
+// would stop every forget), and a change that only adds (remember) says nothing of it, nor does one that changed nothing or was refused.
+describe('MemoryStore: an older copy of the file that could not be removed', () => {
+  async function withTwo() {
+    const world = setup();
+    const kept = await keep(world, 'one', 'two');
+    return { ...world, kept };
+  }
+
+  it('is said in the answer to a forget, which is made all the same', async () => {
+    const { store, file, kept } = await withTwo();
+    file.stale = true;
+    expect(await store.forget(idOf(kept[0]), 1)).toEqual({ ok: true, leftover: true });
+    expect(file.stored?.map((item) => item.text)).toEqual(['two']);
+  });
+
+  it('is said in the answer to forgetting all, which is made all the same', async () => {
+    const { store, file } = await withTwo();
+    file.stale = true;
+    expect(await store.forgetAll()).toEqual({ ok: true, leftover: true });
+    expect(file.stored).toEqual([]);
+  });
+
+  it('is said in the answer to an edit, with the memory as it is now', async () => {
+    const { store, file, kept } = await withTwo();
+    file.stale = true;
+    expect(await store.edit(idOf(kept[0]), 1, 'one, edited')).toMatchObject({
+      ok: true,
+      item: { text: 'one, edited', version: 2 },
+      leftover: true,
+    });
+    expect(file.stored?.map((item) => item.text)).toEqual(['one, edited', 'two']);
+  });
+
+  it('is not said when there is none: the answers are as they were', async () => {
+    const { store, kept } = await withTwo();
+    expect(await store.forget(idOf(kept[0]), 1)).toEqual({ ok: true });
+    expect(await store.forgetAll()).toEqual({ ok: true });
+  });
+
+  it('is not said by a file that cannot tell whether one stands: it is as if there were none', async () => {
+    const { store, file, kept } = await withTwo();
+    file.stale = true;
+    // A file that has no way to say it (the method is optional in the port).
+    Object.assign(file, { leftover: undefined });
+    expect(await store.forget(idOf(kept[0]), 1)).toEqual({ ok: true });
+    expect(await store.forgetAll()).toEqual({ ok: true });
+  });
+
+  it('is not said of remembering, which takes nothing out of the memory', async () => {
+    const { store, file } = await withTwo();
+    file.stale = true;
+    const result = await store.remember('three');
+    expect(result.ok).toBe(true);
+    expect('leftover' in result).toBe(false);
+  });
+
+  it('is not said of an edit that changes nothing, or of a change that was refused or that failed', async () => {
+    const { store, file, kept } = await withTwo();
+    file.stale = true;
+    expect(await store.edit(idOf(kept[0]), 1, 'one')).toEqual({ ok: true, item: kept[0] });
+    expect(await store.forget(idOf(kept[0]), 7)).toEqual({ ok: false, reason: 'stale' });
+    file.fail = 'io';
+    expect(await store.forget(idOf(kept[0]), 1)).toEqual({ ok: false, reason: 'write-failed' });
+    expect(await store.forgetAll()).toEqual({ ok: false, reason: 'write-failed' });
+  });
+
+  it('is asked after the file was written, and not before: what the write removed is not said, and what it could not remove is', async () => {
+    const { store, file, kept } = await withTwo();
+    file.stale = true;
+    file.staleAfterCommit = false;
+    expect(await store.forget(idOf(kept[0]), 1)).toEqual({ ok: true });
+    file.staleAfterCommit = true;
+    expect(await store.forget(idOf(kept[1]), 1)).toEqual({ ok: true, leftover: true });
+  });
+
+  it('is said of a forget that was queued behind another change, as of one that was not', async () => {
+    const { store, file, kept } = await withTwo();
+    file.stale = true;
+    let release: () => void = () => undefined;
+    file.held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const edit = store.edit(idOf(kept[0]), 1, 'one, edited');
+    const forget = store.forget(idOf(kept[1]), 1);
+    release();
+    expect(await edit).toMatchObject({ ok: true, leftover: true });
+    expect(await forget).toEqual({ ok: true, leftover: true });
+  });
+});
 
 describe('MemoryStore: editing', () => {
   async function withThree() {

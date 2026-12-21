@@ -129,6 +129,16 @@ export type MemoryRefusal = (typeof MEMORY_REFUSALS)[number];
 export type MemoryResult<Done extends object = object> =
   ({ ok: true } & Done) | { ok: false; reason: MemoryRefusal };
 
+/**
+ * What a change that takes something out of the memory (a forget, forgetting all, an edit) says besides that it was made: an older copy of the file, a
+ * temporary file of a write that was cut off, could not be removed from the disk yet (a program has it open). It holds an older memory, sealed with the
+ * key that is still in place, so what was forgotten or changed may be in it. It is tried again at every change and at the next start; the change is not
+ * refused for it, and it is said only when it stands.
+ */
+export interface MemoryRemoval {
+  leftover?: true;
+}
+
 /** What the page of the settings is shown of the memory. `items` is empty unless the memory is `ready`. */
 export interface MemoryView {
   state: MemoryState;

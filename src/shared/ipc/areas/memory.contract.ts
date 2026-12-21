@@ -6,6 +6,7 @@ import {
   MemoryIdSchema,
   MemorySnapshotSchema,
   type MemoryItem,
+  type MemoryRemoval,
   type MemoryResult,
   type MemoryView,
 } from '../../memory/types';
@@ -33,7 +34,7 @@ export const memoryInvokeSchemas = {
           .refine((text) => isNoLongerThan(text, MEMORY_LIMITS.textChars)),
       })
       .strict(),
-    output: out<MemoryResult<{ item: MemoryItem }>>(),
+    output: out<MemoryResult<{ item: MemoryItem } & MemoryRemoval>>(),
   },
   'memory:forget': {
     input: z
@@ -43,7 +44,7 @@ export const memoryInvokeSchemas = {
         version: z.number().int().min(1).max(1_000_000),
       })
       .strict(),
-    output: out<MemoryResult>(),
+    output: out<MemoryResult<MemoryRemoval>>(),
   },
   'memory:forgetAll': {
     input: z
@@ -53,7 +54,7 @@ export const memoryInvokeSchemas = {
         snapshot: MemorySnapshotSchema,
       })
       .strict(),
-    output: out<MemoryResult>(),
+    output: out<MemoryResult<MemoryRemoval>>(),
   },
   'memory:startFresh': {
     input: z.object({ confirm: z.literal(true) }).strict(),
