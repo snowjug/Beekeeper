@@ -14,12 +14,13 @@ param(
 # $Targets is "pid:start:name|pid:start:name": the id of a process, the moment it began as epoch milliseconds (the number that doctor-programs.ps1 gave) and its
 # name as hexadecimal digits (the UTF-8 of it, so that nothing in a name is read as a part of the command line). A process is closed only when it is the one that
 # was measured: its id, its name and the moment that it began are all as they were. Windows uses an id again for another program once the first has ended, so an id
-# is no name of a process; a target that is not that process any more is left alone and counted as gone. The process is held by the same object from the check to
-# the end, so that its id cannot go to another program in between.
+# is no name of a process; a target that is not that process any more is left alone and counted as gone. Each process is taken hold of by a handle of its own BEFORE
+# anything is read of it and until the end (see Get-HeldTarget in _doctor.ps1): Windows gives its id to another program only when no handle to it is open, so what is
+# checked is what is closed or ended, and an id cannot go to another program in between. A process that cannot be held (one that runs with more rights) is left alone.
 #
-# Prints {"verified":n,"ended":n,"remaining":n,"denied":n,"gone":n}: how many of the targets were the processes that were measured, how many of those had ended
-# when the wait was over, how many were still running, how many Windows would not let this end (a program that runs with more rights), and how many were not
-# running as measured at the start.
+# Prints {"verified":n,"ended":n,"remaining":n,"denied":n,"gone":n}: how many of the targets were the processes that were measured (held, or that Windows would not let
+# this script hold), how many of those had ended when the wait was over, how many were still running, how many Windows would not let this end (a program that runs with
+# more rights), and how many were not running as measured at the start.
 
 $targetShape = '^[0-9]{1,10}:[0-9]{10,15}:[0-9a-f]{2,240}$'
 
@@ -36,7 +37,10 @@ try {
   }
 
   $verified = [System.Collections.Generic.List[object]]::new()
+  # The processes that were the ones measured but that Windows will not let this script hold: nothing is done to them.
+  $unheld = 0
   $gone = 0
+  $pinReady = $false
   foreach ($want in $wanted) {
     # This script is never one of the programs that it closes.
     if ($want[0] -eq $PID) {
@@ -50,14 +54,19 @@ try {
       $gone++
       continue
     }
-    $start = Get-StartMs $process
-    $same = (Test-SameMoment $start $want[1]) -and ($process.ProcessName -eq $want[2])
-    if ($same) {
-      $verified.Add($process)
-    } else {
-      $gone++
-      $process.Dispose()
+    # The code that holds a process by a handle of its own is made ready once, for the first process that there is (Windows only: if it cannot be had, nothing is closed, since
+    # nothing may be done to a process that is not held).
+    if (-not $pinReady) {
+      Import-DoctorPin -CacheDir $CacheDir
+      $pinReady = $true
     }
+    $held = Get-HeldTarget $process $want[1] $want[2]
+    if ($held -eq 'held') {
+      $verified.Add($process)
+      continue
+    }
+    if ($held -eq 'denied') { $unheld++ } else { $gone++ }
+    $process.Dispose()
   }
 
   $denied = 0
@@ -94,12 +103,15 @@ try {
     }
   } finally {
     foreach ($process in $verified) { $process.Dispose() }
+    Remove-Pins
   }
 
-  Write-Result ('{"verified":' + $verified.Count +
+  # The processes that were the ones measured: those that were held, and those that Windows would not let this script hold (nothing was done to them, and they are still running).
+  $count = $verified.Count + $unheld
+  Write-Result ('{"verified":' + $count +
     ',"ended":' + $ended +
-    ',"remaining":' + ($verified.Count - $ended) +
-    ',"denied":' + $denied +
+    ',"remaining":' + ($count - $ended) +
+    ',"denied":' + ($denied + $unheld) +
     ',"gone":' + $gone + '}')
 } catch {
   Exit-Failure 'failed' 'The program could not be closed.'

@@ -294,7 +294,16 @@ const net = (patch: Record<string, unknown> = {}) => ({
   ],
   connectivity: 'internet',
   proxy: 'none',
+  probes: null,
   gaps: [],
+  ...patch,
+});
+
+/** What the internet checks say when everything answers. */
+const checks = (patch: Record<string, unknown> = {}) => ({
+  router: { sent: 4, lost: 1, ms: 5 },
+  lookup: { result: 'ok', ms: 30 },
+  fetch: { result: 'portal', ms: 120 },
   ...patch,
 });
 
@@ -316,6 +325,7 @@ describe('the network, as a script says it', () => {
         ],
         connectivity: 'internet',
         proxy: 'none',
+        probes: null,
         gaps: [],
       },
     });
@@ -342,6 +352,7 @@ describe('the network, as a script says it', () => {
         adapters: [],
         connectivity: null,
         proxy: null,
+        probes: null,
         gaps: [
           { part: 'adapters', code: 'denied' },
           { part: 'connectivity', code: 'unavailable' },
@@ -452,6 +463,86 @@ describe('the network, as a script says it', () => {
     });
   });
 
+  describe('the internet checks', () => {
+    const asked = { probes: true };
+
+    it('says what they found, in words and numbers, when they were asked for', () => {
+      expect(parseNetwork(net({ probes: checks() }), NOW, asked)).toMatchObject({
+        status: 'ok',
+        data: {
+          probes: {
+            router: { sent: 4, lost: 1, ms: 5 },
+            lookup: { result: 'ok', ms: 30 },
+            fetch: { result: 'portal', ms: 120 },
+          },
+        },
+      });
+    });
+
+    it('says that a part could not be made as null, and how the rest went', () => {
+      const reply = net({
+        probes: { router: null, lookup: { result: 'failed', ms: null }, fetch: null },
+        gaps: [{ part: 'probes', code: 'timeout' }],
+      });
+      expect(parseNetwork(reply, NOW, asked)).toMatchObject({
+        status: 'ok',
+        data: {
+          probes: { router: null, lookup: { result: 'failed', ms: null }, fetch: null },
+          gaps: [{ part: 'probes', code: 'timeout' }],
+        },
+      });
+    });
+
+    it('has none when the helper was not asked to make them, and is no reading when it made them all the same', () => {
+      expect(parseNetwork(net(), NOW)).toMatchObject({ status: 'ok', data: { probes: null } });
+      expect(parseNetwork(net(), NOW, { probes: false })).toMatchObject({
+        status: 'ok',
+        data: { probes: null },
+      });
+      // A helper that asked the internet when it was not asked to is not to be believed, whatever it found.
+      for (const options of [undefined, { probes: false }]) {
+        expect(parseNetwork(net({ probes: checks() }), NOW, options)).toEqual({
+          status: 'gap',
+          gap: { part: 'network', code: 'invalid' },
+        });
+      }
+    });
+
+    it.each([
+      ['a field that is not named', checks({ address: '13.107.4.52' })],
+      [
+        'an address among the answers of the router',
+        checks({ router: { sent: 4, lost: 0, ms: 3, address: '192.168.1.1' } }),
+      ],
+      [
+        'a name among the answers of the lookup',
+        checks({ lookup: { result: 'ok', ms: 3, host: 'www.example.com' } }),
+      ],
+      ['the body of a page', checks({ fetch: { result: 'portal', ms: 3, body: '<html>' } })],
+      ['more pings than a check makes', checks({ router: { sent: 11, lost: 0, ms: 3 } })],
+      ['no ping', checks({ router: { sent: 0, lost: 0, ms: null } })],
+      ['more lost than asked', checks({ router: { sent: 4, lost: 5, ms: null } })],
+      ['an answer that took a negative time', checks({ router: { sent: 4, lost: 0, ms: -1 } })],
+      ['a time that is not a number', checks({ lookup: { result: 'ok', ms: 'fast' } })],
+      ['a time of a day', checks({ fetch: { result: 'ok', ms: 86_400_000 } })],
+      ['a time for a router that answered none', checks({ router: { sent: 4, lost: 4, ms: 3 } })],
+      ['no time for a router that answered', checks({ router: { sent: 4, lost: 1, ms: null } })],
+      ['a result that is not of the list', checks({ lookup: { result: 'maybe', ms: null } })],
+      ['a name that was found in no time', checks({ lookup: { result: 'ok', ms: null } })],
+      ['a time for a name that was not found', checks({ lookup: { result: 'failed', ms: 12 } })],
+      ['a time for a page that did not come', checks({ fetch: { result: 'timeout', ms: 5000 } })],
+      [
+        'a page that was fetched when the name was not found',
+        checks({ lookup: { result: 'failed', ms: null } }),
+      ],
+    ])('is no reading when it has %s', (_what, probes) => {
+      expect(parseNetwork(net({ probes }), NOW, asked)).toEqual({
+        status: 'gap',
+        gap: { part: 'network', code: 'invalid' },
+      });
+    });
+  });
+
   it('holds as many adapters as a reading may', () => {
     const reply = net({
       adapters: Array.from({ length: MAX_ADAPTERS }, () => adapterWith({})),
@@ -478,34 +569,52 @@ describe('what came of a request to close, as a script counted it', () => {
   });
 
   it.each([
-    ['all that were as measured have ended', counted({}), 'polite', 'closed'],
+    ['all that were as measured have ended', counted({}), 'polite', { status: 'closed' }],
     [
       'none was running as measured',
       counted({ verified: 0, ended: 0, gone: 3 }),
       'polite',
-      'not-running',
+      { status: 'not-running' },
     ],
-    ['some are still running', counted({ ended: 1, remaining: 2 }), 'polite', 'still-running'],
     [
-      'all that were left were refused by Windows',
+      'some are still running, and some have ended',
+      counted({ ended: 1, remaining: 2 }),
+      'polite',
+      { status: 'still-running', ended: 1 },
+    ],
+    [
+      'all are still running',
+      counted({ ended: 0, remaining: 3 }),
+      'polite',
+      { status: 'still-running' },
+    ],
+    [
+      'all that were left were refused by Windows and none ended',
+      counted({ ended: 0, remaining: 3, denied: 3 }),
+      'force',
+      { status: 'denied' },
+    ],
+    // c-win F2, c-cor F1 (P1): a refusal for what was left is no refusal of the whole when some ended: that was changed, and "nothing was changed" would be false.
+    [
+      'all that were left were refused by Windows, and some had ended',
       counted({ ended: 1, remaining: 2, denied: 2 }),
       'force',
-      'denied',
+      { status: 'still-running', ended: 1 },
     ],
     [
       'some that were left were refused, and some are only slow',
       counted({ ended: 1, remaining: 2, denied: 1 }),
       'force',
-      'still-running',
+      { status: 'still-running', ended: 1 },
     ],
     [
       'a polite request is never a refusal of Windows',
       counted({ ended: 0, remaining: 3, denied: 3 }),
       'polite',
-      'still-running',
+      { status: 'still-running' },
     ],
-  ] as const)('says, when %s: %s', (_when, reply, mode, status) => {
-    expect(parseClose(reply, mode)).toEqual({ status });
+  ] as const)('says, when %s: %s', (_when, reply, mode, outcome) => {
+    expect(parseClose(reply, mode)).toEqual(outcome);
   });
 
   it.each([

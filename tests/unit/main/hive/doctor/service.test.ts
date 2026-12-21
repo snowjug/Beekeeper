@@ -260,6 +260,32 @@ describe('a program that does not close', () => {
     expect(first.followUp?.id).toBe('f3');
     expect(s.service.proposal(TASK, 'f2')?.status).toBe('offered');
   });
+
+  // c-win F2, c-cor F1 (P1): a program of several processes of which some ended and some did not is a program that was partly closed, and is told so: not as one that nothing
+  // was done to.
+  it('says that a program of which some processes ended and some did not was closed in part, and still offers the force for the rest', async () => {
+    const s = setup();
+    await diagnosed(s);
+    s.world.closeBehaviour = () =>
+      Promise.resolve<CloseOutcome>({ status: 'still-running', ended: 2 });
+    const first = fixOf(await s.service.apply(TASK, 'f1', { signal: signal() }));
+    expect(first).toMatchObject({
+      completion: 'not-confirmed',
+      someEnded: true,
+      partly: false,
+      proposal: { status: 'failed' },
+      followUp: { kind: 'force-close-app' },
+    });
+  });
+
+  it('does not say it for a program of which no process ended', async () => {
+    const s = setup();
+    await diagnosed(s);
+    s.world.closeBehaviour = () => Promise.resolve<CloseOutcome>({ status: 'still-running' });
+    expect(fixOf(await s.service.apply(TASK, 'f1', { signal: signal() }))).not.toHaveProperty(
+      'someEnded',
+    );
+  });
 });
 
 describe('what the doctor refuses to do', () => {
@@ -497,6 +523,232 @@ describe('a fix that is cut off', () => {
     // The program was closed: that is not undone by a stop that came after, and it is told as done.
     expect(s.world.closes).toHaveLength(1);
     expect(s.service.proposal(TASK, 'f1')?.status).toBe('applied');
+  });
+});
+
+describe('a fix is held to read-only mode while its helper runs (c-sec F1)', () => {
+  /**
+   * What a task's `holdEffect` is for the doctor: asked as the effect begins, it gives the signal to do it with, which read-only mode also ends, and it is let go when
+   * the effect is over. `switchOn` is the user switching the mode on.
+   */
+  function readOnlyMode() {
+    const calls: string[] = [];
+    const held: { signal?: AbortSignal; source?: AbortController } = {};
+    return {
+      calls,
+      held,
+      hold: (outer: AbortSignal) => {
+        calls.push('hold');
+        const source = new AbortController();
+        held.source = source;
+        held.signal = source.signal;
+        const relay = (): void => source.abort(outer.reason);
+        if (outer.aborted) relay();
+        else outer.addEventListener('abort', relay, { once: true });
+        return {
+          signal: source.signal,
+          endedByMode: () => source.signal.aborted && !outer.aborted,
+          release: () => {
+            calls.push('release');
+            outer.removeEventListener('abort', relay);
+          },
+        };
+      },
+      switchOn: () => held.source?.abort(new Error('read-only mode was switched on')),
+    };
+  }
+
+  it('asks for the hold as the effect begins, after the last word and before the helper, gives the helper the signal that it makes and lets it go when the helper is done', async () => {
+    const s = setup();
+    await diagnosed(s);
+    const mode = readOnlyMode();
+    let given: AbortSignal | undefined;
+    s.world.closeBehaviour = (_request, signalOfHelper) => {
+      mode.calls.push('helper');
+      given = signalOfHelper;
+      return Promise.resolve<CloseOutcome>({ status: 'closed' });
+    };
+    const fix = fixOf(
+      await s.service.apply(TASK, 'f1', {
+        signal: signal(),
+        lastWord: () => {
+          mode.calls.push('last word');
+          return Promise.resolve(true);
+        },
+        hold: mode.hold,
+      }),
+    );
+    expect(fix.completion).toBe('confirmed');
+    expect(mode.calls).toEqual(['last word', 'hold', 'helper', 'release']);
+    // The helper is held to the mode: it is not given the signal of the task but the one that the hold made.
+    expect(given).toBe(mode.held.signal);
+  });
+
+  it('ends the helper when the mode is switched on while it runs, tells the fix as one that may be done in part, does not measure and does not try again', async () => {
+    const s = setup();
+    await diagnosed(s);
+    const mode = readOnlyMode();
+    const task = new AbortController();
+    s.world.closeBehaviour = (_request, given) =>
+      new Promise<CloseOutcome>((_resolve, reject) => {
+        // The helper has been handed the job and has closed nothing yet: the user switches the mode on.
+        mode.switchOn();
+        given.addEventListener('abort', () => reject(given.reason as Error), { once: true });
+        if (given.aborted) reject(given.reason as Error);
+      });
+    const fix = fixOf(await s.service.apply(TASK, 'f1', { signal: task.signal, hold: mode.hold }));
+    expect(fix).toMatchObject({
+      partly: true,
+      completion: 'unknown',
+      verify: null,
+      followUp: null,
+      proposal: { status: 'unknown' },
+    });
+    expect(s.sleeps).toEqual([]);
+    expect(s.service.busy()).toBe(false);
+    // It was the mode that ended it: the task itself was not stopped, and a helper that is ended is no failure to write of.
+    expect(task.signal.aborted).toBe(false);
+    expect(s.logger.warn).not.toHaveBeenCalled();
+    expect(mode.calls).toEqual(['hold', 'release']);
+    expect(await s.service.apply(TASK, 'f1', { signal: signal(), hold: mode.hold })).toEqual({
+      ok: false,
+      refusal: 'not-offered',
+      status: 'unknown',
+    });
+    expect(s.world.closes).toHaveLength(1);
+  });
+
+  it('lets the hold go when the helper fails, and when a stop of the task ends it', async () => {
+    const failing = setup();
+    await diagnosed(failing);
+    const first = readOnlyMode();
+    failing.world.closeBehaviour = () => Promise.reject(new Error('the helper fell over'));
+    expect(
+      fixOf(await failing.service.apply(TASK, 'f1', { signal: signal(), hold: first.hold })),
+    ).toMatchObject({ partly: true });
+    expect(first.calls).toEqual(['hold', 'release']);
+
+    const stopped = setup();
+    await diagnosed(stopped);
+    const second = readOnlyMode();
+    const stop = new AbortController();
+    stopped.world.closeBehaviour = (_request, given) =>
+      new Promise<CloseOutcome>((_resolve, reject) => {
+        stop.abort(new Error('stop'));
+        if (given.aborted) reject(given.reason as Error);
+        else given.addEventListener('abort', () => reject(given.reason as Error), { once: true });
+      });
+    expect(
+      fixOf(await stopped.service.apply(TASK, 'f1', { signal: stop.signal, hold: second.hold })),
+    ).toMatchObject({ partly: true });
+    expect(second.calls).toEqual(['hold', 'release']);
+  });
+
+  it.each([
+    ['the last word says no', (_s: Setup) => ({ lastWord: () => Promise.resolve(false) })],
+    [
+      'the doctor is switched off while the last word is awaited',
+      (s: Setup) => ({
+        lastWord: () => {
+          s.state.enabled = false;
+          return Promise.resolve(true);
+        },
+      }),
+    ],
+  ])('holds nothing, and starts nothing, when %s', async (_what, arrange) => {
+    const s = setup();
+    await diagnosed(s);
+    const mode = readOnlyMode();
+    const result = await s.service.apply(TASK, 'f1', {
+      signal: signal(),
+      hold: mode.hold,
+      ...arrange(s),
+    });
+    expect(result.ok).toBe(false);
+    expect(mode.calls).toEqual([]);
+    expect(s.world.closes).toEqual([]);
+  });
+
+  it('holds nothing for an offer that is not taken up, and holds a fix that Windows then refuses only for as long as the helper asked', async () => {
+    const s = setup();
+    await diagnosed(s);
+    const mode = readOnlyMode();
+    expect(await s.service.apply(TASK, 'f99', { signal: signal(), hold: mode.hold })).toMatchObject(
+      { ok: false, refusal: 'unknown' },
+    );
+    expect(mode.calls).toEqual([]);
+    s.world.closeBehaviour = () => Promise.resolve<CloseOutcome>({ status: 'denied' });
+    expect(await s.service.apply(TASK, 'f1', { signal: signal(), hold: mode.hold })).toEqual({
+      ok: false,
+      refusal: 'denied',
+    });
+    expect(mode.calls).toEqual(['hold', 'release']);
+  });
+});
+
+// c-wire F5 (P1): what the doctor offered is let go when its time is over, whether or not anybody asks again (a task that is paused asks nothing), and when it is switched off.
+describe('the doctor lets go of what it offered', () => {
+  const withTimers = (): { s: Setup; timers: NonNullable<Setup['timers']> } => {
+    const s = setup(machine(), { timers: true });
+    if (s.timers === undefined) throw new Error('no timers');
+    return { s, timers: s.timers };
+  };
+
+  it('sets one timer for the end of what it offered, which sweeps it, and sets none when nothing stands', async () => {
+    const { s, timers } = withTimers();
+    expect(timers.pending).toBe(0);
+    await diagnosed(s);
+    expect(timers.pending).toBe(1);
+    // A newer reading voids the offers of the first and makes others: one timer still waits.
+    await diagnosed(s);
+    expect(timers.pending).toBe(1);
+    timers.advance(THRESHOLDS.offerMs - 1);
+    expect(timers.pending).toBe(1);
+    // The time of the first reading came and went (its offers were voided), and the timer waits for the end of the second one.
+    timers.advance(1);
+    timers.advance(1);
+    expect(timers.pending).toBe(0);
+    expect(s.service.proposal(TASK, 'f2')?.status).toBe('expired');
+  });
+
+  it('waits again for the end of the next offer after it swept the first, and sweeps that one too when its time comes', async () => {
+    const { s, timers } = withTimers();
+    const other = taskScope('t2');
+    await diagnosed(s);
+    // The second task is offered something later, so its end is later than the end of the first.
+    timers.advance(THRESHOLDS.offerMs / 2);
+    await diagnosed(s, other);
+    expect(timers.pending).toBe(1);
+    timers.advance(THRESHOLDS.offerMs / 2 + 1);
+    expect(s.service.proposal(TASK, 'f1')?.status).toBe('expired');
+    expect(s.service.proposal(other, 'f1')?.status).toBe('offered');
+    // The end of the second is waited for, and when it comes nobody has to ask for the offer to be let go.
+    expect(timers.pending).toBe(1);
+    timers.advance(THRESHOLDS.offerMs / 2);
+    expect(timers.pending).toBe(0);
+    const kept = s.service.proposal(other, 'f1');
+    expect(kept?.status).toBe('expired');
+    expect(JSON.stringify(kept)).not.toContain('chrome');
+  });
+
+  it('keeps its timer to a single one however often it offers, and does not set one when nothing was offered', async () => {
+    const { s, timers } = withTimers();
+    const quiet = setup(machine({ baseBytes: 1 * GIB, programs: [] }), { timers: true });
+    await diagnosed(quiet);
+    expect(quiet.timers?.pending).toBe(0);
+    for (let round = 0; round < 5; round += 1) await diagnosed(s);
+    expect(timers.pending).toBe(1);
+  });
+
+  it('calls its timer off when it is switched off, and what it held is let go', async () => {
+    const { s, timers } = withTimers();
+    await diagnosed(s);
+    expect(timers.pending).toBe(1);
+    s.service.disable();
+    expect(timers.pending).toBe(0);
+    const kept = s.service.proposal(TASK, 'f1');
+    expect(kept?.status).toBe('voided');
+    expect(JSON.stringify(kept)).not.toContain('chrome');
   });
 });
 

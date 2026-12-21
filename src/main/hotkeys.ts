@@ -79,11 +79,10 @@ export class HotkeyManager {
   reconcile(): HotkeyStatus {
     if (!this.started) return this.status();
     const configured = this.deps.settings.get().hotkeys;
-    for (const id of IDS) {
-      if (this.entries.get(id)?.accelerator === configured[id]) continue;
-      this.unregister(id);
-      this.apply(id, configured[id]);
-    }
+    const changed = IDS.filter((id) => this.entries.get(id)?.accelerator !== configured[id]);
+    // Every one that differs is let go of before any is registered: of two that the settings swapped, the first would find its combination still held by the second.
+    for (const id of changed) this.unregister(id);
+    for (const id of changed) this.apply(id, configured[id]);
     return this.status();
   }
 

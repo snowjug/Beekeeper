@@ -4,6 +4,7 @@ import {
   describeDiagnosis,
   describeGap,
   describeNoCheck,
+  describeNotTested,
   describeRefusal,
   headlineOf,
 } from '@shared/hive/doctor/describe';
@@ -112,6 +113,9 @@ describe('the words of a check', () => {
     ]);
     expect(said.note).toBe('nothing looks wrong');
     expect(said.speech).toBe('Nothing looks wrong with this PC right now.');
+    // c-wire F3: the programs that use the most are among the figures of a check at an ordinary load, so that "what is using my memory?" is answered.
+    const figures = said.text.split('\n\nEvidence:')[0] ?? '';
+    expect(figures).toContain('chrome: 9.8 GB in 3 processes, 4% of the processors.');
   });
 
   it('does not call a PC fine that it could not read', () => {
@@ -174,6 +178,10 @@ describe('the words of a check', () => {
   it('says why no check was made', () => {
     expect(describeNoCheck('off')).toMatch(/switched off.*Settings > Doctor/);
     expect(describeNoCheck('stopped')).toMatch(/stopped/);
+    // The internet checks ask a Microsoft address, and are made only when the user switched them on: when they are not, it is said that nothing was sent.
+    expect(describeNoCheck('internet-off')).toBe(
+      'The internet checks are switched off, so nothing was sent and nothing was read. They can be switched on in Settings > Doctor.',
+    );
   });
 
   property('is plain, whatever the findings, and never says what is not there', (random) => {
@@ -298,6 +306,40 @@ describe('the words of a check of the network', () => {
     expect(describeDiagnosis(diagnosis()).text).toBe(describeDiagnosis(diagnosis(), 'pc').text);
     expect(describeDiagnosis(diagnosis()).text.startsWith('PC check: ')).toBe(true);
   });
+
+  it('is headed as a check of the internet when it is one, with the records of the checks as the figures, and speaks of the connection', () => {
+    const probe = {
+      id: 'net.lookup',
+      kind: 'probe',
+      label: 'Looking up a Microsoft test name',
+      value: 'found in 24 ms',
+      at: 1,
+    } as const;
+    const said = describeDiagnosis(
+      network({ findings: [], evidence: [...records, probe] }),
+      'internet',
+    );
+    expect(said.text.split('\n').slice(0, 7)).toEqual([
+      'Internet check: nothing looks wrong.',
+      '',
+      'Network adapters: Wi-Fi not connected.',
+      'What Windows says of the connection: there is no connection.',
+      'Proxy: none.',
+      'Looking up a Microsoft test name: found in 24 ms.',
+      '',
+    ]);
+    expect(said.speech).toBe('Nothing looks wrong with the internet connection right now.');
+  });
+
+  it('says what a check of the network did not look at: the internet itself, and how to have it looked at', () => {
+    expect(describeNotTested(true)).toBe(
+      'Not tested by this check: the internet itself. The tool test_internet tests it.',
+    );
+    expect(describeNotTested(false)).toMatch(
+      /^Not tested: the internet itself\. The internet checks are switched off; the user can switch them on in Settings > Doctor/,
+    );
+    expect(describeNotTested(false)).toContain('Nothing of the user is sent.');
+  });
 });
 
 describe('the words of a fix that was refused', () => {
@@ -408,5 +450,20 @@ describe('the words of a fix that was applied', () => {
     const said = describeApplied(fix({ partly: true, completion: 'unknown', verify: null }));
     expect(said.text).toMatch(/may have been done in part\. It was not tried again\./);
     expect(said.note).toBe('cut off: it may be done in part');
+  });
+
+  // c-win F2, c-cor F1 (P1): some of the processes of the program ended and some did not: that is known, and it is no "it did not work" and no "nothing was changed".
+  it('says that part of a program closed and the rest is still running, and not that it did not work', () => {
+    const said = describeApplied(
+      fix({
+        completion: 'not-confirmed',
+        someEnded: true,
+        proposal: view('failed'),
+        verify: null,
+      }),
+    );
+    expect(said.text).toBe('Close chrome: part of it closed, but it is still running.');
+    expect(said.note).toBe('part of it closed, but it is still running');
+    expect(said.text).not.toMatch(/did not work|nothing was changed/);
   });
 });

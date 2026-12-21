@@ -9,7 +9,12 @@ import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import type { EngineState } from '@shared/hive/drive';
 import { wantsAction } from '@shared/hive/intent';
 import { isTaskFinished } from '@shared/hive/task';
-import { BUILTIN_ROLES, toolNamesOf, type AgentRole } from '@shared/hive/agents/roles';
+import {
+  BUILTIN_ROLES,
+  mayRunBeside,
+  toolNamesOf,
+  type AgentRole,
+} from '@shared/hive/agents/roles';
 import type { Workflow } from '@shared/hive/workflow';
 import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
@@ -22,7 +27,7 @@ import type { DesktopPort, EngineStart, ScreenTextPort } from '../drive/ports';
 import type { WindowProbe } from '../drive/windows';
 import type { WindowReader } from '../ui/reader';
 import { sleep } from '../drive/sleep';
-import { DELEGATE, delegateTool } from '../agents/delegate';
+import { DELEGATE, DELEGATE_MANY, delegateManyTool, delegateTool } from '../agents/delegate';
 import { AgentRuntime } from '../agents/runtime';
 import { IdleRelease } from '../drive/idle';
 import { TakeoverWatch } from '../drive/takeover';
@@ -132,6 +137,11 @@ export interface Queen {
   /** What the assistant asks: does she take this request, and start it. */
   port: {
     takes(text: string): boolean;
+    /**
+     * Whether a request that a command is sure of is, all the same, one for the tools of a family (a question of which program uses the memory, which `system-info` answers with a
+     * figure of the whole PC): she is switched on, a model can plan, and a family says yes for that command.
+     */
+    claims(text: string, commandId: string): boolean;
     start(text: string): StartResult;
     /** A task runs, is paused, or waits for the user: what a request to stop is meant for, before anything else that its words could mean. */
     active(): boolean;
@@ -294,6 +304,9 @@ export function createQueen(deps: QueenDeps): Queen {
       );
     });
   const team = beeRoles.length === 0 ? null : delegateTool(beeRoles);
+  // Two or three parts at the same time, for the bees that look and change nothing: the tool is there only when there is such a bee.
+  const alongside = beeRoles.filter(mayRunBeside);
+  const teamAtOnce = alongside.length === 0 ? null : delegateManyTool(alongside);
   // She hands parts over only while she plans tasks and the user let the bees help: asked at every look-up, so that the switch takes effect on the very next call.
   const teamOn = (): boolean => {
     const { ai } = deps.settings();
@@ -306,13 +319,14 @@ export function createQueen(deps: QueenDeps): Queen {
       ...(screen?.tools ?? []),
       askUserTool,
       ...(team === null ? [] : [team]),
+      ...(teamAtOnce === null ? [] : [teamAtOnce]),
       ...families.flatMap((family) => family.tools),
     ],
     {
       // The tools for the screen are the way out when no other tool can do a step: they are not even shown until
       // the task has asked for them (use_screen) and the user allowed it.
       visible: (tool, scope) => {
-        if (tool.name === DELEGATE) return teamOn();
+        if (tool.name === DELEGATE || tool.name === DELEGATE_MANY) return teamOn();
         if (familyOfTool.has(tool.name)) return offered(tool, scope);
         if (screen === null || !screenTools.has(tool.name)) return true;
         if (!screenAllowed()) return false;
@@ -547,6 +561,10 @@ export function createQueen(deps: QueenDeps): Queen {
       takes: (text) =>
         deps.settings().ai.agentEnabled &&
         (wantsAction(text) || families.some((family) => family.takes?.(text) === true)) &&
+        deps.chat.isAvailable(PLAN_OPTIONS),
+      claims: (text, commandId) =>
+        deps.settings().ai.agentEnabled &&
+        families.some((family) => family.claims?.(text, commandId) === true) &&
         deps.chat.isAvailable(PLAN_OPTIONS),
       start: (text) => {
         const result = manager.start(text);

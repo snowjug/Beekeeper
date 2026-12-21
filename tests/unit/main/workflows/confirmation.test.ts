@@ -235,10 +235,12 @@ describe('the window that asks before a task is kept as a workflow', () => {
 });
 
 describe('the window that asks before a task is kept, when steps of it are left out', () => {
+  type LeftOutCounts = { notDone: number; cannot: number };
+  const lines = (leftOut?: LeftOutCounts) =>
+    allLines(pagesOf(saveConfirmation(review([step(1)], { name: 'Morning' }), leftOut)));
+
   it('says how many steps of the task are left out, in fixed words, before the steps, and says nothing of it when none is', () => {
-    const lines = (leftOut?: number) =>
-      allLines(pagesOf(saveConfirmation(review([step(1)], { name: 'Morning' }), leftOut)));
-    expect(lines(1)).toEqual([
+    expect(lines({ notDone: 0, cannot: 1 })).toEqual([
       'These steps of the task will be kept as a workflow. It runs only',
       'when you ask, and you are asked again then.',
       'Name:',
@@ -247,9 +249,33 @@ describe('the window that asks before a task is kept, when steps of it are left 
       'Step 1 of 1:',
       '| Open app1',
     ]);
-    expect(lines(3)).toContain('3 steps of the task cannot be in a workflow, and were left out.');
-    expect(lines(0).some((line) => line.includes('left out'))).toBe(false);
+    expect(lines({ notDone: 0, cannot: 3 })).toContain(
+      '3 steps of the task cannot be in a workflow, and were left out.',
+    );
+    expect(lines({ notDone: 0, cannot: 0 }).some((line) => line.includes('left out'))).toBe(false);
     expect(lines().some((line) => line.includes('left out'))).toBe(false);
+  });
+
+  // c-cor 150024 F2 [P1]: a step that merely failed was told as one that can never be in a workflow, which a task that goes well may have: the user could keep an incomplete workflow, or not try again.
+  it('says of a step that did not finish that it did not finish, and not that a workflow cannot hold it', () => {
+    expect(lines({ notDone: 1, cannot: 0 })).toContain(
+      '1 step of the task did not finish, and was left out.',
+    );
+    expect(lines({ notDone: 2, cannot: 0 })).toContain(
+      '2 steps of the task did not finish, and were left out.',
+    );
+    expect(
+      lines({ notDone: 2, cannot: 0 }).some((line) => line.includes('cannot be in a workflow')),
+    ).toBe(false);
+  });
+
+  it('says both, the steps that did not finish first, each with its own number', () => {
+    const told = lines({ notDone: 1, cannot: 2 });
+    expect(told).toContain('1 step of the task did not finish, and was left out.');
+    expect(told).toContain('2 steps of the task cannot be in a workflow, and were left out.');
+    expect(told.indexOf('1 step of the task did not finish, and was left out.')).toBeLessThan(
+      told.indexOf('2 steps of the task cannot be in a workflow, and were left out.'),
+    );
   });
 });
 

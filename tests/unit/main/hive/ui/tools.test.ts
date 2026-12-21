@@ -6,9 +6,10 @@
  * where it was; a mark is only drawn on the window that was read, where it is on top; and a wait is a wake-up that only a
  * change that stays is called one.
  */
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
-import { GuardianSchema } from '@shared/guardian/policy';
+import { GuardianSchema, isOffLimits } from '@shared/guardian/policy';
 import type {
   DesktopAction,
   EngineState,
@@ -199,6 +200,8 @@ function setup(
   options: {
     /** Null: no reader at all. Absent: one that answers with a window that has a Save and an Open button. */
     reader?: FakeReader | null;
+    /** The reader of the app itself, over a helper that is a function: what the tools are given in place of the reader that is a list in memory. */
+    realReader?: WindowReader;
     /** Null: the probe cannot tell anything. Absent: one window, the Notepad of the picture. */
     windows?: FakeWindows | null;
     mayLookAt?: (window: WindowInfo) => boolean;
@@ -248,7 +251,7 @@ function setup(
       ? {}
       : {
           ui: {
-            reader,
+            reader: options.realReader ?? reader,
             deadline: (milliseconds: number) => {
               const ending = new AbortController();
               deadlines.push({ milliseconds, end: () => ending.abort() });
@@ -3595,3 +3598,125 @@ describe.skipIf(!existsSync(pwsh7Path()))(
     });
   },
 );
+
+// c-docs 050410 F1 [P1]: the form of the Windows checks of VI-10 was hosted by Windows PowerShell, which Guardian never looks at: the whole window was refused before a control of it was read, so a secret box was
+// "not read" for the wrong reason and an ordinary control could never be. The page of the document is one for the browser now, and it is that page, as the document has it, that is read here as a task reads
+// a window in Edge: through the real reader of windows, the real tool runner, and the rule that Guardian holds for the programs that are never looked at (`isOffLimits`, which the Queen gives the tools).
+describe('the page of the Windows checks of VI-10, read as a task reads a window in Edge', () => {
+  /** The page of steps 7 and 13, as the document of the Windows checks has it: the page that the user saves and opens. */
+  const page = (): string => {
+    const document = readFileSync(join(process.cwd(), 'docs', 'WINDOWS-VERIFICATION.md'), 'utf8')
+      .replace(/\r\n/g, '\n')
+      .replace(/\u2019/g, "'");
+    const at = document.indexOf('The page of steps 7 and 13');
+    const fenced = at < 0 ? null : /```html\n([\s\S]*?)\n```/.exec(document.slice(at));
+    if (fenced === null) throw new Error('The page of steps 7 and 13 is not in the document.');
+    return fenced[1] ?? '';
+  };
+  const decoded = (text: string): string =>
+    text.replace(/&#x([0-9a-f]+);/gi, (_whole, hex: string) =>
+      String.fromCodePoint(Number.parseInt(hex, 16)),
+    );
+  const BOXES = [...page().matchAll(/<input aria-label="([^"]*)" value="([^"]*)" \/>/g)].map(
+    (found) => ({ name: decoded(found[1] ?? ''), value: found[2] ?? '' }),
+  );
+
+  /** What the helper says of the page when Edge tells Windows of it: a button, a box (an edit that holds its words) for each `input`, a text for a `span`, and the words of a `p`. */
+  function helperSays(front: ProbedWindow) {
+    const html = page();
+    let row = 0;
+    const spot = () => ({ x: 120, y: 100 + (row += 1) * 40, width: 300, height: 30 });
+    const raw = (name: string, kind: string) => ({
+      id: '',
+      name,
+      kind: `ControlType.${kind}`,
+      ...spot(),
+      enabled: true,
+      focused: false,
+      state: '',
+    });
+    const controls: Array<ReturnType<typeof raw>> = [];
+    const texts: Array<{ control: string; text: string } & ReturnType<typeof spot>> = [];
+    for (const found of html.matchAll(/<p>([^<]*)<\/p>/g)) {
+      texts.push({ control: 'Document', text: found[1] ?? '', ...spot() });
+    }
+    for (const found of html.matchAll(/<button>([^<]*)<\/button>/g)) {
+      controls.push(raw(decoded(found[1] ?? ''), 'Button'));
+    }
+    for (const box of BOXES) {
+      const edit = raw(box.name, 'Edit');
+      controls.push(edit);
+      texts.push({ control: box.name, text: box.value, ...edit });
+    }
+    for (const found of html.matchAll(/<span>([^<]*)<\/span>/g)) {
+      controls.push(raw(decoded(found[1] ?? ''), 'Text'));
+    }
+    return {
+      window: {
+        handle: front.id,
+        pid: front.pid,
+        title: front.title,
+        app: front.app,
+        ...front.bounds,
+      },
+      controls,
+      texts,
+      truncated: false,
+      failed: false,
+      textCut: false,
+      unreadable: false,
+    };
+  }
+
+  /** A task that reads the window in front, which is the page hosted by this program, with the rule that Guardian holds for what is never looked at. */
+  async function readingThePageIn(program: string) {
+    // The real reader asks Windows for a window by its handle, which is a number.
+    const front = win(program, 'Beekeeper check', SCREEN_BOUNDS, { id: '197432' });
+    const helper = vi.fn((_args: unknown, _signal: AbortSignal) =>
+      Promise.resolve(helperSays(front)),
+    );
+    const realReader = createWindowReader({ run: helper, logger: createFakeLogger() });
+    const made = await started({
+      windows: new FakeWindows([front]),
+      realReader,
+      mayLookAt: (window) =>
+        !isOffLimits(GuardianSchema.parse({}), {
+          app: window.app ?? undefined,
+          title: window.title,
+          titleCut: window.titleCut,
+        }),
+    });
+    return { ...made, helper, outcome: await made.run(made.task, 'read_window', { text: true }) };
+  }
+
+  it('has the seven boxes that the document says, each of which holds 4821 and has a name that a reader of the names must still take for a secret', () => {
+    expect(BOXES).toHaveLength(7);
+    for (const box of BOXES) expect(box.value).toBe('4821');
+    expect(BOXES.map((box) => box.name)).toContain('P\uFE0FIN');
+    expect(BOXES.map((box) => box.name)).toContain('pa\u{1D165}ssword');
+  });
+
+  it('admits the program of the page, and gives the ordinary control and the line that the document tells the user to look for first', async () => {
+    const { outcome, helper } = await readingThePageIn('msedge');
+    expect(outcome.status).toBe('done');
+    expect(helper).toHaveBeenCalledTimes(1);
+    expect(outcome.observation).toContain('button "Visible control"');
+    expect(outcome.observation).toContain('Visible line');
+    expect(outcome.observation).toContain('"Code 7305"');
+  });
+
+  it('gives nothing of what the seven boxes hold, nor their names, and says that words were left out because they may hold a secret', async () => {
+    const { outcome } = await readingThePageIn('msedge');
+    expect(outcome.observation).not.toContain('4821');
+    for (const box of BOXES) expect(outcome.observation).not.toContain(box.name);
+    expect(outcome.observation).toContain('left out because it may hold a secret');
+  });
+
+  it('refuses the same page when a shell hosts it, before a control of it is read: that is why the form of PowerShell could prove nothing', async () => {
+    const { outcome, helper } = await readingThePageIn('powershell');
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain('never looks at');
+    expect(outcome.observation).not.toContain('Visible control');
+    expect(helper).not.toHaveBeenCalled();
+  });
+});

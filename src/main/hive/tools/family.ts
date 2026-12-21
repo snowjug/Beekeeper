@@ -25,4 +25,10 @@ export interface ToolFamily {
    * says no. Without it the family takes nothing that the list of the Queen does not.
    */
   readonly takes?: (text: string) => boolean;
+  /**
+   * Whether a request that a command of the assistant is sure of (a command that only knows the figures: `system-info`) is, all the same, one that the tools of this family are for
+   * (a question of which program uses them, which the command cannot answer): asked of the family at every such request, with the id of the command, and so a switch in Settings takes
+   * effect at once. A family that does not say yes leaves the request to the command, as it always was.
+   */
+  readonly claims?: (text: string, commandId: string) => boolean;
 }

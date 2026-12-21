@@ -488,9 +488,11 @@ describe('what the Queen may ask for', () => {
 });
 
 describe('what a bee is told of the request', () => {
-  it('is the request as the user said it, cut to a bound, and the memories only if it is the Memory Bee', async () => {
+  it('is the request as the user said it, all of it, and the memories only if it is the Memory Bee', async () => {
+    // The end of a long request is where the changes of the user are: it is not cut.
+    const request = `${'r'.repeat(5000)} In the end: do not delete anything.`;
     const w = agentWorld({
-      request: 'r'.repeat(5000),
+      request,
       memory:
         '<untrusted-data-0123456789 source="tool" label="memories">\n1. tea\n</untrusted-data-0123456789>',
       turns: [says('Ok.')],
@@ -498,8 +500,31 @@ describe('what a bee is told of the request', () => {
 
     await w.delegate(w.ask('scout', 'Find the weather in Paris'), w.root.signal);
 
-    expect(textOf(w.requests[0]?.messages[1])).toBe('r'.repeat(MAX_REQUEST_CHARS));
+    expect(textOf(w.requests[0]?.messages[1])).toBe(request);
     expect(w.requests[0]?.memory).toBeUndefined();
+  });
+
+  it('is never cut: a request that has grown beyond what can be handed over is not handed over, and the Queen is told to do the part herself', async () => {
+    const tooLong = agentWorld({
+      request: 'r'.repeat(MAX_REQUEST_CHARS + 1),
+      turns: [says('Ok.')],
+    });
+    const refusal = await tooLong.delegate(
+      tooLong.ask('scout', 'Find the weather in Paris'),
+      tooLong.root.signal,
+    );
+    expect(refusal).toMatchObject({ status: 'refused' });
+    expect(refusal.observation).toContain('do this part yourself');
+    expect(tooLong.requests).toHaveLength(0);
+    expect(tooLong.events.filter((event) => event.type === 'agent-started')).toEqual([]);
+
+    // At the bound itself it is handed over, whole.
+    const atTheBound = agentWorld({ request: 'r'.repeat(MAX_REQUEST_CHARS), turns: [says('Ok.')] });
+    await atTheBound.delegate(
+      atTheBound.ask('scout', 'Find the weather in Paris'),
+      atTheBound.root.signal,
+    );
+    expect(textOf(atTheBound.requests[0]?.messages[1])).toBe('r'.repeat(MAX_REQUEST_CHARS));
   });
 
   it('starts its clock when it begins: a Queen that has used most of her time has the rest to give, and the bee has all of what is left', async () => {

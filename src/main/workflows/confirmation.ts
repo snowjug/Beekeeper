@@ -181,21 +181,41 @@ export function runConfirmation(review: WorkflowReview): Confirmation {
 }
 
 /**
- * What the user is shown before a task is kept as a workflow: the name that it will have and each step, as the tools say it, and how many of the steps of the task are left out (a step that cannot be in a
- * workflow, or that was not done). Nothing is run, and it runs only when they ask.
+ * How many steps of a task are left out of the workflow that is kept, and why. A step that did not finish was never done, and may be done by a run that goes well; one that a workflow cannot hold (a step that looks at
+ * the screen, that can be done once only, that is about the memory, or that is more than a workflow may have) never can be in one. The two are told apart, for the user may want to try the task again.
  */
-export function saveConfirmation(review: WorkflowReview, leftOut = 0): Confirmation {
+export interface LeftOut {
+  readonly notDone: number;
+  readonly cannot: number;
+}
+
+const NONE_LEFT_OUT: LeftOut = { notDone: 0, cannot: 0 };
+
+/** One line for a number of steps that were left out, and why. */
+function leftOutLines(count: number, why: string): string[] {
+  if (count <= 0) return [];
+  const steps = count === 1 ? 'step of the task' : 'steps of the task';
+  return [`${count} ${steps} ${why}, and ${count === 1 ? 'was' : 'were'} left out.`];
+}
+
+/**
+ * What the user is shown before a task is kept as a workflow: the name that it will have and each step, as the tools say it, and how many of the steps of the task are left out and why (a step that did not finish, and
+ * a step that cannot be in a workflow). Nothing is run, and it runs only when they ask.
+ */
+export function saveConfirmation(
+  review: WorkflowReview,
+  leftOut: LeftOut = NONE_LEFT_OUT,
+): Confirmation {
   return reviewed(
     review,
     'These steps of the task will be kept as a workflow. It runs only when you ask, and you are asked again then.',
     'Name:',
     'Save this workflow?',
     'Save workflow',
-    leftOut > 0
-      ? [
-          `${leftOut} ${leftOut === 1 ? 'step of the task cannot be in a workflow, and was' : 'steps of the task cannot be in a workflow, and were'} left out.`,
-        ]
-      : [],
+    [
+      ...leftOutLines(leftOut.notDone, 'did not finish'),
+      ...leftOutLines(leftOut.cannot, 'cannot be in a workflow'),
+    ],
   );
 }
 

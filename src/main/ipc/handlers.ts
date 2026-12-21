@@ -137,7 +137,10 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
 
   router.handle('assistant:cancelPending', ({ confirmId }) => {
     if (confirmId) return { cancelled: ctx.confirmations.cancel(confirmId) ? 1 : 0 };
-    return { cancelled: cancelledTotal(ctx.stop.trigger('ui')) };
+    const result = ctx.stop.trigger('ui');
+    // What the stop could not end is told in a notice, as for Esc and "stop": a card of the bar would be gone with the next request.
+    ctx.assistantService.tellOfIncompleteStop(result);
+    return { cancelled: cancelledTotal(result) };
   });
 
   router.handle('assistant:cardAction', async ({ action }) => {
@@ -172,8 +175,8 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
     ctx.speech.set(speaking);
   });
   router.handle('assistant:close', ({ reason }) => {
-    // Esc is the user's "stop": it ends whatever is still running for them, then closes the bar.
-    if (reason === 'escape') ctx.stop.trigger('esc');
+    // Esc is the user's "stop": it ends whatever is still running for them, then closes the bar. What it could not end (a change of the memory that had begun) is told in a notice, for the bar is closing.
+    if (reason === 'escape') ctx.assistantService.tellOfIncompleteStop(ctx.stop.trigger('esc'));
     ctx.assistant.hide(reason === 'escape' ? 'escape' : 'api');
   });
   router.handle('assistant:hidden', () => {

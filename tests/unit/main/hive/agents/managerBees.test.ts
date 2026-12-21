@@ -53,9 +53,9 @@ function manager(
     now: () => clock.now,
     isPrivate: () => false,
     agents: {
-      forRun: (run) => {
+      handlersFor: (run) => {
         handed.push(run);
-        return handler(run) as never;
+        return { delegate: handler(run) as never, delegateMany: handler(run) as never };
       },
     },
   });

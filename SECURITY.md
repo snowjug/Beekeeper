@@ -78,7 +78,9 @@ architecture is built around "renderers cannot do anything the main process has 
   runner asks that setting for every provider that it tries, so turning it off holds for the very next request, and a fallback from a model
   on this PC to one in the cloud is held to it too. A task whose model was given them is treated as one that read text that looks like
   orders: every step of it that changes something asks for your click, the audit log notes that they were given and to whom (never what
-  they say), and the card of the task names every model in the cloud that had them, once each. No other service is sent any of it. What was forgotten, or
+  they say), and the card of the task names every model in the cloud that had them, once each (a provider that is edited in Settings while the
+  task runs is the place that it is now: a server on this PC changed to an address in the cloud is named, and the task marked, as any other
+  model in the cloud). No other service is sent any of it. What was forgotten, or
   switched off, is not used again: the block of memories that a request carries is good only while the memory is as it was when the block
   was made (a forget, forgetting all, starting afresh, the switch and a private session each change it, and so does a forget that was asked
   for and still waits for its turn; the switch and the private session are told to the memory by whoever changes them, so that a private session that begins and
@@ -89,9 +91,12 @@ architecture is built around "renderers cannot do anything the main process has 
   another block: what was said before the forget stays kept from every model, whatever is given after it. Forgetting all names the list
   that you confirmed (a digest of the ids and versions of its memories,
   no word of them) and is refused when the memory is another list by the time it is asked. On Windows the new file is put in place by `MoveFileExW` with
-  `MOVEFILE_WRITE_THROUGH` (kernel32, through koffi, loaded when the first file is put in place, for the files of the memory and of the workflows alike),
-  which does not return until the move is on the disk, so that nothing is flushed after it and "kept" and "forgotten" are said after it; a move that fails is an
-  I/O failure and the old file is still there. Where it cannot be loaded, and off Windows, the file is renamed and then flushed (the folder where one can be opened,
+  `MOVEFILE_WRITE_THROUGH` (kernel32, through koffi, loaded when the first file is put in place, for the files of the memory and of the workflows alike), and the
+  folder that holds it is then opened (`CreateFileW`, for writing, as a folder) and flushed (`FlushFileBuffers`) and closed, so that nothing is flushed after both and
+  "kept" and "forgotten" are said after both. The flag alone is not enough: Windows promises the disk for a move "performed as a copy and delete operation", and the replace of a
+  file in its own folder is a change of the entry of the folder, which is on the disk when the folder is flushed. A move that fails is an
+  I/O failure and the old file is still there; a folder that cannot be opened or flushed after the move was made is an outcome that is not known (the new file is in place, and the move
+  is not made again). Where it cannot be loaded or bound, and off Windows, the file is renamed and then flushed (the folder where one can be opened,
   and on Windows the file, which does not promise that the rename itself is on the disk): a flush that fails is told as an outcome that is not known, and a power
   loss right after "Forgotten" may then still bring back the older file on a drive that misreports its cache (not run on Windows, see ME-01 in
   `docs/WINDOWS-VERIFICATION.md`). A temporary file that a write which was cut off left behind (an older memory, sealed with the same
@@ -103,7 +108,8 @@ architecture is built around "renderers cannot do anything the main process has 
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
   in Settings > Workflows. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
-  window that asked, so that it cannot be clicked past), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
+  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, the assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens
+  nothing, and each of the three channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
   the window closes it). The text of the window is made in the main process from a review of the one frozen copy of the workflow (`reviewWorkflow`: what each
@@ -329,7 +335,9 @@ architecture is built around "renderers cannot do anything the main process has 
   eight hex digits of an HMAC-SHA256 of it under a key that is made when Beekeeper starts, so that two entries of one run that have the same text have the same digest, and nothing else of it can be told. This does not
   look for secrets, so no syntax of one that nobody thought of can leave one in the log, and a seeded test plants a secret in about fifty syntaxes under thirty-six names, and under names made up on the spot, and checks
   that what is kept never holds it. What is not covered, and is said: a secret that is plain words in a short line with no word that names it ("type correcthorsebattery") is kept, for nothing about it differs from what
-  you said. What a person types into a box for names (the program and the window title of a rule of Guardian, what a model is called) is kept as it is when its shape is plain, and as a label when it is not. The fields that
+  you said. What a person types into a box for names (the program and the window title of a rule of Guardian, what a model is called) is kept as it is when its shape is plain, and as a label when it is not, or when it holds
+  a word that names a secret beside a digit or a colon (`pin: 4937`: "Password Safe" is kept). The kind of a step is kept only if it is one that Guardian knows (the list of kinds is closed), and the kind of a request that
+  was refused, which is the words of a model or of a page, is a label whatever its shape; the note of a step that threw is "the step failed", and never what it threw (a helper of Windows says what it likes). The fields that
   Beekeeper writes itself (the id of a task, the actor, the code, the risk and its notes) are fixed words, and are read for what looks like a secret as a second line (`looksSecret`: the shape of a token, the header that carries a credential, the name of a credential with a value after it; the anchor, the tag or the header of a block of YAML that stands before the value of a name whose value has to be six characters are not read, and nothing is kept through it); the kind of a step, which a model may call anything, is kept as a name is. The logs (`%APPDATA%\Beekeeper\logs`) keep
   what the program hands them in the same way: a text that is plain, a failure as its kind and place (never its message), numbers and booleans, and a label for all else; the value of a field that names a secret is never kept.
   A text is the text of a failure because the program wrote it (`failureForLog`), and never because of the shape that it has: a key, a token, a hash, a PIN, an account number or a passphrase has the shape of a name and of a name with a code, so a text
@@ -379,7 +387,12 @@ architecture is built around "renderers cannot do anything the main process has 
   behind another counts it (`cancelMemory()` returns how many), so it is told and it leaves a line in the audit log. A change of the memory
   whose write has begun (the guard of the assistant passed) is finished whole, because a file is never left half written, and is not counted
   as cancelled: `cancelMemory()` then returns the count with `incomplete` set, and the stop says that something that it reached could not be
-  stopped ("could not cancel memory" in the audit log), as it does for the screen engine.
+  stopped ("could not cancel memory" in the audit log), as it does for the screen engine. The bar that Esc or "stop" closes would take the
+  card that says that the change was made with it, so a stop of the bar that could not end all that it reached (`assistant:close` with Esc,
+  the stop command of a spoken "stop", and `assistant:cancelPending` without a question) is told in a notice of Windows
+  (`AssistantService.tellOfIncompleteStop`, which says "Not everything could be stopped"): that the change of the memory had begun and was
+  finished, and where to see it, or that something may run still. The notice holds no word of what was remembered or forgotten, and a notice
+  that cannot be shown does not touch the stop.
 - **A look-up on the internet that sends words that a model wrote asks once a task is tainted.** A look asks nothing on its own, and a task
   is tainted once it read text that looks like orders or was given the memories. The weather of a named place and a word for the dictionary
   (`get_weather` with a place, `define_word`: the kind `info.lookup`, risk observe, marked as a network step) send words that a model wrote
@@ -544,18 +557,33 @@ architecture is built around "renderers cannot do anything the main process has 
   it can not name a program, a process or a way. An offer belongs to one task, can be taken up once, stays good for half an hour, is void when a newer check is
   made or the doctor is switched off, and only one fix runs at a time in the whole program. The closing script holds each process to what was measured: its id, its
   name (sent as hexadecimal, so that no name can be read as a part of the command line) and the moment that it began; a process that is not that (Windows uses
-  an id again) is left alone, and the script never closes itself. The programs that the commands never close (Windows, its security, Beekeeper) are never offered, and
+  an id again) is left alone, and the script never closes itself. It takes hold of each process by a handle of its own before it reads any of that and keeps it to the
+  end (Windows gives an id to another program only when no handle to the first is open), so that what was checked is what is closed or ended; a process that it cannot
+  hold (one that runs with more rights) is left alone. The helper is also held to read-only mode while it runs: switched on after the last question, it ends the helper as a stop
+  does, and what a helper that was ended in the middle did is told as not known. The programs that the commands never close (Windows, its security, Beekeeper) are never offered, and
   are refused again before the script is started, whoever asks; the desktop shell (File Explorer) is among them, though a command may be told to close it: a program that
   the doctor picked by a figure is not a program that you named. The audit log says what kind of step
   it was in fixed words and never names the program. What was found is kept in memory for the task and forgotten when it ends, when the doctor is switched off and
   when Beekeeper ends.
 - **The check of the network says words and numbers, and sends nothing.** `resources/scripts/doctor-network.ps1` reads what Windows already knows (the network interfaces of
-  .NET, the answer of the network list manager that Windows keeps for its own icon, and the proxy values of the user in the registry) and sends no packet and no request. It takes
-  no argument (it refuses one), and what it prints is a word of a closed list for each thing (the kind of adapter, whether it has an address that a network gave, a way out, whose name
-  servers it uses, what Windows says that it reaches, the kind of proxy) and a speed: the name of an adapter, the name of a network, an address, the name of a server and the text of a
-  proxy setting are read to be told apart and are never printed, and the schema that holds the reply has no field that could carry them (a field that is not named makes the reply
-  no reading). It is the same step kind (`system.inspect`) and the same permission as the rest of the doctor's looks, takes no argument from a model and cannot be pointed at a host.
-  The probes of the internet (a ping, a lookup, a request) are not built; they will be a switch of their own, off by default.
+  .NET, the answer of the network list manager that Windows keeps for its own icon, and the proxy values of the user in the registry) and, told `-Probe 0` (what it is told, unless the
+  user switched the internet checks on), sends no packet and no request. It takes no argument but that one (a number that is 0 or 1; anything else is refused), and what it prints is a
+  word of a closed list for each thing (the kind of adapter, whether it has an address that a network gave, a way out, whose name servers it uses, what Windows says that it reaches, the
+  kind of proxy) and a speed: the name of an adapter, the name of a network, an address, the name of a server and the text of a proxy setting are read to be told apart and are never
+  printed, and the schema that holds the reply has no field that could carry them (a field that is not named makes the reply no reading). It is the same step kind (`system.inspect`) and
+  the same permission as the rest of the doctor's looks, takes no argument from a model and cannot be pointed at a host.
+- **The internet checks ask one address, and only when the user switched them on.** The setting `doctor.internetChecks` is off by default and is a switch of its own on the Doctor page.
+  Only with it on does the tool `test_internet` exist (it is asked of the planner's toolbox at every look-up, so the switch takes effect on the very next call, and it ends the checks that
+  are under way); the check of the network never makes them, whatever the switch says, and the service judges a reading by none of what it says of the internet when it was not asked for
+  it (a reply that has the findings of the checks when `-Probe 0` was given is no reading). `test_internet` is a look at this PC for Guardian (`system.inspect`, the same kind and the same
+  permission as the check of the network, whose findings it includes: "Never" refuses it and "Ask" asks, once for the task; c-adv F1, which found it under `info.lookup`, a gate with no permission to look at the PC), has no argument, and is the Queen's
+  alone: the Doctor Bee, which may not use the internet, is not given it. Nothing of the task goes to the internet (the words that are asked are fixed, and are said in the question), so the internet itself is the user's switch and not a second question. The helper asks the router of this PC (a ping, four times: it never leaves the network of the user), the name of
+  `www.msftconnecttest.com` through the resolver of the PC, and, only when the name was found, `GET http://www.msftconnecttest.com/connecttest.txt`: the address is written in the
+  script and is no parameter (the functions that make the checks take it as a parameter of their own so that the tests can ask a server of the machine, and only the script calls them,
+  with its constants, which a test holds to the one address). The request follows no redirect, sends no credentials, no cookie and no referrer, announces itself as "Beekeeper PC doctor
+  (connection check)", is held to five seconds, reads at most 256 bytes and prints none of them: only whether they were the words that the page holds ("ok"), something else or a redirect
+  ("portal", which is what the sign-in page of a public network does), an error ("failed") or too slow ("timeout"). What the helper prints is counts, times and those words: no address that
+  answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -822,7 +850,8 @@ architecture is built around "renderers cannot do anything the main process has 
   1,500 characters, and control characters are removed before they are sent.
 - **What a taken-over assistant window could do, and what it could not.** The assistant window is where you type and
   click, so it holds that much authority over the IPC: it can send a request and answer a question that the main
-  process asked, as you can, and a confirmation card is a click in that window and not a dialog of Windows. Beekeeper
+  process asked, as you can, and a confirmation card is a click in that window and not a dialog of Windows (the one exception is a workflow, which is run or kept
+  only on a yes in a message box of Windows that a page cannot press: see the paragraph about workflows, above). Beekeeper
   does not claim that such a window cannot be taken over; it makes that hard and limits what it would bring. No text
   of a model, a page, a file or a screen reaches a window as code (markdown is shown without raw HTML, nothing is put in
   as HTML, and the policy allows scripts of the app only), every message is validated in the main process, a question
@@ -830,7 +859,7 @@ architecture is built around "renderers cannot do anything the main process has 
   programs that are never touched, the places that are protected, read-only mode, the level, the stop) is decided in the
   main process and not in the window, so a window cannot lift any of them: it can only say yes to what was asked. A
   system dialog for every irreversible step would put even that yes out of the reach of a window, at the cost of a
-  dialog for each of them; Beekeeper does not do that now, and says so here.
+  dialog for each of them; Beekeeper does that for workflows and for nothing else yet, and says so here.
 - **Everyday tools (HiveTools): the search for files and folders.** It is off until you turn it on (Settings > Tools); the
   switch is read again by the one service that the bar and the Queen both end in (the bar's "find ..." and the tool
   `search_files`), so no way in can forget to ask, and so is Settings > Guardian > Your files: "never" is never, for the bar as
@@ -891,13 +920,19 @@ architecture is built around "renderers cannot do anything the main process has 
 - **What Beekeeper can put back is a closed register, and only you ask for the undo (GU-18).** `src/shared/guardian/rollback.ts` lists, as the catalogue of the
   kinds of step is listed, what can be undone and how: a kind that is not there cannot be recorded, so no tool promises an undo that nothing carries out. What it
   takes to put each thing back is a strict schema of numbers, ids and paths (never a word of a person), checked when it is recorded and again when it is read.
-  The register (`src/main/guardian/rollback.ts`) keeps at most 50 changes in memory, none of them on the disk, and answers the Settings window only: the channels
+  The register (`src/main/guardian/rollback.ts`) keeps at most 50 changes in memory, none of them on the disk (and none of a private session: what it changed is dropped when it ends,
+  and a step of a private task that finishes after the session has ended leaves nothing), and answers the Settings window only: the channels
   `guardian:rollbacks` and `guardian:undo` are for no other window and take nothing but the id of one change; there is no tool of a model for it, so injected text
-  can never put anything back, nor make Beekeeper do it. An undo is a change like any other: refused in read-only mode, held to the places that Guardian protects
+  can never put anything back, nor make Beekeeper do it. An undo is a change like any other: refused in read-only mode (looked at when it is asked for, again when its
+  turn comes, again after the thing was looked at, and at each call that it makes, so that a mode that comes on while the volume is being put back ends it there and says
+  that only part of it may be back; a volume that was put back only part of the way, the level and not yet the mute, counts as still to be finished, and the second try sets the mute and not the level again), held to the places that Guardian protects
   (both ends of a moved file), written to the audit log before anything is done ("no audit, no action"; nothing is written of what it was about in a private
-  session), run under the emergency stop, one at a time, and once. Before it changes anything it asks the thing whether it is as the step left it (the volume and
+  session), run under the emergency stop from the moment that it is asked for (a stop reaches an undo that waits behind another, and the changes of a task that were
+  not begun yet), one at a time, and once. Before it changes anything it asks the thing whether it is as the step left it (the volume and
   the mute, the brightness, that the note is still the newest, that the timer still runs, and for a moved file that the file at its new place is the same size and
-  has the same time of change, and that the old place is empty) and leaves it alone when it is not. What it says of a failure is fixed words, never the words of the
+  has the same time of change, and that the old place is empty) and leaves it alone when it is not. A note that was deleted is written again only while the notes are
+  not full (a new note would push the oldest one out), and the receipt of a note that a step wrote or deleted is the note that the call of the step returned, and not what
+  is found afterwards (notes that came in while the question waited are not mistaken for it). What it says of a failure is fixed words, never the words of the
   error. The sentence "You can undo this afterwards" is the word of the tool for that one step, made only after it read the state before the step, and never
   because of the kind of step (a timer is set and cancelled by one kind); the sentence "This cannot be undone" comes from a table that has a reason for every kind
   that is never undone (a test fails for a kind that has none). What it does not do: it keeps nothing across a restart; it cannot undo what a program did after a
@@ -906,7 +941,7 @@ architecture is built around "renderers cannot do anything the main process has 
   gate holds them to together, so that nothing is true of one agent and not of the others: text that gave orders, a picture whose words could not be read, or memories
   that were given to a model taint the request and not the agent that read it, so every change of every agent of it asks for a click from then on (also the agents that
   began before, that run beside it and that begin later); what you say in a private session to any part of the request keeps the words of all of it out of the audit
-  log for good; two agents never put a question to you at the same time (each waits for its turn, in the order in which they came, leaves the line when it is stopped,
+  log for good, and so does a request that began in a private session (a bee that is handed a part after the session has ended is private too); two agents never put a question to you at the same time (each waits for its turn, in the order in which they came, leaves the line when it is stopped,
   and is decided again when its turn comes, so that a stop, a change of the settings or a no that another agent was told meanwhile is held against it, and a stop is
   written to the audit log as a question that was cancelled); and a step that you said no to is not asked again of another agent of the request, which is told so and
   is not asked either, until you say something new or say yes to it (an agent that was told no may ask again, as a task always could). What an agent may ask for is held
@@ -923,14 +958,17 @@ architecture is built around "renderers cannot do anything the main process has 
   six parts at most in a task, one at a time); a bee is a task of the same request for Guardian (the tree, the limits of its role, a copy of what you allowed, an id of its role
   in the audit log and fixed words for what it was handed); its toolbox and its runner are its own (the tools of the kits of its role: the executor holds the toolbox that it was
   made with, so a bee that was only shown fewer tools could still call the others), and the gate would refuse the rest. What the model of a bee is told is the request as you said
-  it (with what you changed in it) and then a note of the planning model, of at most 600 characters and framed as a note that does not widen the request; the note is looked at for
+  it, with everything that you changed in it or answered since, all of it (a request that has grown beyond 16,000 characters is not cut: the part is not handed over, and the Queen
+  does it herself), and then a note of the planning model, of at most 600 characters and framed as a note that does not widen the request; the Guardian Bee that looks at the steps
+  of a bee is given the same request, whole, so that what you said last is held against the step; the note is looked at for
   orders before it is handed on, as everything that a model writes may be, and a finding taints the whole request. What a bee answers comes back inside an untrusted block that
   is scanned (a finding taints the whole request, which the Queen's next step and every bee's ask about), cut to 1,500 characters, with how it went in fixed words. A bee ends
   cleanly: its signal is aborted before its task ends, a stop of the Queen's task is a stop of the bee and the emergency stop reaches it by itself, a pause holds it where it
-  holds her, the changes that you make to the request reach it, what it spends is spent from the Queen's budget (its tool calls from the same pool, its time never past what is
+  holds her, the changes that you make to the request reach it, what it spends is spent from the Queen's budget (its tool calls from the same pool, counted with her own against the
+  most that a task may call, so that what the bees used is not there for her to use again; its time never past what is
   left of hers) and the time that it waits for you is not the task's. A task that handed a part over keeps nothing for the draft of a workflow, which would leave the part out.
   What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: a bee
-  does not work the screen yet (no screen tool is in any bee's kit), the bees do not run beside each other, and a bee's answer is data for the Queen to weigh and not proof
+  does not work the screen yet (no screen tool is in any bee's kit), only the bees that look and change nothing run beside each other (AG-11: a ceiling of "look only" and no screen kit), and a bee's answer is data for the Queen to weigh and not proof
   that the thing was done.
 - **The tools of the families reach a bee only through its kits, and the one fix of the PC doctor is the Queen's (AG-06).** The PC doctor and the tools of this PC are families of
   tools that other parts of the app hand to the Queen. A tool is in a bee's hands only when a kit names it (`src/shared/hive/agents/kits.ts`: deny by default, and a test fails
@@ -950,11 +988,30 @@ architecture is built around "renderers cannot do anything the main process has 
   The request and the step go in as data, each in a block named by a random string that nothing in them can close (the lookalikes are defused and hidden characters are taken
   out), and what is in them is cut to its gist (the end of a long request is kept, where the user's changes are); at worst a step that carries an injection makes the Guardian Bee
   refuse a step, which is the safe way to fail. The gate holds it to a time (eight seconds, and a stop) whatever it is, tells it to stop at both, and when it cannot be had goes on as
-  without it and writes that to the audit log once for the task, unless the user switched on "Do nothing the Guardian Bee could not look at" (`guardianReviewRequired`): then the step
+  without it and writes that to the audit log once for the task (only for a step that does go on: one that is refused has the record of its refusal), unless the user switched on "Do nothing the Guardian Bee could not look at" (`guardianReviewRequired`): then the step
   that it was to look at is refused (`review-unavailable`) and nobody is asked. The step is decided again after the look, so that a stop, read-only mode or a rule that came meanwhile wins over a
   yes. It asks the models that the user set up, held to the same settings as the planner ("Keep questions on this PC", the spending limit, and the memories: when a model of the
   task was given them, what it is asked carries them (`memoryDerived`), so that it goes only to a model that may have them). It is asked only when there are the user's words to hold
   the step against: a task of a workflow, which the user approved as a whole, has none.
+- **What a bee found is passed on by name, as data, and never to a bee that goes on the internet if it was found on this PC (AG-10, AG-12).** `src/main/hive/agents/context.ts` keeps
+  the answers of the bees of one run of the Queen (`TaskContext`, made by `forRun`): at most eight, as plain words cut to 1,500 characters and cleaned of what a person cannot see,
+  in memory, gone with the task and never written down. `delegate` takes up to three names (`inputs`, each of the shape `scout-1`, checked against a pattern and looked up, and
+  used for nothing else), and a bee is given the answer that a name stands for in a block that its own task made (a random boundary, the same scan for orders as for any text that
+  a bee reads, a finding taints the whole request) under words that say that it is data; what a bee that was stopped had not finished saying is not kept. The rule that keeps what
+  is learned outside apart from what is known on this PC (no bee has both kits) holds here too, in code: a bee whose role has the internet is given only what a bee that has it found
+  (`mayRead`), so the Scout Bee cannot be handed the Worker Bee's file names or the Memory Bee's memories by name whatever the Queen asks, and the refusal is in words of ours (it does not tell the Queen to carry the answer across in her own words) and says nothing
+  of what was found. Nothing is passed unless the Queen names it, and nothing outside the task can be named. What the wall does not do: the note of the planning model is its own words, and
+  the same model holds the answers and has the same tools on the internet itself, so a note is not checked against what the bees found (it is scanned for orders, like any text that a model
+  writes, and the tool tells the Queen not to put what was found on this PC in the note of a bee that uses the internet).
+- **Bees work at the same time only when they look and change nothing, and a call is checked whole before any of them begins (AG-11).** `delegate_many` hands two or three parts over (the
+  schema takes no fewer and no more, and the same part schema as `delegate`). `mayRunBeside` (a ceiling of "look only" and no screen kit) is the rule, held in the runtime and not only in
+  what the tool offers: one desktop and one mouse, so a bee that changes things on the PC or works the screen is refused beside another, whatever the Queen's model sends. Every part is
+  planned first, with everything that `delegate` checks (the switch, the bee, the permissions, the answers named for it, the parts left, the time, the tool calls), and the parts
+  before it in the call counted as spent; one that cannot be handed over refuses the call, and nothing has begun, none of the notes has been looked at and nothing is counted. The tool calls that
+  are left are shared between the parts (each gets an equal part of what is left, less what the earlier ones were given), so that together they never take more than the task has, and one
+  call is made at a time, whichever of the two tools: nobody is handed a part while others work on theirs. Each bee is a task of its own for Guardian (its own id, its own limits, a copy
+  of the permissions, the tree of the request: one question to the user at a time, taint and privacy for all), a stop reaches each, a bee that fails does not take down the others, and the
+  step of the Queen tells how each went in words of ours. The time of the task stops counting only while every bee that works waits for the user, and starts again as soon as one goes on.
 
 ## Dependencies
 

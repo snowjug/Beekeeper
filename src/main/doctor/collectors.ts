@@ -14,6 +14,8 @@ export const SAMPLE_MS = 1000;
 const HEALTH_TIMEOUT_MS = 25_000;
 const PROGRAMS_TIMEOUT_MS = 30_000;
 const NETWORK_TIMEOUT_MS = 25_000;
+/** The internet checks take longer: the router is asked four times, a name is looked up for up to five seconds and a page is fetched for up to as long. */
+const INTERNET_TIMEOUT_MS = 45_000;
 
 export interface CollectorOptions {
   runner: PowerShellRunner;
@@ -82,7 +84,15 @@ export function createCollectors(options: CollectorOptions): DoctorCollectors {
         parsePrograms,
         signal,
       ),
-    network: (signal) =>
-      read('network', 'doctor-network', {}, NETWORK_TIMEOUT_MS, parseNetwork, signal),
+    network: (signal, options) =>
+      read(
+        'network',
+        'doctor-network',
+        // The internet checks are asked for by name and by number, and never by default: the helper makes them only when it is told to.
+        { Probe: options.probes ? 1 : 0 },
+        options.probes ? INTERNET_TIMEOUT_MS : NETWORK_TIMEOUT_MS,
+        (data, at) => parseNetwork(data, at, { probes: options.probes }),
+        signal,
+      ),
   };
 }

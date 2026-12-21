@@ -61,6 +61,8 @@ describe('app.ts puts the PC doctor in', () => {
     expect(made[0]).toMatchObject({
       resourcesDir: 'paths.resourcesDir',
       enabled: '() => settings.get().doctor.enabled',
+      // The internet checks are the user's own switch, asked as it is when it is used: not a copy of it, and not a default that is on.
+      internetChecks: '() => settings.get().doctor.internetChecks',
       selfName: "basename(process.execPath, '.exe')",
     });
     // The processes of this program are those that it has now, and not those that it had when it was made.
@@ -96,6 +98,20 @@ describe('app.ts puts the PC doctor in', () => {
     );
     expect(found).toEqual([
       ['previous.doctor.enabled && !next.doctor.enabled', 'doctor.service.disable();'],
+    ]);
+  });
+
+  it('ends the internet checks that are under way when the user switches them off, and only then, and does not touch the doctor for it', () => {
+    const [change] = callbacksOf('settings.onChange');
+    if (change === undefined) throw new Error('nothing is told of a change of the settings');
+    const found = conditions(change).filter(([, statement]) =>
+      statement.includes('doctor.service.stopInternet()'),
+    );
+    expect(found).toEqual([
+      [
+        'previous.doctor.internetChecks && !next.doctor.internetChecks',
+        'doctor.service.stopInternet();',
+      ],
     ]);
   });
 

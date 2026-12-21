@@ -166,7 +166,12 @@ export class WorkflowService {
         return { ok: false, reason: collected.reason === 'nothing' ? 'nothing' : 'unavailable' };
       }
       const review = reviewWorkflow(collected.workflow, {}, this.deps.describe);
-      const confirmation = saveConfirmation(review, collected.skipped.length);
+      // A step that did not finish is told apart from one that a workflow cannot hold: the first may be kept by a task that goes well.
+      const notDone = collected.skipped.filter((one) => one.reason === 'not-done').length;
+      const confirmation = saveConfirmation(review, {
+        notDone,
+        cannot: collected.skipped.length - notDone,
+      });
       if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
 
       const generation = this.deps.store.generation;

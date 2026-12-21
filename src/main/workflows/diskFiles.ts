@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createDurableMove, type DurableMove } from '../system/win32Move';
+import { createDurableMove, MovedButNotFlushed, type DurableMove } from '../system/win32Move';
 import { WorkflowWriteError, type WorkflowFileName, type WorkflowFiles } from './ports';
 
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
@@ -48,9 +48,9 @@ export interface DiskDeps {
   now: () => number;
   platform: NodeJS.Platform;
   /**
-   * What gives the move of the platform that is on the disk when it returns (Windows' `MoveFileExW` with write-through, see `createDurableMove`), asked when a file comes to be put in place and not before.
+   * What gives the move of the platform that is on the disk when it returns (Windows' `MoveFileExW` with write-through and a flush of the folder, see `createDurableMove`), asked when a file comes to be put in place and not before.
    * It gives nothing where there is no such move, and what fails to give it is as good as what gives none. A file is put in place by the move that it gives and not by `fs.rename`, with the same tries,
-   * and nothing is flushed after it. Without one the file is renamed and then flushed, as far as Node alone can do it, which is no promise that the rename itself is on the disk.
+   * and nothing is flushed after it (a move that was made and whose folder could not be flushed is a `MovedButNotFlushed`: an outcome that is not known). Without one the file is renamed and then flushed, as far as Node alone can do it, which is no promise that the rename itself is on the disk.
    */
   durableMove?: () => Promise<DurableMove | undefined>;
 }
@@ -192,6 +192,13 @@ class DiskWorkflowFiles implements WorkflowFiles {
       if (error instanceof NotReplaced) {
         throw new WorkflowWriteError('refused', `${name} was not put in place: it was refused`);
       }
+      // The move was made and its folder could not be flushed: the file is in place, and it is not known that it is kept.
+      if (error instanceof MovedButNotFlushed) {
+        throw new WorkflowWriteError(
+          'unknown-outcome',
+          `${name} was put in place, and it is not known that it is kept (${codeOf(error) || 'no code'})`,
+        );
+      }
       throw new WorkflowWriteError(
         'io',
         `${name} could not be written (${codeOf(error) || 'no code'})`,
@@ -245,7 +252,9 @@ class DiskWorkflowFiles implements WorkflowFiles {
         return await operation();
       } catch (error) {
         const wait = RETRY_DELAYS_MS[attempt];
-        if (wait === undefined || !RETRYABLE.has(codeOf(error))) throw error;
+        // A move that was made is not made again, whatever its folder said.
+        const again = !(error instanceof MovedButNotFlushed) && RETRYABLE.has(codeOf(error));
+        if (wait === undefined || !again) throw error;
         await this.deps.sleep(wait);
       }
     }

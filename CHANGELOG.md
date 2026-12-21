@@ -316,13 +316,26 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   not change a network without administrator rights); the finding says in plain words what you can do (restart the router, turn Wi-Fi off and on, sign in to a public Wi-Fi, switch the
   proxy off in Settings). It never says the name of an adapter or of a network, an address, the name of a server or the text of a proxy setting. Built and tested against fakes and a
   real PowerShell 7 that is not Windows; none of it has run on Windows: see DO-03 in `docs/WINDOWS-VERIFICATION.md`.
+- **The PC doctor can test the internet too, if you switch it on (Settings > Doctor > "Let the check test the internet too", off until you do).** The check of the network reads what
+  Windows already knows and sends nothing; with this switch on, a fourth tool, `test_internet`, also asks your router to answer (a ping, which does not leave your network), looks up
+  the name of `www.msftconnecttest.com` (the address that Windows itself asks to tell whether it is online) and fetches one tiny page from it, and says where it stops: a router that
+  does not answer, names that cannot be looked up, a sign-in page in the way (a public Wi-Fi that wants you to sign in), an internet that cannot be reached, or a connection that is
+  slow (the router, the lookup, the page), each with its evidence (`net.router`, `net.lookup`, `net.fetch`) and what to try. A router that answers no ping but carries the traffic is
+  told as that, and is no finding. Microsoft sees this PC's internet address and the time, as it does for Windows itself; no cookie, no sign-in, nothing of yours is sent, no other
+  address is ever asked, and the page is not shown or kept. The tool is held to the same permission as the check of the network ("What runs on this PC": Never refuses it, Ask asks once for the task), is gone on the very next call when you switch the checks off (and ends
+  one that is under way), and the check of the network never makes them. See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
+  real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
   button. Undo looks first that the thing is as the step left it, and leaves it alone when it was changed again since (by you or by something else); it is
-  refused in read-only mode, written to the audit log before it is done, ended by the emergency stop, done once and one at a time. A question about a step that
+  refused in read-only mode (and stopped there when the mode comes on while it is under way, which it says), written to the audit log before it is done, ended by
+  the emergency stop (also while it waits behind another undo), done once and one at a time; a volume that was put back only part of the way (the level and not yet the mute) is
+  finished by pressing Undo again. The note that a step wrote or deleted is the one that its own call
+  wrote or took away, and a deleted note is put back only while there is room for it, so that no other note is pushed out. A question about a step that
   matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
-  of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends) and a change is
+  of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends, also what a private task does after
+  the session has ended) and a change is
   good for an hour (a day for notes and timers). Moved files have the same register and no adapter yet: the organiser of files that comes with HiveTools will use
   it. Unit-tested with fakes and, for the effects, against a small simulated world; never run on Windows (see GU-18 in `docs/WINDOWS-VERIFICATION.md`).
 - **Bees: the Queen can hand a part of a task to the Worker Bee, the Scout Bee or the Memory Bee (AG-01, AG-02, AG-03, AG-05, AG-09, AG-13, AG-15).** Settings > AI > Tasks with
@@ -332,7 +345,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   about its part (it has no tool, and is not asked when none fits). Each bee has only the tools of its job, and Guardian holds it to its job for every step, in code and not by what
   it was shown (a refusal is written to the audit log before anyone is asked); the question names the bee ("Worker Bee: Set an alarm ..."), the bees ask you one at a time, and
   what you said no to is not asked again of another bee. What a bee reads taints the whole task, as it does the Queen's, a private session stays private for all of them, Esc
-  stops them with the task, a pause and a change of the request reach them, and what they spend comes from the task's own steps and time. The task card lists the bees, with where
+  stops them with the task, a pause and a change of the request reach them, and what they spend comes from the task's own steps and time (the most that a task may call is for the
+  whole task: what the bees used is not there for the Queen to use again). A bee is told the whole request, with what you said since (a request that has grown too long to
+  hand over is not cut: the Queen does that part herself). The task card lists the bees, with where
   each stands and how many steps it took, and tags each step with the bee that took it, as it happens. A task that handed a part over cannot be saved as a workflow. Unit-tested
   end to end with a scripted model and fakes (a task split between three bees), never run on Windows (see AG-09 in `docs/WINDOWS-VERIFICATION.md`).
 - **The Doctor Bee (AG-06).** With **Let bees help** and the PC doctor both on, the Queen may hand "why is my PC slow?" to a fourth bee, the **Doctor Bee**. It has one tool, the PC
@@ -351,6 +366,20 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   "the Guardian Bee could not be asked" on the card). A step that it said no to is refused before you are asked, written to the audit log with its reason (`vetoed-injected`,
   `vetoed-not-asked`, `vetoed-unsafe`) and shown on the card as "the Guardian Bee said no": no word of its model reaches the card, the log or the planner. It is not asked about the
   steps of a workflow, which you approved as a whole. Unit-tested with a scripted model, never run on Windows (see AG-08 in `docs/WINDOWS-VERIFICATION.md`).
+- **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
+  called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
+  its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
+  own words). An answer that was cut off by a stop is not kept, one that a bee could not finish is passed on as that, and what is kept is only the answers of this task (at most
+  eight, in memory, gone with the task). A bee that goes on the internet (the Scout Bee) is never handed, by name, what a bee found on this PC (the Worker Bee's files and notes, the Doctor
+  Bee's findings, what the Memory Bee knows): the Queen is told to hand that part to a bee that stays on this PC, or to do it herself. The note that she writes for a bee is her own words
+  and is not checked against it (it is scanned for orders). Unit-tested with a scripted model, never run on Windows.
+- **Bees that work at the same time (AG-11).** With **Let bees help** on, the Queen has a second tool, `delegate_many`, for two or three independent parts that only need something
+  looked up (the weather in two cities, what a word means and what a sum is): the Scout Bee, the Memory Bee and the Doctor Bee, which look and change nothing, work together and she
+  is given every answer, under its name, in the order of her parts. A bee that changes something on this PC (the Worker Bee) always works alone, because there is one desktop and
+  one mouse: a call that asks for it beside another bee is refused whole, in words of ours, and nothing begins. Every part is checked before any begins; the tool calls of the task
+  that are left are shared between the bees, so that together they never take more than the Queen has; each bee is a task of its own for Guardian under the limits of its role,
+  they ask you one at a time, and a stop stops them all. The task's time stops counting only while every bee that works waits for you. The card shows the bees at work together,
+  each step tagged with its bee. Unit-tested with a scripted model, never run on Windows.
 
 ### Changed
 
@@ -364,6 +393,11 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   model is called are kept as they are when their shape is plain, and as a label when it is not. A seeded test plants a secret in about fifty syntaxes under thirty-six names and
   checks that what is kept never holds it. What it cannot cover is said in SECURITY.md: a secret that is plain words in a short line with no word that names it is kept, since
   nothing about it differs from what you said. What you see in the audit log in Settings > Guardian for a request with a bracket, an `=` or a long word in it is a label now.
+- **The audit log keeps no word of what a step threw, and no kind that Guardian does not know.** A step that failed had the message of its error written into the note of its result, and a note was read only
+  for what looks like a secret, so a helper of Windows that said `api_key: abc` and then the key on the next line left it in the log; a request that Guardian refused was written down with the kind that it
+  named, and `pin: 4937` is a plain shape. The note of a step that threw is "the step failed" now (the card still says what was thrown, as before), a kind is written only if it is one of the kinds that
+  Guardian lists, and a label stands for any other. A name that a person typed (a program, a window title, what a model is called) that holds a word that names a secret beside a digit or a colon is a
+  label as well; "Password Safe" is kept. What you see in Settings > Guardian > Audit log for a step that failed is "the step failed", and for a refused request, a label with its length.
 - **A key or a word is not kept in a log because it looks like the text of a failure.** The logs kept the text of a failure (its name, its code and its places) as it was written, and a
   text was taken for one by its shape: a word of letters and digits (an access key of AWS, a hash, a word that a person typed) has the shape of a name, and a word in brackets after it the
   shape of a code, so such a text went to the file as it was, and a window can send any text to the log. Now a text is the text of a failure only when the program wrote it, never because of
@@ -400,6 +434,20 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
 
 ### Fixed
 
+- **The PC doctor's fix is held to read-only mode while it runs, and to the very process that was checked.** Switching read-only mode on cancelled a question that was still open,
+  but not the helper (PowerShell) that a fix that you had allowed was already starting: it could go on, a moment later, and close the program. The helper is now ended as a stop ends it
+  when the mode is switched on while it runs, and what a helper that was ended in the middle did is told as not known ("may have been done in part"), not tried again. The helper also
+  takes hold of each process by a handle of its own before it reads who it is, and keeps it until the end: Windows gives a process id to another program only when no handle to the
+  first is open, so a program that began after the check cannot receive the request that was meant for the one that was checked. A process that the helper cannot hold (one that runs with
+  more rights) is left alone, and told as one that Windows did not let it end.
+- **The PC doctor tells more of what it found, and less of what is not so.** A check at an ordinary load still says which programs use the most memory and the most of the processor
+  ("what is using my memory?"), not only a check that found something wrong. A force that ended some processes of a program and was refused for the rest is told as part of it
+  closed, and no longer as "nothing was changed". Esc while a fix is being carried out says that it may be done in part, and that it is not tried again (before, the user was told
+  only that the task was stopped). The check of the network no longer says that "the network did not give this PC an address" while Windows says that the internet is reached (a
+  virtual switch or a PPP link is not listed), no longer says that "no DNS server is set" because one of two connections has none, and does not tell an outage that its own test has just
+  contradicted: when a page of Microsoft came and Windows says that the internet is not reached, it says that the two do not agree. What the doctor offered (the name of a program,
+  the ids and start times of its processes) is let go when its time is over, a newer reading voids it, the doctor is switched off or the fix is done, and not only marked as over;
+  and the Doctor page and PRIVACY.md say that what the answer of a task says of it stays with the finished task, in memory only, as any answer does.
 - What you forgot, or switched off, is not sent to a model afterwards, and that holds for a task that is under way. Forgetting a memory,
   forgetting all of them, starting afresh, switching Memory off or beginning a private session now holds for the very next request of the
   task. Before, a model on this PC that was slow to fail could hand the task to a model in the cloud with the memories as they were when the
@@ -416,7 +464,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
 - **The card of a task names every model in the cloud that was given your memories.** A task whose model was given what you asked Beekeeper to
   remember names each model in the cloud that was sent it, once each, in the order in which they were sent it (a model that failed, and the one that took
   over after it), and not only the first; when text that looked like instructions meant for Beekeeper was read in the same task, the card says that
-  first and then where the memories went, and neither warning replaces the other. See ME-08 in `docs/WINDOWS-VERIFICATION.md`.
+  first and then where the memories went, and neither warning replaces the other. A provider that you edit in Settings between two turns of the
+  task (a server on this PC that you change to an address in the cloud, another address, another model, another name) keeps its id, and is the place
+  that it is now: it is named too, and the task is marked again, where before it was taken for the one that had them. See ME-08 in `docs/WINDOWS-VERIFICATION.md`.
 - `forget number 1` is about the list that was last shown, and `forget that` about whatever came last (the one thing that was just kept,
   or the browser that was offered for forgetting): a memory that was kept after the list was shown no longer takes the place of a number,
   so what you never saw numbered is never the one that is forgotten. A request that you stopped (Esc, "stop") after its write had begun is
@@ -437,6 +487,13 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   PC (it is loaded when the first file is put in place, and where it cannot be loaded, and off Windows, the file is renamed and flushed as before). The files of the workflows have the move,
   the same tries and the same question to the one who writes as those of the memory. A test makes the files as the application does, with only koffi faked, and sees `MoveFileExW`
   called with the write-through flag for the key, the memory and a forget.
+- **The folder is flushed after the move that puts a file in place, on Windows, and a write is kept only after that.** `MoveFileExW` with the write-through flag promises the disk only
+  for a move that is made as a copy and a delete, and the replace of a file in its own folder, which is what every write of the memory and of the workflows is, is a change of the entry of the folder:
+  the flag alone did not promise that a remember, a forget or a saved workflow that was said to be kept survives a power loss, and the call that was said to be on the disk left nothing to flush after
+  it. The move is now followed by the opening of the folder (for writing, as a folder, so that everyone can go on using it), its flush and its close, through koffi. A folder that cannot be opened
+  or flushed after the move was made is an outcome that is not known (the new file is in place and the move is not made again; the memory says "I am not sure that was forgotten. Check the
+  list."). Where the functions cannot be bound, and off Windows, the file is renamed and flushed as before. Tested against stand-ins for the calls; a power loss cannot be made on purpose, so it has
+  not been seen on Windows: see ME-01 in `docs/WINDOWS-VERIFICATION.md`.
 - **"Forget that" is the stop, and forgets nothing, while a command is running or the memory is making a change.** The stop of the memory covered a task, a
   confirmation and an answer that is being written, and not a command that has not answered yet (a search of the installed programs that takes a while) nor
   a change of the memory that is being made or waits behind another: what was said to the memory then was made after it, and `forget that` deleted the memory that
@@ -474,29 +531,37 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   two digits, two ideographs, it is a character that is not seen and the note is refused with `unseen-text`. A test holds every pair of printable characters of ASCII with each joiner between them, and the
   writing that needs them (emoji of several with a skin tone or a flag, Persian, Arabic, Hindi, Sinhala).
 - **The review of a step that opens "my browser" says what that is.** The browser that "my browser" names is the one that Beekeeper remembers for the user when the step runs, and not one that the review can
-  name, so the review now says so after the summary, as it says what the volume is set to. Nothing offers workflows yet: the review is not wired.
+  name, so the review now says so after the summary, as it says what the volume is set to.
 - **A summary of a step that does not fit its line is not cut.** The review of a workflow cut what a tool said of a step to one line of 300 characters, so that a step whose summary was longer was confirmed
-  on a line that left the rest of it off. Such a step is now a step that cannot be said, and is not run; a summary that just fits is shown whole. Nothing offers workflows yet: the review is not wired.
+  on a line that left the rest of it off. Such a step is now a step that cannot be said, and is not run; a summary that just fits is shown whole.
 - **The review of a workflow tells apart what the summary of a step does not.** The summary that a tool gives for the request that it plans is the label of its kind ("Change the volume" for a volume of 0 and of
   100, "Search the web for ..." for either engine, "Set an alarm for ..." for an alarm that rings once and for one that repeats), and the review showed that and nothing more, so that two steps that do different
   things were one step to the user who confirmed them. After the summary the review now tells what the command is given of what the summary leaves out: the action and the level of the volume and of the
   brightness, the engine of a search (the one that is meant when none was said), whether an alarm or a reminder repeats, and what a look at the time is about. A test changes every argument of every tool of the
-  list of the workflows, one at a time, and holds that the review of the step changes: a tool that is added, or an argument that is added to a tool, has to be told by its summary or by the list. Nothing offers
-  workflows yet: the review is not wired.
+  list of the workflows, one at a time, and holds that the review of the step changes: a tool that is added, or an argument that is added to a tool, has to be told by its summary or by the list.
 - **A number is the user's own only as a whole token of digits.** A number that stood in the user's words as the end or the start of an identifier (`100` in `App100` or `100app`, the `5` of `5th`, `v2`, `file_100`)
   or as the start of a thousands group (`1` in `1,000`) was taken for what they said, so that a saved task could carry a volume that nobody asked for with no literal to confirm, and be offered on a schedule. A number
-  stands in their words now only when no letter, digit or underscore is against it and it is not a part of a longer number, a decimal, a range or a thousands group. Nothing offers workflows yet: the draft is not wired.
+  stands in their words now only when no letter, digit or underscore is against it and it is not a part of a longer number, a decimal, a range or a thousands group.
 - **A workflow that was imported is asked about, literal by literal, whatever its file says.** A file of a workflow may say that a model copied none of its literals (`derived` is empty), and the review then
   asked about none of them, so that a file could carry any text or number into a step with nothing for the user to confirm. In an imported workflow every text and number of every step is now asked about, in
-  lists and objects too (a parameter, a flag and a null are not), and the file's own list is not read. Nothing offers workflows yet: the review is not wired.
+  lists and objects too (a parameter, a flag and a null are not), and the file's own list is not read.
 - **A task that a model was given the memories in cannot be saved with what the user did not say, and the words are compared as they were written.** A literal that a model copied from what it read stood
   as the user's own when it stood in their words in other letters (`REPORT` for `report`), and a task that a model was given the memories in could be saved with a literal that a memory said, in a file that the
   memory's seal and its forget do not reach. The words are now compared in the letters that they were written in, and a step that has a literal that the user did not say is left out of the draft of such a task
-  (it says that it was left out for the memories); the steps with only the user's own words are kept. Nothing offers workflows yet: the draft is not wired.
+  (it says that it was left out for the memories); the steps with only the user's own words are kept.
 - **What a task did is kept for the draft of a workflow only while workflows are on.** Every task of the Queen kept the tools that it asked for, with the arguments as the model wrote them, for the
   draft of a workflow, whether workflows were on or not (they are off until you turn them on), and a private session that began while a task ran, with no word said to it, did not stop that. A task keeps them
   now only if workflows were on when it was admitted; what was kept is let go, and the task that runs keeps no more, when the switch or the private session changes (also when the change is undone at once: a
-  private session that began and ended, a switch that was turned off and on); and a draft is given only while workflows are on. Nothing offers workflows yet: the draft is not wired.
+  private session that began and ended, a switch that was turned off and on); and a draft is given only while workflows are on.
+- **Turning the history of the runs on or off no longer drops a task that went well.** The switch "Keep a history of the runs" was told as the switch of the workflows is: it let go of the records of the tasks
+  that had finished (a task that went well could no longer be kept), made the task that was running unsavable, and closed the window of a keep that was being asked about, though it changes nothing of what may
+  be run or kept. It is now told to the history alone, and the switch of the workflows themselves is as it was.
+- **The window that asks before a task is kept says why a step was left out.** A step that merely failed was told as one that "cannot be in a workflow", which could make the user confirm an incomplete workflow
+  or never try the task again. It now says that it "did not finish", and counts the steps that a workflow cannot hold (a step that looks at the screen, or can be done once only) apart.
+- **A task that can no longer be kept does not offer the button.** After a private session, or after the workflows were turned off and on, the card of a task that had gone well kept its **Keep as a workflow**
+  button, and pressing it answered "This task can no longer be kept as a workflow". The card is told when what was kept for it is let go, and the button goes.
+- **A full list of workflows says how to make room.** With as many workflows as Beekeeper keeps, the card said "Delete one in Settings > Workflows first", and the page has no control that deletes yet. It now
+  says so, and how: quit Beekeeper and delete the folder `%APPDATA%\Beekeeper\workflows` (all of them go with it).
 - **A window can no longer put a PIN, an account number or a passphrase into the log as the text of a failure.** `app:log` takes any text from every window, and a line that had the shape
   of what the program writes for a failure (a name that ends in `Error` or `Exception`, then a code, a status, a kind or a reason in brackets) was written to the log as it came: `Pin4937Exception`,
   `Error (1234567890)`, `Error (kind pin4937)`, `Error (HUNTER22HUNTER22)` and `Error (correct-horse-battery-staple)` all had that shape, and no rule of shape can tell them from a name, a code and a kind.
@@ -556,6 +621,14 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   change of the memory that is already being written is finished whole (a file is never left half written) and is not counted as
   cancelled: the stop says that something that it reached could not be stopped, and the audit log says "could not cancel memory", where it
   said that one thing was cancelled while the memory was kept all the same.
+- **Esc and "stop" say it too, when the bar that they close cannot.** A "remember that" or "forget that" whose write had begun is made whole
+  or not made, and the bar that Esc or "stop" closes took the card "Remembered" or "Forgotten" with it, so nothing told you that the memory had
+  changed after a stop that looked as if it had worked. When a stop of the bar (Esc, "stop", "never mind", or the bar's own stop of all that is
+  pending) could not end all that it reached, Windows now shows a notice, "Not everything could be stopped": for the memory, that the change
+  had already begun and could not be stopped, and where to see whether it was made (Settings > Memory: the notice comes with the stop, before the
+  write is over, and a write can still fail, so it does not say that the change was made); for anything else, that something may still be running, to
+  stop it again, and to restart Beekeeper if it stays. The notice holds none of the words that were remembered. **Stop now** in Settings
+  keeps its own warning.
 - A task that was given your memories, or that read text that looks like orders, asks before it looks up a place or a word on the
   internet. The weather of a named place (open-meteo.com) and the dictionary (dictionaryapi.dev) send words that a model wrote, and they
   asked nothing at any level of Guardian, so a model that had read a memory could send it out as the "place" or the "word". They now ask,
@@ -1170,7 +1243,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   after that of a short one that followed it, and a clip that could not be decoded let the sentences behind it go ahead of an earlier
   one that was still being decoded. A clip that cannot be decoded no longer makes the speech be told over while the
   others still play (a conversation opened the microphone over them), and a first sentence that cannot be played stops what was
-  queued after it, tells no end and lets the voice of Windows say the whole answer.
+  queued after it, tells no end and lets the voice of Windows say the whole answer. The voice of Windows begins at once when the first
+  sentence cannot be played: it no longer waits for the other sentences that were still being decoded, which the player cannot stop
+  (a decoder that was slow, or never answered, kept the whole answer silent), and what they give later is not played.
 - **A value in quotes that has a doubled quote in it, or that goes over several lines, is redacted whole.** `password: 'alpha''bravo'`
   (YAML writes an apostrophe inside single quotes as two), `"alpha""bravo"` (SQL and CSV) and a value in quotes that went over a
   line break were read up to the first of the two quotes, or the first line break, and the rest of the credential stayed in the

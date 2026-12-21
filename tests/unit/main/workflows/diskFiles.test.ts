@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createDiskWorkflowFiles, pauseSync, type DiskDeps } from '@main/workflows/diskFiles';
 import { WorkflowWriteError, type WorkflowFiles } from '@main/workflows/ports';
+import { MovedButNotFlushed } from '@main/system/win32Move';
 import { DIR, FakeFs, temp, type Op } from './fakeFs';
 import { asText, errno, flush, raised, rejection, utf8 } from './support';
 
@@ -585,6 +586,30 @@ describe('createDiskWorkflowFiles', () => {
       expect(unlinks(fs)).toEqual([`unlink ${temp('workflows.json')}`]);
       expect(fs.content('workflows.json')).toBe('the old');
     });
+
+    // c-win 144533 F2 [P1]: the flag of the move promises the disk only for a move that is made as a copy and a delete, so the folder is flushed after it, and what goes wrong there is not a failure of the move.
+    it.each(['EBUSY', 'EPERM', 'EIO'])(
+      'says that it is not known that the file is kept, at once and without making the move again, when the move was made and its folder could not be flushed (%s): the file is in place',
+      async (code) => {
+        const { fs, files, sleeps } = make('win32', {
+          durableMove: (own) => () =>
+            Promise.resolve((from: string, to: string) => {
+              own.moveThrough(from, to);
+              throw new MovedButNotFlushed(code, 'the folder could not be flushed');
+            }),
+        });
+        fs.seed('workflows.json', 'the old');
+        const error = await rejection(files.write('workflows.json', utf8('the new')));
+        expect(error).toBeInstanceOf(WorkflowWriteError);
+        expect(error).toMatchObject({ kind: 'unknown-outcome' });
+        expect((error as Error).message).toContain(code);
+        expect(moved(fs)).toBe(1);
+        expect(sleeps).toEqual([]);
+        expect(fs.content('workflows.json')).toBe('the new');
+        expect(fs.names()).toEqual(['workflows.json']);
+        expect(flushes(fs)).toEqual([]);
+      },
+    );
 
     it('asks again before every try that follows a wait, and does not try again once the one who writes says no meanwhile', async () => {
       const { fs, files, sleeps } = make('win32', { durableMove: withMove });

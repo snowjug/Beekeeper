@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  forTheKind,
   forTheLog,
   forTheName,
   forTheRecord,
@@ -11,6 +12,7 @@ import {
   MAX_WORD_CHARS,
   withheldBecause,
 } from '@main/guardian/record';
+import { ACTION_KINDS } from '@shared/guardian/actions';
 import { failureForLog, failureFromWindow } from '@shared/failure';
 
 // Built at run time: the hook of this repository refuses a literal that has the shape of a key.
@@ -275,6 +277,65 @@ describe('forTheName: a name that a person typed into a box for names', () => {
     expect(label).not.toContain(name.trim());
     expect(withheldBecause(name)).toBe(why);
   });
+
+  // c-adv 171335 F2 [P0]: a name is not read for the words that name a secret (the programs that a person protects are named so), and so a name that is a word that names a secret and its value, in the
+  // shape that a value is written beside its name, was kept: `pin: 4937`. That shape is not the name of a thing.
+  it.each([
+    'pin: 4937',
+    'password: orchid',
+    'api_key: abcdefgh',
+    'my pin 4937',
+    'Password Safe 3.60',
+  ])('keeps a label of %j: it holds a word that names a secret and a digit or a colon', (name) => {
+    const label = forTheName(name);
+    expect(label).toMatch(LABELLED);
+    expect(label).toMatch(/^\[text that names a secret, /);
+    expect(label).not.toContain(name);
+  });
+
+  it.each(['Password Safe', 'KeePass', 'my secret app', 'Inbox (3) - Gmail', 'Azure OpenAI'])(
+    'still keeps %j as it is: no digit, colon or equals sign stands beside a word that names a secret',
+    (name) => {
+      expect(forTheName(name)).toBe(name);
+    },
+  );
+});
+
+// c-adv 171335 F2 [P0]: the kind of an action is one of a closed list. A kind that Guardian knows is a name that the program made; any other is a request that was refused, whatever shape its words have.
+describe('forTheKind: the kind of an action as the audit log keeps it', () => {
+  const LABELLED =
+    /^\[a kind of action that Guardian does not know, \d+ characters?, not shown, [0-9a-f]{8}\]$/;
+
+  it('keeps every kind that Guardian knows, as it is', () => {
+    expect(ACTION_KINDS.length).toBeGreaterThan(30);
+    for (const kind of ACTION_KINDS) expect(forTheKind(kind), kind).toBe(kind);
+  });
+
+  it.each([
+    'pin: 4937',
+    'password: orchid',
+    'api_key: abcdefgh',
+    'p&#x61;ssword=hunter2',
+    'input.clickk',
+    'Input.Click',
+    'input.click ',
+    'constructor',
+    '__proto__',
+    'toString',
+    '',
+    'two\nlines',
+    'x'.repeat(500),
+  ])('keeps a label of %j, whatever its shape', (kind) => {
+    const label = forTheKind(kind);
+    expect(label).toMatch(LABELLED);
+    if (kind.trim() !== '') expect(label).not.toContain(kind.trim());
+  });
+
+  it('says how long what it was is, and a digest that tells two of them apart', () => {
+    expect(forTheKind('pin: 4937')).toMatch(/, 9 characters, not shown, /);
+    expect(forTheKind('pin: 4937')).toBe(forTheKind('pin: 4937'));
+    expect(forTheKind('pin: 4937')).not.toBe(forTheKind('pin: 4938'));
+  });
 });
 
 describe('forTheLog: what a line of a log keeps of what it is handed', () => {
@@ -404,5 +465,50 @@ describe('forTheLog: what a line of a log keeps of what it is handed', () => {
     expect(forTheLog(Buffer.from('password=hunter2'))).toBe('[16 bytes]');
     expect(forTheLog(() => 'password=hunter2')).toBe('[a function]');
     expect(forTheLog(Symbol('password=hunter2'))).toBe('[a symbol]');
+  });
+
+  // c-adv 142029 F2 [P2]: the label of a value that is not kept turned the value into text first, which an object with no prototype refuses, and the entry of the log line that threw was lost.
+  it.each([
+    ['an object with no prototype', () => ({ token: Object.create(null) as object })],
+    [
+      'JSON with a toString that is not a function',
+      () => JSON.parse('{"token":{"toString":"not callable"}}') as object,
+    ],
+    [
+      'a list that holds an object with no prototype',
+      () => ({ token: [Object.create(null) as object] }),
+    ],
+    [
+      'an object whose own toString throws',
+      () => ({
+        token: {
+          toString: () => {
+            throw new Error('the value was asked for its text');
+          },
+        },
+      }),
+    ],
+    ['a symbol', () => ({ token: Symbol('hunter2hunter2') })],
+    ['a function', () => ({ token: () => 'hunter2hunter2' })],
+  ])(
+    'labels the value of a field that names a secret, and does not throw, for %s',
+    (_what, make) => {
+      const kept = forTheLog(make()) as Record<string, unknown>;
+      expect(kept['token']).toMatch(LABELLED);
+      expect(JSON.stringify(kept)).not.toMatch(/hunter2|not callable|asked for its text/);
+    },
+  );
+
+  it('measures a list that is not kept by its kind and not by the words that it holds, so that two lists of other words are one label', () => {
+    const first = forTheLog({ token: ['alphabravo', 'charlie'] }) as Record<string, unknown>;
+    const second = forTheLog({ token: ['x'] }) as Record<string, unknown>;
+    expect(first['token']).toBe(second['token']);
+    expect(first['token']).toMatch(LABELLED);
+  });
+
+  it('measures a number that is not kept as it is written, so that its length is the length that was shown before', () => {
+    const kept = forTheLog({ pin: 4937, token: 'abcdefgh' }) as Record<string, string>;
+    expect(kept['pin']).toMatch(/, 4 characters, not shown, /);
+    expect(kept['token']).toMatch(/, 8 characters, not shown, /);
   });
 });

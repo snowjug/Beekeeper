@@ -9,7 +9,8 @@ import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
-import { StopError, type CancelCount, type StopSource } from '../guardian/stop';
+import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
+import { incompleteStopNotice } from '../guardian/stopReport';
 import { kindOfCommand } from '../hive/tools/effects';
 import type { StartResult } from '../hive/queen/manager';
 import type { MemoryAnswer } from '../memory/assistant';
@@ -33,6 +34,11 @@ export interface AnswerStreamer {
 export interface QueenPort {
   /** She is switched on, a model can plan, and the words ask for something to be done. */
   takes: (text: string) => boolean;
+  /**
+   * She is switched on, a model can plan, and a family of tools says that this request, which a command is sure of, is for it all the same (which program uses the memory: the command
+   * knows the figure of the whole PC). Without it a command that is sure of a request keeps it, as it always did.
+   */
+  claims?: (text: string, commandId: string) => boolean;
   /** Starts the task, or says why not (one at a time). */
   start: (text: string) => StartResult;
   /**
@@ -86,7 +92,7 @@ export interface AssistantServiceDeps {
   isPrivate?: () => boolean;
   /**
    * Where something is told that the bar can no longer show: what a stop could not undo (a picture that is still on the
-   * disk), when the request that was stopped has closed the bar. Default: nowhere.
+   * disk), when the request that was stopped has closed the bar, and what a stop could not end (`tellOfIncompleteStop`). Default: nowhere.
    */
   notify?: (notice: { title: string; body: string }) => void;
   now?: () => Date;
@@ -194,6 +200,24 @@ export class AssistantService {
     return begun === 0 ? stopped : { cancelled: stopped, incomplete: true };
   }
 
+  /**
+   * A stop of the bar (Esc, "stop") was made and could not wind down all of what it reached: the change of the memory that had begun is finished whole, and a task may run still. The bar
+   * closes with the stop and takes with it the card that would have said so (the answer of a request that was stopped is dropped), so the user is told in a notice. The stop is not
+   * touched by a notice that cannot be shown. Nothing is told for a stop that ended all of what it reached.
+   */
+  tellOfIncompleteStop(result: StopResult): void {
+    const notice = incompleteStopNotice(result);
+    if (notice === null) return;
+    try {
+      this.deps.notify?.(notice);
+    } catch (error) {
+      this.deps.logger.warn(
+        'A notice of what a stop could not end could not be shown',
+        failureForLog(error),
+      );
+    }
+  }
+
   getTurns(): readonly ConversationTurn[] {
     return this.turns;
   }
@@ -299,7 +323,10 @@ export class AssistantService {
     const spoken = normalizeUtterance(text);
     const matched = this.matchOf(text, spoken, now);
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
-    const intent = matched !== null && this.isForTheQueen(matched.score, text) ? null : matched;
+    const intent =
+      matched !== null && this.isForTheQueen(matched.score, matched.command.id, text)
+        ? null
+        : matched;
     const context: RunContext = {
       now,
       turns: this.turns,
@@ -440,10 +467,13 @@ export class AssistantService {
   /**
    * "open Notepad then Word" fits the command that opens an app, as an app with a long name, but only as a guess:
    * said in several steps, and matched at less than a sure score, it is a request for the Queen when she takes it.
-   * A command that is sure of what was said (a note with a "then" in it) keeps it.
+   * A command that is sure of what was said (a note with a "then" in it) keeps it, unless a family of her tools says that the request is
+   * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it.
    */
-  private isForTheQueen(score: number, text: string): boolean {
-    return score < SURE_MATCH && inSeveralSteps(text) && (this.deps.queen?.takes(text) ?? false);
+  private isForTheQueen(score: number, commandId: string, text: string): boolean {
+    const queen = this.deps.queen;
+    if (score < SURE_MATCH) return inSeveralSteps(text) && (queen?.takes(text) ?? false);
+    return queen?.claims?.(text, commandId) ?? false;
   }
 
   /**

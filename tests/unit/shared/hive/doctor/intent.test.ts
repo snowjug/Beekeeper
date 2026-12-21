@@ -1,7 +1,59 @@
 import { describe, expect, it } from 'vitest';
 import { wantsAction } from '@shared/hive/intent';
-import { wantsDoctor } from '@shared/hive/doctor/intent';
+import { asksWhatUses, wantsDoctor } from '@shared/hive/doctor/intent';
 import { property, TROUBLE } from '../../../support/property';
+
+// c-wire F2: the questions of which program uses the PC, which the command that knows the figure of the whole PC cannot answer.
+describe('a question of which program uses the memory, the processor or the room', () => {
+  it.each([
+    'what is using my memory',
+    'What is using my memory?',
+    "what's using all my ram",
+    'what is eating my cpu',
+    'what is hogging my disk space',
+    'what is using up my space',
+    'what is slowing down my pc',
+    'which program is using my memory',
+    'which program is eating all my ram',
+    'which app uses the most memory',
+    'which apps are using the most cpu',
+    'what process is hogging my cpu',
+    'what program is using the most memory',
+    'which programs use a lot',
+  ])('is one of them, and for the doctor: %j', (words) => {
+    expect(asksWhatUses(words), words).toBe(true);
+    expect(wantsDoctor(words), words).toBe(true);
+  });
+
+  it.each([
+    'how much RAM do I have',
+    "what's my cpu usage",
+    'what is my memory usage',
+    'how much memory is free',
+    'system info',
+    'how long has my pc been on',
+    'what is the capital of France',
+    'which program opens a pdf',
+    'which app is best for notes',
+    'what program is the best for editing photos',
+    'which app uses the least memory',
+    'check my pc',
+    'my computer is slow',
+    '',
+  ])('is not one of them: %j', (words) => {
+    expect(asksWhatUses(words), words).toBe(false);
+  });
+
+  it('is not one of them for what is another job (a virus) or for a text that is long', () => {
+    expect(asksWhatUses('which program is using my memory to scan for a virus')).toBe(false);
+    expect(asksWhatUses('what is using my memory and scan my computer for malware')).toBe(false);
+    const long =
+      'what is using my memory because I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(asksWhatUses(long)).toBe(false);
+    expect(asksWhatUses('what is using my memory')).toBe(true);
+  });
+});
 
 describe('a request about how the PC is doing', () => {
   it.each([

@@ -14,8 +14,12 @@ export interface DoctorCollectors {
   health(signal: AbortSignal): Promise<Reading<HealthReading>>;
   /** Which programs use the PC, grouped by the file that they run from, the heaviest first. The same promise as above. */
   programs(signal: AbortSignal): Promise<Reading<ProgramReading>>;
-  /** How the PC is connected: which adapters are up and what each has, what Windows itself says that the PC reaches, and whether a proxy is set. What Windows already knows: nothing is sent to anyone. The same promise as above. */
-  network(signal: AbortSignal): Promise<Reading<NetworkReading>>;
+  /**
+   * How the PC is connected: which adapters are up and what each has, what Windows itself says that the PC reaches, and whether a proxy is set. What Windows already knows:
+   * nothing is sent to anyone. With `probes` the reading also asks the router to answer, looks up the name of a Microsoft test address and fetches a small page of it: a
+   * reading that was not asked to make them never does, and says none (`probes: null`). The same promise as above.
+   */
+  network(signal: AbortSignal, options: { probes: boolean }): Promise<Reading<NetworkReading>>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */
@@ -46,8 +50,11 @@ export type CloseOutcome =
   | { status: 'closed' }
   /** None of the processes of the request was running any more. Nothing was done. */
   | { status: 'not-running' }
-  /** Some were asked to close, or ended, and some are still running after the wait. */
-  | { status: 'still-running' }
+  /**
+   * Some were asked to close, or ended, and some are still running after the wait. `ended` says how many ended, when some did: a program that is partly closed is not one that
+   * nothing was done to, and is told so (c-win F2).
+   */
+  | { status: 'still-running'; ended?: number }
   /** Windows did not let it (a program that runs with more rights than Beekeeper). Nothing was ended. */
   | { status: 'denied' }
   /** The work was cut off, or its answer could not be read: what was done is not known, and may be part of it. */
