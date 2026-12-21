@@ -44,6 +44,21 @@ export function AgentCard() {
           }
         />
       ) : null}
+      {ai.agentEnabled || ai.agentTeamEnabled || ai.agentReadPages ? (
+        <ToggleRow
+          label="Let tasks read web pages"
+          description="A task may read the words of a page of the web, at an address that its language model gives: the Scout Bee does it while the bees help, the Queen herself when they are off. Beekeeper asks you before each page, with the whole address in the question, and reads only https addresses of sites: never one of this PC or of a network, with no sign-in and no cookie, and a page that has moved is not followed. The address is sent to the site, and the words of the page go to the language model that plans the task. A task that was told what you asked Beekeeper to remember reads no page. Off, no task reads one."
+          checked={ai.agentReadPages}
+          onChange={(on) => setAi('agentReadPages', on)}
+          below={
+            ai.agentReadPages && !ai.agentEnabled ? (
+              <InlineNotice tone="warning">
+                Pages are only read for a task that Beekeeper plans: switch on “Plan tasks” too.
+              </InlineNotice>
+            ) : undefined
+          }
+        />
+      ) : null}
       {ai.agentEnabled || ai.agentTeamEnabled || ai.agentMode !== 'deliberate' ? (
         <SettingRow
           label="Thinking"

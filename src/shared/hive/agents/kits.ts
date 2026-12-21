@@ -151,7 +151,11 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
     kinds: ['screen.read', 'screen.annotate', 'task.wait', 'window.list'],
     words: 'reading a window and pointing at its controls',
   },
-  web: { tools: [], kinds: [], words: 'reading web pages' },
+  web: {
+    tools: ['fetch_page'],
+    kinds: ['net.fetch'],
+    words: 'reading the words of a web page at an address that the user is shown whole',
+  },
   memory: { tools: [], kinds: [], words: 'what Beekeeper remembers' },
   doctor: {
     tools: ['check_pc'],
@@ -172,6 +176,12 @@ export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate', 'delega
  * at the PC, and the Queen at the network).
  */
 export const QUEEN_ONLY_TOOLS: readonly string[] = ['apply_fix', 'check_network', 'test_internet'];
+
+/**
+ * The tools that the Queen has only while no bee is asked for that has them: what is read from the internet (a page of the web) is read by the bee for it, which knows nothing of the
+ * user, and not by the planner, which has the user's request, the notes and the memories. With the bees off the planner has them, as she has every other tool.
+ */
+export const BEE_FIRST_TOOLS: readonly string[] = ['fetch_page'];
 
 const KIT_OF_TOOL: ReadonlyMap<string, ToolKit> = new Map(
   TOOL_KITS.flatMap((kit) => KITS[kit].tools.map((tool): [string, ToolKit] => [tool, kit])),

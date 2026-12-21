@@ -710,6 +710,7 @@ class Task implements GuardTask {
         protectedPaths: this.deps.protectedPaths(),
         stopped: this.scope.stopped,
         tainted: this.tainted,
+        memoryGiven: this.tree.memoryBlock !== null,
         granted: this.granted,
         ...(this.deps.programsOf === undefined ? {} : { programsOf: this.deps.programsOf }),
       },

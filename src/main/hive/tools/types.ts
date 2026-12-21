@@ -9,6 +9,7 @@ import type { ActionKind } from '@shared/guardian/actions';
 import type { RollbackDataByKind, RollbackKind } from '@shared/guardian/rollback';
 import type { CommandServices } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
+import type { UntrustedSource } from '../../guardian/untrusted';
 import type { ToolSpec as ChatToolSpec } from '../../ai/chat';
 import type { HandedOver } from './ports';
 
@@ -79,6 +80,11 @@ export type ToolPlan =
        * (a window with its controls, a page of words): never more than a bound that the executor keeps, whatever is asked.
        */
       observationChars?: number;
+      /**
+       * Where what the command reads comes from, when it is not the screen: a page of the web (`web`) or a file (`file`). The text is then put in a block of that kind, and the words
+       * that are only checked (`CommandResult.scanText`) are read as from there. Without it a text is of a tool, and the words that are only checked are from the screen.
+       */
+      reads?: UntrustedSource;
       /**
        * How the step is put back, for a step that changes something that Beekeeper can undo: see `ToolUndo`. A tool that has it is asked to read what the step changes
        * before the question is put, and the question says that the step can be undone only when that was read.

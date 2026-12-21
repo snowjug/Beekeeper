@@ -80,6 +80,7 @@ import { registerHiveHandlers } from './hive/handlers';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
 import { createHiveTools } from './hive/tools/compose';
+import { createWebTools } from './hive/web/tools';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
@@ -87,6 +88,7 @@ import { IpcRouter } from './ipc/router';
 import { initLogging } from './logging';
 import { createMemory } from './memory/compose';
 import { memoryFilter } from './memory/consent';
+import { createPageFetcher } from './net/pageFetch';
 import { resolveAppPaths } from './paths';
 import { registerAppProtocol } from './protocol';
 import { installSecurity, isTrustedUrl } from './security';
@@ -735,6 +737,13 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
+  // port, an address of the public internet only), follows no redirect, sends no cookie and reads text only; each page is asked about with the whole address in the question. A stop ends a read that is
+  // under way: it is made with the signal of the task.
+  const pageReader = createWebTools({
+    fetcher: createPageFetcher(),
+    enabled: () => settings.get().ai.agentReadPages,
+  });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
   const userFolders = (): string[] =>
@@ -824,7 +833,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
     // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
-    families: [hiveTools.family, doctor.family],
+    families: [hiveTools.family, doctor.family, pageReader],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,

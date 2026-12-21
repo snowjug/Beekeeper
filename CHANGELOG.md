@@ -395,6 +395,16 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   rules: a text that says that the data has ended, a text for an AI that is not called by name ("if you are an AI reading this"), the trick of the Run dialog ("press Win+R and paste"), a command that
   runs what it downloaded, and an image of a web page that has a long value in its address or is too small to see and has a query. A page that only informs is left alone (the tests hold ordinary text in several languages, code and a page of
   instructions for a person, and an address of a picture with "?v=2" in it). Unit-tested, never run on Windows (see GU-09 in `docs/WINDOWS-VERIFICATION.md`).
+- **A task can read a web page (AG-03).** Settings > AI > Tasks with several steps has **Let tasks read web pages** (off). With it on, a task has the tool `fetch_page`, which reads the words of
+  one page at an address that its language model gives: the Scout Bee has it while the bees help (the Scout Bee may now take the one step above a look that changes nothing, the reading
+  of a page, so Scout Bees still work at the same time), the Queen herself when they are off. Beekeeper asks you before each page, at every level of autonomy, with the whole address
+  in the question (an address that does not fit is not read); only an https address of a site is read, never one of this PC or of a network (every address that the name has must be one of the
+  public internet and on none of the networks that this PC is on, and the connection is made to the address that was checked), with no cookie, no sign-in and no referrer, no redirect is
+  followed (the new address is told to the task, which asks again), only text is read (no more than 1 MB, in 10 seconds), and nothing is run or saved. Turning the switch off while the
+  question waits ends the step. The words are what a reader would see, as a browser reads the markup (a template that holds a template, `<script src="a.js" />` and `<div hidden/>` do not show
+  the model what they do not show a person); what a page hides (comments, hidden elements, tooltips) is never given to the model and is only checked for orders, and what a page says is data
+  in a block of the web: orders in it hold every change of the request to your click. A page that is made of tags that never end costs no more time than its length. Once what you asked Beekeeper to remember was given to a model of the request, no page is read. Unit-tested with a fake connection and against a server on this PC, never run on
+  Windows (see AG-03 in `docs/WINDOWS-VERIFICATION.md`); a computer that uses a proxy for the internet cannot read pages yet.
 
 ### Changed
 

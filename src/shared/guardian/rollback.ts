@@ -9,7 +9,7 @@
  * classed, as the policy's tests fail for a kind without a risk.
  */
 import { z } from 'zod';
-import { specOf, type ActionKind } from './actions';
+import { changesNothing, specOf, type ActionKind } from './actions';
 
 const percentage = z.number().int().min(0).max(100);
 const identifier = z.string().min(1).max(120);
@@ -202,7 +202,7 @@ const CHANGES_NOTHING_THAT_LASTS: ReadonlySet<ActionKind> = new Set([
 ]);
 
 export function undoSupportOf(kind: ActionKind): UndoSupport {
-  if (specOf(kind).risk === 'observe' || CHANGES_NOTHING_THAT_LASTS.has(kind)) return 'nothing';
+  if (changesNothing(kind) || CHANGES_NOTHING_THAT_LASTS.has(kind)) return 'nothing';
   return rollbackKindsFor(kind).length > 0 ? 'undoable' : 'never';
 }
 

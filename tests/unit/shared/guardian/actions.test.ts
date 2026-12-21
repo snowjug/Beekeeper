@@ -3,6 +3,7 @@ import {
   ACTION_CATALOG,
   ACTION_KINDS,
   CAPABILITIES,
+  changesNothing,
   isActionKind,
   maxRisk,
   RISKS,
@@ -46,6 +47,24 @@ describe('the action catalogue', () => {
       scope: 'system',
     });
     expect(specOf('system.info').capability).toBeUndefined();
+  });
+
+  it('rates the reading of a web page for what it sends and not for what it changes, and says that it changes nothing', () => {
+    expect(specOf('net.fetch')).toMatchObject({
+      risk: 'medium',
+      scope: 'system',
+      network: true,
+      changesNothing: true,
+    });
+    expect(specOf('net.fetch').capability).toBeUndefined();
+    // Only that kind is rated above a look and changes nothing; every look does.
+    const reads = ACTION_KINDS.filter(
+      (kind) => changesNothing(kind) && specOf(kind).risk !== 'observe',
+    );
+    expect(reads).toEqual(['net.fetch']);
+    expect(changesNothing('info.lookup')).toBe(true);
+    expect(changesNothing('input.click')).toBe(false);
+    expect(changesNothing('file.write')).toBe(false);
   });
 
   it('keeps the dangerous kinds at the top of the scale', () => {

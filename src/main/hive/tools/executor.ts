@@ -701,8 +701,8 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
       text === '' || text === 'Done.'
         ? ''
         : task.observe(text, {
-            // What a picture came with is text from the screen: the scan treats it as such.
-            source: pictures.length > 0 ? 'screen' : 'tool',
+            // What a picture came with is text from the screen: the scan treats it as such. What a tool says that it read from the web or from a file is of that kind.
+            source: pictures.length > 0 ? 'screen' : (planned.reads ?? 'tool'),
             label: name,
             maxChars: Math.min(
               planned.observationChars ?? MAX_OBSERVATION_CHARS,
@@ -711,7 +711,11 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
           }).text;
     // Words that were read from outside and are not shown (what was hidden in a name) are only checked: a finding taints.
     if (result.scanText !== undefined && result.scanText !== '') {
-      task.observe(result.scanText, { source: 'screen', label: name, maxChars: 0 });
+      task.observe(result.scanText, {
+        source: planned.reads ?? 'screen',
+        label: name,
+        maxChars: 0,
+      });
     }
     const observation = [...lines, data].filter((part) => part !== '').join('\n');
     const finished = outcome(
