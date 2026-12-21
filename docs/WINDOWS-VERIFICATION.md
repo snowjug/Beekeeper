@@ -1248,6 +1248,45 @@ with about ten memories (`remember that plant 1 is a fern`, `remember that plant
    (`remember that <b>x</b> is bold`) are shown as typed.
 5. Write down what the page lacks that you looked for (a search box, groups, an export): none of those is built.
 
+## HiveLearn: workflows
+
+Workflows are off at a fresh install. Set-up for every check below: the packaged app on a Windows 11 PC, with the screen at 100%, and a model for tasks set up (Settings > AI > Tasks with several steps). Open Settings from the
+tray icon and go to **Workflows** (between Memory and Privacy). The files are in `%APPDATA%\Beekeeper\workflows` once there is something to keep. Everything that a workflow shows you to confirm is in a window of Windows that
+Beekeeper opens, and only Windows shows how it looks, how large it is and what its buttons do: that is what these checks are for.
+
+### LE-03: Keep a task as a workflow, and the window that asks
+
+1. Turn on **Keep tasks as workflows, and run them**. Ask for a task that goes well and has two steps that a workflow can have (`open Notepad and set the volume to 30`). When it is done, its card has the button
+   **Keep as a workflow**. (A task that began while the switch was off, one that failed and one that was stopped have no button.)
+2. Press it. A window of Windows opens over the bar, headed with a question mark and **Save this workflow?**, and it says what is kept, the name that it will have after `Name:` on a line that begins with `| `, and each
+   step after `Step 1 of 2:` on lines that begin with `| `. Nothing is cut and no line runs off the window. The button that is lit, that Enter presses, is **Cancel**.
+3. Press Enter: nothing is kept (Settings > Workflows lists none). Do it again and press Esc: nothing is kept. Again, and close the window by its box: nothing is kept. In all three the card says nothing.
+4. Again, and press **Save workflow**: the card says that it was kept (and has no button any more), and Settings > Workflows lists it, with its name, `2 steps`, `kept from a task` and how long ago. Ask for the
+   same task again and keep it: the card says that it was kept, and the list still has one workflow, not two.
+5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then read what is on my screen`: a step that works the screen is not one): the window says that `1 step of the task cannot be in a
+workflow, and was left out.`
+6. Turn the switch off while the window is open (from the Settings window, which the window of Windows blocks: use `stop` by voice, or the tray, instead, and write down which of them closes it): the window closes by itself
+   and nothing is kept.
+
+### LE-05: Run a workflow, and what a long one looks like
+
+1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
+   that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
+2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. If Guardian asks for a step (a volume change under **ask for risky steps**), the question
+   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then).
+3. While the window is open, ask the bar for another task, and press **Keep as a workflow** on a card: the bar says that a window is open already, and no second window opens. Say `stop`: the window closes by itself and
+   nothing runs.
+4. The size: ask for a task of about ten steps (open ten different apps, and add a note of about 900 characters) and keep it, then press Run. The window comes in pages (**Run this workflow? (page 1 of 2)** and so
+   on) and the one that keeps it too (**Save this workflow? (page 1 of 2)**), each with **Next** as the button that goes on and **Cancel** as the one that is lit; each page fits on the screen with its two buttons
+   visible, at 100%, 150% and 200% scaling of Windows and with the text of Windows at its largest. A page that is taller than the screen is a failure of this check: write down the scaling and how many lines were cut
+   off (the pages are sixteen lines of at most 64 characters, which a window of Windows is expected to hold: if it does not, the limits are in `src/main/workflows/confirmation.ts`). Only the last page has
+   **Run workflow**. A task that would take more than twelve pages is not kept, and the card says that it is too long to confirm.
+5. A name, a note or an address that holds a line break and words that look like a heading (`Step 9 of 9:` or `Run workflow`) is shown on lines that begin with `| `: it is never a line without them.
+6. Begin a private session while the window is open (the lock button in the bar): the window closes and nothing runs. Press **Run** in a private session: the page says that a private session is on and shows no window.
+7. Turn on **Keep a history of the runs**, run a workflow and open `%APPDATA%\Beekeeper\workflows\workflow-history.json`: one run, with the id of the workflow, its digest, times, `"ending":"done"` and a step for each
+   step of it with `"result":"done"`. No name, note, address or answer is in it. Run it again and stop it in the middle: the run is there with `"ending":"stopped"` and the steps after the one that was stopped are `"not-reached"`.
+8. Open `workflows.json` in a text editor: it is plain JSON, with the names and the notes as you wrote them. This is as SECURITY.md says: it is not encrypted.
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators
