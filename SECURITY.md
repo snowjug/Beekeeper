@@ -78,7 +78,9 @@ architecture is built around "renderers cannot do anything the main process has 
   runner asks that setting for every provider that it tries, so turning it off holds for the very next request, and a fallback from a model
   on this PC to one in the cloud is held to it too. A task whose model was given them is treated as one that read text that looks like
   orders: every step of it that changes something asks for your click, the audit log notes that they were given and to whom (never what
-  they say), and the card of the task names every model in the cloud that had them, once each. No other service is sent any of it. What was forgotten, or
+  they say), and the card of the task names every model in the cloud that had them, once each (a provider that is edited in Settings while the
+  task runs is the place that it is now: a server on this PC changed to an address in the cloud is named, and the task marked, as any other
+  model in the cloud). No other service is sent any of it. What was forgotten, or
   switched off, is not used again: the block of memories that a request carries is good only while the memory is as it was when the block
   was made (a forget, forgetting all, starting afresh, the switch and a private session each change it, and so does a forget that was asked
   for and still waits for its turn; the switch and the private session are told to the memory by whoever changes them, so that a private session that begins and

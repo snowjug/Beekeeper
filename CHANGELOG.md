@@ -374,7 +374,9 @@ All notable changes to Beekeeper are documented here. The format follows
 - **The card of a task names every model in the cloud that was given your memories.** A task whose model was given what you asked Beekeeper to
   remember names each model in the cloud that was sent it, once each, in the order in which they were sent it (a model that failed, and the one that took
   over after it), and not only the first; when text that looked like instructions meant for Beekeeper was read in the same task, the card says that
-  first and then where the memories went, and neither warning replaces the other. See ME-08 in `docs/WINDOWS-VERIFICATION.md`.
+  first and then where the memories went, and neither warning replaces the other. A provider that you edit in Settings between two turns of the
+  task (a server on this PC that you change to an address in the cloud, another address, another model, another name) keeps its id, and is the place
+  that it is now: it is named too, and the task is marked again, where before it was taken for the one that had them. See ME-08 in `docs/WINDOWS-VERIFICATION.md`.
 - `forget number 1` is about the list that was last shown, and `forget that` about whatever came last (the one thing that was just kept,
   or the browser that was offered for forgetting): a memory that was kept after the list was shown no longer takes the place of a number,
   so what you never saw numbered is never the one that is forgotten. A request that you stopped (Esc, "stop") after its write had begun is
