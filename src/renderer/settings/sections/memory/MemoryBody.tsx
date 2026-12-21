@@ -218,7 +218,13 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
         const gone =
           form.key !== undefined && result.item.key === undefined ? keyLostNote(form.key) : null;
         if (gone !== null) setLost((current) => new Map(current).set(form.id, gone));
-        announce(gone === null ? 'Saved.' : `Saved. ${gone}`);
+        if (result.leftover === true) {
+          // The warning says that the words were saved; the sentence of the key is another matter, and is said as well.
+          setProblem(leftoverWarning('Saved'));
+          if (gone !== null) announce(gone);
+        } else {
+          announce(gone === null ? 'Saved.' : `Saved. ${gone}`);
+        }
         closeEdit(form.id);
       } else if (result.reason === 'stale') {
         setProblem(editRefusal('stale'));

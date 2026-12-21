@@ -120,7 +120,9 @@ function holding(
         ...main.view,
         items: main.view.items.map((one) => (one.id === id ? edited : one)),
       };
-      return { ok: true, item: edited };
+      return main.leftover
+        ? { ok: true, item: edited, leftover: true }
+        : { ok: true, item: edited };
     },
     // As the main process does: it forgets all of the list that the page confirmed, and of no other.
     'memory:forgetAll': ({ snapshot }) => {
@@ -2536,6 +2538,79 @@ describe('Memory page: a memory that sets something', () => {
     expect(h.inputsOf('memory:edit')).toEqual([]);
     expect(screen.queryByText(/no longer/)).toBeNull();
     expect(screen.getByText(BROWSER_NOTE)).toBeInTheDocument();
+    h.stop();
+  });
+});
+
+describe('Memory page: an edit that leaves an older copy of the memory file on the PC', () => {
+  // p5 delta review P1: the third answer that says `leftover`, as for a forget.
+  it('says that an older copy of the memory file is still on this PC, as a warning in place of "Saved.", when the answer says so, and the row shows the new words and the focus is on its Edit button', async () => {
+    const held = holding([TEA, CAT, BUS]);
+    held.main.leftover = true;
+    const user = userEvent.setup();
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+    await user.click(editButton('my cat is Mo'));
+
+    await replaceWith(user, 'my cat is Mo, the old one');
+
+    const warning = await screen.findByText(`Saved, but ${OLDER_COPY}`);
+    expect(warning.closest('[role="status"]')).not.toBeNull();
+    expect(warning).not.toHaveTextContent('my cat');
+    expect(screen.queryByText('Saved.')).toBeNull();
+    expect(await rowSaying('my cat is Mo, the old one')).toBeInTheDocument();
+    await waitFor(() => expect(editButton('my cat is Mo, the old one')).toHaveFocus());
+    expect(h.inputsOf('memory:edit')).toEqual([
+      { id: 'mem-cat-0001', version: 7, text: 'my cat is Mo, the old one' },
+    ]);
+    h.stop();
+  });
+
+  it('says only "Saved." when the answer does not say that an older copy stands, and nothing of one', async () => {
+    const { user, h } = await editing('my cat is Mo');
+
+    await replaceWith(user, 'my cat is Mo!');
+
+    expect(await screen.findByText('Saved.')).toBeInTheDocument();
+    expect(screen.queryByText(/older copy/)).toBeNull();
+    h.stop();
+  });
+
+  it('says the warning and, besides, the sentence of the key when the edit also ended what the memory sets: once, and not "Saved." as well, which the warning says', async () => {
+    const held = holding([TEA, BROWSER, CAT], {}, () => false);
+    held.main.leftover = true;
+    const user = userEvent.setup();
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my browser is Edge');
+    await user.click(editButton('my browser is Edge'));
+
+    await replaceWith(user, 'I like browsers');
+
+    await screen.findByText(`Saved, but ${OLDER_COPY}`);
+    await rowSaying('I like browsers');
+    expect(screen.queryByText(/^Saved\./)).toBeNull();
+    // Said in the live region and written under the row: the sentence alone in the first, and not as a live region in the second.
+    expect(screen.getAllByText(BROWSER_LOST)).toHaveLength(2);
+    const live = screen
+      .getAllByRole('status')
+      .filter((region) => region.textContent?.includes(BROWSER_LOST));
+    expect(live).toHaveLength(1);
+    h.stop();
+  });
+
+  it('takes the warning away when another edit is opened', async () => {
+    const held = holding([TEA, CAT, BUS]);
+    held.main.leftover = true;
+    const user = userEvent.setup();
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+    await user.click(editButton('my cat is Mo'));
+    await replaceWith(user, 'my cat is Mo!');
+    await screen.findByText(`Saved, but ${OLDER_COPY}`);
+
+    await user.click(editButton('my bus is the 42'));
+
+    expect(screen.queryByText(/older copy/)).toBeNull();
     h.stop();
   });
 });

@@ -203,12 +203,13 @@ describe('the words of a change that left an older copy of the memory file on th
   it.each([
     ['Forgotten', `Forgotten, but ${COPY}`],
     ['Everything was forgotten', `Everything was forgotten, but ${COPY}`],
+    ['Saved', `Saved, but ${COPY}`],
   ] as const)('says that %s, and then what stands, in the words of the bar', (done, words) => {
     expect(leftoverWarning(done)).toBe(words);
   });
 
   it('says that the change was made, and does not say that anything failed', () => {
-    for (const done of ['Forgotten', 'Everything was forgotten'] as const) {
+    for (const done of ['Forgotten', 'Everything was forgotten', 'Saved'] as const) {
       const words = leftoverWarning(done);
       expect(words.startsWith(`${done}, but an older copy`)).toBe(true);
       expect(words).not.toMatch(/fail|could not (forget|save)|not forgotten|not saved/i);
