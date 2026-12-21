@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ACTION_CATALOG, isActionKind, riskRank, type ActionKind } from '@shared/guardian/actions';
 import { GateRequestSchema } from '@shared/guardian/policy';
@@ -821,6 +821,103 @@ describe('a step that sends words to a service on the internet, or keeps them', 
     expect(kinds).toEqual(['info.lookup']);
     expect(gateOf('calculate', { expression: '2+2' }).kind).toBe('info.query');
     expect(gateOf('get_time', { place: 'Oslo' }).kind).toBe('info.query');
+  });
+});
+
+// c-cor 131846 F2: the question for an alarm or a reminder said the day and the minute, and nothing of the seconds or of the offset, so that `09:00:00Z` and `09:00:59Z` were one line for two instants, and the two passes of an hour that the
+// clocks repeat were one line for two hours. What a step says of a moment is the moment as the tool keeps it: the time on the clock of this PC with its offset, the seconds when there are some, and the instant in UTC, exactly.
+describe('an alarm and a reminder say their moment as the tool keeps it', () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  const BEFORE = new Date('2026-10-01T00:00:00Z');
+
+  function gateOf(tool: 'set_alarm' | 'set_reminder', at: string, now: Date = BEFORE) {
+    const found = toolNamed(tool);
+    const args: unknown = found.args.parse(
+      tool === 'set_alarm' ? { at } : { text: 'call Leo', at },
+    );
+    const planned = found.plan(args, { now });
+    if (!planned.ok || planned.gate === null) throw new Error(`${tool} ${at}: not planned`);
+    return planned.gate;
+  }
+
+  it('says the seconds when there are some, so that two moments of one minute are not said alike, and the instant in UTC', () => {
+    vi.stubEnv('TZ', 'Europe/Paris');
+    const whole = gateOf('set_alarm', '2026-12-22T09:00:00Z');
+    const late = gateOf('set_alarm', '2026-12-22T09:00:59Z');
+    expect(whole.summary).toBe('Set an alarm for Tue, Dec 22, 10:00 AM GMT+01:00');
+    expect(late.summary).toBe('Set an alarm for Tue, Dec 22, 10:00:59 AM GMT+01:00');
+    expect(whole.detail).toBe('Exact time: 2026-12-22T09:00:00Z (UTC)');
+    expect(late.detail).toBe('Exact time: 2026-12-22T09:00:59Z (UTC)');
+  });
+
+  it('says the parts of a second when there are some, and the same for a reminder', () => {
+    vi.stubEnv('TZ', 'Europe/Paris');
+    const part = gateOf('set_reminder', '2026-12-22T09:00:59.250Z');
+    expect(part.summary).toBe('Remind you "call Leo" on Tue, Dec 22, 10:00:59.250 AM GMT+01:00');
+    expect(part.detail).toBe('Exact time: 2026-12-22T09:00:59.250Z (UTC)');
+    const other = gateOf('set_reminder', '2026-12-22T09:00:59.251Z');
+    expect(other.summary).not.toBe(part.summary);
+    expect(other.detail).not.toBe(part.detail);
+  });
+
+  it('says the offset of the clock of this PC at that moment, so that the two passes of an hour that the clocks repeat are two lines', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    const first = gateOf('set_alarm', '2026-11-01T01:30:00-04:00');
+    const second = gateOf('set_alarm', '2026-11-01T01:30:00-05:00');
+    expect(first.summary).toBe('Set an alarm for Sun, Nov 1, 1:30 AM GMT-04:00');
+    expect(second.summary).toBe('Set an alarm for Sun, Nov 1, 1:30 AM GMT-05:00');
+    expect(first.detail).toBe('Exact time: 2026-11-01T05:30:00Z (UTC)');
+    expect(second.detail).toBe('Exact time: 2026-11-01T06:30:00Z (UTC)');
+  });
+
+  it('says the moment that comes of a time that the clocks skip, and not the time that was written', () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    const skipped = gateOf('set_alarm', '2026-03-08T02:30:00', new Date('2026-02-01T00:00:00Z'));
+    expect(skipped.summary).toBe('Set an alarm for Sun, Mar 8, 3:30 AM GMT-04:00');
+    expect(skipped.detail).toBe('Exact time: 2026-03-08T07:30:00Z (UTC)');
+  });
+
+  it('reads a time that has no offset in the clock of this PC, and says it in UTC all the same', () => {
+    vi.stubEnv('TZ', 'Asia/Kolkata');
+    const local = gateOf('set_alarm', '2026-12-22T09:00:00');
+    expect(local.summary).toBe('Set an alarm for Tue, Dec 22, 9:00 AM GMT+05:30');
+    expect(local.detail).toBe('Exact time: 2026-12-22T03:30:00Z (UTC)');
+  });
+
+  it('says one moment in one way, whatever offset it was written in', () => {
+    vi.stubEnv('TZ', 'Europe/Paris');
+    expect(gateOf('set_alarm', '2026-12-22T10:00:00+01:00')).toEqual(
+      gateOf('set_alarm', '2026-12-22T09:00:00Z'),
+    );
+  });
+
+  it('writes the spaces of the clock as plain spaces, whatever version of the locale data writes them', () => {
+    vi.stubEnv('TZ', 'Europe/Paris');
+    vi.spyOn(Date.prototype, 'toLocaleString').mockReturnValue(
+      'Tue, Dec 22, 10:00\u202fAM\u00a0GMT+01:00',
+    );
+    expect(gateOf('set_alarm', '2026-12-22T09:00:00Z').summary).toBe(
+      'Set an alarm for Tue, Dec 22, 10:00 AM GMT+01:00',
+    );
+  });
+
+  it('is a request that Guardian reads, for the longest words, the parts of a second and a clock whose offset has minutes', () => {
+    vi.stubEnv('TZ', 'Asia/Kathmandu');
+    const found = toolNamed('set_reminder');
+    const planned = found.plan(
+      found.args.parse({ text: 'x'.repeat(200), at: '2026-12-22T21:59:59.999Z' }),
+      { now: BEFORE },
+    );
+    if (!planned.ok || planned.gate === null) throw new Error('not planned');
+    expect(planned.gate.summary).toContain('GMT+05:45');
+    expect(GateRequestSchema.safeParse(planned.gate).success).toBe(true);
+    expect(gateOf('set_alarm', '2026-12-22T21:59:59.999Z').detail).toBe(
+      'Exact time: 2026-12-22T21:59:59.999Z (UTC)',
+    );
   });
 });
 

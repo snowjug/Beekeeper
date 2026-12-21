@@ -78,14 +78,30 @@ function momentAhead(iso: string, now: Date): number | string {
   return at;
 }
 
+/**
+ * A moment as a person reads it on the clock of this PC: the day and the time, with the seconds and the parts of a second when there are some, and the offset from UTC that the clock has at that
+ * moment (the two passes of an hour that the clocks repeat differ in it). `exactMoment` says all of the moment, the year too.
+ */
 function describeWhen(at: number): string {
-  return new Date(at).toLocaleString('en-US', {
+  const moment = new Date(at);
+  const parts = moment.getMilliseconds() !== 0;
+  const options: Intl.DateTimeFormatOptions = {
     weekday: 'short',
     month: 'short',
     day: 'numeric',
     hour: 'numeric',
     minute: '2-digit',
-  });
+    ...(parts ? { second: '2-digit', fractionalSecondDigits: 3 } : {}),
+    ...(!parts && moment.getSeconds() !== 0 ? { second: '2-digit' } : {}),
+    timeZoneName: 'longOffset',
+  };
+  // The spaces of the clock of the locale are all the same space, whatever version of the locale data writes them.
+  return moment.toLocaleString('en-US', options).replace(/[\u00a0\u202f]/g, ' ');
+}
+
+/** What a request for an alarm or a reminder says of its moment besides the clock: the instant as the tool keeps it, in UTC, to the second (and to the millisecond when it is not a whole second). */
+function exactMoment(at: number): string {
+  return `Exact time: ${new Date(at).toISOString().replace('.000Z', 'Z')} (UTC)`;
 }
 
 function describeSeconds(seconds: number): string {
@@ -384,7 +400,9 @@ const setAlarm = defineTool({
       plan(
         'alarm',
         { at: moment, ...(repeating === true ? { repeating: true } : {}) },
-        request('timer.set', `Set an alarm for ${describeWhen(moment)}`),
+        request('timer.set', `Set an alarm for ${describeWhen(moment)}`, {
+          detail: exactMoment(moment),
+        }),
       ),
       timerUndo,
     );
@@ -403,7 +421,9 @@ const setReminder = defineTool({
       plan(
         'reminder',
         { text, at: moment, ...(repeating === true ? { repeating: true } : {}) },
-        request('timer.set', `Remind you "${text}" on ${describeWhen(moment)}`),
+        request('timer.set', `Remind you "${text}" on ${describeWhen(moment)}`, {
+          detail: exactMoment(moment),
+        }),
       ),
       timerUndo,
     );
