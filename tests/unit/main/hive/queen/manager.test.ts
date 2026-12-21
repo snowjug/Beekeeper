@@ -1554,6 +1554,95 @@ describe('a task whose model was given the memories of the user', () => {
     expect(requests.map((request) => request.memory)).toEqual(['BLOCK 1', 'BLOCK 2']);
   });
 
+  // c-adv 044757 F6 (P1): the memories were asked for with the first request for the whole of the task, though the user may change the request while it runs and answers its questions, and the
+  // model reads both: a fact that a change made relevant ("Make it for my sister") was never given to the model during that task. They are asked for with everything that the user has said to it.
+  it('asks the memory for the request as the user has changed it, on the turn after the change', async () => {
+    const asked: string[] = [];
+    const { manager, begin, heldAt, requests } = setup({
+      turns: [
+        [memory(true), call('open_app', {}, 'a'), done],
+        [memory(true), text('Done.'), done],
+      ],
+      memory: (instruction) => {
+        asked.push(instruction);
+        return `BLOCK ${asked.length}`;
+      },
+    });
+    const id = begin('Write a birthday message');
+    await tick();
+    expect(manager.amend(id, 'Make it for my sister')).toBe(true);
+    heldAt(0).release();
+    await manager.idle();
+    expect(asked).toEqual([
+      'Write a birthday message',
+      'Write a birthday message\nMake it for my sister',
+    ]);
+    expect(requests.map((request) => request.memory)).toEqual(['BLOCK 1', 'BLOCK 2']);
+  });
+
+  it('keeps every change, in order, as the model reads it (the blanks cleaned), and none that was refused', async () => {
+    const asked: string[] = [];
+    const { manager, begin, heldAt } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [call('open_app', {}, 'b'), done],
+        [text('Done.'), done],
+      ],
+      memory: (instruction) => {
+        asked.push(instruction);
+        return undefined;
+      },
+    });
+    const id = begin('plan the dinner');
+    await tick();
+    expect(manager.amend(id, '  for   my\nsister ')).toBe(true);
+    expect(manager.amend(id, '   ')).toBe(false);
+    heldAt(0).release();
+    await tick();
+    expect(manager.amend(id, 'and my brother')).toBe(true);
+    heldAt(1).release();
+    await manager.idle();
+    expect(asked).toEqual([
+      'plan the dinner',
+      'plan the dinner\nfor my sister',
+      'plan the dinner\nfor my sister\nand my brother',
+    ]);
+  });
+
+  it('asks the memory for the words of an answer too, which are the user’s own, cleaned and cut as a change is, and for none of a blank answer or of a question that was turned down', async () => {
+    const asked: string[] = [];
+    const { manager, begin } = setup({
+      turns: [
+        [call('ask_user', { question: 'For whom?' }, 'q1'), done],
+        [call('ask_user', { question: 'Which day?' }, 'q2'), done],
+        [call('ask_user', { question: 'Which time?' }, 'q3'), done],
+        [call('ask_user', { question: 'And the place?' }, 'q4'), done],
+        [text('Done.'), done],
+      ],
+      memory: (instruction) => {
+        asked.push(instruction);
+        return undefined;
+      },
+    });
+    const id = begin('write a birthday message');
+    await tick();
+    expect(manager.answer(id, 1, '  my\nsister ')).toBe(true);
+    await tick();
+    expect(manager.answer(id, 2, '  \n ')).toBe(true);
+    await tick();
+    expect(manager.answer(id, 3, null)).toBe(true);
+    await tick();
+    expect(manager.answer(id, 4, 'z'.repeat(MAX_AMENDMENT_CHARS + 100))).toBe(true);
+    await manager.idle();
+    expect(asked).toEqual([
+      'write a birthday message',
+      'write a birthday message\nmy sister',
+      'write a birthday message\nmy sister',
+      'write a birthday message\nmy sister',
+      `write a birthday message\nmy sister\n${'z'.repeat(MAX_AMENDMENT_CHARS)}`,
+    ]);
+  });
+
   it('taints the task, says so on its card in words that are true of it, and notes it in the audit log without the memories', async () => {
     const { manager, begin, audit } = setup({
       turns: [

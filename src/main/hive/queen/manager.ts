@@ -119,8 +119,9 @@ export interface TaskManagerDeps {
   /** The limits for the next task, read when it starts. */
   budget: () => PlanBudget;
   /**
-   * The memories of the user that match the instruction of a task, as the block that a model is given (`memoryBlock`), or nothing: asked
-   * before every turn of the task (see `PlanInput.memory`). Without it a task is given none.
+   * The memories of the user that match what the user has said to a task, as the block that a model is given (`memoryBlock`), or nothing: asked before every turn of the task (see
+   * `PlanInput.memory`) with the request and every change of it and answer to a question so far, one to a line, for a change or an answer may make a memory relevant that the request did
+   * not. Without it a task is given none.
    */
   memory?: (instruction: string) => string | undefined | Promise<string | undefined>;
   /** Epoch milliseconds. */
@@ -167,6 +168,8 @@ interface Run {
   waiters: Array<(proceed: boolean) => void>;
   amendments: string[];
   amended: number;
+  /** What the user has said to the task, in the order that they said it: the request, the changes of it and the answers to its questions. The memories are asked for with all of it. */
+  said: string[];
   /** Settles the open question, when there is one. */
   question: ((answer: string | null) => void) | null;
   /** The number that the last question of the task was given: the next one is one more. */
@@ -333,6 +336,7 @@ export class TaskManager {
       waiters: [],
       amendments: [],
       amended: 0,
+      said: [],
       question: null,
       questions: 0,
       waiting: false,
@@ -476,6 +480,7 @@ export class TaskManager {
     this.hearInPrivate(run);
     run.amended += 1;
     run.amendments.push(change);
+    run.said.push(change);
     run.view.steps.push({
       id: `${run.view.id}:change:${run.amended}`,
       tool: 'change',
@@ -495,7 +500,11 @@ export class TaskManager {
   answer(taskId: string, questionId: number, text: string | null): boolean {
     const run = this.runOf(taskId);
     if (run === null || run.question === null || run.view.questionId !== questionId) return false;
-    if (text !== null) this.hearInPrivate(run);
+    if (text !== null) {
+      this.hearInPrivate(run);
+      const said = text.replace(/\s+/g, ' ').trim().slice(0, MAX_AMENDMENT_CHARS);
+      if (said !== '') run.said.push(said);
+    }
     run.question(text);
     return true;
   }
@@ -531,6 +540,7 @@ export class TaskManager {
   private async execute(run: Run, instruction: string): Promise<void> {
     let result: PlanResult;
     const memory = this.deps.memory;
+    run.said.push(instruction);
     try {
       result = await runPlan(
         {
@@ -551,7 +561,7 @@ export class TaskManager {
           system: this.deps.prompt(),
           instruction,
           budget: this.deps.budget(),
-          ...(memory === undefined ? {} : { memory: () => memory(instruction) }),
+          ...(memory === undefined ? {} : { memory: () => memory(run.said.join('\n')) }),
         },
         this.controlFor(run),
         (event) => this.apply(run, event),
