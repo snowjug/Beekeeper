@@ -6,6 +6,8 @@ type Roles = readonly WindowRole[];
 export const MEMORY_INVOKE = {
   /** What the memory holds and where it stands. Only the settings window lists it. */
   'memory:view': ['settings'],
+  /** Changes the words of one memory, named by its id and the version that was seen. */
+  'memory:edit': ['settings'],
   /** Forgets one memory, named by its id and the version that was seen. */
   'memory:forget': ['settings'],
   /** Forgets all of them in one write. */

@@ -44,7 +44,7 @@ export function isMemoryText(text: string, max: number): boolean {
 }
 
 /** A character is a code point, and takes one unit or two: a text of up to `max` units is short enough, and one of more than twice that is not, so that only the rest is counted. */
-function isNoLongerThan(text: string, max: number): boolean {
+export function isNoLongerThan(text: string, max: number): boolean {
   if (text.length <= max) return true;
   if (text.length > max * 2) return false;
   return Array.from(text).length <= max;

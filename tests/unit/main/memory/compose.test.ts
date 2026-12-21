@@ -1,18 +1,25 @@
+import { createDecipheriv } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import type { Card, StatusCard } from '@shared/cards';
 import { SettingsSchema } from '@shared/settings';
 import type { MemoryView } from '@shared/memory/types';
-import type { WindowRole } from '@shared/windows';
+import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
 import { EmergencyStop } from '@main/guardian/stop';
 import { STOP_OPERATIONS, stopMattered } from '@main/guardian/stopReport';
 import { createMemory, type Memory } from '@main/memory/compose';
-import type { MemoryFileName, MemoryFiles } from '@main/memory/ports';
+import { MemoryWriteError, type MemoryFileName, type MemoryFiles } from '@main/memory/ports';
 import { rankApps } from '@main/system/appRanking';
 import type { AppMatch, InstalledApp } from '@main/system/types';
 import type { SecretCipher } from '@main/services/secureKeys';
-import { createFakeLogger, createFakeServices, createFakeSystem, NOW } from '../commands/helpers';
+import {
+  createFakeLogger,
+  createFakeServices,
+  createFakeSystem,
+  loggedText,
+  NOW,
+} from '../commands/helpers';
 
 const electron = vi.hoisted(() => {
   type Call = (event: unknown, raw: unknown) => Promise<unknown>;
@@ -40,6 +47,12 @@ class FakeFiles implements MemoryFiles {
   reads = 0;
   removals = 0;
 
+  /**
+   * When it is set, the next write of the memory fails: before the file was put in place (the old one is still there), or after it (the new
+   * one is, and the write cannot say so).
+   */
+  failNext: 'io' | 'unknown-outcome' | null = null;
+
   read(name: MemoryFileName): Uint8Array | null {
     this.reads += 1;
     return this.bytes.get(name) ?? null;
@@ -47,7 +60,16 @@ class FakeFiles implements MemoryFiles {
 
   async write(name: MemoryFileName, data: Uint8Array): Promise<void> {
     if (this.held !== null) await this.held;
+    const failing = name === 'memory.bin' ? this.failNext : null;
+    if (failing === 'io') {
+      this.failNext = null;
+      throw new MemoryWriteError('io', 'The disk is full.');
+    }
     this.bytes.set(name, new Uint8Array(data));
+    if (failing === 'unknown-outcome') {
+      this.failNext = null;
+      throw new MemoryWriteError('unknown-outcome', 'The file may have been replaced.');
+    }
   }
 
   moveAside(): void {
@@ -81,6 +103,27 @@ function fakeSecret(): SecretCipher & { signedIn: boolean; opened: number } {
     },
   };
   return cipher;
+}
+
+/**
+ * What the sealed file holds, read as an oracle of the format would read it: the key is opened with the cipher of the machine, and the memory with
+ * the key (AES-256-GCM, the header of six bytes is what is authenticated). Nothing of the code that made them is used.
+ */
+function sealedContent(
+  files: FakeFiles,
+  secret: ReturnType<typeof fakeSecret>,
+): { version: number; items: Array<{ text: string }> } {
+  const sealedKey = Buffer.from(files.bytes.get('memory.key') ?? []).toString('utf8');
+  const key = Buffer.from(secret.decryptString(Buffer.from(sealedKey, 'base64')), 'base64');
+  const bin = Buffer.from(files.bytes.get('memory.bin') ?? []);
+  const decipher = createDecipheriv('aes-256-gcm', key, bin.subarray(6, 18), { authTagLength: 16 });
+  decipher.setAAD(bin.subarray(0, 6));
+  decipher.setAuthTag(bin.subarray(bin.length - 16));
+  const plain = Buffer.concat([
+    decipher.update(bin.subarray(18, bin.length - 16)),
+    decipher.final(),
+  ]);
+  return JSON.parse(plain.toString('utf8')) as { version: number; items: Array<{ text: string }> };
 }
 
 interface Sender {
@@ -172,6 +215,7 @@ function world(
     history,
     services,
     stop,
+    logger,
   };
 }
 
@@ -964,5 +1008,220 @@ describe('the memory as the application puts it together: the page of the settin
     });
     expect(second.files.moved).toBe(1);
     expect(await second.ask('settings', 'memory:view')).toMatchObject({ state: 'absent' });
+  });
+});
+
+describe('the memory as the application puts it together: editing from the page of the settings', () => {
+  async function withCat() {
+    const made = world();
+    made.state.enabled = true;
+    await made.say('remember that my cat is Mo');
+    const [item] = ((await made.ask('settings', 'memory:view')) as MemoryView).items;
+    if (item === undefined) throw new Error('nothing was kept');
+    return { ...made, item };
+  }
+  const textsOf = (view: MemoryView | undefined): string[] =>
+    view?.items.map((one) => one.text) ?? [];
+
+  it('edits by the id and the version that were seen, for the settings window and for no other, and tells the page', async () => {
+    const { ask, item, told } = await withCat();
+    const asked = { id: item.id, version: item.version, text: 'my cat is Maya' };
+    for (const role of WINDOW_ROLES.filter((one) => one !== 'settings')) {
+      expect(await refusalOf(ask(role, 'memory:edit', asked)), role).toBe('Forbidden');
+    }
+    expect(told).toHaveLength(1);
+    expect(await ask('settings', 'memory:edit', asked)).toEqual({
+      ok: true,
+      item: {
+        id: item.id,
+        version: 2,
+        kind: 'fact',
+        text: 'my cat is Maya',
+        createdAt: NOW.getTime(),
+        updatedAt: NOW.getTime(),
+      },
+    });
+    expect(told).toHaveLength(2);
+    expect(textsOf(told[1])).toEqual(['my cat is Maya']);
+    expect(await ask('settings', 'memory:edit', asked)).toEqual({ ok: false, reason: 'stale' });
+  });
+
+  it('takes as many emoji as the limit through the router, as the memory counts them, and not one more: an emoji takes two units of a string', async () => {
+    const { ask, item } = await withCat();
+    const bees = '\u{1F41D}'.repeat(300);
+    expect(
+      await ask('settings', 'memory:edit', { id: item.id, version: 1, text: bees }),
+    ).toMatchObject({
+      ok: true,
+      item: { version: 2, text: bees },
+    });
+    const tooMany = { id: item.id, version: 2, text: `${bees}\u{1F41D}` };
+    expect(await refusalOf(ask('settings', 'memory:edit', tooMany))).toMatch(
+      /^Invalid request for memory:edit/,
+    );
+  });
+
+  it('refuses a payload that is not what the channel takes, as one that the channel does not take, and nothing reaches the memory', async () => {
+    const { ask, item, files, told } = await withCat();
+    const kept = files.everything();
+    const good = { id: item.id, version: 1, text: 'my cat is Maya' };
+    const bad: Array<[string, unknown]> = [
+      ['no words', { id: item.id, version: 1 }],
+      ['words that are not text', { ...good, text: 5 }],
+      ['blank words', { ...good, text: '   ' }],
+      ['words of 301 characters', { ...good, text: 'a'.repeat(301) }],
+      ['an id that is not one', { ...good, id: 'x' }],
+      ['a version of 0', { ...good, version: 0 }],
+      ['a version that is text', { ...good, version: '1' }],
+      ['a field that is not one of the three', { ...good, kind: 'note' }],
+      ['nothing', undefined],
+      ['null', null],
+    ];
+    for (const [what, payload] of bad) {
+      const message = await refusalOf(ask('settings', 'memory:edit', payload));
+      expect(message, what).not.toBe('Forbidden');
+      expect(message, what).toMatch(/^Invalid request for memory:edit/);
+    }
+    expect(files.everything()).toBe(kept);
+    expect(told).toHaveLength(1);
+  });
+
+  it('puts the words of an edit in no log and no history, and in no file as text: the old words are not in the file after it, and the new ones are, sealed', async () => {
+    const { ask, item, files, secret, logger, history } = await withCat();
+    const marker = 'zq7 blue heron';
+    // Every way that a call can end with the words in it: refused for the window, for the payload, as stale, as a secret, and made.
+    await refusalOf(ask('assistant', 'memory:edit', { id: item.id, version: 1, text: marker }));
+    await refusalOf(
+      ask('settings', 'memory:edit', {
+        id: item.id,
+        version: 1,
+        text: `${marker} ${'a'.repeat(300)}`,
+      }),
+    );
+    expect(await ask('settings', 'memory:edit', { id: item.id, version: 9, text: marker })).toEqual(
+      {
+        ok: false,
+        reason: 'stale',
+      },
+    );
+    expect(
+      await ask('settings', 'memory:edit', {
+        id: item.id,
+        version: 1,
+        text: `my password is ${marker}`,
+      }),
+    ).toEqual({ ok: false, reason: 'secret' });
+    const before = files.everything();
+    expect(
+      await ask('settings', 'memory:edit', { id: item.id, version: 1, text: marker }),
+    ).toMatchObject({ ok: true });
+    expect(files.everything()).not.toBe(before);
+    expect(loggedText(logger)).not.toContain('zq7');
+    expect(history).not.toHaveBeenCalled();
+    // Two files and no copy of an older one, nothing as text, and the words that were put in are what the file holds, and not the ones that they replaced.
+    expect([...files.bytes.keys()].sort()).toEqual(['memory.bin', 'memory.key']);
+    expect(files.everything()).not.toContain('zq7');
+    expect(files.everything()).not.toContain('my cat is Mo');
+    const opened = sealedContent(files, secret);
+    expect(opened.items.map((one) => one.text)).toEqual([marker]);
+    expect(JSON.stringify(opened)).not.toContain('my cat is Mo');
+  });
+
+  it('stops reading what was taught as the browser when its words are edited into something else, and reads the new browser when they say one', async () => {
+    const made = world();
+    made.state.enabled = true;
+    await made.say('remember that I prefer Edge');
+    const [item] = ((await made.ask('settings', 'memory:view')) as MemoryView).items;
+    if (item === undefined) throw new Error('nothing was kept');
+    expect(item).toMatchObject({ key: 'default_browser', value: 'Edge' });
+    expect(made.memory.commands.browser()).toEqual({ state: 'known', browser: 'Edge' });
+    expect(
+      await made.ask('settings', 'memory:edit', {
+        id: item.id,
+        version: 1,
+        text: 'my browser is Chrome',
+      }),
+    ).toMatchObject({ ok: true, item: { key: 'default_browser', value: 'Chrome' } });
+    expect(made.memory.commands.browser()).toEqual({ state: 'known', browser: 'Chrome' });
+    expect(
+      await made.ask('settings', 'memory:edit', { id: item.id, version: 2, text: 'my cat is Mo' }),
+    ).toMatchObject({ ok: true });
+    expect(made.memory.commands.browser()).toEqual({ state: 'unknown' });
+  });
+
+  it('edits when the switch is off, as it forgets, and refuses in a private session without touching the file', async () => {
+    const made = await withCat();
+    const { ask, item, state, files } = made;
+    state.enabled = false;
+    expect(
+      await ask('settings', 'memory:edit', { id: item.id, version: 1, text: 'my cat is Maya' }),
+    ).toMatchObject({ ok: true });
+    const kept = files.everything();
+    state.isPrivate = true;
+    expect(
+      await ask('settings', 'memory:edit', { id: item.id, version: 2, text: 'my cat is Zed' }),
+    ).toEqual({ ok: false, reason: 'private' });
+    expect(files.everything()).toBe(kept);
+  });
+
+  it('cannot edit a memory that cannot be opened: it says so, and leaves the files as they are', async () => {
+    const first = await withCat();
+    const sealed = first.files.everything();
+    first.secret.signedIn = false;
+    const second = world({ files: first.files, secret: first.secret });
+    second.state.enabled = true;
+    expect(
+      await second.ask('settings', 'memory:edit', { id: first.item.id, version: 1, text: 'x' }),
+    ).toEqual({ ok: false, reason: 'locked' });
+    expect(second.files.everything()).toBe(sealed);
+  });
+
+  it('leaves the old words on the disk when the file cannot be written, and says so: a restart finds them', async () => {
+    const made = await withCat();
+    const { ask, item, files, secret, told } = made;
+    const before = files.everything();
+    files.failNext = 'io';
+    expect(
+      await ask('settings', 'memory:edit', { id: item.id, version: 1, text: 'my cat is Maya' }),
+    ).toEqual({ ok: false, reason: 'write-failed' });
+    expect(files.everything()).toBe(before);
+    expect(told).toHaveLength(1);
+    expect(sealedContent(files, secret).items.map((one) => one.text)).toEqual(['my cat is Mo']);
+    const restarted = world({ files, secret });
+    restarted.state.enabled = true;
+    expect(textsOf(restarted.memory.store.view())).toEqual(['my cat is Mo']);
+  });
+
+  it('says that it is not sure when the file may have been replaced, and then shows the new words: a restart finds them', async () => {
+    const made = await withCat();
+    const { ask, item, files, secret, told } = made;
+    files.failNext = 'unknown-outcome';
+    expect(
+      await ask('settings', 'memory:edit', { id: item.id, version: 1, text: 'my cat is Maya' }),
+    ).toEqual({ ok: false, reason: 'unknown-outcome' });
+    expect(told).toHaveLength(2);
+    expect(textsOf(told[1])).toEqual(['my cat is Maya']);
+    expect(sealedContent(files, secret).items.map((one) => one.text)).toEqual(['my cat is Maya']);
+    const restarted = world({ files, secret });
+    restarted.state.enabled = true;
+    expect(textsOf(restarted.memory.store.view())).toEqual(['my cat is Maya']);
+  });
+
+  it('has no words at the bar that edit what it remembers: what is said to it leaves the words of a memory as they were', async () => {
+    const { say, state, memory, files } = world();
+    state.enabled = true;
+    await say('remember that my cat is Mo');
+    const kept = files.everything();
+    for (const words of [
+      'change that to my cat is Maya',
+      'edit memory 1 to my dog is Rex',
+      'update my memory: my cat is Maya',
+      'replace what you remember about my cat with my dog is Rex',
+      'rename memory 1 to my dog is Rex',
+    ]) {
+      await say(words);
+      expect(textsOf(memory.store.view()), words).toEqual(['my cat is Mo']);
+      expect(files.everything(), words).toBe(kept);
+    }
   });
 });

@@ -152,11 +152,12 @@ describe('what a window may ask of the memory', () => {
   const everything = memoryInvokeSchemas['memory:forgetAll'].input;
   const fresh = memoryInvokeSchemas['memory:startFresh'].input;
 
-  it('is for the settings window alone: no other window lists, forgets or is told of the memory', () => {
+  it('is for the settings window alone: no other window lists, edits, forgets or is told of the memory', () => {
     for (const role of WINDOW_ROLES) {
       const only = role === 'settings';
       for (const channel of [
         'memory:view',
+        'memory:edit',
         'memory:forget',
         'memory:forgetAll',
         'memory:startFresh',
@@ -201,5 +202,78 @@ describe('what a window may ask of the memory', () => {
     ]) {
       expect(everything.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  describe('to edit one thing', () => {
+    const edit = memoryInvokeSchemas['memory:edit'].input;
+    const asked = { id: 'a1b2c3d4-e5f6-7890', version: 3, text: 'I prefer Edge' };
+
+    it('names the memory by its id and the version that it saw, and gives the new words', () => {
+      expect(edit.parse(asked)).toEqual(asked);
+    });
+
+    it.each(['id', 'version', 'text'])('does not take a request that has no %s', (field) => {
+      const without = Object.fromEntries(Object.entries(asked).filter(([key]) => key !== field));
+      expect(edit.safeParse(without).success).toBe(false);
+    });
+
+    it.each([undefined, null, 'text', 5, []])('does not take %j in place of the three', (value) => {
+      expect(edit.safeParse(value).success).toBe(false);
+    });
+
+    it('has nothing in it that is not those three: a field that is not one is refused', () => {
+      expect(edit.safeParse({ ...asked, kind: 'note' }).success).toBe(false);
+      expect(edit.safeParse({ ...asked, key: 'default_browser', value: 'Edge' }).success).toBe(
+        false,
+      );
+    });
+
+    it('takes words of one to 300 characters, once the blanks at their ends are cut, and hands on the words that were cut', () => {
+      const longest = 'a'.repeat(MEMORY_LIMITS.textChars);
+      expect(edit.parse({ ...asked, text: '  I prefer Edge  ' }).text).toBe('I prefer Edge');
+      expect(edit.parse({ ...asked, text: longest }).text).toBe(longest);
+      expect(edit.parse({ ...asked, text: ` ${longest} ` }).text).toBe(longest);
+      expect(edit.safeParse({ ...asked, text: `${longest}a` }).success).toBe(false);
+      expect(edit.safeParse({ ...asked, text: '' }).success).toBe(false);
+      expect(edit.safeParse({ ...asked, text: ' \t  ' }).success).toBe(false);
+    });
+
+    it('asks no more of the words than their length: what makes them one line is for the memory to say, in an answer that the page shows', () => {
+      expect(edit.safeParse({ ...asked, text: 'two\nlines' }).success).toBe(true);
+    });
+
+    it('counts the words as the memory counts them, in characters as a person does: 300 emoji are 300, and 301 are too many', () => {
+      const bee = '\u{1F41D}';
+      expect(edit.safeParse({ ...asked, text: bee.repeat(MEMORY_LIMITS.textChars) }).success).toBe(
+        true,
+      );
+      expect(
+        edit.safeParse({ ...asked, text: bee.repeat(MEMORY_LIMITS.textChars + 1) }).success,
+      ).toBe(false);
+      expect(
+        edit.safeParse({ ...asked, text: `${bee.repeat(150)}${'a'.repeat(150)}` }).success,
+      ).toBe(true);
+      expect(
+        edit.safeParse({ ...asked, text: bee.repeat(MEMORY_LIMITS.textChars * 100) }).success,
+      ).toBe(false);
+    });
+
+    it.each([
+      ['a version of 0', { version: 0 }],
+      ['a version that is a fraction', { version: 1.5 }],
+      ['a version that is text', { version: '3' }],
+      ['a version past the largest', { version: 1_000_001 }],
+      ['an id that is too short', { id: 'short' }],
+      ['an id with a character that no id has', { id: 'a1b2c3d4 e5f6' }],
+      ['an id of more than 64 characters', { id: 'a'.repeat(65) }],
+      ['words that are not text', { text: 5 }],
+    ])('does not take %s', (_what, change) => {
+      expect(edit.safeParse({ ...asked, ...change }).success).toBe(false);
+    });
+
+    it('takes the smallest version and the largest', () => {
+      expect(edit.safeParse({ ...asked, version: 1 }).success).toBe(true);
+      expect(edit.safeParse({ ...asked, version: 1_000_000 }).success).toBe(true);
+    });
   });
 });
