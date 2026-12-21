@@ -25,6 +25,7 @@ import { createDriveTools } from '../drive/tools';
 import { askUserTool } from '../tools/askUser';
 import { COMMAND_TOOLS } from '../tools/commandTools';
 import { createToolRunner } from '../tools/executor';
+import type { ToolFamily } from '../tools/family';
 import { createFileTools } from '../tools/fileTools';
 import type { FilePort, HandlerPort, MailPort } from '../tools/ports';
 import { Toolbox } from '../tools/toolbox';
@@ -80,6 +81,12 @@ export interface QueenDeps {
   };
   /** What the commands run on (the system, notes, timers), as they are right now. */
   services: () => CommandServices;
+  /**
+   * Families of tools that are put together elsewhere (each with its own ports) and that the Queen holds to the same executor,
+   * gate and stop as her own: their tools join hers, their modules join the commands that a step may run, and each family says
+   * which of its tools are offered right now.
+   */
+  families?: readonly ToolFamily[];
   commandSettings: () => CommandSettings;
   /** The earlier requests of this conversation, for the planner to know what "it" is. */
   turns: () => readonly ConversationTurn[];
@@ -231,12 +238,27 @@ export function createQueen(deps: QueenDeps): Queen {
         });
   const screenTools = new Set<string>((screen?.tools ?? []).map((tool) => tool.name));
   const handTools = new Set<string>(screen?.hands ?? []);
+  const families = deps.families ?? [];
+  // A tool of a family is offered as its family says; the family of a tool is found by the name of the tool.
+  const familyOfTool = new Map<string, ToolFamily>(
+    families.flatMap((family) =>
+      family.tools.map((tool): [string, ToolFamily] => [tool.name, family]),
+    ),
+  );
   const toolbox = new Toolbox(
-    [...COMMAND_TOOLS, ...fileTools.tools, ...(screen?.tools ?? []), askUserTool],
+    [
+      ...COMMAND_TOOLS,
+      ...fileTools.tools,
+      ...(screen?.tools ?? []),
+      askUserTool,
+      ...families.flatMap((family) => family.tools),
+    ],
     {
       // The tools for the screen are the way out when no other tool can do a step: they are not even shown until
       // the task has asked for them (use_screen) and the user allowed it.
       visible: (tool, scope) => {
+        const family = familyOfTool.get(tool.name);
+        if (family !== undefined) return family.visible?.(tool, scope) ?? true;
         if (screen === null || !screenTools.has(tool.name)) return true;
         if (!screenAllowed()) return false;
         // The way in is shown until it has been taken, and the tools it opens only after that.
@@ -248,10 +270,22 @@ export function createQueen(deps: QueenDeps): Queen {
       },
     },
   );
+  const modules = [
+    ...allCommands,
+    ...fileTools.modules,
+    ...(screen?.modules ?? []),
+    ...families.flatMap((family) => family.modules),
+  ];
+  // A command is found by its id, the first one wins: a module that has the id of another would never run.
+  const ids = new Set<string>();
+  for (const module of modules) {
+    if (ids.has(module.id)) throw new Error(`Two command modules are called "${module.id}"`);
+    ids.add(module.id);
+  }
 
   const runTool = createToolRunner({
     toolbox,
-    modules: [...allCommands, ...fileTools.modules, ...(screen?.modules ?? [])],
+    modules,
     services: deps.services,
     settings: deps.commandSettings,
     // Read-only mode is held at each call of a step that changes something, and is asked of the same settings as the gate.

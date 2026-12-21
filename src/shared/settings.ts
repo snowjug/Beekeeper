@@ -3,6 +3,7 @@ import { aiModelsShape } from './ai/settings';
 import { safeBaseUrl } from './ai/providers';
 import { aiStyleShape } from './ai/style';
 import { aiAgentShape } from './hive/settings';
+import { ToolsSchema } from './hive/tools/settings';
 import { DEFAULT_HOTKEYS } from './constants';
 import { GuardianSchema } from './guardian/policy';
 import { parseAccelerator } from './hotkeys';
@@ -191,6 +192,7 @@ export const SettingsSchema = z.object({
   circle: CircleSchema.prefault({}),
   capture: CaptureSchema.prefault({}),
   dictation: DictationSchema.prefault({}),
+  tools: ToolsSchema.prefault({}),
   ai: AiSchema.prefault({}),
   privacy: PrivacySchema.prefault({}),
   guardian: GuardianSchema.prefault({}),
@@ -210,6 +212,7 @@ export const SETTINGS_SECTIONS = [
   'circle',
   'capture',
   'dictation',
+  'tools',
   'ai',
   'privacy',
   'guardian',
@@ -243,6 +246,7 @@ export const SettingsPatchSchema = z
     circle: patchOf(CircleSchema).optional(),
     capture: patchOf(CaptureSchema).optional(),
     dictation: patchOf(DictationSchema).optional(),
+    tools: patchOf(ToolsSchema).optional(),
     ai: patchOf(AiSchema).optional(),
     privacy: patchOf(PrivacySchema).optional(),
     guardian: patchOf(GuardianSchema).optional(),
