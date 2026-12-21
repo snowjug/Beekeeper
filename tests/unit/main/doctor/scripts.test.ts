@@ -16,10 +16,12 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { hostname, networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MAX_ADAPTERS } from '@shared/hive/doctor/readings';
+import { INTERNET_CHECK_HOST, MAX_ADAPTERS } from '@shared/hive/doctor/readings';
 import { parseHealth, parseNetwork, parsePrograms } from '@main/doctor/replies';
 import { parseScriptReply } from '@main/system/powershell';
 import { HELPER_EXPECTATIONS, runHelperCases } from '../../support/doctorScriptDriver';
@@ -82,9 +84,12 @@ describe('the scripts of the doctor, as text', () => {
     expect(paramsOf('doctor-programs.ps1')).toEqual(['SampleMs', 'SkipPid']);
     // The runner adds the folder of what is compiled by itself, to the scripts that compile a helper.
     expect(paramsOf('doctor-close.ps1')).toEqual(['CacheDir', 'Mode', 'Targets', 'WaitMs']);
-    // What the network helper reads is its own business: it is handed nothing to look at, so that no word of a model or of a task can name what it reads.
-    expect(paramsOf('doctor-network.ps1')).toEqual([]);
-    expect(readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8')).toMatch(/^param\(\)\r?$/m);
+    // What the network helper reads is its own business: it is handed nothing to look at, so that no word of a model or of a task can name what it reads. It is told one thing, whether to
+    // make the internet checks, and that is a number that is 0 or 1.
+    expect(paramsOf('doctor-network.ps1')).toEqual(['Probe']);
+    expect(readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8')).toMatch(
+      /^param\(\r?\n {2}\[ValidateRange\(0, 1\)\]\[int\]\$Probe = 0\r?\n\)/m,
+    );
   });
 });
 
@@ -118,11 +123,11 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
    * A script of the folder, run with the loop of events of this program free: a process that is ended is a process of this one, and it is only gone for the one that
    * runs the script once this program has been told that it ended (`spawnSync` would hold that up, and the script would wait for a process that cannot go).
    */
-  function scriptAsync(name: string, args: string[]): Promise<Ran> {
+  function scriptAsync(name: string, args: string[], inFolder = folder): Promise<Ran> {
     return new Promise((resolve, reject) => {
       const started = spawn(
         PWSH,
-        ['-NoProfile', '-NonInteractive', '-File', join(folder, name), ...args],
+        ['-NoProfile', '-NonInteractive', '-File', join(inFolder, name), ...args],
         {
           env: env(),
         },
@@ -353,6 +358,105 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
       ]);
       expect(dataOf(ran)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
     }, 120_000);
+
+    // c-win F1 (P0), c-sec F2: a Process that is only asked for its name and its start holds nothing between two questions, so its id could go to another program after the check
+    // and before the act. The script takes hold of each process by a handle first (Get-HeldTarget), and acts only on what it holds.
+    it('takes hold of each process by Get-HeldTarget, which opens a handle before it reads anything of the process, and reads nothing of a process itself', () => {
+      const closing = readFileSync(join(SCRIPTS, 'doctor-close.ps1'), 'utf8')
+        .split('\n')
+        .filter((line) => !line.trim().startsWith('#'))
+        .join('\n');
+      expect(closing).toContain('Get-HeldTarget');
+      // The code that holds is made ready before the first process is held, and the handles are let go at the end whatever happened.
+      expect(closing.indexOf('Import-DoctorPin')).toBeGreaterThan(-1);
+      expect(closing.indexOf('Import-DoctorPin')).toBeLessThan(closing.indexOf('Get-HeldTarget'));
+      expect(closing).toMatch(/finally \{[\s\S]*?Remove-Pins/);
+      expect(closing).not.toMatch(/Get-StartMs|\.ProcessName|\.StartTime/);
+      const shared = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+      const bodyOf = (name: string): string => {
+        const from = shared.indexOf(`function ${name} {`);
+        expect(from, name).toBeGreaterThan(-1);
+        return shared.slice(from, shared.indexOf('\n}\n', from));
+      };
+      // The handle that a Process keeps is the one that its Handle gives (anywhere but Windows), and on Windows the one that a handle of our own gives: a name or a start gives none that lasts.
+      expect(bodyOf('Get-ProcessHandle')).toContain('$Process.Handle');
+      expect(bodyOf('Get-ProcessHandle')).toContain('[Beekeeper.DoctorPin]::Hold(');
+      const held = bodyOf('Get-HeldTarget');
+      const handle = held.indexOf('Get-ProcessHandle');
+      expect(handle).toBeGreaterThan(-1);
+      expect(handle).toBeLessThan(held.indexOf('Get-StartMs'));
+      expect(handle).toBeLessThan(held.indexOf('.ProcessName'));
+      // No handle is no hold: what it gave is checked, and a process that was not held is never given back as one that was.
+      expect(held).toMatch(/\$held = \(\$null -ne \$handle\) -and \(\$handle\.ToInt64\(\) -ne 0\)/);
+    });
+
+    // The code that holds a process on Windows cannot be run here, but what can be seen of it is held: it compiles, it asks for the least rights that will do (to know who the process is
+    // and to wait for it: not to read its memory, to change it or to end it), and it uses nothing that the compiler of Windows PowerShell 5.1 (C# 5) does not know.
+    it('has C# that compiles and that asks for the least rights, and no more than C# 5', () => {
+      const shared = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+      const source = /\$script:PinSource = @'\r?\n([\s\S]*?)\r?\n'@/.exec(shared)?.[1] ?? '';
+      expect(source).toContain('class DoctorPin');
+      expect(source).toMatch(/QueryLimitedInformation = 0x1000;/);
+      expect(source).toMatch(/Synchronize = 0x100000;/);
+      expect(source).toContain(
+        'OpenProcess(QueryLimitedInformation | Synchronize, false, processId)',
+      );
+      // Nothing else is asked for: no right to read the memory, to write it, to terminate, to change the rights.
+      expect([...source.matchAll(/= (0x[0-9A-Fa-f]+);/g)].map((one) => one[1])).toEqual([
+        '0x1000',
+        '0x100000',
+      ]);
+      expect(source).not.toMatch(/=>|\?\.|\?\?|\$"|nameof\(|out var|\bis not\b/);
+      const compiled = pwsh([
+        '-Command',
+        [
+          `. '${join(folder, '_common.ps1')}'; . '${join(folder, '_doctor.ps1')}'`,
+          'Add-Type -TypeDefinition $script:PinSource',
+          '[Console]::Out.Write(([Beekeeper.DoctorPin].GetMethods() | Where-Object { $_.IsPublic -and $_.DeclaringType.Name -eq "DoctorPin" -and $_.Name -in "Hold", "Release" } | ForEach-Object { $_.Name + "(" + (($_.GetParameters() | ForEach-Object { $_.ParameterType.Name }) -join ",") + "):" + $_.ReturnType.Name } | Sort-Object) -join ";")',
+        ].join('; '),
+      ]);
+      expect(compiled.status).toBe(0);
+      expect(compiled.stdout.trim()).toBe('Hold(UInt32):IntPtr;Release(IntPtr):Void');
+    }, 120_000);
+
+    /**
+     * A copy of the folder in which a process that is named cannot be held (as one that runs with more rights cannot): `Get-HeldTarget` says "denied" for it and is the real one
+     * for the rest.
+     */
+    function withUnheld(pid: number): string {
+      return withRows(
+        [
+          '$script:RealHeld = ${function:Get-HeldTarget}',
+          `function Get-HeldTarget { param($Process, [long]$Start, [string]$Name) if ($Process.Id -eq ${pid.toString()}) { return 'denied' }; return (& $script:RealHeld $Process $Start $Name) }`,
+        ].join('\n'),
+      );
+    }
+    const targetOf = (pid: number): string =>
+      `${pid.toString()}:${start(pid).toString()}:${hexOf('sleep')}`;
+
+    it('leaves alone a process that was measured but that Windows will not let it hold, tells it as one that is still running and was denied, and ends only what it holds', async () => {
+      const held = child();
+      const unheld = child();
+      const ran = await scriptAsync(
+        'doctor-close.ps1',
+        ['-Targets', [unheld, held].map(targetOf).join('|'), '-Mode', 'force', '-WaitMs', '3000'],
+        withUnheld(unheld),
+      );
+      expect(dataOf(ran)).toEqual({ verified: 2, ended: 1, remaining: 1, denied: 1, gone: 0 });
+      expect(alive(held)).toBe(false);
+      expect(alive(unheld)).toBe(true);
+    }, 120_000);
+
+    it('asks nothing of a process that it cannot hold, and does not compile what it needs for a window for it', async () => {
+      const unheld = child();
+      const ran = await scriptAsync(
+        'doctor-close.ps1',
+        ['-Targets', targetOf(unheld), '-Mode', 'polite'],
+        withUnheld(unheld),
+      );
+      expect(dataOf(ran)).toEqual({ verified: 1, ended: 0, remaining: 1, denied: 1, gone: 0 });
+      expect(alive(unheld)).toBe(true);
+    }, 120_000);
   });
 
   describe('doctor-health.ps1, over rows that a case says', () => {
@@ -563,6 +667,196 @@ function Get-Rows {
       const done = pwsh(['-File', join(folder, 'doctor-network.ps1'), '-Host', 'example.com']);
       expect(done.stdout).not.toContain('"adapters"');
       expect(done.status).not.toBe(0);
+    }, 120_000);
+
+    it('makes no internet check unless it is told to with -Probe 1: told nothing, or 0, it says none, and a number that is not 0 or 1 is refused', () => {
+      for (const args of [[], ['-Probe', '0']]) {
+        const data = dataOf(pwsh(['-File', join(folder, 'doctor-network.ps1'), ...args])) as {
+          probes: unknown;
+        };
+        expect(data.probes, args.join(' ')).toBeNull();
+      }
+      for (const wrong of ['2', '-1', 'yes']) {
+        const done = pwsh(['-File', join(folder, 'doctor-network.ps1'), '-Probe', wrong]);
+        expect(done.stdout, wrong).not.toContain('"adapters"');
+        expect(done.status, wrong).not.toBe(0);
+      }
+    }, 120_000);
+
+    it('asks one address of the internet and no other: the one that Windows asks itself, written in the helpers and no parameter of any', () => {
+      const code = ['_doctor.ps1', 'doctor-network.ps1']
+        .map((file) => readFileSync(join(SCRIPTS, file), 'utf8'))
+        .join('\n');
+      const addresses = [...code.matchAll(/https?:\/\/[^\s'"]+/g)].map((found) => found[0]);
+      // Every address in them: the one that is asked, and the examples of the tests of the proxy words (which are no address that is asked).
+      expect(addresses.filter((address) => address.includes(INTERNET_CHECK_HOST))).toEqual([
+        `http://${INTERNET_CHECK_HOST}/connecttest.txt`,
+      ]);
+      expect(code).toContain(`$script:ProbeHost = '${INTERNET_CHECK_HOST}'`);
+      expect(code).toContain(`$script:ProbePage = 'Microsoft Connect Test'`);
+      // The helpers that make the checks take what they ask as parameters of their own, so that the tests can ask a server of this machine; the script gives them its constants,
+      // and is the only place that calls them.
+      const script = readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8');
+      const calls = [...script.matchAll(/= Invoke-(Ping|Dns|Web)Probe ([^\r\n}]+)/g)].map(
+        (found) => `${found[1] ?? ''}: ${(found[2] ?? '').trim()}`,
+      );
+      expect(calls).toEqual([
+        'Ping: $script:FirstGateway 4 1000',
+        'Dns: $script:ProbeHost 5000',
+        'Web: $script:ProbeUrl $script:ProbePage 5000',
+      ]);
+    });
+
+    it('asks a router that is the machine itself, says how many answered, and never more than it was told to ask', () => {
+      const ran = command(
+        '[Console]::Out.Write((Invoke-PingProbe ([System.Net.IPAddress]::Loopback) 2 1000))',
+      );
+      const summary = JSON.parse(ran.stdout) as { sent: number; lost: number; ms: number | null };
+      expect(summary.sent).toBe(2);
+      expect(summary.lost).toBeGreaterThanOrEqual(0);
+      expect(summary.lost).toBeLessThanOrEqual(2);
+      // A middle answer is told when at least one came, and not otherwise (where a machine may not send a ping, none comes: the shape is the same).
+      expect(summary.ms === null).toBe(summary.lost === summary.sent);
+    }, 120_000);
+  });
+
+  describe('the page that the internet checks fetch, from a server of this machine', () => {
+    const PAGE = 'Microsoft Connect Test';
+    interface Seen {
+      url: string;
+      method: string | undefined;
+      headers: Record<string, string | string[] | undefined>;
+    }
+    const seen: Seen[] = [];
+    let server: Server;
+    let port = 0;
+
+    const without = (names: string[]): NodeJS.ProcessEnv => {
+      const copy: NodeJS.ProcessEnv = { ...process.env, ...unixPrivateEnv(home) };
+      for (const name of names) delete copy[name];
+      return copy;
+    };
+
+    /** Runs the helper that fetches the page against each of these addresses of the server, and says what it said of each. */
+    function fetchEach(urls: string[], timeoutMs = 1500): Promise<Record<string, unknown>> {
+      const source = [
+        `. '${join(folder, '_common.ps1')}'`,
+        `. '${join(folder, '_doctor.ps1')}'`,
+        '$out = [ordered]@{}',
+        `foreach ($u in @(${urls.map((url) => `'${url}'`).join(', ')})) { $out[$u] = Invoke-WebProbe $u '${PAGE}' ${timeoutMs.toString()} }`,
+        '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
+      ].join('; ');
+      return new Promise((resolve, reject) => {
+        const started = spawn(PWSH, ['-NoProfile', '-NonInteractive', '-Command', source], {
+          env: without(['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY', 'all_proxy']),
+        });
+        let stdout = '';
+        started.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+        started.on('error', reject);
+        started.on('close', () => {
+          try {
+            const answers = JSON.parse(stdout) as Record<string, string>;
+            resolve(
+              Object.fromEntries(
+                Object.entries(answers).map(([url, said]) => [url, JSON.parse(said)]),
+              ),
+            );
+          } catch (error) {
+            reject(error instanceof Error ? error : new Error(String(error)));
+          }
+        });
+      });
+    }
+
+    beforeAll(async () => {
+      server = createServer((request, response) => {
+        seen.push({ url: request.url ?? '', method: request.method, headers: request.headers });
+        switch (request.url) {
+          case '/ok':
+            response.writeHead(200, { 'Content-Type': 'text/plain' }).end(PAGE);
+            break;
+          case '/redirect':
+            response.writeHead(302, { Location: `http://127.0.0.1:${port.toString()}/elsewhere` });
+            response.end();
+            break;
+          case '/page':
+            response.writeHead(200, { 'Content-Type': 'text/html' }).end('<html>Sign in</html>');
+            break;
+          case '/longer':
+            response.writeHead(200).end(`${PAGE}!`);
+            break;
+          case '/lower':
+            response.writeHead(200).end(PAGE.toLowerCase());
+            break;
+          case '/shorter':
+            response.writeHead(200).end('Microsoft Connect');
+            break;
+          case '/big':
+            response.writeHead(200).end('x'.repeat(1_000_000));
+            break;
+          case '/missing':
+            response.writeHead(404).end('no');
+            break;
+          case '/error':
+            response.writeHead(500).end('no');
+            break;
+          case '/slow':
+            // Never answers within the time that the helper is given.
+            setTimeout(() => response.writeHead(200).end(PAGE), 8000).unref();
+            break;
+          default:
+            response.writeHead(200).end(PAGE);
+        }
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      port = (server.address() as AddressInfo).port;
+    });
+
+    afterAll(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+
+    it('says ok only for the very page that was expected, another page for what is not it or for a redirect, and does not follow one', async () => {
+      const at = (path: string): string => `http://127.0.0.1:${port.toString()}${path}`;
+      const answers = await fetchEach(
+        ['/ok', '/redirect', '/page', '/longer', '/lower', '/shorter', '/big'].map(at),
+      );
+      const said = (path: string) => answers[at(path)] as { result: string; ms: number | null };
+      expect(said('/ok')).toMatchObject({ result: 'ok' });
+      expect(said('/ok').ms).toBeGreaterThanOrEqual(0);
+      for (const other of ['/redirect', '/page', '/longer', '/lower', '/shorter', '/big']) {
+        expect(said(other), other).toMatchObject({ result: 'portal' });
+        expect(said(other).ms, other).toBeGreaterThanOrEqual(0);
+      }
+      // A redirect is told and not followed: nothing asked the place that it named.
+      expect(seen.filter((one) => one.url === '/elsewhere')).toEqual([]);
+    }, 120_000);
+
+    it('says failed for an error and for an address that nobody answers, and timeout for one that does not answer in time, with no time told for any of them', async () => {
+      const closed = createServer();
+      await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+      const gone = (closed.address() as AddressInfo).port;
+      await new Promise<void>((resolve) => closed.close(() => resolve()));
+      const at = (path: string): string => `http://127.0.0.1:${port.toString()}${path}`;
+      const nobody = `http://127.0.0.1:${gone.toString()}/connecttest.txt`;
+      const answers = await fetchEach([at('/missing'), at('/error'), nobody, at('/slow')], 1000);
+      expect(answers[at('/missing')]).toEqual({ result: 'failed', ms: null });
+      expect(answers[at('/error')]).toEqual({ result: 'failed', ms: null });
+      expect(answers[nobody]).toEqual({ result: 'failed', ms: null });
+      expect(answers[at('/slow')]).toEqual({ result: 'timeout', ms: null });
+    }, 120_000);
+
+    it('asks as itself and as no user: a plain GET, no credentials, no cookie, and no more than it asks', async () => {
+      seen.length = 0;
+      await fetchEach([`http://127.0.0.1:${port.toString()}/ok`]);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.method).toBe('GET');
+      const headers = seen[0]?.headers ?? {};
+      expect(headers['user-agent']).toBe('Beekeeper PC doctor (connection check)');
+      for (const name of ['authorization', 'cookie', 'proxy-authorization', 'referer']) {
+        expect(headers[name], name).toBeUndefined();
+      }
     }, 120_000);
   });
 });

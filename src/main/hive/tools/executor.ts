@@ -274,6 +274,8 @@ async function keepReceipt(input: {
   before: unknown;
   services: CommandServices;
   taskId: string;
+  /** The request is private (it began in a private session, or was told something in one): what it changed is forgotten with the session, and not kept after it. */
+  isPrivate: boolean;
   signal: AbortSignal;
   rollback: NonNullable<ExecutorDeps['rollback']>;
   logger: Logger;
@@ -281,7 +283,12 @@ async function keepReceipt(input: {
   try {
     const receipt = await input.undo.receipt(input.before, input.services, input.signal);
     if (receipt === null) return;
-    input.rollback.record({ kind: receipt.kind, data: receipt.data, taskId: input.taskId });
+    input.rollback.record({
+      kind: receipt.kind,
+      data: receipt.data,
+      taskId: input.taskId,
+      ...(input.isPrivate ? { private: true } : {}),
+    });
   } catch (error) {
     input.logger.warn('A step did not leave what it takes to put it back', failureForLog(error));
   }
@@ -534,6 +541,10 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
     // screen: the program is still the one that was allowed, and read-only mode is still off. The mode is looked at after
     // the answer of Windows, so that a switch that came while it was awaited is in time, and nothing is awaited after it.
     const lastWord: BeforeHandoff = async () => (await stillTheSame()) && readOnly.holds();
+    // A tool that makes its receipt from what its own call did (the note that it wrote or took away) is given the services with that noted (`ToolUndo.watch`), on top of the guards, so that
+    // only a call that went through them and returned is told. A step that is not asked about as undoable (nothing was read before it) is told of nothing.
+    const watched = (given: CommandServices): CommandServices =>
+      before === null ? given : (planned.undo?.watch?.(before.value, given) ?? given);
     const work = async (signal: AbortSignal): Promise<CommandResult> => {
       const notWhatWasAllowed = (): CommandResult => ({
         cards: [
@@ -555,10 +566,12 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         now: now(),
         turns: deps.turns(),
         settings: deps.settings(),
-        services: guardServices(
-          readOnly.services,
-          signal,
-          handover === undefined ? undefined : stillTheSame,
+        services: watched(
+          guardServices(
+            readOnly.services,
+            signal,
+            handover === undefined ? undefined : stillTheSame,
+          ),
         ),
         logger: deps.logger,
         signal,
@@ -602,6 +615,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
         before: before.value,
         services: deps.services(),
         taskId: task.taskId,
+        isPrivate: task.tree.isPrivate,
         signal: task.signal,
         rollback: deps.rollback,
         logger: deps.logger,

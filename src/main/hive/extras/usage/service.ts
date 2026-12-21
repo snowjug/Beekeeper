@@ -65,18 +65,16 @@ export class UsageCounters implements UsageService {
     chosenFrom?: string,
   ): void {
     const now = this.deps.now?.() ?? Date.now();
-    this.count(
-      ticket,
-      (file) => {
-        let parts = usageOf(file);
-        const opened = withAppOpened(parts, app, now);
-        if (opened === null) return null;
-        parts = opened;
-        if (chosenFrom !== undefined) parts = withChoice(parts, chosenFrom, app, now) ?? parts;
-        return parts;
-      },
-      'An app that was opened could not be counted',
-    );
+    this.count(ticket, (file) => {
+      let parts = usageOf(file);
+      const opened = withAppOpened(parts, app, now);
+      if (opened === null) return null;
+      parts = opened;
+      if (chosenFrom !== undefined) parts = withChoice(parts, chosenFrom, app, now) ?? parts;
+      return parts;
+    }).catch((error: unknown) => {
+      this.deps.logger.warn('An app that was opened could not be counted', failureForLog(error));
+    });
   }
 
   folderUsed(ticket: number, folder: string): void {
@@ -89,10 +87,10 @@ export class UsageCounters implements UsageService {
     }
     if (place === null) return;
     const now = this.deps.now?.() ?? Date.now();
-    this.count(
-      ticket,
-      (file) => withFolderUsed(usageOf(file), place, now),
-      'A folder that was used could not be counted',
+    this.count(ticket, (file) => withFolderUsed(usageOf(file), place, now)).catch(
+      (error: unknown) => {
+        this.deps.logger.warn('A folder that was used could not be counted', failureForLog(error));
+      },
     );
   }
 
@@ -122,17 +120,12 @@ export class UsageCounters implements UsageService {
   private count(
     ticket: number,
     change: (file: LearnedFile) => ReturnType<typeof usageOf> | null,
-    failure: string,
-  ): void {
-    this.deps.store
-      .record((file) => {
-        const parts = change(file);
-        return parts === null
-          ? { kind: 'same', result: false }
-          : { kind: 'write', next: { ...file, ...parts }, result: true };
-      }, ticket)
-      .catch((error: unknown) => {
-        this.deps.logger.warn(failure, failureForLog(error));
-      });
+  ): Promise<unknown> {
+    return this.deps.store.record((file) => {
+      const parts = change(file);
+      return parts === null
+        ? { kind: 'same', result: false }
+        : { kind: 'write', next: { ...file, ...parts }, result: true };
+    }, ticket);
   }
 }

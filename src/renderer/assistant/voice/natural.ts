@@ -119,8 +119,10 @@ export class NaturalSpeaker {
       // A later sentence failed: finish what already plays, skip the rest.
     }
 
-    // The end is told when every clip has played or failed: one that fails does not end the speech while the others go on.
-    await Promise.allSettled(playing);
+    // The end is told when every clip has played or failed: one that fails does not end the speech while the others go on. When the first one fails the wait is over at once: the player does not settle a clip
+    // that it was still decoding when it was stopped (a decoder is not stopped), and the other voice must not wait for a decoder that may be slow or never answer. What such a clip gives later is not
+    // played (the stop is past), and a failure of it is handled where it was queued.
+    await Promise.race([Promise.allSettled(playing), failure]);
     if (generation !== this.generation) return;
     if (first.failed) {
       this.onEnd = null;

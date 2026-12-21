@@ -25,14 +25,14 @@ import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
 import type { ToolCall } from '../../ai/chat';
 import type { GuardTask, TaskInfo } from '../../guardian/gate';
-import { DELEGATE } from '../agents/delegate';
+import { DELEGATE, DELEGATE_MANY } from '../agents/delegate';
 import type { AgentRuntime } from '../agents/runtime';
 import { ASK_USER, createAskUser } from '../tools/askUser';
 import type { StepOutcome } from '../tools/executor';
 import { observationOf } from '../tools/observation';
 import type { UserQuestions } from '../tools/ports';
 import type { ApprovedRun } from '../workflows/approvals';
-import type { RecordedCall, TaskRecord } from '../workflows/collect';
+import { OVERSIZED_ARGUMENTS, type RecordedCall, type TaskRecord } from '../workflows/collect';
 import { runWorkflow, type RunSummary } from '../workflows/runner';
 import {
   runPlan,
@@ -51,7 +51,7 @@ const DEFAULT_KEEP = 10;
 const SHOWN_CHARS = 80;
 /**
  * The most characters of the arguments of a call that are kept for the draft of a workflow. A step of a workflow holds at most twenty texts of 2,000 characters, so a call with more is not one that
- * a workflow could hold: it is kept with no arguments, and the collector says that it could not be read, and the memory that a task takes is bounded (ten tasks of forty calls).
+ * a workflow could hold: it is kept with arguments that are no JSON (`OVERSIZED_ARGUMENTS`), and the collector says that it could not be read, and the memory that a task takes is bounded (ten tasks of forty calls).
  */
 const MAX_RECORDED_ARGUMENT_CHARS = 50_000;
 
@@ -165,10 +165,10 @@ export interface TaskManagerDeps {
     recording?: () => ((run: RunInput) => void) | null;
   };
   /**
-   * The runtime of the bees, when the Queen may hand parts of a task to them: it makes the handler of `delegate` for each task of the Queen (see `AgentRuntime.forRun`). Without it the
-   * Queen has no `delegate` of her own to answer, and no task has a bee.
+   * The runtime of the bees, when the Queen may hand parts of a task to them: it makes the handlers of `delegate` and `delegate_many` for each task of the Queen (see
+   * `AgentRuntime.handlersFor`). Without it the Queen has no such tools of her own to answer, and no task has a bee.
    */
-  agents?: Pick<AgentRuntime, 'forRun'>;
+  agents?: Pick<AgentRuntime, 'handlersFor'>;
 }
 
 export type StartResult =
@@ -217,6 +217,8 @@ interface Run {
   childWaiting: boolean;
   /** How many tool calls the Queen herself has made (a call that handed a part over is one), which is what the bees' tool calls are counted with: the user's cap is for the whole task. */
   queenCalls: number;
+  /** How many tool calls her bees have made, as they begin: the planner of the Queen counts them with her own (`PlanControl.others`), so that what the bees used is not there for her to use again. */
+  beeCalls: number;
   /** The user took over the screen while the task worked it: the engine is paused until the task is resumed. */
   takenOver: boolean;
   /**
@@ -399,6 +401,7 @@ export class TaskManager {
       waiting: false,
       childWaiting: false,
       queenCalls: 0,
+      beeCalls: 0,
       takenOver: false,
       memoriesGiven: null,
       readOrders: false,
@@ -617,12 +620,20 @@ export class TaskManager {
 
   /**
    * The switch of the workflows or the private session changed (told by whoever changes it): what was kept for a draft is let go, and the task that runs keeps nothing more for one, also when
-   * the change was undone before the task was over (a private session that began and ended, a switch that was turned off and on): what such a task did is not what the user let be kept.
+   * the change was undone before the task was over (a private session that began and ended, a switch that was turned off and on): what such a task did is not what the user let be kept. A task that
+   * finished and was offered to be kept is offered no more, and its card is told, so that its button is not there to answer "this task can no longer be kept".
    */
   captureChanged(): void {
     this.records.clear();
     const run = this.active;
     if (run !== null) run.captures = false;
+    for (const [index, kept] of this.finished.entries()) {
+      if (kept.saveable !== true) continue;
+      const view = snapshot(kept);
+      delete view.saveable;
+      this.finished[index] = view;
+      this.tell(snapshot(view), false);
+    }
   }
 
   /** Cancels the task that runs, for the quit of the app, and waits for it to end. */
@@ -644,6 +655,28 @@ export class TaskManager {
     const budget = this.deps.budget();
     const remember: PlanInput['memory'] =
       memory === undefined ? undefined : () => memory(run.said.join('\n'));
+    // The handlers with which the Queen hands parts to bees, one part or two or three at once, made for this run: they keep what is counted for it, and nothing outlives it.
+    const bees = agents?.handlersFor({
+      task: run.task,
+      request: () => this.requestOf(run),
+      control,
+      budget,
+      spent: () => run.queenCalls,
+      emit: (event) => this.apply(run, event),
+      amendmentsFrom: () => this.amendmentsFrom(run),
+      ...(remember === undefined ? {} : { memory: remember }),
+      onOrders: () => {
+        run.readOrders = true;
+      },
+      onWaiting: (waiting) => {
+        run.childWaiting = waiting;
+        this.tick(run);
+      },
+      // What a bee did is not in the record of the calls that the Queen made: a task that handed a part over cannot be saved as a workflow, which would leave it out.
+      onDelegated: () => {
+        run.captures = false;
+      },
+    });
     run.said.push(instruction);
     try {
       result = await runPlan(
@@ -663,32 +696,10 @@ export class TaskManager {
           logger: this.deps.logger,
           own: {
             [ASK_USER]: createAskUser(this.questionsFor(run)),
-            // The Queen hands a part of the task to a bee through a tool that she answers herself, as she asks the user: it is there for a task only when the runtime of the bees is.
-            ...(agents === undefined
+            // The Queen hands parts of the task to bees through tools that she answers herself, as she asks the user: they are there for a task only when the runtime of the bees is.
+            ...(bees === undefined
               ? {}
-              : {
-                  [DELEGATE]: agents.forRun({
-                    task: run.task,
-                    request: () => this.requestOf(run),
-                    control,
-                    budget,
-                    spent: () => run.queenCalls,
-                    emit: (event) => this.apply(run, event),
-                    amendmentsFrom: () => this.amendmentsFrom(run),
-                    ...(remember === undefined ? {} : { memory: remember }),
-                    onOrders: () => {
-                      run.readOrders = true;
-                    },
-                    onWaiting: (waiting) => {
-                      run.childWaiting = waiting;
-                      this.tick(run);
-                    },
-                    // What a bee did is not in the record of the calls that the Queen made: a task that handed a part over cannot be saved as a workflow, which would leave it out.
-                    onDelegated: () => {
-                      run.captures = false;
-                    },
-                  }),
-                }),
+              : { [DELEGATE]: bees.delegate, [DELEGATE_MANY]: bees.delegateMany }),
           },
         },
         run.task,
@@ -834,6 +845,7 @@ export class TaskManager {
       },
       amendments: () => run.amendments.splice(0),
       elapsedMs: () => run.activeMs + (run.since === null ? 0 : this.deps.now() - run.since),
+      others: () => run.beeCalls,
     };
   }
 
@@ -899,7 +911,10 @@ export class TaskManager {
         break;
       case 'step-started': {
         // A step of the Queen's own that is a tool call (not the check of the result, which is no call) is counted against the cap of the task, with those of her bees.
-        if (event.agent === undefined && event.tool !== 'check') run.queenCalls += 1;
+        if (event.tool !== 'check') {
+          if (event.agent === undefined) run.queenCalls += 1;
+          else run.beeCalls += 1;
+        }
         const words = inWords(event.tool);
         const step: TimelineStep = {
           id: event.id,
@@ -907,7 +922,9 @@ export class TaskManager {
           summary:
             event.tool === DELEGATE
               ? 'Handing a part to a bee\u2026'
-              : `${words.charAt(0).toUpperCase()}${words.slice(1)}\u2026`,
+              : event.tool === DELEGATE_MANY
+                ? 'Handing parts to bees\u2026'
+                : `${words.charAt(0).toUpperCase()}${words.slice(1)}\u2026`,
           state: 'running',
           at: this.deps.now(),
           ...(event.agent === undefined ? {} : { agent: event.agent }),
@@ -1003,7 +1020,8 @@ export class TaskManager {
   private recordCall(run: Run, call: ToolCall, outcome: StepOutcome): void {
     run.calls.push({
       tool: call.name,
-      arguments: call.arguments.length > MAX_RECORDED_ARGUMENT_CHARS ? '' : call.arguments,
+      arguments:
+        call.arguments.length > MAX_RECORDED_ARGUMENT_CHARS ? OVERSIZED_ARGUMENTS : call.arguments,
       status: outcome.status,
     });
   }
@@ -1026,10 +1044,14 @@ export class TaskManager {
   }
 
   private emit(run: Run): void {
-    const view = snapshot(run.view);
+    this.tell(snapshot(run.view), run.isPrivate);
+  }
+
+  /** Tells the listeners of a view of a task, as it is now. One that fails is logged and does not keep the others from being told. */
+  private tell(view: TaskView, isPrivate: boolean): void {
     for (const listener of [...this.listeners]) {
       try {
-        listener(view, { isPrivate: run.isPrivate });
+        listener(view, { isPrivate });
       } catch (error) {
         this.deps.logger.warn('A listener of the task view failed', failureForLog(error));
       }

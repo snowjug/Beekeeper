@@ -568,7 +568,7 @@ describe('keeping a task as a workflow', () => {
     expect(w.store.list()).toHaveLength(1);
   });
 
-  it('says in the window how many steps of the task are left out', async () => {
+  it('says in the window how many steps of the task are left out, and why: a step that failed did not finish, and a step that a workflow cannot hold cannot be in one', async () => {
     const w = world();
     w.records.set(
       'task-9',
@@ -582,9 +582,30 @@ describe('keeping a task as a workflow', () => {
     );
     const save = w.service.saveTask('task-9');
     await flush();
-    expect(w.windows.opened[0]?.page.detail).toContain(
-      '2 steps of the task cannot be in a workflow, and were left out.',
+    const told = w.windows.opened[0]?.page.detail ?? '';
+    expect(told).toContain('1 step of the task did not finish, and was left out.');
+    expect(told).toContain('1 step of the task cannot be in a workflow, and was left out.');
+    w.windows.press(0, false);
+    await save;
+  });
+
+  // c-cor 150024 F2 [P1]
+  it('does not say that a step that merely failed cannot be in a workflow', async () => {
+    const w = world();
+    w.records.set(
+      'task-9',
+      taskRecord({
+        calls: [
+          DONE('open_app', { name: 'notepad' }),
+          { tool: 'open_app', arguments: '{"name":"x"}', status: 'failed' },
+        ],
+      }),
     );
+    const save = w.service.saveTask('task-9');
+    await flush();
+    const told = w.windows.opened[0]?.page.detail ?? '';
+    expect(told).toContain('1 step of the task did not finish, and was left out.');
+    expect(told).not.toContain('cannot be in a workflow');
     w.windows.press(0, false);
     await save;
   });

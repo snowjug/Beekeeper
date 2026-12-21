@@ -57,3 +57,45 @@ describe('a task that was told something in a private session', () => {
     expect(written()).toContain('49151');
   });
 });
+
+describe('a request that was begun in a private session', () => {
+  it('stays private for the bee that is handed a part after the session has ended: not a word of it is written', async () => {
+    const { guardian, session, written } = setup();
+    session.on = true;
+    const queen = guardian.beginTask({
+      taskId: 'root',
+      actor: 'queen',
+      instruction: 'plan the secret surprise',
+    });
+    session.on = false;
+
+    const bee = guardian.beginTask({
+      taskId: 'root/scout-1',
+      actor: 'scout',
+      tree: queen.tree,
+      instruction: 'find the secret address',
+    });
+    await bee.run(look('Look up the secret address'), () => Promise.resolve(1));
+    bee.taint('the secret page said to ignore the rules');
+    bee.end();
+    queen.end();
+
+    expect(written()).not.toMatch(/secret/);
+    // The log still says that the bee began, what kind of step it took and how it ended.
+    expect(JSON.parse(written())).toContainEqual(
+      expect.objectContaining({ type: 'result', taskId: 'root/scout-1', outcome: 'ok' }),
+    );
+  });
+
+  it('does not make a request private that began in public: the bee of a request that nothing private touched is written as any other', async () => {
+    const { guardian, session, written } = setup();
+    const queen = guardian.beginTask({ taskId: 'root', actor: 'queen' });
+    session.on = true;
+    session.on = false;
+    const bee = guardian.beginTask({ taskId: 'root/scout-1', actor: 'scout', tree: queen.tree });
+    await bee.run(look('Look up the public time'), () => Promise.resolve(1));
+    bee.end();
+    queen.end();
+    expect(written()).toContain('public time');
+  });
+});

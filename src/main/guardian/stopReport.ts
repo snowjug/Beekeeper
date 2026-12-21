@@ -49,14 +49,15 @@ export function describeStop(result: StopResult): string {
 
 /**
  * What the user is told when a stop could not wind down all of what it reached, or null when it could. A bar that Esc or "stop" has closed cannot show a card, so it is told in a notice of
- * Windows. A change of the memory that had begun is finished whole (a file is never left half written) and the user learns that it was made; anything else may be running still.
+ * Windows. A change of the memory that had begun is not stopped, and a file is never left half written: it is made whole, or not made (a write can still fail), and the notice is made when the
+ * stop is, before that is known, so it says that the change was not stopped and where to see whether it was made, and not that it was. Anything else may be running still.
  */
 export function incompleteStopNotice(result: StopResult): { title: string; body: string } | null {
   if (result.failed.length === 0) return null;
   const sentences: string[] = [];
   if (result.failed.includes(STOP_OPERATIONS.memory)) {
     sentences.push(
-      'A change to your memory had already begun, so it was finished. You can see it in Settings > Memory.',
+      'A change to your memory had already begun and could not be stopped. Settings > Memory shows whether it was made.',
     );
   }
   if (result.failed.some((id) => id !== STOP_OPERATIONS.memory)) {

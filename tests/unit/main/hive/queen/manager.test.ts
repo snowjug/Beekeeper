@@ -28,6 +28,7 @@ import { askUserTool } from '@main/hive/tools/askUser';
 import type { StepOutcome, ToolRunner } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import { defineTool } from '@main/hive/tools/types';
+import { OVERSIZED_ARGUMENTS } from '@main/hive/workflows/collect';
 import { createFakeLogger } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
@@ -2319,7 +2320,7 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
     expect(manager.recordOf(id)?.words).toEqual(['send it to Sam instead']);
   });
 
-  it('keeps the arguments of a call up to the most that a workflow could hold, and none of one that has more, which it says by an empty text, with the tool and how it went', async () => {
+  it('keeps the arguments of a call up to the most that a workflow could hold, and none of one that has more, which it says by a text that is no JSON (an empty text is a call with no arguments), with the tool and how it went', async () => {
     const overhead = JSON.stringify({ value: '' }).length;
     const fits = 'x'.repeat(50_000 - overhead);
     const { manager, begin } = setup({
@@ -2339,8 +2340,13 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
     const calls = manager.recordOf(id)?.calls ?? [];
     expect(calls.map((one) => [one.tool, one.arguments.length, one.status])).toEqual([
       ['open_app', 50_000, 'done'],
-      ['set_volume', 0, 'done'],
+      ['set_volume', OVERSIZED_ARGUMENTS.length, 'done'],
     ]);
+    // c-cor 093351 F1 [P2]: not the empty text, which the collector reads as no arguments (`{}`): a call with more than a workflow could hold is not that.
+    expect(calls[1]?.arguments).toBe(OVERSIZED_ARGUMENTS);
+    expect(() => {
+      JSON.parse(calls[1]?.arguments ?? '');
+    }).toThrow();
   });
 
   it('goes with the task from the list of finished tasks: the newest tasks are kept, and what the older ones did is gone with them', async () => {
@@ -2538,6 +2544,42 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
         expect(views.filter((view) => view.saveable === true)).toHaveLength(1);
         expect(views.at(-1)).toMatchObject({ id, state: 'succeeded', saveable: true });
         expect(manager.recordOf(id)).not.toBeNull();
+      });
+
+      it('no more once its record is let go of (a private session, the switch turned off): the card is told, and the list does not offer it either', async () => {
+        const { manager, heldAt, id, views } = await finished();
+        heldAt(0).release();
+        await manager.idle();
+        expect(manager.list()[0]).toMatchObject({ id, saveable: true });
+        const told = views.length;
+
+        manager.captureChanged();
+
+        expect(manager.recordOf(id)).toBeNull();
+        expect(manager.list()[0]?.saveable).toBeUndefined();
+        expect(manager.list()[0]).toMatchObject({ id, state: 'succeeded' });
+        // The card is given the view as it is now, without the button, once.
+        expect(views).toHaveLength(told + 1);
+        expect(views.at(-1)).toMatchObject({ id, state: 'succeeded' });
+        expect(views.at(-1)?.saveable).toBeUndefined();
+        // A change that comes again has nothing more to take back.
+        manager.captureChanged();
+        expect(views).toHaveLength(told + 1);
+      });
+
+      it('tells no card, when the record is let go of, of a task that was not offered', async () => {
+        const failing = setup({
+          turns: [[call('open_app', {}, 'a'), done]],
+          runTool: () => Promise.reject(new Error('it broke')),
+        });
+        failing.begin('open word');
+        await failing.manager.idle();
+        const told = failing.views.length;
+
+        failing.manager.captureChanged();
+
+        expect(failing.views).toHaveLength(told);
+        expect(failing.manager.list()[0]).toMatchObject({ state: 'failed' });
       });
 
       it.each([

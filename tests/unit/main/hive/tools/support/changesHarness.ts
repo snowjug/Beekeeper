@@ -7,6 +7,7 @@ import {
 import { createUndoJournal, type UndoJournal } from '@main/hive/tools/files/changes/journal';
 import { createPlanStore, type PlanStore } from '@main/hive/tools/files/changes/store';
 import type { ChangesDeps } from '@main/hive/tools/compose';
+import type { DownloadRule } from '@shared/hive/tools/downloadRules';
 import { FakeOps } from './fakeOps';
 import { memoryStorage } from './memoryJournal';
 
@@ -40,12 +41,15 @@ export interface ChangesWorld {
   /** The folders of the user and the protected places, which a test may change between a plan and its apply. */
   roots: string[];
   protectedList: string[];
+  /** The rules of the user for Downloads, which a test may change between a plan and its apply. */
+  rules: DownloadRule[];
 }
 
 export function changesWorld(
   options: {
     ops?: FakeOps;
     roots?: string[];
+    rules?: readonly DownloadRule[];
     limits?: { moves?: number; looked?: number; saveEvery?: number };
   } = {},
 ): ChangesWorld {
@@ -58,6 +62,7 @@ export function changesWorld(
   const auditFails = { on: false };
   const roots = options.roots ?? [DOCUMENTS, DOWNLOADS, PICTURES];
   const protectedList = [OWN_DATA];
+  const rules: DownloadRule[] = [...(options.rules ?? [])];
   let counter = 0;
   const plans = createPlanStore({ now: () => clock.now });
   const journal = createUndoJournal({
@@ -77,6 +82,7 @@ export function changesWorld(
       return `id-${String(counter)}`;
     },
     hold: () => hold.reason,
+    rules: () => rules,
     audit: (record) => {
       if (auditFails.on) return false;
       audits.push(record);
@@ -98,6 +104,7 @@ export function changesWorld(
     signal: new AbortController().signal,
     roots,
     protectedList,
+    rules,
   };
 }
 

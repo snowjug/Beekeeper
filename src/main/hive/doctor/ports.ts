@@ -14,8 +14,12 @@ export interface DoctorCollectors {
   health(signal: AbortSignal): Promise<Reading<HealthReading>>;
   /** Which programs use the PC, grouped by the file that they run from, the heaviest first. The same promise as above. */
   programs(signal: AbortSignal): Promise<Reading<ProgramReading>>;
-  /** How the PC is connected: which adapters are up and what each has, what Windows itself says that the PC reaches, and whether a proxy is set. What Windows already knows: nothing is sent to anyone. The same promise as above. */
-  network(signal: AbortSignal): Promise<Reading<NetworkReading>>;
+  /**
+   * How the PC is connected: which adapters are up and what each has, what Windows itself says that the PC reaches, and whether a proxy is set. What Windows already knows:
+   * nothing is sent to anyone. With `probes` the reading also asks the router to answer, looks up the name of a Microsoft test address and fetches a small page of it: a
+   * reading that was not asked to make them never does, and says none (`probes: null`). The same promise as above.
+   */
+  network(signal: AbortSignal, options: { probes: boolean }): Promise<Reading<NetworkReading>>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */

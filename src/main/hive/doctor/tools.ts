@@ -3,7 +3,8 @@
  * every other tool. `check_pc` reads the PC (after Guardian has asked for the `diagnostics` permission) and tells what looks wrong, with the evidence under each
  * finding and the fixes that may be applied by their ids. `apply_fix` takes up one of those ids (after Guardian has asked the user about the fix itself), carries
  * it out and tells what the measurement says. A model names an offer by its id and nothing else: which program, which processes, how, and what is expected were
- * decided by code when the offer was made, and the question that the user answers is made from that offer and not from anything that a model said.
+ * decided by code when the offer was made, and the question that the user answers is made from that offer and not from anything that a model said. `check_network`
+ * reads what Windows knows of the connection and sends nothing; `test_internet` asks a Microsoft address and is there only while the user has the internet checks on.
  */
 import { z } from 'zod';
 import type { CommandResult, TextCard } from '@shared/cards';
@@ -11,11 +12,13 @@ import {
   describeApplied,
   describeDiagnosis,
   describeNoCheck,
+  describeNotTested,
   describeRefusal,
 } from '@shared/hive/doctor/describe';
 import { FIX_KINDS, FIX_SPECS } from '@shared/hive/doctor/fixes';
 import { wantsDoctor } from '@shared/hive/doctor/intent';
 import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
+import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { ToolFamily } from '../tools/family';
@@ -26,6 +29,7 @@ import type { DoctorService } from './service';
 export const CHECK_TOOL = 'check_pc';
 export const APPLY_TOOL = 'apply_fix';
 export const NETWORK_TOOL = 'check_network';
+export const INTERNET_TOOL = 'test_internet';
 
 /** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
 const FIX_ID = /^f\d{1,4}$/;
@@ -34,6 +38,8 @@ export interface DoctorToolsDeps {
   service: DoctorService;
   /** Whether the doctor is switched on, asked at every look-up of the tools: a switch in Settings takes effect on the very next call. */
   enabled: () => boolean;
+  /** Whether the user switched on the internet checks, asked at every look-up too: the tool that asks the internet is there only while it is. Off when not given. */
+  internetChecks?: () => boolean;
 }
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
@@ -70,6 +76,8 @@ function whyNotOffered(status: ProposalStatus): ApplyRefusal {
 
 export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   const { service, enabled } = deps;
+  /** The internet checks are on: asked at every use, and off when the caller did not say. */
+  const internetOn = (): boolean => deps.internetChecks?.() === true;
 
   const checkPc = defineTool({
     name: CHECK_TOOL,
@@ -98,7 +106,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   const checkNetwork = defineTool({
     name: NETWORK_TOOL,
     description:
-      'Check why the internet, the Wi-Fi or the network of this PC does not work, is slow or keeps dropping. It reads whether a network adapter (Wi-Fi, Ethernet) is connected and has an address from the network, what Windows itself says that the PC reaches (the internet, or only the local network), and whether a proxy is set. It tells what looks wrong, with the evidence under each finding (ids such as net.adapters) and what the user can do about it (restart the router, turn Wi-Fi off and on). It sends nothing over the network and changes nothing, and it cannot fix the network: tell the user what it says to do, and check again after they have tried it. The user is asked before it looks.',
+      'Check why the internet, the Wi-Fi or the network of this PC does not work, is slow or keeps dropping. It reads whether a network adapter (Wi-Fi, Ethernet) is connected and has an address from the network, what Windows itself says that the PC reaches (the internet, or only the local network), and whether a proxy is set. It tells what looks wrong, with the evidence under each finding (ids such as net.adapters) and what the user can do about it (restart the router, turn Wi-Fi off and on). It sends nothing over the network and changes nothing, and it cannot fix the network: tell the user what it says to do, and check again after they have tried it. It does not test the internet itself: when the user has switched the internet checks on, test_internet does. The user is asked before it looks.',
     args: z.object({}).strict(),
     plan: (_args, ctx) => {
       if (ctx.taskId === undefined) {
@@ -111,6 +119,34 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         slots: {},
         gate: { kind: 'system.inspect', summary: "Check this PC's network connection" },
         observationChars: 3000,
+      };
+    },
+  });
+
+  const testInternet = defineTool({
+    name: INTERNET_TOOL,
+    description: `Test whether this PC reaches the internet, and where it stops. It asks the router to answer, looks up the name of a Microsoft test address (${INTERNET_CHECK_HOST}, the one that Windows itself uses to tell whether it is online) and fetches a small page of it, and says what looks wrong (a router that does not answer, names that cannot be looked up, a sign-in page in the way, an internet that cannot be reached, a connection that is slow) with the evidence under each finding, together with what check_network says. Nothing of the user is sent, and nothing is changed. Use it after check_network when the user says that the internet is slow or does not work and nothing there explains it. It is there only while the user has the internet checks switched on.`,
+    args: z.object({}).strict(),
+    plan: (_args, ctx) => {
+      if (ctx.taskId === undefined) {
+        return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+      }
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      if (!internetOn()) return { ok: false, message: describeNoCheck('internet-off') };
+      return {
+        ok: true,
+        command: 'doctor-internet',
+        slots: {},
+        // What it tells includes what the check of the network tells (the adapters, what Windows says of the connection, the proxy), so it is a look at this PC for Guardian, held to the
+        // same permission (c-adv F1): "Never" refuses it and "Ask" asks, once for the task. Nothing of the task goes to the internet (the words that it asks are fixed and are said in the
+        // question), so the internet is the user's own switch of the doctor and not a second question here. What the audit log says is fixed.
+        gate: {
+          kind: 'system.inspect',
+          summary: 'Test whether this PC reaches the internet',
+          detail: `This PC asks its router to answer, looks up the name of ${INTERNET_CHECK_HOST} and fetches a small page from it. Nothing of yours is sent.`,
+          audit: 'Test the internet connection of this PC',
+        },
+        observationChars: 4000,
       };
     },
   });
@@ -186,6 +222,20 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         const result = await service.diagnoseNetwork(ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
         const said = describeDiagnosis(result.diagnosis, 'network');
+        // What it did not look at is said at its end, so that nobody tells the user that the internet works on what only Windows knows.
+        const text = `${said.text}\n\n${describeNotTested(internetOn())}`;
+        return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
+      },
+    ),
+    hidden(
+      'doctor-internet',
+      704,
+      'Test the internet',
+      async (slots, ctx): Promise<CommandResult> => {
+        NetworkSlots.parse(slots);
+        const result = await service.diagnoseInternet(ctx.signal);
+        if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        const said = describeDiagnosis(result.diagnosis, 'internet');
         return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
       },
     ),
@@ -203,6 +253,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       const result = await service.apply(asked.scope, asked.id, {
         signal: ctx.signal,
         ...(ctx.beforeHandoff === undefined ? {} : { lastWord: ctx.beforeHandoff }),
+        // The helper goes on after the last word, in PowerShell: read-only mode, switched on meanwhile, ends it as a stop does.
+        ...(ctx.holdEffect === undefined ? {} : { hold: ctx.holdEffect }),
       });
       if (!result.ok) return notDone(ctx, describeRefusal(result.refusal, result.status));
       const { fix } = result;
@@ -221,12 +273,14 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
 
   return {
     id: 'doctor',
-    tools: [checkPc, applyFix, checkNetwork] as HiveTool[],
+    tools: [checkPc, applyFix, checkNetwork, testInternet] as HiveTool[],
     modules,
     // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools.
     takes: (text) => enabled() && wantsDoctor(text),
     visible: (tool, scope) => {
       if (!enabled()) return false;
+      // The tool that asks the internet is there only while the user has the internet checks on: a switch in Settings takes effect on the very next look-up.
+      if (tool.name === INTERNET_TOOL) return internetOn();
       if (tool.name !== APPLY_TOOL) return true;
       // The way to take a fix up is shown once a check has offered one, and not before: an id is no one's to guess.
       return scope.taskId !== undefined && service.offered(taskScope(scope.taskId)).length > 0;

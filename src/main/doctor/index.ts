@@ -20,6 +20,8 @@ export interface DoctorOptions {
   logger: Logger;
   /** Whether the doctor is switched on (Settings > Doctor), asked at every use. */
   enabled: () => boolean;
+  /** Whether the user switched on the internet checks (Settings > Doctor), asked at every use: a ping of the router, the lookup of a Microsoft test name and a small page of it. Off when not given. */
+  internetChecks?: () => boolean;
   /** The process ids of this program (its main process and its helpers): never counted, never closed. */
   selfPids: () => readonly number[];
   /** The process id of the main process: the programs that are read leave out what started the helpers. Default: this process. */
@@ -88,11 +90,13 @@ export function createDoctor(options: DoctorOptions): Doctor {
     selfPids: options.selfPids,
     selfName: options.selfName,
   });
+  const internetChecks = options.internetChecks ?? ((): boolean => false);
   const service = createDoctorService({
     collectors: createCollectors({ runner, now, selfPid: options.selfPid ?? process.pid }),
     fixes: createFixPorts({ runner, policy, logger: options.logger }),
     policy,
     enabled: options.enabled,
+    internetChecks,
     now,
     sleep: options.sleep ?? waitFor,
     newId: options.newId,
@@ -100,6 +104,6 @@ export function createDoctor(options: DoctorOptions): Doctor {
   });
   return {
     service,
-    family: createDoctorTools({ service, enabled: options.enabled }),
+    family: createDoctorTools({ service, enabled: options.enabled, internetChecks }),
   };
 }
