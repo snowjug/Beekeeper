@@ -14,6 +14,13 @@ import {
   type LearnedView,
   type Outcome,
 } from '@shared/hive/extras/learned';
+import {
+  browserSuggestion,
+  candidatesFor,
+  withAppDecision,
+  withBrowserDeclined,
+  withoutPref,
+} from '@shared/hive/extras/prefs';
 import { noUsage, withoutApp, withoutFolder } from '@shared/hive/extras/usage';
 import type { SealedRefusal, SealedResult, SealedStore } from '../sealed/store';
 
@@ -22,6 +29,7 @@ function refusalOf(reason: SealedRefusal): LearnedRefusal {
   switch (reason) {
     case 'private':
     case 'not-found':
+    case 'full':
     case 'locked':
     case 'damaged':
     case 'unavailable':
@@ -43,8 +51,50 @@ export type ForgottenItem =
   | { part: 'app'; key: string; kind: string }
   | { part: 'folder'; root: string; parts: readonly string[] };
 
+/** The browser as the memory knows it, for the preference of a browser (ME-07): the memory's own list of browsers and its own rules for keeping one. */
+export interface BrowserMemory {
+  /** The name that a browser is kept by, for the name of an app, or null when it is none. */
+  browserOf(name: string): string | null;
+  /** What the memory says of the user's browser now. */
+  state(): 'unknown' | 'off' | 'known' | 'conflict' | 'unavailable';
+  /** Keeps "my browser is X" as the memory's typed memory of the browser, under the rules of the memory. */
+  remember(value: string): Promise<{ ok: true } | { ok: false; reason: string }>;
+}
+
+export interface LearnedServiceDeps {
+  now?: () => number;
+  browser?: BrowserMemory;
+}
+
+/** What the page asks to do with a preference: keep it (use it, or change it to one of the apps that the words were picked for), say no to it, forget what was decided, or deal with the browser. */
+export type PreferRequest =
+  | { op: 'use' | 'decline'; subject: string; key: string; kind: string }
+  | { op: 'forget'; id: string }
+  | { op: 'rememberBrowser' | 'declineBrowser'; value: string };
+
+/** What the memory says when it did not keep the browser, in the words of this page. */
+function refusalOfMemory(reason: string): LearnedRefusal {
+  switch (reason) {
+    case 'off':
+      return 'memory-off';
+    case 'read-only':
+      return 'read-only';
+    case 'private':
+      return 'private';
+    default:
+      return 'memory-refused';
+  }
+}
+
 export class LearnedService {
-  constructor(private readonly store: SealedStore<LearnedFile>) {}
+  constructor(
+    private readonly store: SealedStore<LearnedFile>,
+    private readonly deps: LearnedServiceDeps = {},
+  ) {}
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now();
+  }
 
   /** What a thing that will be recorded takes when it begins (a task is admitted): the epoch of what is learned. */
   ticket(): number {
@@ -64,24 +114,129 @@ export class LearnedService {
   /** What the page is shown. It writes nothing. */
   view(): LearnedView {
     const view = this.store.view();
+    const browser = this.deps.browser;
     return learnedViewOf(
-      { state: view.state, enabled: view.enabled, private: view.private },
+      { state: view.state, enabled: view.enabled, private: view.private, problem: view.problem },
       view.value,
+      {
+        browserOf: (name) => browser?.browserOf(name) ?? null,
+        // Nothing is suggested of a browser that cannot be remembered or that the memory holds already; an unreadable memory says nothing.
+        browserKnown: browser === undefined || !['unknown', 'off'].includes(browser.state()),
+        suggest: view.enabled,
+      },
     );
   }
 
-  /** Forgets the outcomes of tasks, the counters of use, or everything. What was begun before it (a task that has not ended, an app that is being started) is not recorded after it. */
-  async forget(what: 'outcomes' | 'usage' | 'all'): Promise<LearnedResult> {
+  /**
+   * Forgets the outcomes of tasks, the counters of use, what the user decided of the preferences, or everything. What was begun before it (a task that has not ended, an app that is being
+   * started) is not recorded after it.
+   */
+  async forget(what: 'outcomes' | 'usage' | 'prefs' | 'all'): Promise<LearnedResult> {
     if (what === 'all') return resultOf(await this.store.forgetAll());
     return resultOf(
       await this.store.forgetSome((file) => {
         const next: LearnedFile =
-          what === 'outcomes' ? { ...file, outcomes: [] } : { ...file, ...noUsage() };
+          what === 'outcomes'
+            ? { ...file, outcomes: [] }
+            : what === 'prefs'
+              ? { ...file, prefs: [] }
+              : { ...file, ...noUsage() };
         return JSON.stringify(next) === JSON.stringify(file)
           ? { kind: 'same', result: undefined }
           : { kind: 'write', next, result: undefined };
       }),
     );
+  }
+
+  /**
+   * What the user decides of a preference. An app is only one that the words were picked for (or the one that is kept for them): the page offers no other, and a window that names another is
+   * told that it is not there. The browser is remembered through the memory, with the name that the rule found now and no other text; the memory has its own rules (off, private, read-only, full,
+   * a browser held already), and says so.
+   */
+  async prefer(request: PreferRequest): Promise<LearnedResult> {
+    switch (request.op) {
+      case 'use':
+      case 'decline':
+        return resultOf(
+          await this.store.edit((file) => {
+            const named = candidatesFor(usageOf(file), request.subject).find(
+              (one) => one.key === request.key && one.kind === request.kind,
+            );
+            const kept = file.prefs.find(
+              (pref) => pref.kind === 'app' && pref.subject === request.subject,
+            );
+            const app =
+              named ??
+              (kept?.kind === 'app' &&
+              kept.app.key === request.key &&
+              kept.app.kind === request.kind
+                ? kept.app
+                : undefined);
+            if (app === undefined) return { kind: 'refuse', reason: 'not-found' };
+            const next = withAppDecision(
+              file.prefs,
+              request.subject,
+              app,
+              request.op === 'use' ? 'on' : 'off',
+              this.now(),
+            );
+            if (next === 'full') return { kind: 'refuse', reason: 'full' };
+            if (next === null) return { kind: 'refuse', reason: 'invalid' };
+            return { kind: 'write', next: { ...file, prefs: next }, result: undefined };
+          }),
+        );
+      case 'forget':
+        return resultOf(
+          await this.store.edit((file) => {
+            const prefs = withoutPref(file.prefs, request.id);
+            return prefs === null
+              ? { kind: 'refuse', reason: 'not-found' }
+              : { kind: 'write', next: { ...file, prefs }, result: undefined };
+          }),
+        );
+      case 'declineBrowser':
+        return resultOf(
+          await this.store.edit((file) => {
+            const found = this.suggestedBrowser(usageOf(file).apps);
+            if (found === null || found.value !== request.value) {
+              return { kind: 'refuse', reason: 'not-found' };
+            }
+            const prefs = withBrowserDeclined(file.prefs, found.value, this.now());
+            if (prefs === 'full') return { kind: 'refuse', reason: 'full' };
+            if (prefs === null) return { kind: 'refuse', reason: 'invalid' };
+            return { kind: 'write', next: { ...file, prefs }, result: undefined };
+          }),
+        );
+      case 'rememberBrowser':
+        return this.rememberBrowser(request.value);
+    }
+  }
+
+  /** The browser that the rule suggests now, when the memory can be asked to keep it. */
+  private suggestedBrowser(apps: LearnedFile['apps']): ReturnType<typeof browserSuggestion> {
+    const browser = this.deps.browser;
+    if (browser === undefined || !['unknown', 'off'].includes(browser.state())) return null;
+    return browserSuggestion(apps, (name) => browser.browserOf(name));
+  }
+
+  private async rememberBrowser(value: string): Promise<LearnedResult> {
+    const browser = this.deps.browser;
+    const view = this.store.view();
+    if (view.private) return { ok: false, reason: 'private' };
+    // A document that holds nothing has nothing that was counted, and one that cannot be had is told as it is.
+    if (view.state === 'absent') return { ok: false, reason: 'not-found' };
+    if (view.state !== 'ready') return { ok: false, reason: view.state };
+    const found = this.suggestedBrowser(usageOf(view.value).apps);
+    if (browser === undefined || found === null || found.value !== value) {
+      return { ok: false, reason: 'not-found' };
+    }
+    let kept: Awaited<ReturnType<BrowserMemory['remember']>>;
+    try {
+      kept = await browser.remember(found.value);
+    } catch {
+      return { ok: false, reason: 'memory-refused' };
+    }
+    return kept.ok ? { ok: true } : { ok: false, reason: refusalOfMemory(kept.reason) };
   }
 
   /** Forgets one app or one folder that is counted, and, as `forget` does, voids what was begun before it. A thing that is not counted any more (it was forgotten somewhere else) is told as `not-found`. */

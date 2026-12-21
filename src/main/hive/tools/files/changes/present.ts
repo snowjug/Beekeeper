@@ -4,11 +4,12 @@
  */
 import type { Card, CardAction, TextCard } from '@shared/cards';
 import { RULES_GROUP_TITLE } from '@shared/hive/tools/downloadRules';
+import type { RenameStep } from '@shared/hive/tools/fileRename';
 import { statusCard } from '../../../../commands/lib/status';
 import type { RunContext } from '../../../../commands/types';
 import { codeSpan, shownText } from '../present';
 import type { ApplyOutcome, HoldReason, PlanOutcome, UndoOutcome } from './engine';
-import type { FilePlan, SkipReason } from './types';
+import type { FilePlan, PlanKind, SkipReason } from './types';
 
 const plural = (count: number, one: string, many = `${one}s`): string =>
   `${String(count)} ${count === 1 ? one : many}`;
@@ -22,7 +23,7 @@ export function heldCard(ctx: RunContext, held: HoldReason): Card {
         icon: 'settings',
         title: 'Organizing files is off',
         detail:
-          'Turn it on in Settings > Tools. It sorts the files of one of your folders into folders of it, after it has shown you what it would do and you said yes.',
+          'Turn it on in Settings > Tools. It sorts the files of one of your folders into folders of it, or gives them other names, after it has shown you what it would do and you said yes.',
       });
     case 'denied':
       return statusCard(ctx, {
@@ -51,6 +52,14 @@ export function planRefusalCard(
   switch (outcome.reason) {
     case 'held':
       return heldCard(ctx, outcome.held ?? 'off');
+    case 'bad-request':
+      return statusCard(ctx, {
+        tone: 'warning',
+        icon: 'warning',
+        title: 'I could not make sense of that',
+        detail:
+          'Something in what to change is not a part of a name that Windows takes, or there is too much of it. Nothing was changed.',
+      });
     case 'no-such-folder':
       return statusCard(ctx, {
         tone: 'neutral',
@@ -118,13 +127,22 @@ const SKIP_WORDS: Readonly<Record<SkipReason, readonly [string, string]>> = {
     'files whose folder is taken by something else',
   ],
   unreadable: ['thing that could not be read', 'things that could not be read'],
+  unchanged: ['file that the steps leave as it is', 'files that the steps leave as they are'],
+  taken: ['file whose new name is taken', 'files whose new names are taken'],
+  extension: ['file whose extension would change', 'files whose extensions would change'],
+};
+
+/** What is said differently when files are renamed: the name that Windows would refuse is the new one. */
+const RENAME_WORDS: Partial<Record<SkipReason, readonly [string, string]>> = {
+  name: ['file whose new name Windows would refuse', 'files whose new names Windows would refuse'],
 };
 
 /** What is left where it is, in words: "3 folders, 2 hidden files". */
-export function leftWords(counts: FilePlan['skippedCount']): string {
+export function leftWords(counts: FilePlan['skippedCount'], kind: PlanKind = 'organize'): string {
   const parts = (Object.keys(SKIP_WORDS) as SkipReason[]).flatMap((reason) => {
     const count = counts[reason] ?? 0;
-    const [one, many] = SKIP_WORDS[reason];
+    const [one, many] =
+      (kind === 'rename' ? RENAME_WORDS[reason] : undefined) ?? SKIP_WORDS[reason];
     return count === 0 ? [] : [`${String(count)} ${count === 1 ? one : many}`];
   });
   return parts.join(', ');
@@ -170,8 +188,9 @@ export function planLines(plan: FilePlan): string {
   return lines.join('\n');
 }
 
-/** The cards that show a plan before anything is done: what it comes to, and what each folder would get. */
+/** The cards that show a plan before anything is done: what it comes to, and what each folder would get (or, when files are renamed, what each name would become). */
 export function previewCards(ctx: RunContext, plan: FilePlan): Card[] {
+  if (plan.kind === 'rename') return renamePreviewCards(ctx, plan);
   const rootName = shownText(plan.root.split(/[\\/]/).at(-1) ?? plan.root, 60);
   const left = leftWords(plan.skippedCount);
   const detail = [
@@ -198,9 +217,107 @@ export function previewCards(ctx: RunContext, plan: FilePlan): Card[] {
   ];
 }
 
+/** A step as the user reads it: what it does, with the words that the user wrote in code spans (they are whatever they typed, and are never markup). */
+export function stepWords(step: RenameStep): string {
+  switch (step.op) {
+    case 'replace':
+      return step.with === ''
+        ? `take out ${codeSpan(step.find)}`
+        : `replace ${codeSpan(step.find)} with ${codeSpan(step.with)}`;
+    case 'prefix':
+      return `put ${codeSpan(step.text)} at the start`;
+    case 'suffix':
+      return `put ${codeSpan(step.text)} at the end, before the extension`;
+    case 'number': {
+      const from = `from ${String(step.start)}, with at least ${plural(step.digits, 'digit')}`;
+      const order = step.order === 'date' ? 'the oldest first' : 'in the order of the names';
+      return step.name === null
+        ? `put a number at the end of each name (${from}; ${order})`
+        : `name each file ${codeSpan(step.name)} and a number (${from}; ${order})`;
+    }
+    case 'case':
+      return step.to === 'lower'
+        ? 'make the letters small'
+        : step.to === 'upper'
+          ? 'make the letters capital'
+          : 'give each word a capital letter';
+    case 'spaces':
+      return step.to === 'none'
+        ? 'take out the spaces'
+        : `replace the spaces with ${step.to === 'underscore' ? 'underscores' : 'hyphens'}`;
+    case 'date':
+      return `put the day that the file was last changed at the ${step.at === 'start' ? 'start' : 'end'}`;
+  }
+}
+
+/** The names that a preview of renaming lists, and how many more there are: the first of them show what the steps make, and the count says the rest. */
+const MAX_RENAME_LINES = 12;
+
+/** What cannot be seen in a name: characters that format text, control it, or are left out of what is drawn. */
+const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu;
+
+/**
+ * The name of a file as it is, whole: each character that cannot be seen is written as its code (`\u{200B}`) and nothing is cut, so that what is shown is the name that the file has and the
+ * name that it is given, and not one that looks like it. (A name that is given is never one that holds such a character: the engine leaves it out.)
+ */
+function fileName(path: string): string {
+  const name = path.split(/[\\/]/).at(-1) ?? path;
+  return name.replace(
+    UNSEEN,
+    (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`,
+  );
+}
+
+/** What would be done, as the user reads it: the steps, then the old name and the new name of the first files. */
+export function renameLines(plan: FilePlan): string {
+  const steps = (plan.steps ?? []).map(stepWords).join('; then ');
+  const lines = plan.moves
+    .slice(0, MAX_RENAME_LINES)
+    .map((move) => `- ${codeSpan(fileName(move.from))} \u2192 ${codeSpan(fileName(move.to))}`);
+  const more = plan.moves.length - lines.length;
+  if (more > 0) lines.push(`- and ${plural(more, 'more file')}`);
+  return [`Steps: ${steps}.`, '', ...lines].join('\n');
+}
+
+function renamePreviewCards(ctx: RunContext, plan: FilePlan): Card[] {
+  const rootName = shownText(plan.root.split(/[\\/]/).at(-1) ?? plan.root, 60);
+  const left = leftWords(plan.skippedCount, 'rename');
+  const detail = [
+    `${plural(plan.moves.length, 'file')} would get another name.`,
+    left === '' ? '' : `Left as they are: ${left}.`,
+    plan.capped
+      ? 'This is only the first part of the files: asking again with the same steps would change the names that this changes once more.'
+      : '',
+  ]
+    .filter((part) => part !== '')
+    .join(' ');
+  const list: TextCard = {
+    kind: 'text',
+    id: ctx.newId(),
+    createdAt: ctx.now.getTime(),
+    markdown: renameLines(plan),
+  };
+  return [
+    statusCard(ctx, {
+      tone: 'neutral',
+      icon: 'app',
+      title: `Rename files in ${rootName}`,
+      detail,
+    }),
+    list,
+  ];
+}
+
 /** The title and the words of the question that asks whether to do it. */
 export function questionWords(plan: FilePlan): { title: string; detail: string } {
   const rootName = shownText(plan.root.split(/[\\/]/).at(-1) ?? plan.root, 60);
+  if (plan.kind === 'rename') {
+    return {
+      title: `Rename ${plural(plan.moves.length, 'file')} in ${rootName}?`,
+      detail:
+        'The ends of the names (.pdf) stay as they are, and nothing is replaced or deleted. Say "undo" afterwards to put the old names back.',
+    };
+  }
   return {
     title: `Move ${plural(plan.moves.length, 'file')} into ${plural(plan.folders.length, 'folder')} in ${rootName}?`,
     detail: 'Nothing is replaced or deleted. Say "undo" afterwards to put them back.',
@@ -209,8 +326,50 @@ export function questionWords(plan: FilePlan): { title: string; detail: string }
 
 const UNDO: CardAction = { type: 'command', label: 'Undo', text: 'undo' };
 
+/** What is said of a change in the words of what it did: files that were moved into folders, or files that were given other names. */
+interface DoneWords {
+  nothingDone: string;
+  noFile: string;
+  done: (count: number) => string;
+  undoHint: string;
+  stayed: (count: number) => string;
+  couldNot: (count: number) => string;
+  someDone: string;
+}
+
+const DONE_WORDS: Readonly<Record<PlanKind, DoneWords>> = {
+  organize: {
+    nothingDone: 'Nothing was moved.',
+    noFile: 'No file was moved',
+    done: (count) => `Moved ${plural(count, 'file')}`,
+    undoHint: 'Say "undo" to put them back.',
+    stayed: (count) =>
+      `${plural(count, 'file')} changed since the preview and stayed where ${count === 1 ? 'it was' : 'they were'}.`,
+    couldNot: (count) =>
+      `${plural(count, 'file')} could not be moved (a program has ${count === 1 ? 'it' : 'them'} open, perhaps).`,
+    someDone: 'Some files may have been moved: say "undo" to put back what was.',
+  },
+  rename: {
+    nothingDone: 'Nothing was renamed.',
+    noFile: 'No file was renamed',
+    done: (count) => `Renamed ${plural(count, 'file')}`,
+    undoHint: 'Say "undo" to put the old names back.',
+    stayed: (count) =>
+      `${plural(count, 'file')} changed since the preview and kept ${count === 1 ? 'its' : 'their'} ${count === 1 ? 'name' : 'names'}.`,
+    couldNot: (count) =>
+      `${plural(count, 'file')} could not be renamed (a program has ${count === 1 ? 'it' : 'them'} open, perhaps).`,
+    someDone: 'Some files may have been renamed: say "undo" to put back what was.',
+  },
+};
+
 /** What was done, or why nothing was. */
-export function appliedCard(ctx: RunContext, outcome: ApplyOutcome, total: number): Card {
+export function appliedCard(
+  ctx: RunContext,
+  outcome: ApplyOutcome,
+  total: number,
+  kind: PlanKind = 'organize',
+): Card {
+  const words = DONE_WORDS[kind];
   if (!outcome.ok) {
     switch (outcome.reason) {
       case 'held':
@@ -237,7 +396,7 @@ export function appliedCard(ctx: RunContext, outcome: ApplyOutcome, total: numbe
           tone: 'neutral',
           icon: 'stop',
           title: 'Stopped',
-          detail: 'Nothing was moved.',
+          detail: words.nothingDone,
         });
       case 'protected':
       case 'not-local':
@@ -255,7 +414,7 @@ export function appliedCard(ctx: RunContext, outcome: ApplyOutcome, total: numbe
           tone: 'error',
           icon: 'error',
           title: 'Something went wrong',
-          detail: 'Some files may have been moved: say "undo" to put back what was.',
+          detail: words.someDone,
           actions: [UNDO],
         });
     }
@@ -268,20 +427,16 @@ export function appliedCard(ctx: RunContext, outcome: ApplyOutcome, total: numbe
         ? `I was stopped after ${String(moved)} of ${String(total)}.`
         : `Changes were turned off, so I stopped after ${String(moved)} of ${String(total)}.`;
   const rest = [
-    skipped > 0 && stoppedBy === null
-      ? `${plural(skipped, 'file')} changed since the preview and stayed where ${skipped === 1 ? 'it was' : 'they were'}.`
-      : '',
-    failed > 0
-      ? `${plural(failed, 'file')} could not be moved (a program has ${failed === 1 ? 'it' : 'them'} open, perhaps).`
-      : '',
+    skipped > 0 && stoppedBy === null ? words.stayed(skipped) : '',
+    failed > 0 ? words.couldNot(failed) : '',
   ];
-  const detail = [moved > 0 ? 'Say "undo" to put them back.' : '', ...rest, stopped]
+  const detail = [moved > 0 ? words.undoHint : '', ...rest, stopped]
     .filter((part) => part !== '')
     .join(' ');
   return statusCard(ctx, {
     tone: moved === 0 ? 'warning' : 'success',
     icon: 'check',
-    title: moved === 0 ? 'No file was moved' : `Moved ${plural(moved, 'file')}`,
+    title: moved === 0 ? words.noFile : words.done(moved),
     ...(detail === '' ? {} : { detail }),
     ...(moved > 0 ? { actions: [UNDO] } : {}),
   });

@@ -10,6 +10,8 @@ export const LEARNED_INVOKE = {
   'learned:forget': ['settings'],
   /** Forgets one app or one folder that is counted. */
   'learned:forgetItem': ['settings'],
+  /** What the user decides of a preference that was noticed: use it, say no to it, forget what was decided, or deal with the browser. */
+  'learned:prefer': ['settings'],
   /** For a document that cannot be opened or is damaged: the old files are put aside (never deleted) and it begins again. */
   'learned:startFresh': ['settings'],
 } as const satisfies Record<string, Roles>;

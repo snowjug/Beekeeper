@@ -237,7 +237,9 @@ describe('doing what a plan says', () => {
     expect(world.ops.log.filter((line) => line.startsWith('move '))).toHaveLength(3);
     const states = world.storage.state.file.batches[0]?.moves.map((move) => move.state);
     expect(states?.filter((state) => state === 'moved')).toHaveLength(3);
-    expect(states?.filter((state) => state === 'planned')).toHaveLength(4);
+    // What was not tried is as it was, and the record says so: it is not counted as something that may have been done.
+    expect(states?.filter((state) => state === 'skipped')).toHaveLength(4);
+    expect(states?.filter((state) => state === 'planned')).toHaveLength(0);
     expect(world.storage.state.file.batches[0]?.state).toBe('done');
   });
 

@@ -75,8 +75,8 @@ function app(name: string, kind: InstalledApp['kind'] = 'shortcut'): AppMatch {
   };
 }
 
-function setup(places: readonly NamedFolder[] = PLACES) {
-  const files = new FakeFiles();
+function setup(places: readonly NamedFolder[] = PLACES, existing?: FakeFiles) {
+  const files = existing ?? new FakeFiles();
   const mode = { enabled: true, isPrivate: false };
   const store = new SealedStore<LearnedFile>({
     file: new SealedFile({
@@ -305,5 +305,97 @@ describe('UsageCounters: the choices of a question in the order of use', () => {
     const offered = [app('Journal'), app('Notes')];
     expect(counters.arrange(offered)).toEqual(offered);
     expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('UsageCounters: the app that the user said to open for some words (ME-07)', () => {
+  const CODE = { key: 'visual studio code', name: 'Visual Studio Code', kind: 'shortcut' } as const;
+
+  async function kept(store: SealedStore<LearnedFile>, prefs: LearnedFile['prefs']): Promise<void> {
+    await store.edit((file) => ({ kind: 'write', next: { ...file, prefs }, result: undefined }));
+  }
+  const on = (subject = 'code', state: 'on' | 'off' = 'on'): LearnedFile['prefs'][number] => ({
+    kind: 'app',
+    subject,
+    state,
+    app: CODE,
+    at: 1,
+  });
+  const offered = [app('Code Blocks'), app('Visual Studio'), app('Visual Studio Code')];
+
+  it('gives the choice that names the app that is kept, whatever place it has among the choices, and the very match that it was given', async () => {
+    const { counters, store } = setup();
+    await kept(store, [on()]);
+    const chosen = counters.preferred('code', offered);
+    expect(chosen?.app.name).toBe('Visual Studio Code');
+    expect(chosen).toBe(offered[2]);
+    expect(counters.preferred('Code', offered)).toBe(offered[2]);
+  });
+
+  it.each([
+    ['nothing is kept', [] as LearnedFile['prefs'], 'code'],
+    ['the user said no to it', [on('code', 'off')], 'code'],
+    ['it is kept for other words', [on('mail')], 'code'],
+    ['the words are no words that may be kept', [on()], 'open my secret project, please'],
+  ])('gives none when %s', async (_why, prefs, words) => {
+    const { counters, store } = setup();
+    await kept(store, prefs);
+    expect(counters.preferred(words, offered)).toBeNull();
+  });
+
+  it('gives none when the app that is kept is not among the choices: it is no app that the question offered', async () => {
+    const { counters, store } = setup();
+    await kept(store, [on()]);
+    expect(counters.preferred('code', [app('Code Blocks'), app('Visual Studio')])).toBeNull();
+    // Another kind of app with the same name is another app.
+    expect(counters.preferred('code', [app('Visual Studio Code', 'uwp')])).toBeNull();
+  });
+
+  it('gives none while learning is off, and when what was learned cannot be had; and may be asked in a private session, where it writes nothing', async () => {
+    const { counters, store, mode, files } = setup();
+    await kept(store, [on()]);
+    const before = files.writes().length;
+    mode.isPrivate = true;
+    expect(counters.preferred('code', offered)).toBe(offered[2]);
+    expect(files.writes().length).toBe(before);
+    mode.isPrivate = false;
+    mode.enabled = false;
+    expect(counters.preferred('code', offered)).toBeNull();
+
+    const locked = setup();
+    locked.files.stored.set('memory.bin', new Uint8Array([1, 2, 3]));
+    expect(locked.counters.preferred('code', offered)).toBeNull();
+  });
+
+  it('gives none, and says so in the log, when the store cannot be looked at', () => {
+    const { counters, store, logger } = setup();
+    store.view = () => {
+      throw new Error('the disk is gone');
+    };
+    expect(counters.preferred('code', offered)).toBeNull();
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('UsageCounters: nothing is read while learning is off', () => {
+  it('does not open the files to put the choices of a question in order, or to look for what is kept', async () => {
+    const first = setup();
+    first.counters.appOpened(first.counters.begin(), app('Notepad').app);
+    await first.settle();
+
+    // The program is made again over the same files, and learning is off.
+    const again = setup(PLACES, first.files);
+    again.mode.enabled = false;
+    again.files.log.length = 0;
+    const offered = [app('Notepad++'), app('Notepad')];
+    expect(again.counters.arrange(offered)).toEqual(offered);
+    expect(again.counters.preferred('notepad', offered)).toBeNull();
+    expect(again.files.reads()).toBe(0);
+    expect(again.files.log).toEqual([]);
+
+    // With learning on, the files are read as they always were.
+    again.mode.enabled = true;
+    again.counters.arrange(offered);
+    expect(again.files.reads()).toBeGreaterThan(0);
   });
 });

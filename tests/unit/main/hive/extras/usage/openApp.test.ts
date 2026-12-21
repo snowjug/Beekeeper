@@ -3,6 +3,7 @@ import { openAppCommand, type OpenAppSlots } from '@main/commands/apps-web/open-
 import { normalizeInput } from '@main/commands/text';
 import type { ParseContext } from '@main/commands/types';
 import type { UsageService } from '@main/hive/extras/usage/ports';
+import { rankApps } from '@main/system/appRanking';
 import type { AppMatch } from '@main/system/types';
 import type { ConversationTurn } from '@shared/cards';
 import { createHarness, NOW } from '../../../commands/apps-web/support';
@@ -21,7 +22,10 @@ const CLOSE: AppMatch[] = [
   hit('Visual Studio Code', 0.78),
 ];
 
-function fakeUsage(order?: (choices: readonly AppMatch[]) => AppMatch[]) {
+function fakeUsage(
+  order?: (choices: readonly AppMatch[]) => AppMatch[],
+  kept?: (query: string, choices: readonly AppMatch[]) => AppMatch | null,
+) {
   const calls: string[] = [];
   const begin = vi.fn((): number => {
     calls.push('begin');
@@ -34,8 +38,18 @@ function fakeUsage(order?: (choices: readonly AppMatch[]) => AppMatch[]) {
     order === undefined ? [...choices] : order(choices),
   );
   // The mock holds the choices as what the command gives it (a match of an app): the port itself takes any choice that names an app.
-  const usage = { begin, appOpened, folderUsed: vi.fn(), arrange } as unknown as UsageService;
-  return { usage, calls, begin, appOpened, arrange };
+  const preferred = vi.fn(
+    (query: string, choices: readonly AppMatch[]): AppMatch | null =>
+      kept?.(query, choices) ?? null,
+  );
+  const usage = {
+    begin,
+    appOpened,
+    folderUsed: vi.fn(),
+    arrange,
+    preferred,
+  } as unknown as UsageService;
+  return { usage, calls, begin, appOpened, arrange, preferred };
 }
 
 function harness(matches: AppMatch[], usage?: UsageService) {
@@ -138,16 +152,22 @@ describe('open-app: the question to the user, and the order of its answers', () 
       harness(CLOSE, fakeUsage(used).usage).ctx,
     );
     // Only the order of the buttons, and of the apps that the context names, is another: nothing is added, and nothing is taken away.
-    const sameButOrder = (result: typeof plain) => ({
-      ...result,
-      cards: [{ ...result.cards[0], actions: undefined }],
-      context: {
-        chooseFrom: {
-          query: 'code',
-          keys: [...(result.context as { chooseFrom: { keys: string[] } }).chooseFrom.keys].sort(),
+    const sameButOrder = (result: typeof plain) => {
+      const { chooseFrom } = result.context as {
+        chooseFrom: { keys: string[]; apps: Array<{ key: string }> };
+      };
+      return {
+        ...result,
+        cards: [{ ...result.cards[0], actions: undefined }],
+        context: {
+          chooseFrom: {
+            query: 'code',
+            keys: [...chooseFrom.keys].sort(),
+            apps: [...chooseFrom.apps].sort((a, b) => (a.key < b.key ? -1 : 1)),
+          },
         },
-      },
-    });
+      };
+    };
     expect(sameButOrder(arranged)).toEqual(sameButOrder(plain));
     expect(labels(arranged)).toEqual([...labels(plain)].reverse());
     expect([...labels(arranged)].sort()).toEqual([...labels(plain)].sort());
@@ -170,7 +190,15 @@ describe('open-app: the question to the user, and the order of its answers', () 
     const h = harness(CLOSE, fakeUsage((choices) => [...choices].reverse()).usage);
     const result = await openAppCommand.run({ query: 'code' }, h.ctx);
     expect(result.context).toEqual({
-      chooseFrom: { query: 'code', keys: ['visual studio code', 'visual studio', 'code blocks'] },
+      chooseFrom: {
+        query: 'code',
+        keys: ['visual studio code', 'visual studio', 'code blocks'],
+        apps: [
+          hit('Visual Studio Code', 0.78).app,
+          hit('Visual Studio', 0.79).app,
+          hit('Code Blocks', 0.8).app,
+        ],
+      },
     });
   });
 });
@@ -277,22 +305,39 @@ describe('open-app: a press of a button of the question is the answer to it', ()
   });
 });
 
+/** The turn of the question that offered these apps: what a press of one of its buttons is the answer to. */
+function asking(apps: readonly AppMatch[], query = 'code'): ConversationTurn {
+  return {
+    id: 'question',
+    at: NOW.getTime() - 5_000,
+    text: `open ${query}`,
+    commandId: 'open-app',
+    context: {
+      chooseFrom: {
+        query,
+        keys: apps.map(({ app }) => app.key),
+        apps: apps.map(({ app }) => app),
+      },
+    },
+  };
+}
+
 describe('open-app: the answer to a question is the app that its button named', () => {
-  it('opens that app, though the words come as close to another one that the question would be asked again, and counts the choice with it', async () => {
+  it('opens that app, though the words come as close to another one that the question would be asked again, does not look for it again, and counts the choice with it', async () => {
     const { usage, appOpened } = fakeUsage();
-    const h = harness([hit('Visual Studio', 0.8), hit('Visual Studio Code', 0.79)], usage);
+    const offered = [hit('Visual Studio', 0.8), hit('Visual Studio Code', 0.79)];
     // Without the answer, the same words ask the same question again.
-    const asked = await openAppCommand.run(
-      { query: 'visual studio' },
-      harness([hit('Visual Studio', 0.8), hit('Visual Studio Code', 0.79)]).ctx,
-    );
+    const asked = await openAppCommand.run({ query: 'visual studio' }, harness(offered).ctx);
     expect(asked.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
 
+    const h = harness(offered, usage);
+    h.ctx.turns = [asking(offered)];
     const result = await openAppCommand.run(
       { query: 'visual studio', from: 'code', pick: 'visual studio' },
       h.ctx,
     );
     expect(result.cards[0]).toMatchObject({ title: 'Opening Visual Studio' });
+    expect(h.system.findApps).not.toHaveBeenCalled();
     expect(h.system.launchApp).toHaveBeenCalledTimes(1);
     expect(h.system.launchApp).toHaveBeenCalledWith(
       expect.objectContaining({ key: 'visual studio' }),
@@ -307,7 +352,9 @@ describe('open-app: the answer to a question is the app that its button named', 
 
   it('opens the app whose key begins with an article, and not the one that has the words as its name', async () => {
     const { usage, appOpened } = fakeUsage();
-    const h = harness([hit('Clock', 0.95), hit('The Clock', 0.9)], usage);
+    const offered = [hit('Clock', 0.95), hit('The Clock', 0.9)];
+    const h = harness(offered, usage);
+    h.ctx.turns = [asking(offered, 'time')];
     const result = await openAppCommand.run(
       { query: 'clock', from: 'time', pick: 'the clock' },
       h.ctx,
@@ -324,16 +371,202 @@ describe('open-app: the answer to a question is the app that its button named', 
     );
   });
 
-  it('decides as it always did when the app that the button named is not among what was found, and when no button was pressed', async () => {
-    const missing = harness([hit('Notepad', 1)]);
+  it('opens the app that the question offered, though the words that its key comes to rank five others before it, from the question itself to the press (c-cor F1)', async () => {
+    const APPS = ['The Clock', 'Clock', 'Clock One', 'Clock Two', 'Clock Three', 'Clock Four'].map(
+      (name) => ({
+        name,
+        key: name.toLowerCase(),
+        kind: 'shortcut' as const,
+        target: `C:\\Start\\${name}.lnk`,
+      }),
+    );
+    // The words that the key comes to do not find it among the few that are looked at, nor does its key: the ranking loses the article.
+    expect(rankApps('clock', APPS, 5).map((one) => one.app.key)).not.toContain('the clock');
+    expect(rankApps('the clock', APPS, 5).map((one) => one.app.key)).not.toContain('the clock');
+
+    const h = createHarness({
+      system: {
+        findApps: (query, limit) => Promise.resolve(rankApps(query, APPS, limit)),
+        launchApp: vi.fn(() => Promise.resolve()),
+      },
+    });
+    const question = await openAppCommand.run({ query: 'thecl' }, h.ctx);
+    expect(labels(question)).toEqual(['Open The Clock']);
+    const turn: ConversationTurn = {
+      id: 'q',
+      at: NOW.getTime() - 1_000,
+      text: 'open thecl',
+      commandId: 'open-app',
+      ...(question.context === undefined ? {} : { context: question.context }),
+    };
+    const answered = openAppCommand.match(normalizeInput('open the clock'), {
+      now: NOW,
+      turns: [turn],
+    });
+    expect(answered?.slots).toMatchObject({ query: 'clock', from: 'thecl', pick: 'the clock' });
+    h.ctx.turns = [turn];
+    const result = await openAppCommand.run(answered?.slots as OpenAppSlots, h.ctx);
+    expect(result.cards[0]).toMatchObject({ title: 'Opening The Clock' });
+    expect(h.system.launchApp).toHaveBeenCalledTimes(1);
+    expect(h.system.launchApp).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'the clock' }),
+      expect.anything(),
+    );
+    // The apps were looked for once, for the question.
+    expect(h.system.findApps).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens no other app when the app that the button named is not there any more, and says so: the one that Windows says is gone is no reason to open another (c-adv F2)', async () => {
+    const { usage, appOpened } = fakeUsage();
+    const offered = [hit('The Clock', 0.8), hit('Clock', 0.79)];
+    const h = createHarness({
+      system: {
+        findApps: () => Promise.resolve([hit('Clock', 1)]),
+        launchApp: vi.fn(() =>
+          Promise.reject(new Error('The Clock is not in the list of installed apps.')),
+        ),
+      },
+    });
+    h.ctx.services.usage = usage;
+    h.ctx.turns = [asking(offered, 'time')];
+    const result = await openAppCommand.run(
+      { query: 'clock', from: 'time', pick: 'the clock' },
+      h.ctx,
+    );
+    expect(h.system.launchApp).toHaveBeenCalledTimes(1);
+    expect(h.system.launchApp).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'the clock' }),
+      expect.anything(),
+    );
+    expect(result.failed).toBe(true);
+    expect(appOpened).not.toHaveBeenCalled();
+  });
+
+  it('opens nothing, and says so, when the question that is answered did not offer the app that the button named (c-adv F2, c-sec F1)', async () => {
+    const { usage, appOpened, begin } = fakeUsage();
+    const h = harness([hit('Notepad', 1)], usage);
+    h.ctx.turns = [asking([hit('Notes', 0.8)], 'note')];
     const result = await openAppCommand.run(
       { query: 'notepad', from: 'note', pick: 'the notes' },
-      missing.ctx,
+      h.ctx,
     );
-    expect(result.cards[0]).toMatchObject({ title: 'Opening Notepad' });
+    expect(h.system.launchApp).not.toHaveBeenCalled();
+    expect(h.system.findApps).not.toHaveBeenCalled();
+    expect(result.cards[0]).toMatchObject({
+      title: "I can't find that app any more",
+      detail: 'Nothing was opened. Say what you want opened again.',
+    });
+    expect(result.failed).toBe(true);
+    expect(appOpened).not.toHaveBeenCalled();
+    // What was admitted is begun at the admission, and nothing is counted for it.
+    expect(begin).toHaveBeenCalledTimes(1);
+
+    // The same when there is no question at all.
+    const alone = harness([hit('Notepad', 1)]);
+    const none = await openAppCommand.run(
+      { query: 'notepad', from: 'note', pick: 'notepad' },
+      alone.ctx,
+    );
+    expect(none.cards[0]).toMatchObject({ title: "I can't find that app any more" });
+    expect(alone.system.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('opens no app when two that were offered have the key that the button named: there is no telling which one was pressed (c-sec F1)', async () => {
+    const twin = (target: string): AppMatch => ({
+      app: { key: 'notes', name: 'Notes', kind: 'shortcut', target },
+      score: 1,
+    });
+    const offered = [twin('C:\\Start\\Notes.lnk'), twin('C:\\Other\\Notes.lnk')];
+    const { usage, appOpened } = fakeUsage();
+    const h = harness(offered, usage);
+    h.ctx.turns = [asking(offered, 'note')];
+    const result = await openAppCommand.run({ query: 'notes', from: 'note', pick: 'notes' }, h.ctx);
+    expect(h.system.launchApp).not.toHaveBeenCalled();
+    expect(result.cards[0]).toMatchObject({ title: 'More than one app has that name' });
+    expect(appOpened).not.toHaveBeenCalled();
+  });
+
+  it('asks as it always did when no button was pressed', async () => {
     const none = harness(CLOSE);
     const asked = await openAppCommand.run({ query: 'code' }, none.ctx);
     expect(asked.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
     expect(none.system.launchApp).not.toHaveBeenCalled();
+  });
+});
+
+describe('open-app: the app that the user said to open for the words, without being asked', () => {
+  const VSC = (choices: readonly AppMatch[]): AppMatch | null =>
+    choices.find((one) => one.app.name === 'Visual Studio Code') ?? null;
+
+  it('opens it instead of asking, says on the card why and where to change it, counts the app and not a choice, and puts nothing in order', async () => {
+    const { usage, appOpened, arrange, preferred } = fakeUsage(undefined, (_query, choices) =>
+      VSC(choices),
+    );
+    const h = harness(CLOSE, usage);
+    const result = await openAppCommand.run({ query: 'code' }, h.ctx);
+    expect(preferred).toHaveBeenCalledWith('code', expect.any(Array));
+    expect(result.cards[0]).toMatchObject({
+      title: 'Opening Visual Studio Code',
+      detail: 'You chose it for \u201Ccode\u201D. You can change that in Settings > Memory.',
+    });
+    expect(result.speech).toBe('Opening Visual Studio Code.');
+    expect(result.failed).toBeUndefined();
+    expect(h.system.launchApp).toHaveBeenCalledTimes(1);
+    expect(h.system.launchApp).toHaveBeenCalledWith(
+      expect.objectContaining({ key: 'visual studio code' }),
+      expect.anything(),
+    );
+    expect(appOpened).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ key: 'visual studio code' }),
+      undefined,
+    );
+    expect(arrange).not.toHaveBeenCalled();
+  });
+
+  it('asks as it always did when nothing is kept for the words, in the order of use', async () => {
+    const { usage, preferred, arrange } = fakeUsage((choices) => [...choices].reverse());
+    const h = harness(CLOSE, usage);
+    const result = await openAppCommand.run({ query: 'code' }, h.ctx);
+    expect(preferred).toHaveBeenCalledTimes(1);
+    expect(arrange).toHaveBeenCalledTimes(1);
+    expect(result.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
+    expect(h.system.launchApp).not.toHaveBeenCalled();
+    expect(labels(result)).toEqual([
+      'Open Visual Studio Code',
+      'Open Visual Studio',
+      'Open Code Blocks',
+    ]);
+  });
+
+  it('is not given to a step of a task, which is asked the question: a model must not have it done for it, or learn from it', async () => {
+    const { usage, preferred, begin, appOpened } = fakeUsage(undefined, (_query, choices) =>
+      VSC(choices),
+    );
+    const h = harness(CLOSE, usage);
+    forTask(h);
+    const result = await openAppCommand.run({ query: 'code' }, h.ctx);
+    expect(preferred).not.toHaveBeenCalled();
+    expect(begin).not.toHaveBeenCalled();
+    expect(appOpened).not.toHaveBeenCalled();
+    expect(result.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
+    expect(h.system.launchApp).not.toHaveBeenCalled();
+  });
+
+  it('opens what the user named by pressing a button, and not what is kept: the answer to a question is the answer', async () => {
+    const { usage, appOpened } = fakeUsage(undefined, (_query, choices) => VSC(choices));
+    const offered = [hit('Visual Studio', 0.8), hit('Visual Studio Code', 0.79)];
+    const h = harness(offered, usage);
+    h.ctx.turns = [asking(offered)];
+    const result = await openAppCommand.run(
+      { query: 'visual studio', from: 'code', pick: 'visual studio' },
+      h.ctx,
+    );
+    expect(result.cards[0]).toMatchObject({ title: 'Opening Visual Studio' });
+    expect(appOpened).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ key: 'visual studio' }),
+      'code',
+    );
   });
 });

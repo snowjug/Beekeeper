@@ -4,6 +4,7 @@ import { SectionPage } from '@renderer/settings/ui/SectionPage';
 import { ClipboardGroup } from './ClipboardGroup';
 import { DownloadRulesGroup } from './DownloadRulesGroup';
 import { useToolsSwitch } from './useToolsSwitch';
+import { WindowsGroup } from './WindowsGroup';
 
 /** Settings > Tools: what the everyday tools of this PC may do. Every switch is off until it is turned on. */
 export function ToolsSection() {
@@ -31,8 +32,8 @@ export function ToolsSection() {
         <ToggleRow
           label="Organize files and folders"
           description={
-            'Sort the files of a folder into folders of it, for example your Downloads ("organize my downloads"), and put the last change back ("undo"). ' +
-            'It always shows what it would do and waits for your yes. It only moves files inside that folder, one by one, and never replaces, copies or deletes one.'
+            'Sort the files of a folder into folders of it, for example your Downloads ("organize my downloads"), or give many of them other names ("rename my files in downloads to lowercase"), and put the last change back ("undo"). ' +
+            'It always shows what it would do and waits for your yes. It only changes files inside that folder, one by one, and never replaces, copies or deletes one; the ending of a name (.pdf) stays as it is.'
           }
           checked={tools.fileChanges}
           onChange={fileChanges.change}
@@ -41,6 +42,7 @@ export function ToolsSection() {
       </SettingsGroup>
       <DownloadRulesGroup />
       <ClipboardGroup />
+      <WindowsGroup />
     </SectionPage>
   );
 }

@@ -23,6 +23,7 @@ describe('guardian settings', () => {
     expect(DEFAULT_SETTINGS.guardian).toEqual({
       autonomy: 'ask',
       readOnly: false,
+      hideSecrets: false,
       screenAccess: 'ask',
       clipboardAccess: 'deny',
       fileAccess: 'ask',

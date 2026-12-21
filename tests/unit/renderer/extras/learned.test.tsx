@@ -52,7 +52,8 @@ function outcome(n: number, changes: Partial<Outcome> = {}): Outcome {
   };
 }
 
-type Shown = Pick<LearnedView, 'state' | 'enabled' | 'private'>;
+type Shown = Pick<LearnedView, 'state' | 'enabled' | 'private'> &
+  Pick<Partial<LearnedView>, 'problem'>;
 
 function app(key: string, count: number, changes: Partial<AppUse> = {}): AppUse {
   return {
@@ -429,6 +430,33 @@ describe('Settings > Memory: what Beekeeper learns', () => {
     h.stop();
   });
 
+  it.each([
+    ['write-failed', /Beekeeper could not save what it learned just now\./],
+    [
+      'unknown-outcome',
+      /It is not known whether the last change of what Beekeeper learned was saved\./,
+    ],
+  ] as const)(
+    'says that the last change could not be kept (%s), in words that say nothing of it, and not when it could (c-wire F2)',
+    async (problem, words) => {
+      const h = await mount({ handlers: holding([outcome(1)], { problem }).handlers });
+      const notice = await screen.findByText(words);
+      expect(notice).toBeInTheDocument();
+      expect(screen.getByText(/1 task: 1 worked/)).toBeInTheDocument();
+      // A view that comes after says that it is well again.
+      h.emit('learned:changed', viewOf([outcome(1)]));
+      await waitFor(() => expect(screen.queryByText(words)).not.toBeInTheDocument());
+      h.stop();
+    },
+  );
+
+  it('says nothing of a problem when there is none', async () => {
+    const h = await mount({ handlers: holding([outcome(1)]).handlers });
+    await screen.findByText(/1 task: 1 worked/);
+    expect(screen.queryByText(/could not save what it learned/)).not.toBeInTheDocument();
+    h.stop();
+  });
+
   it('is told of nothing by a window that is gone: a change after the page was left is not shown', async () => {
     const h = await mount();
     await screen.findByText('No task has ended since Beekeeper began to learn.');
@@ -525,6 +553,70 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     const folders = screen.getByRole('list', { name: 'Folders that you use' });
     expect(within(folders).getAllByRole('listitem')).toHaveLength(30);
     expect(screen.getByText('The 30 that you use most, of 35.')).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('shows all that is counted when the user asks, so that the least used can be forgotten one by one (c-wire F3)', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 40 }, (_, n) =>
+      app(`app ${String(n).padStart(2, '0')}`, 40 - n),
+    );
+    const places = Array.from({ length: 35 }, (_, n) => folder([`Project ${n}`], 35 - n));
+    const held = holding([], {}, { apps: many, folders: places });
+    const h = await mount({ handlers: held.handlers });
+    const apps = await screen.findByRole('list', { name: 'Apps that you open' });
+    expect(within(apps).getAllByRole('listitem')).toHaveLength(30);
+    expect(
+      screen.queryByRole('button', { name: 'Forget the count of app 39' }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show all 40 apps' }));
+    expect(within(apps).getAllByRole('listitem')).toHaveLength(40);
+    expect(screen.getByText('All 40 that are counted.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Forget the count of app 39' }));
+    await waitFor(() =>
+      expect(h.inputsOf('learned:forgetItem')).toEqual([
+        { part: 'app', key: 'app 39', kind: 'shortcut' },
+      ]),
+    );
+    await waitFor(() => expect(within(apps).getAllByRole('listitem')).toHaveLength(39));
+    // The others are all there.
+    expect(screen.getByRole('button', { name: 'Forget the count of app 38' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show fewer apps' }));
+    expect(within(apps).getAllByRole('listitem')).toHaveLength(30);
+
+    const folders = screen.getByRole('list', { name: 'Folders that you use' });
+    expect(within(folders).getAllByRole('listitem')).toHaveLength(30);
+    await user.click(screen.getByRole('button', { name: 'Show all 35 folders' }));
+    expect(within(folders).getAllByRole('listitem')).toHaveLength(35);
+    h.stop();
+  });
+
+  it('shows two folders that differ by their spaces as two, with their spaces, and forgets one of them by its own name (c-win F2)', async () => {
+    const user = userEvent.setup();
+    const held = holding([], {}, { folders: [folder(['Acme  Ltd'], 3), folder(['Acme Ltd'], 2)] });
+    const h = await mount({ handlers: held.handlers });
+    const rows = within(
+      await screen.findByRole('list', { name: 'Folders that you use' }),
+    ).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]?.querySelector('bdi')?.textContent).toBe('Documents \u203A Acme  Ltd');
+    expect(rows[0]?.querySelector('bdi')).toHaveClass('whitespace-pre-wrap');
+    expect(rows[1]?.querySelector('bdi')?.textContent).toBe('Documents \u203A Acme Ltd');
+    await user.click(
+      within(rows[0] as HTMLElement).getByRole('button', { name: /^Forget the count of/ }),
+    );
+    await waitFor(() =>
+      expect(h.inputsOf('learned:forgetItem')).toEqual([
+        { part: 'folder', root: 'documents', parts: ['Acme  Ltd'] },
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('list', { name: 'Folders that you use' })).getAllByRole('listitem'),
+      ).toHaveLength(1),
+    );
     h.stop();
   });
 
@@ -656,7 +748,7 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     held.main.answer = { ok: false, reason: 'not-found' };
     const h = await mount({ handlers: held.handlers });
     await user.click(await screen.findByRole('button', { name: 'Forget the count of notes' }));
-    expect(await screen.findByText('That is not counted any more.')).toBeInTheDocument();
+    expect(await screen.findByText('That is not there any more.')).toBeInTheDocument();
     expect(h.inputsOf('learned:view').length).toBeGreaterThanOrEqual(2);
     h.stop();
   });

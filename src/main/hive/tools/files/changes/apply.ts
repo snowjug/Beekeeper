@@ -3,10 +3,27 @@
  * leave a record of what they did that is written even when they are stopped.
  */
 import { win32 } from 'node:path';
-import { folderStaysInside, protectedFolder, sameFile, samePath, type Places } from './guard';
+import {
+  checkRoot,
+  folderStaysInside,
+  onlyCase,
+  placeIsFree,
+  protectedFolder,
+  sameFile,
+  samePath,
+  type Places,
+} from './guard';
 import type { JournalOrigin, UndoJournal } from './journal';
+import { nameProblem } from './names';
 import type { FileOpsPort } from './ports';
 import type { FilePlan, RecordedMove, UndoBatch } from './types';
+
+/** The name that a folder has for the entry that `path` names, as it is spelled there (Windows finds an entry whatever the case of its name), or null when there is none. */
+async function spelledAs(ops: FileOpsPort, path: string): Promise<string | null> {
+  const names = await ops.names(win32.dirname(path));
+  const wanted = win32.basename(path).toLowerCase();
+  return names?.find((name) => name.toLowerCase() === wanted) ?? null;
+}
 
 export interface ApplyEnv {
   ops: FileOpsPort;
@@ -34,9 +51,10 @@ export interface Applied {
 /**
  * Applies the plan, whose folder has been looked at already (`rootReal` is where it is). `origin` is where the change was admitted (taken before anything was awaited): a change that came from a
  * private session that has ended since is not begun. `no-record` when the record could not be written, in which case nothing was moved; `stopped` when a stop came before anything was. It
- * never throws what a disk throws before the record is written, and writes the record on the way out, whatever happened after.
+ * never throws what a disk throws before the record is written, and writes the record on the way out, whatever happened after. A plan that renames files has no folders: each file stays in the
+ * sorted folder itself, which is looked at again before each of them as the folder of a file is when files are sorted.
  */
-export async function applyOrganizePlan(
+export async function applyPlan(
   env: ApplyEnv,
   plan: FilePlan,
   rootReal: string,
@@ -54,7 +72,7 @@ export async function applyOrganizePlan(
   for (const move of plan.moves) {
     if (signal.aborted) return 'stopped';
     if (!sameFile(await ops.facts(move.from), move.was)) continue;
-    if ((await ops.facts(move.to)) !== null) continue;
+    if (!(await placeIsFree(ops, move.from, move.to, move.was.id))) continue;
     recorded.push({ from: move.from, to: move.to, was: move.was, state: 'planned' });
   }
 
@@ -85,11 +103,14 @@ export async function applyOrganizePlan(
           refused.add(folder.name.toLowerCase());
           break;
         }
-        // A folder inside another is made only while the one above it is still a plain folder of the sorted one: it may have been made a link since it was looked at.
-        if (
-          depth > 1 &&
-          !(await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(path)))
-        ) {
+        // The folder that this one is made in is looked at as it is now, right before it is made, and not as it was when the sorted folder was checked: the sorted folder itself for a folder of
+        // the first level (it may have been made a link to another place while the record was written, and Windows makes the folder in the place that the link leads to), and a plain
+        // folder of the sorted one for a folder inside another (it may have been made a link since it was made).
+        const parentStays =
+          depth === 1
+            ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
+            : await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(path));
+        if (!parentStays) {
           refused.add(folder.name.toLowerCase());
           break;
         }
@@ -129,9 +150,12 @@ export async function applyOrganizePlan(
         continue;
       }
       // The folder that it goes into is looked at again, as it is now: one that was moved away, made a link, or found to be in a protected place since the files before it went in takes no more.
-      if (
-        !(await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(move.to)))
-      ) {
+      // For a file that is only given another name that is the sorted folder itself: still where it really was, not protected, and on this PC.
+      const stays =
+        plan.kind === 'rename'
+          ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
+          : await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(move.to));
+      if (!stays) {
         move.state = 'skipped';
         continue;
       }
@@ -156,6 +180,9 @@ export async function applyOrganizePlan(
         await journal.save(batch);
       }
     }
+    // What was not tried, because a stop or a reason to hold came, is as it was, and the record says so: a move that is only `planned` is one that may have been made, and the undo and the
+    // question that asks about it count it as one.
+    for (const move of batch.moves) if (move.state === 'planned') move.state = 'skipped';
   } finally {
     // Whatever ended the loop, the record says what was done, even when a disk that throws ends the tidying up. A folder that this change made and that nothing was put in is taken away again,
     // unless a stop or a reason to hold has come: nothing on the disk is changed after that, and the record still names the folder, so that the undo takes it away. Each is looked at as it is, the
@@ -227,10 +254,16 @@ export async function undoBatch(
         stoppedBy = interruption();
         break;
       }
-      if (
-        !samePath(win32.dirname(move.from), batch.root) ||
-        !(await stays(win32.dirname(move.to)))
-      ) {
+      // A file that was only given another name is in the folder that was changed, and so is the name that it had: both are looked at as the record has them (the names too: a record that
+      // holds a name that Windows would refuse is not one that this engine wrote), and the folder as it is now.
+      const inPlace =
+        batch.kind === 'rename'
+          ? samePath(win32.dirname(move.to), batch.root) &&
+            nameProblem(win32.basename(move.from)) === null &&
+            nameProblem(win32.basename(move.to)) === null &&
+            (await checkRoot(ops, env.places, batch.root, batch.rootReal)).ok
+          : await stays(win32.dirname(move.to));
+      if (!samePath(win32.dirname(move.from), batch.root) || !inPlace) {
         left += 1;
         continue;
       }
@@ -242,7 +275,17 @@ export async function undoBatch(
         else left += 1;
         continue;
       }
-      if ((await ops.facts(move.from)) !== null) {
+      // A file that was only given its letters in another case is found under both of its names, so finding it cannot say whether it was renamed or is as it was, nor whether it was
+      // renamed again since: the folder says how the name is spelled, and the file is put back only when it is spelled as it was left.
+      if (
+        onlyCase(move.from, move.to) &&
+        (await spelledAs(ops, move.to)) !== win32.basename(move.to)
+      ) {
+        if (move.state === 'planned') move.state = 'skipped';
+        else left += 1;
+        continue;
+      }
+      if (!(await placeIsFree(ops, move.to, move.from, move.was.id))) {
         left += 1;
         continue;
       }
@@ -258,7 +301,8 @@ export async function undoBatch(
         left += 1;
       }
     }
-    if (stoppedBy === null) {
+    // A change that renamed files made no folder: a record that says it did is not one that this engine wrote, and nothing is taken away for it.
+    if (stoppedBy === null && batch.kind === 'organize') {
       for (const path of [...batch.madeFolders].reverse()) {
         // Only a folder that is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not once a stop or a reason to
         // hold has come: nothing on the disk is changed after that.

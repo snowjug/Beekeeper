@@ -1,4 +1,9 @@
-import { wordsOfKind, type LearnedRefusal, type Outcome } from '@shared/hive/extras/learned';
+import {
+  wordsOfKind,
+  type LearnedProblem,
+  type LearnedRefusal,
+  type Outcome,
+} from '@shared/hive/extras/learned';
 import { ROOT_WORDS, type FolderRoot } from '@shared/hive/extras/usage';
 import { pluralize } from '@renderer/settings/lib/format';
 
@@ -63,7 +68,15 @@ export function forgetRefusal(reason: LearnedRefusal): string {
     case 'write-failed':
       return 'Beekeeper could not save that. Nothing was changed.';
     case 'not-found':
-      return 'That is not counted any more.';
+      return 'That is not there any more.';
+    case 'full':
+      return 'Beekeeper keeps no more of your decisions. Forget one first.';
+    case 'memory-off':
+      return 'The memory is off, so it cannot be remembered. Turn the memory on above first.';
+    case 'read-only':
+      return 'Read-only mode is on in Settings > Guardian, so nothing is changed now.';
+    case 'memory-refused':
+      return 'The memory did not keep it: it may be full, or it may hold a browser already. Look at the list of memories above.';
     case 'invalid':
       return 'That cannot be done now.';
   }
@@ -72,6 +85,14 @@ export function forgetRefusal(reason: LearnedRefusal): string {
 /** What is said when something was forgotten and an older copy of the file could not be removed yet. */
 export const LEFTOVER =
   'Forgotten, but an older copy is still on this PC: another program has an older version of the file open, so Beekeeper could not remove it yet. It is encrypted, and Beekeeper tries again at every change and when it starts.';
+
+/** What is said when the last change could not be kept, in words that say nothing of what it was. */
+export const PROBLEM_WORDS: Readonly<Record<LearnedProblem, string>> = {
+  'write-failed':
+    'Beekeeper could not save what it learned just now. The disk may be full, or another program may be using the file. What is shown here may be out of date, and what happens next may not be kept.',
+  'unknown-outcome':
+    'It is not known whether the last change of what Beekeeper learned was saved. This page shows what the file holds now.',
+};
 
 /** How often something was used, in words. */
 export function timesInWords(count: number): string {

@@ -1,0 +1,869 @@
+import { describe, expect, it } from 'vitest';
+import type { ArrangeRequest } from '@shared/hive/tools/windows/types';
+import { FULL, listed, MINUTE, RIGHT, SELF_PID, windowsWorld, type WindowsWorld } from './support';
+
+const snapLeft: ArrangeRequest = {
+  operation: { kind: 'snap', where: 'left' },
+  subject: { kind: 'this' },
+};
+const LEFT_HALF = { x: 0, y: 0, width: 960, height: 1040 };
+
+/** Notepad, chrome and a code editor on one monitor, with chrome in front when the bar was opened. */
+function threeWindows(): WindowsWorld {
+  const world = windowsWorld([
+    listed('1', 'chrome', { x: 50, y: 50, width: 1000, height: 700 }),
+    listed('2', 'notepad', { x: 200, y: 200, width: 600, height: 400 }),
+    listed(
+      '3',
+      'code',
+      { x: 300, y: 100, width: 900, height: 800 },
+      { title: 'Visual Studio Code' },
+    ),
+  ]);
+  world.placer.foreground = { id: '1', pid: 1001 };
+  return world;
+}
+
+describe('arranging windows: what is refused', () => {
+  it('does nothing, and asks the PC nothing, while the switch is off or read-only mode is on', async () => {
+    const world = threeWindows();
+    world.policy.enabled = false;
+    world.arranger.noteForeground();
+    expect(world.placer.foregroundAsked).toBe(0);
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'off',
+    });
+    expect(await world.arranger.undo(world.signal)).toEqual({ ok: false, reason: 'off' });
+    expect(world.arranger.unavailable()).toBe('off');
+
+    world.policy.enabled = true;
+    world.policy.readOnly = true;
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'read-only',
+    });
+    expect(await world.arranger.undo(world.signal)).toEqual({ ok: false, reason: 'read-only' });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it('does not move a window after a stop that came before it began', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await world.arranger.arrange(snapLeft, stopped.signal)).toEqual({
+      ok: false,
+      reason: 'stopped',
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it('does not ask Windows to move a window once a stop has come, however late it came', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    const stop = new AbortController();
+    const read = world.placer.read.bind(world.placer);
+    world.placer.read = (window) => {
+      stop.abort();
+      return read(window);
+    };
+    const outcome = await world.arranger.arrange(snapLeft, stop.signal);
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'chrome', result: 'stopped' }] });
+    expect(world.placer.placeCalls).toBe(0);
+    expect(world.arranger.hasUndo()).toBe(false);
+  });
+});
+
+describe('"this window"', () => {
+  it('is the window that was in front when it was noted, and goes to the place that was asked', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    const outcome = await world.arranger.arrange(snapLeft, world.signal);
+    expect(outcome).toEqual({
+      ok: true,
+      operation: snapLeft.operation,
+      windows: [{ app: 'chrome', result: 'moved' }],
+      missing: [],
+      undoable: true,
+    });
+    expect(world.placer.placed).toEqual([{ id: '1', target: { rect: LEFT_HALF } }]);
+  });
+
+  it('is not known when nothing was noted, when it was noted too long ago, or when it was Beekeeper itself', async () => {
+    const world = threeWindows();
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'unknown-window',
+    });
+    world.arranger.noteForeground();
+    world.clock.now += 11 * MINUTE;
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'unknown-window',
+    });
+    world.placer.foreground = { id: '9', pid: SELF_PID };
+    world.arranger.noteForeground();
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'unknown-window',
+    });
+    world.placer.foreground = null;
+    world.arranger.noteForeground();
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'unknown-window',
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it('is the window that was noted, for ten minutes and not a moment longer', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    world.clock.now += 10 * MINUTE;
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toMatchObject({ ok: true });
+    world.clock.now += 1;
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'unknown-window',
+    });
+  });
+
+  it('is the window that was noted last', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    world.placer.foreground = { id: '2', pid: 1002 };
+    world.arranger.noteForeground();
+    const outcome = await world.arranger.arrange(snapLeft, world.signal);
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'notepad', result: 'moved' }] });
+  });
+
+  it('is refused, and nothing else is moved in its place, when it is not on the screen any more', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    world.screen.windows = world.screen.windows?.filter((window) => window.id !== '1') ?? null;
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'gone-window',
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it.each([
+    ["one of Beekeeper's own windows", { own: true }, 'own-window'],
+    ['a window of a program that cannot be told', { app: null }, 'not-arrangeable'],
+    ['a window with no title', { title: '  ' }, 'not-arrangeable'],
+    ['the desktop', { title: 'Program Manager', app: 'explorer' }, 'not-arrangeable'],
+    ['a window that lets every click through', { clickThrough: true }, 'not-arrangeable'],
+    ['a window that is always on top', { topmost: true }, 'not-arrangeable'],
+    [
+      'a window that is too small',
+      { bounds: { x: 0, y: 0, width: 80, height: 30 } },
+      'not-arrangeable',
+    ],
+  ])('is refused when it is %s', async (_name, extra, reason) => {
+    const world = windowsWorld([listed('1', 'chrome', undefined, extra)]);
+    world.placer.foreground = { id: '1', pid: 1001 };
+    world.arranger.noteForeground();
+    const outcome = await world.arranger.arrange(snapLeft, world.signal);
+    expect(outcome).toEqual({ ok: false, reason });
+    expect(world.placer.placed).toEqual([]);
+  });
+});
+
+describe('programs that are named', () => {
+  it('finds the window on top of each, by the name of the program or a word of its title, and says which have none', async () => {
+    const world = windowsWorld([
+      listed('1', 'msedge', undefined, { title: 'Docs - Microsoft Edge' }),
+      listed('2', 'winword'),
+      listed('3', 'msedge'),
+      listed('4', 'code', undefined, { title: 'main.ts - Visual Studio Code' }),
+    ]);
+    const outcome = await world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'grid' },
+        subject: { kind: 'apps', names: ['edge', 'word', 'visual studio code', 'excel'] },
+      },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [
+        { app: 'msedge', result: 'moved' },
+        { app: 'winword', result: 'moved' },
+        { app: 'code', result: 'moved' },
+      ],
+      missing: ['excel'],
+    });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['1', '2', '4']);
+  });
+
+  it('finds nothing to arrange when none of them has a window', async () => {
+    const world = windowsWorld([listed('1', 'notepad')]);
+    const outcome = await world.arranger.arrange(
+      {
+        operation: { kind: 'state', state: 'maximize' },
+        subject: { kind: 'apps', names: ['excel'] },
+      },
+      world.signal,
+    );
+    expect(outcome).toEqual({ ok: false, reason: 'no-windows' });
+  });
+
+  it('never puts one window in two places when two names come to it', async () => {
+    const world = windowsWorld([listed('1', 'chrome'), listed('2', 'notepad')]);
+    const outcome = await world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['chrome', 'chr'] },
+      },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'chrome' }], missing: ['chr'] });
+  });
+
+  it.each([
+    ['the whole name of a program', 'chrome', 'chrome.exe', 'New tab', true],
+    [
+      'the whole name of a program, written with ".exe"',
+      'chrome.exe',
+      'chrome.exe',
+      'New tab',
+      true,
+    ],
+    ['the whole name of a program of two letters', 'qq', 'qq.exe', 'Chat', true],
+    ['the beginning of a name', 'cmd', 'cmdkey.exe', 'Credentials', true],
+    ['the end of a name of three letters', 'vim', 'gvim.exe', 'Editor', true],
+    ['the end of a name', 'word', 'winword.exe', 'Report - Word', true],
+    [
+      'the end of a name, without the ".exe" that comes after it',
+      'edge',
+      'msedge.exe',
+      'New tab',
+      true,
+    ],
+    [
+      'a name that is in the name of the program (four letters or more)',
+      'photo',
+      'microsoft.photos.exe',
+      'Gallery',
+      true,
+    ],
+    [
+      'a name that is in the title (three letters or more)',
+      'maps',
+      'explorer.exe',
+      'Maps - Files',
+      true,
+    ],
+    [
+      'three letters that are not in the title, nor at an end of the name',
+      'xyz',
+      'chrome.exe',
+      'New tab',
+      false,
+    ],
+    ['two letters that are at the end of the name', 'me', 'chrome.exe', 'New tab', false],
+    ['two letters that are in the title', 'ew', 'chrome.exe', 'New tab', false],
+    [
+      'three letters that are only in the middle of the name',
+      'hro',
+      'chrome.exe',
+      'New tab',
+      false,
+    ],
+    ['".exe", which is no part of a name', 'exe', 'chrome.exe', 'New tab', false],
+    [
+      'letters that are only in the middle of a name, short of four',
+      'cro',
+      'microsoft.photos.exe',
+      'Gallery',
+      false,
+    ],
+  ])('takes %s for a program', async (_what, name, app, title, found) => {
+    const world = windowsWorld([listed('1', app, undefined, { title })]);
+    const outcome = await world.arranger.arrange(
+      {
+        operation: { kind: 'state', state: 'maximize' },
+        subject: { kind: 'apps', names: [name] },
+      },
+      world.signal,
+    );
+    expect(outcome.ok).toBe(found);
+    expect(world.placer.placed.length).toBe(found ? 1 : 0);
+  });
+
+  it('never arranges a window of Beekeeper itself, however it is named', async () => {
+    const world = windowsWorld([
+      listed('1', 'beekeeper.exe', undefined, { own: true }),
+      listed('2', 'beekeeper.exe', undefined, { pid: SELF_PID }),
+    ]);
+    const outcome = await world.arranger.arrange(
+      {
+        operation: { kind: 'state', state: 'maximize' },
+        subject: { kind: 'apps', names: ['beekeeper'] },
+      },
+      world.signal,
+    );
+    expect(outcome).toEqual({ ok: false, reason: 'no-windows' });
+    const everything = await world.arranger.arrange(
+      { operation: { kind: 'state', state: 'minimize' }, subject: { kind: 'all' } },
+      world.signal,
+    );
+    expect(everything).toEqual({ ok: false, reason: 'no-windows' });
+    expect(world.placer.placeCalls).toBe(0);
+  });
+
+  it.each([
+    ['100 by 50', { x: 0, y: 0, width: 100, height: 50 }, true],
+    ['99 by 50', { x: 0, y: 0, width: 99, height: 50 }, false],
+    ['100 by 49', { x: 0, y: 0, width: 100, height: 49 }, false],
+  ])(
+    'arranges a window of %s only when it is not smaller than 100 by 50',
+    async (_size, bounds, found) => {
+      const world = windowsWorld([listed('1', 'tiny', bounds)]);
+      const outcome = await world.arranger.arrange(
+        {
+          operation: { kind: 'state', state: 'maximize' },
+          subject: { kind: 'apps', names: ['tiny'] },
+        },
+        world.signal,
+      );
+      expect(outcome.ok).toBe(found);
+    },
+  );
+});
+
+describe('every window', () => {
+  it('is minimized on every monitor, except what cannot be arranged', async () => {
+    const world = windowsWorld(
+      [
+        listed('1', 'chrome'),
+        listed('2', 'notepad', { x: 2000, y: 100, width: 800, height: 600 }),
+        listed('3', null),
+        listed('4', 'taskbar', { x: 0, y: 1040, width: 1920, height: 40 }, { title: '' }),
+      ],
+      { monitors: [FULL, RIGHT] },
+    );
+    const outcome = await world.arranger.arrange(
+      { operation: { kind: 'state', state: 'minimize' }, subject: { kind: 'all' } },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'chrome' }, { app: 'notepad' }] });
+    expect(world.placer.placed).toEqual([
+      { id: '1', target: { state: 'minimize' } },
+      { id: '2', target: { state: 'minimize' } },
+    ]);
+  });
+
+  it('is tiled on the monitor of the window in front, and the other monitor is left alone', async () => {
+    const world = windowsWorld(
+      [
+        listed('1', 'chrome', { x: 2000, y: 100, width: 800, height: 600 }),
+        listed('2', 'notepad', { x: 100, y: 100, width: 800, height: 600 }),
+        listed('3', 'code', { x: 2100, y: 200, width: 800, height: 600 }),
+      ],
+      { monitors: [FULL, RIGHT] },
+    );
+    world.placer.foreground = { id: '1', pid: 1001 };
+    world.arranger.noteForeground();
+    const outcome = await world.arranger.arrange(
+      { operation: { kind: 'tile', how: 'side-by-side' }, subject: { kind: 'all' } },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'chrome' }, { app: 'code' }] });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['1', '3']);
+  });
+
+  it('is tiled on the monitor of the window that was noted, and not of the one that is on top', async () => {
+    const world = windowsWorld(
+      [
+        listed('1', 'chrome', { x: 2000, y: 100, width: 800, height: 600 }),
+        listed('2', 'notepad', { x: 100, y: 100, width: 800, height: 600 }),
+        listed('3', 'code', { x: 2100, y: 200, width: 800, height: 600 }),
+        listed('4', 'excel', { x: 300, y: 300, width: 800, height: 600 }),
+      ],
+      { monitors: [FULL, RIGHT] },
+    );
+    world.placer.foreground = { id: '2', pid: 1002 };
+    world.arranger.noteForeground();
+    const outcome = await world.arranger.arrange(
+      { operation: { kind: 'tile', how: 'side-by-side' }, subject: { kind: 'all' } },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'notepad' }, { app: 'excel' }] });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['2', '4']);
+  });
+
+  it('works on the first window that can be arranged when none was noted', async () => {
+    const world = windowsWorld(
+      [
+        listed('1', null, { x: 2000, y: 100, width: 800, height: 600 }),
+        listed('2', 'notepad', { x: 100, y: 100, width: 800, height: 600 }),
+        listed('3', 'code', { x: 2100, y: 200, width: 800, height: 600 }),
+      ],
+      { monitors: [FULL, RIGHT] },
+    );
+    const outcome = await world.arranger.arrange(
+      { operation: { kind: 'tile', how: 'side-by-side' }, subject: { kind: 'all' } },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'notepad' }] });
+  });
+
+  it('is at most forty windows, the ones on top', async () => {
+    const world = windowsWorld(
+      Array.from({ length: 45 }, (_unused, index) =>
+        listed(String(index + 1), `app${String(index)}`),
+      ),
+    );
+    const outcome = await world.arranger.arrange(
+      { operation: { kind: 'state', state: 'minimize' }, subject: { kind: 'all' } },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({ ok: true });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(
+      Array.from({ length: 40 }, (_unused, index) => String(index + 1)),
+    );
+  });
+
+  it('says that there is nothing to arrange when no window can be', async () => {
+    const world = windowsWorld([listed('1', null)]);
+    const outcome = await world.arranger.arrange(
+      { operation: { kind: 'tile', how: 'grid' }, subject: { kind: 'all' } },
+      world.signal,
+    );
+    expect(outcome).toEqual({ ok: false, reason: 'no-windows' });
+  });
+});
+
+describe('what is made of the layout', () => {
+  it.each([
+    ['more windows than a layout can hold', 5, { kind: 'tile', how: 'side-by-side' }, 'too-many'],
+    ['no other monitor', 1, { kind: 'monitor', to: 'next' }, 'one-monitor'],
+  ] as const)('refuses %s and moves nothing', async (_name, count, operation, reason) => {
+    const world = windowsWorld(
+      Array.from({ length: count }, (_unused, index) =>
+        listed(String(index + 1), `app${String(index)}`),
+      ),
+    );
+    world.arranger.noteForeground();
+    world.placer.foreground = { id: '1', pid: 1001 };
+    world.arranger.noteForeground();
+    const outcome = await world.arranger.arrange(
+      { operation, subject: count === 1 ? { kind: 'this' } : { kind: 'all' } },
+      world.signal,
+    );
+    expect(outcome).toEqual({ ok: false, reason });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it('cannot place a window when the monitors cannot be told', async () => {
+    const world = threeWindows();
+    world.monitors.list = [];
+    world.arranger.noteForeground();
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'no-monitor',
+    });
+  });
+
+  it('cannot look at the windows when the probe cannot tell', async () => {
+    const world = threeWindows();
+    world.screen.windows = null;
+    world.arranger.noteForeground();
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'cannot-look',
+    });
+  });
+
+  it('leaves a window that is where it was asked to be, and writes nothing down for it', async () => {
+    const world = windowsWorld([listed('1', 'chrome', LEFT_HALF)]);
+    world.placer.foreground = { id: '1', pid: 1001 };
+    world.arranger.noteForeground();
+    const outcome = await world.arranger.arrange(snapLeft, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [{ result: 'unchanged' }],
+      undoable: false,
+    });
+    expect(world.placer.placed).toEqual([]);
+    expect(world.arranger.hasUndo()).toBe(false);
+  });
+
+  it.each([
+    [0, 'unchanged'],
+    [1, 'unchanged'],
+    [2, 'moved'],
+  ])(
+    'takes a window that is %s px off the place that it was asked to be in as %s',
+    async (off, result) => {
+      const world = windowsWorld([listed('1', 'chrome', { ...LEFT_HALF, x: LEFT_HALF.x + off })]);
+      world.placer.foreground = { id: '1', pid: 1001 };
+      world.arranger.noteForeground();
+      const outcome = await world.arranger.arrange(snapLeft, world.signal);
+      expect(outcome).toMatchObject({ ok: true, windows: [{ result }] });
+    },
+  );
+
+  it.each([
+    ['maximize', 'maximized', 'unchanged'],
+    ['minimize', 'minimized', 'unchanged'],
+    ['restore', 'normal', 'unchanged'],
+    ['maximize', 'normal', 'moved'],
+    ['minimize', 'maximized', 'moved'],
+    ['restore', 'maximized', 'moved'],
+    ['restore', 'minimized', 'moved'],
+  ] as const)(
+    'does not ask for %s of a window that is %s: it is %s',
+    async (state, standing, result) => {
+      const world = windowsWorld([listed('1', 'chrome')]);
+      world.placer.add('1', { x: 100, y: 100, width: 800, height: 600 }, { state: standing });
+      const outcome = await world.arranger.arrange(
+        { operation: { kind: 'state', state }, subject: { kind: 'apps', names: ['chrome'] } },
+        world.signal,
+      );
+      expect(outcome).toMatchObject({ ok: true, windows: [{ result }] });
+      expect(world.placer.placeCalls).toBe(result === 'moved' ? 1 : 0);
+    },
+  );
+
+  it('puts a window that is maximized in a place even when its frame is the place', async () => {
+    const world = windowsWorld([listed('1', 'chrome', FULL.work)], { monitors: [FULL] });
+    world.placer.add('1', FULL.work, { state: 'maximized' });
+    const outcome = await world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['chrome'] },
+      },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({ ok: true, windows: [{ result: 'moved' }] });
+    expect(world.placer.placed).toEqual([{ id: '1', target: { rect: FULL.work } }]);
+  });
+
+  it('skips a window that is gone by the time it is looked at', async () => {
+    const world = threeWindows();
+    world.placer.standings.delete('2');
+    const outcome = await world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['chrome', 'notepad'] },
+      },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'chrome', result: 'moved' }] });
+  });
+});
+
+describe('what Windows says to a window', () => {
+  async function tile(world: WindowsWorld) {
+    return world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['chrome', 'notepad', 'code'] },
+      },
+      world.signal,
+    );
+  }
+
+  it('is told for each window, and only what was moved or went somewhere else can be put back', async () => {
+    const world = threeWindows();
+    world.placer.answers.set('1', { ok: false, reason: 'refused' });
+    world.placer.answers.set('2', {
+      ok: false,
+      reason: 'not-where-put',
+      standing: {
+        state: 'normal',
+        frame: { x: 5, y: 5, width: 300, height: 300 },
+        resizable: true,
+        token: 't',
+      },
+    });
+    const outcome = await tile(world);
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [
+        { app: 'chrome', result: 'refused' },
+        { app: 'notepad', result: 'not-where-put' },
+        { app: 'code', result: 'moved' },
+      ],
+      undoable: true,
+    });
+    const undone = await world.arranger.undo(world.signal);
+    expect(undone).toMatchObject({ ok: true });
+    expect(world.placer.restored.map((entry) => entry.id)).toEqual(['3', '2']);
+  });
+
+  it.each([
+    ['gone', 'gone'],
+    ['not-the-same', 'gone'],
+    ['failed', 'failed'],
+  ] as const)('says %s for a window that answered so', async (reason, result) => {
+    const world = windowsWorld([listed('1', 'chrome')]);
+    world.placer.foreground = { id: '1', pid: 1001 };
+    world.arranger.noteForeground();
+    world.placer.answers.set('1', { ok: false, reason });
+    const outcome = await world.arranger.arrange(snapLeft, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [{ app: 'chrome', result }],
+      undoable: false,
+    });
+  });
+
+  it('goes no further when a stop comes while a window is being moved, and leaves what was done as it is', async () => {
+    const world = threeWindows();
+    const stop = new AbortController();
+    let moves = 0;
+    world.placer.during = () => {
+      moves += 1;
+      if (moves === 2) stop.abort();
+    };
+    const outcome = await world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['chrome', 'notepad', 'code'] },
+      },
+      stop.signal,
+    );
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [
+        { app: 'chrome', result: 'moved' },
+        { app: 'notepad', result: 'stopped' },
+        { app: 'code', result: 'stopped' },
+      ],
+      undoable: true,
+    });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['1']);
+  });
+
+  it('says the program as the user knows it, without ".exe", in what it did and in what it puts back', async () => {
+    const world = windowsWorld([listed('1', 'chrome.exe'), listed('2', 'winword.exe')]);
+    const outcome = await world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['chrome', 'word'] },
+      },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({
+      windows: [
+        { app: 'chrome', result: 'moved' },
+        { app: 'winword', result: 'moved' },
+      ],
+    });
+    expect(await world.arranger.undo(world.signal)).toMatchObject({
+      windows: [
+        { app: 'winword', result: 'restored' },
+        { app: 'chrome', result: 'restored' },
+      ],
+    });
+  });
+
+  it('never carries the title of a window in what it says', async () => {
+    const world = threeWindows();
+    const outcome = await tile(world);
+    expect(JSON.stringify(outcome)).not.toContain('document that is private');
+  });
+
+  it('does one request at a time, in the order in which they were made', async () => {
+    const world = threeWindows();
+    let release: () => void = () => undefined;
+    world.placer.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const first = world.arranger.arrange(
+      {
+        operation: { kind: 'state', state: 'maximize' },
+        subject: { kind: 'apps', names: ['chrome'] },
+      },
+      world.signal,
+    );
+    const second = world.arranger.arrange(
+      {
+        operation: { kind: 'state', state: 'minimize' },
+        subject: { kind: 'apps', names: ['notepad'] },
+      },
+      world.signal,
+    );
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(world.placer.placed).toEqual([]);
+    expect(world.placer.placeCalls).toBe(1);
+    release();
+    await Promise.all([first, second]);
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['1', '2']);
+    expect(world.placer.maxActive).toBe(1);
+  });
+});
+
+describe('putting the windows back', () => {
+  async function arranged(world: WindowsWorld) {
+    return world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['chrome', 'notepad'] },
+      },
+      world.signal,
+    );
+  }
+
+  it('puts each window back as it was, the last one moved first, and the arrangement can be put back once', async () => {
+    const world = threeWindows();
+    await arranged(world);
+    expect(world.arranger.hasUndo()).toBe(true);
+    const undone = await world.arranger.undo(world.signal);
+    expect(undone).toEqual({
+      ok: true,
+      windows: [
+        { app: 'notepad', result: 'restored' },
+        { app: 'chrome', result: 'restored' },
+      ],
+    });
+    expect(world.placer.standings.get('1')?.frame).toEqual({
+      x: 50,
+      y: 50,
+      width: 1000,
+      height: 700,
+    });
+    expect(world.placer.standings.get('2')?.frame).toEqual({
+      x: 200,
+      y: 200,
+      width: 600,
+      height: 400,
+    });
+    expect(world.arranger.hasUndo()).toBe(false);
+    expect(await world.arranger.undo(world.signal)).toEqual({ ok: false, reason: 'nothing' });
+  });
+
+  it('leaves a window alone that was moved by somebody else since, closed since, or changed state since', async () => {
+    const world = threeWindows();
+    await world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'stacked' },
+        subject: { kind: 'apps', names: ['chrome', 'notepad', 'code'] },
+      },
+      world.signal,
+    );
+    const chrome = world.placer.standings.get('1');
+    if (chrome === undefined) throw new Error('chrome is not there');
+    world.placer.standings.set('1', {
+      ...chrome,
+      frame: { ...chrome.frame, x: chrome.frame.x + 200 },
+    });
+    world.placer.standings.delete('2');
+    const code = world.placer.standings.get('3');
+    if (code === undefined) throw new Error('code is not there');
+    world.placer.standings.set('3', { ...code, state: 'maximized' });
+    const undone = await world.arranger.undo(world.signal);
+    expect(undone).toEqual({
+      ok: true,
+      windows: [
+        { app: 'code', result: 'moved-since' },
+        { app: 'notepad', result: 'gone' },
+        { app: 'chrome', result: 'moved-since' },
+      ],
+    });
+    expect(world.placer.restored).toEqual([]);
+  });
+
+  it.each([
+    [0, 'restored'],
+    [4, 'restored'],
+    [5, 'moved-since'],
+    [-5, 'moved-since'],
+  ])('takes a window that is %s px off where it was left as %s', async (off, result) => {
+    const world = threeWindows();
+    await arranged(world);
+    const chrome = world.placer.standings.get('1');
+    if (chrome === undefined) throw new Error('chrome is not there');
+    world.placer.standings.set('1', {
+      ...chrome,
+      frame: { ...chrome.frame, x: chrome.frame.x + off },
+    });
+    const undone = await world.arranger.undo(world.signal);
+    expect(undone).toMatchObject({
+      ok: true,
+      windows: [{ app: 'notepad' }, { app: 'chrome', result }],
+    });
+  });
+
+  it('says that a window could not be put back when Windows would not, and does not try that arrangement again', async () => {
+    const world = threeWindows();
+    await arranged(world);
+    world.placer.restore = () => Promise.resolve({ ok: false, reason: 'refused' });
+    const undone = await world.arranger.undo(world.signal);
+    expect(undone).toEqual({
+      ok: true,
+      windows: [
+        { app: 'notepad', result: 'failed' },
+        { app: 'chrome', result: 'failed' },
+      ],
+    });
+    expect(world.arranger.hasUndo()).toBe(false);
+  });
+
+  it('is told "stopped" for the windows that a stop kept it from', async () => {
+    const world = threeWindows();
+    await arranged(world);
+    const stop = new AbortController();
+    const restore = world.placer.restore.bind(world.placer);
+    world.placer.restore = (window, token, signal) => {
+      stop.abort();
+      return restore(window, token, signal);
+    };
+    const undone = await world.arranger.undo(stop.signal);
+    expect(undone).toEqual({
+      ok: true,
+      windows: [
+        { app: 'notepad', result: 'restored' },
+        { app: 'chrome', result: 'stopped' },
+      ],
+    });
+  });
+
+  it('keeps the last ten arrangements, for half an hour', async () => {
+    const world = threeWindows();
+    for (let round = 0; round < 12; round += 1) {
+      await world.arranger.arrange(
+        {
+          operation: { kind: 'state', state: round % 2 === 0 ? 'maximize' : 'restore' },
+          subject: { kind: 'apps', names: ['chrome'] },
+        },
+        world.signal,
+      );
+    }
+    let undone = 0;
+    while ((await world.arranger.undo(world.signal)).ok) undone += 1;
+    expect(undone).toBe(10);
+
+    await arranged(world);
+    world.clock.now += 30 * MINUTE;
+    expect(world.arranger.hasUndo()).toBe(true);
+    world.clock.now += 1;
+    expect(world.arranger.hasUndo()).toBe(false);
+    expect(await world.arranger.undo(world.signal)).toEqual({ ok: false, reason: 'nothing' });
+  });
+
+  it('forgets what was moved when the switch goes off, and when a private session ends', async () => {
+    const world = threeWindows();
+    world.arranger.refresh();
+    await arranged(world);
+    world.policy.enabled = false;
+    world.arranger.refresh();
+    world.policy.enabled = true;
+    expect(await world.arranger.undo(world.signal)).toEqual({ ok: false, reason: 'nothing' });
+
+    await arranged(world);
+    world.arranger.endPrivateSession();
+    expect(world.arranger.hasUndo()).toBe(false);
+    world.arranger.noteForeground();
+    world.arranger.endPrivateSession();
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'unknown-window',
+    });
+  });
+});

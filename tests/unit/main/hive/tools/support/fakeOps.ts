@@ -238,7 +238,10 @@ export class FakeOps implements FileOpsPort {
     if (proceed !== undefined && !proceed()) return Promise.resolve('held');
     const node = this.nodes.get(this.key(from));
     if (node?.kind !== 'file') return Promise.resolve('missing');
-    if (this.nodes.has(this.key(to))) return Promise.resolve('exists');
+    // The same name in another case is the file itself: it is given the letters of its new name, as Windows does for a rename that changes only the case.
+    if (this.nodes.has(this.key(to)) && this.key(to) !== this.key(from)) {
+      return Promise.resolve('exists');
+    }
     if (this.nodes.get(this.key(win32.dirname(to)))?.kind !== 'folder') {
       return Promise.resolve('failed');
     }

@@ -70,6 +70,9 @@ export function describeGuardianChange(
     parts.push(`autonomy ${previous.autonomy} -> ${next.autonomy}`);
   }
   if (previous.readOnly !== next.readOnly) parts.push(`read-only ${next.readOnly ? 'on' : 'off'}`);
+  if (previous.hideSecrets !== next.hideSecrets) {
+    parts.push(`hide secrets ${next.hideSecrets ? 'on' : 'off'}`);
+  }
   for (const [field, label] of ACCESS_FIELDS) {
     if (previous[field] !== next[field])
       parts.push(`${label} ${previous[field]} -> ${next[field]}`);

@@ -23,6 +23,7 @@ describe('describing a change of the Guardian settings', () => {
   it.each([
     [{ autonomy: 'allow-list' }, 'autonomy ask -> allow-list'],
     [{ readOnly: true }, 'read-only on'],
+    [{ hideSecrets: true }, 'hide secrets on'],
     [{ screenAccess: 'allow' }, 'screen access ask -> allow'],
     [{ clipboardAccess: 'ask' }, 'clipboard access deny -> ask'],
     [{ fileAccess: 'deny' }, 'file access ask -> deny'],
