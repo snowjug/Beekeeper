@@ -10,10 +10,13 @@ import {
   ADDRESS_STATES,
   CONNECTIVITY_STATES,
   DNS_KINDS,
+  FETCH_RESULTS,
   GAP_CODES,
   GAP_PARTS,
+  LOOKUP_RESULTS,
   MAX_ADAPTERS,
   MAX_MEMBERS,
+  MAX_PINGS,
   MAX_PROGRAMS,
   PROXY_KINDS,
   type AdapterReading,
@@ -249,24 +252,71 @@ const AdapterRowSchema = z
   })
   .strict();
 
+/** A time in milliseconds: never negative, and no more than the two minutes that the longest check may take. */
+const milliseconds = z.number().int().min(0).max(120_000);
+
+/** The router, asked a few times: how many times, how many it did not answer, and the middle answer (there is one when at least one answer came, and not otherwise). */
+const PingSchema = z
+  .object({
+    sent: z.number().int().min(1).max(MAX_PINGS),
+    lost: z.number().int().min(0).max(MAX_PINGS),
+    ms: milliseconds.nullable(),
+  })
+  .strict()
+  .refine((ping) => ping.lost <= ping.sent && (ping.lost === ping.sent) === (ping.ms === null));
+
+/** A name that was looked up: found, with how long it took, or not (and then no time is told). */
+const LookupSchema = z
+  .object({ result: z.enum(LOOKUP_RESULTS), ms: milliseconds.nullable() })
+  .strict()
+  .refine((lookup) => (lookup.result === 'ok') === (lookup.ms !== null));
+
+/** A page that was fetched: the right one or another one (a page came, and it is told how long it took), or none (and then no time is told). */
+const FetchSchema = z
+  .object({ result: z.enum(FETCH_RESULTS), ms: milliseconds.nullable() })
+  .strict()
+  .refine((page) => (page.result === 'ok' || page.result === 'portal') === (page.ms !== null));
+
+/** What the internet checks found. A page is only fetched from a name that was found. */
+const ProbesSchema = z
+  .object({
+    router: PingSchema.nullable(),
+    lookup: LookupSchema.nullable(),
+    fetch: FetchSchema.nullable(),
+  })
+  .strict()
+  .refine((probes) => probes.fetch === null || probes.lookup?.result === 'ok');
+
 const NetworkReplySchema = z
   .object({
     takenAt: epochMs,
     adapters: z.array(AdapterRowSchema).max(MAX_ADAPTERS),
     connectivity: z.enum(CONNECTIVITY_STATES).nullable(),
     proxy: z.enum(PROXY_KINDS).nullable(),
+    probes: ProbesSchema.nullable(),
     gaps: GapsSchema,
   })
   .strict();
 
+export interface NetworkReplyOptions {
+  /** The helper was asked to make the internet checks. A reply that has their findings when it was not asked to make them is no reading. */
+  probes: boolean;
+}
+
 /**
  * How the PC is connected, or why it could not be read. The schema has no field that could hold the name of an adapter or of a network, an address, a name of a server
- * or the text of a proxy setting: a script that sent one would make the reply no reading. An adapter that is not up has nothing, whatever the script said of it.
+ * or the text of a proxy setting: a script that sent one would make the reply no reading. An adapter that is not up has nothing, whatever the script said of it. The internet
+ * checks are a part of it only when they were asked for: a helper that asked the internet when it was not asked to is not believed, whatever it found.
  */
-export function parseNetwork(data: unknown, now: number): Reading<NetworkReading> {
+export function parseNetwork(
+  data: unknown,
+  now: number,
+  options: NetworkReplyOptions = { probes: false },
+): Reading<NetworkReading> {
   const parsed = NetworkReplySchema.safeParse(data);
   if (!parsed.success) return invalid('network');
   const reply = parsed.data;
+  if (reply.probes !== null && !options.probes) return invalid('network');
   const adapters = reply.adapters.map((row): AdapterReading => {
     if (!row.up) {
       return {
@@ -295,6 +345,7 @@ export function parseNetwork(data: unknown, now: number): Reading<NetworkReading
       adapters,
       connectivity: reply.connectivity,
       proxy: reply.proxy,
+      probes: reply.probes,
       gaps: reply.gaps,
     },
   };

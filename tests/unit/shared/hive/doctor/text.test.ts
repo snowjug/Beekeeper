@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatBytes,
   formatDuration,
+  formatMillis,
   formatPercent,
   formatSpeed,
   MAX_PROGRAM_NAME,
@@ -187,6 +188,26 @@ describe('sizes, percentages and times', () => {
     for (const speed of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
       expect(formatSpeed(speed)).toBe('an unknown speed');
       expect(spokenSpeed(speed)).toBe('an unknown speed');
+    }
+  });
+
+  it.each([
+    [0, '0 ms'],
+    [3, '3 ms'],
+    [24.4, '24 ms'],
+    [999.4, '999 ms'],
+    [999.6, '1 s'],
+    [1000, '1 s'],
+    [1540, '1.5 s'],
+    [5000, '5 s'],
+    [61_000, '61 s'],
+  ])('says %d milliseconds as %s', (milliseconds, words) => {
+    expect(formatMillis(milliseconds)).toBe(words);
+  });
+
+  it('does not make a time of what is not one, in milliseconds either', () => {
+    for (const milliseconds of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+      expect(formatMillis(milliseconds)).toBe('an unknown time');
     }
   });
 });

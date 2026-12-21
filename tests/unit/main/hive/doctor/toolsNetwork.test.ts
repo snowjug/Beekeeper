@@ -1,11 +1,13 @@
 /**
  * The doctor's check of the network as the Queen has it: a complaint about the internet or the Wi-Fi is taken as a task, the model asks for the check, Guardian asks the
  * user once to let the PC be looked at, and what is found (with the ids that it stands on and what the user can do) is told to the model. The check changes nothing,
- * so there is nothing to approve, and it leaves a fix that a check of the PC offered as it was.
+ * so there is nothing to approve, and it leaves a fix that a check of the PC offered as it was. The check of the internet itself, which asks a Microsoft address, is a tool
+ * of its own that is there only while the user has the internet checks switched on, and is a look on the internet for Guardian.
  */
 import { describe, expect, it } from 'vitest';
+import { createDoctorTools } from '@main/hive/doctor/tools';
 import { call, done, text } from '../tools/support/queenHarness';
-import { adapter, networkOf, setup, type Setup } from './support';
+import { adapter, networkOf, probesOf, setup, START, type Setup } from './support';
 import { ALLOW_LOOK, queenFor, run, steps, toldAfter, toolNames } from './queenSupport';
 
 const NO_INTERNET = networkOf({ connectivity: 'local' });
@@ -192,6 +194,206 @@ describe('what a model may not do with the check of the network', () => {
     expect(toldAfter(refused, 1)).toMatch(/Not allowed/);
     expect(refused.approvals.asked).toEqual([]);
     expect(never.world.reads).toEqual([]);
+  });
+});
+
+describe('the check of the internet', () => {
+  /** A PC whose router answers, whose name lookup fails: the internet is the trouble. */
+  const lookupFails = (s: Setup): Setup => {
+    s.state.internetChecks = true;
+    s.world.override = {
+      network: {
+        status: 'ok',
+        data: networkOf({
+          probes: probesOf({ lookup: { result: 'failed', ms: null }, fetch: null }),
+        }),
+      },
+    };
+    return s;
+  };
+  const on = { settings: { doctor: { internetChecks: true } } } as const;
+
+  it('is not among the tools while the user has the internet checks off, and is there once they are on', async () => {
+    const off = queenFor(setup(), [[text('Done.'), done]]);
+    await run(off, 'tidy up');
+    expect(toolNames(off, 0)).toContain('check_network');
+    expect(toolNames(off, 0)).not.toContain('test_internet');
+
+    const s = setup();
+    s.state.internetChecks = true;
+    const enabled = queenFor(s, [[text('Done.'), done]], on);
+    await run(enabled, 'tidy up');
+    expect(toolNames(enabled, 0)).toContain('test_internet');
+  });
+
+  it('is not among the tools when the doctor is off, whatever the switch of the internet checks says', async () => {
+    const built = queenFor(setup(), [[text('Done.'), done]], {
+      settings: { doctor: { enabled: false, internetChecks: true } },
+    });
+    await run(built, 'tidy up');
+    expect(toolNames(built, 0)).not.toContain('test_internet');
+    expect(toolNames(built, 0)).not.toContain('check_network');
+  });
+
+  it('runs after the check of the network: what is found there is the same as what Windows says, and then the internet is asked, and the user is asked nothing more', async () => {
+    const s = lookupFails(setup());
+    const built = queenFor(
+      s,
+      [
+        [call('check_network', {}, 'a'), done],
+        [call('test_internet', {}, 'b'), done],
+        [text('Names cannot be looked up: restart the router.'), done],
+      ],
+      on,
+    );
+    await run(built, 'my internet is not working');
+
+    // The check of the network reads what Windows knows and asks nobody on the internet; the other is told of what the internet checks found.
+    expect(s.world.networkCalls).toEqual([{ probes: false }, { probes: true }]);
+    expect(s.world.reads).toEqual(['network', 'internet']);
+    const first = toldAfter(built, 1);
+    expect(first).toContain('Network check: nothing looks wrong.');
+    expect(first).toContain(
+      'Not tested by this check: the internet itself. The tool test_internet tests it.',
+    );
+    expect(first).not.toContain('net.lookup');
+    const second = toldAfter(built, 2);
+    expect(second).toContain('Internet check: 1 problem.');
+    expect(second).toContain('Names cannot be looked up');
+    expect(second).toContain('Evidence: net.lookup, net.router.');
+    expect(second).toContain('- net.lookup: Looking up a Microsoft test name: not found');
+
+    // Guardian asked once, for the permission to look, and not for the internet: a look on the internet is not asked about, and the user switched it on.
+    expect(built.approvals.asked.map((asked) => asked.prompt.title)).toEqual([ALLOW_LOOK]);
+    const decisions = built.audit.recent().filter((entry) => entry.type === 'decision');
+    expect(decisions.map((entry) => entry.kind).reverse()).toEqual([
+      'system.inspect',
+      'info.lookup',
+    ]);
+    expect(steps(built).map((step) => [step.state, step.summary])).toEqual([
+      ['done', "Check this PC's network connection: nothing looks wrong"],
+      ['done', 'Test whether this PC reaches the internet: 1 problem: names cannot be looked up'],
+    ]);
+  });
+
+  it('is a look on the internet for Guardian, with fixed words for the record and the address that is asked in the question that a task that read something would be put', () => {
+    const s = lookupFails(setup());
+    const family = createDoctorTools({
+      service: s.service,
+      enabled: () => true,
+      internetChecks: () => s.state.internetChecks,
+    });
+    const tool = family.tools.find((candidate) => candidate.name === 'test_internet');
+    if (tool === undefined) throw new Error('no tool test_internet');
+    const planned = tool.plan(tool.args.parse({}), { now: new Date(START), taskId: 'task-1' });
+    expect(planned).toMatchObject({
+      ok: true,
+      command: 'doctor-internet',
+      slots: {},
+      gate: {
+        kind: 'info.lookup',
+        summary: 'Test whether this PC reaches the internet',
+        audit: 'Test the internet connection of this PC',
+      },
+    });
+    expect(JSON.stringify(planned)).toContain('www.msftconnecttest.com');
+    // The detail says what is asked, and that nothing of the user is sent.
+    expect(JSON.stringify(planned)).toMatch(/Nothing of yours is sent/);
+  });
+
+  it('is not planned when the switch is off, or outside a task, and says so, and nothing is asked', () => {
+    const s = setup();
+    const family = createDoctorTools({
+      service: s.service,
+      enabled: () => s.state.enabled,
+      internetChecks: () => s.state.internetChecks,
+    });
+    const tool = family.tools.find((candidate) => candidate.name === 'test_internet');
+    if (tool === undefined) throw new Error('no tool test_internet');
+    const ctx = { now: new Date(START), taskId: 'task-1' };
+    expect(tool.plan({}, ctx)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('internet checks are switched off') as string,
+    });
+    s.state.internetChecks = true;
+    expect(tool.plan({}, { now: ctx.now })).toMatchObject({
+      ok: false,
+      message: 'The PC doctor can only be used inside a task.',
+    });
+    s.state.enabled = false;
+    expect(tool.plan({}, ctx)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('switched off') as string,
+    });
+    expect(s.world.reads).toEqual([]);
+  });
+
+  it('is gone on the very next call when the user switches the internet checks off, and nothing is asked of the internet', async () => {
+    const s = lookupFails(setup());
+    const built = queenFor(
+      s,
+      [
+        [call('check_network', {}, 'a'), done],
+        [call('test_internet', {}, 'b'), done],
+        [text('I could not test the internet.'), done],
+      ],
+      on,
+    );
+    built.approvals.onAsk = (asked) => {
+      asked.answer('approved');
+      // The switch is turned off while the user is being asked about the first check.
+      s.state.internetChecks = false;
+      built.settings.doctor.internetChecks = false;
+      s.service.stopInternet();
+    };
+    await run(built, 'no internet');
+    expect(toolNames(built, 1)).not.toContain('test_internet');
+    expect(toldAfter(built, 2)).toContain('There is no tool called "test_internet"');
+    expect(s.world.reads).toEqual(['network']);
+  });
+
+  it('takes no arguments: it cannot be given an address to ask', async () => {
+    const s = lookupFails(setup());
+    const built = queenFor(
+      s,
+      [
+        [call('test_internet', { host: 'example.com' }, 'a'), done],
+        [call('test_internet', { url: 'http://192.168.1.1/' }, 'b'), done],
+        [text('I could not.'), done],
+      ],
+      on,
+    );
+    await run(built, 'no internet');
+    expect(toldAfter(built, 1)).toMatch(/bad arguments|not accepted/);
+    expect(toldAfter(built, 2)).toMatch(/bad arguments|not accepted/);
+    expect(s.world.reads).toEqual([]);
+  });
+
+  it('is told as a check that was not made when it was stopped or the switch went off while it read: nothing that it found is told', async () => {
+    const s = lookupFails(setup());
+    const built = queenFor(
+      s,
+      [
+        [call('test_internet', {}, 'a'), done],
+        [text('It was stopped.'), done],
+      ],
+      on,
+    );
+    s.world.collectors.network = () => {
+      // The user switches the internet checks off while the helper is asking.
+      s.state.internetChecks = false;
+      built.settings.doctor.internetChecks = false;
+      return Promise.resolve({
+        status: 'ok',
+        data: networkOf({
+          probes: probesOf({ lookup: { result: 'failed', ms: null }, fetch: null }),
+        }),
+      });
+    };
+    await run(built, 'no internet');
+    expect(toldAfter(built, 1)).toContain('The internet checks are switched off');
+    expect(toldAfter(built, 1)).not.toContain('net.lookup');
+    expect(steps(built)[0]).toMatchObject({ state: 'failed' });
   });
 });
 

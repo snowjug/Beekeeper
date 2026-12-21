@@ -1,17 +1,24 @@
 /**
  * The doctor's check of the network, over a fake PC: what it reads, what it judges, that it offers nothing and leaves alone what a check of the PC offered, and the ways
- * that it must end (the doctor switched off, a stop, a reader that fails).
+ * that it must end (the doctor switched off, a stop, a reader that fails). And the check of the internet, which asks a Microsoft address and so is made only when the user
+ * switched it on, is never made by the check that was not asked for it, and ends when the switch goes off.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { Diagnosis } from '@shared/hive/doctor/findings';
 import { taskScope } from '@main/hive/doctor/proposals';
-import { adapter, gap, networkOf, setup, START, type Setup } from './support';
+import { adapter, gap, networkOf, probesOf, setup, START, type Setup } from './support';
 
 const TASK = taskScope('t1');
 const signal = (): AbortSignal => new AbortController().signal;
 
 async function checked(s: Setup): Promise<Diagnosis> {
   const result = await s.service.diagnoseNetwork(signal());
+  if (!result.ok) throw new Error(`the check was refused: ${result.reason}`);
+  return result.diagnosis;
+}
+
+async function tested(s: Setup): Promise<Diagnosis> {
+  const result = await s.service.diagnoseInternet(signal());
   if (!result.ok) throw new Error(`the check was refused: ${result.reason}`);
   return result.diagnosis;
 }
@@ -201,5 +208,191 @@ describe('a check of the network that is stopped or switched off', () => {
     expect(seen?.aborted).toBe(true);
     release();
     expect(await pending).toEqual({ ok: false, reason: 'stopped' });
+  });
+});
+
+describe('a check of the internet', () => {
+  const portal = (): Setup => {
+    const s = setup();
+    s.state.internetChecks = true;
+    s.world.override = {
+      network: {
+        status: 'ok',
+        data: networkOf({ probes: probesOf({ fetch: { result: 'portal', ms: 90 } }) }),
+      },
+    };
+    return s;
+  };
+
+  it('asks the reading of the network to make the internet checks, once, and judges what came back with the rest', async () => {
+    const s = portal();
+    const diagnosis = await tested(s);
+    expect(s.world.networkCalls).toEqual([{ probes: true }]);
+    expect(s.world.reads).toEqual(['internet']);
+    expect(diagnosis.findings.map((finding) => finding.rule)).toEqual(['net-portal']);
+    expect(diagnosis).toMatchObject({ id: 'd1', takenAt: START, proposals: [], gaps: [] });
+    expect(diagnosis.evidence.map((record) => record.id)).toEqual([
+      'net.adapters',
+      'net.verdict',
+      'net.proxy',
+      'net.router',
+      'net.lookup',
+      'net.fetch',
+    ]);
+  });
+
+  it('judges what Windows says as well, and puts the most serious first', async () => {
+    const s = setup();
+    s.state.internetChecks = true;
+    s.world.override = {
+      network: {
+        status: 'ok',
+        data: networkOf({
+          connectivity: 'local',
+          probes: probesOf({ router: { sent: 4, lost: 0, ms: 150 } }),
+        }),
+      },
+    };
+    const diagnosis = await tested(s);
+    expect(diagnosis.findings.map((finding) => [finding.rule, finding.severity])).toEqual([
+      ['net-no-internet', 'problem'],
+      ['net-slow', 'warning'],
+    ]);
+  });
+
+  it('is not made when the user did not switch it on, and nothing is read or asked', async () => {
+    const s = setup();
+    expect(await s.service.diagnoseInternet(signal())).toEqual({
+      ok: false,
+      reason: 'internet-off',
+    });
+    expect(s.world.reads).toEqual([]);
+    expect(s.world.networkCalls).toEqual([]);
+  });
+
+  it('is not made when the doctor is off, whatever the switch says, and the doctor being off is what is said', async () => {
+    const s = portal();
+    s.state.enabled = false;
+    expect(await s.service.diagnoseInternet(signal())).toEqual({ ok: false, reason: 'off' });
+    expect(s.world.reads).toEqual([]);
+  });
+
+  it('is never made by a check of the network that was not asked for it, and what it is given of the internet is not judged', async () => {
+    const s = portal();
+    const diagnosis = await checked(s);
+    // The switch is on, and the plain check still asks for no internet check: it reads what Windows already knows.
+    expect(s.world.networkCalls).toEqual([{ probes: false }]);
+    expect(s.world.reads).toEqual(['network']);
+    // A reader that gave one anyway (a bug of a reader) is not believed: no finding and no record of it.
+    expect(diagnosis.findings).toEqual([]);
+    expect(diagnosis.evidence.map((record) => record.id)).toEqual([
+      'net.adapters',
+      'net.verdict',
+      'net.proxy',
+    ]);
+  });
+
+  it('is ended by the switch of the internet checks, wherever it is, and drops what it brings back, while a check of the network that is under way goes on', async () => {
+    const s = setup();
+    s.state.internetChecks = true;
+    const seen: Array<{ probes: boolean; signal: AbortSignal }> = [];
+    const releases: Array<() => void> = [];
+    s.world.collectors.network = (given, options) => {
+      seen.push({ probes: options.probes, signal: given });
+      return new Promise((resolve) => {
+        releases.push(() => {
+          resolve({ status: 'ok', data: networkOf({ probes: probesOf() }) });
+        });
+      });
+    };
+    const internet = s.service.diagnoseInternet(signal());
+    const local = s.service.diagnoseNetwork(signal());
+    await vi.waitFor(() => expect(seen).toHaveLength(2));
+    s.state.internetChecks = false;
+    expect(s.service.stopInternet()).toBe(1);
+    expect(seen.find((one) => one.probes)?.signal.aborted).toBe(true);
+    expect(seen.find((one) => !one.probes)?.signal.aborted).toBe(false);
+    for (const release of releases) release();
+    expect(await internet).toEqual({ ok: false, reason: 'internet-off' });
+    expect(await local).toMatchObject({ ok: true });
+    // Nothing is left to stop.
+    expect(s.service.stopInternet()).toBe(0);
+  });
+
+  it('drops what it brings back when the switch went off while it read, though nobody stopped it', async () => {
+    const s = setup();
+    s.state.internetChecks = true;
+    let started = false;
+    let release: () => void = () => undefined;
+    s.world.collectors.network = () =>
+      new Promise((resolve) => {
+        started = true;
+        release = () => {
+          resolve({ status: 'ok', data: networkOf({ probes: probesOf() }) });
+        };
+      });
+    const pending = s.service.diagnoseInternet(signal());
+    await vi.waitFor(() => expect(started).toBe(true));
+    s.state.internetChecks = false;
+    release();
+    expect(await pending).toEqual({ ok: false, reason: 'internet-off' });
+  });
+
+  it('is ended by cancelAll and by the switch of the doctor, like every reading of it', async () => {
+    for (const end of ['cancelAll', 'disable'] as const) {
+      const s = setup();
+      s.state.internetChecks = true;
+      let seen: AbortSignal | undefined;
+      let release: () => void = () => undefined;
+      s.world.collectors.network = (given) => {
+        seen = given;
+        return new Promise((resolve) => {
+          release = () => {
+            resolve(gap('network', 'stopped'));
+          };
+        });
+      };
+      const pending = s.service.diagnoseInternet(signal());
+      await vi.waitFor(() => expect(seen).toBeDefined());
+      if (end === 'disable') s.state.enabled = false;
+      s.service[end]();
+      expect(seen?.aborted, end).toBe(true);
+      release();
+      expect(await pending, end).toEqual({
+        ok: false,
+        reason: end === 'disable' ? 'off' : 'stopped',
+      });
+    }
+  });
+
+  it('takes what a reader throws for a gap, and does not repeat what it said', async () => {
+    const s = setup();
+    s.state.internetChecks = true;
+    s.world.collectors.network = () => Promise.reject(new Error('SECRET-WORDS from the PC'));
+    const diagnosis = await tested(s);
+    expect(diagnosis.gaps).toEqual([{ part: 'network', code: 'failed' }]);
+    expect(diagnosis.findings).toEqual([]);
+    expect(JSON.stringify([diagnosis, s.logger.warn.mock.calls])).not.toContain('SECRET-WORDS');
+  });
+
+  it('says that the checks could not be made when the helper said so, and judges the rest', async () => {
+    const s = setup();
+    s.state.internetChecks = true;
+    s.world.override = {
+      network: {
+        status: 'ok',
+        data: networkOf({ connectivity: 'local', gaps: [{ part: 'probes', code: 'timeout' }] }),
+      },
+    };
+    const diagnosis = await tested(s);
+    expect(diagnosis.gaps).toEqual([{ part: 'probes', code: 'timeout' }]);
+    expect(diagnosis.findings.map((finding) => finding.rule)).toEqual(['net-no-internet']);
+  });
+
+  it('leaves the offers of a check of the PC as they are', async () => {
+    const s = portal();
+    await s.service.diagnose(TASK, signal());
+    await tested(s);
+    expect(s.service.offered(TASK).map((offer) => offer.id)).toEqual(['f1']);
   });
 });

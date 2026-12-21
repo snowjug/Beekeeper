@@ -114,6 +114,23 @@ const CASES = [
   "$out.proxyEmptyServer = ConvertTo-ProxyWord 1 '' $null",
   "$out.proxyBlankScript = ConvertTo-ProxyWord $null $null '  '",
   '$out.gapNotSupported = Get-GapCode ([System.PlatformNotSupportedException]::new("x"))',
+  // The internet checks: how the answers of a router are summed up (the middle one, and what was lost), which gateway is asked, and a name that is looked up (one of this machine,
+  // and one that is too long to be a name, which fails before anything is asked of anyone).
+  '$out.pingSome = Get-PingSummary @(3, 4, $null, 5)',
+  '$out.pingAll = Get-PingSummary @(3, 4, 5, 6)',
+  '$out.pingNone = Get-PingSummary @($null, $null)',
+  '$out.pingOne = Get-PingSummary @(7)',
+  '$out.pingRounded = Get-PingSummary @(2.6, 2.7)',
+  "$out.firstV4 = (Get-FirstGateway @([System.Net.IPAddress]::Parse('fe80::1'), [System.Net.IPAddress]::Parse('192.168.1.1'))).ToString()",
+  "$out.firstV6 = (Get-FirstGateway @([System.Net.IPAddress]::Parse('fe80::1'))).ToString()",
+  "$out.firstZero = $null -eq (Get-FirstGateway @([System.Net.IPAddress]::Parse('0.0.0.0'), [System.Net.IPAddress]::IPv6Any))",
+  '$out.firstNone = $null -eq (Get-FirstGateway @())',
+  "$found = Invoke-DnsProbe 'localhost' 5000",
+  '$out.lookupFoundOk = $found.Ok',
+  '$out.lookupFound = $found.Json',
+  "$lost = Invoke-DnsProbe ('a' * 300) 5000",
+  '$out.lookupLostOk = $lost.Ok',
+  '$out.lookupLost = $lost.Json',
   '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
 ];
 
@@ -349,6 +366,35 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
     name: 'say that a PC that does not have what is asked (no registry, no COM) is a PC that does not offer it, and not one that refused',
     check: (out) => {
       expect(out['gapNotSupported']).toBe('unsupported');
+    },
+  },
+  {
+    name: 'sum up the answers of a router as how many were asked, how many were lost and how long the middle one took, and say none when none came',
+    check: (out) => {
+      const sum = (key: string): unknown => JSON.parse(out[key] as string);
+      expect(sum('pingSome')).toEqual({ sent: 4, lost: 1, ms: 4 });
+      expect(sum('pingAll')).toEqual({ sent: 4, lost: 0, ms: 4 });
+      expect(sum('pingNone')).toEqual({ sent: 2, lost: 2, ms: null });
+      expect(sum('pingOne')).toEqual({ sent: 1, lost: 0, ms: 7 });
+      expect(sum('pingRounded')).toEqual({ sent: 2, lost: 0, ms: 3 });
+    },
+  },
+  {
+    name: 'ask through an IPv4 gateway when there is one, and through another when there is no other, and through none when all are zeros',
+    check: (out) => {
+      expect([out['firstV4'], out['firstV6']]).toEqual(['192.168.1.1', 'fe80::1']);
+      expect([out['firstZero'], out['firstNone']]).toEqual([true, true]);
+    },
+  },
+  {
+    name: 'look a name up through the resolver, and say that it was found with how long it took, or that it was not, and ask nobody for a name that is too long to be one',
+    check: (out) => {
+      expect(out['lookupFoundOk']).toBe(true);
+      const found = JSON.parse(out['lookupFound'] as string) as { result: string; ms: number };
+      expect(found.result).toBe('ok');
+      expect(found.ms).toBeGreaterThanOrEqual(0);
+      expect(out['lookupLostOk']).toBe(false);
+      expect(JSON.parse(out['lookupLost'] as string)).toEqual({ result: 'failed', ms: null });
     },
   },
 ];

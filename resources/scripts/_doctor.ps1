@@ -226,3 +226,138 @@ function ConvertTo-ProxyWord {
   if ($ConfigUrl -is [string] -and $ConfigUrl.Trim().Length -gt 0) { return 'script' }
   return 'none'
 }
+
+# The first gateway that is a way out, as an address to ask: an IPv4 one when there is one (an address of the link of IPv6 needs the number of its adapter, and has it only when it
+# was read with it), then any, and $null when there is none (all zeros is none).
+function Get-FirstGateway {
+  param($Gateways)
+  $found = $null
+  foreach ($gateway in $Gateways) {
+    $used = $false
+    foreach ($byte in $gateway.GetAddressBytes()) {
+      if ($byte -ne 0) { $used = $true }
+    }
+    if (-not $used) { continue }
+    if ($gateway.AddressFamily -eq 'InterNetwork') { return $gateway }
+    if ($null -eq $found) { $found = $gateway }
+  }
+  return $found
+}
+
+# ---- The internet checks (doctor-network -Probe 1) --------------------------------------------------------------------------------------------------------------------------
+# They ask the router of this PC and ONE address of the internet: the one that Windows itself asks to tell whether it is online. Nothing of the user is in what they ask, and what
+# they print is a word of a closed list and numbers: not an address that answered, not a page. They are made only when the script is called with -Probe 1, which the doctor does
+# only when the user has switched the internet checks on.
+
+$script:ProbeHost = 'www.msftconnecttest.com'
+$script:ProbeUrl = 'http://www.msftconnecttest.com/connecttest.txt'
+$script:ProbePage = 'Microsoft Connect Test'
+$script:ProbeAgent = 'Beekeeper PC doctor (connection check)'
+
+# How a router answered when it was asked a few times: how many times, how many it did not answer, and how long the middle answer took ($null when none came).
+# `$Times` is the time of each answer in milliseconds, and $null for one that did not come.
+function Get-PingSummary {
+  param($Times)
+  $sent = 0
+  $heard = [System.Collections.Generic.List[double]]::new()
+  foreach ($time in $Times) {
+    $sent++
+    if ($null -ne $time) { $heard.Add([double]$time) }
+  }
+  $middle = 'null'
+  if ($heard.Count -gt 0) {
+    $heard.Sort()
+    $middle = ConvertTo-JsonInt $heard[[int][math]::Floor(($heard.Count - 1) / 2)]
+  }
+  return '{"sent":' + $sent + ',"lost":' + ($sent - $heard.Count) + ',"ms":' + $middle + '}'
+}
+
+# Asks an address to answer, a few times one after the other, and says how it went. An answer that does not come in time, or a failure of the ask, is an answer that did not come.
+function Invoke-PingProbe {
+  param($Address, [int]$Count = 4, [int]$TimeoutMs = 1000)
+  $ping = [System.Net.NetworkInformation.Ping]::new()
+  $times = [System.Collections.Generic.List[object]]::new()
+  try {
+    for ($i = 0; $i -lt $Count; $i++) {
+      $time = $null
+      try {
+        $reply = $ping.Send($Address, $TimeoutMs)
+        if ([string]$reply.Status -eq 'Success') { $time = $reply.RoundtripTime }
+      } catch {
+        $time = $null
+      }
+      $times.Add($time)
+    }
+  } finally {
+    $ping.Dispose()
+  }
+  return Get-PingSummary $times
+}
+
+# Looks a name up as a program does, through the resolver of this PC. `Ok` is whether it was found, and `Json` how it went: found (with how long it took), not found, or too long.
+function Invoke-DnsProbe {
+  param([string]$Name, [int]$TimeoutMs = 5000)
+  $watch = [System.Diagnostics.Stopwatch]::StartNew()
+  try {
+    $task = [System.Net.Dns]::GetHostAddressesAsync($Name)
+    if (-not $task.Wait($TimeoutMs)) { return @{ Ok = $false; Json = '{"result":"timeout","ms":null}' } }
+    if ($task.Result.Length -eq 0) { return @{ Ok = $false; Json = '{"result":"failed","ms":null}' } }
+    return @{ Ok = $true; Json = '{"result":"ok","ms":' + (ConvertTo-JsonInt $watch.ElapsedMilliseconds) + '}' }
+  } catch {
+    return @{ Ok = $false; Json = '{"result":"failed","ms":null}' }
+  }
+}
+
+# Fetches a small page and says what it was: the page that was expected ("ok"), another page or a redirect ("portal": what a sign-in page of a public network does), an address that
+# could not be reached or answered with an error ("failed"), or "timeout". It follows no redirect, sends no credentials and no cookie, reads at most 256 bytes, and prints no part of
+# the page.
+function Invoke-WebProbe {
+  param([string]$Url, [string]$Expected, [int]$TimeoutMs = 5000)
+  $watch = [System.Diagnostics.Stopwatch]::StartNew()
+  $response = $null
+  try {
+    $request = [System.Net.HttpWebRequest]::Create($Url)
+    $request.Method = 'GET'
+    $request.AllowAutoRedirect = $false
+    $request.Timeout = $TimeoutMs
+    $request.ReadWriteTimeout = $TimeoutMs
+    $request.KeepAlive = $false
+    $request.UserAgent = $script:ProbeAgent
+    $request.UseDefaultCredentials = $false
+    $request.Credentials = $null
+    $task = $request.GetResponseAsync()
+    if (-not $task.Wait($TimeoutMs + 3000)) {
+      $request.Abort()
+      return '{"result":"timeout","ms":null}'
+    }
+    $response = $task.Result
+    $code = [int]$response.StatusCode
+    $took = ConvertTo-JsonInt $watch.ElapsedMilliseconds
+    if ($code -ge 300 -and $code -lt 400) { return '{"result":"portal","ms":' + $took + '}' }
+    if ($code -ne 200) { return '{"result":"failed","ms":null}' }
+    $stream = $response.GetResponseStream()
+    $buffer = New-Object 'byte[]' 256
+    $total = 0
+    while ($total -lt 256) {
+      $read = $stream.Read($buffer, $total, 256 - $total)
+      if ($read -le 0) { break }
+      $total += $read
+    }
+    $page = [System.Text.Encoding]::ASCII.GetString($buffer, 0, $total)
+    if ($total -lt 256 -and $page -ceq $Expected) { return '{"result":"ok","ms":' + (ConvertTo-JsonInt $watch.ElapsedMilliseconds) + '}' }
+    return '{"result":"portal","ms":' + (ConvertTo-JsonInt $watch.ElapsedMilliseconds) + '}'
+  } catch {
+    $inner = $_.Exception
+    while ($null -ne $inner.InnerException -and $inner -isnot [System.Net.WebException]) { $inner = $inner.InnerException }
+    if ($inner -is [System.Net.WebException]) {
+      if ([string]$inner.Status -eq 'Timeout') { return '{"result":"timeout","ms":null}' }
+      if ($null -ne $inner.Response) {
+        $code = [int]$inner.Response.StatusCode
+        if ($code -ge 300 -and $code -lt 400) { return '{"result":"portal","ms":' + (ConvertTo-JsonInt $watch.ElapsedMilliseconds) + '}' }
+      }
+    }
+    return '{"result":"failed","ms":null}'
+  } finally {
+    if ($null -ne $response) { $response.Close() }
+  }
+}

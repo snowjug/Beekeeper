@@ -714,6 +714,7 @@ export function bootstrap(mainDir: string): AppContext {
     resourcesDir: paths.resourcesDir,
     logger,
     enabled: () => settings.get().doctor.enabled,
+    internetChecks: () => settings.get().doctor.internetChecks,
     selfPids: () => [process.pid, ...app.getAppMetrics().map((metric) => metric.pid)],
     selfName: basename(process.execPath, '.exe'),
     newId: randomUUID,
@@ -889,6 +890,9 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
+    // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
+    if (previous.doctor.internetChecks && !next.doctor.internetChecks)
+      doctor.service.stopInternet();
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }
