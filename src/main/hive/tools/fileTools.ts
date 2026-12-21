@@ -10,7 +10,7 @@ import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, BeforeHandoff, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
 import type { FilePort, FoundFile, MailPort } from './ports';
-import { line, paragraph } from './text';
+import { line, paragraph, plainLine } from './text';
 import { defineTool, type HiveTool } from './types';
 
 /** What a file may be to be opened from a task: documents, pictures, sound and video, never a program. */
@@ -187,7 +187,7 @@ export function createFileTools(ports: { files: FilePort; mail: MailPort }): Fil
     args: z
       .object({
         to: line(254).refine(isValidEmailAddress, 'That is not an e-mail address.'),
-        subject: line(150),
+        subject: plainLine(150),
         body: paragraph(1000),
       })
       .strict(),

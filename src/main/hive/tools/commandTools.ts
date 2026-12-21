@@ -13,7 +13,7 @@ import { findKnownSite } from '../../commands/apps-web/sites';
 import { UNITS } from '../../commands/lib/units';
 import type { HandedOver } from './ports';
 import { defineTool, type HiveTool, type ToolPlan, type ToolUndo } from './types';
-import { line, paragraph } from './text';
+import { line, paragraph, plainLine } from './text';
 import { brightnessUndo, noteAddedUndo, noteRemovedUndo, timerUndo, volumeUndo } from './undoPlans';
 
 const MAX_AHEAD_MS = 366 * 24 * 60 * 60 * 1000;
@@ -186,7 +186,7 @@ const searchWeb = defineTool({
   name: 'search_web',
   description:
     'Search the web: opens the search results in the default browser. The words searched for are sent to the search engine.',
-  args: z.object({ query: line(200), engine: z.enum(['google', 'bing']).optional() }).strict(),
+  args: z.object({ query: plainLine(200), engine: z.enum(['google', 'bing']).optional() }).strict(),
   plan: ({ query, engine }) =>
     plan(
       'web-search',
@@ -200,7 +200,7 @@ const searchWeb = defineTool({
 const playYoutube = defineTool({
   name: 'play_youtube',
   description: 'Search YouTube for something: opens the results in the default browser.',
-  args: z.object({ query: line(200) }).strict(),
+  args: z.object({ query: plainLine(200) }).strict(),
   plan: ({ query }) =>
     plan(
       'youtube',
@@ -239,7 +239,7 @@ const getWeather = defineTool({
     'The weather forecast for a place (the usual place when none is given), for today or one of the next six days.',
   args: z
     .object({
-      place: line(80).optional(),
+      place: plainLine(80).optional(),
       day: z.number().int().min(0).max(6).optional(),
       question: z.enum(['general', 'rain', 'temperature']).optional(),
     })
@@ -267,7 +267,7 @@ const getWeather = defineTool({
 const defineWord = defineTool({
   name: 'define_word',
   description: 'The dictionary definition of an English word.',
-  args: z.object({ word: line(60) }).strict(),
+  args: z.object({ word: plainLine(60) }).strict(),
   plan: ({ word }) =>
     plan(
       'define',
@@ -367,7 +367,7 @@ const startTimer = defineTool({
   description:
     'Start a countdown timer for up to 24 hours. For something later, or at a clock time, use set_reminder or set_alarm.',
   args: z
-    .object({ seconds: z.number().int().min(1).max(86_400), label: line(60).optional() })
+    .object({ seconds: z.number().int().min(1).max(86_400), label: plainLine(60).optional() })
     .strict(),
   plan: ({ seconds, label }) =>
     withUndo(
@@ -413,7 +413,7 @@ const setReminder = defineTool({
   name: 'set_reminder',
   description:
     'Remind the user of something at a date and time, given as ISO 8601 (for example 2026-12-19T09:00:00+05:30).',
-  args: z.object({ text: line(200), at: when, repeating: z.boolean().optional() }).strict(),
+  args: z.object({ text: plainLine(200), at: when, repeating: z.boolean().optional() }).strict(),
   plan: ({ text, at, repeating }, ctx) => {
     const moment = momentAhead(at, ctx.now);
     if (typeof moment === 'string') return refuse(moment);
