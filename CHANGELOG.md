@@ -1206,8 +1206,8 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   event, like a line, may not be longer than a million characters. A server that leaves out the blank line between its frames is
   read as before: a line that is a whole JSON object is given as it comes, so that the answer streams, the idle timer is not run
   out while it goes on arriving, and a long answer is not refused at the length of one event; a frame that is spread over several
-  lines still waits for its blank line, and the lines that follow a keep-alive line (`data: ping`) wait with it until the blank
-  line, `[DONE]` or the end of the stream.
+  lines still waits for its blank line, and a keep-alive line (`data: ping`) before a record does not hold the record back: it is given first, and a record that is a whole JSON object is given at
+  once, as it comes.
 - **A request that a cloud model answered with a status of 500 or more counts toward the monthly limit, and what a model goes on
   to write for a call that was already handed over does too.** A status of 500 or more (a server that failed, a gateway that gave
   up) does not say that the model did not take the request, since a gateway can answer so after the model took it, so it now
