@@ -20,6 +20,7 @@ import {
   type PlannerDeps,
 } from '@main/hive/queen/planner';
 import { plannerPrompt, toLocalIso } from '@main/hive/queen/prompt';
+import { BUILTIN_ROLES } from '@shared/hive/agents/roles';
 
 const MODEL: ProviderInfo = {
   id: 'ollama',
@@ -2012,6 +2013,21 @@ describe('the words that tell a model what it is', () => {
     expect(plannerPrompt({ ...options, context: '' })).not.toContain('use_screen');
     expect(plannerPrompt({ ...options, context: '', screen: false })).not.toContain('use_screen');
     expect(plannerPrompt({ ...options, context: '', guide: true })).not.toContain('use_screen');
+  });
+
+  it('tells a model that has bees to hand parts over together only when one of them changes nothing', () => {
+    const options = {
+      now: NOW,
+      style: { personality: 'balanced' as const, instructions: '' },
+      context: '',
+    };
+    const bee = (id: string) => BUILTIN_ROLES.filter((role) => role.id === id);
+    expect(plannerPrompt({ ...options, team: bee('worker') })).toContain('the delegate tool');
+    expect(plannerPrompt({ ...options, team: bee('worker') })).not.toContain('delegate_many');
+    expect(plannerPrompt({ ...options, team: [...bee('worker'), ...bee('scout')] })).toContain(
+      'delegate_many',
+    );
+    expect(plannerPrompt({ ...options })).not.toContain('delegate_many');
   });
 
   it('tells a model that is only to guide that it cannot act, and how to show the user what to do', () => {

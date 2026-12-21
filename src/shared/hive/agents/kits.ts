@@ -162,7 +162,7 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
 };
 
 /** The tools that the planner answers itself, and that no bee is ever given: it asks the user, and it hands steps to the bees. */
-export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate'];
+export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate', 'delegate_many'];
 
 /**
  * The tools that the Queen uses and no bee does, because what they change is above what a bee is trusted with: the fix of the PC doctor closes programs (which Guardian rates high),

@@ -954,6 +954,15 @@ architecture is built around "renderers cannot do anything the main process has 
   is learned outside apart from what is known on this PC (no bee has both kits) holds here too, in code: a bee whose role has the internet is given only what a bee that has it found
   (`mayRead`), so the Scout Bee cannot be handed the Worker Bee's file names or the Memory Bee's memories whatever the Queen asks, and the refusal is in words of ours and says nothing
   of what was found. Nothing is passed unless the Queen names it, and nothing outside the task can be named.
+- **Bees work at the same time only when they look and change nothing, and a call is checked whole before any of them begins (AG-11).** `delegate_many` hands two or three parts over (the
+  schema takes no fewer and no more, and the same part schema as `delegate`). `mayRunBeside` (a ceiling of "look only" and no screen kit) is the rule, held in the runtime and not only in
+  what the tool offers: one desktop and one mouse, so a bee that changes things on the PC or works the screen is refused beside another, whatever the Queen's model sends. Every part is
+  planned first, with everything that `delegate` checks (the switch, the bee, the permissions, the answers named for it, the parts left, the time, the tool calls), and the parts
+  before it in the call counted as spent; one that cannot be handed over refuses the call, and nothing has begun, none of the notes has been looked at and nothing is counted. The tool calls that
+  are left are shared between the parts (each gets an equal part of what is left, less what the earlier ones were given), so that together they never take more than the task has, and one
+  call is made at a time, whichever of the two tools: nobody is handed a part while others work on theirs. Each bee is a task of its own for Guardian (its own id, its own limits, a copy
+  of the permissions, the tree of the request: one question to the user at a time, taint and privacy for all), a stop reaches each, a bee that fails does not take down the others, and the
+  step of the Queen tells how each went in words of ours. The time of the task stops counting only while every bee that works waits for the user, and starts again as soon as one goes on.
 
 ## Dependencies
 

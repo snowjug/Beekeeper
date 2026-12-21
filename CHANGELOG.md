@@ -352,6 +352,13 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   own words). An answer that was cut off by a stop is not kept, one that a bee could not finish is passed on as that, and what is kept is only the answers of this task (at most
   eight, in memory, gone with the task). A bee that goes on the internet (the Scout Bee) is never given what a bee found on this PC (the Worker Bee's files and notes, the Doctor
   Bee's findings, what the Memory Bee knows): the Queen is told so and puts what it needs in her own words. Unit-tested with a scripted model, never run on Windows.
+- **Bees that work at the same time (AG-11).** With **Let bees help** on, the Queen has a second tool, `delegate_many`, for two or three independent parts that only need something
+  looked up (the weather in two cities, what a word means and what a sum is): the Scout Bee, the Memory Bee and the Doctor Bee, which look and change nothing, work together and she
+  is given every answer, under its name, in the order of her parts. A bee that changes something on this PC (the Worker Bee) always works alone, because there is one desktop and
+  one mouse: a call that asks for it beside another bee is refused whole, in words of ours, and nothing begins. Every part is checked before any begins; the tool calls of the task
+  that are left are shared between the bees, so that together they never take more than the Queen has; each bee is a task of its own for Guardian under the limits of its role,
+  they ask you one at a time, and a stop stops them all. The task's time stops counting only while every bee that works waits for you. The card shows the bees at work together,
+  each step tagged with its bee. Unit-tested with a scripted model, never run on Windows.
 
 ### Changed
 
