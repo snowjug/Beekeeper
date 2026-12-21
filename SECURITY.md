@@ -798,6 +798,21 @@ architecture is built around "renderers cannot do anything the main process has 
   because of the kind of step (a timer is set and cancelled by one kind); the sentence "This cannot be undone" comes from a table that has a reason for every kind
   that is never undone (a test fails for a kind that has none). What it does not do: it keeps nothing across a restart; it cannot undo what a program did after a
   click or a key; it does not put back the theme (Beekeeper cannot read it), a deleted file or a sent message.
+- **A request that several agents carry out is one request to Guardian (AG-13).** The tasks of one request share a `TaskTree` (`src/main/guardian/tree.ts`) that the
+  gate holds them to together, so that nothing is true of one agent and not of the others: text that gave orders, a picture whose words could not be read, or memories
+  that were given to a model taint the request and not the agent that read it, so every change of every agent of it asks for a click from then on (also the agents that
+  began before, that run beside it and that begin later); what you say in a private session to any part of the request keeps the words of all of it out of the audit
+  log for good; two agents never put a question to you at the same time (each waits for its turn, in the order in which they came, leaves the line when it is stopped,
+  and is decided again when its turn comes, so that a stop, a change of the settings or a no that another agent was told meanwhile is held against it, and a stop is
+  written to the audit log as a question that was cancelled); and a step that you said no to is not asked again of another agent of the request, which is told so and
+  is not asked either, until you say something new or say yes to it (an agent that was told no may ask again, as a task always could). What an agent may ask for is held
+  by the gate for every step that it asks, and not by the tools that it was shown (`AgentLimits`, `src/shared/guardian/agent.ts`): the kinds of step on its list, the
+  permissions that it may use (a paste needs the clipboard as a look at it does), a network only when it has one and a ceiling for the risk. A step beyond them is
+  refused and written to the audit log before anyone is asked and before anything runs (`not-for-this-agent`, `above-the-agent-ceiling`); a refusal that the policy gives
+  keeps its own reason; and what the limits let through is decided by the policy exactly as for the Queen. The limits are made by the main process and copied and frozen
+  when the task of the agent begins (a model or a window cannot widen them), they combine only by narrowing (the lower ceiling, the kinds that both allow, the
+  permissions that both have), and the permissions that you gave to a task are copied to the tasks that it hands steps to and never shared. A question of an agent says
+  which one asks, in words of Beekeeper's own (the name of its role), and not in words that a model wrote.
 
 ## Dependencies
 

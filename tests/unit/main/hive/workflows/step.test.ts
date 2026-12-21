@@ -3,6 +3,7 @@ import { GuardianSchema } from '@shared/guardian/policy';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian, type GateRequest, type GuardTask } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
+import { TaskTree } from '@main/guardian/tree';
 import { underCeiling } from '@main/hive/workflows/step';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
@@ -16,6 +17,8 @@ function fakeTask() {
   const real = {
     taskId: 'task-7',
     signal: controller.signal,
+    tree: new TaskTree('task-7'),
+    grants: vi.fn((): string[] => ['clipboard.paste']),
     get tainted() {
       return state.tainted;
     },
@@ -46,6 +49,16 @@ describe('the task of a step of a workflow', () => {
     expect(step.tainted).toBe(false);
     state.tainted = true;
     expect(step.tainted).toBe(true);
+  });
+
+  it('is of the same request as the task: the tree and the permissions are the task’s own', () => {
+    const { real } = fakeTask();
+    const step = underCeiling(real as unknown as GuardTask, {
+      ceiling: 'low',
+      audit: 'Workflow step 1: open_app',
+    });
+    expect(step.tree).toBe(real.tree);
+    expect(step.grants()).toEqual(['clipboard.paste']);
   });
 
   it('gives the ceiling and the words for the log to every request that is authorized, and changes nothing else of it', async () => {

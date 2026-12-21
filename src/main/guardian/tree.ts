@@ -1,0 +1,140 @@
+/**
+ * What the tasks of one request share. A request is carried out by one task, or by a task and the tasks of the agents that it hands steps to (see `AgentRuntime`),
+ * and Guardian keeps one `TaskTree` for all of them. What is true of the request is true of every one of them, at once, and not when a result is handed on:
+ *
+ * - **Taint is one flag.** Text that looked like orders, a picture whose words could not be read, memories that were given to a model: any of them taints the
+ *   request, and from that moment every agent of it asks for a click before it changes anything, whichever of them read it and whichever of them acts next
+ *   (also an agent that runs beside it, and one that begins later). Nothing that an agent hands to another can wash it off, in words or by reference.
+ * - **Privacy is one flag.** What the user says in a private session to any part of the request makes the whole of it private for good: no word of it is kept in the
+ *   audit log, by any agent, also after the session is over.
+ * - **The memories that were given are known.** The first block of the memories that any model of the request was given is kept, so that every later request of every
+ *   model of the tree says that what it holds was made from it (`ChatRequest.memoryDerived`) and the chat runner keeps it from the providers that may not have it.
+ * - **A no is a no for the others.** What the user declined is not asked again of another agent of the request, which would only pester them, until the user says something new
+ *   or says yes to it. The agent that was told no asks again if it likes, as a task always did.
+ * - **One question at a time.** Two agents never put a question to the user together: each waits for its turn, in the order in which they came, and gives it up when
+ *   it is stopped.
+ *
+ * It holds no text of the user and no word of a model but the block of the memories (which the chat runner already holds), and it lives as long as the request.
+ */
+
+/** How many declined effects one request remembers: more than any task asks, and a bound all the same. */
+const MAX_DECLINED = 200;
+
+/** Gives the turn back. Safe to call twice. */
+export type Turn = () => void;
+
+/** Questions in turn, first come first served. */
+class Turns {
+  private held = false;
+  private readonly queue: Array<() => void> = [];
+
+  /** The turn, at once, when nobody has it; null when somebody does. */
+  tryAcquire(): Turn | null {
+    if (this.held) return null;
+    this.held = true;
+    return this.turn();
+  }
+
+  /** The turn when it comes, or null when `signal` was aborted while this waited. */
+  wait(signal: AbortSignal): Promise<Turn | null> {
+    if (signal.aborted) return Promise.resolve(null);
+    return new Promise((resolve) => {
+      const grant = (): void => {
+        signal.removeEventListener('abort', giveUp);
+        resolve(this.turn());
+      };
+      const giveUp = (): void => {
+        const at = this.queue.indexOf(grant);
+        if (at < 0) return;
+        this.queue.splice(at, 1);
+        resolve(null);
+      };
+      signal.addEventListener('abort', giveUp, { once: true });
+      this.queue.push(grant);
+    });
+  }
+
+  private turn(): Turn {
+    let over = false;
+    return () => {
+      if (over) return;
+      over = true;
+      const next = this.queue.shift();
+      // The turn goes to the one that has waited longest, and is held all the while; with no one waiting it is free.
+      if (next === undefined) this.held = false;
+      else next();
+    };
+  }
+}
+
+export class TaskTree {
+  private tainted_ = false;
+  private private_ = false;
+  private memory: string | null = null;
+  /** The effects that the user said no to, and the task that was told no. */
+  private readonly declined = new Map<string, string>();
+  private readonly turns = new Turns();
+
+  /** The id of the task that the request began with. */
+  constructor(readonly rootId: string) {}
+
+  /** Something that was read, or given, makes every change of the request ask. It stays so. */
+  get tainted(): boolean {
+    return this.tainted_;
+  }
+
+  markTainted(): void {
+    this.tainted_ = true;
+  }
+
+  /** The user said something in a private session to a part of the request: the whole of it is private from now on. */
+  get isPrivate(): boolean {
+    return this.private_;
+  }
+
+  markPrivate(): void {
+    this.private_ = true;
+  }
+
+  /** The first block of memories that a model of the request was given, or null when none was. */
+  get memoryBlock(): string | null {
+    return this.memory;
+  }
+
+  giveMemory(block: string): void {
+    this.memory ??= block;
+  }
+
+  /** The user said no to this effect, to this task: no other task of the request asks for it again until `forgetDeclines`, or until the user says yes to it. */
+  decline(effect: string, taskId: string): void {
+    if (this.declined.size < MAX_DECLINED || this.declined.has(effect)) {
+      this.declined.set(effect, taskId);
+    }
+  }
+
+  /** Whether the user said no to this effect, to a task other than this one. */
+  declinedByOther(effect: string, taskId: string): boolean {
+    const by = this.declined.get(effect);
+    return by !== undefined && by !== taskId;
+  }
+
+  /** The user said yes to this effect: what was declined before is not held against any task. */
+  forgive(effect: string): void {
+    this.declined.delete(effect);
+  }
+
+  /** The user changed the request: what they said no to may be asked again. */
+  forgetDeclines(): void {
+    this.declined.clear();
+  }
+
+  /** The turn to ask the user something, at once, when nobody is asking; null when somebody is (then `waitTurn`). */
+  tryTurn(): Turn | null {
+    return this.turns.tryAcquire();
+  }
+
+  /** The turn when it comes, or null when `signal` was aborted while this waited for it. */
+  waitTurn(signal: AbortSignal): Promise<Turn | null> {
+    return this.turns.wait(signal);
+  }
+}
