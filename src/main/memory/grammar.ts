@@ -69,9 +69,12 @@ const ANOTHER_REQUEST = new RegExp(
 
 /**
  * A question that is put as the thing to remember ("can you remember that who is Maya?"): the question mark that the polite words ask with is
- * cut off before the words are looked at, so that what is left must be looked at for being one.
+ * cut off before the words are looked at, so that what is left must be looked at for being one. A word that asks begins a question when the verb comes
+ * before what the clause is about ("what is my name", "how do I open the settings", "when did I buy it"); when what it is about comes first ("what I
+ * prefer is tea", "when I work late I drink tea"), it begins a clause of a fact, which is one thing to remember.
  */
-const ASKS_SOMETHING = /^(?:who|what|when|where|why|how|which|whose|whom)\b/i;
+const ASKS_SOMETHING =
+  /^(?:who|what|when|where|why|how|which|whose|whom)\s+(?:is|are|was|were|am|do|does|did|can|could|will|would|shall|should|may|might|must|has|have|had)\b/i;
 
 /**
  * The key of a network, a licence or a machine is a credential, though its name is not one of the few that the reader of a screen holds

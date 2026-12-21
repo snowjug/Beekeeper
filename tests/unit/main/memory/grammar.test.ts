@@ -143,9 +143,31 @@ describe('parseMemoryRequest: remembering', () => {
       'will you please remember that where is my cat?',
       'remember that who is Maya',
       'remember: how do I open the settings',
+      'remember that when is my birthday',
+      'remember that why did I buy that',
+      'can you remember that how can I reach Maya?',
     ])('is told to say one thing at a time, and is not kept: %j', (said) => {
       expect(parseMemoryRequest(said)).toEqual({ type: 'not-understood', why: 'compound' });
     });
+
+    // c-cor 234612 F3 (P1): a clause that begins with a word that asks (who, what, when, where, why, how, which) is a question when the verb comes before
+    // the one that it is about ("what is my name"), and an ordinary thing to say when what it is about comes first ("what I prefer is tea"): each is one fact.
+    it.each([
+      ['remember that when I work late I drink tea', 'when I work late I drink tea'],
+      ['remember that what I prefer is tea', 'what I prefer is tea'],
+      ['remember that where I live is Berlin', 'where I live is Berlin'],
+      ['remember that who I live with is Maya', 'who I live with is Maya'],
+      ['remember that how I take my coffee is black', 'how I take my coffee is black'],
+      ['remember that which one I prefer is the red one', 'which one I prefer is the red one'],
+      ['remember that why I left is private', 'why I left is private'],
+      ['remember that what my cat likes is fish', 'what my cat likes is fish'],
+      ['can you remember that when I work late I drink tea?', 'when I work late I drink tea'],
+    ])(
+      'keeps what is said, as one fact, when it only begins with a word that asks: %j',
+      (said, kept) => {
+        expect(parseMemoryRequest(said)).toEqual({ type: 'remember', text: kept });
+      },
+    );
 
     it('still takes what is asked politely, with the question mark that the polite words ask with', () => {
       expect(parseMemoryRequest('can you remember that I like tea?')).toEqual({
