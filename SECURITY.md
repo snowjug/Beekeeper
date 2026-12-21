@@ -1072,6 +1072,23 @@ architecture is built around "renderers cannot do anything the main process has 
   rules for text that a task read). "Copy number 2 again" puts the text on the clipboard through Electron, which Beekeeper's own process then does not record again; read-only mode refuses it and refuses
   pinning, and does not refuse deleting what Beekeeper kept. What it does not do: it keeps nothing of Windows' own clipboard history (Win+V), it does not encrypt what is in memory (another program of the
   same user can read the memory of any program of the same user, and the clipboard itself), and it does not know what a program meant by a copy that names no format. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): arranging windows.** It is off until you turn it on (Settings > Tools > Arrange my windows), and the switch is read again by the one service that the bar ends in
+  (`src/main/hive/tools/windows/service.ts`), which is also what a task's tool will end in. "This window" is the window that was in front when the bar was opened: it is asked of Windows
+  (`GetForegroundWindow`) in the same turn in which the bar is told to show, before it takes its place, only while the switch is on, and kept in memory for ten minutes; a window that cannot be told,
+  Beekeeper's own windows and its own process, the desktop (the shell's "Program Manager"), a window with no title, one that is smaller than 100 by 50 pixels, one that is always on top or lets every click
+  through, and one of a program that cannot be named are never arranged, and a request about "this window" that cannot be answered is refused and moves no other window in its place. What is read of a window is
+  its handle, its process, the name of its program, its title (to match a name that was said, and never kept, shown or logged), its frame and its state. Placement uses the asynchronous calls of Windows
+  (`SetWindowPos` with `SWP_ASYNCWINDOWPOS`, `ShowWindowAsync`), and putting a window back, which has no such call, uses `SetWindowPlacement` through the asynchronous call of koffi, on a worker thread that is
+  waited for a second and a half at most (and for no more than three such calls at once, which is what Node's own threads leave to it), so that a window that hangs can never keep the main process, which runs the
+  emergency stop, from answering; the result is read again (a window that did not land is asked once more, with its borders measured again, as a monitor with another scaling has others) and a
+  window that did not end up where it was put is said so, not claimed; a handle that belongs to another process than the one that was looked at is left alone, and a program that runs as administrator
+  refuses and is told as refused. The emergency stop and the signal of the request are looked at before each window is touched. What was moved is written down with how every window stood before and after (the raw
+  placement that Windows gave, opaque to everything but the adapter), in memory only, for the last 10 arrangements and half an hour, and is forgotten when the switch is turned off, when a private session ends and
+  when Beekeeper closes; "put my windows back" puts a window back only if it is still where Beekeeper left it (its state and its place, to four pixels), so a window that was moved by somebody else since is not
+  moved again. Read-only mode refuses the arrangement and the undo. The words of the answers name programs, never titles. The direct commands of the bar do not apply Guardian's never-touch list or the rules for
+  apps (as no direct command does: they are the words of the user); a task will arrange windows with a tool that names them and asks Guardian for its own step (`window.arrange`, low, asked like any step that
+  changes something), which is not built. What it does not do: it does not close, focus, type into or click a window, it does not see a window of another desktop or a minimized one (it lists the windows that can be
+  seen), and it does not move a window that Windows keeps from being moved. Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

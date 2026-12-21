@@ -173,6 +173,8 @@ export const NOT_UNDONE: Readonly<Partial<Record<ActionKind, string>>> = {
     'What is pasted into a program is up to that program: Beekeeper cannot take it back.',
   'clipboard.write': 'What was on the clipboard before is not kept.',
   'file.write': 'The file as it was before is not kept.',
+  'window.arrange':
+    'The places of the windows as they were are kept by the bar, not by Guardian: say "put my windows back" there.',
   'app.close': 'Open the program again yourself. What was not saved in it may be lost.',
   'input.delete': 'What a program deletes is up to that program: Beekeeper cannot take it back.',
   'file.delete': 'A deleted file is not kept by Beekeeper.',

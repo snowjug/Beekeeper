@@ -678,4 +678,6 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It reads the steps from the words of the user, shows the new names and gives them to the files after a click of the user on a card of the bar. A task renames files with its own tools, which keep the plan, show it and ask Guardian about the moves.',
   'clipboard-history':
     'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
+  'arrange-windows':
+    'It works on "this window", which is the one that was in front when the user opened the bar, and it puts the windows back with a word of the user: neither means anything to a model. A task will arrange windows with a tool of its own that names them and asks Guardian for its own step.',
 };

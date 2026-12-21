@@ -4,6 +4,7 @@ import { SectionPage } from '@renderer/settings/ui/SectionPage';
 import { ClipboardGroup } from './ClipboardGroup';
 import { DownloadRulesGroup } from './DownloadRulesGroup';
 import { useToolsSwitch } from './useToolsSwitch';
+import { WindowsGroup } from './WindowsGroup';
 
 /** Settings > Tools: what the everyday tools of this PC may do. Every switch is off until it is turned on. */
 export function ToolsSection() {
@@ -41,6 +42,7 @@ export function ToolsSection() {
       </SettingsGroup>
       <DownloadRulesGroup />
       <ClipboardGroup />
+      <WindowsGroup />
     </SectionPage>
   );
 }

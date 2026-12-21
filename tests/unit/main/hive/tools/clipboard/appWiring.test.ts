@@ -38,21 +38,23 @@ function properties(object: ts.ObjectLiteralExpression): Record<string, string> 
   );
 }
 
-function clipboardDeps(): ts.ObjectLiteralExpression {
+function toolsDeps(name: string): ts.ObjectLiteralExpression {
   const calls = callsOf('createHiveTools');
   expect(calls).toHaveLength(1);
   const options = calls[0]?.arguments[0];
   if (options === undefined || !ts.isObjectLiteralExpression(options)) {
     throw new Error('createHiveTools is not given an object');
   }
-  const clipboard = options.properties
+  const deps = options.properties
     .filter(ts.isPropertyAssignment)
-    .find((property) => property.name.getText(app) === 'clipboard')?.initializer;
-  if (clipboard === undefined || !ts.isObjectLiteralExpression(clipboard)) {
-    throw new Error('the clipboard history is not given its ports');
+    .find((property) => property.name.getText(app) === name)?.initializer;
+  if (deps === undefined || !ts.isObjectLiteralExpression(deps)) {
+    throw new Error(`the everyday tools are not given the ports of ${name}`);
   }
-  return clipboard;
+  return deps;
 }
+
+const clipboardDeps = (): ts.ObjectLiteralExpression => toolsDeps('clipboard');
 
 describe('app.ts and the clipboard history', () => {
   it('gives it the real ports of the PC, its own process, and the private session', () => {
@@ -61,7 +63,7 @@ describe('app.ts and the clipboard history', () => {
     expect(given['text']).toBe('createElectronClipboardText()');
     expect(given['selfPid']).toBe('process.pid');
     expect(given['isPrivate']).toBe('() => privateSession.isOn()');
-    expect(given['foreground']).toMatch(/^createClipboardForeground\(\s*createLazyWindowProbe\(/);
+    expect(given['foreground']).toMatch(/^createClipboardForeground\(/);
     // What is kept over a restart is sealed with a key that Windows seals for this user, in a folder of the user data.
     expect(given['storage']).toMatch(/^createSealedStorage\(/);
     expect(given['storage']).toContain("join(paths.userData, 'clipboard')");
@@ -92,5 +94,50 @@ describe('app.ts and the clipboard history', () => {
     const handling = callsOf('hiveTools.handle');
     expect(handling).toHaveLength(1);
     expect(handling[0]?.arguments.map((argument) => argument.getText(app))).toEqual(['router']);
+  });
+});
+
+describe('app.ts and arranging windows', () => {
+  it('gives it the probe that sees the windows, the placer that moves them, the monitors of Electron and its own process', () => {
+    const given = properties(toolsDeps('windows'));
+    expect(given['probe']).toBe('toolsWindowProbe');
+    expect(given['placer']).toBe('windowPlacer');
+    expect(given['monitors']).toBe('createElectronMonitors()');
+    expect(given['selfPid']).toBe('process.pid');
+  });
+
+  it('asks which window is in front right before the bar is shown, and loads the native module at the start so that the answer need not wait for it', () => {
+    const controllers = everyNode(app).filter(
+      (node): node is ts.NewExpression =>
+        ts.isNewExpression(node) && node.expression.getText(app) === 'AssistantController',
+    );
+    expect(controllers).toHaveLength(1);
+    const options = controllers[0]?.arguments?.[0];
+    if (options === undefined || !ts.isObjectLiteralExpression(options)) {
+      throw new Error('the bar is not given an object');
+    }
+    expect(properties(options)['beforeShow']).toBe('() => noteForeground()');
+    const assignments = everyNode(app).filter(
+      (node): node is ts.BinaryExpression =>
+        ts.isBinaryExpression(node) &&
+        node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+        node.left.getText(app) === 'noteForeground',
+    );
+    expect(assignments.map((node) => node.right.getText(app))).toEqual([
+      '() => hiveTools.noteForeground()',
+    ]);
+    expect(callsOf('windowPlacer.warm')).toHaveLength(1);
+  });
+
+  it('shares the probe with the clipboard history, which asks which window is in front too', () => {
+    expect(properties(toolsDeps('clipboard'))['foreground']).toBe(
+      'createClipboardForeground(toolsWindowProbe)',
+    );
+    const probes = everyNode(app).filter(
+      (node): node is ts.VariableDeclaration =>
+        ts.isVariableDeclaration(node) && node.name.getText(app) === 'toolsWindowProbe',
+    );
+    expect(probes).toHaveLength(1);
+    expect(probes[0]?.initializer?.getText(app)).toMatch(/^createLazyWindowProbe\(/);
   });
 });
