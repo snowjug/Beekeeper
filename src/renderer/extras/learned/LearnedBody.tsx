@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { Fragment, useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@renderer/components/Button';
 import { useController } from '@renderer/settings/context';
 import { howLongAgo, isoOf } from '@renderer/settings/lib/memory';
@@ -6,15 +6,20 @@ import { pluralize } from '@renderer/settings/lib/format';
 import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
 import { useLearnedView } from './useLearnedView';
+import type { LearnedView } from '@shared/hive/extras/learned';
 import {
   forgetRefusal,
   kindsInWords,
   LEFTOVER,
+  pathInWords,
   RESULT_WORDS,
   tallyInWords,
+  timesInWords,
   titleOfKind,
   totalsInWords,
 } from './words';
+import type { AppUse, Choice, FolderUse } from '@shared/hive/extras/usage';
+import { appIdOf, folderIdOf } from '@shared/hive/extras/usage';
 
 /** The time, brought up to date every minute so that "2 hours ago" does not stay what it was when the page opened. */
 function useNow(everyMs: number): number {
@@ -55,13 +60,10 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
     setSaid((before) => ({ n: (before?.n ?? 0) + 1, text, tone }));
   };
 
-  const forget = async (): Promise<void> => {
+  const forget = async (what: 'outcomes' | 'usage'): Promise<void> => {
     setBusy(true);
     try {
-      const result = await controller.bridge.invoke('learned:forget', {
-        what: 'outcomes',
-        confirm: true,
-      });
+      const result = await controller.bridge.invoke('learned:forget', { what, confirm: true });
       if (result.ok)
         tell(
           result.leftover === true ? LEFTOVER : 'Forgotten.',
@@ -73,6 +75,30 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
       tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning');
     } finally {
       setBusy(false);
+      void refresh();
+    }
+  };
+
+  const forgetOne = async (
+    item:
+      | { part: 'app'; key: string; kind: AppUse['kind'] }
+      | { part: 'folder'; root: FolderUse['root']; parts: string[] },
+  ): Promise<void> => {
+    setBusy(true);
+    try {
+      const result = await controller.bridge.invoke('learned:forgetItem', item);
+      if (result.ok)
+        tell(
+          result.leftover === true ? LEFTOVER : 'Forgotten.',
+          result.leftover === true ? 'warning' : 'success',
+        );
+      else tell(forgetRefusal(result.reason), 'warning');
+    } catch (error) {
+      controller.report('learned:forgetItem', error);
+      tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning');
+    } finally {
+      setBusy(false);
+      heading.current?.focus();
       void refresh();
     }
   };
@@ -204,9 +230,16 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
                 question="Forget how your tasks ended? This cannot be undone."
                 confirmLabel="Forget"
                 disabled={busy || privateSession || view.outcomes.total === 0}
-                onConfirm={forget}
+                onConfirm={() => forget('outcomes')}
               />
             </div>
+            <UsageLists
+              view={view.usage}
+              now={now}
+              disabled={busy || privateSession}
+              onForgetOne={(item) => void forgetOne(item)}
+              onForgetAll={() => forget('usage')}
+            />
           </>
         )}
         <p
@@ -218,5 +251,137 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
         </p>
       </div>
     </section>
+  );
+}
+
+/** The words that an app was picked for when Beekeeper asked which one was meant, in words that are shown as text: they are forgotten with the app. */
+function PickedFor({ picks }: { picks: readonly Choice[] }) {
+  if (picks.length === 0) return null;
+  return (
+    <span className="block text-fg-muted">
+      Picked when you said{' '}
+      {picks.map((pick, index) => (
+        <Fragment key={pick.query}>
+          {index > 0 ? '; ' : ''}“<Plain>{pick.query}</Plain>”: {timesInWords(pick.count)}
+        </Fragment>
+      ))}
+      .
+    </span>
+  );
+}
+
+interface UsageListsProps {
+  view: LearnedView['usage'];
+  now: number;
+  disabled: boolean;
+  onForgetOne: (
+    item:
+      | { part: 'app'; key: string; kind: AppUse['kind'] }
+      | { part: 'folder'; root: FolderUse['root']; parts: string[] },
+  ) => void;
+  onForgetAll: () => Promise<void>;
+}
+
+/** The apps that are opened and the folders that are used, as counters: the names are what a program or a folder chose, shown as text and never as anything else. */
+function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageListsProps) {
+  const { apps, choices, folders, appTotal, folderTotal } = view;
+  return (
+    <>
+      <div>
+        <h3 className="mb-1 text-[12px] font-semibold text-fg-muted">Apps that you open</h3>
+        {apps.length === 0 ? (
+          <p className="text-[13px] leading-5 text-fg-muted">
+            No app has been counted yet. Apps that you ask Beekeeper to open are counted here.
+          </p>
+        ) : (
+          <>
+            <ul aria-label="Apps that you open" className="flex flex-col gap-1.5">
+              {apps.map((app) => (
+                <li
+                  key={appIdOf(app)}
+                  className="flex items-start gap-3 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]"
+                >
+                  <span className="min-w-0 flex-1">
+                    <Plain>{app.name}</Plain>: {timesInWords(app.count)}, last{' '}
+                    <time dateTime={isoOf(app.last)}>{howLongAgo(app.last, now)}</time>.
+                    <PickedFor
+                      picks={choices.filter(
+                        (choice) => choice.key === app.key && choice.kind === app.kind,
+                      )}
+                    />
+                  </span>
+                  <Button
+                    size="sm"
+                    aria-label={`Forget the count of ${app.name}`}
+                    disabled={disabled}
+                    onClick={() => onForgetOne({ part: 'app', key: app.key, kind: app.kind })}
+                  >
+                    Forget
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {appTotal > apps.length ? (
+              <p className="mt-1 text-[12px] leading-[18px] text-fg-muted">
+                The {apps.length} that you open most, of {appTotal}.
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+      <div>
+        <h3 className="mb-1 text-[12px] font-semibold text-fg-muted">
+          Folders that hold the files that you open
+        </h3>
+        {folders.length === 0 ? (
+          <p className="text-[13px] leading-5 text-fg-muted">
+            No folder has been counted yet. Folders of your documents, desktop, downloads and
+            pictures are counted when Beekeeper opens or shows a file in them.
+          </p>
+        ) : (
+          <>
+            <ul aria-label="Folders that you use" className="flex flex-col gap-1.5">
+              {folders.map((folder) => (
+                <li
+                  key={folderIdOf(folder)}
+                  className="flex items-start gap-3 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]"
+                >
+                  <span className="min-w-0 flex-1">
+                    <Plain>{pathInWords(folder.root, folder.parts)}</Plain>:{' '}
+                    {timesInWords(folder.count)}, last{' '}
+                    <time dateTime={isoOf(folder.last)}>{howLongAgo(folder.last, now)}</time>.
+                  </span>
+                  <Button
+                    size="sm"
+                    aria-label={`Forget the count of ${pathInWords(folder.root, folder.parts)}`}
+                    disabled={disabled}
+                    onClick={() =>
+                      onForgetOne({ part: 'folder', root: folder.root, parts: [...folder.parts] })
+                    }
+                  >
+                    Forget
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {folderTotal > folders.length ? (
+              <p className="mt-1 text-[12px] leading-[18px] text-fg-muted">
+                The {folders.length} that you use most, of {folderTotal}.
+              </p>
+            ) : null}
+          </>
+        )}
+      </div>
+      <div>
+        <InlineConfirm
+          label="Forget what Beekeeper counted"
+          icon="trash-can"
+          question="Forget the counts of your apps and folders? This cannot be undone."
+          confirmLabel="Forget"
+          disabled={disabled || (appTotal === 0 && folderTotal === 0)}
+          onConfirm={onForgetAll}
+        />
+      </div>
+    </>
   );
 }

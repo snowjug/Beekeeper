@@ -8,11 +8,12 @@ import type { LearnedService } from './service';
 
 export interface LearnedHandlerDeps {
   router: Pick<IpcRouter, 'handle'>;
-  service: Pick<LearnedService, 'view' | 'forget' | 'startFresh'>;
+  service: Pick<LearnedService, 'view' | 'forget' | 'forgetItem' | 'startFresh'>;
 }
 
 export function registerLearnedHandlers({ router, service }: LearnedHandlerDeps): void {
   router.handle('learned:view', () => service.view());
   router.handle('learned:forget', ({ what }) => service.forget(what));
+  router.handle('learned:forgetItem', (item) => service.forgetItem(item));
   router.handle('learned:startFresh', () => service.startFresh());
 }

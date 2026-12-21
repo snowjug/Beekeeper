@@ -8,6 +8,8 @@ export const LEARNED_INVOKE = {
   'learned:view': ['settings'],
   /** Forgets part of it, or all of it, once the user confirmed. */
   'learned:forget': ['settings'],
+  /** Forgets one app or one folder that is counted. */
+  'learned:forgetItem': ['settings'],
   /** For a document that cannot be opened or is damaged: the old files are put aside (never deleted) and it begins again. */
   'learned:startFresh': ['settings'],
 } as const satisfies Record<string, Roles>;

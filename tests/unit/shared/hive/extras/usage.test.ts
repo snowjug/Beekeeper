@@ -1,0 +1,408 @@
+import { describe, expect, it } from 'vitest';
+import { emptyLearned, LearnedFileSchema } from '@shared/hive/extras/learned';
+import {
+  appIdOf,
+  cleanName,
+  cleanQuery,
+  folderIdOf,
+  hasUsage,
+  noUsage,
+  USAGE_LIMITS,
+  usageViewOf,
+  usesOf,
+  withAppOpened,
+  withChoice,
+  withFolderUsed,
+  withoutApp,
+  withoutFolder,
+  type UsageParts,
+} from '@shared/hive/extras/usage';
+import { property, type Random } from '../../../support/property';
+
+const NOW = 1_800_000_000_000;
+const CODE = { key: 'visual studio code', name: 'Visual Studio Code', kind: 'shortcut' };
+
+function opened(parts: UsageParts, app = CODE, at = NOW): UsageParts {
+  const next = withAppOpened(parts, app, at);
+  if (next === null) throw new Error('not counted');
+  return next;
+}
+
+describe('cleanName: a name that a program, a shortcut or a folder chose', () => {
+  it.each([
+    ['Visual Studio Code', 'Visual Studio Code'],
+    ['  Visual   Studio\tCode  ', 'Visual Studio Code'],
+    ['\uFF36isual Studio', 'Visual Studio'],
+    ['Edge\u200B', 'Edge'],
+    ['Notepad++', 'Notepad++'],
+    [
+      '\u0915\u0949\u0932\u0915\u0941\u0932\u0947\u091F\u0930',
+      '\u0915\u0949\u0932\u0915\u0941\u0932\u0947\u091F\u0930',
+    ],
+  ])('keeps %j as it is shown: %j', (raw, shown) => {
+    expect(cleanName(raw, 80)).toBe(shown);
+  });
+
+  it('writes a separator of lines as a blank, and takes a control character that is not seen out, as a person reads the name', () => {
+    expect(cleanName('a\u2028b', 80)).toBe('a b');
+    expect(cleanName('a\u0001b', 80)).toBe('ab');
+  });
+
+  it.each([
+    ['nothing', ''],
+    ['only blanks', '   \t '],
+    ['a name that is too long, which is not cut', 'x'.repeat(81)],
+    ['a password with its value', 'password=hunter2'],
+    ['the shape of a token', 'sk-' + 'abcdefghijklmnopqrstuvwxyz' + '0123'],
+  ])('refuses %s', (_why, raw) => {
+    expect(cleanName(raw, 80)).toBeNull();
+  });
+
+  it('counts a character outside the first plane as one, as a person does', () => {
+    expect(cleanName('\u{1F41D}'.repeat(80), 80)).not.toBeNull();
+    expect(cleanName('\u{1F41D}'.repeat(81), 80)).toBeNull();
+  });
+
+  property('is its own fixed point: what it gives is what it gives again', (random: Random) => {
+    const text = random.text(0, 100);
+    const once = cleanName(text, 80);
+    if (once !== null) expect(cleanName(once, 80)).toBe(once);
+  });
+});
+
+describe('cleanQuery: the words that the user said when they chose an app', () => {
+  it.each([
+    ['code', 'code'],
+    ['VS Code', 'vs code'],
+    ['c++', 'c++'],
+    ['visual studio', 'visual studio'],
+  ])('keeps %j as %j', (raw, kept) => {
+    expect(cleanQuery(raw)).toBe(kept);
+  });
+
+  it.each([
+    ['a sentence with punctuation', 'open my secret project, please!'],
+    ['a path', 'C:\\Users\\me\\x'],
+    ['more than thirty characters', 'a'.repeat(31)],
+    ['a link', 'http://example.com'],
+    ['a password', 'password hunter2'],
+    ['nothing', ''],
+  ])('refuses %s', (_why, raw) => {
+    expect(cleanQuery(raw)).toBeNull();
+  });
+});
+
+describe('withAppOpened: an app that was opened', () => {
+  it('counts it once, and again, with the first time kept and the last time moved', () => {
+    const once = opened(noUsage());
+    const twice = opened(once, CODE, NOW + 5_000);
+    expect(twice.apps).toEqual([
+      {
+        key: 'visual studio code',
+        name: 'Visual Studio Code',
+        kind: 'shortcut',
+        count: 2,
+        first: NOW,
+        last: NOW + 5_000,
+      },
+    ]);
+  });
+
+  it('puts the app that was used last first, and counts a shortcut and a packaged app of one name as two apps', () => {
+    let parts = opened(noUsage(), { key: 'notes', name: 'Notes', kind: 'shortcut' }, NOW);
+    parts = opened(parts, { key: 'notes', name: 'Notes', kind: 'uwp' }, NOW + 1);
+    parts = opened(parts, { key: 'notes', name: 'Notes', kind: 'shortcut' }, NOW + 2);
+    expect(parts.apps.map((app) => [app.kind, app.count])).toEqual([
+      ['shortcut', 2],
+      ['uwp', 1],
+    ]);
+  });
+
+  it('does not count a name that may not be kept, a kind that is none, or a moment that is none, and leaves the counters as they were', () => {
+    const parts = opened(noUsage());
+    const before = JSON.stringify(parts);
+    expect(withAppOpened(parts, { ...CODE, name: 'x'.repeat(200) }, NOW)).toBeNull();
+    expect(withAppOpened(parts, { ...CODE, key: '' }, NOW)).toBeNull();
+    expect(withAppOpened(parts, { ...CODE, name: 'api_key: abcdefghijklmnop' }, NOW)).toBeNull();
+    expect(withAppOpened(parts, { ...CODE, kind: 'constructor' }, NOW)).toBeNull();
+    expect(withAppOpened(parts, CODE, Number.NaN)).toBeNull();
+    expect(JSON.stringify(parts)).toBe(before);
+  });
+
+  it('stores the name as it is shown: what is hidden is gone', () => {
+    const parts = opened(noUsage(), { key: 'edge', name: 'Edge\u202E', kind: 'shortcut' });
+    expect(parts.apps[0]?.name).toBe('Edge');
+  });
+
+  it('saturates the counter, and never goes past it', () => {
+    let parts = opened(noUsage());
+    parts = { ...parts, apps: parts.apps.map((app) => ({ ...app, count: USAGE_LIMITS.count })) };
+    expect(opened(parts).apps[0]?.count).toBe(USAGE_LIMITS.count);
+  });
+
+  it('keeps only so many apps, and drops the one that was used least (and of those, the one that was used longest ago), never the one that was just used', () => {
+    // App 0 is used twice, and longer ago than all of the others: it is not the one that goes, for it is not the one that was used least.
+    let parts = opened(noUsage(), { key: 'app 0', name: 'App 0', kind: 'shortcut' }, NOW - 1);
+    for (let n = 0; n < USAGE_LIMITS.apps; n += 1) {
+      parts = opened(parts, { key: `app ${n}`, name: `App ${n}`, kind: 'shortcut' }, NOW + n);
+    }
+    parts = opened(parts, { key: 'new app', name: 'New app', kind: 'shortcut' }, NOW + 2_000);
+    expect(parts.apps).toHaveLength(USAGE_LIMITS.apps);
+    expect(parts.apps[0]?.key).toBe('new app');
+    expect(parts.apps.some((app) => app.key === 'app 0')).toBe(true);
+    // Of those that were used once, the one that was used longest ago is gone: App 1.
+    expect(parts.apps.some((app) => app.key === 'app 1')).toBe(false);
+    expect(parts.apps.some((app) => app.key === 'app 2')).toBe(true);
+  });
+});
+
+describe('the words that an app was picked for go with the app', () => {
+  it('are dropped when the app that they name is no longer counted, and only then', () => {
+    let parts = noUsage();
+    for (let n = 0; n < USAGE_LIMITS.apps; n += 1) {
+      parts = opened(parts, { key: `app ${n}`, name: `App ${n}`, kind: 'shortcut' }, NOW + n);
+      parts = opened(parts, { key: `app ${n}`, name: `App ${n}`, kind: 'shortcut' }, NOW + n);
+    }
+    parts = withChoice(parts, 'words', { key: 'app 0', kind: 'shortcut' }, NOW) as UsageParts;
+    parts = withChoice(parts, 'words', { key: 'app 5', kind: 'shortcut' }, NOW) as UsageParts;
+    // A new app takes the place of the one that was used least and longest ago: app 0.
+    parts = opened(parts, { key: 'new app', name: 'New app', kind: 'shortcut' }, NOW + 10_000);
+    expect(parts.apps.some((app) => app.key === 'app 0')).toBe(false);
+    expect(parts.choices.map((choice) => choice.key)).toEqual(['app 5']);
+  });
+
+  it('are shown with the apps that are shown, the most often picked first', () => {
+    let parts = opened(noUsage());
+    parts = withChoice(parts, 'vs', CODE, NOW) as UsageParts;
+    parts = withChoice(parts, 'code', CODE, NOW + 1) as UsageParts;
+    parts = withChoice(parts, 'code', CODE, NOW + 2) as UsageParts;
+    parts = withChoice(
+      parts,
+      'orphan',
+      { key: 'not counted', kind: 'shortcut' },
+      NOW,
+    ) as UsageParts;
+    expect(usageViewOf(parts).choices.map((choice) => [choice.query, choice.count])).toEqual([
+      ['code', 2],
+      ['vs', 1],
+    ]);
+  });
+});
+
+describe('withChoice: an app that was chosen when Beekeeper asked which one was meant', () => {
+  it('counts the words and the app together, and the same pair again', () => {
+    let parts = withChoice(noUsage(), 'Code', CODE, NOW) as UsageParts;
+    parts = withChoice(parts, 'code', CODE, NOW + 1) as UsageParts;
+    parts = withChoice(
+      parts,
+      'code',
+      { key: 'visual studio', kind: 'shortcut' },
+      NOW + 2,
+    ) as UsageParts;
+    expect(parts.choices.map((choice) => [choice.query, choice.key, choice.count])).toEqual([
+      ['code', 'visual studio', 1],
+      ['code', 'visual studio code', 2],
+    ]);
+  });
+
+  it('does not count words that are no words of an app, or an app that may not be kept', () => {
+    expect(withChoice(noUsage(), 'open my secret project, please', CODE, NOW)).toBeNull();
+    expect(
+      withChoice(noUsage(), 'code', { key: 'x'.repeat(200), kind: 'shortcut' }, NOW),
+    ).toBeNull();
+    expect(withChoice(noUsage(), 'code', { key: 'a', kind: 'nothing' }, NOW)).toBeNull();
+  });
+
+  it('keeps only so many pairs', () => {
+    let parts = noUsage();
+    for (let n = 0; n < USAGE_LIMITS.choices + 10; n += 1) {
+      parts = withChoice(parts, `word${n}`, CODE, NOW + n) as UsageParts;
+    }
+    expect(parts.choices).toHaveLength(USAGE_LIMITS.choices);
+    expect(parts.choices[0]?.query).toBe(`word${USAGE_LIMITS.choices + 9}`);
+  });
+});
+
+describe('withFolderUsed: a folder of the user\u2019s documents', () => {
+  const ACME = { root: 'documents', parts: ['Clients', 'Acme'] };
+
+  it('counts it below its place, and again', () => {
+    let parts = withFolderUsed(noUsage(), ACME, NOW) as UsageParts;
+    parts = withFolderUsed(parts, ACME, NOW + 1) as UsageParts;
+    expect(parts.folders).toEqual([
+      { root: 'documents', parts: ['Clients', 'Acme'], count: 2, last: NOW + 1 },
+    ]);
+  });
+
+  it('counts a folder once whatever the case of its names is, as Windows does, and shows the case that was used last', () => {
+    let parts = withFolderUsed(noUsage(), ACME, NOW) as UsageParts;
+    parts = withFolderUsed(
+      parts,
+      { root: 'documents', parts: ['clients', 'ACME'] },
+      NOW + 1,
+    ) as UsageParts;
+    expect(parts.folders).toEqual([
+      { root: 'documents', parts: ['clients', 'ACME'], count: 2, last: NOW + 1 },
+    ]);
+    // Another place is another folder, and so is another name.
+    parts = withFolderUsed(
+      parts,
+      { root: 'desktop', parts: ['clients', 'ACME'] },
+      NOW + 2,
+    ) as UsageParts;
+    parts = withFolderUsed(
+      parts,
+      { root: 'documents', parts: ['clients', 'Acme 2'] },
+      NOW + 3,
+    ) as UsageParts;
+    expect(parts.folders).toHaveLength(3);
+  });
+
+  it('counts a folder that is deeper than the bound as its ancestor at the bound', () => {
+    const deep = ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h'];
+    const parts = withFolderUsed(noUsage(), { root: 'desktop', parts: deep }, NOW) as UsageParts;
+    expect(parts.folders[0]?.parts).toEqual(['a', 'b', 'c', 'd', 'e', 'f']);
+  });
+
+  it('does not count a place that is none, a path with nothing below the place, or a name that may not be kept', () => {
+    expect(withFolderUsed(noUsage(), { root: 'system32', parts: ['x'] }, NOW)).toBeNull();
+    expect(withFolderUsed(noUsage(), { root: 'documents', parts: [] }, NOW)).toBeNull();
+    expect(
+      withFolderUsed(noUsage(), { root: 'documents', parts: ['ok', 'password=hunter2'] }, NOW),
+    ).toBeNull();
+    expect(
+      withFolderUsed(noUsage(), { root: 'documents', parts: ['x'.repeat(61)] }, NOW),
+    ).toBeNull();
+  });
+
+  it('keeps only so many folders', () => {
+    let parts = noUsage();
+    for (let n = 0; n < USAGE_LIMITS.folders + 5; n += 1) {
+      parts = withFolderUsed(parts, { root: 'documents', parts: [`p${n}`] }, NOW + n) as UsageParts;
+    }
+    expect(parts.folders).toHaveLength(USAGE_LIMITS.folders);
+  });
+});
+
+describe('forgetting one thing that is counted', () => {
+  it('takes an app, and the choices that named it, and says null when it was not counted', () => {
+    let parts = opened(noUsage());
+    parts = withChoice(parts, 'code', CODE, NOW) as UsageParts;
+    parts = opened(parts, { key: 'notes', name: 'Notes', kind: 'shortcut' });
+    const left = withoutApp(parts, CODE) as UsageParts;
+    expect(left.apps.map((app) => app.key)).toEqual(['notes']);
+    expect(left.choices).toEqual([]);
+    expect(withoutApp(left, CODE)).toBeNull();
+    expect(withoutApp(parts, { key: 'visual studio code', kind: 'uwp' })).toBeNull();
+  });
+
+  it('takes a folder, and says null when it was not counted', () => {
+    const parts = withFolderUsed(noUsage(), { root: 'documents', parts: ['A'] }, NOW) as UsageParts;
+    expect(withoutFolder(parts, { root: 'documents', parts: ['A'] })?.folders).toEqual([]);
+    expect(withoutFolder(parts, { root: 'documents', parts: ['B'] })).toBeNull();
+    // The name of a folder is the same name in another case.
+    expect(withoutFolder(parts, { root: 'documents', parts: ['a'] })?.folders).toEqual([]);
+    expect(withoutFolder(parts, { root: 'desktop', parts: ['A'] })).toBeNull();
+  });
+});
+
+describe('what a window is shown of the counters', () => {
+  it('shows the most used first, and only so many of them, and how many there are', () => {
+    let parts = noUsage();
+    for (let n = 0; n < 40; n += 1) {
+      for (let times = 0; times <= n; times += 1) {
+        parts = opened(
+          parts,
+          { key: `app ${n}`, name: `App ${n}`, kind: 'shortcut' },
+          NOW + n * 100 + times,
+        );
+      }
+    }
+    const view = usageViewOf(parts);
+    expect(view.apps).toHaveLength(USAGE_LIMITS.shown);
+    expect(view.apps[0]?.key).toBe('app 39');
+    expect(view.appTotal).toBe(40);
+    expect(view.folderTotal).toBe(0);
+    expect(hasUsage(parts)).toBe(true);
+    expect(hasUsage(noUsage())).toBe(false);
+  });
+
+  it('puts the uses of the apps in a map by their kind and key', () => {
+    const parts = opened(opened(noUsage()));
+    expect(usesOf(parts).get(appIdOf(CODE as never))).toBe(2);
+  });
+});
+
+describe('the learned document with its counters', () => {
+  it('reads a document that was written before the counters, with nothing counted', () => {
+    const old = { version: 1, outcomes: [] };
+    expect(LearnedFileSchema.parse(old)).toEqual(emptyLearned());
+  });
+
+  it('refuses a name that was not cleaned, two counters of one thing, and more counters than are kept', () => {
+    const app = opened(noUsage()).apps[0];
+    if (app === undefined) throw new Error('no app');
+    const parse = (changes: object) =>
+      LearnedFileSchema.safeParse({ ...emptyLearned(), ...changes }).success;
+    expect(parse({ apps: [app] })).toBe(true);
+    expect(parse({ apps: [{ ...app, name: ' Visual Studio Code' }] })).toBe(false);
+    expect(parse({ apps: [{ ...app, name: 'a\u0001b' }] })).toBe(false);
+    expect(parse({ apps: [app, app] })).toBe(false);
+    expect(parse({ apps: [{ ...app, extra: true }] })).toBe(false);
+    expect(parse({ apps: [{ ...app, count: 0 }] })).toBe(false);
+    expect(parse({ apps: [{ ...app, count: USAGE_LIMITS.count + 1 }] })).toBe(false);
+    expect(
+      parse({
+        apps: Array.from({ length: USAGE_LIMITS.apps + 1 }, (_, n) => ({ ...app, key: `k${n}` })),
+      }),
+    ).toBe(false);
+    expect(parse({ folders: [{ root: 'documents', parts: ['a'], count: 1, last: 1 }] })).toBe(true);
+    expect(parse({ folders: [{ root: 'c:', parts: ['a'], count: 1, last: 1 }] })).toBe(false);
+    expect(parse({ folders: [{ root: 'documents', parts: [], count: 1, last: 1 }] })).toBe(false);
+    expect(
+      parse({
+        folders: [
+          { root: 'documents', parts: ['a', 'b', 'c', 'd', 'e', 'f', 'g'], count: 1, last: 1 },
+        ],
+      }),
+    ).toBe(false);
+    expect(
+      parse({
+        choices: [{ query: 'open the secret door', key: 'k', kind: 'shortcut', count: 1, last: 1 }],
+      }),
+    ).toBe(false);
+  });
+
+  property(
+    'stays a document that the file reads, whatever is counted in whatever order',
+    (random: Random) => {
+      let parts = noUsage();
+      const names = ['Code', 'Notes', 'Edge', 'Paint', 'x'.repeat(90), 'password=1', 'App \u202E1'];
+      for (let step = 0; step < random.int(1, 60); step += 1) {
+        const name = random.pick(names);
+        const at = NOW + step;
+        const kind = random.pick(['shortcut', 'uwp', 'builtin', 'bogus']);
+        const choice = random.int(0, 2);
+        const next =
+          choice === 0
+            ? withAppOpened(parts, { key: name.toLowerCase(), name, kind }, at)
+            : choice === 1
+              ? withChoice(
+                  parts,
+                  random.pick(['code', 'edit', 'a sentence, with commas']),
+                  { key: name.toLowerCase(), kind },
+                  at,
+                )
+              : withFolderUsed(
+                  parts,
+                  { root: random.pick(['documents', 'pictures', 'nope']), parts: [name, 'x'] },
+                  at,
+                );
+        if (next !== null) parts = next;
+        expect(LearnedFileSchema.safeParse({ ...emptyLearned(), ...parts }).success).toBe(true);
+      }
+      expect(parts.apps.length).toBeLessThanOrEqual(USAGE_LIMITS.apps);
+      expect(new Set(parts.folders.map(folderIdOf)).size).toBe(parts.folders.length);
+    },
+  );
+});

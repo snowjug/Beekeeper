@@ -10,6 +10,7 @@ import {
   type LearnedFile,
   type Outcome,
 } from '@shared/hive/extras/learned';
+import { USAGE_LIMITS } from '@shared/hive/extras/usage';
 import { property, type Random } from '../../../support/property';
 
 function outcome(n: number, changes: Partial<Outcome> = {}): Outcome {
@@ -71,6 +72,79 @@ describe('LearnedFileSchema: the document', () => {
     ).toBe(false);
     const many = Array.from({ length: LEARNED_LIMITS.outcomes + 1 }, (_, n) => outcome(n));
     expect(LearnedFileSchema.safeParse({ ...emptyLearned(), outcomes: many }).success).toBe(false);
+  });
+});
+
+describe('LearnedFileSchema: counters of use (ME-05)', () => {
+  it('reads a document that was written before the counters were, as one with no counters', () => {
+    const older = LearnedFileSchema.safeParse({ version: 1, outcomes: [outcome(1)] });
+    expect(older.success).toBe(true);
+    expect(older.success && [older.data.apps, older.data.choices, older.data.folders]).toEqual([
+      [],
+      [],
+      [],
+    ]);
+  });
+
+  it('refuses two counters of one app, one pair or one folder (in another case), and a counter that is not one that may be kept', () => {
+    const app = { key: 'notes', name: 'Notes', kind: 'shortcut', count: 1, first: 1, last: 1 };
+    const folder = { root: 'documents', parts: ['Clients'], count: 1, last: 1 };
+    const parse = (changes: object) =>
+      LearnedFileSchema.safeParse({ ...emptyLearned(), ...changes }).success;
+    expect(parse({ apps: [app], folders: [folder] })).toBe(true);
+    expect(parse({ apps: [app, app] })).toBe(false);
+    expect(parse({ folders: [folder, { ...folder, parts: ['clients'] }] })).toBe(false);
+    expect(parse({ apps: [{ ...app, name: 'password=hunter2' }] })).toBe(false);
+    expect(parse({ apps: [{ ...app, path: 'C:\\Users\\Me\\notes.lnk' }] })).toBe(false);
+    expect(parse({ folders: [{ ...folder, root: 'C:\\Users' }] })).toBe(false);
+  });
+
+  it('holds, in the worst case that the schema allows, less than the sealed file may hold', () => {
+    const wide = (length: number): string => '\u{1F600}'.repeat(length);
+    const worst = {
+      version: 1,
+      outcomes: Array.from({ length: LEARNED_LIMITS.outcomes }, (_, n) => ({
+        ...outcome(n, { id: `${'a'.repeat(70)}${String(n).padStart(10, '0')}` }),
+        kinds: Array.from(
+          { length: LEARNED_LIMITS.kinds },
+          (_k, k) => `${'a'.repeat(23)}${'abcd'[k] ?? 'a'}`,
+        ),
+        tools: Array.from({ length: LEARNED_LIMITS.tools }, (_t, t) => `${'a'.repeat(39)}${t}`),
+        at: Number.MAX_SAFE_INTEGER,
+        steps: 99,
+        problems: 99,
+        seconds: 3600,
+      })),
+      apps: Array.from({ length: USAGE_LIMITS.apps }, (_, n) => ({
+        key: `${wide(USAGE_LIMITS.name - 4)}${String(n).padStart(4, '0')}`,
+        name: `${wide(USAGE_LIMITS.name - 4)}${String(n).padStart(4, '0')}`,
+        kind: 'builtin',
+        count: USAGE_LIMITS.count,
+        first: Number.MAX_SAFE_INTEGER,
+        last: Number.MAX_SAFE_INTEGER,
+      })),
+      choices: Array.from({ length: USAGE_LIMITS.choices }, (_, n) => ({
+        query: `${'a'.repeat(USAGE_LIMITS.query - 3)}${String(n).padStart(3, '0')}`,
+        key: `${wide(USAGE_LIMITS.name - 4)}${String(n).padStart(4, '0')}`,
+        kind: 'builtin',
+        count: USAGE_LIMITS.count,
+        last: Number.MAX_SAFE_INTEGER,
+      })),
+      folders: Array.from({ length: USAGE_LIMITS.folders }, (_, n) => ({
+        root: 'documents',
+        parts: Array.from(
+          { length: USAGE_LIMITS.depth },
+          (_p, p) => `${wide(USAGE_LIMITS.part - 4)}${String(n).padStart(3, '0')}${p}`,
+        ),
+        count: USAGE_LIMITS.count,
+        last: Number.MAX_SAFE_INTEGER,
+      })),
+    };
+    const read = LearnedFileSchema.safeParse(worst);
+    expect(read.success, read.success ? '' : JSON.stringify(read.error.issues.slice(0, 3))).toBe(
+      true,
+    );
+    expect(Buffer.byteLength(JSON.stringify(worst))).toBeLessThan(LEARNED_LIMITS.fileBytes);
   });
 });
 

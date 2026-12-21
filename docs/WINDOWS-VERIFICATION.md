@@ -1158,6 +1158,32 @@ of that file against the real file system of Windows and lists the manual check 
 8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-04 (the key is sealed by Windows and opened again after a restart; nothing is kept in a private session): do it
    as its text says.
 
+### ME-05: Remember project locations and frequently used applications
+
+What is built: while **Learn from how I use Beekeeper** (Settings > Memory) is on, Beekeeper counts the apps that you ask the bar to open, the words that you said when it asked "Which one did you mean?" together
+with the app that you pressed, and the folders of your Documents, Desktop, Downloads and Pictures that hold the files that it opens or shows. The counts are kept in the same sealed file as ME-04
+(`%APPDATA%\Beekeeper\learned`) and are listed in Settings > Memory, where every app and folder has a **Forget** button and **Forget what Beekeeper counted** forgets them all. They are used for one thing: when
+Beekeeper asks which app you meant, the app that you opened most (at least twice) is listed first, and the order of the rest is kept. Nothing is chosen or opened for you, a task of the Queen neither counts an app
+nor gets its choices in another order, and the folders are only listed. `npm run verify:windows` runs two checks of the file against the real file system of Windows and lists the manual check of step 10 under
+"Manual checks".
+
+1. With the switch off, say `open notepad`. Settings > Memory lists no app until you press **Show what was learned**, and then lists none.
+2. Turn the switch on. Say `open notepad` three times, closing Notepad between. "Apps that you open" says "Notepad: 3 times, last just now."
+3. Say `open micro` (or the first letters of two apps of this PC that begin alike). The card "Which one did you mean?" lists them. Press the one that is not first, and say the same words and press it again, three times
+   in all. The list now says "Picked when you said "micro": 3 times" under that app, and the next time that you say `open micro` the card asks again with that app first. Write down the order that it gave.
+4. With the Queen on (Settings > AI), ask for a task that opens an app (`open the calculator, and then notepad`): the counts of the list do not change. If the task asks which app you meant, the buttons are in the order that
+   Windows search gave, and not in the order of what you use.
+5. Switch **Look for files and folders** on in Settings > Tools. Say `find budget` (or the name of a file that is in a folder of your Documents) and then `open 1`. "Folders that hold the files that you open" lists
+   "Documents › the folder: once". Do the same for a file of your Downloads, and say `show 1 in explorer` for one on your Desktop. If your Documents folder is kept on OneDrive or on a network share, the words are the
+   same: OneDrive is not in them, and nothing on the page begins with `C:\Users`.
+6. Open a file of a drive that is not one of those places (a USB stick, or `D:\`) in the same way: no folder is counted.
+7. Press **Forget** by one app: its row, and the words that it was picked for, are gone, and the others are not. Press **Forget what Beekeeper counted**: it asks first, and after the yes both lists are empty. The list of how
+   tasks ended is not changed.
+8. Start a private session (Settings > Guardian), open an app and a file: nothing is counted, and every **Forget** button is off, with the notice. End the session: what happened in it is not counted either.
+9. Open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: it is bytes, and no name of an app or of a folder is in it. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the name of the app and of the
+   folder: they are not there. The history of the bar does not say what was counted either.
+10. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-05 (the folders are found where Windows keeps them, on OneDrive or on a share too): do it as its text says.
+
 ### ME-08: Contextual memory retrieval during execution
 
 Needs what the Queen needs (see "HiveDrive: tasks of the Queen"): a model that can use tools, and **Plan tasks** on.

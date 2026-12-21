@@ -19,6 +19,8 @@ import { learnedCodec } from './codec';
 import { registerLearnedHandlers } from './handlers';
 import { OutcomeRecorder } from './recorder';
 import { LearnedService } from './service';
+import type { UsageService } from '../usage/ports';
+import { UsageCounters, type NamedFolder } from '../usage/service';
 import type { TaskView } from '@shared/hive/task';
 
 export interface LearnedDeps {
@@ -34,6 +36,8 @@ export interface LearnedDeps {
   changed: (view: LearnedView) => void;
   /** The names of the tools that the Queen's toolbox knows now. */
   toolNames: () => readonly string[];
+  /** The places where the user keeps their documents, with their names, as Windows says where they are now: a folder is counted only below one of them. */
+  places: () => readonly NamedFolder[];
   logger: Logger;
   /** The files that it is kept in, where a test puts its own in place of the folder `dir` of the disk. */
   files?: MemoryFiles;
@@ -44,6 +48,8 @@ export interface LearnedDeps {
 
 export interface Learned {
   service: LearnedService;
+  /** What the commands and the file port count with and put choices in order by. */
+  usage: UsageService;
   /** Starts to watch the tasks of the Queen: `TaskManager.onChange` is the one that is given. */
   watch: (source: {
     onChange: (listener: (view: TaskView, info: TaskViewInfo) => void) => unknown;
@@ -72,6 +78,12 @@ export function createLearned(deps: LearnedDeps): Learned {
     changed: () => deps.changed(service.view()),
   });
   const service = new LearnedService(store);
+  const usage = new UsageCounters({
+    store,
+    places: deps.places,
+    logger: deps.logger,
+    ...(deps.now === undefined ? {} : { now: deps.now }),
+  });
   const recorder = new OutcomeRecorder({
     record: (outcome, ticket) => service.recordOutcome(outcome, ticket),
     ticket: () => service.ticket(),
@@ -81,6 +93,7 @@ export function createLearned(deps: LearnedDeps): Learned {
   });
   return {
     service,
+    usage,
     watch: (source) => {
       source.onChange(recorder.onTask);
     },

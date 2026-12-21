@@ -1,0 +1,138 @@
+import { win32 } from 'node:path';
+import { failureForLog } from '@shared/failure';
+import {
+  appIdOf,
+  FOLDER_ROOTS,
+  usesOf,
+  withAppOpened,
+  withChoice,
+  withFolderUsed,
+  type FolderRoot,
+} from '@shared/hive/extras/usage';
+import { usageOf, type LearnedFile } from '@shared/hive/extras/learned';
+import type { Logger } from '@shared/logger';
+import type { SealedStore } from '../sealed/store';
+import type { CountedApp, UsageService } from './ports';
+
+/** A place of the user's documents, with its name: a folder is kept below the name, and never with the path of the user's profile. */
+export interface NamedFolder {
+  root: FolderRoot;
+  path: string;
+}
+
+export interface UsageCountersDeps {
+  store: SealedStore<LearnedFile>;
+  /** The places of the documents, as Windows says where they are now. */
+  places: () => readonly NamedFolder[];
+  logger: Logger;
+  now?: () => number;
+}
+
+/** An app that was opened once is not put before another: it takes more than that to be what the user opens. */
+const MOST_USED_FROM = 2;
+
+/** Where a folder is below one of the places of the documents, or null when it is none of them or is one of them. */
+export function placeOf(
+  folder: string,
+  places: readonly NamedFolder[],
+): { root: FolderRoot; parts: string[] } | null {
+  if (!win32.isAbsolute(folder)) return null;
+  let best: { root: FolderRoot; parts: string[] } | null = null;
+  for (const place of places) {
+    if (!FOLDER_ROOTS.includes(place.root) || !win32.isAbsolute(place.path)) continue;
+    const below = win32.relative(place.path, folder);
+    // Another drive, a folder beside the place, or the place itself: none is a folder below it.
+    if (below === '' || below.startsWith('..') || win32.isAbsolute(below)) continue;
+    const parts = below.split(win32.sep).filter((part) => part !== '');
+    if (parts.length === 0) continue;
+    // The deepest place wins, where one is inside another.
+    if (best === null || parts.length < best.parts.length) best = { root: place.root, parts };
+  }
+  return best;
+}
+
+/** The counters of use: what is counted goes into the learned document, under the rules of the store. */
+export class UsageCounters implements UsageService {
+  constructor(private readonly deps: UsageCountersDeps) {}
+
+  begin(): number {
+    return this.deps.store.epoch;
+  }
+
+  appOpened(
+    ticket: number,
+    app: { key: string; name: string; kind: string },
+    chosenFrom?: string,
+  ): void {
+    const now = this.deps.now?.() ?? Date.now();
+    this.count(
+      ticket,
+      (file) => {
+        let parts = usageOf(file);
+        const opened = withAppOpened(parts, app, now);
+        if (opened === null) return null;
+        parts = opened;
+        if (chosenFrom !== undefined) parts = withChoice(parts, chosenFrom, app, now) ?? parts;
+        return parts;
+      },
+      'An app that was opened could not be counted',
+    );
+  }
+
+  folderUsed(ticket: number, folder: string): void {
+    let place: ReturnType<typeof placeOf> = null;
+    try {
+      place = typeof folder === 'string' ? placeOf(folder, this.deps.places()) : null;
+    } catch (error) {
+      // What Windows cannot say where its places are counts nothing: a count is never a reason for what was opened to fail.
+      this.deps.logger.warn('A folder that was used could not be placed', failureForLog(error));
+    }
+    if (place === null) return;
+    const now = this.deps.now?.() ?? Date.now();
+    this.count(
+      ticket,
+      (file) => withFolderUsed(usageOf(file), place, now),
+      'A folder that was used could not be counted',
+    );
+  }
+
+  arrange<T extends { app: CountedApp }>(choices: readonly T[]): T[] {
+    try {
+      const view = this.deps.store.view();
+      if (!view.enabled || view.state !== 'ready') return [...choices];
+      const uses = usesOf(view.value);
+      const weight = (choice: T): number => {
+        const count = uses.get(appIdOf(choice.app)) ?? 0;
+        return count >= MOST_USED_FROM ? count : 0;
+      };
+      return choices
+        .map((choice, index) => ({ choice, index, weight: weight(choice) }))
+        .sort((a, b) => b.weight - a.weight || a.index - b.index)
+        .map(({ choice }) => choice);
+    } catch (error) {
+      // What cannot be read puts nothing in another order.
+      this.deps.logger.warn(
+        'The order of the choices could not be looked up',
+        failureForLog(error),
+      );
+      return [...choices];
+    }
+  }
+
+  private count(
+    ticket: number,
+    change: (file: LearnedFile) => ReturnType<typeof usageOf> | null,
+    failure: string,
+  ): void {
+    this.deps.store
+      .record((file) => {
+        const parts = change(file);
+        return parts === null
+          ? { kind: 'same', result: false }
+          : { kind: 'write', next: { ...file, ...parts }, result: true };
+      }, ticket)
+      .catch((error: unknown) => {
+        this.deps.logger.warn(failure, failureForLog(error));
+      });
+  }
+}

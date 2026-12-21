@@ -53,7 +53,7 @@ export function LearnedSection() {
       <SettingsGroup>
         <ToggleRow
           label="Learn from how I use Beekeeper"
-          description="Beekeeper keeps a short record of how each task ended: the kinds of work it did, how many steps, whether it worked and how long it took. It never keeps what you asked or what anything said, and none of it leaves this PC."
+          description="Beekeeper keeps a short record of how each task ended (the kinds of work, the steps, whether it worked and how long it took), counts how often you open each app, which app you pick when it asks which one you meant and which of your folders hold the files that it opens for you. It never keeps what you asked or what anything said, and none of it leaves this PC."
           checked={memory.learn}
           onChange={learn.change}
           below={learn.notice}

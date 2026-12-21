@@ -20,6 +20,7 @@ import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
+import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
 import { isTaskFinished } from '@shared/hive/task';
 import type { UpdateState } from '@shared/ipc/types';
 import { APP_ID } from '@shared/constants';
@@ -76,6 +77,7 @@ import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
 import { createLearned } from './hive/extras/learned/compose';
 import { holdQuitForStores } from './hive/extras/quit';
+import { withFolderCounting } from './hive/extras/usage/files';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
@@ -373,6 +375,15 @@ export function bootstrap(mainDir: string): AppContext {
     changed: (view) => windows.send('settings', 'learned:changed', view),
     // The Queen is made below: what her toolbox knows is asked when a task ends.
     toolNames: () => queen?.toolbox.names() ?? [],
+    // Where Windows keeps the documents of the user: a folder is counted only below one of these places, and is kept by the name of the place and never with the path of the profile.
+    places: () =>
+      FOLDER_ROOTS.flatMap((root) => {
+        try {
+          return [{ root, path: app.getPath(root) }];
+        } catch {
+          return [];
+        }
+      }),
     logger,
   });
   privateSession.onChange(() => learned.modeChanged());
@@ -544,6 +555,8 @@ export function bootstrap(mainDir: string): AppContext {
     timers,
     history,
     memory: memory.commands,
+    // The counters of how the user's apps are used (ME-05): what the user asks for in the bar is counted, and a question to them has the app that they open most often first.
+    usage: learned.usage,
     confirm: confirmations,
     ui: createUiBridge({
       windows,
@@ -784,7 +797,7 @@ export function bootstrap(mainDir: string): AppContext {
   // looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
   const drives = createLazyDrivePort();
   const diskFs = createDiskFileSystem(createLazyAttributesPort(), undefined, undefined, drives);
-  const filePort = createFilePort({
+  const filePortBase = createFilePort({
     fs: diskFs,
     roots: userFolders,
     protectedPaths: () => protectedRoots,
@@ -792,6 +805,8 @@ export function bootstrap(mainDir: string): AppContext {
     // File Explorer, with the file or the folder selected.
     revealPath: (path) => shell.showItemInFolder(path),
   });
+  // The folders that hold the files that are opened or shown are counted (ME-05, only while "Learn from how I use Beekeeper" is on): nothing that the port finds, opens or shows is changed by it.
+  const filePort = withFolderCounting(filePortBase, learned.usage);
   // The everyday tools of this PC: each has its switch in Settings > Tools and is off until the user turns it on. The commands of the bar get their
   // services, and the Queen her family of tools. What changes the files of the user (sorting a folder) writes down first what it will do, so that it can be put back: the record
   // is a document of the user data folder (kept in memory in a private session), and no file is replaced, copied or deleted by it.

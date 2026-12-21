@@ -7,13 +7,15 @@
  */
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { emptyLearned, type LearnedFile, type Outcome } from '@shared/hive/extras/learned';
+import { emptyLearned, usageOf, type LearnedFile, type Outcome } from '@shared/hive/extras/learned';
+import { silentLogger } from '@shared/logger';
 import { learnedCodec } from '@main/hive/extras/learned/codec';
 import { SealedFile } from '@main/hive/extras/sealed/file';
 import { SealedStore } from '@main/hive/extras/sealed/store';
+import { UsageCounters, type NamedFolder } from '@main/hive/extras/usage/service';
 import { createDiskMemoryFiles } from '@main/memory/diskFiles';
 import type { MemoryCipher } from '@main/memory/ports';
 import { manualCheck } from '../support/manual';
@@ -134,6 +136,82 @@ describe.skipIf(!enabled)('what Beekeeper learned, on the real file system of Wi
     expect(aside, 'the folder that was put aside').toHaveLength(1);
     expect(storeOver(dir).view().state).toBe('absent');
   });
+
+  it('[ME-05] counts the apps, the choices and the folders of the documents of this PC, keeps them in the same two files, and reads them back with no name of theirs in clear', async () => {
+    const dir = join(scratch(), 'learned');
+    const store = storeOver(dir);
+    const documents = join(homedir(), 'Documents');
+    const places: NamedFolder[] = [{ root: 'documents', path: documents }];
+    const counters = new UsageCounters({
+      store,
+      places: () => places,
+      logger: silentLogger,
+      now: () => 1_700_000_000_000,
+    });
+    const code = { key: 'visual studio code', name: 'Visual Studio Code', kind: 'shortcut' };
+    for (let n = 0; n < 3; n += 1) counters.appOpened(counters.begin(), code, 'code');
+    const acme = join(documents, 'Clients', 'Acme');
+    counters.folderUsed(counters.begin(), acme);
+    // The same folder as another program writes it: the drive and the names in another case, and the other slash.
+    counters.folderUsed(counters.begin(), acme.toLowerCase().replaceAll('\\', '/'));
+    // The place itself, a folder of another drive's kind of place (the temporary folder), and what is not a path at all: none is counted.
+    counters.folderUsed(counters.begin(), documents);
+    counters.folderUsed(counters.begin(), join(tmpdir(), 'elsewhere'));
+    counters.folderUsed(counters.begin(), 'Clients\\Acme');
+    await store.idle();
+
+    expect(readdirSync(dir).sort(), 'what the folder holds').toEqual(['memory.bin', 'memory.key']);
+    const bin = readFileSync(join(dir, 'memory.bin'));
+    for (const word of ['Visual Studio Code', 'visual studio code', 'Acme', 'Clients']) {
+      expect(bin.includes(Buffer.from(word)), `"${word}" in clear`).toBe(false);
+    }
+    const again = storeOver(dir).view();
+    expect(again.state).toBe('ready');
+    const parts = usageOf(again.value);
+    expect(parts.apps).toMatchObject([{ key: 'visual studio code', count: 3 }]);
+    expect(parts.choices).toMatchObject([{ query: 'code', key: 'visual studio code', count: 3 }]);
+    expect(parts.folders).toHaveLength(1);
+    expect(parts.folders[0]).toMatchObject({ root: 'documents', count: 2 });
+    expect(parts.folders[0]?.parts.map((part) => part.toLowerCase())).toEqual(['clients', 'acme']);
+    const names = [
+      ...parts.apps.flatMap((app) => [app.key, app.name]),
+      ...parts.folders.flatMap((one) => one.parts),
+    ];
+    expect(
+      names.filter((name) => /[\\/:]/.test(name)),
+      'a name that holds a path',
+    ).toEqual([]);
+  });
+
+  it('[ME-05] reads a document that was made before the counters were, and keeps what it holds when the first counter is added', async () => {
+    const dir = join(scratch(), 'learned');
+    const store = storeOver(dir);
+    // Written as the first version of the file did: no counters at all.
+    const older = { version: 1, outcomes: [outcome(1)] } as unknown as LearnedFile;
+    await fileOver(dir).commit(older);
+    expect(usageOf(storeOver(dir).view().value)).toEqual({ apps: [], choices: [], folders: [] });
+
+    const counters = new UsageCounters({ store, places: () => [], logger: silentLogger });
+    counters.appOpened(counters.begin(), { key: 'notes', name: 'Notes', kind: 'shortcut' });
+    await store.idle();
+    const again = storeOver(dir).view();
+    expect(again.value.outcomes.map((one) => one.id)).toEqual(['verify-task-0001']);
+    expect(usageOf(again.value).apps.map((one) => one.key)).toEqual(['notes']);
+  });
+
+  manualCheck(
+    '[ME-05] the folders of the documents are found where Windows keeps them, also when they are on OneDrive or on a share, and the apps are counted as they are opened',
+    {
+      steps: [
+        'In Settings > Memory switch "Learn from how I use Beekeeper" on. Say `open notepad` three times (close Notepad between), and look at "Apps that you open".',
+        'Say `open code` (or two or three letters that more than one app of this PC begins with): the card "Which one did you mean?" shows the apps. Press the app that is not first, and do it three times. The next time that you say the same words, it asks again and the app that you pressed is first.',
+        'Switch "Look for files and folders" on in Settings > Tools. Say `find budget` (or the name of a file that is in a folder of your Documents; for a PC whose Documents folder is kept on OneDrive or on a network share, one that is in it) and then `open 1`. Do the same for a file of your Downloads, and say `show 1 in explorer` for one that is on your Desktop.',
+        'Open a file of a drive that is not one of those places (a USB stick, or `D:\\`) through the bar, if it can be reached.',
+      ],
+      expected:
+        '"Notepad: 3 times" and the app that was pressed are listed; the folders of the three places are listed as "Documents \u203A ...", "Downloads \u203A ..." and "Desktop \u203A ..." (OneDrive is not in the words, and nothing begins with C:\\Users); the folder of the other drive is not listed.',
+    },
+  );
 
   manualCheck(
     '[ME-04] how a task ended is kept only when "Learn from how I use Beekeeper" is on, and the key is sealed by Windows (DPAPI)',

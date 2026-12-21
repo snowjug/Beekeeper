@@ -6,9 +6,20 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { LearnedView } from '@shared/hive/extras/learned';
 import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
+import { AssistantService } from '@main/assistant/assistantService';
+import { allCommands, createCommandEngine } from '@main/commands';
 import { createLearned, type Learned } from '@main/hive/extras/learned/compose';
+import { withFolderCounting } from '@main/hive/extras/usage/files';
+import type { FileSearchPort } from '@main/hive/tools/ports';
+import type { AppMatch } from '@main/system/types';
+import { SettingsSchema } from '@shared/settings';
 import type { SecretCipher } from '@main/services/secureKeys';
-import { createFakeLogger } from '../../../commands/helpers';
+import {
+  createFakeLogger,
+  createFakeServices,
+  createFakeSystem,
+  NOW,
+} from '../../../commands/helpers';
 import { buildQueen, call, done, text } from '../../tools/support/queenHarness';
 import { FakeFiles } from '../support/fakes';
 
@@ -64,6 +75,7 @@ function world(
     isPrivate: () => mode.isPrivate,
     changed: (view) => told.push(view),
     toolNames: () => built.queen.toolbox.names(),
+    places: () => [{ root: 'documents', path: 'C:\\Users\\Me\\Documents' }],
     logger,
     files,
     now: () => 1_800_000_000_000,
@@ -92,10 +104,11 @@ function world(
 }
 
 describe('what Beekeeper learns, put together', () => {
-  it('has the three channels of the page and no other', () => {
+  it('has the four channels of the page and no other', () => {
     world();
     expect([...electron.handlers.keys()].sort()).toEqual([
       'learned:forget',
+      'learned:forgetItem',
       'learned:startFresh',
       'learned:view',
     ]);
@@ -203,6 +216,7 @@ describe('what Beekeeper learns, put together', () => {
       for (const [channel, input] of [
         ['learned:view', undefined],
         ['learned:forget', { what: 'all', confirm: true }],
+        ['learned:forgetItem', { part: 'app', key: 'notes', kind: 'shortcut' }],
         ['learned:startFresh', { confirm: true }],
       ] as const) {
         await expect(ask(role, channel, input), `${role} ${channel}`).rejects.toThrow('Forbidden');
@@ -283,5 +297,239 @@ describe('what Beekeeper learns, put together', () => {
       ok: false,
       reason: 'invalid',
     });
+  });
+});
+
+function hit(name: string, score: number): AppMatch {
+  return {
+    app: { name, key: name.toLowerCase(), kind: 'shortcut', target: `C:\\Start\\${name}.lnk` },
+    score,
+  };
+}
+
+/** Three apps that come close to each other: the bar asks which one is meant. */
+const CLOSE: AppMatch[] = [
+  hit('Code Blocks', 0.8),
+  hit('Visual Studio', 0.79),
+  hit('Visual Studio Code', 0.78),
+];
+
+/** The bar as the application puts it together: the real engine and commands over a fake system, and the counters of what was learned. */
+function bar(learned: Learned) {
+  const launchApp = vi.fn(() => Promise.resolve());
+  const services = createFakeServices(allCommands, {
+    system: createFakeSystem({
+      findApps: (query) =>
+        Promise.resolve(
+          query === 'code'
+            ? CLOSE
+            : query === 'visual studio code'
+              ? [hit('Visual Studio Code', 1)]
+              : [],
+        ),
+      launchApp,
+    }),
+    usage: learned.usage,
+  });
+  const logger = createFakeLogger();
+  let counter = 0;
+  const service = new AssistantService({
+    engine: createCommandEngine({ modules: allCommands, logger }),
+    getServices: () => services,
+    getSettings: () => SettingsSchema.parse({}),
+    logger,
+    streamer: null,
+    emitStream: vi.fn(),
+    now: () => NOW,
+    newId: () => `card-${(counter += 1)}`,
+  });
+  const say = (words: string) => service.submit(words, 'text');
+  const buttons = (
+    result: Awaited<ReturnType<typeof say>>,
+  ): Array<{ label: string; text: string }> => {
+    const card = result.cards[0];
+    if (card?.kind !== 'status') return [];
+    return (card.actions ?? []).flatMap((action) =>
+      action.type === 'command' ? [{ label: action.label, text: action.text }] : [],
+    );
+  };
+  return { say, buttons, launchApp };
+}
+
+describe('what Beekeeper learns of the apps and the folders, put together', () => {
+  it('counts what the user asks the bar to open, and what they choose when it asks which one, and nothing while learning is off', async () => {
+    const off = world();
+    const offBar = bar(off.learned);
+    await offBar.say('open visual studio code');
+    await off.learned.idle();
+    expect(off.files.stored.size).toBe(0);
+    expect(await off.view()).toMatchObject({ usage: { appTotal: 0, folderTotal: 0 } });
+
+    const { mode, learned, view } = world();
+    mode.enabled = true;
+    const { say, buttons, launchApp } = bar(learned);
+    const asked = await say('open code');
+    expect(asked.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
+    expect(launchApp).not.toHaveBeenCalled();
+    const choice = buttons(asked).find((one) => one.label === 'Open Visual Studio Code');
+    expect(choice?.text).toBe('open visual studio code');
+    // The user presses the button three times (the question is asked again each time, as the user asked "open code" again).
+    for (let n = 0; n < 3; n += 1) {
+      await say('open code');
+      await say(choice?.text ?? '');
+    }
+    await learned.idle();
+    const { usage } = await view();
+    expect(launchApp).toHaveBeenCalledTimes(3);
+    expect(usage.apps).toMatchObject([
+      { key: 'visual studio code', name: 'Visual Studio Code', kind: 'shortcut', count: 3 },
+    ]);
+    // The words that were said when it was chosen: the answer is counted with them.
+    const kept = await view();
+    expect(JSON.stringify(kept)).toContain('visual studio code');
+
+    // Now the question has the app that is opened most first, though the system finds it third, and it still asks.
+    const again = await say('open code');
+    expect(buttons(again).map((one) => one.label)).toEqual([
+      'Open Visual Studio Code',
+      'Open Code Blocks',
+      'Open Visual Studio',
+    ]);
+    expect(launchApp).toHaveBeenCalledTimes(3);
+    // What was learned is not in the card, in what is said or in the history of the answer.
+    expect(JSON.stringify([again.cards[0], again.speech])).not.toMatch(
+      /times|count|usually|most often/i,
+    );
+  });
+
+  it('does not count what a task opens, and does not put the choices of a task in another order', async () => {
+    const { mode, learned, view, built } = world([
+      [call('open_app', { name: 'code' }, 'a'), done],
+      [text('Done.'), done],
+    ]);
+    mode.enabled = true;
+    // The same fake system as the bar has, under the Queen: she opens the app that the system finds for the name.
+    const launchApp = vi.fn(() => Promise.resolve());
+    const queenWorld = buildQueen({
+      turns: [
+        [call('open_app', { name: 'visual studio code' }, 'a'), done],
+        [text('Opened.'), done],
+      ],
+      services: createFakeServices(allCommands, {
+        system: createFakeSystem({
+          findApps: () => Promise.resolve([hit('Visual Studio Code', 1)]),
+          launchApp,
+        }),
+        usage: learned.usage,
+      }),
+    });
+    learned.watch(queenWorld.queen.manager);
+    queenWorld.queen.port.start('open visual studio code');
+    await queenWorld.queen.manager.idle();
+    await learned.idle();
+    expect(launchApp).toHaveBeenCalledTimes(1);
+    expect((await view()).usage.apps).toEqual([]);
+    expect(built).toBeDefined();
+  });
+
+  it('counts the folder of a file that was opened, below its place and never with the path of the profile, and forgets one or all of them when the page asks', async () => {
+    const { mode, learned, ask, view, files } = world();
+    mode.enabled = true;
+    const port: FileSearchPort = {
+      roots: () => ['C:\\Users\\Me\\Documents'],
+      find: () => Promise.resolve([]),
+      search: () => Promise.resolve({ found: [], truncated: false, searched: [] }),
+      open: () => Promise.resolve(true),
+      reveal: () => Promise.resolve(true),
+    };
+    const counting = withFolderCounting(port, learned.usage);
+    const signal = new AbortController().signal;
+    await counting.open('C:\\Users\\Me\\Documents\\Clients\\Acme\\plan.docx', signal);
+    await counting.open('C:\\Users\\Me\\Documents\\Clients\\Acme\\plan.docx', signal);
+    await counting.open('C:\\Users\\Me\\Documents\\Home\\list.txt', signal);
+    await counting.open('C:\\Elsewhere\\x.txt', signal);
+    await learned.idle();
+    const { usage } = await view();
+    expect(usage.folders).toMatchObject([
+      { root: 'documents', parts: ['Clients', 'Acme'], count: 2 },
+      { root: 'documents', parts: ['Home'], count: 1 },
+    ]);
+    const bin = Buffer.from(files.stored.get('memory.bin') ?? []);
+    expect(bin.includes(Buffer.from('Acme'))).toBe(false);
+    expect(JSON.stringify(usage)).not.toContain('Users');
+
+    expect(
+      await ask('settings', 'learned:forgetItem', {
+        part: 'folder',
+        root: 'documents',
+        parts: ['Home'],
+      }),
+    ).toEqual({ ok: true });
+    expect((await view()).usage.folders).toHaveLength(1);
+    expect(
+      await ask('settings', 'learned:forgetItem', {
+        part: 'folder',
+        root: 'documents',
+        parts: ['Home'],
+      }),
+    ).toEqual({ ok: false, reason: 'not-found' });
+    expect(await ask('settings', 'learned:forget', { what: 'usage', confirm: true })).toEqual({
+      ok: true,
+    });
+    expect((await view()).usage).toMatchObject({ folderTotal: 0, appTotal: 0 });
+  });
+
+  it('forgets one app, and the choices that named it, and refuses a request that is not one that the channel takes', async () => {
+    const { mode, learned, ask, view } = world();
+    mode.enabled = true;
+    learned.usage.appOpened(
+      learned.usage.begin(),
+      { key: 'notes', name: 'Notes', kind: 'shortcut' },
+      'note',
+    );
+    learned.usage.appOpened(learned.usage.begin(), { key: 'edge', name: 'Edge', kind: 'shortcut' });
+    await learned.idle();
+    expect((await view()).usage.appTotal).toBe(2);
+    expect(
+      await ask('settings', 'learned:forgetItem', { part: 'app', key: 'notes', kind: 'shortcut' }),
+    ).toEqual({ ok: true });
+    const { usage } = await view();
+    expect(usage.apps.map((one) => one.key)).toEqual(['edge']);
+    for (const bad of [
+      { part: 'app', key: 'edge' },
+      { part: 'app', key: 'edge', kind: 'exe' },
+      { part: 'folder', root: 'c:', parts: ['x'] },
+      { part: 'folder', root: 'documents', parts: [] },
+      { part: 'folder', root: 'documents', parts: ['a', 'b', 'c', 'd', 'e', 'f', 'g'] },
+      { part: 'app', key: 'edge', kind: 'shortcut', extra: 1 },
+      { part: 'file', path: 'C:\\x' },
+    ]) {
+      await expect(ask('settings', 'learned:forgetItem', bad)).rejects.toThrow(
+        'What Beekeeper learned could not do that.',
+      );
+    }
+    expect((await view()).usage.appTotal).toBe(1);
+  });
+
+  it('keeps no counter in a private session, and says so when the page asks to forget there', async () => {
+    const { mode, learned, ask, view } = world();
+    mode.enabled = true;
+    learned.usage.appOpened(learned.usage.begin(), {
+      key: 'notes',
+      name: 'Notes',
+      kind: 'shortcut',
+    });
+    await learned.idle();
+    mode.isPrivate = true;
+    learned.usage.appOpened(learned.usage.begin(), { key: 'edge', name: 'Edge', kind: 'shortcut' });
+    await learned.idle();
+    expect(
+      await ask('settings', 'learned:forgetItem', { part: 'app', key: 'notes', kind: 'shortcut' }),
+    ).toEqual({
+      ok: false,
+      reason: 'private',
+    });
+    mode.isPrivate = false;
+    expect((await view()).usage.apps.map((one) => one.key)).toEqual(['notes']);
   });
 });

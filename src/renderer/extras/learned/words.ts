@@ -1,4 +1,5 @@
 import { wordsOfKind, type LearnedRefusal, type Outcome } from '@shared/hive/extras/learned';
+import { ROOT_WORDS, type FolderRoot } from '@shared/hive/extras/usage';
 import { pluralize } from '@renderer/settings/lib/format';
 
 /** How a task ended, in the words of a person. */
@@ -61,6 +62,8 @@ export function forgetRefusal(reason: LearnedRefusal): string {
       return 'It is not known whether that was forgotten. Look at the list again.';
     case 'write-failed':
       return 'Beekeeper could not save that. Nothing was changed.';
+    case 'not-found':
+      return 'That is not counted any more.';
     case 'invalid':
       return 'That cannot be done now.';
   }
@@ -69,3 +72,14 @@ export function forgetRefusal(reason: LearnedRefusal): string {
 /** What is said when something was forgotten and an older copy of the file could not be removed yet. */
 export const LEFTOVER =
   'Forgotten, but an older copy is still on this PC: another program has an older version of the file open, so Beekeeper could not remove it yet. It is encrypted, and Beekeeper tries again at every change and when it starts.';
+
+/** How often something was used, in words. */
+export function timesInWords(count: number): string {
+  return count === 1 ? 'once' : `${count} times`;
+}
+
+/** "Documents > Clients > Acme": the place and the names on the path, for a window to show. */
+export function pathInWords(root: string, parts: readonly string[]): string {
+  const place = Object.hasOwn(ROOT_WORDS, root) ? ROOT_WORDS[root as FolderRoot] : root;
+  return [place, ...parts].join(' \u203A ');
+}

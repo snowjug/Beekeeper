@@ -6,6 +6,20 @@
 import { z } from 'zod';
 import type { MemoryState } from '../../memory/types';
 import { KITS, type ToolKit } from '../agents/kits';
+import {
+  allDifferent,
+  appIdOf,
+  AppUseSchema,
+  choiceIdOf,
+  ChoiceSchema,
+  folderIdOf,
+  FolderUseSchema,
+  noUsage,
+  USAGE_LIMITS,
+  usageViewOf,
+  type UsageParts,
+  type UsageView,
+} from './usage';
 
 /** The version of the format of the file; it is in the sealed header, so that a later version can read this one. */
 export const LEARNED_FILE_VERSION = 1;
@@ -13,8 +27,8 @@ export const LEARNED_FILE_VERSION = 1;
 export const LEARNED_LIMITS = {
   /** How many outcomes of tasks are kept: the oldest goes when there are more. */
   outcomes: 300,
-  /** The most that the sealed document may hold once it is opened. */
-  fileBytes: 256 * 1024,
+  /** The most that the sealed document may hold once it is opened: more than the worst document that the schema allows (about 480 KB of names of four bytes to a letter), which a test holds it to. */
+  fileBytes: 1024 * 1024,
   /** How many kinds of work one outcome names, at the most. */
   kinds: 4,
   /** How many tools one outcome names, at the most. */
@@ -71,6 +85,12 @@ export const LearnedFileSchema = z
     version: z.literal(LEARNED_FILE_VERSION),
     /** The newest first. */
     outcomes: z.array(OutcomeSchema).max(LEARNED_LIMITS.outcomes),
+    /** The apps that were opened, the most recent first (ME-05). A document that was written before they were counted has none. */
+    apps: z.array(AppUseSchema).max(USAGE_LIMITS.apps).default([]),
+    /** The apps that were chosen when Beekeeper asked which one was meant. */
+    choices: z.array(ChoiceSchema).max(USAGE_LIMITS.choices).default([]),
+    /** The folders of the user's documents that hold files that were opened or shown. */
+    folders: z.array(FolderUseSchema).max(USAGE_LIMITS.folders).default([]),
   })
   .strict()
   .refine(
@@ -78,12 +98,24 @@ export const LearnedFileSchema = z
     {
       message: 'Two outcomes have the same id',
     },
+  )
+  .refine(
+    (file) =>
+      allDifferent(file.apps, appIdOf) &&
+      allDifferent(file.choices, choiceIdOf) &&
+      allDifferent(file.folders, folderIdOf),
+    { message: 'Two counters are of the same thing' },
   );
 
 export type LearnedFile = z.infer<typeof LearnedFileSchema>;
 
 export function emptyLearned(): LearnedFile {
-  return { version: LEARNED_FILE_VERSION, outcomes: [] };
+  return { version: LEARNED_FILE_VERSION, outcomes: [], ...noUsage() };
+}
+
+/** The counters of a document, as the functions of `usage.ts` take them. */
+export function usageOf(file: LearnedFile): UsageParts {
+  return { apps: file.apps, choices: file.choices, folders: file.folders };
 }
 
 /** What a list of kinds of work is when it is told in words: the words of the kit, or "something else" for a name that no kit has. */
@@ -162,6 +194,15 @@ export interface LearnedView {
   /** A private session is on: nothing is written, and nothing is forgotten either. */
   private: boolean;
   outcomes: OutcomesView;
+  /** The apps and the folders that are counted. */
+  usage: UsageView;
+}
+
+export function learnedViewOf(
+  view: Pick<LearnedView, 'state' | 'enabled' | 'private'>,
+  file: LearnedFile,
+): LearnedView {
+  return { ...view, outcomes: outcomesViewOf(file), usage: usageViewOf(usageOf(file)) };
 }
 
 /** Why a request of the page was not done. */
@@ -171,6 +212,8 @@ export const LEARNED_REFUSALS = [
   'damaged',
   'unavailable',
   'invalid',
+  /** What was to be forgotten is not there any more. */
+  'not-found',
   'write-failed',
   'unknown-outcome',
 ] as const;
