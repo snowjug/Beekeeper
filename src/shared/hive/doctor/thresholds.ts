@@ -31,6 +31,11 @@ export const THRESHOLDS = {
    * at this or less has a bad cable or port (a good one runs at 100 or 1000). A link that Windows gives no speed for is not judged.
    */
   link: { wifiMbps: 50, ethernetMbps: 10 },
+  /**
+   * When the internet checks are said to be slow: the router answers, but the middle answer takes this long (in milliseconds) or this much of what it was asked (in percent) is lost, which is
+   * what a weak Wi-Fi signal does; a name takes this long to be looked up (every page waits for it); a small page takes this long to arrive.
+   */
+  path: { routerMs: 100, routerLossPercent: 20, lookupMs: 1000, fetchMs: 3000 },
   /** How far a metric moves by itself between two readings a few seconds apart, in its own unit: a change that is no larger than this is no change. */
   noise: { 'memory-used-percent': 3, 'cpu-percent': 10 } satisfies Record<MetricKey, number>,
   /** The smallest share of all the memory that a program must hold to be offered for closing. */

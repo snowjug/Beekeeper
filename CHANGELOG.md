@@ -311,6 +311,15 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   not change a network without administrator rights); the finding says in plain words what you can do (restart the router, turn Wi-Fi off and on, sign in to a public Wi-Fi, switch the
   proxy off in Settings). It never says the name of an adapter or of a network, an address, the name of a server or the text of a proxy setting. Built and tested against fakes and a
   real PowerShell 7 that is not Windows; none of it has run on Windows: see DO-03 in `docs/WINDOWS-VERIFICATION.md`.
+- **The PC doctor can test the internet too, if you switch it on (Settings > Doctor > "Let the check test the internet too", off until you do).** The check of the network reads what
+  Windows already knows and sends nothing; with this switch on, a fourth tool, `test_internet`, also asks your router to answer (a ping, which does not leave your network), looks up
+  the name of `www.msftconnecttest.com` (the address that Windows itself asks to tell whether it is online) and fetches one tiny page from it, and says where it stops: a router that
+  does not answer, names that cannot be looked up, a sign-in page in the way (a public Wi-Fi that wants you to sign in), an internet that cannot be reached, or a connection that is
+  slow (the router, the lookup, the page), each with its evidence (`net.router`, `net.lookup`, `net.fetch`) and what to try. A router that answers no ping but carries the traffic is
+  told as that, and is no finding. Microsoft sees this PC's internet address and the time, as it does for Windows itself; no cookie, no sign-in, nothing of yours is sent, no other
+  address is ever asked, and the page is not shown or kept. The tool is a look on the internet for Guardian, is gone on the very next call when you switch the checks off (and ends
+  one that is under way), and the check of the network never makes them. See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
+  real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**

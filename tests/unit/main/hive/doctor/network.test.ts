@@ -5,15 +5,18 @@ import {
   ADDRESS_STATES,
   CONNECTIVITY_STATES,
   DNS_KINDS,
+  FETCH_RESULTS,
+  LOOKUP_RESULTS,
   PROXY_KINDS,
   type AdapterReading,
   type NetworkReading,
+  type ProbeReading,
 } from '@shared/hive/doctor/readings';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import type { RuleOutput } from '@main/hive/doctor/analyze';
 import { analyzeNetwork } from '@main/hive/doctor/network';
 import { property, type Random } from '../../../support/property';
-import { adapter, networkOf } from './support';
+import { adapter, networkOf, probesOf } from './support';
 
 function run(network: NetworkReading | null) {
   const book = new EvidenceBook();
@@ -434,6 +437,307 @@ describe('what the model is told', () => {
   });
 });
 
+describe('the internet checks', () => {
+  const probed = (probes: ProbeReading, extra: Partial<NetworkReading> = {}) =>
+    run(networkOf({ probes, ...extra }));
+
+  it('say what they found when everything answers, and find nothing wrong', () => {
+    const { outputs, book } = probed(probesOf());
+    expect(outputs).toEqual([]);
+    expect(book.get('net.router')).toMatchObject({
+      kind: 'probe',
+      label: 'The router answers',
+      value: '4 of 4 answered, the middle one in 3 ms',
+    });
+    expect(book.get('net.lookup')).toMatchObject({
+      kind: 'probe',
+      label: 'Looking up a Microsoft test name',
+      value: 'found in 24 ms',
+    });
+    expect(book.get('net.fetch')).toMatchObject({
+      kind: 'probe',
+      label: 'Fetching a small test page from Microsoft',
+      value: 'the page that was expected, in 83 ms',
+    });
+  });
+
+  it('have no record of what was not made: the checks that were off, a router that is not there, a page that could not be asked for', () => {
+    for (const reading of [
+      networkOf(),
+      networkOf({ probes: probesOf({ router: null, lookup: null, fetch: null }) }),
+    ]) {
+      const { outputs, book } = run(reading);
+      expect(outputs).toEqual([]);
+      for (const id of ['net.router', 'net.lookup', 'net.fetch']) {
+        expect(book.has(id), id).toBe(false);
+      }
+    }
+  });
+
+  describe('a sign-in page in the way', () => {
+    it('is said when the test page came back as another page, and is the one finding', () => {
+      const { outputs } = probed(probesOf({ fetch: { result: 'portal', ms: 120 } }));
+      expect(rules(outputs)).toEqual(['net-portal']);
+      const { finding } = only(outputs, 'net-portal');
+      expect(finding).toMatchObject({
+        severity: 'problem',
+        title: 'A sign-in page is in the way',
+        evidence: ['net.fetch', 'net.verdict'],
+      });
+      expect(finding.summary).toBe(
+        'The small test page of Microsoft came back as another page, which is what the sign-in page of a public Wi-Fi (a hotel, a cafe, an office) or a filter does. Open a web page in your browser: the sign-in page should appear. Until you sign in, programs cannot use the internet.',
+      );
+      expect(finding.spoken).toBe(
+        'A sign-in page is in the way. Open a web page in your browser and sign in to the Wi-Fi.',
+      );
+      const records = probed(probesOf({ fetch: { result: 'portal', ms: 120 } })).book;
+      expect(records.get('net.fetch')?.value).toBe(
+        'another page than the one that was expected, in 120 ms',
+      );
+    });
+
+    it('is not taken for a router that does not answer: a page that came is traffic that flows', () => {
+      const { outputs } = probed(
+        probesOf({
+          router: { sent: 4, lost: 4, ms: null },
+          fetch: { result: 'portal', ms: 120 },
+        }),
+      );
+      expect(rules(outputs)).toEqual(['net-portal']);
+    });
+  });
+
+  describe('a router that does not answer', () => {
+    const silent = { sent: 4, lost: 4, ms: null };
+
+    it('is said when it answered none and the internet could not be reached, and is then the one finding', () => {
+      const { outputs, book } = probed(
+        probesOf({ router: silent, fetch: { result: 'failed', ms: null } }),
+      );
+      expect(rules(outputs)).toEqual(['net-router-silent']);
+      const { finding } = only(outputs, 'net-router-silent');
+      expect(finding).toMatchObject({
+        severity: 'problem',
+        title: 'The router does not answer',
+        evidence: ['net.router', 'net.lookup', 'net.fetch'],
+      });
+      expect(finding.summary).toBe(
+        'The router was asked 4 times and did not answer once, and the internet could not be reached. The router may be off, hung or out of range. Restart it (unplug it for ten seconds), and if you are on Wi-Fi, move closer to it.',
+      );
+      expect(finding.spoken).toBe('The router does not answer. Restart it.');
+      expect(book.get('net.router')?.value).toBe('none of 4 answered');
+    });
+
+    it('is the one finding when no name could be looked up either, and then the lookup is its evidence and not another finding', () => {
+      const { outputs } = probed(
+        probesOf({ router: silent, lookup: { result: 'failed', ms: null }, fetch: null }),
+      );
+      expect(rules(outputs)).toEqual(['net-router-silent']);
+      expect(only(outputs, 'net-router-silent').finding.evidence).toEqual([
+        'net.router',
+        'net.lookup',
+      ]);
+    });
+
+    it('is no finding when the page came all the same: some routers never answer a ping, and everything works', () => {
+      const { outputs, book } = probed(probesOf({ router: silent }));
+      expect(outputs).toEqual([]);
+      expect(book.get('net.router')?.value).toBe('none of 4 answered (some routers never do)');
+    });
+  });
+
+  describe('names that cannot be looked up', () => {
+    it.each([
+      ['failed', 'failed'],
+      ['timeout', 'took too long'],
+    ] as const)('are said when the lookup %s while the router answers', (result, how) => {
+      const { outputs, book } = probed(probesOf({ lookup: { result, ms: null }, fetch: null }));
+      expect(rules(outputs)).toEqual(['net-dns-failing']);
+      const { finding } = only(outputs, 'net-dns-failing');
+      expect(finding).toMatchObject({
+        severity: 'problem',
+        title: 'Names cannot be looked up',
+        evidence: ['net.lookup', 'net.router'],
+      });
+      expect(finding.summary).toBe(
+        `Looking up the name of a Microsoft test address ${how}. Either the DNS server, which turns the name of a website into an address, is not answering, or the internet behind the router is down. Restart the router and wait a minute; if it stays so, set the DNS server of the connection to automatic (or to a public one) in Settings > Network & internet.`,
+      );
+      expect(finding.spoken).toBe(
+        'Names cannot be looked up, so websites cannot be found. Restart the router.',
+      );
+      expect(book.get('net.lookup')?.value).toBe(
+        result === 'failed' ? 'not found' : 'took too long',
+      );
+    });
+
+    it('are said when there is no router to ask, with the lookup as the evidence', () => {
+      const { outputs } = probed(
+        probesOf({ router: null, lookup: { result: 'failed', ms: null }, fetch: null }),
+      );
+      expect(only(outputs, 'net-dns-failing').finding.evidence).toEqual(['net.lookup']);
+    });
+  });
+
+  describe('an internet that cannot be reached', () => {
+    it.each([
+      ['failed', 'could not be fetched'],
+      ['timeout', 'took too long to come'],
+    ] as const)(
+      'is said when the page %s, though the router answers and the name is found',
+      (result, how) => {
+        const { outputs, book } = probed(probesOf({ fetch: { result, ms: null } }));
+        expect(rules(outputs)).toEqual(['net-web-failed']);
+        const { finding } = only(outputs, 'net-web-failed');
+        expect(finding).toMatchObject({
+          severity: 'problem',
+          title: 'The internet cannot be reached',
+          evidence: ['net.fetch', 'net.lookup', 'net.router'],
+        });
+        expect(finding.summary).toBe(
+          `The router answers and the name is found, but a small test page of Microsoft ${how}. The internet connection of your provider may be down, or something that sits in the way (a proxy, a firewall) lets no web request through. Wait a few minutes and try again, restart the router, and look at Settings > Network & internet > Proxy.`,
+        );
+        expect(finding.spoken).toBe(
+          'The internet cannot be reached, though names are found. Wait a few minutes and restart the router.',
+        );
+        expect(book.get('net.fetch')?.value).toBe(
+          result === 'failed' ? 'could not be fetched' : 'took too long',
+        );
+      },
+    );
+
+    it('does not say that the router answers when there was none to ask', () => {
+      const { outputs } = probed(probesOf({ router: null, fetch: { result: 'failed', ms: null } }));
+      expect(only(outputs, 'net-web-failed').finding.summary).toMatch(
+        /^The name is found, but a small test page of Microsoft could not be fetched\./,
+      );
+      expect(only(outputs, 'net-web-failed').finding.evidence).toEqual(['net.fetch', 'net.lookup']);
+    });
+  });
+
+  describe('a connection that is slow', () => {
+    it('is said for the router when its middle answer is slow, and what usually helps', () => {
+      const { outputs } = probed(probesOf({ router: { sent: 4, lost: 0, ms: 150 } }));
+      expect(rules(outputs)).toEqual(['net-slow']);
+      const { finding } = only(outputs, 'net-slow');
+      expect(finding).toMatchObject({
+        severity: 'warning',
+        title: 'The connection is slow',
+        evidence: ['net.router'],
+      });
+      expect(finding.summary).toBe(
+        'The connection to the router is poor: the middle answer took 150 ms. A weak Wi-Fi signal is the usual cause. Move closer to the router, or use a network cable.',
+      );
+      expect(finding.spoken).toBe('The connection is slow: the router answers slowly.');
+    });
+
+    it('is said for the router when it loses answers, and for both together', () => {
+      const lost = only(
+        probed(probesOf({ router: { sent: 4, lost: 1, ms: 5 } })).outputs,
+        'net-slow',
+      );
+      expect(lost.finding.summary).toBe(
+        'The connection to the router is poor: 1 of 4 pings was lost. A weak Wi-Fi signal is the usual cause. Move closer to the router, or use a network cable.',
+      );
+      expect(lost.finding.spoken).toBe('The connection is slow: the router loses answers.');
+      const both = only(
+        probed(probesOf({ router: { sent: 10, lost: 3, ms: 200 } })).outputs,
+        'net-slow',
+      );
+      expect(both.finding.summary).toContain(
+        '3 of 10 pings were lost and the middle answer took 200 ms',
+      );
+      expect(both.finding.spoken).toBe('The connection is slow: the router answers slowly.');
+    });
+
+    it('is said for a name that is slow to be looked up, and for a page that is slow to come', () => {
+      const lookup = only(
+        probed(probesOf({ lookup: { result: 'ok', ms: 1540 } })).outputs,
+        'net-slow',
+      );
+      expect(lookup.finding.summary).toBe(
+        'Looking up a name took 1.5 s, and every web page waits for that. The DNS server is slow: restart the router, or set the DNS server of the connection to a faster one.',
+      );
+      expect(lookup.finding.spoken).toBe('The connection is slow: names are slow to be looked up.');
+      expect(lookup.finding.evidence).toEqual(['net.lookup']);
+      const page = only(
+        probed(probesOf({ fetch: { result: 'ok', ms: 3400 } })).outputs,
+        'net-slow',
+      );
+      expect(page.finding.summary).toBe(
+        'A small page of Microsoft took 3.4 s to arrive. The line to your provider is slow or busy right now. Wait a while and try again; restart the router if it stays so.',
+      );
+      expect(page.finding.spoken).toBe('The connection is slow: the internet answers slowly.');
+      expect(page.finding.evidence).toEqual(['net.fetch']);
+    });
+
+    it('is one finding for all that are slow, in the order router, lookup, page, and the first of them aloud', () => {
+      const { outputs } = probed(
+        probesOf({
+          router: { sent: 4, lost: 0, ms: 180 },
+          lookup: { result: 'ok', ms: 2000 },
+          fetch: { result: 'ok', ms: 4000 },
+        }),
+      );
+      expect(rules(outputs)).toEqual(['net-slow']);
+      const { finding } = only(outputs, 'net-slow');
+      expect(finding.evidence).toEqual(['net.router', 'net.lookup', 'net.fetch']);
+      const at = (text: string): number => finding.summary.indexOf(text);
+      expect(at('connection to the router')).toBeGreaterThanOrEqual(0);
+      expect(at('connection to the router')).toBeLessThan(at('Looking up a name'));
+      expect(at('Looking up a name')).toBeLessThan(at('A small page of Microsoft'));
+      expect(finding.spoken).toBe('The connection is slow: the router answers slowly.');
+    });
+
+    it('is told at the edges of the limits, and not a point before', () => {
+      const slow = (probes: Partial<ProbeReading>): string[] =>
+        rules(probed(probesOf(probes)).outputs);
+      const { routerMs, lookupMs, fetchMs } = THRESHOLDS.path;
+      expect(slow({ router: { sent: 4, lost: 0, ms: routerMs - 1 } })).toEqual([]);
+      expect(slow({ router: { sent: 4, lost: 0, ms: routerMs } })).toEqual(['net-slow']);
+      // One of five is a fifth: the limit, in percent.
+      expect(slow({ router: { sent: 5, lost: 1, ms: 5 } })).toEqual(['net-slow']);
+      expect(slow({ router: { sent: 10, lost: 1, ms: 5 } })).toEqual([]);
+      expect(slow({ lookup: { result: 'ok', ms: lookupMs - 1 } })).toEqual([]);
+      expect(slow({ lookup: { result: 'ok', ms: lookupMs } })).toEqual(['net-slow']);
+      expect(slow({ fetch: { result: 'ok', ms: fetchMs - 1 } })).toEqual([]);
+      expect(slow({ fetch: { result: 'ok', ms: fetchMs } })).toEqual(['net-slow']);
+    });
+
+    it('is not told for a router that answers none: that is another finding, or a router that does not answer a ping', () => {
+      const { outputs } = probed(probesOf({ router: { sent: 4, lost: 4, ms: null } }));
+      expect(rules(outputs)).toEqual([]);
+    });
+  });
+
+  it('come after what Windows says, and neither takes the place of the other', () => {
+    const local = probed(probesOf({ lookup: { result: 'failed', ms: null }, fetch: null }), {
+      connectivity: 'local',
+    });
+    expect(rules(local.outputs)).toEqual(['net-no-internet', 'net-dns-failing']);
+    const sign = probed(probesOf({ fetch: { result: 'portal', ms: 90 } }), {
+      connectivity: 'local',
+    });
+    expect(rules(sign.outputs)).toEqual(['net-no-internet', 'net-portal']);
+  });
+
+  it('are what they say whatever the model is told: no address, no name, no page, only words and numbers', () => {
+    const { outputs, book } = probed(
+      probesOf({
+        router: { sent: 4, lost: 1, ms: 150 },
+        lookup: { result: 'ok', ms: 2500 },
+        fetch: { result: 'portal', ms: 3500 },
+      }),
+    );
+    const words = [
+      ...outputs.flatMap(({ finding }) => [finding.title, finding.summary, finding.spoken]),
+      ...book.records().flatMap((record) => [record.label, record.value]),
+    ].join(' ');
+    expect(words).not.toMatch(/\d+\.\d+\.\d+\.\d+/);
+    expect(words).not.toMatch(/msftconnecttest|https?:/i);
+    expect(words).not.toMatch(/NaN|undefined|null|Infinity/);
+  });
+});
+
 function randomAdapter(random: Random): AdapterReading {
   const up = random.chance(0.7);
   return {
@@ -448,6 +752,31 @@ function randomAdapter(random: Random): AdapterReading {
   };
 }
 
+/** What the internet checks may find, in every shape that a good reply can have: a part that is null, a router that answers some or none, a page only from a name that was found. */
+function randomProbes(random: Random): ProbeReading {
+  const times = [0, 3, 99, 100, 101, 999, 1000, 1500, 2999, 3000, 5000, 120_000];
+  const router = random.chance(0.2)
+    ? null
+    : (() => {
+        const sent = random.int(1, 10);
+        const lost = random.int(0, sent);
+        return { sent, lost, ms: lost === sent ? null : random.pick(times) };
+      })();
+  const lookupResult = random.pick(LOOKUP_RESULTS);
+  const lookup = random.chance(0.15)
+    ? null
+    : { result: lookupResult, ms: lookupResult === 'ok' ? random.pick(times) : null };
+  const fetchResult = random.pick(FETCH_RESULTS);
+  const fetch =
+    lookup?.result !== 'ok' || random.chance(0.15)
+      ? null
+      : {
+          result: fetchResult,
+          ms: fetchResult === 'ok' || fetchResult === 'portal' ? random.pick(times) : null,
+        };
+  return { router, lookup, fetch };
+}
+
 describe('whatever Windows says', () => {
   property(
     'every finding cites records that exist, offers nothing and says nothing that is not a word or a number',
@@ -457,6 +786,7 @@ describe('whatever Windows says', () => {
         adapters: random.list(0, 5, () => randomAdapter(random)),
         connectivity: random.chance(0.2) ? null : random.pick(CONNECTIVITY_STATES),
         proxy: random.chance(0.2) ? null : random.pick(PROXY_KINDS),
+        probes: random.chance(0.4) ? null : randomProbes(random),
         gaps: random.chance(0.2) ? [gap('adapters')] : [],
       };
       const { outputs, book } = run(reading);

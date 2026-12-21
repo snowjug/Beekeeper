@@ -38,6 +38,7 @@ const TITLE_OF: Readonly<Record<string, string>> = {
   'Your own language models (optional)': 'Your own language models (optional)',
   'Tasks with several steps (optional)': 'Tasks with several steps (optional)',
   'Documents on a file server': 'Documents on a file server',
+  'Internet checks of the PC doctor (optional)': 'Internet checks of the PC doctor (optional)',
 };
 
 function shown() {

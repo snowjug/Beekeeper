@@ -16,10 +16,12 @@ import {
   rmSync,
   writeFileSync,
 } from 'node:fs';
+import { createServer, type Server } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { hostname, networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MAX_ADAPTERS } from '@shared/hive/doctor/readings';
+import { INTERNET_CHECK_HOST, MAX_ADAPTERS } from '@shared/hive/doctor/readings';
 import { parseHealth, parseNetwork, parsePrograms } from '@main/doctor/replies';
 import { parseScriptReply } from '@main/system/powershell';
 import { HELPER_EXPECTATIONS, runHelperCases } from '../../support/doctorScriptDriver';
@@ -82,9 +84,12 @@ describe('the scripts of the doctor, as text', () => {
     expect(paramsOf('doctor-programs.ps1')).toEqual(['SampleMs', 'SkipPid']);
     // The runner adds the folder of what is compiled by itself, to the scripts that compile a helper.
     expect(paramsOf('doctor-close.ps1')).toEqual(['CacheDir', 'Mode', 'Targets', 'WaitMs']);
-    // What the network helper reads is its own business: it is handed nothing to look at, so that no word of a model or of a task can name what it reads.
-    expect(paramsOf('doctor-network.ps1')).toEqual([]);
-    expect(readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8')).toMatch(/^param\(\)\r?$/m);
+    // What the network helper reads is its own business: it is handed nothing to look at, so that no word of a model or of a task can name what it reads. It is told one thing, whether to
+    // make the internet checks, and that is a number that is 0 or 1.
+    expect(paramsOf('doctor-network.ps1')).toEqual(['Probe']);
+    expect(readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8')).toMatch(
+      /^param\(\r?\n {2}\[ValidateRange\(0, 1\)\]\[int\]\$Probe = 0\r?\n\)/m,
+    );
   });
 });
 
@@ -563,6 +568,196 @@ function Get-Rows {
       const done = pwsh(['-File', join(folder, 'doctor-network.ps1'), '-Host', 'example.com']);
       expect(done.stdout).not.toContain('"adapters"');
       expect(done.status).not.toBe(0);
+    }, 120_000);
+
+    it('makes no internet check unless it is told to with -Probe 1: told nothing, or 0, it says none, and a number that is not 0 or 1 is refused', () => {
+      for (const args of [[], ['-Probe', '0']]) {
+        const data = dataOf(pwsh(['-File', join(folder, 'doctor-network.ps1'), ...args])) as {
+          probes: unknown;
+        };
+        expect(data.probes, args.join(' ')).toBeNull();
+      }
+      for (const wrong of ['2', '-1', 'yes']) {
+        const done = pwsh(['-File', join(folder, 'doctor-network.ps1'), '-Probe', wrong]);
+        expect(done.stdout, wrong).not.toContain('"adapters"');
+        expect(done.status, wrong).not.toBe(0);
+      }
+    }, 120_000);
+
+    it('asks one address of the internet and no other: the one that Windows asks itself, written in the helpers and no parameter of any', () => {
+      const code = ['_doctor.ps1', 'doctor-network.ps1']
+        .map((file) => readFileSync(join(SCRIPTS, file), 'utf8'))
+        .join('\n');
+      const addresses = [...code.matchAll(/https?:\/\/[^\s'"]+/g)].map((found) => found[0]);
+      // Every address in them: the one that is asked, and the examples of the tests of the proxy words (which are no address that is asked).
+      expect(addresses.filter((address) => address.includes(INTERNET_CHECK_HOST))).toEqual([
+        `http://${INTERNET_CHECK_HOST}/connecttest.txt`,
+      ]);
+      expect(code).toContain(`$script:ProbeHost = '${INTERNET_CHECK_HOST}'`);
+      expect(code).toContain(`$script:ProbePage = 'Microsoft Connect Test'`);
+      // The helpers that make the checks take what they ask as parameters of their own, so that the tests can ask a server of this machine; the script gives them its constants,
+      // and is the only place that calls them.
+      const script = readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8');
+      const calls = [...script.matchAll(/= Invoke-(Ping|Dns|Web)Probe ([^\r\n}]+)/g)].map(
+        (found) => `${found[1] ?? ''}: ${(found[2] ?? '').trim()}`,
+      );
+      expect(calls).toEqual([
+        'Ping: $script:FirstGateway 4 1000',
+        'Dns: $script:ProbeHost 5000',
+        'Web: $script:ProbeUrl $script:ProbePage 5000',
+      ]);
+    });
+
+    it('asks a router that is the machine itself, says how many answered, and never more than it was told to ask', () => {
+      const ran = command(
+        '[Console]::Out.Write((Invoke-PingProbe ([System.Net.IPAddress]::Loopback) 2 1000))',
+      );
+      const summary = JSON.parse(ran.stdout) as { sent: number; lost: number; ms: number | null };
+      expect(summary.sent).toBe(2);
+      expect(summary.lost).toBeGreaterThanOrEqual(0);
+      expect(summary.lost).toBeLessThanOrEqual(2);
+      // A middle answer is told when at least one came, and not otherwise (where a machine may not send a ping, none comes: the shape is the same).
+      expect(summary.ms === null).toBe(summary.lost === summary.sent);
+    }, 120_000);
+  });
+
+  describe('the page that the internet checks fetch, from a server of this machine', () => {
+    const PAGE = 'Microsoft Connect Test';
+    interface Seen {
+      url: string;
+      method: string | undefined;
+      headers: Record<string, string | string[] | undefined>;
+    }
+    const seen: Seen[] = [];
+    let server: Server;
+    let port = 0;
+
+    const without = (names: string[]): NodeJS.ProcessEnv => {
+      const copy: NodeJS.ProcessEnv = { ...process.env, ...unixPrivateEnv(home) };
+      for (const name of names) delete copy[name];
+      return copy;
+    };
+
+    /** Runs the helper that fetches the page against each of these addresses of the server, and says what it said of each. */
+    function fetchEach(urls: string[], timeoutMs = 1500): Promise<Record<string, unknown>> {
+      const source = [
+        `. '${join(folder, '_common.ps1')}'`,
+        `. '${join(folder, '_doctor.ps1')}'`,
+        '$out = [ordered]@{}',
+        `foreach ($u in @(${urls.map((url) => `'${url}'`).join(', ')})) { $out[$u] = Invoke-WebProbe $u '${PAGE}' ${timeoutMs.toString()} }`,
+        '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
+      ].join('; ');
+      return new Promise((resolve, reject) => {
+        const started = spawn(PWSH, ['-NoProfile', '-NonInteractive', '-Command', source], {
+          env: without(['http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY', 'all_proxy']),
+        });
+        let stdout = '';
+        started.stdout.setEncoding('utf8').on('data', (chunk: string) => (stdout += chunk));
+        started.on('error', reject);
+        started.on('close', () => {
+          try {
+            const answers = JSON.parse(stdout) as Record<string, string>;
+            resolve(
+              Object.fromEntries(
+                Object.entries(answers).map(([url, said]) => [url, JSON.parse(said)]),
+              ),
+            );
+          } catch (error) {
+            reject(error instanceof Error ? error : new Error(String(error)));
+          }
+        });
+      });
+    }
+
+    beforeAll(async () => {
+      server = createServer((request, response) => {
+        seen.push({ url: request.url ?? '', method: request.method, headers: request.headers });
+        switch (request.url) {
+          case '/ok':
+            response.writeHead(200, { 'Content-Type': 'text/plain' }).end(PAGE);
+            break;
+          case '/redirect':
+            response.writeHead(302, { Location: `http://127.0.0.1:${port.toString()}/elsewhere` });
+            response.end();
+            break;
+          case '/page':
+            response.writeHead(200, { 'Content-Type': 'text/html' }).end('<html>Sign in</html>');
+            break;
+          case '/longer':
+            response.writeHead(200).end(`${PAGE}!`);
+            break;
+          case '/lower':
+            response.writeHead(200).end(PAGE.toLowerCase());
+            break;
+          case '/shorter':
+            response.writeHead(200).end('Microsoft Connect');
+            break;
+          case '/big':
+            response.writeHead(200).end('x'.repeat(1_000_000));
+            break;
+          case '/missing':
+            response.writeHead(404).end('no');
+            break;
+          case '/error':
+            response.writeHead(500).end('no');
+            break;
+          case '/slow':
+            // Never answers within the time that the helper is given.
+            setTimeout(() => response.writeHead(200).end(PAGE), 8000).unref();
+            break;
+          default:
+            response.writeHead(200).end(PAGE);
+        }
+      });
+      await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+      port = (server.address() as AddressInfo).port;
+    });
+
+    afterAll(() => {
+      server.closeAllConnections();
+      server.close();
+    });
+
+    it('says ok only for the very page that was expected, another page for what is not it or for a redirect, and does not follow one', async () => {
+      const at = (path: string): string => `http://127.0.0.1:${port.toString()}${path}`;
+      const answers = await fetchEach(
+        ['/ok', '/redirect', '/page', '/longer', '/lower', '/shorter', '/big'].map(at),
+      );
+      const said = (path: string) => answers[at(path)] as { result: string; ms: number | null };
+      expect(said('/ok')).toMatchObject({ result: 'ok' });
+      expect(said('/ok').ms).toBeGreaterThanOrEqual(0);
+      for (const other of ['/redirect', '/page', '/longer', '/lower', '/shorter', '/big']) {
+        expect(said(other), other).toMatchObject({ result: 'portal' });
+        expect(said(other).ms, other).toBeGreaterThanOrEqual(0);
+      }
+      // A redirect is told and not followed: nothing asked the place that it named.
+      expect(seen.filter((one) => one.url === '/elsewhere')).toEqual([]);
+    }, 120_000);
+
+    it('says failed for an error and for an address that nobody answers, and timeout for one that does not answer in time, with no time told for any of them', async () => {
+      const closed = createServer();
+      await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+      const gone = (closed.address() as AddressInfo).port;
+      await new Promise<void>((resolve) => closed.close(() => resolve()));
+      const at = (path: string): string => `http://127.0.0.1:${port.toString()}${path}`;
+      const nobody = `http://127.0.0.1:${gone.toString()}/connecttest.txt`;
+      const answers = await fetchEach([at('/missing'), at('/error'), nobody, at('/slow')], 1000);
+      expect(answers[at('/missing')]).toEqual({ result: 'failed', ms: null });
+      expect(answers[at('/error')]).toEqual({ result: 'failed', ms: null });
+      expect(answers[nobody]).toEqual({ result: 'failed', ms: null });
+      expect(answers[at('/slow')]).toEqual({ result: 'timeout', ms: null });
+    }, 120_000);
+
+    it('asks as itself and as no user: a plain GET, no credentials, no cookie, and no more than it asks', async () => {
+      seen.length = 0;
+      await fetchEach([`http://127.0.0.1:${port.toString()}/ok`]);
+      expect(seen).toHaveLength(1);
+      expect(seen[0]?.method).toBe('GET');
+      const headers = seen[0]?.headers ?? {};
+      expect(headers['user-agent']).toBe('Beekeeper PC doctor (connection check)');
+      for (const name of ['authorization', 'cookie', 'proxy-authorization', 'referer']) {
+        expect(headers[name], name).toBeUndefined();
+      }
     }, 120_000);
   });
 });

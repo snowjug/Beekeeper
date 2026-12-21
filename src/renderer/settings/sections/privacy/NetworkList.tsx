@@ -97,6 +97,11 @@ export const NETWORK_USES: readonly NetworkUse[] = [
     title: 'Update check',
     text: 'Beekeeper asks GitHub Releases whether a newer version exists. Turn off auto-update under Updates to stop background checks.',
   },
+  {
+    icon: 'globe',
+    title: 'Internet checks of the PC doctor (optional)',
+    text: 'Only if you switch on Doctor > "Let the check test the internet too", and then only when you say that the internet does not work: the name www.msftconnecttest.com (the address that Windows itself asks to tell whether it is online) is looked up and one tiny page of it is fetched, and your router is pinged. Microsoft sees this PC\'s internet address and the time, as it does for Windows; nothing that you wrote or that a task read is sent.',
+  },
 ];
 
 /** Everything that can touch the network, in plain words. Anything not listed stays on this PC. */

@@ -1444,6 +1444,42 @@ task, as a complaint about the PC is; `do a speed test` is not (the doctor measu
     helpers that tell a Wi-Fi adapter from a virtual one, an address that a network gave from one that the adapter made up, and the flags of Windows' own verdict are asked the same cases under
     5.1 as under PowerShell 7.
 
+### DO-04: DNS and internet diagnostics
+
+Set-up: the set-up of DO-03, with Settings > Doctor on. The internet checks have a switch of their own, **Let the check test the internet too**, which is off at a fresh install and is
+shown only while the doctor is on. They ask your router to answer (a ping) and one address of Microsoft, `www.msftconnecttest.com`, the one that Windows itself asks to tell whether it
+is online: for its name, and for a tiny page. A packet monitor (`pktmon`, Wireshark) or Resource Monitor > Network shows what is sent and where.
+
+1. With the switch **off**, ask `my internet is slow`. The check of the network ends with "Not tested: the internet itself. The internet checks are switched off; the user can switch them
+   on in Settings > Doctor ...": the answer says so, and a packet monitor shows no request of Beekeeper's helper (`powershell.exe`) to `www.msftconnecttest.com` and no ping while it ran.
+   The planner has no tool `test_internet` (ask `use test_internet`: it says that there is no such tool).
+2. Turn the switch **on**: the row says what is asked and by whom ("Microsoft sees this PC's internet address and the time, as it does for Windows itself; nothing of yours is sent"), and "What
+   it asks on the internet" on the page names the same address. Ask `my internet is not working`: the task runs the check of the network and then the test of the internet
+   ("Test whether this PC reaches the internet"), and Guardian asks nothing more than the one question for looking at the PC (a look on the internet is not asked about). The answer is headed
+   "Internet check", and lists "The router answers: 4 of 4 answered, the middle one in N ms", "Looking up a Microsoft test name: found in N ms" and "Fetching a small test page from
+   Microsoft: the page that was expected, in N ms". Compare: `ping` of your router (`ipconfig` shows its address) gives the same time within noise; `Measure-Command { Resolve-DnsName
+www.msftconnecttest.com }` the same order of time; `curl.exe http://www.msftconnecttest.com/connecttest.txt` prints `Microsoft Connect Test`. The packet monitor shows one lookup, one
+   `GET /connecttest.txt` to port 80 with the user agent "Beekeeper PC doctor (connection check)", no cookie, no authorization header, and four pings to the router.
+3. On a network whose router does not answer a ping (some do not): "The router answers: none of 4 answered (some routers never do)", and no finding while the page came.
+4. A public Wi-Fi with a sign-in page (a hotel, a cafe), joined and not signed in: "A sign-in page is in the way" with the way to sign in; after you sign in, `check again` finds nothing wrong.
+   Windows may show "Action needed, sign in" as well: that is the same page.
+5. Set the DNS server of the connection to an address that nobody runs (Settings > Network & internet > the connection > DNS server assignment > Edit > Manual, `192.0.2.1`): "Names cannot be
+   looked up", with "Looking up a Microsoft test name: took too long" or "not found". Put it back to Automatic and check again.
+6. Unplug the internet cable of the router (the router stays on, and the PC stays joined to it): the router answers, and the answer is "Names cannot be looked up" or "The internet cannot be
+   reached" depending on what the router still answers. Plug it back.
+7. Turn the router off while the PC is still joined (a cable keeps the link up for a moment): "The router does not answer". Turn it on.
+8. Far from the router (or behind walls): "The connection is slow", naming the router (lost answers, or a middle answer of 100 ms or more); a slow lookup (1 s or more) and a slow page (3 s or more)
+   are named the same way.
+9. While a check runs against an internet that is down (it takes up to about fifteen seconds), switch **Let the check test the internet too** off: the step ends "The internet checks are
+   switched off, so nothing was sent and nothing was read", and nothing that it found is told. Ask again: the tool is not there.
+10. Settings > Guardian > Audit log (Refresh): the entry reads "Test the internet connection of this PC" (a look on the internet), and says nothing of what was found. The Doctor Bee never makes
+    this check (ask `my computer is slow, find out why`: the bee has no such tool).
+11. Set a proxy that does not exist (Settings > Network & internet > Proxy > `127.0.0.1`, port `9`) and ask: the page is asked through the proxy as a browser would, and fails: "The internet
+    cannot be reached" (the proxy is not named; the check of the network, in the same answer, says "A proxy is set" when Windows says that the internet is not reached). Switch the proxy off.
+12. `npm run verify:windows` runs the checks under Windows PowerShell 5.1 against the real address (on a PC that is online): the lookup is found and the page is the one that was expected,
+    and what the helper printed holds no address, no host name and no page. The small helpers (the sum of the answers of a ping, the gateway that is asked, the lookup of a name that is too
+    long to be one) are asked the same cases under 5.1 as under PowerShell 7.
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators
