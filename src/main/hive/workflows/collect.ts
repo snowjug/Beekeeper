@@ -5,7 +5,9 @@
  *
  * A model chose the arguments of those calls, and a model may have copied them from what it read (a page, a window, a file, a memory). Saving the task must not make such a text look as if the user wrote it, so
  * every literal is looked for in the user's own words: one that stands there is theirs, and one that does not is listed in `derived` (the review shows it as data and asks the user to confirm it, and a workflow that
- * has one is never offered on a schedule). What a schema offers as a choice (`engine: 'bing'`) is the model's pick among fixed values and copies nothing, and is not listed.
+ * has one is never offered on a schedule). What a schema offers as a choice (`engine: 'bing'`) is the model's pick among fixed values and copies nothing, and is not listed. The match is exact in the letters
+ * (`REPORT` is not the user's `report`), and a task in which a model was given the memories of the user keeps no step that has a literal that is not the user's own, so that nothing that a memory says
+ * reaches the file of the workflows (it is not sealed as the memory is, and a forget does not reach it).
  */
 import { z } from 'zod';
 import { asRead } from '@shared/guardian/text';
@@ -31,13 +33,18 @@ export interface RecordedCall {
 export interface TaskRecord {
   /** What the user asked. */
   readonly instruction: string;
+  /**
+   * A model was given what the memories of the user say, at some time in the task. What the user did not say may then be what a memory says, which a workflow must not keep (a file of the workflows is
+   * not sealed as the memory is, and it outlives a forget): a step with a literal that is not the user's own is left out of the draft (`memory`).
+   */
+  readonly memoriesGiven: boolean;
   /** What else the user said to the task: the changes of the request and the answers to its questions. */
   readonly words: readonly string[];
   readonly calls: readonly RecordedCall[];
 }
 
 export type SkipReason =
-  'not-done' | 'not-allowed' | 'one-time' | 'bad-arguments' | 'cannot-say' | 'too-many';
+  'not-done' | 'not-allowed' | 'one-time' | 'bad-arguments' | 'cannot-say' | 'too-many' | 'memory';
 
 export interface Skipped {
   /** From 1: the place of the call in the task. */
@@ -67,8 +74,13 @@ const ONE_TIME: ReadonlySet<string> = new Set(['set_alarm', 'set_reminder']);
 const MAX_NAME_CHARS = 60;
 const NO_NAME = 'Saved task';
 
+/**
+ * A text as it is compared with what the user said: as it is read (compatibility forms, nothing hidden) and with the blanks run together, and in the letters that it was written in. It is not folded to
+ * lower case: a literal that a model copied from what it read, in other letters than the user's word (`REPORT` for `report`), is not their word, and a case of a target that tells the two apart
+ * (the path of an address, a name that is typed) is another value.
+ */
 function normalized(text: string): string {
-  return asRead(text).toLowerCase().replace(/\s+/g, ' ').trim();
+  return asRead(text).replace(/\s+/g, ' ').trim();
 }
 
 const WORD_CHARACTER = /[\p{L}\p{N}]/u;
@@ -263,13 +275,19 @@ export function collectWorkflow(record: TaskRecord, deps: CollectDeps): Collecte
       skipped.push(skip(position, tool, 'not-allowed'));
       continue;
     }
+    const derived = derivedPlaces(args, jsonSchemaOf(schema), words);
+    // A task that a model was given the memories in: what the user did not say may be what a memory says, and a workflow is kept in a file that the memory's seal and its forget do not reach.
+    if (record.memoriesGiven && derived.length > 0) {
+      skipped.push(skip(position, tool, 'memory'));
+      continue;
+    }
     const candidate: Candidate = {
       step: {
         id: `s${kept.length + 1}`,
         tool,
         args,
         maxRisk: said.risk,
-        derived: derivedPlaces(args, jsonSchemaOf(schema), words),
+        derived,
       },
     };
     // One step at a time through the parser that reads every workflow: a step that it does not read (a text with a hidden character in it, one that is too long) is left out, and does not spoil the others.
