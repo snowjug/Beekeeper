@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { MEMORY_REFUSALS, type MemoryItem, type MemoryRefusal } from '@shared/memory/types';
 import {
+  editRefusal,
   FORGET_ALL_WITHDRAWN,
   forgetAllRefusal,
   forgetRefusal,
@@ -124,6 +125,57 @@ describe('the words of a refusal', () => {
     const later = 'a-reason-that-is-added-later' as unknown as MemoryRefusal;
     expect(forgetRefusal(later)).toBe('That could not be done. Check the list.');
     expect(startFreshRefusal(later)).toBe('That could not be done. Check this page.');
+  });
+});
+
+describe('the words of a refusal of an edit', () => {
+  it('has a sentence for every refusal that the memory can give', () => {
+    for (const reason of MEMORY_REFUSALS) expect(editRefusal(reason)).toMatch(/\S{3,}/);
+  });
+
+  it.each([
+    [
+      'secret',
+      'That looks like a password, a PIN or a key. Beekeeper does not keep those, so nothing was changed. Take it out of the words and save again.',
+    ],
+    ['invalid', 'Keep it to one line of 300 characters at most.'],
+    ['full', 'The memory file is full. Forget something first.'],
+    ['stale', 'That changed in the meantime. The list is up to date now.'],
+    ['not-found', 'That was already forgotten.'],
+    ['private', 'Nothing is changed in a private session. Try again when it ends.'],
+    [
+      'read-only',
+      'Read-only mode is on (Settings > Guardian), so nothing was changed. Turn it off there and try again.',
+    ],
+    ['locked', 'Beekeeper cannot open its memory, so nothing was changed.'],
+    ['damaged', 'The memory file is damaged, so nothing was changed.'],
+    [
+      'unavailable',
+      'Another program may be using the memory file, so nothing was changed. Try again in a moment.',
+    ],
+    [
+      'write-failed',
+      'The memory could not be saved, so nothing was changed. Try again in a moment.',
+    ],
+    ['unknown-outcome', 'I am not sure that was saved. Check the list.'],
+  ] as const)('says %s in words of its own', (reason, words) => {
+    expect(editRefusal(reason)).toBe(words);
+  });
+
+  it('says only that it was not done for a reason that the page is never refused with, and for one that the memory gets later', () => {
+    const later = 'a-reason-that-is-added-later' as unknown as MemoryRefusal;
+    const others: readonly MemoryRefusal[] = ['off', 'cancelled', 'held', later];
+    for (const reason of others) {
+      expect(editRefusal(reason)).toBe('That could not be done. Check the list.');
+    }
+  });
+
+  it('is not a sentence of the other requests: an edit that was not saved is said as one, and a forget as a forget', () => {
+    for (const reason of ['locked', 'damaged', 'unavailable', 'write-failed'] as const) {
+      expect(editRefusal(reason)).not.toBe(forgetRefusal(reason));
+      expect(forgetRefusal(reason)).toContain('nothing was forgotten');
+      expect(editRefusal(reason)).toContain('nothing was changed');
+    }
   });
 });
 

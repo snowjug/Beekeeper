@@ -1,4 +1,4 @@
-import type { MemoryItem, MemoryRefusal } from '@shared/memory/types';
+import { MEMORY_LIMITS, type MemoryItem, type MemoryRefusal } from '@shared/memory/types';
 import { pluralize } from './format';
 
 const MINUTE = 60_000;
@@ -90,6 +90,42 @@ export const FORGET_ALL_WITHDRAWN =
  */
 export function leftoverWarning(done: 'Forgotten' | 'Everything was forgotten'): string {
   return `${done}, but an older copy is still on this PC. Another program has an older version of the memory file open, so Beekeeper could not remove it yet. It is encrypted, and Beekeeper tries again at every change and when it starts.`;
+}
+
+/**
+ * What the page tells the user when an edit of the words of one memory was not saved, under the field that holds the words: they are the user's own, and
+ * none of them is repeated here. The reasons that the page is never refused with, and any that is added to the memory later, have one sentence, which
+ * says only that it was not done.
+ */
+export function editRefusal(reason: MemoryRefusal): string {
+  switch (reason) {
+    case 'secret':
+      return 'That looks like a password, a PIN or a key. Beekeeper does not keep those, so nothing was changed. Take it out of the words and save again.';
+    case 'invalid':
+      return `Keep it to one line of ${MEMORY_LIMITS.textChars} characters at most.`;
+    case 'full':
+      return 'The memory file is full. Forget something first.';
+    case 'stale':
+      return 'That changed in the meantime. The list is up to date now.';
+    case 'not-found':
+      return 'That was already forgotten.';
+    case 'private':
+      return 'Nothing is changed in a private session. Try again when it ends.';
+    case 'read-only':
+      return 'Read-only mode is on (Settings > Guardian), so nothing was changed. Turn it off there and try again.';
+    case 'locked':
+      return 'Beekeeper cannot open its memory, so nothing was changed.';
+    case 'damaged':
+      return 'The memory file is damaged, so nothing was changed.';
+    case 'unavailable':
+      return 'Another program may be using the memory file, so nothing was changed. Try again in a moment.';
+    case 'write-failed':
+      return 'The memory could not be saved, so nothing was changed. Try again in a moment.';
+    case 'unknown-outcome':
+      return 'I am not sure that was saved. Check the list.';
+    default:
+      return 'That could not be done. Check the list.';
+  }
 }
 
 /**
