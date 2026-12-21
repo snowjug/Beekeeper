@@ -2795,6 +2795,157 @@ describe('redactString, against the column of the key of YAML (c-sec 070956 F1)'
   });
 });
 
+// c-sec 070956 F2 (P0): YAML lets a comment stand between a key and its scalar, and the scalar is on the lines below it. A comment after the anchor of a node (`api_key: &cred # where it came
+// from`) was not a property and the properties stopped before it, and the comment was read as the value: the scalar below was left in the text. The same for a comment right after the colon,
+// and for comments of a line of their own between the key and the scalar, whatever their depth.
+describe('redactString, against a comment between the key of YAML and its value (c-sec 070956 F2)', () => {
+  const SCALARS: ReadonlyArray<readonly [string, string]> = [
+    ['a plain scalar', '  FakeSecretValue987654'],
+    ['a value in quotes', '  "FakeSecret Value987654"'],
+    ['a block', '  |\n  FakeSecretBlockA\n  FakeSecretBlockB'],
+    ['a plain scalar over two lines', '  FakeSecretPartA\n    FakeSecretPartB'],
+  ];
+  const HEADS = [
+    'api_key: &cred # a note',
+    'api_key: !!str # a note',
+    'api_key: &cred !!str # a note',
+    'api_key: # a note',
+    'password: &cred # a note',
+    'password: # a note',
+    '"api_key": &cred # a note',
+    'api_key: &cred\t# a note',
+    'api_key: &cred #a note',
+    'api_key: &cred # a note # and another',
+  ];
+
+  it.each(HEADS.flatMap((head) => SCALARS.map(([what, scalar]) => [head, what, scalar] as const)))(
+    'hides the scalar below `%s`, when it is %s',
+    (head, _what, scalar) => {
+      for (const text of [`${head}\n${scalar}`, `Type this:\n${head}\n${scalar}\nnext: kept`]) {
+        const hidden = redactString(text);
+        expect(hidden).not.toContain('FakeSecret');
+        expect(hidden).toContain('[redacted]');
+      }
+      expect(
+        redactString(`Type this:\n${head}\n${scalar}\nnext: kept`).endsWith('\nnext: kept'),
+      ).toBe(true);
+    },
+  );
+
+  it.each([
+    [
+      'a comment of a line of its own, as far in as the scalar',
+      'api_key: &cred\n  # a note\n  FakeSecretValue987654',
+    ],
+    [
+      'a comment of a line of its own, deeper than the scalar',
+      'api_key: &cred\n      # a note\n  FakeSecretValue987654',
+    ],
+    [
+      'a comment of a line of its own, at the left margin',
+      'api_key: &cred\n# a note\n  FakeSecretValue987654',
+    ],
+    [
+      'comments of lines of their own, at any depth, and an empty line',
+      'api_key: &cred\n# a\n\n    # b\n  FakeSecretValue987654',
+    ],
+    [
+      'a comment after the colon and a comment of a line of its own',
+      'api_key: # a note\n# another\n  FakeSecretValue987654',
+    ],
+    ['a comment after the colon of a password', 'password: # a note\n  FakeSecretValue987654'],
+    [
+      'a comment of a line of its own after the colon of a password',
+      'password:\n# a note\n  FakeSecretValue987654',
+    ],
+    [
+      'a comment, with a line break of Windows',
+      'api_key: &cred # a note\r\n# another\r\n  FakeSecretValue987654',
+    ],
+    ['a comment, with a carriage return', 'api_key: &cred # a note\r  FakeSecretValue987654'],
+    ['a key in quotes in a list', '- "api_key": &cred # a note\n    FakeSecretValue987654'],
+    [
+      'properties and a comment right after the colon',
+      'api_key:&cred # a note\n  FakeSecretValue987654',
+    ],
+  ])('hides the scalar below %s', (_what, text) => {
+    const hidden = redactString(text);
+    expect(hidden).not.toContain('FakeSecret');
+    expect(hidden).toContain('[redacted]');
+    expect(redactString(`${text}\nnext: kept`).endsWith('\nnext: kept')).toBe(true);
+  });
+
+  // c-cor 073139 F1 (P0): the same fault, found again by another reviewer, with the strings of its report.
+  it.each([
+    ['password: &cred # note\n  FakeSecretValue987\nnext: kept', 'password=[redacted]\nnext: kept'],
+    ['password: # note\n  hunter2\nnext: kept', 'password=[redacted]\nnext: kept'],
+    ['api_key: !!str # note\n  |\n    FakeApiKey987654', 'api_key=[redacted]'],
+  ])(
+    'hides the secret below the comment in the strings of the second report: %j',
+    (text, expected) => {
+      expect(redactString(text)).toBe(expected);
+    },
+  );
+
+  it('takes the comment with the value: a comment that is a secret is not left behind', () => {
+    expect(redactString('password: # FakeSecretNote987\n  FakeSecretValue987654')).toBe(
+      'password=[redacted]',
+    );
+    expect(redactString('api_key: &cred # FakeSecretNote987\n  FakeSecretValue987654')).toBe(
+      'api_key=[redacted]',
+    );
+  });
+
+  it('hides a comment that is all of the value of a password, as it did', () => {
+    expect(redactString('password: #FakeSecretNote987')).toBe('password=[redacted]');
+    expect(redactString('password: &cred #FakeSecretNote987')).toBe('password=[redacted]');
+    expect(redactString('password: #FakeSecretNote987\nnext: kept')).toBe(
+      'password=[redacted]\nnext: kept',
+    );
+  });
+
+  it('keeps what is not the value: no scalar below, the next key, a name that has no secret', () => {
+    expect(redactString('api_key: &cred # a note\nnext: kept')).toBe(
+      'api_key: &cred # a note\nnext: kept',
+    );
+    expect(redactString('api_key: # a note\nnext: kept')).toBe('api_key: # a note\nnext: kept');
+    expect(redactString('api_key: &cred # a note\n# another\nnext: kept')).toBe(
+      'api_key: &cred # a note\n# another\nnext: kept',
+    );
+    expect(redactString('api_key: # set it in the environment')).toBe(
+      'api_key: # set it in the environment',
+    );
+    expect(redactString('  api_key: &cred # a note\n  next: kept')).toBe(
+      '  api_key: &cred # a note\n  next: kept',
+    );
+    expect(redactString('user: &cred # a note\n  bob12345')).toBe(
+      'user: &cred # a note\n  bob12345',
+    );
+    // A hash that no blank stands before is a character of the value, and not a comment.
+    expect(redactString('password:#FakeSecretNote987\nnext: kept')).toBe(
+      'password=[redacted]\nnext: kept',
+    );
+    // A key that is not at the left margin: the lines that are as far in as the key are its siblings, and are not below its properties.
+    expect(redactString('  api_key: !!str\n  next: kept')).toBe('  api_key: !!str\n  next: kept');
+    expect(redactString('db:\n  password: &cred\n  user: bob')).toBe(
+      'db:\n  password=[redacted]\n  user: bob',
+    );
+  });
+
+  it('is not made slow by many comments, or many names that have them', () => {
+    for (const text of [
+      'api_key: &a # c\n  x\n'.repeat(30_000),
+      `api_key: &a\n${'# c\n'.repeat(100_000)}  x`,
+      `api_key: # c\n${'  # c\n'.repeat(100_000)}  x`,
+      'password: # c\n'.repeat(50_000),
+    ]) {
+      const started = performance.now();
+      redactString(text);
+      expect(performance.now() - started).toBeLessThan(4_000);
+    }
+  });
+});
+
 // c-adv 044757 F3 (P0): `pin` was no word of a name in the redaction of a string or of a value, though the classifier of the boxes of a window knows it (`SECRET_NAME`),
 // and a value that is short and not in quotes was not hidden unless the name was a password's: `Type pin=4937 to sign in` went into the audit log whole.
 describe('redactString and redactValue, against the words that name a secret that is short (c-adv 044757 F3)', () => {

@@ -491,9 +491,16 @@ function keyColumn(text: string, wordAt: number): number {
  * Where the lines that go on after the one that ends at `from` (a line break, or the end of the text) end, as far as they are deeper than
  * `column`: the body of a block scalar of YAML, and the lines that a value goes on over. An empty line, or one of blanks, is in the body when a
  * deeper line comes after it, and ends it when none does; the first line that is not deeper (the next key, or a line of the text that has
- * nothing to do with the value) is not in it. It is `from` when no line goes on.
+ * nothing to do with the value) is not in it. It is `from` when no line goes on. With `commentsBetween`, a line that is nothing but a comment is
+ * neither in it nor the end of it, however far in it stands: YAML puts comments between the key and its value at any depth (`api_key: &cred` and
+ * `# where it came from` at the left margin and the value below), and what is deeper after them is still the value.
  */
-function indentedLinesEnd(text: string, from: number, column: number): number {
+function indentedLinesEnd(
+  text: string,
+  from: number,
+  column: number,
+  commentsBetween = false,
+): number {
   let end = from;
   let at = from;
   while (at < text.length) {
@@ -502,6 +509,10 @@ function indentedLinesEnd(text: string, from: number, column: number): number {
     while (lineStart + depth < text.length && BLANK.test(text[lineStart + depth] ?? '')) depth += 1;
     const next = lineEndFrom(text, lineStart + depth);
     if (next > lineStart + depth) {
+      if (commentsBetween && text[lineStart + depth] === '#') {
+        at = next;
+        continue;
+      }
       if (depth <= column) return end;
       end = next;
     }
@@ -549,16 +560,24 @@ function scalarEndInYaml(text: string, at: number, found: FoundName, column: () 
 /**
  * Where the value of a name ends once what YAML does with it is taken in, and -1 when there is no value. The anchor and the tag of its node (`password:
  * &cred |`, `api_key: !!str "two words"`) are not the value: the scalar that comes after them is, a block, a value in quotes or a word, and so is the scalar
- * on the lines below them when there is none on their line. They go with it into the mark. A name that has the properties and no scalar has them for its
- * value, as it had before.
+ * on the lines below them when there is none on their line. They go with it into the mark. A comment may stand where the scalar would (`api_key: &cred # where it
+ * came from`, `api_key: # a note`) and the scalar is on the lines below it, however far in a comment of a line of its own stands: it is not the value, and the lines
+ * that are deeper than the key are. A name that has the properties and no scalar has them for its value, as it had before.
  */
 function valueEndInYaml(text: string, found: FoundName, column: () => number): number {
   if (found.colon) {
     NODE_PROPERTIES.lastIndex = found.valueAt;
-    if (NODE_PROPERTIES.test(text)) {
-      const at = NODE_PROPERTIES.lastIndex;
+    const properties = NODE_PROPERTIES.test(text);
+    const at = properties ? NODE_PROPERTIES.lastIndex : found.valueAt;
+    // A comment has a blank before it, or properties (which end in one): `password:#a` is a value that begins with a hash.
+    if (text[at] === '#' && (properties || /\s/.test(text[found.valueAt - 1] ?? ''))) {
+      const lineEnd = lineEndFrom(text, at);
+      const below = indentedLinesEnd(text, lineEnd, column(), true);
+      if (below > lineEnd) return below;
+    }
+    if (properties) {
       if (at >= text.length || text[at] === '\n' || text[at] === '\r') {
-        const below = indentedLinesEnd(text, at, column());
+        const below = indentedLinesEnd(text, at, column(), true);
         if (below > at) return below;
       } else {
         const scalar = scalarEndInYaml(text, at, found, column);
