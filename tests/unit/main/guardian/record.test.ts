@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  forTheLog,
   forTheRecord,
   MAX_CAPITALS,
   MAX_DIGITS,
@@ -9,6 +10,7 @@ import {
   MAX_WORD_CHARS,
   withheldBecause,
 } from '@main/guardian/record';
+import { failureForLog } from '@shared/failure';
 
 // The audit log and the logs keep a text only when everything about it is plain, and a label of it when it is not (see the top of record.ts). What a person writes to Beekeeper in the
 // ordinary way is plain, and is kept as it is: that is what the log is for.
@@ -229,5 +231,101 @@ describe('forTheRecord: a word of capitals', () => {
     expect(withheldBecause('open the PDF in USB mode')).toBeNull();
     expect(withheldBecause('A'.repeat(MAX_CAPITALS))).toBeNull();
     expect(withheldBecause('A'.repeat(MAX_CAPITALS + 1))).toBe('value');
+  });
+});
+
+describe('forTheLog: what a line of a log keeps of what it is handed', () => {
+  const LABELLED = /^\[[^\]]+, \d+ characters?, not shown, [0-9a-f]{8}\]$/;
+
+  it('keeps numbers, booleans, nothing and the plain text, and a label of all other text', () => {
+    expect(forTheLog(42)).toBe(42);
+    expect(forTheLog(true)).toBe(true);
+    expect(forTheLog(null)).toBeNull();
+    expect(forTheLog(undefined)).toBeUndefined();
+    expect(forTheLog('OCR found 12 words in 340 ms')).toBe('OCR found 12 words in 340 ms');
+    expect(forTheLog('Downloading https://example.test/model?token=Zq7xK9m2')).toMatch(LABELLED);
+    expect(forTheLog('x=1')).toMatch(LABELLED);
+  });
+
+  it('keeps the text of a failure that the program wrote, as `failureForLog` writes it: the name, the fields that have a shape, the places', () => {
+    const error = Object.assign(
+      new RangeError('Cannot rename C:\\Users\\Priya\\secret\\main.log'),
+      {
+        code: 'ENOENT',
+        status: 404,
+        kind: 'server',
+        reason: 'not-found',
+      },
+    );
+    const written = failureForLog(error);
+    expect(written).toMatch(/^RangeError \(ENOENT, status 404, kind server, reason not-found\)/);
+    expect(forTheLog(written)).toBe(written);
+    // An error that is handed to the logger is kept so, and never by its message.
+    const kept = String(forTheLog(error));
+    expect(kept).toBe(written);
+    expect(kept).not.toMatch(/Priya|secret|rename/);
+  });
+
+  it('does not keep a text that has the shape of a failure and holds anything else in its fields', () => {
+    for (const text of [
+      'Error (password=hunter2)',
+      'Error | at x=1',
+      'Error | at fn (C:\\Users\\Priya\\a.js:1:2) | "quoted"',
+      'Error (ENOENT) | at a | at b | at c | at d',
+      'Error: password',
+    ]) {
+      expect(forTheLog(text), text).toMatch(LABELLED);
+    }
+  });
+
+  it('keeps a list entry by entry, and says how many are left out beyond fifty', () => {
+    const kept = forTheLog(['open Notepad', 3, 'x=1']) as unknown[];
+    expect(kept.slice(0, 2)).toEqual(['open Notepad', 3]);
+    expect(kept[2]).toMatch(LABELLED);
+    const long = forTheLog(Array.from({ length: 60 }, (_unused, index) => index)) as unknown[];
+    expect(long).toHaveLength(51);
+    expect(long.at(-1)).toBe('[10 more]');
+  });
+
+  it('keeps an object field by field: the name of a field that is plain, and a label for one that is not, and never the value of a field that names a secret or whose name is not plain', () => {
+    const kept = forTheLog({
+      userId: 7,
+      note: 'open Notepad',
+      detail: 'x=1',
+      password: 'correcthorsebattery',
+      pin: 4937,
+      'p\\u0061ssword': 'correcthorse',
+      'some key=1': 'correcthorse',
+      empty: '',
+      none: null,
+    }) as Record<string, unknown>;
+    expect(kept['userId']).toBe(7);
+    expect(kept['note']).toBe('open Notepad');
+    expect(kept['detail']).toMatch(LABELLED);
+    expect(kept['password']).toMatch(LABELLED);
+    expect(kept['pin']).toMatch(LABELLED);
+    expect(kept['empty']).toBe('');
+    expect(kept['none']).toBeNull();
+    const written = JSON.stringify(kept);
+    expect(written).not.toMatch(/correcthorse|4937|u0061/);
+    const labelledNames = Object.keys(kept).filter((name) => LABELLED.test(name));
+    expect(labelledNames).toHaveLength(2);
+  });
+
+  it('goes four levels into an object and no further, and keeps fifty fields of it', () => {
+    const deep = forTheLog({ a: { b: { c: { d: { e: 'open Notepad' } } } } });
+    expect(JSON.stringify(deep)).toBe('{"a":{"b":{"c":{"d":"[too deep]"}}}}');
+    const wide = forTheLog(
+      Object.fromEntries(Array.from({ length: 80 }, (_unused, index) => [`field${index}`, index])),
+    ) as Record<string, unknown>;
+    expect(Object.keys(wide)).toHaveLength(50);
+  });
+
+  it('says what a date, a buffer, a function and a symbol are, and keeps none of them', () => {
+    expect(forTheLog(new Date(Date.UTC(2026, 11, 21)))).toBe('2026-12-21T00:00:00.000Z');
+    expect(forTheLog(new Date(Number.NaN))).toBe('an invalid date');
+    expect(forTheLog(Buffer.from('password=hunter2'))).toBe('[16 bytes]');
+    expect(forTheLog(() => 'password=hunter2')).toBe('[a function]');
+    expect(forTheLog(Symbol('password=hunter2'))).toBe('[a symbol]');
   });
 });

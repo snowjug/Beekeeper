@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AuditLog } from '@main/guardian/audit';
-import { forTheRecord, withheldBecause } from '@main/guardian/record';
+import { forTheLog, forTheRecord, withheldBecause } from '@main/guardian/record';
 import { property, Random } from '../../support/property';
 import { MemoryAuditStorage } from './support';
 
@@ -342,5 +342,44 @@ describe('the audit log, against a secret in every syntax that is known', () => 
       for (const fragment of fragments(secret)) expect(onDisk).not.toContain(fragment);
     },
     { runs: 1500 },
+  );
+});
+
+describe('the logs, against a secret in every syntax that is known', () => {
+  const LABELLED = /^\[[^\]]+, \d+ characters?, not shown, [0-9a-f]{8}\]$/;
+
+  property(
+    'keep none of an opaque secret, whether it is handed to the logger as a text, in a list, in a field under any name, deep in an object, or as the message of an error',
+    (random) => {
+      const secret = opaque(random);
+      const name = random.pick([...KNOWN_NAMES, ...UNKNOWN_NAMES]);
+      const [, make] = random.pick(SYNTAXES);
+      const text = make(name, secret, random);
+      const field = random.pick(['note', 'message', 'value', 'x', 'detail', name]);
+      for (const shape of [
+        text,
+        [text],
+        { [field]: text },
+        { a: { b: [{ [field]: text }] } },
+        new Error(text),
+      ]) {
+        const written = JSON.stringify(forTheLog(shape));
+        for (const fragment of fragments(secret))
+          expect(written, JSON.stringify(text)).not.toContain(fragment);
+      }
+    },
+    { runs: 2000 },
+  );
+
+  property(
+    'keep none of a word or a PIN that is the value of a field whose name says that it is a secret, however the name is written',
+    (random) => {
+      const name = random.pick(KNOWN_NAMES);
+      const secret = plainSecret(random);
+      const kept = forTheLog({ [name]: secret }) as Record<string, unknown>;
+      expect(Object.keys(kept)).toHaveLength(1);
+      expect(Object.values(kept)[0], name).toMatch(LABELLED);
+    },
+    { runs: 1000 },
   );
 });

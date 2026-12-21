@@ -15,6 +15,7 @@
  * from what the user said. The words of a person are theirs.
  */
 import { createHmac, randomBytes } from 'node:crypto';
+import { failureForLog } from '@shared/failure';
 import { holdsSecret } from '@shared/guardian/secret';
 import { hasUnseen } from '@shared/guardian/text';
 
@@ -270,4 +271,64 @@ function labelFor(why: Withheld, text: string): string {
 export function forTheRecord(text: string): string {
   const why = withheldBecause(text);
   return why === null ? text : labelFor(why, text);
+}
+
+// --- The logs ------------------------------------------------------------------------------------------------------------------------------------------------------
+
+/**
+ * What `failureForLog` writes of a failure: the name of its class, the few fields of it that have the shape of what they are (a code, a status, a kind, a reason), and the first places that it came from. It is the
+ * program's own words about itself, and the one text of a log that is not plain: it has the brackets of the fields, the bars between the places, and a path. It is read for its shape, and nothing else is let
+ * through for it.
+ */
+const FAILURE_WORD = '[a-z][a-z0-9]*(?:-[a-z0-9]+){0,3}';
+const FAILURE_MARK = `(?:[A-Za-z0-9_.-]{1,40}|status [1-5][0-9]{2}|kind ${FAILURE_WORD}|reason ${FAILURE_WORD})`;
+const FAILURE_FRAME = 'at [\\p{L}\\p{M}\\p{N}_$.<>\\[\\]@:\\\\/ ()-]{1,137}';
+const FAILURE_LINE = new RegExp(
+  `^[A-Za-z][A-Za-z0-9]{0,40}(?: \\(${FAILURE_MARK}(?:, ${FAILURE_MARK})*\\))?(?: \\| ${FAILURE_FRAME}){0,3}$`,
+  'u',
+);
+
+/** How deep into an object, and how many entries of it, a log line goes: what is below or beyond is said to be. */
+const MAX_LOG_DEPTH = 4;
+const MAX_LOG_ENTRIES = 50;
+
+/** One text of a log line: the text of a failure as it is written, and any other text as the record keeps it. */
+function logText(text: string): string {
+  return FAILURE_LINE.test(text) ? text : forTheRecord(text);
+}
+
+/**
+ * What a log line keeps of a value that was handed to the logger. A number, a boolean and nothing are kept; a text is kept as the record keeps it (or is the text of a failure that the program wrote); an
+ * error is kept as `failureForLog` writes it, which is never its message; a list and an object are kept entry by entry, to a depth and a number of entries, and the value of a field that names a secret is
+ * never kept, whatever it is. A field whose own name is not plain has a label for a name. Anything else (a function, a symbol) is said to be one.
+ */
+export function forTheLog(value: unknown, depth = 0): unknown {
+  if (value === null || value === undefined || typeof value === 'boolean') return value;
+  if (typeof value === 'number' || typeof value === 'bigint') return value;
+  if (typeof value === 'string') return logText(value);
+  if (value instanceof Error) return logText(failureForLog(value));
+  if (value instanceof Date)
+    return Number.isNaN(value.getTime()) ? 'an invalid date' : value.toISOString();
+  if (ArrayBuffer.isView(value)) return `[${String(value.byteLength)} bytes]`;
+  if (typeof value !== 'object') return `[a ${typeof value}]`;
+  if (depth >= MAX_LOG_DEPTH) return '[too deep]';
+  if (Array.isArray(value)) {
+    const kept = value.slice(0, MAX_LOG_ENTRIES).map((entry) => forTheLog(entry, depth + 1));
+    return value.length > MAX_LOG_ENTRIES
+      ? [...kept, `[${String(value.length - MAX_LOG_ENTRIES)} more]`]
+      : kept;
+  }
+  const result: Record<string, unknown> = {};
+  for (const [key, entry] of Object.entries(value).slice(0, MAX_LOG_ENTRIES)) {
+    const problem = shapeProblem(key);
+    const shown = problem === null ? key : labelFor(problem, key);
+    // The value of a field whose name says that it is a secret, or whose name is not plain (it may be a name that was written to be missed), is never kept.
+    const hidden =
+      entry !== null &&
+      entry !== undefined &&
+      entry !== '' &&
+      (problem !== null || namesASecret(key));
+    result[shown] = hidden ? labelFor('secret', String(entry)) : forTheLog(entry, depth + 1);
+  }
+  return result;
 }
