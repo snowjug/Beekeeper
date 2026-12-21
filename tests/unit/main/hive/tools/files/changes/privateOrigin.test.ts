@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditRecord } from '@shared/guardian/audit';
+import type { RenameRequest } from '@shared/hive/tools/fileRename';
 import { SettingsSchema } from '@shared/settings';
 import { organizeFilesCommand } from '@main/commands/tools/organizeFiles';
 import { createHiveTools } from '@main/hive/tools/compose';
@@ -345,11 +346,11 @@ describe('what the audit log is told of a change that was asked for in a private
 });
 
 describe('a plan that is being made when the private session that it is made in ends', () => {
-  const RENAME = {
+  const RENAME: RenameRequest = {
     folder: 'downloads',
     selection: { kinds: [], extensions: [], words: [] },
     steps: [{ op: 'prefix', text: 'x-' }],
-  } as const;
+  };
 
   /** The engine as the tools of this PC put it together, over a disk in memory, in a private session that a test ends. */
   function toolsWorld() {
