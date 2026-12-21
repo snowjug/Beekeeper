@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { AuditRecord } from '@shared/guardian/audit';
+import type { RenameRequest } from '@shared/hive/tools/fileRename';
 import { SettingsSchema } from '@shared/settings';
+import { organizeFilesCommand } from '@main/commands/tools/organizeFiles';
 import { createHiveTools } from '@main/hive/tools/compose';
 import { fileChangesAudit } from '@main/hive/tools/files/changes/auditNotes';
 import { createUndoJournal } from '@main/hive/tools/files/changes/journal';
 import type { UndoBatch } from '@main/hive/tools/files/changes/types';
+import { createFakeServices, runContext } from '../../../../commands/helpers';
 import {
   changesDeps,
   changesWorld,
@@ -339,5 +342,141 @@ describe('what the audit log is told of a change that was asked for in a private
     };
     await world.changes.apply(plan.id, 'user', world.signal);
     expect(records).toEqual(REDACTED);
+  });
+});
+
+describe('a plan that is being made when the private session that it is made in ends', () => {
+  const RENAME: RenameRequest = {
+    folder: 'downloads',
+    selection: { kinds: [], extensions: [], words: [] },
+    steps: [{ op: 'prefix', text: 'x-' }],
+  };
+
+  /** The engine as the tools of this PC put it together, over a disk in memory, in a private session that a test ends. */
+  function toolsWorld() {
+    const ops = new FakeOps();
+    const source = `${DOWNLOADS}\\private-report.pdf`;
+    ops.file(source, KB, NOW - DAY);
+    const held = memoryStorage();
+    const session = { private: true };
+    let counter = 0;
+    const hive = createHiveTools({
+      files: fakeSearchPort({ roots: [DOCUMENTS, DOWNLOADS, PICTURES] }).port,
+      settings: () => SettingsSchema.parse({ tools: { fileChanges: true } }),
+      changes: changesDeps({
+        ops,
+        storage: held.storage,
+        isPrivate: () => session.private,
+        now: () => NOW,
+        newId: () => {
+          counter += 1;
+          return `id-${String(counter)}`;
+        },
+      }),
+    });
+    const changes = hive.services.changes;
+    if (changes === undefined) throw new Error('no service');
+    /** What the application does when the private session ends: the mode goes off, and the engine is told. */
+    const endSession = (): void => {
+      session.private = false;
+      hive.endPrivateSession();
+    };
+    /** Ends the session as the folder is first listed, which is while the plan is being made. */
+    const endWhileListing = (): void => {
+      ops.onCall = (call) => {
+        if (call !== 'names') return;
+        ops.onCall = null;
+        endSession();
+      };
+    };
+    return { ops, source, held, session, hive, changes, endSession, endWhileListing };
+  }
+
+  const signal = new AbortController().signal;
+
+  it('is not kept, and is not shown, when the session ends while the folder is looked at: nothing could be applied outside the session', async () => {
+    const { ops, source, held, session, changes, endWhileListing } = toolsWorld();
+    endWhileListing();
+    const planned = await changes.plan({ folder: 'downloads', strategy: 'kind' }, 'user', signal);
+    expect(session.private).toBe(false);
+    expect(planned).toEqual({ ok: false, reason: 'session-ended' });
+    // No plan is there to be applied, whatever it is asked for, and nothing was written.
+    expect(await changes.apply('id-1', 'user', signal)).toMatchObject({
+      ok: false,
+      reason: 'missing',
+    });
+    expect(ops.has(source)).toBe(true);
+    expect(held.state.file.batches).toEqual([]);
+    expect(held.state.flushes).toBe(0);
+    expect(changes.lastChange()).toBeNull();
+  });
+
+  it('is not kept either when it renames files', async () => {
+    const { ops, source, held, changes, endWhileListing } = toolsWorld();
+    endWhileListing();
+    expect(await changes.planRename(RENAME, 'user', signal)).toEqual({
+      ok: false,
+      reason: 'session-ended',
+    });
+    expect(await changes.apply('id-1', 'user', signal)).toMatchObject({ reason: 'missing' });
+    expect(ops.has(source)).toBe(true);
+    expect(JSON.stringify(held.state.file)).not.toContain('private-report');
+  });
+
+  it('asks no question and shows no name of a file when the bar plans it, and writes none to the disk', async () => {
+    const { held, endWhileListing, hive } = toolsWorld();
+    endWhileListing();
+    const services = createFakeServices([], { tools: hive.services });
+    const result = await organizeFilesCommand.run(
+      { folder: 'downloads', strategy: 'kind' },
+      runContext({ services }),
+    );
+    expect(result.cards.some((card) => card.kind === 'confirm')).toBe(false);
+    const asked = (services.confirm.request as unknown as { mock: { calls: unknown[] } }).mock.calls
+      .length;
+    expect(asked).toBe(0);
+    expect(JSON.stringify(result)).not.toContain('private-report');
+    expect(JSON.stringify(held.state.file)).not.toContain('private-report');
+    expect(held.state.flushes).toBe(0);
+  });
+
+  it('is not kept when another private session has begun by the time that the first one has ended', async () => {
+    const { session, changes, ops, endSession } = toolsWorld();
+    ops.onCall = (call) => {
+      if (call !== 'names') return;
+      ops.onCall = null;
+      endSession();
+      session.private = true;
+    };
+    expect(await changes.plan({ folder: 'downloads', strategy: 'kind' }, 'user', signal)).toEqual({
+      ok: false,
+      reason: 'session-ended',
+    });
+  });
+
+  it('is kept while the session goes on, and what is applied from it is kept in memory only', async () => {
+    const { held, changes } = toolsWorld();
+    const planned = await changes.plan({ folder: 'downloads', strategy: 'kind' }, 'user', signal);
+    if (!planned.ok) throw new Error(`no plan: ${planned.reason}`);
+    expect(await changes.apply(planned.plan.id, 'user', signal)).toMatchObject({
+      ok: true,
+      moved: 1,
+    });
+    expect(held.state.file.batches).toEqual([]);
+    expect(held.state.flushes).toBe(0);
+    expect(changes.lastChange()).toMatchObject({ files: 1 });
+  });
+
+  it('is kept when it was made outside a private session, even if one began and ended while it was made', async () => {
+    const { session, changes, ops, endSession } = toolsWorld();
+    session.private = false;
+    ops.onCall = (call) => {
+      if (call !== 'names') return;
+      ops.onCall = null;
+      session.private = true;
+      endSession();
+    };
+    const planned = await changes.plan({ folder: 'downloads', strategy: 'kind' }, 'user', signal);
+    expect(planned).toMatchObject({ ok: true });
   });
 });

@@ -1200,7 +1200,7 @@ nor gets its choices in another order, and the folders are only listed. `npm run
    3 times" under that app, and the next time that you say `open micro` the card asks again with that app first. Write down the order that it gave.
 4. With the Queen on (Settings > AI), ask for a task that opens an app (`open the calculator, and then notepad`): the counts of the list do not change. If the task asks which app you meant, the buttons are in the order that
    Windows search gave, and not in the order of what you use.
-5. Switch **Look for files and folders** on in Settings > Tools. Say `find budget` (or the name of a file that is in a folder of your Documents) and then `open 1`. "Folders that hold the files that you open" lists
+5. Switch **Look for files and folders** on in Settings > Tools. Say `find files named budget` (or the name of a file that is in a folder of your Documents, after "find files named") and then `open 1`. "Folders that hold the files that you open" lists
    "Documents › the folder: once". Do the same for a file of your Downloads, and say `show 1 in explorer` for one on your Desktop. If your Documents folder is kept on OneDrive or on a network share, the words are the
    same: OneDrive is not in them, and nothing on the page begins with `C:\Users`.
 6. Open a file of a drive that is not one of those places (a USB stick, or `D:\`) in the same way: no folder is counted.
@@ -2127,38 +2127,38 @@ is not removed and is said to be still there, and a new file is put in place ove
 Set-up: **Look for files and folders** switched on in Settings > Tools. In Documents: `Budget 2026.xlsx`, `budget notes.txt`, a folder `Budget` with
 `budget deep.txt` in it, `.budget dotted.txt`, a file `budget hidden.txt` whose **Hidden** box is ticked (Properties in File Explorer) and a folder
 `Budget hidden` that is hidden in the same way, with `budget inside.txt` in it. A junction to `Budget`: in `cmd`, `mklink /J "%USERPROFILE%\Documents\budget junction" "%USERPROFILE%\Documents\Budget"`.
-A PDF called `tax return 2025.pdf` in Documents that was last changed last month (right-click it > Properties shows when), a picture in Downloads, and a
+A PDF called `taxes 2025.pdf` in Documents that was last changed last month (right-click it > Properties shows when), a picture in Downloads, and a
 video of more than 100 MB in Downloads. Nothing of this was run on Windows when it was written.
 
-1. Type `find budget` in the bar. The first card says "Found 4 matches" and, under it, what was understood: `Files and folders named "budget".` The list under it has the folder `Budget` first (its name is
+1. Type `find files named budget` in the bar. The first card says "Found 4 matches" and, under it, what was understood: `Files and folders named "budget".` The list under it has the folder `Budget` first (its name is
    exactly the word) and then the three files, the one that changed last first: each with its name, the folder it is in, its size (a folder says "folder") and its date, and its full path on a line below. It does not
    list `.budget dotted.txt`, `budget hidden.txt`, `Budget hidden` or `budget inside.txt`, nor `budget junction`, nor a second copy of `budget deep.txt` through the junction. Untick **Hidden** of `budget hidden.txt`
    in its Properties and ask again: it is listed now ("Found 5 matches"). Tick it again. Write down whether File Explorer and this list agree on what is hidden.
-2. Type `find PDFs about taxes from last month in my documents`: `tax return 2025.pdf` is listed, and the first card's second line says `PDF files named "taxes", changed in` the month before this one, `in Documents.` (and no
+2. Type `find PDFs about taxes from last month in my documents`: `taxes 2025.pdf` is listed, and the first card's second line says `PDF files named "taxes", changed in` the month before this one, `in Documents.` (and no
    other folder was looked in). `find large videos` lists the video of Downloads and no small one, `find photos from this week in downloads` lists the picture (or says "Nothing matches" when it is older), and
    `where are my tax documents` lists the PDF as well. Write down what each one said it understood.
-3. Type `find budget` again, then `open N` with the number that `Budget 2026.xlsx` has in the list: it is opened by the program that Windows uses for its kind (Excel, or what you chose), and the bar says "Opened". `open 1` for the folder `Budget`
+3. Type `find files named budget` again, then `open N` with the number that `Budget 2026.xlsx` has in the list: it is opened by the program that Windows uses for its kind (Excel, or what you chose), and the bar says "Opened". `open 1` for the folder `Budget`
    does not open it but shows it in File Explorer, selected in Documents (the card says "Showing Budget in File Explorer"). `show N in explorer` for a file shows its folder with the file selected, in a window
    that was already open or in a new one. `open 12` says that there is no number 12 in a list of four. Write down what File Explorer did (an open window that was brought forward, or a new one, and which folder).
-4. After `find budget`, ask something else (`what time is it`) and then `open 1`: it is not taken for the number of the list, since the answer right before it was not a list. Do `find budget`, then `find taxes`,
-   then `open 1`: it is the first of the list of taxes. Do `find budget`, wait more than ten minutes and `open 1`: it is not the list either. Write down what the bar did with the words each time.
-5. Names with letters outside ASCII: in Documents make `Café menu.txt` and `日本語 メモ.txt`; `find café` and `find cafe` both list the first, `find 日本語` lists the second, and `find cofe` lists nothing. A name that a file
-   system keeps with the accent apart from the letter finds the same way. Make `[click here](www.example.com).txt` and `www.example.com.txt`: `find click here` and `find www.example.com` show each name as it is, in the font of code,
+4. After `find files named budget`, ask something else (`what time is it`) and then `open 1`: it is not taken for the number of the list, since the answer right before it was not a list. Do `find files named budget`, then `find files named taxes`,
+   then `open 1`: it is the first of the list of taxes. Do `find files named budget`, wait more than ten minutes and `open 1`: it is not the list either. Write down what the bar did with the words each time.
+5. Names with letters outside ASCII: in Documents make `Café menu.txt` and `日本語 メモ.txt`; `find files named café` and `find files named cafe` both list the first, `find files named 日本語` lists the second, and `find files named cofe` lists nothing. A name that a file
+   system keeps with the accent apart from the letter finds the same way. Make `[click here](www.example.com).txt` and `www.example.com.txt`: `find files named click here` and `find files named www.example.com` show each name as it is, in the font of code,
    and neither can be clicked (no link, no picture).
-6. Off means off. Do `find budget`, then switch **Look for files and folders** off in Settings > Tools and say `open N` for a number of that list: the bar says "Looking for files is off" and where to turn it on, and
-   nothing is opened; `find budget` says the same. Switch it on and turn off Guardian's permission to read files (Settings > Guardian > Your files): the words of both are "Reading your files is off". Turn it back on and
-   Read-only mode on (GU-10): `find budget` works, and `open N` and `show N in explorer` say "Read-only mode is on" and nothing is opened or shown. The three settings are asked again as the last thing before a file is
+6. Off means off. Do `find files named budget`, then switch **Look for files and folders** off in Settings > Tools and say `open N` for a number of that list: the bar says "Looking for files is off" and where to turn it on, and
+   nothing is opened; `find files named budget` says the same. Switch it on and turn off Guardian's permission to read files (Settings > Guardian > Your files): the words of both are "Reading your files is off". Turn it back on and
+   Read-only mode on (GU-10): `find files named budget` works, and `open N` and `show N in explorer` say "Read-only mode is on" and nothing is opened or shown. The three settings are asked again as the last thing before a file is
    handed to Windows; that moment is a few milliseconds long and cannot be hit by hand, so a unit test makes the settings change in the middle of the look (`tests/unit/main/hive/tools/files/handoff.test.ts`, a disk in memory,
    never Windows itself).
 7. A task of the Queen (Settings > AI > **Tasks with several steps** on, and a model that can use tools): `find the budget files and tell me how many there are`. Guardian asks first, with "Look for files and folders named
    "budget"" in words that the code wrote (and not the words that the model sent), and the folders that are looked in; the answer counts what the list held. Decline once: the Queen is told that it was not allowed. In the Audit log
    (Settings > Guardian) the entry says "Look for files and folders" and holds no name of a file.
-8. The history: open History (the clock button of the bar): `find budget` is listed with the first line of its answer ("Found 4 matches"), and no file name or path is in it. Start a private session (GU-14) and do
-   `find budget`: History has no entry for it, and `open N` right after it still works.
+8. The history: open History (the clock button of the bar): `find files named budget` is listed with the first line of its answer ("Found 4 matches"), and no file name or path is in it. Start a private session (GU-14) and do
+   `find files named budget`: History has no entry for it, and `open N` right after it still works.
 9. A folder of Documents that Windows redirected to a share (or a Documents folder on a drive mapped to one): the search lists what it found there like any other and writes nothing to the share (no index, no file); a link in
    Documents that leads to such a drive is not entered. Write down whether Windows asked to sign in to anything, and which server it named.
-10. A folder of documents that is hidden itself: put `budget picture.png` in Pictures and `find budget`: it is listed. Tick **Hidden** for the `Pictures` folder (Properties in File Explorer; show hidden items to see it) and ask
-    again: the picture is not listed, and `find budget in pictures` says that it could not look in Pictures and that Windows keeps it out of sight. Untick it and delete the picture.
+10. A folder of documents that is hidden itself: put `budget picture.png` in Pictures and `find files named budget`: it is listed. Tick **Hidden** for the `Pictures` folder (Properties in File Explorer; show hidden items to see it) and ask
+    again: the picture is not listed, and `find files named budget in pictures` says that it could not look in Pictures and that Windows keeps it out of sight. Untick it and delete the picture.
 
 ### TO-06: Intelligent file organization
 
@@ -2212,8 +2212,8 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
     name of a file. In History (the clock button of the bar) `organize my downloads by type` is listed with the first line of its answer ("Sort Downloads by kind of file"), and no file name is in it. In a private
     session (GU-14) do the sort: the audit entries say only that a change was made, History has no entry, and Undo still works until the session ends and then says that there is nothing to undo. Write down what the
     audit log said.
-14. The record that lets a sort be undone: quit Beekeeper from the tray icon after a sort, start it again and say `undo`: the files are put back (the record is `file-changes.json` in the folder of Beekeeper's data, and
-    holds paths and sizes, no file contents). It keeps the last 20 sorts and nothing older than 30 days. Kill the process in Task Manager while a few hundred files are moving, start Beekeeper again and say `undo`:
+14. The record that lets a sort be undone: quit Beekeeper from the tray icon after a sort, start it again and say `undo the sorting` (a bare `undo` is taken for it only right after an answer about sorting, which a fresh start does not have): the files are put back (the record is `file-changes.json` in the folder of Beekeeper's data, and
+    holds paths and sizes, no file contents). It keeps the last 20 sorts and nothing older than 30 days. Kill the process in Task Manager while a few hundred files are moving, start Beekeeper again and say `undo the sorting`:
     what was moved is put back, and a file that was not moved yet is not touched.
 
 ### TO-07: Bulk file renaming
@@ -2249,7 +2249,7 @@ own, and that was not run on Windows either.
    Turn read-only mode on after the preview and press the button: nothing is renamed. Turn it on while a few hundred files are being renamed (copy a few hundred small files into Downloads first), or press the emergency stop (GU-04: Escape twice): it stops between two files, says how far it got, and **Undo** puts back the names that were changed; the files that were not tried keep their names.
 10. The folder changes under it: rename, and while the question is open replace Downloads by a junction to another folder (`mklink /J`, after renaming the real one): pressing the button renames nothing ("That folder is not as it was"). With the button already pressed on a few hundred files, the same junction stops it at the next file. The audit log and the history: Settings > Guardian > Audit log has an
     entry before ("Renaming up to 3 files in Downloads") and one after ("Renamed 3 files in Downloads"), and one each for the undo; none holds the name of a file, and in a private session (GU-14) none has any words. In History the request is listed with your words and the first line of the answer ("Rename files in Downloads"), and no name of a file that was in the folder.
-11. The record that lets a renaming be undone is the one of sorting (`file-changes.json`): quit Beekeeper from the tray icon after a renaming, start it again and say `undo`: the question is about the old names, and they are put back. Kill the process in Task Manager while a few hundred files are being renamed, start it again and say `undo`: what was renamed gets its old name back, and a file that was not renamed yet is not touched.
+11. The record that lets a renaming be undone is the one of sorting (`file-changes.json`): quit Beekeeper from the tray icon after a renaming, start it again and say `undo the renaming`: the question is about the old names, and they are put back. Kill the process in Task Manager while a few hundred files are being renamed, start it again and say `undo the renaming`: what was renamed gets its old name back, and a file that was not renamed yet is not touched.
 
 ### TO-09: Download folder organization
 
