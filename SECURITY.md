@@ -75,18 +75,31 @@ architecture is built around "renderers cannot do anything the main process has 
   runner asks that setting for every provider that it tries, so turning it off holds for the very next request, and a fallback from a model
   on this PC to one in the cloud is held to it too. A task whose model was given them is treated as one that read text that looks like
   orders: every step of it that changes something asks for your click, the audit log notes that they were given and to whom (never what
-  they say), and the card of the task names a model in the cloud that had them. No other service is sent any of it. What was forgotten, or
+  they say), and the card of the task names every model in the cloud that had them, once each. No other service is sent any of it. What was forgotten, or
   switched off, is not used again: the block of memories that a request carries is good only while the memory is as it was when the block
   was made (a forget, forgetting all, starting afresh, the switch and a private session each change it, and so does a forget that was asked
-  for and still waits for its turn), the runner asks the filter again at the moment that each request is made, and a conversation that holds
+  for and still waits for its turn; the switch and the private session are told to the memory by whoever changes them, so that a private session that begins and
+  ends, or the switch turned off and on, between two looks at the memory is a change as well, and the words that `forget that` is about before it are not what it
+  means after it), the runner asks the filter again at the moment that each request is made, and a conversation that holds
   what a model said of the memories (it is marked with the first block that a model of it was given) goes to no model once that block is not
-  good, a model on this PC included. Forgetting all names the list that you confirmed (a digest of the ids and versions of its memories,
+  good, a model on this PC included. A block is made under the epoch of the memory, so that the same words given again after a forget are
+  another block: what was said before the forget stays kept from every model, whatever is given after it. Forgetting all names the list
+  that you confirmed (a digest of the ids and versions of its memories,
   no word of them) and is refused when the memory is another list by the time it is asked. On Windows a folder cannot be flushed, so the
   new file is flushed after the rename, and "kept" and "forgotten" are said after that, and a flush that fails is told as an outcome that
   is not known; Windows does not promise that the log of an NTFS volume is on the disk when a file is flushed, so a power loss right after
   "Forgotten" may still bring back the older file on a drive that misreports its cache (not run on Windows, see ME-01 in
   `docs/WINDOWS-VERIFICATION.md`). A temporary file that a write which was cut off left behind (an older memory, sealed with the same
-  key) is removed at the first look at the memory and tried again at every look and write while a program has it open.
+  key) is removed at the first look at the memory and tried again at every look and write while a program has it open; a look at a memory that is
+  already kept reads nothing, and it tries that removal too. A change that waits for a program that has the file open is asked again, right before the file is put
+  in place, whether a private session is on: one that began meanwhile is not saved over (the file is not replaced, the temporary file is removed, and the answer
+  is that this is a private session).
+- **A document of the program (the settings, the notes, the history, the timers) is never left cut off, and what the user kept is not taken for a bad file.**
+  Every write is made whole to a file of its own and put in place by a rename that is tried again while Windows or an antivirus has the old file open. The
+  write at the end of the program is a file of its own as well (`<file>.exit.tmp`): a disk that fills up leaves the file that was there, and an older save that is
+  still under way cannot put its value over the last one (when a program kept its temporary file from being taken away, the last value is written again after
+  it). A file that cannot be read at the start (another program holds it for more than half a second) is not taken for a bad one and is not written over: the run
+  goes on with the defaults and saves nothing to it, and the next start reads it; a bad file that cannot be put aside or removed no longer ends the start.
 - **Each window is given only the part of the settings that its page reads.** The settings hold your standing instructions,
   the addresses of the models, the allow-list of Guardian, the place of the weather and your folders, and only the Settings
   window is given all of it. Every other window (the bar, Circle, Capture Studio, the first-run tour and the rest) is given
@@ -136,7 +149,10 @@ architecture is built around "renderers cannot do anything the main process has 
   return and a line feed, or a carriage return alone, and the 1,000,000-character limit holds for each. The monthly
   spending limit also counts the requests that are under way: a cloud request promises what its input is expected to cost
   from the moment it is let in until what it used is counted, so requests that run together are not all let in just under
-  the limit (a request that is alone may still finish a little over, because its length is not known in advance). A request that
+  the limit (a request that is alone may still finish a little over, because its length is not known in advance). A cloud model is let in
+  for the request that it is really sent (the memories as well when it is given them: the question alone was looked at before, so a model that was given
+  them was let in short of them), once for each model that is sent a request; one whose request does not fit among those that are under way is kept out as one that is
+  over the limit is, and the next is tried (a model on this PC, or one that is not given the memories). A request that
   was sent to a cloud model and fails before anything comes of it (a cancel, a timeout, a connection that was cut, an answer that
   breaks off or cannot be read) is counted as an estimate of what it sent (4 characters a token and 800 for a picture, and no
   answer); it is not counted when the model answered with a status below 500 or with a redirect (a status of 500 or more is, since
@@ -144,7 +160,9 @@ architecture is built around "renderers cannot do anything the main process has 
   out before it was sent, when the model is not set up, or when no connection could be made (no address, refused, no network,
   a certificate that is not accepted), and a model on this PC is never counted. These are estimates, not the bill. What a
   declined answer goes on to write is counted field by field: a frame that has a field beside its words that cannot be read (a
-  list of calls that is no list) still has its words counted, as an estimate, and none of it is shown or run. Where a
+  list of calls that is no list) still has its words counted, as an estimate, and none of it is shown or run. A frame that crosses the limit of the
+  stream (2,000,000 characters) in the middle of itself is counted to its end: what it wrote after the piece that crossed (the arguments of the calls
+  that come after the words, the next call, the words of the other choices) is counted as written and handed to no one. Where a
   request goes is part of what was chosen: a model whose address was edited while an earlier one was being asked is
   skipped, like one that changed from this PC to the cloud or to another price. The question, a picture in it and the key
   are never sent to another address than the one the route was made for; the same address written another way is the
@@ -263,13 +281,25 @@ architecture is built around "renderers cannot do anything the main process has 
   Turkish for an i; a credential is found by its name (password, secret, token, API key and the like, with more in the name:
   `client_secret`, `refreshToken`, `DB_PASSWORD`; the name may be of any length, and the two words of a name such as API key, private
   key or secret key may be apart by a space or by any run of what is no letter and no digit, up to eight characters, with no equals
-  sign and no colon in it), also in the quoted form of JSON and YAML and in JSON written inside a string, and the header `Authorization`
+  sign and no colon in it; a PIN, a one-time password, a CVV or a CVC, a passcode, a security, verification, backup, recovery or authentication code, a backup
+  or recovery key, a seed or recovery phrase and a mnemonic are names too, the same as the boxes of a window that hold a secret are told by, and a short word
+  such as `pin` is a name only where it stands alone, so that `userPin=4937` is hidden and `shipping=4937` is not; the value of a PIN, a code or a password is hidden whatever its length),
+  also in the quoted form of JSON and YAML and in JSON written inside a string, and a value that is in quotes is hidden to the quote that closes it, however
+  many lines it has (one that is not closed anywhere takes its line and the lines below it that are deeper than its name), and the lines of a block of YAML
+  (`password: |` and the lines indented under it) are all of the value, under any name, as are the lines below a plain value of YAML that are deeper than its name; and the header `Authorization`
   (`Proxy-Authorization` too, in a block of headers, a command or a JSON text) by its name, whatever its credential is and however short
   (a Basic credential of a short password is eight characters, and a token may have five): the scheme of a token (`Bearer`, `Basic`,
   `Token`, `ApiKey`, `Bot`, `NTLM`, `Negotiate`) stays, and the credential is hidden to a space or a quote, which may stand on the line below
-  the scheme or the name (a header folded as HTTP folds one, or a text that was wrapped), may be in quotes (which stay), and has any
+  the scheme or the name (a header folded as HTTP folds one, over any number of lines, or a text that was wrapped), may be in quotes (which stay), and has any
   backslash in it unless the backslash writes an escaped quote; a scheme with parameters (`Digest`, `Hawk`, `OAuth`, `AWS4-HMAC-SHA256`) is
-  hidden to the end of its line and over the lines that it is folded over, and any other value to a quote or the end of the line;
+  hidden to the end of its line, its first parameter being allowed on the line below the scheme, and any other value to a quote or the end
+  of the line; and whatever the scheme is, the lines that the header is folded over below its value are hidden as well (the rest of a credential
+  that is itself folded, the second half of a value in quotes, a comma): every line that a blank begins, as far as a line that begins with the very
+  blanks that the line of the header begins with and begins a header (a name, a colon and a blank or the end of the line), which is the next header of a
+  block that is indented and is read in its turn (a second Authorization header of the same block is hidden too); a fold that is not deeper than the line
+  of the header (a tab for the header and a space for the fold) is a fold, and so is a line that is as far in as the header and begins no header (a value
+  that was wrapped keeps the depth of its line: the tail of a Basic credential, the next parameter of a Digest header); an empty line, and a line that no
+  blank begins, end the headers;
   and by the shape of the tokens that services give (OpenAI, GitHub, AWS, Slack and Google keys, a JSON Web Token, a private key
   in PEM form: the whole block however long it is, also when a name is written beside it (`private_key=`), when its line breaks are written as `\n`
   and when it has the headers of an encrypted key, and the armour of a PGP private key; a block whose end was cut off, as a text
@@ -328,14 +358,22 @@ architecture is built around "renderers cannot do anything the main process has 
   that, and Settings > Guardian shows a warning that stays ten seconds ("Not everything could be stopped"), with what was cancelled and what
   to do (press **Stop now** again, which ends again what could not be ended, and restart Beekeeper if it stays): never "Stopped: 1 thing
   cancelled" in the tone of a success, and never "Nothing was running". A stop that reached only a request to the memory that was waiting
-  behind another counts it (`cancelMemory()` returns how many), so it is told and it leaves a line in the audit log.
+  behind another counts it (`cancelMemory()` returns how many), so it is told and it leaves a line in the audit log. A change of the memory
+  whose write has begun (the guard of the assistant passed) is finished whole, because a file is never left half written, and is not counted
+  as cancelled: `cancelMemory()` then returns the count with `incomplete` set, and the stop says that something that it reached could not be
+  stopped ("could not cancel memory" in the audit log), as it does for the screen engine.
 - **A look-up on the internet that sends words that a model wrote asks once a task is tainted.** A look asks nothing on its own, and a task
   is tainted once it read text that looks like orders or was given the memories. The weather of a named place and a word for the dictionary
   (`get_weather` with a place, `define_word`: the kind `info.lookup`, risk observe, marked as a network step) send words that a model wrote
   to open-meteo.com and dictionaryapi.dev, so a step of a kind that is a network step now asks at every level of Guardian once the task is
   tainted (the code `tainted`, "This sends what it looks up to a service on the internet."), and the question says what is sent and where.
   The forecast of the usual place sends no word that a model wrote and stays a look. The audit log holds the kind of the step only (never the
-  place or the word), and the question to save a note shows its text, since it goes to the disk.
+  place or the word), and the question to save a note shows its text, since it goes to the disk. It shows the text whole or not at all: the
+  question holds 600 characters, what Guardian itself says in it comes first, and a note that is longer than the room that is left (a text of
+  the model is cut in the middle in any other question) is not asked about and is not saved: the step is refused with the code
+  `too-long-to-show` (a line in the audit log, before anything runs), and the model is told to say it again with a shorter text. A tool says that
+  the detail of a step is all of what it does (`detailIsWhole`, set for `add_note` only); the question of a permission shows no detail, so it
+  is asked as it was.
 - **One gate, and questions you can see.** Every step a task takes on your PC passes a single
   gate in code (not a prompt) that allows, asks or refuses, writes the decision to the audit log before anything runs,
   and never lets a model grant its own permission. When it asks, the question is a card in the assistant bar ("Beekeeper

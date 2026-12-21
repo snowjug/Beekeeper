@@ -226,7 +226,13 @@ All notable changes to Beekeeper are documented here. The format follows
   that it does not know your browser yet. The browser that is remembered is only ever opened as that browser: an app that has only a name
   like it (Chrome Remote Desktop, for Chrome) is not opened in its place, and when the browser is not installed the card says to forget
   it first and tell another. A step of a task that was checked as "my browser" while no one browser was known opens nothing, and says why
-  (the Windows default page is only opened by the command itself). See ME-02 in `docs/WINDOWS-VERIFICATION.md`.
+  (the Windows default page is only opened by the command itself). A model that plans a task is told what came of such a step (your browser
+  was opened, it could not be opened, or you were asked which one), and never which browser it is: the card that you see says, and the
+  memories go to a model in the cloud only while **Use my memories when a task is planned in the cloud** is on, in the block that is made for
+  that. For the same reason what is spoken aloud (a voice in the cloud is given the words that are spoken) says "your browser", and
+  "more than one" when two are remembered, and not which, whether the browser was opened, is not installed, or could not be started
+  ("Sorry, I couldn't open your browser."): the card says which, and is for you. See ME-02 in
+  `docs/WINDOWS-VERIFICATION.md`.
 - **A task is given the memories that fit it, asks before it changes anything, and says where they went.** When a task needs a plan,
   Beekeeper finds the memories that fit your words (by their words, and not by a model: at most eight whole lines and 1,200 characters)
   and gives them to the model that plans it as labelled data and never as orders. A model on this PC always gets them; a model in the
@@ -261,9 +267,18 @@ All notable changes to Beekeeper are documented here. The format follows
   task. Before, a model on this PC that was slow to fail could hand the task to a model in the cloud with the memories as they were when the
   task began, and a memory whose forget was waiting behind another change (a file that an antivirus has open) was still given to the
   planner. A conversation that holds what a model said of your memories (a question to you, or a call that quotes one) is held to the same:
-  it goes to no model once the memory has moved on, and to a model in the cloud only while **Use my memories when a task is planned in the
+  it goes to no model once the memory has moved on, even when what you ask next brings back the same words (Maya alone, after Leo was
+  forgotten), and to a model in the cloud only while **Use my memories when a task is planned in the
   cloud** is on in Settings > Memory (off until you turn it on). The task then ends with a message that says what to do: use a model on this PC,
-  allow it in Settings > Memory, or ask again.
+  allow it in Settings > Memory, or ask again. A private session that begins and ends, or the switch of Memory that is turned off and on again, while
+  nothing looks at the memory, counts as a change of it as well: what `forget that` was about before it is not what it means after it (before, only
+  a look at the memory in between made the difference). A change that waits for a program that has the memory file open (the file is tried again for
+  up to 1.3 seconds) is asked again right before the file is put in place: a private session that began meanwhile is not saved over, the file is not
+  replaced, and the answer is "This is a private session" (before, it was saved, and told as saved).
+- **The card of a task names every model in the cloud that was given your memories.** A task whose model was given what you asked Beekeeper to
+  remember names each model in the cloud that was sent it, once each, in the order in which they were sent it (a model that failed, and the one that took
+  over after it), and not only the first; when text that looked like instructions meant for Beekeeper was read in the same task, the card says that
+  first and then where the memories went, and neither warning replaces the other. See ME-08 in `docs/WINDOWS-VERIFICATION.md`.
 - `forget number 1` is about the list that was last shown, and `forget that` about whatever came last (the one thing that was just kept,
   or the browser that was offered for forgetting): a memory that was kept after the list was shown no longer takes the place of a number,
   so what you never saw numbered is never the one that is forgotten. A request that you stopped (Esc, "stop") after its write had begun is
@@ -284,7 +299,8 @@ All notable changes to Beekeeper are documented here. The format follows
   that the data of a flushed file is on the disk, not that the log of the volume is, and a drive that misreports its cache misreports this
   too; it was not run on Windows (the check is in `docs/WINDOWS-VERIFICATION.md`, ME-01). A temporary file that a write that was cut off left
   behind, and that could not be removed because a program had it open, is tried again at every look and at every write until it is gone: it
-  holds an older memory, encrypted with the same key.
+  holds an older memory, encrypted with the same key. A look at a memory that is already kept reads nothing, and it tries the removal too (before,
+  only a look that read the file did, so the file stayed, with what you forgot in it, until the next write or the next start).
 - A memory may be 300 characters, counted as you count them: an emoji, or a rare Chinese character, is one, and no longer two (a text of 200
   bees was refused as too long to remember). The size of the file is still limited in bytes (256 KiB), which is what holds a memory of many
   long texts.
@@ -293,13 +309,19 @@ All notable changes to Beekeeper are documented here. The format follows
   seconds, with what was cancelled, that something may still be running, and what to do: press **Stop now** again (the next stop ends
   again what could not be ended) and restart Beekeeper if it stays. Before, it said "Stopped: 1 thing cancelled", in the tone of a
   success, or "Nothing was running". A stop that reached only a request to the memory that was waiting behind another (a forget, or a
-  "remember that" that was not made yet) now counts it, so it is no longer "Nothing was running" and it leaves a line in the audit log.
+  "remember that" that was not made yet) now counts it, so it is no longer "Nothing was running" and it leaves a line in the audit log. A
+  change of the memory that is already being written is finished whole (a file is never left half written) and is not counted as
+  cancelled: the stop says that something that it reached could not be stopped, and the audit log says "could not cancel memory", where it
+  said that one thing was cancelled while the memory was kept all the same.
 - A task that was given your memories, or that read text that looks like orders, asks before it looks up a place or a word on the
   internet. The weather of a named place (open-meteo.com) and the dictionary (dictionaryapi.dev) send words that a model wrote, and they
   asked nothing at any level of Guardian, so a model that had read a memory could send it out as the "place" or the "word". They now ask,
   and the question says what is sent and where ("The place "X" is sent to open-meteo.com."). The weather of your usual place sends no word
   that a model wrote and still asks nothing. The audit log holds only the kind of step ("Look up the weather on the internet"), never the
-  place or the word, and the question to save a note shows the text of the note, since it goes to the disk.
+  place or the word, and the question to save a note shows the text of the note, since it goes to the disk. A note that is longer than the
+  question can show whole (the question holds 600 characters, and what Guardian itself says in it comes first) is not asked about and is not
+  saved: the model is told "This step carries more text than a question can show whole", and the audit log has one line for it. Before, the
+  question cut the text of such a note in the middle, and allowing it saved the whole note, with the cut part never shown to you.
 - In the files that a task may search and open, a link that leads to a drive that is not known to be one of this PC (a drive mapped to a
   share, or one that Windows does not say) is not followed, and a link that the system writes as `\??\C:\docs` is read as `C:\docs`: a share
   behind a link in a path no longer makes Windows contact its server and sign in to it. Windows says what a drive is without reading
@@ -307,11 +329,32 @@ All notable changes to Beekeeper are documented here. The format follows
 - The credential of an `Authorization` header (and of `Proxy-Authorization`) is hidden in the audit log, the log file and the check
   that keeps a secret from being typed in pieces, whatever its length and however it is written. A Basic credential of a short password
   is eight characters and a token may have five, and they were written whole (a rule hid a credential only from twelve characters on),
-  and so was a credential that stood on the line below its scheme or was folded as HTTP folds a header, one in quotes, or one with a
-  backslash in it (`Bearer FakePrefix\PrivateSuffix` kept what came after the backslash). The scheme stays (`Bearer`, `Basic`, ...),
-  the credential and the line that a scheme with parameters (`Digest`) is folded over are replaced by `[redacted]`, and the quotes
-  stay. A credential that has no name beside it and no shape that is known is still not found. One thing is hidden on purpose that
-  need not be: a JSON text that writes a line break as `\r\n` right after a credential loses the characters up to the next space with it.
+  and so was a credential that stood on the line below its scheme or was folded as HTTP folds a header (over one line, or over several:
+  a line of blanks is a fold, and only an empty line ends the headers), one in quotes, or one with a backslash in it
+  (`Bearer FakePrefix\PrivateSuffix` kept what came after the backslash). The scheme stays (`Bearer`, `Basic`, ...), the credential is
+  replaced by `[redacted]`, and the quotes stay. A scheme with parameters (`Digest`, `Hawk`, `OAuth`, `AWS4-HMAC-SHA256`) stays and the
+  rest of its line is replaced; its first parameter may be on the line below the scheme. The lines that an Authorization header is folded
+  over below its value are hidden whatever its scheme is, and so is the rest of a credential that is itself folded (`Basic YWxp`, and
+  `OnB3c2VjcmV0` on the line below): every line that a blank begins, whatever it holds (a comma, the second half of a value in quotes), as far
+  as a line that begins with the very blanks that the line of the header begins with and begins a header (a name, a colon and a blank or the end of the
+  line), which is the next header of a block that is indented. A line that is as far in as the header and begins no header is a part of the value (a
+  value that was wrapped keeps the depth of its line: the tail of a Basic credential, the next parameter of a Digest header): it was taken for the next
+  header, whatever it held, and its credential stayed in the audit log. That header is read in its turn: a second Authorization header of the same block (a Token, a short Basic, another Digest) is hidden too,
+  where it used to be put back unread. A fold that is not deeper than the line of the header (a tab for the header and a space for the fold)
+  is a fold. A credential that has no name beside it and no shape that is
+  known is still not found. One thing is hidden on purpose that need not be: a JSON text that writes a line break as `\r\n` right after a
+  credential loses the characters up to the next space with it.
+- **A PIN or a code, the body of a block of YAML and a value of many lines are hidden in the audit log and in the logs.** A secret that was written as
+  `pin=4937`, `otp: 482913`, `cvv=123` or `userPin: 4937` went into the audit log with the instruction of a task: `pin` was no name of a credential for the
+  log, though the boxes of a window that hold a secret are told by it. The words of that list are names of a credential now (a PIN, a one-time code or
+  password, a CVV, a CVC, a passcode, a security, verification, backup, recovery or authentication code, a backup or recovery key, a seed or recovery phrase,
+  a mnemonic), a short word like `pin` only where no letter of another word stands against it (`opinion=4937` and `shipping: 4937` are left alone, `PINCode` is
+  hidden), and the value of a PIN or a code is hidden whatever its length. The fields of a value that is logged are classified by the same list (`{ pin: "4937" }`).
+  The body of a block of YAML (`password: |` and the lines indented under it, in any of its styles: `|`, `|-`, `|+`, `>`, `>-`, `>+`) was left in the log, for the
+  value was taken to be the sign alone; it is hidden with the sign, under any name, and so are the lines that go on below a plain value of YAML and are deeper than
+  its name. A value in quotes that went over more than twenty lines was hidden to the end of its first line, and the end of a secret that long, with its closing
+  quote, stayed: a quote that closes anywhere in the text ends the value now, and one that is not closed takes its line and the lines below it that are as deep
+  as the value stands. Not found: a list under a name in YAML, a card number, and a phrase of several words with no quotes (its words after the first stay).
 - Reading a window: a box that holds a secret is now told by its name as a person reads it. A character that cannot be seen
   (a variation selector, a grapheme joiner, a filler, a tag, a soft hyphen: every one that Unicode says is to be ignored when
   text is drawn) hidden inside "PIN", "password" or "API key" no longer hides the word, in the name, the id, the help text or
@@ -576,7 +619,12 @@ All notable changes to Beekeeper are documented here. The format follows
 - The monthly spending limit now sees the requests that are already under way: a cloud request promises what its input is
   expected to cost from the moment it is let in until what it used is counted, so requests that run together are no longer
   all let in just under the limit. A request that is alone may still finish a little over, because its length is not known
-  in advance.
+  in advance. A cloud model is let in for the request that it is really sent, the memories included when it is given them (the question
+  alone was looked at, so a model that was given your memories was let in short of them, and requests that ran together could go past the
+  limit by more than their own length): one whose request does not fit is skipped for the next, as one that is over the limit is, and no switch
+  to it is announced. What an answer wrote in the frame that crosses the limit of a stream, after the piece that crossed, is counted as
+  written too (the arguments of the calls that come after the words, the next call, the words of the other choices), and none of it is handed
+  over: before, the estimate of what the answer cost left it out.
 - A task that worked the screen is not said to have been checked on a picture that is older than its last step. When the
   last step that may have changed the screen (one that ended in doubt, or whose picture could not be taken) left the model
   no picture of what came of it, the check asks it to look at the screen again first, and a verdict that was given without
@@ -957,9 +1005,10 @@ All notable changes to Beekeeper are documented here. The format follows
 - **"Forget that" stops a task that you told to stop, or a restart that counts down, also when Beekeeper has just shown what it remembers.**
   The memory is asked first of what is said, and "forget that" is a request of the memory when it has just shown you a list: it forgot a
   memory, or asked which one, or said that read-only mode is on, and the stop never ran, so the task went on, or the PC restarted when the
-  countdown of its restart ended. While a task runs, is paused or waits for you, or while a question waits for a click, a restart or a shutdown
-  counts down or an action runs, a request that is no more than a stop (`stop`, `cancel`, `never mind`, `forget that`) is the stop, typed or
-  spoken, and the memory is not asked; forget a memory then with `forget number 2` or the button of its card. What you say to the question
+  countdown of its restart ended. While a task runs, is paused or waits for you, while a question waits for a click, a restart or a shutdown
+  counts down or an action runs, or while a model is writing an answer, a request that is no more than a stop (`stop`, `cancel`,
+  `never mind`, `forget that`) is the stop, typed or spoken, and the memory is not asked; forget a memory then with `forget number 2` or
+  the button of its card. What you say to the question
   of a task and that is a stop is sent as `stop`, and not as the words that were said.
 - **The offline speech model of the bar is given back after three idle minutes, as README.md and PRIVACY.md say.** It was kept ten
   minutes (about 150 MB). The wake word, which listens in the background, keeps its own model while it listens and for fifteen
@@ -972,6 +1021,16 @@ All notable changes to Beekeeper are documented here. The format follows
   that could not be saved now says so: "Beekeeper could not save that setting to your disk. It is changed for now, and it may go back
   when Beekeeper is started again." The setting stays as changed meanwhile, which is the safe side. Saving or deleting an API key
   that was not written fails with a message and is not shown as done.
+- **A file of settings, notes, history or timers is kept whole when the disk is full at the end of the program, an older save cannot
+  replace the last one, and a file that another program holds does not stop the start.** At quit the last change is written to a file of
+  its own and put in place by a rename: before, the file itself was written over, and a disk that filled up after it was cut left a few
+  bytes where your notes were. A save that was still under way when the program ended (the program waits a moment for the screen engine)
+  can no longer put an older copy over the last one afterwards, also when a program had the temporary file of that save open and the end of
+  the program could not take it away: the older copy is then put in place after the last one, and the last one is written again. A file that
+  another program has open when Beekeeper starts (an antivirus,
+  a backup, OneDrive) is read again for half a second; if it still cannot be read it is left as it is, this run goes on with the defaults
+  for it and does not write over it (so that run saves nothing to it), and the next start reads it: before, it was taken for a bad file, put aside, and when that failed it
+  ended the start. A bad file that cannot be put aside or removed no longer ends the start either.
 - **The screen card says what is true of the engine, and not only that it is not downloaded.** With **Let tasks use the screen** on,
   it told you to download the engine whenever the engine was not known to be ready: while it was being downloaded or checked, after
   a download that failed, and when its state could not be read (its row then offers only Try again). It now says that the engine is
