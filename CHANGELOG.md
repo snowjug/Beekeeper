@@ -262,6 +262,12 @@ All notable changes to Beekeeper are documented here. The format follows
   model is called are kept as they are when their shape is plain, and as a label when it is not. A seeded test plants a secret in about fifty syntaxes under thirty-six names and
   checks that what is kept never holds it. What it cannot cover is said in SECURITY.md: a secret that is plain words in a short line with no word that names it is kept, since
   nothing about it differs from what you said. What you see in the audit log in Settings > Guardian for a request with a bracket, an `=` or a long word in it is a label now.
+- **What looks like a secret is one test with a yes or a no.** The memory refuses to keep a secret, a task does not type one, and the box that a step types into is not left holding one,
+  all by the same test, which no longer works out where a value ends (it had a corner for each way that quotes, escapes and YAML can write one, and was where most of the findings of the last
+  days were). It reads the shapes that services give their tokens (OpenAI, GitHub, AWS, Slack and Google keys, a JSON Web Token, the beginning of a private key, 32 hex characters, a Bearer or Basic
+  credential), the header that carries a credential, and the name of a credential with a value after it (a value of six characters or more, or any value for a password, a PIN or a code), also with
+  hidden or look-alike characters, accents and `\u` escapes in the name. Not read, and said in SECURITY.md: the anchor, the tag or the header of a block that stands before the value of a name whose
+  value has to be six characters (`api_key: |` and the lines below it). Nothing is kept through this test, so what it misses is not in a log: that is the job of the plain-words rule above.
 - **"Forget that" after an answer about nothing forgets nothing.** With one memory kept, "what do you remember", then "remember that" with nothing after it (or words that the memory
   refused, or a secret), then "forget that" forgot the memory of the list. After an answer that is about no memory (words that were not understood or refused, read-only mode, a
   private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it) "that" is nothing, and the numbers of the list that was shown
