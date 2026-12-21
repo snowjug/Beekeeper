@@ -3,6 +3,7 @@
  * answers of the engine, never from what a task or a page said; a name of a file is shown as a code span, as the search shows it, so that it cannot become a link or a heading.
  */
 import type { Card, CardAction, TextCard } from '@shared/cards';
+import { RULES_GROUP_TITLE } from '@shared/hive/tools/downloadRules';
 import { statusCard } from '../../../../commands/lib/status';
 import type { RunContext } from '../../../../commands/types';
 import { codeSpan, shownText } from '../present';
@@ -62,8 +63,7 @@ export function planRefusalCard(
         tone: 'neutral',
         icon: 'settings',
         title: 'You have no rules yet',
-        detail:
-          'Add them in Settings > Tools: a folder, and the kinds of file or the words in a name that go to it.',
+        detail: `They sort your Downloads folder. Add them in Settings > Tools > ${RULES_GROUP_TITLE}: a folder, and the kinds of file or the words in a name that go to it.`,
       });
     case 'rules-elsewhere':
       return statusCard(ctx, {

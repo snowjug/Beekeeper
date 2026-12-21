@@ -2,6 +2,7 @@ import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { useView } from '@renderer/settings/context';
 import { SectionPage } from '@renderer/settings/ui/SectionPage';
 import { ClipboardGroup } from './ClipboardGroup';
+import { DownloadRulesGroup } from './DownloadRulesGroup';
 import { useToolsSwitch } from './useToolsSwitch';
 import { WindowsGroup } from './WindowsGroup';
 
@@ -39,6 +40,7 @@ export function ToolsSection() {
           below={fileChanges.notice}
         />
       </SettingsGroup>
+      <DownloadRulesGroup />
       <ClipboardGroup />
       <WindowsGroup />
     </SectionPage>

@@ -3,9 +3,14 @@
  * from the reading of the list to the putting of the new file in place, so that a workflow that was deleted is never brought back by a change that was made from the list as it
  * was, and it is answered only after the file was replaced: "deleted" is never said of a workflow that is still in the file. A look writes nothing.
  *
- * What a change comes to is one of a closed list (`SaveOutcome`, `DeleteOutcome`, `ClearOutcome`, `StartFreshOutcome`), never an exception: a failure to write, and a write whose
+ * What a change comes to is one of a closed list (`SaveOutcome`, `DeleteOutcome`, `ClearOutcome`, `StartFreshOutcome`, `RepairOutcome`), never an exception: a failure to write, and a write whose
  * outcome is not known, are told to whoever asked, and the list is as it was. A private session writes nothing and deletes nothing, and is asked again right before the file is put
- * in place. A file that is locked, damaged or not readable is never written over.
+ * in place; a change that waited while the mode changed (a private session that began, or began and ended, the switch turned off, or off and on) is not made at all, and says `failed`
+ * (`private` while the session is on). A file that is locked, damaged or not readable is never written over.
+ *
+ * A change that deletes (a delete, a clear, a repair, a start fresh) is bound to what the user saw: it is asked with the `revision` of the view that they acted on, and when its turn comes, after
+ * the changes that were asked before it, it is `changed`, and does nothing, if that is not the revision of the store. A start fresh is bound to the exact damaged file too (its fingerprint). A file that
+ * has records that could not be read is `needs-repair` for a save and a delete, and is written only by a repair, which keeps the file as it is first; a clear keeps it too.
  *
  * The page is told summaries (no word of a step). `get` gives the frozen record that the review and the run use, and is for no one else.
  */
@@ -15,6 +20,7 @@ import {
   WORKFLOW_STORE_LIMITS,
   type ClearOutcome,
   type DeleteOutcome,
+  type RepairOutcome,
   type SaveOutcome,
   type StartFreshOutcome,
   type WorkflowStoreView,
@@ -51,6 +57,31 @@ const ID_ATTEMPTS = 3;
 /** What writing the list comes to, before it is said as the answer to the change. */
 type Written = 'written' | 'private' | 'failed' | 'unknown';
 
+/**
+ * What a change reads at the moment that it is asked, and is looked at again when its turn comes and right before the file is put in place: how many clears had been asked (a clear that comes after it
+ * keeps it from being made; null for a clear, which counts what was asked before it and not itself), and how many changes of the mode had been seen. A change that finds either other than it read is
+ * not made.
+ */
+interface Ticket {
+  clears: number | null;
+  mode: number;
+}
+
+/**
+ * What a load is, as a text: two loads that say the same thing have the same one, whichever objects they are. A list is its ids and digests, in their order, and how many records were left out (the
+ * times of a record are not what the page sees of a change of the list); a damaged file is the fingerprint of its bytes; any other state is its name.
+ */
+export function loadSignature(load: WorkflowLoad): string {
+  switch (load.state) {
+    case 'ready':
+      return `ready|${load.dropped}|${load.records.map((one) => `${one.id}:${one.digest}`).join(',')}`;
+    case 'damaged':
+      return `damaged|${load.fingerprint}`;
+    default:
+      return load.state;
+  }
+}
+
 function summaryOf(record: StoredWorkflow): WorkflowSummary {
   const { workflow } = record;
   return {
@@ -67,13 +98,18 @@ function summaryOf(record: StoredWorkflow): WorkflowSummary {
 }
 
 export class WorkflowStore {
-  /** What the file held when it was read, or what was put in it: null before it is read, and when a write left it in doubt. */
+  /** What the file held when it was read, or what was put in it: null before it is read, and when a write left it in doubt, and when a start fresh found that the file is not the one that was held. */
   private current: WorkflowLoad | null = null;
+  /** What `current` is, as `loadSignature` says: a look that finds another one makes the revision go up. Null before the first look, and when a write left the file in doubt (the revision went up then). */
+  private signature: string | null = null;
+  private revised = 0;
   /** The end of the changes that are queued: the next one begins when it is over, whatever came of it. */
   private queue: Promise<unknown> = Promise.resolve();
   private changes = 0;
   /** How many times the list was asked to be cleared: a change that was asked before it, and has not been made, is not made after it. */
   private cleared = 0;
+  /** How many changes of the mode (the switch, a private session) were told of or seen: a change that was asked under another count is not made. */
+  private modeEpoch = 0;
   /** The ids that a workflow has had in this run and no longer has: none of them is given again. */
   private readonly used = new Set<string>();
   private seen: { enabled: boolean; isPrivate: boolean } | null = null;
@@ -89,6 +125,15 @@ export class WorkflowStore {
     return this.changes;
   }
 
+  /**
+   * Goes up at every change of what the file holds or may hold (a save that wrote, a delete, a clear, a repair, a start fresh, a write whose outcome is not known) and whenever a look finds the file in
+   * another state than the one that was held: the list is another, or the file is damaged, locked, unavailable or not there. It never goes down, and a look that finds the same does not change it.
+   * What a delete, a clear, a repair and a start fresh are asked with is the revision of the view that the user acted on. It reads nothing: what a look would find is the view's to say.
+   */
+  get revision(): number {
+    return this.revised;
+  }
+
   /** Where the store stands and what it holds, as the page shows it. It writes nothing. */
   view(): WorkflowStoreView {
     this.noteMode();
@@ -98,6 +143,7 @@ export class WorkflowStore {
       enabled: this.deps.enabled(),
       private: this.deps.isPrivate(),
       dropped: load.state === 'ready' ? load.dropped : 0,
+      revision: this.revised,
       workflows: load.state === 'ready' ? load.records.map(summaryOf) : [],
     };
   }
@@ -116,7 +162,8 @@ export class WorkflowStore {
 
   /**
    * Keeps a workflow. It is read again as every workflow is (`parseWorkflow`), at the moment that it is asked for: what is kept is a copy that nothing else holds, and it is frozen.
-   * The same workflow (the same digest) that is kept is `unchanged`, whatever its source, and nothing is written.
+   * The same workflow (the same digest) that is kept is `unchanged`, whatever its source, and nothing is written. A file that has records that were left out is `needs-repair`: a write would
+   * leave them out. A save adds and never deletes what the user saw, so it takes no revision.
    */
   save(workflow: Workflow): Promise<SaveOutcome> {
     let kept: { workflow: Workflow; digest: string };
@@ -127,27 +174,30 @@ export class WorkflowStore {
     } catch {
       return Promise.resolve<SaveOutcome>({ outcome: 'failed' });
     }
-    const asked = this.cleared;
-    return this.locked<SaveOutcome>(() => this.saved(kept.workflow, kept.digest, asked), {
+    const ticket = this.asking();
+    return this.locked<SaveOutcome>(() => this.saved(kept.workflow, kept.digest, ticket), {
       outcome: 'failed',
     });
   }
 
-  delete(id: string): Promise<DeleteOutcome> {
-    const asked = this.cleared;
+  /** Deletes one workflow, when `revision` is the revision of the view that the user acted on: it is `changed`, and nothing is deleted, when it is not by the time that its turn comes. */
+  delete(id: string, revision: number): Promise<DeleteOutcome> {
+    const ticket = this.asking();
     return this.locked<DeleteOutcome>(
       async () => {
         if (this.deps.isPrivate()) return { outcome: 'private' };
-        if (this.cleared !== asked) return { outcome: 'failed' };
+        if (this.stale(ticket)) return { outcome: 'failed' };
         const open = this.readable();
+        if (this.revised !== revision) return { outcome: 'changed' };
         if (open === null) return { outcome: 'unreadable' };
+        if (open.dropped > 0) return { outcome: 'needs-repair' };
         if (!open.records.some((one) => one.id === id)) return { outcome: 'missing' };
         // Whatever was made from this workflow and is still under way is no longer good, so that is said before the file is changed.
         this.changes += 1;
         this.used.add(id);
         const written = await this.write(
           open.records.filter((one) => one.id !== id),
-          asked,
+          ticket,
         );
         return { outcome: written === 'written' ? 'deleted' : written };
       },
@@ -156,40 +206,56 @@ export class WorkflowStore {
   }
 
   /**
-   * Deletes all of them in one write. It counts from the moment that it is asked, and not from its turn: every change that was asked before it and has not been made is not made
-   * (it says `failed`), for it would put a list in place that holds what was cleared, for the time of a write, and for good when the clear then fails.
+   * Deletes all of them in one write, when `revision` is the one of the view that the user acted on. It counts from the moment that it is asked, and not from its turn: every change that was asked
+   * before it and has not been made is not made (it says `failed`), for it would put a list in place that holds what was cleared, for the time of a write, and for good when the clear then fails; that
+   * is so for a clear that turns out to be `changed` too. When records of the file were left out, they are the user's own data: the file is kept as it is first, and when that cannot be done nothing is
+   * deleted.
    */
-  clear(): Promise<ClearOutcome> {
+  clear(revision: number): Promise<ClearOutcome> {
     this.cleared += 1;
+    const ticket = this.asking(false);
     return this.locked<ClearOutcome>(
       async () => {
         if (this.deps.isPrivate()) return { outcome: 'private' };
+        if (this.stale(ticket)) return { outcome: 'failed' };
         const open = this.readable();
+        if (this.revised !== revision) return { outcome: 'changed' };
         if (open === null) return { outcome: 'unreadable' };
         this.changes += 1;
         // A list with nothing in it, and a file with no record that was left out, have nothing to delete, and no file is made for that.
         if (open.records.length === 0 && open.dropped === 0) return { outcome: 'cleared' };
+        if (open.dropped > 0) await this.deps.file.backup();
         for (const one of open.records) this.used.add(one.id);
-        const written = await this.write([], null);
+        const written = await this.write([], ticket);
         return { outcome: written === 'written' ? 'cleared' : written };
       },
       { outcome: 'failed' },
     );
   }
 
-  /** For a file that is damaged: it is put aside (never deleted) and the store begins again. Only a damaged file is: one that is locked or not readable may be fine at the next look. */
-  startFresh(): Promise<StartFreshOutcome> {
+  /**
+   * For a file that is damaged: it is put aside (never deleted) and the store begins again, when `revision` is the one of the view that the user acted on and the file is still the damaged file that
+   * was seen. Only a damaged file is put aside: one that is locked or not readable may be fine at the next look. A file that is another one by now is not put aside, and what the store holds of it is
+   * read again at the next look.
+   */
+  startFresh(revision: number): Promise<StartFreshOutcome> {
     return this.locked<StartFreshOutcome>(
       () => {
         if (this.deps.isPrivate()) return { outcome: 'private' };
-        if (this.known().state !== 'damaged') return { outcome: 'not-needed' };
+        const load = this.known();
+        if (this.revised !== revision) return { outcome: 'changed' };
+        if (load.state !== 'damaged') return { outcome: 'not-needed' };
         try {
-          this.deps.file.startFresh();
-        } catch {
-          return { outcome: 'failed' };
+          this.deps.file.startFresh(load.fingerprint);
+        } catch (error) {
+          if (!(error instanceof WorkflowWriteError) || error.kind !== 'refused') {
+            return { outcome: 'failed' };
+          }
+          this.current = null;
+          return { outcome: 'changed' };
         }
         this.changes += 1;
-        this.current = { state: 'absent' };
+        this.hold({ state: 'absent' });
         this.notice();
         return { outcome: 'started' };
       },
@@ -198,21 +264,45 @@ export class WorkflowStore {
   }
 
   /**
+   * For a file that has records that could not be read, when `revision` is the one of the view that the user acted on: the file is kept as it is, and then the workflows that were read are written, and
+   * nothing else. When the file cannot be kept nothing is written, and the file and the list are as they were.
+   */
+  repair(revision: number): Promise<RepairOutcome> {
+    const ticket = this.asking();
+    return this.locked<RepairOutcome>(
+      async () => {
+        if (this.deps.isPrivate()) return { outcome: 'private' };
+        if (this.stale(ticket)) return { outcome: 'failed' };
+        const open = this.readable();
+        if (this.revised !== revision) return { outcome: 'changed' };
+        if (open === null) return { outcome: 'unreadable' };
+        if (open.dropped === 0) return { outcome: 'not-needed' };
+        await this.deps.file.backup();
+        const written = await this.write(open.records, ticket);
+        return { outcome: written === 'written' ? 'repaired' : written };
+      },
+      { outcome: 'failed' },
+    );
+  }
+
+  /**
    * The switch or the private session changed, which whoever changes it says. The mode is looked at only when the list is used, and a change that is undone before it is looked at
-   * again (a private session that began and ended, the switch turned off and on) leaves it as it was seen: what was begun before it is stale all the same. Every change that is told
-   * of counts once.
+   * again (a private session that began and ended, the switch turned off and on) leaves it as it was seen: what was begun before it is stale all the same, and so is a change that was asked before it
+   * and has not been made. Every change that is told of counts once.
    */
   modeChanged(): void {
     this.changes += 1;
+    this.modeEpoch += 1;
     this.seen = { enabled: this.deps.enabled(), isPrivate: this.deps.isPrivate() };
   }
 
   /** What a save does when its turn comes. */
-  private async saved(workflow: Workflow, digest: string, asked: number): Promise<SaveOutcome> {
+  private async saved(workflow: Workflow, digest: string, ticket: Ticket): Promise<SaveOutcome> {
     if (this.deps.isPrivate()) return { outcome: 'private' };
-    if (this.cleared !== asked) return { outcome: 'failed' };
+    if (this.stale(ticket)) return { outcome: 'failed' };
     const open = this.readable();
     if (open === null) return { outcome: 'unreadable' };
+    if (open.dropped > 0) return { outcome: 'needs-repair' };
     const same = open.records.find((one) => one.digest === digest);
     if (same !== undefined) return { outcome: 'unchanged', id: same.id, digest };
     if (open.records.length >= WORKFLOW_STORE_LIMITS.workflows) return { outcome: 'full' };
@@ -228,7 +318,7 @@ export class WorkflowStore {
     });
     const next = [...open.records, record];
     if (storedFileSize(next) > WORKFLOW_STORE_LIMITS.fileBytes) return { outcome: 'full' };
-    const written = await this.write(next, asked);
+    const written = await this.write(next, ticket);
     return written === 'written' ? { outcome: 'saved', id, digest } : { outcome: written };
   }
 
@@ -266,11 +356,22 @@ export class WorkflowStore {
     const current = this.current;
     if (current === null || current.state === 'unavailable' || current.state === 'locked') {
       const load = this.deps.file.load();
-      this.current = load;
+      this.hold(load);
       return load;
     }
     this.deps.file.retryCleanup?.();
     return current;
+  }
+
+  /**
+   * The store holds this now. The revision goes up when it is not what was held: a look that finds the same does not change it, and neither does the first look, which has nothing to differ from.
+   * A write that puts a list in place is held too, and the list that it leaves is never the one that was there: that is how the revision goes up for it.
+   */
+  private hold(load: WorkflowLoad): void {
+    const signature = loadSignature(load);
+    if (this.signature !== null && this.signature !== signature) this.revised += 1;
+    this.current = load;
+    this.signature = signature;
   }
 
   private records(): readonly StoredWorkflow[] {
@@ -286,20 +387,39 @@ export class WorkflowStore {
   }
 
   /**
-   * Puts the list in place of the file, and says what that came to. A private session keeps nothing and deletes nothing, and a clear takes what was asked before it (`asked`): both
-   * are asked again right before the file is put in place, for a write that waits for a program that has the old file open can take more than a second. What the file then holds is
-   * what is kept, and nothing that was left out of it.
+   * What a change reads when it is asked, after the mode was looked at, so that a change of it that nobody had told of is not counted against a change that was asked after it. A clear is not
+   * made to wait for the clears that come after it, and counts them: `counts` is false for it.
    */
-  private async write(items: readonly StoredWorkflow[], asked: number | null): Promise<Written> {
+  private asking(counts = true): Ticket {
+    this.noteMode();
+    return { clears: counts ? this.cleared : null, mode: this.modeEpoch };
+  }
+
+  /** Whether what was asked is not to be made any more: a clear was asked after it, or the mode changed after it was asked. */
+  private stale(ticket: Ticket): boolean {
+    return (
+      this.modeEpoch !== ticket.mode || (ticket.clears !== null && this.cleared !== ticket.clears)
+    );
+  }
+
+  /**
+   * Puts the list in place of the file, and says what that came to. The file is asked right before it is put in place (`mayReplace`), for a write that waits behind another, or for a program that has
+   * the old file open, can take more than a second: nothing is put in place when the change is stale (a clear was asked after it, or the mode changed after it was asked, which a private session that
+   * began, and one that began and ended, is). The mode is looked at for that, so that a change of it that no one told of is seen too. What the file then holds is what is kept, and nothing that
+   * was left out of it.
+   */
+  private async write(items: readonly StoredWorkflow[], ticket: Ticket): Promise<Written> {
     try {
-      await this.deps.file.commit(
-        items,
-        () => !this.deps.isPrivate() && (asked === null || this.cleared === asked),
-      );
+      await this.deps.file.commit(items, () => {
+        this.noteMode();
+        return !this.stale(ticket);
+      });
     } catch (error) {
       if (error instanceof WorkflowWriteError && error.kind === 'unknown-outcome') {
-        // The file may or may not have been replaced: it is read again the next time, and what it holds is what is.
+        // The file may or may not have been replaced: it is read again the next time, and what it holds is what is. The revision goes up now, and that read is not compared with what was held.
         this.current = null;
+        this.signature = null;
+        this.revised += 1;
         this.notice();
         return 'unknown';
       }
@@ -309,7 +429,7 @@ export class WorkflowStore {
       }
       return 'failed';
     }
-    this.current = { state: 'ready', records: [...items], dropped: 0 };
+    this.hold({ state: 'ready', records: [...items], dropped: 0 });
     this.notice();
     return 'written';
   }
@@ -323,7 +443,7 @@ export class WorkflowStore {
     }
   }
 
-  /** What the store was last used under is noted, and a change of it (the switch, a private session) makes what was begun before it stale. */
+  /** What the store was last used under is noted, and a change of it (the switch, a private session) makes what was begun before it stale, and what was asked before it not be made. */
   private noteMode(): void {
     const enabled = this.deps.enabled();
     const isPrivate = this.deps.isPrivate();
@@ -331,6 +451,7 @@ export class WorkflowStore {
     this.seen = { enabled, isPrivate };
     if (before !== null && (before.enabled !== enabled || before.isPrivate !== isPrivate)) {
       this.changes += 1;
+      this.modeEpoch += 1;
     }
   }
 }

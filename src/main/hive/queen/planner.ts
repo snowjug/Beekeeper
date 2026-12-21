@@ -121,6 +121,12 @@ export interface PlanInput {
   /** Which kind of model to ask. Default: one made for careful thinking. */
   options?: RunOptions;
   /**
+   * The task began with the quick models, and may turn to the careful ones once it goes badly (AI-05, the automatic mode): a step that failed, was refused or was denied, the same step
+   * asked for again after the user said no, a check that found something missing, a picture of the screen to look at. It stays with the careful ones from then on. Not for a task whose
+   * quick models were the user's own choice.
+   */
+  escalates?: boolean;
+  /**
    * The memories of the user that match the request, made into the block that a model is given (`memoryBlock`), or nothing when there
    * are none to give (the memory is off, locked, or holds nothing that matches). It is asked for before every turn, so that what was
    * forgotten, or switched off, since the turn before is not given again. It goes to the model as the field `memory` of the request and
@@ -281,6 +287,12 @@ export async function runPlan(
   const budget = input.budget ?? DEFAULT_BUDGET;
   // A task that has been shown a picture needs a model that can look at pictures from then on.
   let options: RunOptions = input.options ?? PLAN_OPTIONS;
+  // A task that began with the quick models turns to the careful ones once it goes badly (`PlanInput.escalates`), and stays with them.
+  const growCareful = (): void => {
+    if (input.escalates === true && options.mode !== 'deliberate') {
+      options = { ...options, mode: 'deliberate' };
+    }
+  };
   const messages: ChatMessage[] = [
     { role: 'system', content: input.system },
     { role: 'user', content: input.instruction },
@@ -553,6 +565,7 @@ export async function runPlan(
         const left = sentence(verdict.detail === '' ? 'part of it is not done' : verdict.detail);
         if (checks >= MAX_CHECKS) return finish('failed', `I could not finish this: ${left}`);
         missing = left;
+        growCareful();
         check = null;
         messages.push(
           { role: 'assistant', content: said },
@@ -651,6 +664,7 @@ export async function runPlan(
       if (before !== undefined) {
         // The user already said no (or the policy refused): asking again would only pester them.
         before.count += 1;
+        growCareful();
         outcome = {
           ...before.outcome,
           observation: `${before.outcome.observation} (You already tried exactly this. Do not try it again.)`,
@@ -667,6 +681,7 @@ export async function runPlan(
         }
       }
       emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
+      if (['failed', 'refused', 'denied'].includes(outcome.status)) growCareful();
       messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
       shown.push(...(outcome.pictures ?? []));
       // A picture of the screen that a step brings is of the screen as it is after the step.
@@ -716,6 +731,7 @@ export async function runPlan(
       });
       keepNewestPictures(messages, MAX_PICTURES);
       options = withVision(options);
+      growCareful();
     }
   }
 }

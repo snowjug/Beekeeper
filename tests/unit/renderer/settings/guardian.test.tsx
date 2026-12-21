@@ -163,6 +163,31 @@ describe('Guardian page: read-only and what agents may look at', () => {
   });
 });
 
+describe('Guardian page: what agents read', () => {
+  it('starts off, says what is hidden and what is not, and is saved as that setting alone', async () => {
+    const user = userEvent.setup();
+    const h = await startController({ section: 'guardian' });
+    renderWithController(<GuardianSection />, h.controller);
+
+    const toggle = screen.getByRole('switch', {
+      name: 'Hide passwords and card numbers from tasks',
+    });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    const description = screen.getByText(/replaced by a label such as/);
+    expect(description).toHaveTextContent(/passwords, card numbers, keys and ID numbers/);
+    expect(description).toHaveTextContent(
+      /e-mail addresses and phone numbers are left as they are/,
+    );
+    expect(description).toHaveTextContent(/A picture of the screen is not covered/);
+
+    await user.click(toggle);
+
+    expect(h.inputsOf('settings:update')).toEqual([{ guardian: { hideSecrets: true } }]);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    h.stop();
+  });
+});
+
 describe('Guardian page: app rules', () => {
   it('says there are no rules yet, and lists the programs that are always off limits', async () => {
     const user = userEvent.setup();

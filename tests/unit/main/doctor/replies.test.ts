@@ -3,8 +3,19 @@
  * never a guess, never a throw). The program names are data written by someone else: a name that is not plain is left out.
  */
 import { describe, expect, it } from 'vitest';
-import { MAX_ADAPTERS, MAX_MEMBERS, MAX_PROGRAMS } from '@shared/hive/doctor/readings';
-import { parseClose, parseHealth, parseNetwork, parsePrograms } from '@main/doctor/replies';
+import {
+  MAX_ADAPTERS,
+  MAX_EVENT_GROUPS,
+  MAX_MEMBERS,
+  MAX_PROGRAMS,
+} from '@shared/hive/doctor/readings';
+import {
+  parseClose,
+  parseEvents,
+  parseHealth,
+  parseNetwork,
+  parsePrograms,
+} from '@main/doctor/replies';
 import { property } from '../../support/property';
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
@@ -632,6 +643,219 @@ describe('what came of a request to close, as a script counted it', () => {
   });
 });
 
+const POWER = 'Microsoft-Windows-Kernel-Power';
+const BUGCHECK = 'Microsoft-Windows-WER-SystemErrorReporting';
+
+const logRow = (patch: Record<string, unknown> = {}) => ({
+  provider: POWER,
+  id: 41,
+  level: 'critical',
+  count: 3,
+  days: 2,
+  lastAt: NOW - 5 * 3_600_000,
+  code: null,
+  cut: false,
+  ...patch,
+});
+
+const log = (patch: Record<string, unknown> = {}) => ({
+  takenAt: NOW - 700,
+  windowDays: 7,
+  groups: [logRow()],
+  unread: [],
+  gaps: [],
+  ...patch,
+});
+
+const asked = { windowDays: 7 };
+
+describe('the system log, as a script says it', () => {
+  it('is a reading: for each id and level how many records, on how many days, when the newest was written, and nothing that a record said', () => {
+    expect(parseEvents(log(), NOW, asked)).toEqual({
+      status: 'ok',
+      data: {
+        at: NOW - 700,
+        windowDays: 7,
+        groups: [
+          {
+            provider: POWER,
+            id: 41,
+            level: 'critical',
+            count: 3,
+            days: 2,
+            lastAt: NOW - 5 * 3_600_000,
+            code: null,
+            cut: false,
+          },
+        ],
+        unread: [],
+        gaps: [],
+      },
+    });
+  });
+
+  it('keeps the name of a provider as the table has it, whatever the case that the script wrote', () => {
+    const reading = parseEvents(
+      log({ groups: [logRow({ provider: 'microsoft-windows-kernel-power' })] }),
+      NOW,
+      asked,
+    );
+    expect(reading).toMatchObject({
+      status: 'ok',
+      data: { groups: [{ provider: POWER }] },
+    });
+  });
+
+  it('leaves out what the table does not name: another provider, another id, a level that the pair does not take', () => {
+    const reading = parseEvents(
+      log({
+        groups: [
+          logRow({ provider: 'DistributedCOM', id: 10016, level: 'error' }),
+          logRow({ id: 6008 }),
+          logRow({ level: 'warning' }),
+          logRow({ provider: 'EventLog', id: 6008, level: 'error', count: 1, days: 1 }),
+        ],
+      }),
+      NOW,
+      asked,
+    );
+    expect(reading).toMatchObject({
+      status: 'ok',
+      data: { groups: [{ provider: 'EventLog', id: 6008 }] },
+    });
+  });
+
+  it('keeps the stop code of a blue screen in one way, and of no other pair: a script that sends a code with another pair is not believed', () => {
+    const ok = parseEvents(
+      log({
+        groups: [
+          logRow({
+            provider: BUGCHECK,
+            id: 1001,
+            level: 'error',
+            count: 1,
+            days: 1,
+            code: '0x0000000a',
+          }),
+        ],
+      }),
+      NOW,
+      asked,
+    );
+    expect(ok).toMatchObject({ status: 'ok', data: { groups: [{ code: '0x0000000a' }] } });
+    const short = parseEvents(
+      log({
+        groups: [
+          logRow({ provider: BUGCHECK, id: 1001, level: 'error', count: 1, days: 1, code: '0xa' }),
+        ],
+      }),
+      NOW,
+      asked,
+    );
+    expect(short).toMatchObject({ status: 'ok', data: { groups: [{ code: '0x0000000a' }] } });
+    for (const bad of ['0x0000000A', 'DPC_WATCHDOG_VIOLATION', '0x123456789', '0xg', '', '0x1 2']) {
+      const refused = parseEvents(
+        log({
+          groups: [
+            logRow({
+              provider: BUGCHECK,
+              id: 1001,
+              level: 'error',
+              count: 1,
+              days: 1,
+              code: bad,
+            }),
+          ],
+        }),
+        NOW,
+        asked,
+      );
+      expect(refused, bad).toEqual({ status: 'gap', gap: { part: 'system-log', code: 'invalid' } });
+    }
+    // A code that comes with a pair that has none.
+    expect(parseEvents(log({ groups: [logRow({ code: '0x0000000a' })] }), NOW, asked)).toEqual({
+      status: 'gap',
+      gap: { part: 'system-log', code: 'invalid' },
+    });
+  });
+
+  it('names the providers that could not be read, from the table only, and passes on what the script could not read', () => {
+    const reading = parseEvents(
+      log({
+        groups: [],
+        unread: ['DISK', 'Nobody At All', 'Display'],
+        gaps: [{ part: 'system-log', code: 'denied' }],
+      }),
+      NOW,
+      asked,
+    );
+    expect(reading).toEqual({
+      status: 'ok',
+      data: {
+        at: NOW - 700,
+        windowDays: 7,
+        groups: [],
+        unread: ['disk', 'Display'],
+        gaps: [{ part: 'system-log', code: 'denied' }],
+      },
+    });
+  });
+
+  it('does not trust a clock that is far from this one, and puts no record in the future: the reading is stamped with the time here', () => {
+    expect(parseEvents(log({ takenAt: NOW - 3 * 3_600_000 }), NOW, asked)).toMatchObject({
+      status: 'ok',
+      data: { at: NOW },
+    });
+    const future = parseEvents(log({ groups: [logRow({ lastAt: NOW + 3_600_000 })] }), NOW, asked);
+    expect(future).toMatchObject({ status: 'ok', data: { groups: [{ lastAt: NOW - 700 }] } });
+  });
+
+  it('is no reading when it does not add up: more days than records or than the window has, no record, a window that was not asked for', () => {
+    const gap = { status: 'gap', gap: { part: 'system-log', code: 'invalid' } };
+    expect(parseEvents(log({ groups: [logRow({ count: 1, days: 2 })] }), NOW, asked)).toEqual(gap);
+    expect(parseEvents(log({ groups: [logRow({ count: 40, days: 9 })] }), NOW, asked)).toEqual(gap);
+    expect(parseEvents(log({ groups: [logRow({ count: 0, days: 0 })] }), NOW, asked)).toEqual(gap);
+    expect(parseEvents(log({ windowDays: 30 }), NOW, asked)).toEqual(gap);
+    expect(parseEvents(log(), NOW, { windowDays: 30 })).toEqual(gap);
+    // The same group twice is a script that is wrong, and not two groups.
+    expect(parseEvents(log({ groups: [logRow(), logRow()] }), NOW, asked)).toEqual(gap);
+  });
+
+  it('refuses what is not a field of the reply, in the reply and in a group: a script that sent a message is no reading', () => {
+    const gap = { status: 'gap', gap: { part: 'system-log', code: 'invalid' } };
+    expect(
+      parseEvents(log({ message: 'The computer has rebooted from a bugcheck' }), NOW, asked),
+    ).toEqual(gap);
+    expect(
+      parseEvents(log({ groups: [logRow({ message: 'C:\\Windows\\MEMORY.DMP' })] }), NOW, asked),
+    ).toEqual(gap);
+    expect(parseEvents(log({ groups: [logRow({ level: 'information' })] }), NOW, asked)).toEqual(
+      gap,
+    );
+  });
+
+  it('holds as many groups as a reading may: the codes of the blue screens are many, and a script that made them without end is no reading', () => {
+    const codes = (length: number) =>
+      Array.from({ length }, (_unused, index) =>
+        logRow({
+          provider: BUGCHECK,
+          id: 1001,
+          level: 'error',
+          count: 1,
+          days: 1,
+          code: `0x${(index + 1).toString(16).padStart(8, '0')}`,
+        }),
+      );
+    expect(parseEvents(log({ groups: codes(MAX_EVENT_GROUPS) }), NOW, asked)).toMatchObject({
+      status: 'ok',
+    });
+    expect(parseEvents(log({ groups: codes(MAX_EVENT_GROUPS + 1) }), NOW, asked)).toEqual({
+      status: 'gap',
+      gap: { part: 'system-log', code: 'invalid' },
+    });
+  });
+});
+
 describe('whatever a script says', () => {
   property('is never thrown at, and is a gap or an unknown end when it does not fit', (random) => {
     const junk = (): unknown =>
@@ -653,10 +877,12 @@ describe('whatever a script says', () => {
     expect(() => parseHealth(reply, NOW)).not.toThrow();
     expect(() => parsePrograms(reply, NOW)).not.toThrow();
     expect(() => parseNetwork(reply, NOW)).not.toThrow();
+    expect(() => parseEvents(reply, NOW, asked)).not.toThrow();
     expect(() => parseClose(reply, random.pick(['polite', 'force'] as const))).not.toThrow();
     expect(parseHealth(reply, NOW).status).toBe('gap');
     expect(parsePrograms(reply, NOW).status).toBe('gap');
     expect(parseNetwork(reply, NOW).status).toBe('gap');
+    expect(parseEvents(reply, NOW, asked).status).toBe('gap');
     expect(parseClose(reply, 'polite')).toEqual({ status: 'unknown' });
   });
 });

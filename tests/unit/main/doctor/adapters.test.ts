@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MAX_MEMBERS } from '@shared/hive/doctor/readings';
+import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { createCollectors, gapCodeOf, SAMPLE_MS } from '@main/doctor/collectors';
 import { createFixPorts, hexOf, targetsOf } from '@main/doctor/fixes';
 import { createDoctor } from '@main/doctor';
@@ -161,6 +162,95 @@ describe('the reader of the network', () => {
         }),
       ).toEqual({ status: 'gap', gap: { part: 'network', code: 'stopped' } });
     }
+    expect(calls).toEqual([]);
+  });
+});
+
+const eventsReply = {
+  takenAt: NOW,
+  windowDays: 7,
+  groups: [
+    {
+      provider: 'Microsoft-Windows-Kernel-Power',
+      id: 41,
+      level: 'critical',
+      count: 2,
+      days: 2,
+      lastAt: NOW - 3_600_000,
+      code: null,
+      cut: false,
+    },
+  ],
+  unread: [],
+  gaps: [],
+};
+
+describe('the reader of the system log', () => {
+  it('runs its helper for the days and the limit that the thresholds say, tells what it counted, and holds it to a time', async () => {
+    const { runner, calls } = fakeRunner(() => eventsReply);
+    const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).events(signal());
+    expect(reading).toMatchObject({
+      status: 'ok',
+      data: {
+        windowDays: 7,
+        groups: [{ provider: 'Microsoft-Windows-Kernel-Power', id: 41, count: 2 }],
+      },
+    });
+    expect(calls.map((call) => [call.script, call.args])).toEqual([
+      [
+        'doctor-events',
+        { Days: THRESHOLDS.events.windowDays, MaxPerProvider: THRESHOLDS.events.maxPerProvider },
+      ],
+    ]);
+    // Reading a log takes a while on a PC with a big one, and the helper has its own budget inside this one.
+    expect(calls[0]?.options.timeoutMs).toBeGreaterThanOrEqual(45_000);
+  });
+
+  it('does not believe a helper that answers for another window than the one that it was asked for', async () => {
+    const { runner } = fakeRunner(() => ({ ...eventsReply, windowDays: 30 }));
+    expect(await createCollectors({ runner, now: () => NOW, selfPid: 1 }).events(signal())).toEqual(
+      { status: 'gap', gap: { part: 'system-log', code: 'invalid' } },
+    );
+  });
+
+  it.each([
+    ['unsupported', 'unsupported'],
+    ['timeout', 'timeout'],
+    ['not-found', 'unavailable'],
+    ['failed', 'failed'],
+  ] as const)(
+    'tells a helper that failed with %s as a gap of the system log: %s',
+    async (code, gap) => {
+      const { runner } = fakeRunner(() => {
+        throw new SystemError(code, 'The "doctor-events" helper failed: \\\\PC\\share');
+      });
+      const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).events(
+        signal(),
+      );
+      expect(reading).toEqual({ status: 'gap', gap: { part: 'system-log', code: gap } });
+      expect(JSON.stringify(reading)).not.toContain('share');
+    },
+  );
+
+  it('tells a reply that holds the text of a record as invalid, and never says what it said', async () => {
+    const { runner } = fakeRunner(() => ({
+      ...eventsReply,
+      groups: [
+        { ...eventsReply.groups[0], message: 'The previous shutdown at 3:14 was unexpected' },
+      ],
+    }));
+    const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).events(signal());
+    expect(reading).toEqual({ status: 'gap', gap: { part: 'system-log', code: 'invalid' } });
+    expect(JSON.stringify(reading)).not.toContain('3:14');
+  });
+
+  it('is stopped before it begins when the work was stopped, and runs nothing', async () => {
+    const { runner, calls } = fakeRunner(() => eventsReply);
+    const stopped = new AbortController();
+    stopped.abort(new Error('stop'));
+    expect(
+      await createCollectors({ runner, now: () => NOW, selfPid: 1 }).events(stopped.signal),
+    ).toEqual({ status: 'gap', gap: { part: 'system-log', code: 'stopped' } });
     expect(calls).toEqual([]);
   });
 });
@@ -503,8 +593,39 @@ describe('the doctor, put together as the app does it', () => {
       ok: false,
       reason: 'off',
     });
+    expect(await doctor.service.diagnoseEvents(signal())).toEqual({ ok: false, reason: 'off' });
     expect(exec.calls).toEqual([]);
     expect(doctor.family.visible?.(doctor.family.tools[0]!, { taskId: 't1' })).toBe(false);
+  });
+
+  it('reads the system log with the helper of the app, told how far back to read and how many records to take, and tells what it counted: the check of the log is reachable through the real composition', async () => {
+    const exec = fakeExec(({ args }) => {
+      const script = args[args.indexOf('-File') + 1] ?? '';
+      if (script.endsWith('doctor-events.ps1')) {
+        return { stdout: successReply(eventsReply), stderr: '' };
+      }
+      throw childProcessError({ code: 'ENOENT' });
+    });
+    const doctor = build({ ...exec, sleeps: [] });
+    const checked = await doctor.service.diagnoseEvents(signal());
+    if (!checked.ok) throw new Error('no diagnosis');
+    expect(checked.diagnosis.findings.map((finding) => finding.rule)).toEqual([
+      'ev-unexpected-shutdown',
+    ]);
+    expect(checked.diagnosis.gaps).toEqual([]);
+    expect(
+      exec.calls.map((call) => [
+        call.args[call.args.indexOf('-File') + 1],
+        call.args.slice(call.args.indexOf('-File') + 2),
+      ]),
+    ).toEqual([
+      [
+        'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-events.ps1',
+        ['-Days', '7', '-MaxPerProvider', '1000'],
+      ],
+    ]);
+    // The tool is among the ones that the family hands to the Queen, and is a look at this PC.
+    expect(doctor.family.tools.map((tool) => tool.name)).toContain('check_events');
   });
 
   it('is told as a program that is not running when nothing was as measured, and never claims the fix helped', async () => {

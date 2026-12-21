@@ -6,6 +6,7 @@
 import { failureForLog } from '@shared/failure';
 import type { AuditRecord } from '@shared/guardian/audit';
 import type { Logger } from '@shared/logger';
+import { forTheName } from '../../../../guardian/record';
 import type { AuditNote } from './engine';
 
 export interface FileChangesAuditDeps {
@@ -18,12 +19,16 @@ export interface FileChangesAuditDeps {
 
 const plural = (count: number): string => `${String(count)} ${count === 1 ? 'file' : 'files'}`;
 
-/** The words of a note, from its numbers and the name of the folder. */
+/**
+ * The words of a note, from its numbers and the name of the folder. The name is the name of a folder of the user's PC, which is whatever they called it: it has been through `forTheName`, so
+ * that one that is the shape of a word that names a secret and its value (`pin: 4937`) is a label and not a word of the log.
+ */
 export function wordsOf(note: AuditNote): string {
+  const folder = forTheName(note.folder);
   if (note.phase === 'begin') {
-    return `${note.what === 'undo' ? 'Putting back' : 'Sorting'} up to ${plural(note.files)} in ${note.folder}`;
+    return `${note.what === 'undo' ? 'Putting back' : 'Sorting'} up to ${plural(note.files)} in ${folder}`;
   }
-  return `${note.what === 'undo' ? 'Put back' : 'Moved'} ${plural(note.files)} in ${note.folder}`;
+  return `${note.what === 'undo' ? 'Put back' : 'Moved'} ${plural(note.files)} in ${folder}`;
 }
 
 /** The function that the engine is given as its `audit`. */
@@ -36,7 +41,9 @@ export function fileChangesAudit(deps: FileChangesAuditDeps): (note: AuditNote) 
       ...(note.phase === 'end' ? { outcome: 'ok' as const } : {}),
     };
     try {
-      deps.append(deps.isPrivate() ? base : { ...base, note: wordsOf(note) });
+      deps.append(
+        deps.isPrivate() || note.private === true ? base : { ...base, note: wordsOf(note) },
+      );
       return true;
     } catch (error) {
       deps.logger.error('The audit log could not be written', failureForLog(error));

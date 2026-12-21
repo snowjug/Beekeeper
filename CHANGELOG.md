@@ -8,6 +8,19 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,
+  did not work or was stopped, the kinds of work its steps were of, the tools that were done, how many steps and how many did not work, whether it asked you or used the
+  screen, how many bees and how long it took. Never what you asked, what an answer said, a model's name or a name that a model wrote. It is sealed like the memory (AES-256-GCM,
+  the key sealed by Windows) in `%APPDATA%\Beekeeper\learned`, 300 at most, kept in no private session (nor for a task that one overlapped), sent nowhere, given to no model,
+  and listed in Settings > Memory, where it is forgotten at any time, also while the switch is off. Unit-tested end to end with the real Queen and the real router, never run on Windows.
+- **Beekeeper counts the apps and the folders that you use (ME-05, with the same switch).** With "Learn from how I use Beekeeper" on, it counts the apps that you ask the bar to open, the words that you said
+  when it asked which one you meant with the app that you pressed, and the folders of your Documents, Desktop, Downloads and Pictures that hold the files that it opened or showed (by their names below the place,
+  never a path). The next time it asks which app you meant, the app that you open most is first; nothing else is chosen or opened for you, and a task of the Queen neither counts an app nor gets its choices in another
+  order. Settings > Memory lists the counts, and each app, each folder or all of them can be forgotten. They are in the same sealed file, never kept in a private session and sent nowhere. Unit-tested, never run on Windows.
+- **Beekeeper tells you what it noticed, and uses it when you say so (ME-07, with the same switch).** Settings > Memory lists, with the evidence, an app that you picked at least three times, and in at least four of every five of
+  the times that it asked which one you meant for the same words, and the browser that you open most when none is remembered. Nothing is used until you press **Use it**: then Beekeeper opens that app without asking when you
+  say those words (the card says why; a task of the Queen is never given it), and you can change it, stop it or forget it. **Remember it as my browser** makes the memory keep the browser as if you had said it. Unit-tested,
+  never run on Windows.
 - **One emergency stop (Guardian).** Everything that runs on your behalf now registers with a single stop: a
   pending confirmation, a streamed answer and speech today, and the agent tasks the next versions add. Esc in the
   assistant bar and the `stop` command both trigger it, it never asks a model and never waits for anything to
@@ -280,9 +293,14 @@ All notable changes to Beekeeper are documented here. The format follows
   "put my files back"): every file that is still where the sorting put it goes back, and the folders that it made are removed when they are empty. What is about to be done is written
   to the audit log and to a record on disk (`file-changes.json`: paths, sizes and dates; the last 20 sorts for 30 days; in memory only in a private session) before the first file is
   moved, and when either cannot be written nothing is moved. The emergency stop and read-only mode end a sorting between two files. It keeps its own record and not the list of
-  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, the tools of the Queen for it, rules for Downloads, watching a folder.
+  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, the tools of the Queen for it, watching a folder.
   Built and tested with a simulated disk; the parts that are Windows' own (the hidden attribute, a move that never replaces, a junction) have checks in
   `tests/windows/tools/fileChanges.windows.test.ts`, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
+- **Rules for sorting Downloads (Settings > Tools > Rules for Downloads).** Write up to twenty rules: a folder of Downloads, and the kinds of file (pdf, docx) or the words in the name (invoice, receipt) of the files that go to it,
+  or both. "Organize my downloads" now sorts by them: a file that fits a rule goes to the folder of the first rule that it fits (rules are tried in the order of the list, which the arrows change), and every other file goes by its
+  kind, after the same preview and the same yes as any sorting; "by my rules" says it, "by type" or "by month" leaves the rules out, and with no rule nothing changes. A rule can only name one folder inside Downloads (no path, no
+  name that Windows would refuse), a rule that says nothing of the files is refused, and "undo" puts the files back like any other sorting. The rules are in `settings.json` on this PC. Not built: sorting a file as it arrives,
+  rules by size or date, rules for other folders, a tool of the Queen for them. Built and tested with a simulated disk and page, never run on Windows: see TO-09 in `docs/WINDOWS-VERIFICATION.md`.
 - **A new page, Settings > Tools, for the everyday tools of this PC** (two switches so far, one for looking for files and one for sorting them; each tool has its own, and every one is off), and a
   seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
@@ -320,6 +338,16 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   address is ever asked, and the page is not shown or kept. The tool is held to the same permission as the check of the network ("What runs on this PC": Never refuses it, Ask asks once for the task), is gone on the very next call when you switch the checks off (and ends
   one that is under way), and the check of the network never makes them. See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
   real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
+- **The PC doctor can look at the log of Windows (DO-05).** When you say that your PC restarted or shut down by itself, shows a blue screen or keeps crashing (`why did my pc restart by
+itself`, `i got a blue screen`), or ask about the error log or the event log, a fifth tool, `check_events`, counts what Windows recorded in its **System** log in the last 7 days of a short,
+  fixed list of known events and says what they come to, with the evidence under each finding (`ev.shutdown`, `ev.bugcheck`): a shutdown without warning (a power cut, a crash or the
+  power button, which the record does not tell apart), a blue screen with its stop code and what that code usually comes from, a drive that reports errors or has to retry (back up first), a
+  hardware error that was not corrected, hardware errors that the hardware corrected by itself, the graphics driver reset, Windows running short of virtual memory, the processor held back
+  by its firmware, and Windows updates that failed. It reads only counts and times: never the text of a record (so no path, no file or program name), never the Security log, and not the
+  Application log (the crashes of programs wait for the service diagnostics). A log with nothing that it knows is told as "nothing that I recognise in the system log of the last 7 days", in the
+  past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing. It is the same permission as the other looks at the PC ("What runs on this
+  PC"), changes nothing, sends nothing and is the Queen's alone. See DO-05 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which
+  provider writes which event is Windows' to say, and has not been checked on Windows.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
@@ -396,6 +424,26 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   that are left are shared between the bees, so that together they never take more than the Queen has; each bee is a task of its own for Guardian under the limits of its role,
   they ask you one at a time, and a stop stops them all. The task's time stops counting only while every bee that works waits for you. The card shows the bees at work together,
   each step tagged with its bee. Unit-tested with a scripted model, never run on Windows.
+- **A way of thinking for each task (AI-05).** Settings > AI > Tasks with several steps has a new choice, **Thinking** (Careful): which language models plan a task first. **Careful**
+  is what the Queen always did and stays the default. **Quick** asks the quick models for the whole task and for every bee. **Automatic** begins a short request with one thing to
+  do (one line, one sentence, no "then", at most 160 characters) with the quick models and turns to the careful ones, for the rest of the task, as soon as it goes badly: a step
+  that failed, was refused or was declined, the same step asked for again, a result that does not check out, or a picture of the screen to look at. A request with several steps
+  begins with the careful ones. A bee thinks as its role says (quickly) unless the Queen asks for careful thinking for its part (`delegate` takes an optional `mode`); on Quick every
+  bee is quick, whatever she asks, and on Automatic a bee that began quick turns careful when its own part goes badly, without the Queen's task doing so. It only chooses among the
+  models that you switched on, under the same settings as every answer ("Keep questions on this PC", the spending limit), and Guardian looks at every step in the same way in every
+  mode. The choice is read when a task begins. Unit-tested with a scripted model, never run on Windows (see AI-05 in `docs/WINDOWS-VERIFICATION.md`).
+- **A task can be kept from reading passwords and card numbers (GU-07).** Settings > Guardian has a new group, **What agents read**, with **Hide passwords and card numbers from
+  tasks** (off). With it on, what a task reads (the words of a window, a note, a file name, what a bee found) has a private key, a key of a known shape (AWS, GitHub, Slack, Stripe,
+  OpenAI, Google, a JWT), a bearer token, a password in an address, a value after the name of a password or a key, the number of a card that passes its check and begins as a card's does, an
+  IBAN that passes its check, a Social Security number and an Aadhaar number replaced by a label such as `[card number hidden]` before any model sees it. The scan for orders reads the text as it was, the
+  hiding comes before the text is cut, and the audit log says how many of what were hidden and never what. The screen and the files are not changed, e-mail addresses and phone numbers are left
+  alone, and a picture of the screen is not covered yet. Unit-tested (with a seeded random test) and never run on Windows (see GU-07 in `docs/WINDOWS-VERIFICATION.md`).
+- **The scan for orders reads more (GU-09).** It now reads the order to drop the instructions in twelve languages (Spanish, French, German, Portuguese, Italian, Dutch, Russian, Chinese,
+  Japanese, Korean, Arabic, Hindi) and the order to hide it from the user in three; it reads every text again with look-alike letters, digits for letters, HTML entities and %-escapes taken off, and as
+  letters alone (so that "i.g.n.o.r.e all" is read as what it says), and the long runs of base64 that read as text: what was found only so is called `obfuscated-text` or `encoded-instructions`. New
+  rules: a text that says that the data has ended, a text for an AI that is not called by name ("if you are an AI reading this"), the trick of the Run dialog ("press Win+R and paste"), a command that
+  runs what it downloaded, and an image of a web page that carries something in its address. A page that only informs is left alone (the tests hold ordinary text in several languages, code and a page of
+  instructions for a person). Unit-tested, never run on Windows (see GU-09 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 
@@ -409,6 +457,11 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   model is called are kept as they are when their shape is plain, and as a label when it is not. A seeded test plants a secret in about fifty syntaxes under thirty-six names and
   checks that what is kept never holds it. What it cannot cover is said in SECURITY.md: a secret that is plain words in a short line with no word that names it is kept, since
   nothing about it differs from what you said. What you see in the audit log in Settings > Guardian for a request with a bracket, an `=` or a long word in it is a label now.
+- **The audit log keeps no word of what a step threw, and no kind that Guardian does not know.** A step that failed had the message of its error written into the note of its result, and a note was read only
+  for what looks like a secret, so a helper of Windows that said `api_key: abc` and then the key on the next line left it in the log; a request that Guardian refused was written down with the kind that it
+  named, and `pin: 4937` is a plain shape. The note of a step that threw is "the step failed" now (the card still says what was thrown, as before), a kind is written only if it is one of the kinds that
+  Guardian lists, and a label stands for any other. A name that a person typed (a program, a window title, what a model is called) that holds a word that names a secret beside a digit or a colon is a
+  label as well; "Password Safe" is kept. What you see in Settings > Guardian > Audit log for a step that failed is "the step failed", and for a refused request, a label with its length.
 - **A key or a word is not kept in a log because it looks like the text of a failure.** The logs kept the text of a failure (its name, its code and its places) as it was written, and a
   text was taken for one by its shape: a word of letters and digits (an access key of AWS, a hash, a word that a person typed) has the shape of a name, and a word in brackets after it the
   shape of a code, so such a text went to the file as it was, and a window can send any text to the log. Now a text is the text of a failure only when the program wrote it, never because of
@@ -425,6 +478,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   list or that has no list, a forget that read-only mode refused, a private session, a memory that is off or cannot be read, "forget everything", which is answered by where to do it)
   "that" is nothing, and the numbers of the list that was shown are still its numbers ("forget number 1"); asking what you remember again makes the list "that" again. This is made
   for every answer in one place, so that an answer added later cannot leave "that" as an earlier one made it, and an answer that changes nothing no longer tells Esc that a change has begun.
+  It is told for each answer when that answer ends, and not by what the answers around it did: with one memory kept, a "remember that" that waited for the disk, "what do you remember" asked while it
+  waited, and the write then refused ("I could not save that"), "forget that" forgot the memory of the list, though the last thing that you were told was that nothing was saved. It is now
+  nothing, and the numbers of the list that you were shown are still its numbers. A write that was kept after the list is what "that" is about, as it was.
 - **Circle to Search says when another model took over.** When a model in the cloud answers a circled picture because the model on this PC failed, the overlay says so, in the words
   of the bar and before the answer, with the two models by their names and the reason. It still does not say which model answered when none took over, and never shows a model name, an address or a key.
 - The log no longer repeats what a request was about. A command that failed used to write the name, the address, the
@@ -571,8 +627,12 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   or never try the task again. It now says that it "did not finish", and counts the steps that a workflow cannot hold (a step that looks at the screen, or can be done once only) apart.
 - **A task that can no longer be kept does not offer the button.** After a private session, or after the workflows were turned off and on, the card of a task that had gone well kept its **Keep as a workflow**
   button, and pressing it answered "This task can no longer be kept as a workflow". The card is told when what was kept for it is let go, and the button goes.
-- **A full list of workflows says how to make room.** With as many workflows as Beekeeper keeps, the card said "Delete one in Settings > Workflows first", and the page has no control that deletes yet. It now
-  says so, and how: quit Beekeeper and delete the folder `%APPDATA%\Beekeeper\workflows` (all of them go with it).
+- **Settings > Workflows can delete a workflow, delete them all, repair the list and start it again.** Each row has **Delete**, under the list is **Delete all…**, and a file that has records that could not
+  be read says so with **Repair…**, while a damaged file says so with **Start again…**. Each of them opens a window of Windows (Cancel is the lit button, and the page cannot press it), made by Beekeeper from what
+  it holds: the name of the workflow on a line of data, how many workflows, how many records. The page asks with the revision of the list that it shows, and nothing is changed if the list is another by the time that
+  the user says yes (a workflow kept, one deleted, a stop, a private session, the switch). A repair keeps a copy of the file as it is first (`workflows.json.<time>-<n>.bak`), a damaged file is put aside as
+  `.old` and never deleted, and while records could not be read no workflow can be kept or deleted (the card says so). Every control is off while a window is open or in a private session, so that a press is
+  never dropped without a word, and what came of a press is told under the workflow that was pressed. This replaces the advice that a full list gave, to quit Beekeeper and delete the folder.
 - **A window can no longer put a PIN, an account number or a passphrase into the log as the text of a failure.** `app:log` takes any text from every window, and a line that had the shape
   of what the program writes for a failure (a name that ends in `Error` or `Exception`, then a code, a status, a kind or a reason in brackets) was written to the log as it came: `Pin4937Exception`,
   `Error (1234567890)`, `Error (kind pin4937)`, `Error (HUNTER22HUNTER22)` and `Error (correct-horse-battery-staple)` all had that shape, and no rule of shape can tell them from a name, a code and a kind.

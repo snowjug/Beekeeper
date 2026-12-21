@@ -3,8 +3,11 @@
  * closed frees its memory), so that a scenario can be told from the first reading to the verdict.
  */
 import type { ProposalDraft } from '@shared/hive/doctor/fixes';
+import type { EventLevel } from '@shared/hive/doctor/events';
 import type {
   AdapterReading,
+  EventGroup,
+  EventsReading,
   Gap,
   HealthReading,
   NetworkReading,
@@ -206,6 +209,7 @@ export interface FakeWorld {
     health?: Reading<HealthReading>;
     programs?: Reading<ProgramReading>;
     network?: Reading<NetworkReading>;
+    events?: Reading<EventsReading>;
   };
   /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
   closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
@@ -247,6 +251,43 @@ export function probesOf(overrides: Partial<ProbeReading> = {}): ProbeReading {
   };
 }
 
+/** What was read of the system log for one pair at one level: one record, five hours ago, on one day, as a test says it. */
+export function eventGroup(
+  provider: string,
+  id: number,
+  level: EventLevel,
+  count = 1,
+  extra: Partial<EventGroup> = {},
+): EventGroup {
+  return {
+    provider,
+    id,
+    level,
+    count,
+    days: 1,
+    lastAt: START - 5 * 3_600_000,
+    code: null,
+    cut: false,
+    ...extra,
+  };
+}
+
+/** The system log of a PC with what a test says in it (nothing by default: a quiet log), read in full. */
+export function eventsOf(
+  groups: EventGroup[] = [],
+  overrides: Partial<EventsReading> = {},
+  at = START,
+): EventsReading {
+  return {
+    at,
+    windowDays: THRESHOLDS.events.windowDays,
+    groups,
+    unread: [],
+    gaps: [],
+    ...overrides,
+  };
+}
+
 export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeWorld {
   const state: FakeWorld = {
     world: initial,
@@ -276,6 +317,13 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
         if (signal.aborted) return Promise.resolve(gap('network', 'stopped'));
         return Promise.resolve(
           state.override.network ?? { status: 'ok', data: networkOf({}, clock.now) },
+        );
+      },
+      events: (signal) => {
+        state.reads.push('events');
+        if (signal.aborted) return Promise.resolve(gap('system-log', 'stopped'));
+        return Promise.resolve(
+          state.override.events ?? { status: 'ok', data: eventsOf([], {}, clock.now) },
         );
       },
     },

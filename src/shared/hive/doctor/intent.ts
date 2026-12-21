@@ -158,6 +158,37 @@ const NETWORK_ASKS: readonly RegExp[] = [
 const SPEED_TEST =
   /\b(?:speed ?test|(?:check|test|measure|run) (?:my |the )?(?:internet|wifi|network|download|upload|connection) speed)\b/;
 
+/** What a PC that goes off or stops by itself is said to do: "restarted", "keeps rebooting", "shut itself down", "turns off", "crashed". */
+const STOPS =
+  '(?:restart(?:s|ed|ing)?|reboot(?:s|ed|ing)?|shut(?:s|ting)? (?:itself )?down|turn(?:s|ed|ing)? (?:itself )?off|power(?:s|ed|ing)? (?:itself )?off|crash(?:es|ed|ing)?|blue ?screen(?:s|ed|ing)?)';
+const MACHINE_OR_WINDOWS = `(?:${MACHINES}|windows)`;
+
+/**
+ * What is asked of the record that Windows keeps of the past (DO-05): a PC that went off or stopped when nobody asked it to ("my pc restarted by itself", "why does my laptop turn off"),
+ * a blue screen, the event log or the error log asked about outright, and the errors that the PC has had. An order to do it ("restart my pc") is no such request: its verb comes first,
+ * and the machine comes before the verb only in what a PC did.
+ */
+const EVENT_ASKS: readonly RegExp[] = [
+  /\b(?:blue ?screen|bsod|stop code|bug ?check)\b/,
+  new RegExp(
+    `\\b${MACHINE_OR_WINDOWS} (?:(?:keeps|kept|just|suddenly|randomly|always|sometimes|often|again|constantly|is|was|has been|has|had) )*${STOPS}\\b`,
+  ),
+  new RegExp(
+    `\\bwhy (?:did|does|do|is|has|was) (?:my|the|this|our) ${MACHINE_OR_WINDOWS} (?:(?:keep|just|suddenly|randomly) )*${STOPS}\\b`,
+  ),
+  /\b(?:check|show|open|read|view|see|find|scan|look at|looking at|look in|go through|what(?:'s| is) in|what(?:'s| is) on) (?:me )?(?:the |my |this |our )?(?:windows |pc |computer )?(?:event (?:log|logs|viewer)|error (?:log|logs)|system (?:log|logs)|crash (?:log|logs|reports?))\b/,
+  new RegExp(
+    `\\b(?:what|which) (?:errors|crashes) (?:does|did|has|have|is|are|were|was) (?:my |the |this |our )?${MACHINE_OR_WINDOWS}\\b`,
+  ),
+  new RegExp(
+    `\\b(?:any|are there|is there|were there|show me|list|check for|find) (?:(?:any|the|recent|my) )*(?:errors?|crashes|crash reports?) (?:in|on|of|from) (?:my |the |this |our )?${MACHINE_OR_WINDOWS}\\b`,
+  ),
+];
+
+/** What makes a "blue screen" or a "crash" something else than a fault of this PC: a song, a colour, a game, a course. */
+const NOT_A_FAULT =
+  /\b(?:play|song|songs|album|music|movie|video|game|wallpaper|background|saver|colou?r|paint|theme|shirt|dress|course|lesson|tutorial)\b/;
+
 function words(text: string): string[] {
   return text
     .toLowerCase()
@@ -167,15 +198,22 @@ function words(text: string): string[] {
     .filter((word) => word !== '');
 }
 
+/** The words of a request that the doctor may be asked, or nothing for one that is empty or long (a long text that has a word of the trouble in it is most likely about something else) or that is another job. */
+function askedOf(text: string): { spoken: string[]; flat: string } | null {
+  const spoken = words(text);
+  if (spoken.length === 0 || spoken.length > MAX_WORDS) return null;
+  if (spoken.some((word) => ANOTHER_JOB.has(word))) return null;
+  return { spoken, flat: spoken.join(' ') };
+}
+
 /** Whether the request is about how this PC is doing, and so for the doctor's tools. */
 export function wantsDoctor(text: string): boolean {
-  const spoken = words(text);
-  if (spoken.length === 0 || spoken.length > MAX_WORDS) return false;
-  if (spoken.some((word) => ANOTHER_JOB.has(word))) return false;
-  const flat = spoken.join(' ');
+  const asked = askedOf(text);
+  if (asked === null) return false;
+  const { spoken, flat } = asked;
   if (ASKS.some((pattern) => pattern.test(flat))) return true;
   if (RESOURCE_COMPLAINTS.some((pattern) => pattern.test(flat))) return true;
-  return troubleOf(spoken) || networkTroubleOf(flat);
+  return troubleOf(spoken) || networkTroubleOf(flat) || eventsTroubleOf(flat);
 }
 
 /**
@@ -184,11 +222,22 @@ export function wantsDoctor(text: string): boolean {
  * "what is my cpu usage") is not one of these.
  */
 export function asksWhatUses(text: string): boolean {
-  const spoken = words(text);
-  if (spoken.length === 0 || spoken.length > MAX_WORDS) return false;
-  if (spoken.some((word) => ANOTHER_JOB.has(word))) return false;
-  const flat = spoken.join(' ');
-  return ATTRIBUTION.some((pattern) => pattern.test(flat));
+  const asked = askedOf(text);
+  return asked !== null && ATTRIBUTION.some((pattern) => pattern.test(asked.flat));
+}
+
+/**
+ * Whether the request is about what the PC did that nobody asked it to (it restarted, shut down or crashed by itself, a blue screen) or about the log of Windows asked about outright,
+ * which is what the check of the system log is for (DO-05). A request about another device, and one that only has the words in a song, a game or a course, is not.
+ */
+export function wantsEvents(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && eventsTroubleOf(asked.flat);
+}
+
+function eventsTroubleOf(flat: string): boolean {
+  if (NOT_A_FAULT.test(flat) || ANOTHER_DEVICE.test(flat)) return false;
+  return EVENT_ASKS.some((pattern) => pattern.test(flat));
 }
 
 /**

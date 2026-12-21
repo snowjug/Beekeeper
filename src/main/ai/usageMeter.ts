@@ -5,7 +5,8 @@
  * model is used until the next month or a higher limit. A request that is being answered counts before it is over: it
  * promises what its input is expected to cost, from the moment it is let in until what it used is counted, so that
  * requests that run together are not all let in just under the limit. A request that is alone may still finish and go a
- * little over, because its length is not known in advance.
+ * little over, because its length is not known in advance. A count that cannot be written because a program has the file
+ * open is not lost: it is kept, counts in the limit at once, and is written when the file can be.
  */
 import { estimateCost, type ProviderInfo } from '@shared/ai/providers';
 import {
@@ -24,6 +25,8 @@ import {
 import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
 import { StoreLockedError } from '@shared/storeLocked';
+import { Backoff } from '../services/backoff';
+import type { ClearTimer, SetTimer } from '../services/timers';
 import type { ChatEvent, ChatRequest } from './chat';
 import { AiError, failureMessage } from './errors';
 import { requestForProvider, type RunEvent } from './fallback';
@@ -42,6 +45,9 @@ export interface UsageMeterDeps {
   /** Monthly limit in US dollars, or null for none. Read each time, so a change counts at once. */
   limitUsd: () => number | null;
   logger?: Logger;
+  /** How a count that could not be kept is looked at again (see `UsageMeter.record`): timers that never keep the process alive, unless others are given. */
+  setTimer?: SetTimer;
+  clearTimer?: ClearTimer;
 }
 
 /** About four characters to a token: good enough to count when a provider does not say. */
@@ -109,46 +115,67 @@ export interface Reservation {
   readonly usd: number;
 }
 
+/** A count that was made and could not be kept (see `UsageMeter.record`): what it adds to the counts of a provider for a month. */
+interface Unsaved {
+  readonly month: string;
+  readonly id: string;
+  readonly counts: UsageCounts;
+}
+
 export class UsageMeter {
   private readonly now: () => number;
   private readonly logger: Logger;
   /** What the requests that are being answered right now are expected to cost: promised, and not spent yet. */
   private readonly promised = new Set<Reservation>();
+  /** What was counted and could not be kept because the file was held by a program, by month and provider: it is in the summary and in the limit, and it is written, once, as soon as the file can be written. */
+  private readonly unsaved = new Map<string, Unsaved>();
+  /** Looks again, by itself, at whether what could not be kept can be written now. */
+  private readonly retry: Backoff;
 
   constructor(private readonly deps: UsageMeterDeps) {
     this.now = deps.now ?? Date.now;
     this.logger = deps.logger ?? silentLogger;
+    this.retry = new Backoff({
+      look: () => this.settleQuietly(),
+      setTimer: deps.setTimer,
+      clearTimer: deps.clearTimer,
+    });
   }
 
-  /** Adds one request to this month's counts for a provider. A count that cannot be kept (its file is in use) is dropped: a model in the cloud is not let in then (`assertRoom`), and one on this PC is free. */
+  /**
+   * Adds one request to this month's counts for a provider. A count that cannot be kept because the file is held by a program (`StoreLockedError`) is not lost: it is kept here, it counts at once in
+   * what the summary says and in the limit, and it is written as soon as the file can be written (by the next use of the meter, or by a look of its own: after a second, then as late again each time,
+   * to half a minute), and written once. The reservation of the request that is counted is let go as usual: this count stands in its place, and keeping both would count the request twice (c-sec 5551e57 F3).
+   * A model in the cloud is not let in meanwhile when a limit is set (`assertRoom`). A failure of the store that is not the lock is not kept, and is told.
+   */
   record(info: ProviderInfo, tokens: { inputTokens: number; outputTokens: number }): void {
-    const now = this.now();
-    const month = monthKeyOf(now);
     const inputTokens = wholeTokens(tokens.inputTokens);
     const outputTokens = wholeTokens(tokens.outputTokens);
     const cost = estimateCost(info, inputTokens, outputTokens);
-    const delta: UsageCounts = {
-      requests: 1,
-      inputTokens,
-      outputTokens,
-      costUsd: cost ?? 0,
-      unpricedRequests: cost === null ? 1 : 0,
+    const entry: Unsaved = {
+      month: monthKeyOf(this.now()),
+      id: info.id,
+      counts: {
+        requests: 1,
+        inputTokens,
+        outputTokens,
+        costUsd: cost ?? 0,
+        unpricedRequests: cost === null ? 1 : 0,
+      },
     };
     try {
-      this.deps.store.update((file) => {
-        const months = { ...file.months };
-        const providers = { ...(months[month] ?? {}) };
-        // An id is the user's own word, and "constructor" is one: an object has a "constructor" of its own that is not a
-        // count, so only what was stored under the id itself is read.
-        const before = Object.hasOwn(providers, info.id) ? providers[info.id] : undefined;
-        providers[info.id] = addUsage(before ?? emptyUsage(), delta);
-        months[month] = providers;
-        return { version: 1, months: pruneMonths(months, now) };
-      });
+      this.write([...this.unsaved.values(), entry]);
     } catch (error) {
       if (!(error instanceof StoreLockedError)) throw error;
-      this.logger.warn('A request could not be counted: the file of the count is in use');
+      this.keep(entry);
+      this.logger.warn(
+        'A request could not be counted yet: the file of the count is in use, so it is kept and written when it can be',
+      );
+      this.retry.arm();
+      return;
     }
+    this.unsaved.clear();
+    this.retry.cancel();
   }
 
   /**
@@ -157,6 +184,7 @@ export class UsageMeter {
    * is not written when there is nothing to delete, nor while it cannot be read. Returns how many months went.
    */
   prune(): number {
+    this.settleQuietly();
     const { months } = this.deps.store.get();
     const kept = pruneMonths(months, this.now());
     const dropped = Object.keys(months).length - Object.keys(kept).length;
@@ -211,6 +239,8 @@ export class UsageMeter {
     if (this.deps.store.isReady?.() === false) {
       throw new AiError('budget', UNKNOWN_SPENDING);
     }
+    // The file can be read: what could not be written to it before is written now, and in any case it counts below.
+    this.settleQuietly();
     if (info.price === null) {
       throw new AiError('unpriced', failureMessage('unpriced', info.label));
     }
@@ -224,9 +254,10 @@ export class UsageMeter {
   }
 
   summary(): UsageSummary {
+    this.settleQuietly();
     const month = monthKeyOf(this.now());
     const file = this.deps.store.get();
-    const providers = file.months[month] ?? {};
+    const providers = this.withUnsaved(month, file.months[month] ?? {});
     const total = totalUsage(providers);
     const limit = this.deps.limitUsd();
     return {
@@ -242,13 +273,15 @@ export class UsageMeter {
         ),
       limitUsd: limit,
       remainingUsd: remainingUnderLimit(limit, total.costUsd),
-      stored: hasStoredUsage(file),
+      stored: hasStoredUsage(file) || this.unsaved.size > 0,
     };
   }
 
-  /** Forgets everything that was counted. */
+  /** Forgets everything that was counted, and what could not be written yet with it. A file that cannot be written refuses it (`StoreLockedError`), and nothing is forgotten. */
   clear(): void {
     this.deps.store.update(() => emptyUsageFile());
+    this.unsaved.clear();
+    this.retry.cancel();
   }
 
   /**
@@ -271,7 +304,78 @@ export class UsageMeter {
   }
 
   private currentTotal(): UsageCounts {
-    return totalUsage(this.deps.store.get().months[monthKeyOf(this.now())] ?? {});
+    const month = monthKeyOf(this.now());
+    return totalUsage(this.withUnsaved(month, this.deps.store.get().months[month] ?? {}));
+  }
+
+  /** The counts of a month as the file has them, and what could not be written to it yet for that month. */
+  private withUnsaved(
+    month: string,
+    providers: Readonly<Record<string, UsageCounts>>,
+  ): Record<string, UsageCounts> {
+    const merged: Record<string, UsageCounts> = { ...providers };
+    for (const entry of this.unsaved.values()) {
+      if (entry.month !== month) continue;
+      // An id is the user's own word, and "constructor" is one: only what was stored under the id itself is read.
+      const before = Object.hasOwn(merged, entry.id) ? merged[entry.id] : undefined;
+      merged[entry.id] = addUsage(before ?? emptyUsage(), entry.counts);
+    }
+    return merged;
+  }
+
+  /** Adds counts to the file in one change: all of them are in it when this returns, and none is when it throws. */
+  private write(entries: readonly Unsaved[]): void {
+    const now = this.now();
+    this.deps.store.update((file) => {
+      const months = { ...file.months };
+      for (const { month, id, counts } of entries) {
+        const providers = { ...(months[month] ?? {}) };
+        // An id is the user's own word, and "constructor" is one: an object has a "constructor" of its own that is not a
+        // count, so only what was stored under the id itself is read.
+        const before = Object.hasOwn(providers, id) ? providers[id] : undefined;
+        providers[id] = addUsage(before ?? emptyUsage(), counts);
+        months[month] = providers;
+      }
+      return { version: 1, months: pruneMonths(months, now) };
+    });
+  }
+
+  /** Keeps a count that could not be written, with the ones of the same month and provider that were kept before it. */
+  private keep(entry: Unsaved): void {
+    const key = JSON.stringify([entry.month, entry.id]);
+    const before = this.unsaved.get(key);
+    this.unsaved.set(
+      key,
+      before === undefined ? entry : { ...entry, counts: addUsage(before.counts, entry.counts) },
+    );
+  }
+
+  /** Writes what could not be written before, if the file can be written now. Says whether none is left. */
+  private settle(): boolean {
+    if (this.unsaved.size === 0) return true;
+    if (this.deps.store.isReady?.() === false) return false;
+    try {
+      this.write([...this.unsaved.values()]);
+    } catch (error) {
+      if (error instanceof StoreLockedError) return false;
+      throw error;
+    }
+    this.unsaved.clear();
+    this.retry.cancel();
+    return true;
+  }
+
+  /** `settle`, for a caller that is not to be made to fail by it: what cannot be written yet is looked at again, and a failure that is not the lock is told. */
+  private settleQuietly(): boolean {
+    try {
+      return this.settle();
+    } catch (error) {
+      this.logger.warn(
+        'The usage that could not be counted before could not be counted yet',
+        failureForLog(error),
+      );
+      return false;
+    }
   }
 }
 

@@ -3,7 +3,14 @@
  * leave a record of what they did that is written even when they are stopped.
  */
 import { win32 } from 'node:path';
-import { folderStaysInside, protectedFolder, sameFile, samePath, type Places } from './guard';
+import {
+  checkRoot,
+  folderStaysInside,
+  protectedFolder,
+  sameFile,
+  samePath,
+  type Places,
+} from './guard';
 import type { JournalOrigin, UndoJournal } from './journal';
 import type { FileOpsPort } from './ports';
 import type { FilePlan, RecordedMove, UndoBatch } from './types';
@@ -85,6 +92,17 @@ export async function applyOrganizePlan(
           refused.add(folder.name.toLowerCase());
           break;
         }
+        // The folder that this one is made in is looked at as it is now, right before it is made, and not as it was when the sorted folder was checked: the sorted folder itself for a folder of
+        // the first level (it may have been made a link to another place while the record was written, and Windows makes the folder in the place that the link leads to), and a plain
+        // folder of the sorted one for a folder inside another (it may have been made a link since it was made).
+        const parentStays =
+          depth === 1
+            ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
+            : await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(path));
+        if (!parentStays) {
+          refused.add(folder.name.toLowerCase());
+          break;
+        }
         if (!proceed()) {
           stoppedBy = interruption();
           break folders;
@@ -149,19 +167,28 @@ export async function applyOrganizePlan(
       }
     }
   } finally {
-    // Whatever ended the loop, the record says what was done. A folder that this change made and that nothing was put in is taken away again, unless a stop or a reason to hold has come: nothing
-    // on the disk is changed after that, and the record still names the folder, so that the undo takes it away.
-    for (const path of [...batch.madeFolders].reverse()) {
-      const relative = win32.relative(plan.root, path).toLowerCase();
-      const holdsFiles = [...filled].some(
-        (folder) => folder === relative || folder.startsWith(`${relative}\\`),
-      );
-      if (!holdsFiles && proceed() && (await ops.removeFolderIfEmpty(path)) === 'removed') {
-        batch.madeFolders = batch.madeFolders.filter((made) => made !== path);
+    // Whatever ended the loop, the record says what was done, even when a disk that throws ends the tidying up. A folder that this change made and that nothing was put in is taken away again,
+    // unless a stop or a reason to hold has come: nothing on the disk is changed after that, and the record still names the folder, so that the undo takes it away. Each is looked at as it is, the
+    // whole way from the sorted folder, as the folder of a file is before the file goes in: a folder that is behind a link that took the place of one above it is not taken away.
+    try {
+      for (const path of [...batch.madeFolders].reverse()) {
+        if (!proceed()) break;
+        const relative = win32.relative(plan.root, path).toLowerCase();
+        const holdsFiles = [...filled].some(
+          (folder) => folder === relative || folder.startsWith(`${relative}\\`),
+        );
+        if (holdsFiles) continue;
+        if (!(await folderStaysInside(ops, env.places, plan.root, rootReal, path))) continue;
+        const removal = await ops.removeFolderIfEmpty(path, proceed);
+        if (removal === 'held') break;
+        if (removal === 'removed') {
+          batch.madeFolders = batch.madeFolders.filter((made) => made !== path);
+        }
       }
+    } finally {
+      batch.state = 'done';
+      await journal.save(batch);
     }
-    batch.state = 'done';
-    await journal.save(batch);
   }
 
   return {
@@ -245,7 +272,9 @@ export async function undoBatch(
       for (const path of [...batch.madeFolders].reverse()) {
         // Only a folder that is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not once a stop or a reason to
         // hold has come: nothing on the disk is changed after that.
-        if ((await stays(path)) && proceed()) await ops.removeFolderIfEmpty(path);
+        if (!proceed()) break;
+        if (!(await stays(path))) continue;
+        if ((await ops.removeFolderIfEmpty(path, proceed)) === 'held') break;
       }
     }
   } finally {

@@ -28,7 +28,7 @@ import {
 } from '@shared/guardian/policy';
 import { undoSentence } from '@shared/guardian/rollback';
 import { REVIEW_REASONS, type ReviewMode, type ReviewReason } from '@shared/guardian/review';
-import { hasUnseen, singleLine, singleLineCut, singleLineEnds } from '@shared/guardian/text';
+import { asAsked, askedLine, askedLineEnds, onOneLine, singleLine } from '@shared/guardian/text';
 import { canonicalJson } from '@shared/hive/workflow';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { AuditSink } from './audit';
@@ -42,6 +42,7 @@ import {
 } from './review';
 import type { EmergencyStop, StopScope, StopSource } from './stop';
 import { TaskTree } from './tree';
+import { describeHidden } from './mask';
 import {
   describeScan,
   taints,
@@ -269,6 +270,9 @@ const VETO_CODES: Readonly<Record<ReviewReason, DecisionCode>> = {
 const REVIEW_GAP_NOTE =
   'The Guardian Bee could not be asked, so the steps went on without its look.';
 
+/** What the audit log says of a step that threw: that it failed, and no word of what it threw. */
+const FAILED_NOTE = 'the step failed';
+
 /** Whether what came back from a Guardian Bee is a verdict of ours: a yes, or a no with a reason that is on the list. Anything else is no answer at all. */
 function isVerdict(value: unknown): value is ReviewVerdict {
   if (typeof value !== 'object' || value === null) return false;
@@ -323,20 +327,19 @@ function roomFor(decision: Decision, undo?: string): number {
 }
 
 /**
- * Why the question cannot show all of what the step does, when the tool says that its detail is that (the text of a note), or nothing when it can. A text with a character that
- * is not seen (a zero-width space, a mark that turns the direction of the text) is shown with it left out, and what is kept would have it in it. A text that the question cuts (to
- * fit under what Guardian itself says) is a text that the user is not shown whole, and the cut is in the middle. A permission question shows no detail at all, and a step that is not
- * about one text is not asked about here.
+ * Why the question cannot show all of what the step does, when the tool says that its detail is that (the text of a note), or nothing when it can. The question shows the text on one line
+ * with what no reader sees left out (`asAsked`), and what is kept would have it in it: so the question is held to the text by putting the two side by side, the very line that the question
+ * shows and the text on one line, and not by a rule about the text. Whatever the question leaves out of it (a zero-width space, a mark that turns the direction of the text, a joiner that no drawing needs), or
+ * cuts from it (to fit under what Guardian itself says: the cut is in the middle), is a reason not to ask. A permission question shows no detail at all, and a step that is not about one text is not asked about here.
  */
 function cannotShowWhole(
   action: ActionRequest,
   decision: Decision,
 ): 'unseen-text' | 'too-long-to-show' | null {
   if (action.detail === undefined || action.detailIsWhole !== true) return null;
-  if (hasUnseen(action.detail)) return 'unseen-text';
-  return singleLineCut(action.detail, roomFor(decision, undoLineOf(action))).cut
-    ? 'too-long-to-show'
-    : null;
+  const written = onOneLine(action.detail);
+  if (askedLineEnds(action.detail, roomFor(decision, undoLineOf(action))) === written) return null;
+  return onOneLine(asAsked(action.detail)) === written ? 'too-long-to-show' : 'unseen-text';
 }
 
 function promptFor(action: ActionRequest, decision: Decision, agent?: string): ApprovalPrompt {
@@ -348,25 +351,25 @@ function promptFor(action: ActionRequest, decision: Decision, agent?: string): A
     return {
       // The question about a permission is words of ours and is never cut: only the name of the bee is put in front of it.
       title: who(CAPABILITY_QUESTIONS[decision.capability]),
-      detail: singleLine(`${action.summary} ${decision.message}`, DETAIL_CHARS),
+      detail: askedLine(`${action.summary} ${decision.message}`, DETAIL_CHARS),
       confirmLabel: 'Allow',
       danger: false,
     };
   }
   // What Guardian itself says comes first and whole, and whether the step can be undone is part of it. What the tool says of the
   // step takes the room that is left, and a text that is longer than that is cut in the middle: its end is what a long text can
-  // hide a request in.
+  // hide a request in. Every text of the question is put the same way (`asAsked`): what no reader sees is left out, and what a reader sees stays.
   const undo = undoLineOf(action);
   const says = saysOf(decision, undo);
   const room = roomFor(decision, undo);
   const detail = [
     says,
-    ...(action.detail === undefined ? [] : [singleLineEnds(action.detail, room)]),
+    ...(action.detail === undefined ? [] : [askedLineEnds(action.detail, room)]),
   ].join(' ');
   return {
     // The words of the step are cut to the room of a title, and the name of the bee is put in front of what is left: it never takes room from them.
-    title: who(singleLine(action.summary, 140)),
-    detail: singleLine(detail, DETAIL_CHARS),
+    title: who(askedLine(action.summary, 140)),
+    detail: askedLine(detail, DETAIL_CHARS),
     confirmLabel: 'Allow',
     danger: decision.risk === 'high' || decision.risk === 'critical',
     ...(COUNTDOWN_KINDS.has(action.kind) ? { countdownSeconds: POWER_COUNTDOWN_SECONDS } : {}),
@@ -475,12 +478,22 @@ class Task implements GuardTask {
     options: { source: UntrustedSource; label?: string; maxChars?: number },
   ): WrappedContent {
     const nonce = (this.deps.newNonce ?? randomNonce)();
-    const wrapped = wrapUntrusted(content, { ...options, nonce });
+    const wrapped = wrapUntrusted(content, {
+      ...options,
+      nonce,
+      hide: this.deps.settings().hideSecrets,
+    });
     if (wrapped.scan.findings.length > 0) {
       this.record({
         type: 'taint',
         risk: wrapped.scan.severity,
         note: describeScan(wrapped.scan, options.source),
+      });
+    }
+    if (wrapped.hidden !== undefined) {
+      this.record({
+        type: 'system',
+        note: `${options.source}: ${describeHidden(wrapped.hidden.kinds)} from the model`,
       });
     }
     if (taints(wrapped.scan)) this.markTainted();
@@ -579,8 +592,10 @@ class Task implements GuardTask {
         result('cancelled', 'stopped while the step ran');
         return { status: 'stopped', decision: synthetic('stopped', decision.risk) };
       }
+      // What the step threw is anyone's words (a helper of Windows says what it likes, and a path or a text of the user can be in it): it is told to the caller, which shows it as a failure, and the audit
+      // log keeps a note that the program wrote and no word of it (c-adv 171335 F1).
       const message = error instanceof Error ? singleLine(error.message, 200) : '';
-      result('failed', message === '' ? 'the step failed' : message);
+      result('failed', FAILED_NOTE);
       return {
         status: 'failed',
         decision,

@@ -34,6 +34,8 @@ class FakeStore implements Omit<MemoryStorePort, 'edit'> {
   hold: Promise<void> | null = null;
   /** When it is set, a change waits for it AFTER its turn has come (the guard was asked and said yes), as the write of the file does: a stop that comes then does not undo it. */
   writing: Promise<void> | null = null;
+  /** When it is set, a request to keep exactly those words waits for `until` before its turn and the others do not: one write that is slow among requests that are quick. */
+  slow: { text: string; until: Promise<void> } | null = null;
   /** When it is set, it runs as the turn of a change comes, right after the guard said yes: a stop that it makes is one that comes after the turn. */
   afterTurn: (() => void) | null = null;
   /** How often what the memory holds was asked for: what does not need it (the switch, a private session) is asked with `mode`. */
@@ -87,6 +89,7 @@ class FakeStore implements Omit<MemoryStorePort, 'edit'> {
     this.typedCalls.push({ text, kind, typed });
     this.onRemember?.();
     if (this.hold !== null) await this.hold;
+    if (this.slow?.text === text) await this.slow.until;
     // As the real store does, at the turn of the change: the guard is asked first of all.
     const stopped = guard?.() ?? null;
     if (stopped !== null) return { ok: false, reason: stopped };
@@ -1812,7 +1815,8 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
   });
 
   // The rules of "that", written again as a model and held to every order of requests: what was kept last, or the list that was shown after it, and nothing that a refused or an
-  // unrelated answer came between; the numbers are those of the list that was shown last, until something is forgotten.
+  // unrelated answer came between; the numbers are those of the list that was shown last, until something is forgotten. A write may be slow, and end, kept or refused, after other answers
+  // ended (c-adv 193510 F1): what "that" is about is what the answer that ENDED last named.
   describe('over any order of requests', () => {
     propertyAsync(
       'forgets with "that" or by a number exactly what the model says, and never anything else',
@@ -1825,6 +1829,30 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
           touched: null as { ids: string[]; order: number } | null,
         };
         const expectedIds = new Set<string>();
+        let slow: { answer: ReturnType<typeof say>; release: () => void } | null = null;
+        /** The write that was slow ends, kept or refused: it is the answer that ended last, whatever ended while it waited. */
+        const endSlow = async (label: string, refuse: boolean): Promise<void> => {
+          if (slow === null) return;
+          const { answer, release } = slow;
+          slow = null;
+          store.refuse = refuse ? 'write-failed' : null;
+          release();
+          const said = await answer;
+          store.refuse = null;
+          store.slow = null;
+          counter += 1;
+          if (refuse || readOnly.on) {
+            model.touched = { ids: [], order: counter };
+            expect(statusOf(said?.cards ?? []).title, label).toBe(
+              readOnly.on ? 'Read-only mode is on' : 'I could not save that',
+            );
+          } else {
+            const item = store.items.at(-1);
+            if (item === undefined) throw new Error(`${label}: nothing was kept`);
+            expectedIds.add(item.id);
+            model.touched = { ids: [item.id], order: counter };
+          }
+        };
         const operations = random.int(6, 40);
         for (let step = 0; step < operations; step += 1) {
           const operation = random.pick([
@@ -1840,9 +1868,30 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
             'all',
             'exact',
             'readOnly',
+            'slowStart',
+            'slowStart',
+            'slowEnd',
+            'slowEnd',
           ] as const);
           const label = `step ${step}: ${operation}`;
           switch (operation) {
+            case 'slowStart': {
+              if (slow !== null || readOnly.on) break;
+              kept += 1;
+              const text = `I keep thing ${kept}`;
+              let release: () => void = () => undefined;
+              store.slow = {
+                text,
+                until: new Promise<void>((resolve) => {
+                  release = resolve;
+                }),
+              };
+              slow = { answer: say(`remember that ${text}`), release };
+              break;
+            }
+            case 'slowEnd':
+              await endSlow(label, random.chance(0.5));
+              break;
             case 'remember': {
               kept += 1;
               const said = await say(`remember that I keep thing ${kept}`);
@@ -1936,7 +1985,106 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
           }
           expect(store.items.map((item) => item.id).sort(), label).toEqual([...expectedIds].sort());
         }
+        await endSlow('the end', random.chance(0.5));
+        expect(store.items.map((item) => item.id).sort()).toEqual([...expectedIds].sort());
       },
     );
+  });
+});
+
+// c-adv 193510 F1 (P0), the fourth of one kind: the answers of the memory overlap (a list is shown while a memory waits to be written), and what an answer named was told by a count that all the answers
+// made together, so a refusal that came after a list took the list for what it had named, and "forget that" deleted the memory that the list showed, though the last thing that the user was told was that
+// nothing was saved. Each answer now says for itself, when it ends, whether it named anything.
+describe('MemoryAssistant: "forget that" is about what the answer that ended last named, when the answers overlap (c-adv 193510 F1)', () => {
+  const texts = (store: { items: MemoryItem[] }): string[] => store.items.map((item) => item.text);
+
+  /** A request to keep `text` whose write waits: its answer comes when `release` is called. */
+  function slowWrite(
+    store: FakeStore,
+    say: ReturnType<typeof setup>['say'],
+    text: string,
+    signal?: AbortSignal,
+  ) {
+    let release: () => void = () => undefined;
+    store.slow = {
+      text,
+      until: new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    };
+    return { answer: say(`remember that ${text}`, AT, signal), release: () => release() };
+  }
+
+  it('does not forget the memory that a list showed while a write waited, when the write was refused: the refusal is the last thing that the user was told', async () => {
+    const { store, say } = setup();
+    store.add('my dog is Bo');
+    const write = slowWrite(store, say, 'my cat is Mo');
+    expect(textOf((await say('what do you remember'))?.cards ?? []).markdown).toContain(
+      'my dog is Bo',
+    );
+    store.refuse = 'write-failed';
+    write.release();
+    expect(statusOf((await write.answer)?.cards ?? []).title).toBe('I could not save that');
+    store.refuse = null;
+
+    expect(await say('forget that')).toBeNull();
+    expect(texts(store)).toEqual(['my dog is Bo']);
+    expect(store.calls.filter((call) => call.startsWith('forget '))).toEqual([]);
+  });
+
+  it('does not forget the memory that a quick request kept while a write waited, when the write was refused', async () => {
+    const { store, say } = setup();
+    store.add('my dog is Bo');
+    const write = slowWrite(store, say, 'my cat is Mo');
+    expect(statusOf((await say('remember that my bird is Jo'))?.cards ?? []).title).toBe(
+      'Remembered',
+    );
+    store.refuse = 'write-failed';
+    write.release();
+    await write.answer;
+    store.refuse = null;
+
+    expect(await say('forget that')).toBeNull();
+    expect(texts(store)).toEqual(['my dog is Bo', 'my bird is Jo']);
+  });
+
+  it('is the memory that the write kept when it ended after a list was shown: it is the last thing that the user was told of', async () => {
+    const { store, say } = setup();
+    store.add('my dog is Bo');
+    const write = slowWrite(store, say, 'my cat is Mo');
+    await say('what do you remember');
+    write.release();
+    expect(statusOf((await write.answer)?.cards ?? []).title).toBe('Remembered');
+
+    expect(statusOf((await say('forget that'))?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual(['my dog is Bo']);
+  });
+
+  it('keeps the numbers of the list that was shown while the write waited: a refusal is not a list, and "forget number 1" is still about what the list showed', async () => {
+    const { store, say } = setup();
+    store.add('my dog is Bo');
+    const write = slowWrite(store, say, 'my cat is Mo');
+    await say('what do you remember');
+    store.refuse = 'write-failed';
+    write.release();
+    await write.answer;
+    store.refuse = null;
+
+    expect(statusOf((await say('forget number 1'))?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual([]);
+  });
+
+  it('keeps what "that" meant when the request that waited was stopped: its answer was never shown, and the list is the last thing that the user saw', async () => {
+    const { store, say } = setup();
+    store.add('my dog is Bo');
+    const stopped = new AbortController();
+    const write = slowWrite(store, say, 'my cat is Mo', stopped.signal);
+    await say('what do you remember');
+    stopped.abort();
+    write.release();
+    expect(statusOf((await write.answer)?.cards ?? []).title).toBe('Stopped');
+
+    expect(statusOf((await say('forget that'))?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(store)).toEqual([]);
   });
 });

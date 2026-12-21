@@ -14,6 +14,7 @@ import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
+import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
@@ -108,6 +109,7 @@ export const invokeSchemas = {
   ...hiveInvokeSchemas,
   ...driveInvokeSchemas,
   ...memoryInvokeSchemas,
+  ...learnedInvokeSchemas,
   ...workflowsInvokeSchemas,
   ...clipboardInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
@@ -278,6 +280,7 @@ export const eventSchemas = {
   ...hiveEventSchemas,
   ...driveEventSchemas,
   ...memoryEventSchemas,
+  ...learnedEventSchemas,
   ...workflowsEventSchemas,
   'theme:changed': out<{ theme: 'light' | 'dark' }>(),
   'settings:changed': out<SettingsView>(),

@@ -20,7 +20,8 @@ import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
-import { isTaskFinished } from '@shared/hive/task';
+import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
+import { isTaskFinished, isTaskStatusActive } from '@shared/hive/task';
 import type { UpdateState } from '@shared/ipc/types';
 import { APP_ID } from '@shared/constants';
 import { getModelUrlPath } from '@shared/models';
@@ -74,6 +75,10 @@ import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDoctor } from './doctor';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
+import { browserMemoryOf } from './hive/extras/learned/browser';
+import { createLearned } from './hive/extras/learned/compose';
+import { holdQuit, storeAtQuit } from './hive/extras/quit';
+import { kindThrough, withFolderCounting } from './hive/extras/usage/files';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
@@ -376,6 +381,30 @@ export function bootstrap(mainDir: string): AppContext {
   // The memory looks at the private session only when it is used, so a round trip between two looks (it began and it ended) would leave what was begun before it good
   // (a list that was shown, "forget that", a block that was given to a planner): every start and every end of it is told to the memory.
   privateSession.onChange(() => memory.modeChanged());
+  // What Beekeeper learns from how it is used, off until "Learn from how I use Beekeeper" is turned on: how each task ended, and nothing that it was about, sealed as the memory is. A private
+  // session that begins or ends, and a switch that is turned, are told to it, so that what was begun before is not kept after (they are not seen between two looks).
+  const learned = createLearned({
+    dir: join(paths.userData, 'learned'),
+    secret: safeStorage,
+    enabled: () => settings.get().memory.learn,
+    isPrivate: () => privateSession.isOn(),
+    changed: (view) => windows.send('settings', 'learned:changed', view),
+    // The Queen is made below: what her toolbox knows is asked when a task ends.
+    toolNames: () => queen?.toolbox.names() ?? [],
+    // The browser that the user opens most is suggested as a memory, which the memory keeps under its own rules when the user presses the button (ME-07).
+    browser: browserMemoryOf({ memory, readOnly: () => settings.get().guardian.readOnly }),
+    // Where Windows keeps the documents of the user: a folder is counted only below one of these places, and is kept by the name of the place and never with the path of the profile.
+    places: () =>
+      FOLDER_ROOTS.flatMap((root) => {
+        try {
+          return [{ root, path: app.getPath(root) }];
+        } catch {
+          return [];
+        }
+      }),
+    logger,
+  });
+  privateSession.onChange(() => learned.modeChanged());
 
   // The workflows (steps that the user kept from a task, which run only when they confirm every step in a window of Windows): off until the user turns them on, kept in a folder of their own. They are made in
   // stages, because the service needs the Queen: what she is given is made here, the service is made over her below, and the channels are answered last. A private session begins and ends, and a switch turns,
@@ -544,6 +573,8 @@ export function bootstrap(mainDir: string): AppContext {
     timers,
     history,
     memory: memory.commands,
+    // The counters of how the user's apps are used (ME-05): what the user asks for in the bar is counted, and a question to them has the app that they open most often first.
+    usage: learned.usage,
     confirm: confirmations,
     ui: createUiBridge({
       windows,
@@ -787,7 +818,7 @@ export function bootstrap(mainDir: string): AppContext {
   // looks like any other to a path): a link on the way to a drive that is not known to be one is not followed.
   const drives = createLazyDrivePort();
   const diskFs = createDiskFileSystem(createLazyAttributesPort(), undefined, undefined, drives);
-  const filePort = createFilePort({
+  const filePortBase = createFilePort({
     fs: diskFs,
     roots: userFolders,
     protectedPaths: () => protectedRoots,
@@ -795,6 +826,8 @@ export function bootstrap(mainDir: string): AppContext {
     // File Explorer, with the file or the folder selected.
     revealPath: (path) => shell.showItemInFolder(path),
   });
+  // The folders that hold the files that are opened or shown are counted (ME-05, only while "Learn from how I use Beekeeper" is on): nothing that the port finds, opens or shows is changed by it.
+  const filePort = withFolderCounting(filePortBase, learned.usage, kindThrough(diskFs));
   // The everyday tools of this PC: each has its switch in Settings > Tools and is off until the user turns it on. The commands of the bar get their
   // services, and the Queen her family of tools. What changes the files of the user (sorting a folder) writes down first what it will do, so that it can be put back: the record
   // is a document of the user data folder (kept in memory in a private session), and no file is replaced, copied or deleted by it.
@@ -926,12 +959,14 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
   });
   workflows.attach(queen);
+  learned.watch(queen.manager);
   registerHiveHandlers({ router, manager: queen.manager });
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));
   });
   memory.handle(router);
+  learned.handle(router);
   workflows.handle(router);
   presentTasks({
     manager: queen.manager,
@@ -982,6 +1017,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
+    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch.
+    if (next.memory.learn !== previous.memory.learn) learned.modeChanged();
     // The same for the workflows. The switch that lets them run, or keep a task, closes the window that is open and takes back what waits; the switch of the history of the runs is told to the history alone, for it
     // changes nothing of what may be run or kept (a task that finished well stays to be kept, and a keep that is being asked about goes on).
     if (next.workflows.enabled !== previous.workflows.enabled) {
@@ -1096,8 +1133,26 @@ export function bootstrap(mainDir: string): AppContext {
     // Nothing started on the user's behalf may outlive the app.
     stop.trigger('shutdown');
     // The program is asked to stop and is waited for (at the most a moment), so that it lets go of a key that it holds: once the
-    // app is gone nothing can do that for it.
-    if (holdQuitForEngine(screenEngine, () => app.quit(), logger)) event.preventDefault();
+    // app is gone nothing can do that for it. After it, and for a moment at the most, what the sealed documents still hold back is written out, and so is the record of the task that the
+    // stop above ends (it is asked for a moment after the stop).
+    if (
+      holdQuit({
+        engine: (quit) => holdQuitForEngine(screenEngine, quit, logger),
+        stores: [
+          storeAtQuit(learned, {
+            active: () => {
+              const status = queen?.manager.status() ?? null;
+              return status !== null && isTaskStatusActive(status);
+            },
+            idle: () => queen?.manager.idle() ?? Promise.resolve(),
+          }),
+        ],
+        quit: () => app.quit(),
+        logger,
+      })
+    ) {
+      event.preventDefault();
+    }
     engines.dispose();
     hotkeys.dispose();
     updates.stop();

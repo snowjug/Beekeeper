@@ -11,25 +11,38 @@ export interface WorkflowRowProps {
   item: WorkflowItem;
   /** The time that the age is counted to. */
   now: number;
-  /** A run is being asked about (a window of Windows is open): no other can be asked. */
+  /** A run or a change is being asked about (a window of Windows is open, or a request is under way): no other can be asked. */
   busy: boolean;
-  /** What the last press of Run on this workflow came to, in words, or nothing. */
+  /** What the last press of Run or Delete on this workflow came to, in words, or nothing. */
   said: string | null;
   /** Asks for a run with these values; resolves when the user has decided in the window of Windows. */
   onRun: (item: WorkflowItem, values: ReturnType<typeof valuesOf>) => Promise<void>;
+  /** Asks for this workflow to be deleted; resolves when the user has decided in the window of Windows. */
+  onDelete: (item: WorkflowItem) => Promise<void>;
+  /** Gives the page the button that deletes this workflow, and takes it back when the row goes: the focus is put there. */
+  deleteRef: (node: HTMLButtonElement | null) => void;
 }
 
 const FIELD =
   'h-9 w-full rounded-control border border-line bg-sunken px-3 text-[14px] text-fg disabled:opacity-50';
 
 /**
- * One workflow: its name and what it is for (the user's own words, shown as text, all of it, wrapping anywhere), how many steps it has and where it came from, and Run. A workflow
- * that has parameters asks for their values first, in fields that the parameters describe. Pressing Run opens a window of Windows that shows every step and asks the user to confirm; this
- * page confirms nothing, and says only that the window is waiting.
+ * One workflow: its name and what it is for (the user's own words, shown as text, all of it, wrapping anywhere), how many steps it has and where it came from, Run and Delete. A workflow
+ * that has parameters asks for their values first, in fields that the parameters describe. Pressing Run or Delete opens a window of Windows that shows what is asked and asks the user to confirm;
+ * this page confirms nothing, and says only that the window is waiting.
  */
-export function WorkflowRow({ item, now, busy, said, onRun }: WorkflowRowProps) {
+export function WorkflowRow({
+  item,
+  now,
+  busy,
+  said,
+  onRun,
+  onDelete,
+  deleteRef,
+}: WorkflowRowProps) {
   const [asking, setAsking] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [back, setBack] = useState(false);
   const [fields, setFields] = useState<Record<string, FieldState>>(() =>
     Object.fromEntries(item.params.map((param) => [param.name, initialField(param)])),
@@ -52,6 +65,15 @@ export function WorkflowRow({ item, now, busy, said, onRun }: WorkflowRowProps) 
     } finally {
       setWaiting(false);
       setBack(true);
+    }
+  };
+
+  const remove = async (): Promise<void> => {
+    setDeleting(true);
+    try {
+      await onDelete(item);
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -86,18 +108,31 @@ export function WorkflowRow({ item, now, busy, said, onRun }: WorkflowRowProps) 
             <time dateTime={isoOf(item.createdAt)}>{howLongAgo(item.createdAt, now)}</time>
           </p>
         </div>
-        <Button
-          ref={runButton}
-          size="sm"
-          variant="primary"
-          icon="play"
-          aria-label={`Run: ${item.name}`}
-          aria-describedby={waiting ? formId : undefined}
-          disabled={busy || waiting}
-          onClick={press}
-        >
-          {item.params.length > 0 && !asking ? 'Run…' : 'Run'}
-        </Button>
+        <div className="flex shrink-0 items-center gap-2">
+          <Button
+            ref={runButton}
+            size="sm"
+            variant="primary"
+            icon="play"
+            aria-label={`Run: ${item.name}`}
+            aria-describedby={waiting ? formId : undefined}
+            disabled={busy || waiting || deleting}
+            onClick={press}
+          >
+            {item.params.length > 0 && !asking ? 'Run…' : 'Run'}
+          </Button>
+          <Button
+            ref={deleteRef}
+            size="sm"
+            icon="trash"
+            aria-label={`Delete: ${item.name}`}
+            aria-describedby={deleting ? formId : undefined}
+            disabled={busy || waiting || deleting}
+            onClick={() => void remove()}
+          >
+            Delete
+          </Button>
+        </div>
       </div>
 
       {asking ? (
@@ -162,6 +197,10 @@ export function WorkflowRow({ item, now, busy, said, onRun }: WorkflowRowProps) 
       {waiting ? (
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
           Waiting for you in the window of Windows that shows the steps.
+        </p>
+      ) : deleting ? (
+        <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
+          Waiting for you in the window of Windows that asks whether to delete it.
         </p>
       ) : said === null ? null : (
         <InlineNotice tone="warning" live>

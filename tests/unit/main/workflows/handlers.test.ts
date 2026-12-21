@@ -20,6 +20,10 @@ function setup() {
     view: vi.fn(() => ({ marker: 'view' })),
     run: vi.fn((_id: string, _values: unknown, _owner: string) => ({ ok: true, taskId: 't1' })),
     saveTask: vi.fn((_taskId: string) => ({ ok: true, id: 'wf-000001', kept: 'saved' })),
+    delete: vi.fn((_id: string, _revision: number, _owner: string) => ({ ok: true })),
+    clear: vi.fn((_revision: number, _owner: string) => ({ ok: true })),
+    repair: vi.fn((_revision: number, _owner: string) => ({ ok: true })),
+    startFresh: vi.fn((_revision: number, _owner: string) => ({ ok: true })),
   };
   registerWorkflowHandlers({ router: router as never, service: service as never });
   const call = (channel: string, input?: unknown, role = 'settings'): unknown => {
@@ -43,11 +47,19 @@ describe('the IPC of the workflows', () => {
     expect(Object.keys(EVENT_CHANNELS)).toContain('workflows:changed');
   });
 
-  it('is for the settings window, but for the button of the card, which is the assistant’s: no other window lists, runs or keeps anything', () => {
+  it('is for the settings window, but for the button of the card, which is the assistant’s: no other window lists, runs, keeps, deletes or repairs anything', () => {
     for (const role of WINDOW_ROLES) {
       expect(canInvoke(role, 'workflows:view'), `${role} view`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:run'), `${role} run`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:saveTask'), `${role} saveTask`).toBe(role === 'assistant');
+      for (const channel of [
+        'workflows:delete',
+        'workflows:clear',
+        'workflows:repair',
+        'workflows:startFresh',
+      ] as const) {
+        expect(canInvoke(role, channel), `${role} ${channel}`).toBe(role === 'settings');
+      }
       expect(canReceive(role, 'workflows:changed'), `${role} changed`).toBe(role === 'settings');
     }
   });
@@ -122,5 +134,67 @@ describe('the IPC of the workflows', () => {
     });
     expect(service.saveTask).toHaveBeenCalledTimes(1);
     expect(service.saveTask).toHaveBeenCalledWith('task-1');
+  });
+
+  it('takes the id of a workflow and the revision of the list that the page saw to delete one, and nothing else: no name, no confirmation', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:delete', payload).ok;
+    expect(takes({ id: ID, revision: 0 })).toBe(true);
+    expect(takes({ id: 'A_b-c-1234567890', revision: 41 })).toBe(true);
+    for (const bad of [
+      undefined,
+      {},
+      { id: ID },
+      { revision: 1 },
+      { id: 'short', revision: 1 },
+      { id: `${ID}\u200b`, revision: 1 },
+      { id: ID, revision: -1 },
+      { id: ID, revision: 1.5 },
+      { id: ID, revision: '1' },
+      { id: ID, revision: null },
+      { id: ID, revision: Number.POSITIVE_INFINITY },
+      { id: ID, revision: Number.NaN },
+      { id: ID, revision: 1, confirm: true },
+      { id: ID, revision: 1, name: 'x' },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it.each(['workflows:clear', 'workflows:repair', 'workflows:startFresh'] as const)(
+    'takes the revision of the list that the page saw for %s, and nothing else',
+    (channel) => {
+      const takes = (payload: unknown): boolean => validateInvoke(channel, payload).ok;
+      expect(takes({ revision: 0 })).toBe(true);
+      expect(takes({ revision: 7 })).toBe(true);
+      for (const bad of [
+        undefined,
+        {},
+        { revision: -1 },
+        { revision: 0.5 },
+        { revision: '0' },
+        { revision: null },
+        { revision: Number.POSITIVE_INFINITY },
+        { id: ID },
+        { revision: 1, id: ID },
+        { revision: 1, confirm: true },
+      ]) {
+        expect(takes(bad), JSON.stringify(bad)).toBe(false);
+      }
+    },
+  );
+
+  it('asks the service to delete, clear, repair and start again as the settings window, for the revision that was sent, and hands it nothing else', () => {
+    const { call, service } = setup();
+    expect(call('workflows:delete', { id: ID, revision: 4 })).toEqual({ ok: true });
+    expect(service.delete).toHaveBeenCalledWith(ID, 4, 'settings');
+    expect(call('workflows:clear', { revision: 5 })).toEqual({ ok: true });
+    expect(service.clear).toHaveBeenCalledWith(5, 'settings');
+    expect(call('workflows:repair', { revision: 6 })).toEqual({ ok: true });
+    expect(service.repair).toHaveBeenCalledWith(6, 'settings');
+    expect(call('workflows:startFresh', { revision: 7 })).toEqual({ ok: true });
+    expect(service.startFresh).toHaveBeenCalledWith(7, 'settings');
+    for (const one of [service.delete, service.clear, service.repair, service.startFresh]) {
+      expect(one).toHaveBeenCalledTimes(1);
+    }
   });
 });
