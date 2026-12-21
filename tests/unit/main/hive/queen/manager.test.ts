@@ -1347,6 +1347,95 @@ describe('a task that was told something in a private session, though it began i
   });
 });
 
+// c-wire 061537 F1 (P1): what presents a task outside the bar (the notification of Windows, which stays in its Notification Center) must know that the task is private, and for the whole of it: the manager tells
+// each listener, with the view, whether the task is private. A task is private when it began in a private session, or was told something in one, and stays so when the session is over.
+describe('what a listener is told of the privacy of a task', () => {
+  const infoOf = (manager: TaskManager): Array<{ state: string; isPrivate: boolean }> => {
+    const seen: Array<{ state: string; isPrivate: boolean }> = [];
+    manager.onChange((view, info) => seen.push({ state: view.state, isPrivate: info.isPrivate }));
+    return seen;
+  };
+
+  it('says that a task of a private session is private in every view of it, and that a task of any other is not', async () => {
+    const mine = setup({ turns: [[text('Secret.'), done]], isPrivate: true });
+    const seen = infoOf(mine.manager);
+    mine.begin('my private errand');
+    await mine.manager.idle();
+    expect(seen.length).toBeGreaterThan(1);
+    expect(seen.every((one) => one.isPrivate)).toBe(true);
+    expect(seen.at(-1)?.state).toBe('succeeded');
+
+    const other = setup({ turns: [[text('Done.'), done]] });
+    const others = infoOf(other.manager);
+    other.begin('open notepad');
+    await other.manager.idle();
+    expect(others.length).toBeGreaterThan(1);
+    expect(others.some((one) => one.isPrivate)).toBe(false);
+  });
+
+  it('goes on saying so after the private session is over, up to the end of the task', async () => {
+    const { manager, begin, heldAt, session } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+      isPrivate: true,
+    });
+    const seen = infoOf(manager);
+    begin('my private errand');
+    await tick();
+    session.on = false;
+    heldAt(0).release();
+    await manager.idle();
+    expect(seen.at(-1)).toEqual({ state: 'succeeded', isPrivate: true });
+    expect(seen.every((one) => one.isPrivate)).toBe(true);
+  });
+
+  it('says so from the moment that a task of a public session is told something in a private one, and not before', async () => {
+    const { manager, begin, heldAt, session } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const seen = infoOf(manager);
+    const id = begin('tell me the time, then wait for any changes');
+    await tick();
+    const before = seen.length;
+    expect(seen.every((one) => !one.isPrivate)).toBe(true);
+
+    session.on = true;
+    expect(manager.amend(id, 'Also calculate 49151 + 1024')).toBe(true);
+    session.on = false;
+    heldAt(0).release();
+    await manager.idle();
+
+    expect(seen.length).toBeGreaterThan(before);
+    expect(seen.slice(before).every((one) => one.isPrivate)).toBe(true);
+    expect(seen.at(-1)).toEqual({ state: 'succeeded', isPrivate: true });
+  });
+
+  it('says so when a question of a public task is answered in a private session', async () => {
+    const { manager, begin, session } = setup({
+      turns: [
+        [call('ask_user', { question: 'Which address?' }, 'q'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const seen = infoOf(manager);
+    const id = begin('mail the report');
+    await tick();
+    expect(seen.at(-1)).toMatchObject({ isPrivate: false });
+
+    session.on = true;
+    expect(manager.answer(id, 1, 'priya.private@example.com')).toBe(true);
+    session.on = false;
+    await manager.idle();
+
+    expect(seen.at(-1)).toEqual({ state: 'succeeded', isPrivate: true });
+  });
+});
+
 describe('what is kept and what is told', () => {
   it('keeps the newest finished tasks, up to the limit, newest first', async () => {
     const { manager } = setup({

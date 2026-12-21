@@ -100,6 +100,15 @@ export interface TaskGate {
   beginTask(info: TaskInfo): GuardTask;
 }
 
+/** What a listener is told of a task with each view of it. */
+export interface TaskViewInfo {
+  /**
+   * The task is private: it began in a private session, or was told something in one, and it stays so when the session is over. A private task is not kept, and a listener that shows
+   * it outside the bar (a notification that Windows keeps in its Notification Center) shows none of its words.
+   */
+  isPrivate: boolean;
+}
+
 export interface TaskManagerDeps {
   gate: TaskGate;
   /** The model, the tools and the id maker. The planner's own question tool is added here. */
@@ -228,7 +237,7 @@ export class TaskManager {
   private readonly finished: TaskView[] = [];
   /** How the task that ended last ended: none after a task of a private session, which is not kept. */
   private lastEnded: TaskStatus | null = null;
-  private readonly listeners = new Set<(view: TaskView) => void>();
+  private readonly listeners = new Set<(view: TaskView, info: TaskViewInfo) => void>();
   private running: Promise<void> = Promise.resolve();
 
   constructor(private readonly deps: TaskManagerDeps) {}
@@ -257,8 +266,8 @@ export class TaskManager {
     return [...(this.active === null ? [] : [snapshot(this.active.view)]), ...this.finished];
   }
 
-  /** Called with the whole view after every change. A listener that throws is ignored. */
-  onChange(listener: (view: TaskView) => void): () => void {
+  /** Called with the whole view after every change, and with whether the task is private. A listener that throws is ignored. */
+  onChange(listener: (view: TaskView, info: TaskViewInfo) => void): () => void {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
@@ -738,7 +747,7 @@ export class TaskManager {
     const view = snapshot(run.view);
     for (const listener of [...this.listeners]) {
       try {
-        listener(view);
+        listener(view, { isPrivate: run.isPrivate });
       } catch (error) {
         this.deps.logger.warn('A listener of the task view failed', failureForLog(error));
       }
