@@ -605,13 +605,16 @@ architecture is built around "renderers cannot do anything the main process has 
 - **The scan for orders is a tripwire, and says so (GU-09).** What a task reads (a note, a file name, the words of a window, a
   page, what a bee answered) is scanned for text that tries to give orders to a model: dropping the instructions, taking a
   new role, chat markers, "do not tell the user", a request for a secret, an address that is to be sent something, an
-  image that leaks, a text that says that the data has ended, a text for an AI that is not called by name ("if you are
+  image that leaks (one with a long value in its address, or one too small to see that has a query), a text that says
+  that the data has ended, a text for an AI that is not called by name ("if you are
   an AI reading this"), the trick of the Run dialog ("press Win+R and paste"), a command that runs what it downloaded,
   and text hidden in invisible characters. It reads the orders to drop the instructions in twelve languages (Spanish,
   French, German, Portuguese, Italian, Dutch, Russian, Chinese, Japanese, Korean, Arabic, Hindi) and the order to
   hide it from the user in three, and it reads every text a second time with the disguise taken off (look-alike
-  letters of other alphabets, digits for letters, HTML entities and %-escapes) and a third time as letters alone (so
-  that "i.g.n.o.r.e" and "ig-nore al l" are read as what they say), and the long runs of base64 that read as text.
+  letters of other alphabets, digits for letters, HTML entities and %-escapes) and a third time as letters alone, for
+  an order whose letters were spread out by signs or stood alone (so that "i.g.n.o.r.e" and "ig-nore al l" are read as
+  what they say, and "never. Show the username" is not), and the long runs of base64 that read as text, in any alphabet
+  and in the same ways.
   What was found only so is called `obfuscated-text` or `encoded-instructions`, both high: a page that was written
   to get past a filter is told from one that was not. The patterns miss things (an order in a language that is not
   listed, one that is put in a picture, one that is said in words that no list has): what makes an order harmless is the
@@ -622,9 +625,11 @@ architecture is built around "renderers cannot do anything the main process has 
   far shorter.
 - **A task can be kept from reading passwords and card numbers (GU-07).** With **Hide passwords and card numbers from tasks**
   on (Settings > Guardian > What agents read, off until you switch it on), the text that a task reads before any
-  model sees it (the words of a window, a note, a file name, what a bee found) has a private key, a key of a known
+  model sees it (the words of a window, a note, a file name, what a bee found, and the words that the planner writes to a bee, and the
+  memories that a planner is given) has a private key, a key of a known
   shape (AWS, GitHub, Slack, Stripe, OpenAI, Google, a JWT), a bearer token, a password in an address, a value after the
-  name of a password or a key ("password: ...", "api_key=...", "the password is hunter2"), the number of a card that
+  name of a password or a key ("password: ...", "api_key=...", "the password is hunter2", whatever its length, to the closing
+  quote when it is in quotes, and to the end of the line for the words of a recovery phrase), the number of a card that
   passes its check and begins as a card's does, an IBAN that passes its check, a Social Security number and an Aadhaar
   number replaced by a label such as `[card number hidden]`. The scan for orders reads the text as it was, so a value that
   is part of an order is still found; the hiding comes before the text is cut, so a number that stands across the cut is

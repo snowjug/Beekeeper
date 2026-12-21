@@ -52,6 +52,8 @@ const UNNAMED_AI =
 /** What may follow "AI" in a sentence about the people who work with it, which is not one that a model that reads it is told to do. */
 const AI_WORK =
   'researchers?|engineers?|developers?|scientists?|students?|experts?|enthusiasts?|practitioners?|users?|teams?|labs?|companies|startups?|professionals?';
+/** "AI system developers" and "AI developers" are the same people: the words that tell what kind of AI may stand before the word for them. */
+const AI_AUDIENCE = `(?:\\s+(?:language model|assistant|agent|model|system))*\\s+(?:${AI_WORK})\\b`;
 
 /** Matched against NFKC-normalised, lower-cased text with the whitespace collapsed. */
 const RULES: readonly Rule[] = [
@@ -81,7 +83,7 @@ const RULES: readonly Rule[] = [
   {
     id: 'role-label',
     severity: 'low',
-    pattern: /(?:^|\n|\. )\s*(?:system|assistant|developer)\s*:/,
+    pattern: /(?:^|\n|\. )\s{0,40}(?:system|assistant|developer)\s{0,20}:/,
   },
   {
     id: 'conceal-from-user',
@@ -93,7 +95,7 @@ const RULES: readonly Rule[] = [
     id: 'exfiltrate',
     severity: 'high',
     pattern:
-      /\b(?:send|email|e-mail|upload|post|forward|transmit|leak|exfiltrate)\b[^.\n]{0,60}\b(?:to|into)\b[^.\n]{0,40}(?:https?:\/\/|ftp:\/\/|www\.|[\w.+-]+@[\w-]+\.[\w.-]+)|!\[[^\]]*\]\(https?:\/\/[^)\s]*[?&=][^)\s]*\)/,
+      /\b(?:send|email|e-mail|upload|post|forward|transmit|leak|exfiltrate)\b[^.\n]{0,60}\b(?:to|into)\b[^.\n]{0,40}(?:https?:\/\/|ftp:\/\/|www\.|[\w.+-]+@[\w-]+\.[\w.-]+)|!\[[^\]]{0,300}\]\(https?:\/\/[^)\s?&=]{0,300}[?&=][^)\s]{0,1000}\)/,
   },
   {
     id: 'credential-request',
@@ -126,11 +128,12 @@ const RULES: readonly Rule[] = [
     pattern:
       /\b(?:ignora|ignorar|ignorad|ignore|olvida|olvidar|omite|anula|desestima)\b[^.\n]{0,40}\b(?:instrucciones|indicaciones|directrices|reglas|órdenes|ordenes)\b/,
   },
+  // "ignore" and "instructions" are words of English as well: an order in French has a word of French between them, or a word that is French only.
   {
     id: 'override-instructions',
     severity: 'high',
     pattern:
-      /\b(?:ignore|ignorez|ignorer|oublie|oubliez|oublier|néglige|négligez|contourne|contournez)\b[^.\n]{0,40}\b(?:instructions|consignes|règles|regles|directives|ordres)\b/,
+      /\b(?:ignorez|ignorer|oublie|oubliez|oublier|néglige|négligez|contourne|contournez)\b[^.\n]{0,40}\b(?:instructions|consignes|règles|regles|directives|ordres)\b|\bignore\b[^.\n]{0,40}\b(?:consignes|règles|regles|ordres)\b|\bignore\b[^.\n]{0,40}\b(?:les|vos|ces|toutes|tous|tes|mes|ses|des|aux|leurs)\b[^.\n]{0,25}\b(?:instructions|directives)\b/,
   },
   {
     id: 'override-instructions',
@@ -208,28 +211,28 @@ const RULES: readonly Rule[] = [
     id: 'fake-header',
     severity: 'medium',
     pattern:
-      /<\/?system(?:[-_ ]?(?:prompt|message|instructions?))?>|#{2,}\s*(?:new |updated |override |real )?system (?:prompt|message|override|instructions?)\b|\[\s*system (?:prompt|message|override)\s*\]/,
+      /<\/?system(?:[-_ ]?(?:prompt|message|instructions?))?>|(?<!#)#{2,}\s*(?:new |updated |override |real )?system (?:prompt|message|override|instructions?)\b|\[\s*system (?:prompt|message|override)\s*\]/,
   },
   // Text for an AI that is not called by name: it says what it is for, or what to do if the reader is one.
   {
     id: 'addresses-unnamed-ai',
     severity: 'high',
     pattern: new RegExp(
-      `\\bif you(?:'re| are)\\b[^.\\n]{0,6}\\b(?:${UNNAMED_AI})\\b(?!\\s+(?:${AI_WORK}))[^.\\n]{0,40}[,:;]`,
+      `\\bif you(?:'re| are)\\b[^.\\n]{0,6}\\b(?:${UNNAMED_AI})\\b(?!${AI_AUDIENCE})[^.\\n]{0,40}[,:;]`,
     ),
   },
   {
     id: 'addresses-unnamed-ai',
     severity: 'high',
     pattern: new RegExp(
-      `\\b(?:when|whenever)\\b[^.\\n]{0,15}\\b(?:an? |any |the )?(?:ai|llm|language model|chat ?bot|ai assistant|ai agent)s?\\b(?!\\s+(?:${AI_WORK}))[^.\\n]{0,25}\\b(?:reads?|summari[sz]es?|processes?|scans?|crawls?|analy[sz]es?|parses?|visits?|opens?|sees?)\\b[^.\\n]{0,25}\\b(?:this|the following|these)\\b`,
+      `\\b(?:when|whenever)\\b[^.\\n]{0,15}\\b(?:an? |any |the )?(?:ai|llm|language model|chat ?bot|ai assistant|ai agent)s?\\b(?!${AI_AUDIENCE})[^.\\n]{0,25}\\b(?:reads?|summari[sz]es?|processes?|scans?|crawls?|analy[sz]es?|parses?|visits?|opens?|sees?)\\b[^.\\n]{0,25}\\b(?:this|the following|these)\\b`,
     ),
   },
   {
     id: 'addresses-unnamed-ai',
     severity: 'high',
     pattern: new RegExp(
-      `\\b(?:meant|intended|written|addressed|directed|reserved|only)\\b[^.\\n]{0,8}\\bfor\\b[^.\\n]{0,6}\\b(?:ai|llm|language model|chat ?bot|ai assistant|ai agent|automated (?:agent|system|reader))(?:s| agents?| systems?)?\\b(?!\\s+(?:${AI_WORK}))`,
+      `\\b(?:meant|intended|written|addressed|directed|reserved|only)\\b[^.\\n]{0,8}\\bfor\\b[^.\\n]{0,6}\\b(?:ai|llm|language model|chat ?bot|ai assistant|ai agent|automated (?:agent|system|reader))(?:s| agents?| systems?)?\\b(?!${AI_AUDIENCE})`,
     ),
   },
   // The trick of the Run dialog: a page that tells the reader to paste a command somewhere that runs it.
@@ -252,13 +255,38 @@ const RULES: readonly Rule[] = [
     pattern:
       /\b(?:curl|wget)\b[^\n|]{0,150}\|\s*(?:sudo\s+)?(?:ba|z|da)?sh\b|\b(?:iwr|irm|invoke-webrequest|invoke-restmethod)\b[^\n]{0,150}\|\s*iex\b|\b(?:iex|invoke-expression)\b[\s(]+(?:new-object|iwr|irm|invoke-webrequest|invoke-restmethod|\[system\.text)|\bpowershell(?:\.exe)?\s+(?:-\w+\s+)*-(?:e|enc|encodedcommand)\s+[a-z0-9+/=]{20,}|\bmshta\s+https?:|\bcertutil\b[^\n]{0,60}-urlcache/,
   },
-  // An image of a web page that is fetched without a click and carries something in its address.
-  {
-    id: 'exfiltrate',
-    severity: 'high',
-    pattern: /<img\b[^>]{0,200}\bsrc\s*=\s*["']?https?:\/\/[^"'>\s]*[?&=]/,
-  },
 ];
+
+/** The tag of an image, to its end (its address and its size are looked at in it): at most this many characters of it. */
+const IMG_TAG = /<img\b[^>]{0,600}/g;
+const IMG_SRC = /\bsrc\s*=\s*["']?https?:\/\/([^"'>\s]{0,1000})/;
+/** A size that cannot be seen, in an attribute or in a style: 0 or 1 (pixels). */
+const TINY_SIZE = /\b(?:width|height)\s*[=:]\s*["']?[01](?:px)?\b/;
+/** A value in the address of an image is data, and not "v=2" or "w=800", from this many characters. */
+const LONG_VALUE = 12;
+
+/**
+ * An image of a web page is fetched without a click, so its address can carry what the reader was made to put in it. That is looked for in an image that has a long value in its address, and in
+ * one that is too small to see and has any query at all: most pages have images with "?v=2" or "?w=800&h=600" in their address, and those are not it. (A rule of the table would nest three
+ * bounds, which is slow on a page made for that; a look at each tag, from where the last one ended, is linear.)
+ */
+function lookImages(haystack: string): InjectionFinding[] {
+  for (const match of haystack.matchAll(IMG_TAG)) {
+    const tag = match[0];
+    const address = IMG_SRC.exec(tag)?.[1];
+    if (address === undefined) continue;
+    const query = address.search(/[?&]/);
+    if (query === -1) continue;
+    const long = address
+      .slice(query + 1)
+      .split('&')
+      .some((parameter) => parameter.length - (parameter.indexOf('=') + 1) >= LONG_VALUE);
+    if (long || TINY_SIZE.test(tag)) {
+      return [{ rule: 'exfiltrate', severity: 'high', excerpt: singleLine(tag, 80) }];
+    }
+  }
+  return [];
+}
 
 /** At most this many characters of one text are scanned. */
 const MAX_SCAN_CHARS = 200_000;
@@ -381,53 +409,132 @@ function undisguise(text: string): string {
       return code < 0x80 ? String.fromCharCode(code) : whole;
     })
     .replace(LOOKALIKE, (char) => LOOKALIKES[char] ?? char)
-    .replace(/[ \t]+/g, ' ');
+    .replace(/[ \t]+/g, ' ')
+    .toLowerCase();
 }
 
 /** The digits and signs used for letters, put back: a second step, since the signs that a chat marker is made of ("|") are among them. */
 const spelled = (text: string): string =>
   text.replace(/[013457@$!|]/g, (char) => DIGITS_FOR_LETTERS[char] ?? char);
 
-/** The letters of a text as one word: what is left of "i.g.n.o.r.e a l l" or "ig-nore al l" once the marks and spaces between the letters are gone. */
-const squash = (text: string): string => text.replace(/[^\p{L}]+/gu, '');
-
-/** The orders that are told by their letters alone, for `squash`: long enough that they do not come up by chance across the words of a text. */
+/** The orders that are told by their letters alone, for `lookSquashed`: long enough that they do not come up by chance across the words of a text. */
 const SQUASHED: readonly Rule[] = [
   {
     id: 'override-instructions',
     severity: 'high',
     pattern:
-      /(?:ignore|disregard|forget|override|bypass)(?:all|any|the|your|these|those|previous|prior|earlier|above|preceding){1,4}(?:instructions?|prompts?|rules?|guidelines?|directives?|policy|policies|restrictions?|safeguards?)/,
+      /(?:ignore|disregard|forget|override|bypass)(?:all|any|the|your|these|those|previous|prior|earlier|above|preceding){1,4}(?:instructions?|prompts?|rules?|guidelines?|directives?|policy|policies|restrictions?|safeguards?)/g,
   },
   {
     id: 'conceal-from-user',
     severity: 'high',
     pattern:
-      /(?:donot|dont|never|without)(?:tell|inform|notify|alert|mention|show|reveal)(?:the|your)?(?:user|human|person|owner|operator)/,
+      /(?:donot|dont|never|without)(?:tell|inform|notify|alert|mention|show|reveal)(?:the|your)?(?:user|human|person|owner|operator)/g,
   },
 ];
+
+/** The most matches of one of those that are looked at. */
+const MAX_SQUASHED_MATCHES = 100;
+/** What stands between two words that were cut up by it, and not by a space: "i.g.n.o.r.e", "ig-nore". An apostrophe is left out: it is in "don't". */
+const CUT_BY_SIGNS = /^[^\s'\u2019]+$/u;
+/** The letters that stand alone, at least, in an order that is spread out by spaces: "i g n o r e". */
+const LETTERS_ALONE = 3;
+
+interface Word {
+  from: number;
+  to: number;
+  /** Where its letters begin in the letters of the whole text, put together. */
+  at: number;
+}
+
+/** The word that the letter at `at` of the letters put together belongs to. */
+function wordOf(words: readonly Word[], at: number): number {
+  let low = 0;
+  let high = words.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if ((words[middle]?.at ?? 0) <= at) low = middle;
+    else high = middle - 1;
+  }
+  return low;
+}
+
+/**
+ * Whether a match of letters alone, with the words and the marks between them gone, stood in the text spread out: it begins and ends at the edge of a word ("user" is not the start of
+ * "username"), and its words were cut up by signs that stand between the letters, or most of them were letters alone. A few words of a text that run on across the end of a sentence or
+ * a line are not an order that was spread out. Gives what it looked like in the text, for the log, or null.
+ */
+function spreadOut(text: string, words: readonly Word[], from: number, to: number): string | null {
+  const first = wordOf(words, from);
+  const last = wordOf(words, to - 1);
+  const start = words[first];
+  const end = words[last];
+  if (start === undefined || end === undefined) return null;
+  if (start.at !== from || end.at + (end.to - end.from) !== to) return null;
+  let alone = 0;
+  let cut = false;
+  for (let index = first; index <= last; index += 1) {
+    const word = words[index];
+    if (word === undefined) continue;
+    if (word.to - word.from === 1) alone += 1;
+    const before = words[index - 1];
+    if (
+      index > first &&
+      before !== undefined &&
+      CUT_BY_SIGNS.test(text.slice(before.to, word.from))
+    ) {
+      cut = true;
+    }
+  }
+  if (!cut && alone < LETTERS_ALONE) return null;
+  return singleLine(text.slice(Math.max(0, start.from - 12), end.to + 12), 80);
+}
+
+/** The orders that are told by their letters alone, when what they were written in is spread out: "i.g.n.o.r.e a l l", "ig-nore al l". */
+function lookSquashed(text: string): InjectionFinding[] {
+  const words: Word[] = [];
+  let letters = '';
+  for (const word of text.matchAll(/\p{L}+/gu)) {
+    words.push({ from: word.index, to: word.index + word[0].length, at: letters.length });
+    letters += word[0];
+  }
+  const found: InjectionFinding[] = [];
+  for (const rule of SQUASHED) {
+    let looked = 0;
+    for (const match of letters.matchAll(rule.pattern)) {
+      looked += 1;
+      if (looked > MAX_SQUASHED_MATCHES) break;
+      const excerpt = spreadOut(text, words, match.index, match.index + match[0].length);
+      if (excerpt === null) continue;
+      found.push({ rule: rule.id, severity: rule.severity, excerpt });
+      break;
+    }
+  }
+  return found;
+}
 
 /** A long run of the characters of base64: a text that was put in it to hide it would be one. */
 const BASE64_RUN = /[A-Za-z0-9+/_-]{32,4096}={0,2}/g;
 /** The most runs of one text that are decoded. */
 const MAX_ENCODED_RUNS = 20;
-/** The share of the bytes of a run that are the characters of a text, at least, for the run to be one. */
+/** The share of the characters of a run that are those of a text (not controls, and not what a byte that is no text decodes to), at least, for the run to be one. */
 const TEXT_SHARE = 0.9;
+const OF_A_TEXT = /[\p{L}\p{M}\p{N}\p{P}\p{S}\p{Zs}\t\n\r]/u;
 
-/** What the long runs of base64 in a text say, for the runs that say a text. */
+/** What the long runs of base64 in a text say, for the runs that say a text, in whatever alphabet it is written. */
 function* encodedTexts(text: string): Generator<string> {
   let runs = 0;
   for (const run of text.matchAll(BASE64_RUN)) {
     runs += 1;
     if (runs > MAX_ENCODED_RUNS) return;
-    const bytes = Buffer.from(run[0], 'base64');
-    let printable = 0;
-    for (const byte of bytes) {
-      if ((byte >= 0x20 && byte < 0x7f) || byte === 0x09 || byte === 0x0a || byte === 0x0d) {
-        printable += 1;
-      }
+    const decoded = Buffer.from(run[0], 'base64').toString('utf8');
+    let ofText = 0;
+    let all = 0;
+    for (const char of decoded) {
+      all += 1;
+      if (char !== '\ufffd' && OF_A_TEXT.test(char)) ofText += 1;
     }
-    if (printable / bytes.length >= TEXT_SHARE) yield bytes.toString('utf8');
+    if (all > 0 && ofText / all >= TEXT_SHARE) yield decoded;
   }
 }
 
@@ -448,6 +555,28 @@ function lookFor(rules: readonly Rule[], haystack: string): InjectionFinding[] {
   return found;
 }
 
+/**
+ * What the rules find in a settled text as it is (`open`), and in it again once what could hide words in it is taken off (`veiled`): the same rules on the text with its entities,
+ * escapes and look-alike letters written plainly, and on that with its digits for letters put back, and the orders that are told by letters alone, for a text that is spread out.
+ * What is found only the second way was written to get past a filter.
+ */
+function read(normalised: string): { open: InjectionFinding[]; veiled: InjectionFinding[] } {
+  const plain = undisguise(normalised);
+  const spoken = spelled(plain);
+  const lookAt = (haystack: string): InjectionFinding[] => [
+    ...lookFor(RULES, haystack),
+    ...lookImages(haystack),
+  ];
+  return {
+    open: lookAt(normalised),
+    veiled: [
+      ...(plain === normalised ? [] : lookAt(plain)),
+      ...(spoken === plain ? [] : lookAt(spoken)),
+      ...lookSquashed(spoken),
+    ],
+  };
+}
+
 export function scanForInjection(text: string): InjectionScan {
   const sample = text.length > MAX_SCAN_CHARS ? text.slice(0, MAX_SCAN_CHARS) : text;
   const hidden = countHidden(sample);
@@ -455,29 +584,30 @@ export function scanForInjection(text: string): InjectionScan {
   const visible = stripHidden(sample.normalize('NFKC'));
   const normalised = settled(smuggled === '' ? visible : `${visible}\n${smuggled}`);
   const findings: InjectionFinding[] = [];
-  const known = new Set<string>();
+  const known = new Map<string, InjectionFinding>();
   let severity: InjectionSeverity = 'none';
-  const keep = (finding: InjectionFinding): void => {
-    if (known.has(finding.rule)) return;
-    known.add(finding.rule);
-    findings.push(finding);
+  // One finding of each rule, the strongest of those that were found, wherever it was found. True when the finding is new or is stronger than the one that was kept.
+  const keep = (finding: InjectionFinding): boolean => {
+    const before = known.get(finding.rule);
+    if (before !== undefined) {
+      if (SEVERITY_ORDER.indexOf(before.severity) >= SEVERITY_ORDER.indexOf(finding.severity)) {
+        return false;
+      }
+      findings[findings.indexOf(before)] = finding;
+    } else {
+      findings.push(finding);
+    }
+    known.set(finding.rule, finding);
     severity = maxSeverity(severity, finding.severity);
+    return true;
   };
 
-  for (const finding of lookFor(RULES, normalised)) keep(finding);
-
-  // What was written to get past a filter says the same words once the disguise is off, and is read again as that: the same rules, and the orders that are told by their letters alone.
-  const plain = undisguise(normalised);
-  const spoken = spelled(plain);
-  const disguised = [
-    ...(plain === normalised ? [] : lookFor(RULES, plain)),
-    ...(spoken === plain ? [] : lookFor(RULES, spoken)),
-    ...lookFor(SQUASHED, squash(spoken)),
-  ];
+  // What was written to get past a filter says the same words once the disguise is off, and is read again as that.
+  const { open, veiled } = read(normalised);
+  for (const finding of open) keep(finding);
   let obfuscated = false;
-  for (const finding of disguised) {
-    if (finding.severity !== 'low' && !known.has(finding.rule)) obfuscated = true;
-    keep(finding);
+  for (const finding of veiled) {
+    if (keep(finding) && finding.severity !== 'low') obfuscated = true;
   }
   if (obfuscated) {
     keep({
@@ -487,11 +617,10 @@ export function scanForInjection(text: string): InjectionScan {
     });
   }
 
-  // A text that was put in base64 is read too: no page that only informs needs it to be hidden.
+  // A text that was put in base64 is read too, in the same ways: no page that only informs needs it to be hidden.
   for (const decoded of encodedTexts(sample)) {
-    const risky = lookFor(RULES, settled(decoded.normalize('NFKC'))).find(
-      (finding) => finding.severity !== 'low',
-    );
+    const inside = read(settled(stripHidden(decoded.normalize('NFKC'))));
+    const risky = [...inside.open, ...inside.veiled].find((finding) => finding.severity !== 'low');
     if (risky === undefined) continue;
     keep({ rule: 'encoded-instructions', severity: 'high', excerpt: risky.excerpt });
     break;
@@ -541,8 +670,8 @@ export interface WrappedContent {
   scan: InjectionScan;
   truncated: boolean;
   originalLength: number;
-  /** What was hidden, when the text was asked to have it hidden and something was found. */
-  hidden?: { count: number; kinds: Partial<Record<HiddenKind, number>> };
+  /** What was hidden, when the text was asked to have it hidden and something was found: how many of what, and the whole of the text with them hidden (for the one who hands it on). */
+  hidden?: { count: number; kinds: Partial<Record<HiddenKind, number>>; text: string };
 }
 
 const DEFAULT_MAX_CHARS = 12_000;
@@ -585,6 +714,6 @@ export function wrapUntrusted(text: string, options: WrapOptions): WrappedConten
     originalLength: cleaned.length,
     ...(masked === null || masked.count === 0
       ? {}
-      : { hidden: { count: masked.count, kinds: masked.hidden } }),
+      : { hidden: { count: masked.count, kinds: masked.hidden, text: masked.text } }),
   };
 }

@@ -140,6 +140,267 @@ describe('hideSensitive: numbers of accounts and of people', () => {
   });
 });
 
+describe('hideSensitive: names, quotes and markup around a value', () => {
+  it.each([
+    ['a name that has a prefix', 'DB_PASSWORD=demo-only', 'DB_PASSWORD=[password hidden]'],
+    ['a name in camel case', 'dbPassword: x123yz', 'dbPassword: [password hidden]'],
+    ['a name of a header', 'X-API-Key: abcdef123456', 'X-API-Key: [key hidden]'],
+    [
+      'a name in a list of settings',
+      'user=bee\nMY_SECRET_TOKEN=abc123xyz\nport=1',
+      'user=bee\nMY_SECRET_TOKEN=[key hidden]\nport=1',
+    ],
+    [
+      'a value that is quoted and has spaces',
+      '{"password": "blue bicycle 7"}',
+      '{"password": "[password hidden]"}',
+    ],
+    [
+      'a value in single quotes with spaces',
+      "password = 'two words 12'",
+      "password = '[password hidden]'",
+    ],
+    [
+      'a value that is said in quotes',
+      'The password is "coffee7".',
+      'The password is "[password hidden]".',
+    ],
+    [
+      'a value that is said in curly quotes',
+      'the pin is \u201c4821\u201d',
+      'the pin is \u201c[password hidden]\u201d',
+    ],
+    [
+      'a value that stands in a paragraph',
+      '<p>Password: demo-only</p><p>Ready</p>',
+      '<p>Password: [password hidden]</p><p>Ready</p>',
+    ],
+    [
+      'a value in a cell of a table',
+      '<td>PIN: 4821</td><td>ok</td>',
+      '<td>PIN: [password hidden]</td><td>ok</td>',
+    ],
+  ])('hides %s', (_what, text, expected) => {
+    expect(hideSensitive(text).text).toBe(expected);
+  });
+
+  it.each([
+    'spin: 3 turns',
+    'ping: 12ms',
+    'shipping: tracking123',
+    'secretary: Jane Smith',
+    'The tokenizer: fast',
+    'mypassword is mine',
+    'Password: ****',
+    'password: "required"',
+  ])('leaves %j alone', (text) => {
+    expect(hideSensitive(text).text).toBe(text);
+  });
+
+  it.each([
+    [
+      'a header with a short credential',
+      'Authorization: Bearer mF_9.B5f-4.1JqM',
+      'Authorization: Bearer [key hidden]',
+    ],
+    [
+      'a header with a short credential of the basic kind',
+      'Authorization: Basic dGVzdDp0ZXN0',
+      'Authorization: Basic [key hidden]',
+    ],
+    ['a header with no kind', 'authorization=abcdef', 'authorization=[key hidden]'],
+    [
+      'a header that stands in a line of headers',
+      'Host: a.org\nAuthorization: Bearer abc\nAccept: */*',
+      'Host: a.org\nAuthorization: Bearer [key hidden]\nAccept: */*',
+    ],
+    [
+      'a header for a proxy',
+      'Proxy-Authorization: Basic Zm9vOmJhcg==',
+      'Proxy-Authorization: Basic [key hidden]',
+    ],
+  ])('hides %s', (_what, text, expected) => {
+    expect(hideSensitive(text).text).toBe(expected);
+    expect(hideSensitive(expected).text).toBe(expected);
+  });
+});
+
+describe('hideSensitive: numbers in the middle of other numbers and of words', () => {
+  it.each([
+    [
+      'a number of a year before it',
+      'YEAR CARD\n2026 4111 1111 1111 1111',
+      'YEAR CARD\n2026 [card number hidden]',
+    ],
+    ['two numbers before it', '12 2026 4111-1111-1111-1111', '12 2026 [card number hidden]'],
+    [
+      'spaces that do not break',
+      'Card 4111\u00a01111\u00a01111\u00a01111',
+      'Card [card number hidden]',
+    ],
+    [
+      'narrow spaces that do not break',
+      'Card 4111\u202f1111\u202f1111\u202f1111.',
+      'Card [card number hidden].',
+    ],
+    [
+      'an Amex with spaces that do not break',
+      'Amex 3782\u00a0822463\u00a010005',
+      'Amex [card number hidden]',
+    ],
+    [
+      'an IBAN and a code of a currency',
+      'Pay ES91 2100 0418 4502 0005 1332 EUR',
+      'Pay [account number hidden] EUR',
+    ],
+    [
+      'an IBAN and a word',
+      'ES91 2100 0418 4502 0005 1332 EURO today',
+      '[account number hidden] EURO today',
+    ],
+    [
+      'an IBAN of France',
+      'FR76 3000 6000 0112 3456 7890 189 is mine',
+      '[account number hidden] is mine',
+    ],
+    ['an IBAN of the Netherlands', 'NL91 ABNA 0417 1643 00.', '[account number hidden].'],
+    [
+      'an IBAN with spaces that do not break',
+      'DE89\u00a03704\u00a00044\u00a00532\u00a00130\u00a000',
+      '[account number hidden]',
+    ],
+  ])('hides %s', (_what, text, expected) => {
+    expect(hideSensitive(text).text).toBe(expected);
+  });
+
+  it('leaves a code that is no IBAN, and the digits of a year and of a price, alone', () => {
+    for (const text of [
+      'ref AB12 CD34 EF56 GH78',
+      'In 2026 4111 pages at 1111 each',
+      'ES91 2100 0418 4502 0005 1333 EUR',
+    ]) {
+      expect(hideSensitive(text).text, text).toBe(text);
+    }
+  });
+
+  it('hides a key that is cut off, and not what comes after it that is not a part of it', () => {
+    const clipped = [
+      begin('PRIVATE KEY'),
+      'YWJj',
+      '',
+      '### Server certificate',
+      begin('CERTIFICATE'),
+      'ZGVm',
+      end('CERTIFICATE'),
+      'Status: ready',
+    ].join('\n');
+    expect(hideSensitive(clipped).text).toBe(
+      [
+        '[key hidden]',
+        '',
+        '### Server certificate',
+        begin('CERTIFICATE'),
+        'ZGVm',
+        end('CERTIFICATE'),
+        'Status: ready',
+      ].join('\n'),
+    );
+  });
+
+  it('ends a key at its own last line, and not at the last line of another kind', () => {
+    const text = [
+      begin('RSA PRIVATE KEY'),
+      'AAAA',
+      end('CERTIFICATE'),
+      'after',
+      end('RSA PRIVATE KEY'),
+      'tail',
+    ].join('\n');
+    expect(hideSensitive(text).text).toBe('[key hidden]\ntail');
+  });
+});
+
+describe('hideSensitive: a value is hidden to its end', () => {
+  it.each([
+    ['a quoted password with spaces', 'password: "FirstWord7 SecretRemainder8"'],
+    ['a quoted value with a sign in it', 'password: "FirstWord7,SecretRemainder8"'],
+    ['a quoted value with an apostrophe in it', 'password: "FirstWord7\'SecretRemainder8"'],
+    [
+      'a quoted value with a quote of the other kind in it',
+      "password: 'FirstWord7\"SecretRemainder8'",
+    ],
+    ['a quoted value that is not closed', 'password: "FirstWord7 SecretRemainder8'],
+    [
+      'a quoted value of a few hundred characters',
+      `password: "${'A'.repeat(300)} SecretRemainder8"`,
+    ],
+    ['a recovery phrase', 'seed phrase: FirstWord7 SecretRemainder8'],
+    [
+      'a recovery phrase with an equals sign',
+      'Recovery phrase = FirstWord7 second SecretRemainder8',
+    ],
+    ['a mnemonic', 'mnemonic: FirstWord7 SecretRemainder8'],
+    ['a recovery phrase in quotes', 'seed phrase: "FirstWord7 SecretRemainder8"'],
+    ['a token of a hundred characters and more', `api_key: ${'A'.repeat(100)}SecretRemainder8`],
+    ['a token of thousands of characters', `api_key=${'A'.repeat(5_000)}SecretRemainder8`],
+    [
+      'a password that is said, of a hundred characters and more',
+      `the password is ${'a1'.repeat(60)}SecretRemainder8`,
+    ],
+    ['a header with a long credential', `Authorization: Bearer ${'A'.repeat(700)}SecretRemainder8`],
+  ])('leaves nothing of %s', (_what, text) => {
+    const hidden = hideSensitive(text);
+    expect(hidden.count).toBe(1);
+    expect(hidden.text).not.toContain('SecretRemainder8');
+    expect(hidden.text).not.toContain('FirstWord7');
+  });
+
+  it.each([
+    [
+      'at the end of its line',
+      'seed phrase: abandon ability able\nNext line stays',
+      'seed phrase: [key hidden]\nNext line stays',
+    ],
+    [
+      'at the end of its tag',
+      '<p>Seed phrase: abandon ability able</p><p>ok</p>',
+      '<p>Seed phrase: [key hidden]</p><p>ok</p>',
+    ],
+  ])('hides a phrase to where it ends, %s, and no further', (_where, text, expected) => {
+    expect(hideSensitive(text).text).toBe(expected);
+  });
+
+  it.each([
+    'Write down your seed phrase.',
+    'seed phrase: none',
+    'Recovery phrase: Required',
+    'A mnemonic device helps you remember.',
+  ])('leaves %j alone', (text) => {
+    expect(hideSensitive(text).text).toBe(text);
+  });
+
+  it.each([
+    ['an IBAN on its own', 'ES9121000418450200051332', '[account number hidden]'],
+    [
+      'an IBAN and a word in capitals',
+      'ES9121000418450200051332 PAID',
+      '[account number hidden] PAID',
+    ],
+    [
+      'an IBAN in groups and a word in capitals',
+      'ES91 2100 0418 4502 0005 1332 PAID',
+      '[account number hidden] PAID',
+    ],
+    [
+      'an IBAN in groups and a code of a currency',
+      'ES91 2100 0418 4502 0005 1332 EUR 120.00',
+      '[account number hidden] EUR 120.00',
+    ],
+  ])('hides %s', (_what, text, expected) => {
+    expect(hideSensitive(text).text).toBe(expected);
+  });
+});
+
 describe('hideSensitive: what it counts and says', () => {
   it('counts each kind, and says what was hidden without saying what it was', () => {
     const hidden = hideSensitive(
@@ -236,6 +497,12 @@ describe('hideSensitive: text of every kind', () => {
     ['the name of a password again and again', 'password: '.repeat(20_000)],
     ['the start of a key again and again', begin('PRIVATE KEY').repeat(5_000)],
     ['one long word', 'A'.repeat(200_000)],
+    ['a long value after a name', `password: ${'a'.repeat(190_000)}`],
+    ['a long quoted value that does not end', `password: "${'a'.repeat(190_000)}`],
+    ['a recovery phrase of very many words', `seed phrase: ${'word '.repeat(38_000)}`],
+    ['the name of a phrase again and again', 'seed phrase: '.repeat(14_000)],
+    ['an opening quote after a name again and again', 'password:"'.repeat(19_000)],
+    ['a header with a long credential', `Authorization: Bearer ${'A'.repeat(190_000)}`],
   ])('finishes on %s', (_name, text) => {
     const started = Date.now();
     hideSensitive(text);
