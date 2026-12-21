@@ -9,6 +9,7 @@ import {
   type GuardianSettings,
 } from '@shared/guardian/policy';
 import type { Logger } from '@shared/logger';
+import { forTheName } from './record';
 
 const ACCESS_FIELDS = [
   ['screenAccess', 'screen access'],
@@ -21,17 +22,25 @@ function ruleKey(rule: AppRule): string {
   return rule.title ? `${app} (title "${rule.title}")` : app;
 }
 
+/** What a rule is called for the record: the program name and the window title are what the user typed, so each is kept as the audit log keeps any words of a person. */
+function shownName(rule: AppRule): string {
+  const app = forTheName(normalizeAppName(rule.app));
+  return rule.title ? `${app} (title "${forTheName(rule.title)}")` : app;
+}
+
 /**
  * The access that applies for each program (and window title): the strictest of the rules that name it, as the policy
  * takes it when it meets more than one. A change is a change of that, and not of whichever rule was written last.
  */
-function effectiveAccess(rules: readonly AppRule[]): Map<string, AppAccess> {
-  const found = new Map<string, AppAccess>();
+function effectiveAccess(
+  rules: readonly AppRule[],
+): Map<string, { access: AppAccess; shown: string }> {
+  const found = new Map<string, { access: AppAccess; shown: string }>();
   for (const rule of rules) {
     const key = ruleKey(rule);
     const have = found.get(key);
-    if (have === undefined || ACCESS_STRICTNESS[rule.access] > ACCESS_STRICTNESS[have]) {
-      found.set(key, rule.access);
+    if (have === undefined || ACCESS_STRICTNESS[rule.access] > ACCESS_STRICTNESS[have.access]) {
+      found.set(key, { access: rule.access, shown: shownName(rule) });
     }
   }
   return found;
@@ -41,12 +50,12 @@ function describeRules(previous: readonly AppRule[], next: readonly AppRule[]): 
   const before = effectiveAccess(previous);
   const after = effectiveAccess(next);
   const changes: string[] = [];
-  for (const [key, access] of after) {
-    const was = before.get(key);
-    if (was === undefined) changes.push(`+${key} ${access}`);
-    else if (was !== access) changes.push(`${key} ${was} -> ${access}`);
+  for (const [key, { access, shown }] of after) {
+    const was = before.get(key)?.access;
+    if (was === undefined) changes.push(`+${shown} ${access}`);
+    else if (was !== access) changes.push(`${shown} ${was} -> ${access}`);
   }
-  for (const key of before.keys()) if (!after.has(key)) changes.push(`-${key}`);
+  for (const [key, { shown }] of before) if (!after.has(key)) changes.push(`-${shown}`);
   return changes.length === 0 ? null : `app rules ${changes.join(', ')}`;
 }
 

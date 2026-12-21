@@ -273,6 +273,16 @@ export function forTheRecord(text: string): string {
   return why === null ? text : labelFor(why, text);
 }
 
+/**
+ * A name that a person typed into a box that is for names (the program of a rule, the title of a window, what a provider is called), as the record may keep it: as it is when its shape is plain, in every way
+ * that `forTheRecord` reads a shape, and a label when it is not. It is not read for words that name a secret: a name is the name of a thing, and the programs that a person protects are named "Password Safe"
+ * and "KeePass". What cannot be told of a name that is plain is what cannot be told of any words that are plain (see the top of this file).
+ */
+export function forTheName(text: string): string {
+  const why = shapeProblem(text);
+  return why === null ? text : labelFor(why, text);
+}
+
 // --- The logs ------------------------------------------------------------------------------------------------------------------------------------------------------
 
 /**

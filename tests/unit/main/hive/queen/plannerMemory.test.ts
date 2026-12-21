@@ -231,6 +231,26 @@ describe('a task whose model was given the memories', () => {
     expect(world.events.filter((event) => event.type === 'memories')).toHaveLength(1);
   });
 
+  // What a provider is called is what the user typed in Settings: the note of the audit log names it as the audit log keeps any words of a person.
+  it('names the model in the note only when what the user called it is plain, and a label of the name when it is not, and the card says the name that the user gave', async () => {
+    const odd: ProviderInfo = { ...LOCAL, id: 'odd', label: 'p&#x61;ssword=hunter2 at home' };
+    const world = setup([[provider(odd), memory(true, odd), text('Done.'), done]], {
+      memory: () => BLOCK,
+    });
+    await world.start();
+    expect(world.task.taints).toHaveLength(1);
+    const note = world.task.taints[0] ?? '';
+    expect(note).not.toContain('hunter2');
+    expect(note).toMatch(
+      new RegExp(
+        `^The memories that the user asked Beekeeper to keep were given to \\[text with structure, ${String(odd.label.length)} characters, not shown, [0-9a-f]{8}\\]: a step of this task`,
+      ),
+    );
+    expect(world.events.filter((event) => event.type === 'memories')).toEqual([
+      { type: 'memories', label: odd.label, local: true },
+    ]);
+  });
+
   it('is not tainted when the provider was not given them (the runner left them out for a model in the cloud)', async () => {
     const world = setup([[provider(CLOUD), memory(false, CLOUD), text('Done.'), done]], {
       memory: () => BLOCK,

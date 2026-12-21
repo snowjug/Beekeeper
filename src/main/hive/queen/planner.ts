@@ -14,6 +14,7 @@ import { AiError } from '../../ai/errors';
 import { describeFallback, type RunEvent } from '../../ai/fallback';
 import type { RunOptions } from '../../ai/chatRunner';
 import type { GuardTask } from '../../guardian/gate';
+import { forTheName } from '../../guardian/record';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
 import type { Toolbox } from '../tools/toolbox';
 import {
@@ -372,7 +373,7 @@ export async function runPlan(
     if (wentTo.has(info.id)) return;
     wentTo.add(info.id);
     task.taint(
-      `The memories that the user asked Beekeeper to keep were given to ${info.label}: a step of this task that changes something is asked about.`,
+      `The memories that the user asked Beekeeper to keep were given to ${forTheName(info.label)}: a step of this task that changes something is asked about.`,
     );
     emit({ type: 'memories', label: info.label, local: info.local === true });
   };

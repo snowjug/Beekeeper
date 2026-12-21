@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
   forTheLog,
+  forTheName,
   forTheRecord,
   MAX_CAPITALS,
   MAX_DIGITS,
@@ -231,6 +232,44 @@ describe('forTheRecord: a word of capitals', () => {
     expect(withheldBecause('open the PDF in USB mode')).toBeNull();
     expect(withheldBecause('A'.repeat(MAX_CAPITALS))).toBeNull();
     expect(withheldBecause('A'.repeat(MAX_CAPITALS + 1))).toBe('value');
+  });
+});
+
+describe('forTheName: a name that a person typed into a box for names', () => {
+  const LABELLED = /^\[[^\]]+, \d+ characters?, not shown, [0-9a-f]{8}\]$/;
+
+  it.each([
+    'notepad',
+    'Password Safe',
+    'KeePass',
+    'my secret app',
+    'Untitled - Notepad',
+    'Inbox (3) - Gmail - Google Chrome',
+    'Azure OpenAI',
+  ])('keeps %j as it is, also when it holds a word that names a secret', (name) => {
+    expect(forTheName(name)).toBe(name);
+  });
+
+  it('keeps the name of a program that guards secrets, which forTheRecord does not keep for a sentence', () => {
+    expect(forTheRecord('Password Safe')).toMatch(/^\[text that names a secret, 13 characters,/);
+    expect(forTheName('Password Safe')).toBe('Password Safe');
+  });
+
+  it.each([
+    ['p&#x61;ssword=hunter2 for the bank', 'structure'],
+    ['Bank | Login', 'structure'],
+    ['C:\\Users\\me\\a.txt - Notepad', 'structure'],
+    ['sk1234567890abcdef', 'value'],
+    ['A'.repeat(MAX_WORD_CHARS + 1), 'value'],
+    ['two\nlines', 'lines'],
+    ['pa\u200bssword', 'hidden'],
+    ['x '.repeat(MAX_KEPT_CHARS), 'long'],
+  ] as const)('keeps a label of %j, for the reason that forTheRecord gives (%s)', (name, why) => {
+    const label = forTheName(name);
+    expect(label).toBe(forTheRecord(name));
+    expect(label).toMatch(LABELLED);
+    expect(label).not.toContain(name.trim());
+    expect(withheldBecause(name)).toBe(why);
   });
 });
 

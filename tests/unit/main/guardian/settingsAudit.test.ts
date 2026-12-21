@@ -67,6 +67,58 @@ describe('describing a change of the Guardian settings', () => {
     expect(describeGuardianChange(defaults, next)).toBe('app rules +my secret app ask');
   });
 
+  // The program names and the window titles are what the user typed: they are kept as the audit log keeps any words of a person, as they are when they
+  // are plain and as a label of them when they are not (the rest of the note is the program's own).
+  describe('a program name or a window title that is not plain', () => {
+    const LABEL = /\[text with structure, (\d+) characters, not shown, [0-9a-f]{8}\]/;
+
+    it('is shown as a label of it, in the note of a rule that is added, changed and removed', () => {
+      const typed = 'p&#x61;ssword=hunter2 for the bank';
+      const added = changed({ appRules: [{ app: 'chrome', title: typed, access: 'never' }] });
+      const note = describeGuardianChange(defaults, added) ?? '';
+      expect(note).not.toContain('hunter2');
+      expect(note).not.toContain('bank');
+      const match = LABEL.exec(note);
+      expect(match?.[1]).toBe(String(typed.length));
+      expect(note).toBe(`app rules +chrome (title "${match?.[0] ?? ''}") never`);
+
+      const looser = changed({ appRules: [{ app: 'chrome', title: typed, access: 'allow' }] });
+      const changedNote = describeGuardianChange(added, looser) ?? '';
+      expect(changedNote).toBe(`app rules chrome (title "${match?.[0] ?? ''}") never -> allow`);
+      expect(describeGuardianChange(looser, defaults)).toBe(
+        `app rules -chrome (title "${match?.[0] ?? ''}")`,
+      );
+    });
+
+    it('is a label too when it is the name of the program, and two names that are alike are told apart as the rules are', () => {
+      const one = changed({ appRules: [{ app: 'sk1234567890abcdef', access: 'ask' }] });
+      const two = changed({
+        appRules: [
+          { app: 'sk1234567890abcdef', access: 'ask' },
+          { app: 'sk1234567890abcdeg', access: 'never' },
+        ],
+      });
+      const note = describeGuardianChange(one, two) ?? '';
+      expect(note).not.toContain('sk1234567890abcde');
+      expect(note).toMatch(
+        /^app rules \+\[text with a long or odd word, 18 characters, not shown, [0-9a-f]{8}\] never$/,
+      );
+      expect(describeGuardianChange(one, one)).toBeNull();
+    });
+
+    it('is kept as it is when it is plain: the usual names of programs and of windows, and the names of the programs that guard secrets as well', () => {
+      const next = changed({
+        appRules: [
+          { app: 'Code.exe', title: 'Inbox (3) - Gmail - Google Chrome', access: 'ask' },
+          { app: 'Password Safe.exe', access: 'never' },
+        ],
+      });
+      expect(describeGuardianChange(defaults, next)).toBe(
+        'app rules +code (title "Inbox (3) - Gmail - Google Chrome") ask, +password safe never',
+      );
+    });
+  });
+
   describe('when a program has more than one rule', () => {
     const rules = (...access: Array<'never' | 'ask' | 'allow'>) =>
       changed({ appRules: access.map((one) => ({ app: 'notepad', access: one })) });
