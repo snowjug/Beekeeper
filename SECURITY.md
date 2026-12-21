@@ -379,7 +379,12 @@ architecture is built around "renderers cannot do anything the main process has 
   behind another counts it (`cancelMemory()` returns how many), so it is told and it leaves a line in the audit log. A change of the memory
   whose write has begun (the guard of the assistant passed) is finished whole, because a file is never left half written, and is not counted
   as cancelled: `cancelMemory()` then returns the count with `incomplete` set, and the stop says that something that it reached could not be
-  stopped ("could not cancel memory" in the audit log), as it does for the screen engine.
+  stopped ("could not cancel memory" in the audit log), as it does for the screen engine. The bar that Esc or "stop" closes would take the
+  card that says that the change was made with it, so a stop of the bar that could not end all that it reached (`assistant:close` with Esc,
+  the stop command of a spoken "stop", and `assistant:cancelPending` without a question) is told in a notice of Windows
+  (`AssistantService.tellOfIncompleteStop`, which says "Not everything could be stopped"): that the change of the memory had begun and was
+  finished, and where to see it, or that something may run still. The notice holds no word of what was remembered or forgotten, and a notice
+  that cannot be shown does not touch the stop.
 - **A look-up on the internet that sends words that a model wrote asks once a task is tainted.** A look asks nothing on its own, and a task
   is tainted once it read text that looks like orders or was given the memories. The weather of a named place and a word for the dictionary
   (`get_weather` with a place, `define_word`: the kind `info.lookup`, risk observe, marked as a network step) send words that a model wrote

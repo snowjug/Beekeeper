@@ -48,6 +48,8 @@ function wire() {
     stop,
     speech,
     assistant: { hide },
+    // What Esc could not end is told by the assistant (`spokenStop.test.ts` follows it to the notice); here only that Esc stops.
+    assistantService: { tellOfIncompleteStop: () => undefined },
   } as unknown as AppContext);
   const asMain = (channel: string): Handler => {
     return (input) => handlers.get(channel)?.(input, { role: 'assistant' });
