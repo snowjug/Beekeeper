@@ -11,7 +11,7 @@ import {
 import { WorkflowStore } from '@main/workflows/store';
 import { propertyAsync } from '../../support/property';
 import {
-  bulkyRecord,
+  bulkyRecords,
   flush,
   gate,
   idOf,
@@ -680,7 +680,7 @@ describe('WorkflowStore: saving', () => {
   });
 
   describe('how big the file may be', () => {
-    /** The record that the store makes of workflow n, saved first with the clock at NOW + n: the file that it would write is of it and of what is kept. */
+    /** The record that the store makes of workflow n when the clock is at NOW + n: what it would put in the file beside what is kept. */
     const made = (n: number, workflow: Workflow = workflowOf(n)): StoredWorkflow =>
       recordOf(n, workflow);
 
@@ -688,44 +688,30 @@ describe('WorkflowStore: saving', () => {
       const world = setup();
       world.clock.at = NOW + 1;
       const small = workflowOf(1);
-      const exact = bulkyRecord(2, FILE_LIMIT, [made(1, small)], storedFileSize);
-      expect(storedFileSize([exact, made(1, small)])).toBe(FILE_LIMIT);
-      world.file.stored = [exact];
+      const exact = bulkyRecords(100, FILE_LIMIT, [made(1, small)], storedFileSize);
+      expect(storedFileSize([...exact, made(1, small)])).toBe(FILE_LIMIT);
+      world.file.stored = exact;
       expect(await world.store.save(small)).toMatchObject({ outcome: 'saved', id: idOf(1) });
       expect(storedFileSize(world.file.stored ?? [])).toBe(FILE_LIMIT);
 
       const next = setup();
       next.clock.at = NOW + 1;
-      const over = bulkyRecord(2, FILE_LIMIT + 1, [made(1, small)], storedFileSize);
-      expect(storedFileSize([over, made(1, small)])).toBe(FILE_LIMIT + 1);
-      next.file.stored = [over];
+      const over = bulkyRecords(100, FILE_LIMIT + 1, [made(1, small)], storedFileSize);
+      expect(storedFileSize([...over, made(1, small)])).toBe(FILE_LIMIT + 1);
+      next.file.stored = over;
       expect(await next.store.save(small)).toEqual({ outcome: 'full' });
       expect(next.file.commits).toEqual([]);
-      expect(next.store.list()).toHaveLength(1);
-    }, 120_000);
-
-    it('keeps one workflow that is by itself exactly 8 MB, and says that it is full for one that is a byte more', async () => {
-      const exact = setup();
-      exact.clock.at = NOW + 1;
-      const whole = bulkyRecord(1, FILE_LIMIT, [], storedFileSize);
-      expect(await exact.store.save(whole.workflow)).toMatchObject({ outcome: 'saved' });
-      expect(storedFileSize(exact.file.stored ?? [])).toBe(FILE_LIMIT);
-
-      const over = setup();
-      over.clock.at = NOW + 1;
-      const more = bulkyRecord(1, FILE_LIMIT + 1, [], storedFileSize);
-      expect(await over.store.save(more.workflow)).toEqual({ outcome: 'full' });
-      expect(over.file.commits).toEqual([]);
+      expect(next.store.list()).toHaveLength(over.length);
     }, 120_000);
 
     it('counts the file as it would be written, and not what is kept in memory: a delete makes room', async () => {
       const world = setup();
       world.clock.at = NOW + 1;
       const small = workflowOf(1);
-      const over = bulkyRecord(2, FILE_LIMIT + 1, [made(1, small)], storedFileSize);
-      world.file.stored = [over];
+      const over = bulkyRecords(100, FILE_LIMIT + 1, [made(1, small)], storedFileSize);
+      world.file.stored = over;
       expect(await world.store.save(small)).toEqual({ outcome: 'full' });
-      expect(await world.store.delete(idOf(2))).toEqual({ outcome: 'deleted' });
+      expect(await world.store.delete(over[0]?.id ?? '')).toEqual({ outcome: 'deleted' });
       expect(await world.store.save(small)).toMatchObject({ outcome: 'saved' });
     }, 120_000);
   });
@@ -1359,6 +1345,16 @@ describe('WorkflowStore: a clear while changes wait', () => {
     expect(await first).toEqual({ outcome: 'cleared' });
     expect(await second).toEqual({ outcome: 'cleared' });
     expect(file.stored).toEqual([]);
+  });
+
+  it('makes a delete that is asked after a clear, as any other: the clear counts only what was asked before it', async () => {
+    const { store } = setup();
+    await store.save(workflowOf(1));
+    expect(await store.clear()).toEqual({ outcome: 'cleared' });
+    const saved = await store.save(workflowOf(2));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    expect(await store.delete(saved.id)).toEqual({ outcome: 'deleted' });
+    expect(store.list()).toEqual([]);
   });
 
   it('does not fail a change when no clear was asked, whatever else came before it', async () => {

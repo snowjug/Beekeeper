@@ -230,25 +230,43 @@ function bulkyRaw(n: number, literals: number, last: number, describe: number): 
   });
 }
 
+/** How many literals of 2,000 characters each of the large records has: 160 KB of text, which is less than what a workflow may be (256 KB with its digest). */
+const BIG = 80;
+/** The most that the last record may have, which makes up what is left: what fits in one step. */
+const MOST = 98;
+
 /**
- * A record (number n) that is large and valid, so that the file of it and of `others` is exactly `target` bytes: the number of literals is searched for with the real size of the
- * file, and the last literal and the description make up what is left.
+ * Records (numbers from `from` on) that are large and valid, so that the file of them and of `others` is exactly `target` bytes: each is a workflow of 160 KB or a little more, as
+ * many of them as fit, and the last has the number of literals, the length of the last literal and the description that make up what is left, all from the real size of the file.
  */
-export function bulkyRecord(
-  n: number,
+export function bulkyRecords(
+  from: number,
   target: number,
   others: readonly StoredWorkflow[],
   sizeOf: (records: readonly StoredWorkflow[]) => number,
-): StoredWorkflow {
-  const make = (literals: number, last: number, describe: number): StoredWorkflow =>
+): StoredWorkflow[] {
+  const make = (n: number, literals: number, last = LITERAL, describe = 0): StoredWorkflow =>
     recordOf(n, parsedOf(bulkyRaw(n, literals, last, describe)));
-  const size = (literals: number): number => sizeOf([...others, make(literals, 0, 0)]);
+  const first = make(from, BIG);
+  const each = sizeOf([...others, first, make(from + 1, BIG)]) - sizeOf([...others, first]);
+  // It begins a little below the number of large records that fit, and adds them one at a time while the smallest of the last still fits with them.
+  const bigs = Array.from(
+    { length: Math.max(1, Math.floor((target - sizeOf(others)) / each) - 3) },
+    (_unused, at) => make(from + at, BIG),
+  );
+  for (;;) {
+    const next = make(from + bigs.length, BIG);
+    if (sizeOf([...others, ...bigs, next, make(from + bigs.length + 1, 1, 0)]) > target) break;
+    bigs.push(next);
+  }
+  const n = from + bigs.length;
+  const size = (literals: number): number => sizeOf([...others, ...bigs, make(n, literals, 0)]);
   const small = size(1);
-  const slope = (size(200) - small) / 199;
-  let literals = Math.max(1, Math.floor((target - small) / slope) + 1);
+  const slope = (size(11) - small) / 10;
+  let literals = Math.min(MOST, Math.max(1, Math.floor((target - small) / slope) + 1));
   while (literals > 1 && size(literals) > target) literals -= 1;
-  while (size(literals + 1) <= target) literals += 1;
+  while (literals < MOST && size(literals + 1) <= target) literals += 1;
   const gap = target - size(literals);
   const last = Math.min(gap, LITERAL);
-  return make(literals, last, gap - last);
+  return [...bigs, make(n, literals, last, gap - last)];
 }

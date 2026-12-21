@@ -10,7 +10,7 @@ import { storedFileSize, storedFileText, WorkflowFile } from '@main/workflows/fi
 import { WorkflowWriteError, type StoredWorkflow, type WorkflowLoad } from '@main/workflows/ports';
 import { property, propertyAsync, type Random } from '../../support/property';
 import {
-  bulkyRecord,
+  bulkyRecords,
   errno,
   FakeWorkflowFiles,
   flush,
@@ -709,16 +709,16 @@ describe('WorkflowFile: writing the file', () => {
   describe('its size', () => {
     it('writes a file of exactly 8 MB, and refuses one that is a byte more', async () => {
       const { files, file } = setup();
-      const exact = bulkyRecord(1, 8 * MEBIBYTE, [], storedFileSize);
-      expect(storedFileSize([exact])).toBe(8 * MEBIBYTE);
-      await file.commit([exact]);
+      const exact = bulkyRecords(1, 8 * MEBIBYTE, [], storedFileSize);
+      expect(storedFileSize(exact)).toBe(8 * MEBIBYTE);
+      await file.commit(exact);
       expect(files.stored.get('workflows.json')?.length).toBe(8 * MEBIBYTE);
-      expect(ready(file.load()).records).toHaveLength(1);
+      expect(ready(file.load()).records).toHaveLength(exact.length);
 
-      const over = bulkyRecord(1, 8 * MEBIBYTE + 1, [], storedFileSize);
-      expect(storedFileSize([over])).toBe(8 * MEBIBYTE + 1);
+      const over = bulkyRecords(1, 8 * MEBIBYTE + 1, [], storedFileSize);
+      expect(storedFileSize(over)).toBe(8 * MEBIBYTE + 1);
       const before = files.text();
-      const error = await rejection(file.commit([over]));
+      const error = await rejection(file.commit(over));
       expect(error).toMatchObject({ kind: 'io' });
       expect((error as Error).message).toBe('the workflows to keep are too big');
       expect(files.text()).toBe(before);
