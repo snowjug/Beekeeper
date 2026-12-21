@@ -66,6 +66,8 @@ export const GuardianSchema = z.object({
   screenAccess: z.enum(CAPABILITY_MODES).default('ask'),
   clipboardAccess: z.enum(CAPABILITY_MODES).default('deny'),
   fileAccess: z.enum(CAPABILITY_MODES).default('ask'),
+  /** What is running and set up on this PC: programs, startup items, services, the network and the error log. */
+  diagnosticsAccess: z.enum(CAPABILITY_MODES).default('ask'),
   appRules: z.array(AppRuleSchema).max(MAX_APP_RULES).default([]),
 });
 

@@ -26,6 +26,7 @@ describe('describing a change of the Guardian settings', () => {
     [{ screenAccess: 'allow' }, 'screen access ask -> allow'],
     [{ clipboardAccess: 'ask' }, 'clipboard access deny -> ask'],
     [{ fileAccess: 'deny' }, 'file access ask -> deny'],
+    [{ diagnosticsAccess: 'allow' }, 'diagnostics access ask -> allow'],
   ] as const)('names a change of %j', (patch, text) => {
     expect(describeGuardianChange(defaults, changed(patch))).toBe(text);
   });
