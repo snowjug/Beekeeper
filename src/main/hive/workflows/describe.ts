@@ -7,6 +7,7 @@
 import { specOf } from '@shared/guardian/actions';
 import type { DescribeStep } from '@shared/hive/workflowReview';
 import type { Toolbox } from '../tools/toolbox';
+import { isBrowserRequest } from '../../memory/typed';
 import { describeArgsProblem } from '../tools/types';
 
 export interface DescriberDeps {
@@ -43,6 +44,15 @@ function toldAfter(tool: string, slots: unknown): string | null {
   return told.length === 0 ? null : `With ${told.join(', ')}`;
 }
 
+/** What is chosen when the step runs and not when it is reviewed: "my browser" is the browser that Beekeeper remembers for the user at that time, and the review says so. */
+function chosenWhenItRuns(tool: string, slots: unknown): string | null {
+  if (tool !== 'open_app' || typeof slots !== 'object' || slots === null) return null;
+  const { query } = slots as { query?: unknown };
+  return typeof query === 'string' && isBrowserRequest(query)
+    ? 'The browser that Beekeeper remembers for you when it runs'
+    : null;
+}
+
 /**
  * The function that the review is made over. It says that it cannot say (with a problem that no word of the workflow is in) for a tool that is not offered, arguments that
  * the tool does not accept, a plan that is a refusal or that leaves the question to the command itself, and a plan that throws.
@@ -57,8 +67,13 @@ export function toolboxDescriber(deps: DescriberDeps): DescribeStep {
       const plan = found.plan(accepted.data, { now: deps.now() });
       if (!plan.ok) return { problem: plan.message };
       if (plan.gate === null) return { problem: 'asks-for-itself' };
-      const told = toldAfter(tool, plan.slots);
-      const detail = [plan.gate.detail ?? null, told].filter((part) => part !== null).join('\n');
+      const detail = [
+        plan.gate.detail ?? null,
+        toldAfter(tool, plan.slots),
+        chosenWhenItRuns(tool, plan.slots),
+      ]
+        .filter((part) => part !== null)
+        .join('\n');
       return {
         said: plan.gate.summary,
         detail: detail === '' ? null : detail,
