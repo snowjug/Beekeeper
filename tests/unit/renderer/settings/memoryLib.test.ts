@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { MEMORY_REFUSALS, type MemoryItem, type MemoryRefusal } from '@shared/memory/types';
 import {
+  FORGET_ALL_WITHDRAWN,
+  forgetAllRefusal,
   forgetRefusal,
   howLongAgo,
   isoOf,
@@ -121,5 +123,18 @@ describe('the words of a refusal', () => {
     const later = 'a-reason-that-is-added-later' as unknown as MemoryRefusal;
     expect(forgetRefusal(later)).toBe('That could not be done. Check the list.');
     expect(startFreshRefusal(later)).toBe('That could not be done. Check this page.');
+  });
+});
+
+describe('the words of a question that was withdrawn', () => {
+  it('says that the memory changed while the user was deciding, that the question was closed, and what to do', () => {
+    expect(FORGET_ALL_WITHDRAWN).toBe(
+      'The memory changed while you were deciding, so the question was closed. The list is up to date now: forget all again if you still want to.',
+    );
+  });
+
+  it('does not say that anything was forgotten, or was not: no request was made, and a change that the user made themselves can be the cause', () => {
+    expect(FORGET_ALL_WITHDRAWN).not.toMatch(/forgotten/);
+    expect(forgetAllRefusal('stale')).toContain('nothing was forgotten');
   });
 });

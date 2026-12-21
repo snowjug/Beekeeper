@@ -875,6 +875,16 @@ describe('Memory page: forgetting one memory', () => {
   });
 });
 
+const CHANGED_WHILE_DECIDING =
+  'The memory changed while you were deciding, so the question was closed. The list is up to date now: forget all again if you still want to.';
+
+/** The button that says yes in the question about forgetting `count` things. */
+const confirmButton = (count: number): HTMLElement =>
+  within(screen.getByRole('group', { name: new RegExp(`Forget all ${count} things`) })).getByRole(
+    'button',
+    { name: 'Forget all' },
+  );
+
 describe('Memory page: forgetting all of it', () => {
   it('is disabled when there is nothing to forget', async () => {
     const empty = await mount({ handlers: { 'memory:view': () => view({ state: 'absent' }) } });
@@ -1088,6 +1098,158 @@ describe('Memory page: forgetting all of it', () => {
       confirm: true,
       snapshot: snapshotOf([CAT, TEA, BUS]),
     });
+    h.stop();
+  });
+
+  // p5 delta review P0: the page is told that the memory changed while the question is open (the test above withholds that), and what is pressed then
+  // must never be the forgetting of a list that the user was not asked about.
+  it('never forgets a list that the user was not asked about: whatever is pressed after the memory changed, the request does not carry the new list', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT, TEA]);
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+
+    held.main.view = { ...held.main.view, items: [...held.main.view.items, BUS] };
+    h.emit('memory:changed', { ...held.main.view, snapshot: snapshotOf(held.main.view.items) });
+    await screen.findByText('my bus is the 42');
+    for (const button of screen.queryAllByRole('button', { name: 'Forget all' })) {
+      if (button.closest('[role="group"]') !== null) await user.click(button);
+    }
+
+    // Whatever was sent is about the list that the user was asked about, never about the new one.
+    for (const sent of h.inputsOf('memory:forgetAll')) {
+      expect(sent).toEqual({ confirm: true, snapshot: snapshotOf([CAT, TEA]) });
+    }
+    expect(held.main.view.items).toHaveLength(3);
+    h.stop();
+  });
+
+  it('withdraws the question when the memory changes while it is asked: nothing is sent, nothing is left to press, the focus is back on the button, and it says that the memory changed', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT, TEA]);
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    expect(screen.getByRole('group', { name: /Forget all 2 things/ })).toBeInTheDocument();
+
+    held.main.view = { ...held.main.view, items: [...held.main.view.items, BUS] };
+    h.emit('memory:changed', { ...held.main.view, snapshot: snapshotOf(held.main.view.items) });
+
+    const said = await screen.findByText(CHANGED_WHILE_DECIDING);
+    expect(said.closest('[role="status"]')).not.toBeNull();
+    expect(screen.queryByRole('group', { name: /Forget/ })).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Forget all' })).toHaveLength(1);
+    expect(screen.getByRole('button', { name: 'Forget all' })).toHaveFocus();
+    expect(screen.getByText('my bus is the 42')).toBeInTheDocument();
+    expect(h.inputsOf('memory:forgetAll')).toEqual([]);
+    expect(held.main.view.items).toHaveLength(3);
+
+    // With the list that it shows now, the user can decide again, and the new question is about that list.
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    await user.click(confirmButton(3));
+    expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
+    expect(h.inputsOf('memory:forgetAll')).toEqual([
+      { confirm: true, snapshot: snapshotOf([CAT, TEA, BUS]) },
+    ]);
+    h.stop();
+  });
+
+  it('withdraws the question when a memory is changed and none is added or forgotten, because the list is not the one that was asked about', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT, TEA]);
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+
+    held.main.view = {
+      ...held.main.view,
+      items: [TEA, { ...CAT, version: CAT.version + 1, text: 'my cat is Mo, the old one' }],
+    };
+    h.emit('memory:changed', { ...held.main.view, snapshot: snapshotOf(held.main.view.items) });
+
+    expect(await screen.findByText(CHANGED_WHILE_DECIDING)).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /Forget/ })).toBeNull();
+    expect(h.inputsOf('memory:forgetAll')).toEqual([]);
+    h.stop();
+  });
+
+  it('keeps the question when the memory says something that is not a change of the list, and the request carries the snapshot that it was asked about', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT, TEA]);
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+
+    // The switch was turned off meanwhile: the memory says so, and says the same list.
+    h.emit('memory:changed', {
+      ...held.main.view,
+      enabled: false,
+      snapshot: snapshotOf(held.main.view.items),
+    });
+
+    expect(screen.getByRole('group', { name: /Forget all 2 things/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+    await user.click(confirmButton(2));
+    expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
+    expect(h.inputsOf('memory:forgetAll')).toEqual([
+      { confirm: true, snapshot: snapshotOf([CAT, TEA]) },
+    ]);
+    expect(screen.queryByText(CHANGED_WHILE_DECIDING)).toBeNull();
+    h.stop();
+  });
+
+  it('does not withdraw the question for the change that its own request makes, which the main process publishes before it answers, and says nothing of a change', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT, TEA]);
+    const forgetAll = held.handlers['memory:forgetAll'];
+    if (forgetAll === undefined) throw new Error('holding() has no forget all');
+    const publish: Array<() => void> = [];
+    const h = await mount({
+      handlers: {
+        ...held.handlers,
+        'memory:forgetAll': async (input) => {
+          const answer = await forgetAll(input);
+          // As the main process does: the change is published before the request is answered.
+          for (const send of publish) send();
+          return answer;
+        },
+      },
+    });
+    publish.push(() =>
+      h.emit('memory:changed', { ...held.main.view, snapshot: snapshotOf(held.main.view.items) }),
+    );
+    await screen.findByText('my cat is Mo');
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+
+    await user.click(confirmButton(2));
+
+    expect(await screen.findByText(/Nothing yet\./)).toBeInTheDocument();
+    expect(screen.getByText('Everything was forgotten.')).toBeInTheDocument();
+    expect(screen.queryByText(CHANGED_WHILE_DECIDING)).toBeNull();
+    expect(h.inputsOf('memory:forgetAll')).toEqual([
+      { confirm: true, snapshot: snapshotOf([CAT, TEA]) },
+    ]);
+    h.stop();
+  });
+
+  it('leaves the focus where the user has put it when it withdraws the question', async () => {
+    const user = userEvent.setup();
+    const held = holding([CAT, TEA]);
+    const h = await mount({ handlers: held.handlers });
+    await screen.findByText('my cat is Mo');
+    await user.click(screen.getByRole('button', { name: 'Forget all' }));
+    // The user goes back from the question to the list, without answering it.
+    await user.tab({ shift: true });
+    await user.tab({ shift: true });
+    expect(forgetButton('my cat is Mo')).toHaveFocus();
+
+    held.main.view = { ...held.main.view, items: [...held.main.view.items, BUS] };
+    h.emit('memory:changed', { ...held.main.view, snapshot: snapshotOf(held.main.view.items) });
+
+    expect(await screen.findByText(CHANGED_WHILE_DECIDING)).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: /Forget/ })).toBeNull();
+    expect(forgetButton('my cat is Mo')).toHaveFocus();
     h.stop();
   });
 

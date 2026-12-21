@@ -76,6 +76,14 @@ export function forgetAllRefusal(reason: MemoryRefusal): string {
 }
 
 /**
+ * What the page tells the user when it closes the question about forgetting all of the memory, because the memory changed while the question was open: the
+ * question named a list that is not the one that is kept any more. No request was made, and the change may be the user's own (they forgot one thing meanwhile),
+ * so it says nothing of what was forgotten.
+ */
+export const FORGET_ALL_WITHDRAWN =
+  'The memory changed while you were deciding, so the question was closed. The list is up to date now: forget all again if you still want to.';
+
+/**
  * What the page tells the user when a request to start with a new, empty memory was not done. The reasons that it is never refused
  * with, and any that is added to the memory later, have one sentence, which says only that it was not done.
  */

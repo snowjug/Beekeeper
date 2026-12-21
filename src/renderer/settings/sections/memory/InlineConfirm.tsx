@@ -10,14 +10,24 @@ export interface InlineConfirmProps {
   question: string;
   confirmLabel: string;
   disabled?: boolean;
-  /** Runs after the yes. It must report its own failures. */
-  onConfirm: () => Promise<void>;
+  /**
+   * What the question is about, as a value that is another one when it is not the same thing any more (for the list that is to be forgotten, the digest of
+   * it). What it is when the button is pressed is what the question is asked about: that is what `onConfirm` is given, and never what it is when the answer
+   * is yes, and a question that is open when it changes is withdrawn, so that what is confirmed is always what was asked. A question about nothing that can
+   * change leaves it out.
+   */
+  about?: string;
+  /** Runs after the yes, with what the question was about when it was asked. It must report its own failures. */
+  onConfirm: (about: string) => Promise<void>;
+  /** Said when the question was withdrawn because what it was about changed (not when it was given up, or answered). */
+  onWithdrawn?: () => void;
 }
 
 /**
  * A request that cannot be taken back, asked twice. The first press turns the button into the question, in the same place, with the
  * focus on Cancel (so that another press of Enter or Space does not do it); Escape and Cancel give it up, and the focus goes back to
- * the button. The question is withdrawn when what it is about is not there any more (`disabled`).
+ * the button. The question is withdrawn when what it is about is not there any more (`disabled`) or is not what it was when it was
+ * asked (`about`); the focus goes back to the button then too, unless the user had already moved it elsewhere.
  */
 export function InlineConfirm({
   label,
@@ -25,15 +35,21 @@ export function InlineConfirm({
   question,
   confirmLabel,
   disabled = false,
+  about = '',
   onConfirm,
+  onWithdrawn,
 }: InlineConfirmProps) {
-  const [asking, setAsking] = useState(false);
+  // What the question was asked about: null while it is not asked.
+  const [asked, setAsked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const questionId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const returnFocus = useRef(false);
   const mounted = useRef(true);
+  // A request that is on its way was asked, and is answered, about what it was asked about: the change that it makes is not a reason to take it away.
+  const withdrawn = asked !== null && !busy && asked !== about;
+  const asking = asked !== null && !withdrawn;
 
   useEffect(() => {
     mounted.current = true;
@@ -52,12 +68,22 @@ export function InlineConfirm({
   }, [asking]);
 
   useEffect(() => {
-    if (disabled && asking && !busy) setAsking(false);
+    if (disabled && asking && !busy) setAsked(null);
   }, [disabled, asking, busy]);
+
+  useEffect(() => {
+    if (!withdrawn) return;
+    setAsked(null);
+    // The focus was on a button of the question, which is gone: it goes back to the button that asked. It stays where the user had put it otherwise.
+    if (document.activeElement === null || document.activeElement === document.body) {
+      trigger.current?.focus();
+    }
+    onWithdrawn?.();
+  }, [withdrawn, onWithdrawn]);
 
   const giveUp = (): void => {
     returnFocus.current = true;
-    setAsking(false);
+    setAsked(null);
   };
 
   /** Escape is "no" from either button. */
@@ -67,27 +93,27 @@ export function InlineConfirm({
     giveUp();
   };
 
-  const confirm = async (): Promise<void> => {
+  const confirm = async (what: string): Promise<void> => {
     setBusy(true);
     try {
-      await onConfirm();
+      await onConfirm(what);
     } finally {
       if (mounted.current) {
         setBusy(false);
         returnFocus.current = true;
-        setAsking(false);
+        setAsked(null);
       }
     }
   };
 
-  if (!asking) {
+  if (asked === null || withdrawn) {
     return (
       <Button
         ref={trigger}
         size="sm"
         icon={icon}
         disabled={disabled}
-        onClick={() => setAsking(true)}
+        onClick={() => setAsked(about)}
       >
         {label}
       </Button>
@@ -108,7 +134,7 @@ export function InlineConfirm({
           size="sm"
           variant="danger"
           disabled={busy}
-          onClick={() => void confirm()}
+          onClick={() => void confirm(asked)}
           onKeyDown={escape}
         >
           {confirmLabel}
