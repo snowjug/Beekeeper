@@ -182,11 +182,16 @@ export function withOutcome(file: LearnedFile, outcome: Outcome): LearnedFile | 
   if (file.outcomes.some((kept) => kept.id === read.data.id)) return null;
   const all = [read.data, ...file.outcomes];
   if (all.length <= LEARNED_LIMITS.outcomes) return { ...file, outcomes: all };
-  // The tasks that no longer fit are not lost: they are folded into the totals of their months, as the tidying folds the old ones.
+  // The tasks that no longer fit are not lost: they are folded into the totals of their months, as the tidying folds the old ones. When that leaves more months than are kept, the oldest go, and
+  // the log says so as the tidying does.
+  const folded = foldInto(file.rollups, all.slice(LEARNED_LIMITS.outcomes));
+  const line: LogEntry = { at: read.data.at, action: 'expired-months', count: folded.dropped };
+  const log = folded.dropped > 0 ? [line, ...file.log].slice(0, TIDY.log) : file.log;
   return {
     ...file,
     outcomes: all.slice(0, LEARNED_LIMITS.outcomes),
-    rollups: foldInto(file.rollups, all.slice(LEARNED_LIMITS.outcomes)).rollups,
+    rollups: folded.rollups,
+    log,
   };
 }
 

@@ -12,6 +12,8 @@ const DAY = 86_400_000;
 /** How many days before the newest thing that was kept a task is folded, and a counter forgotten, and how many years the totals of the months are kept: said as the rules have them. */
 export const FOLD_DAYS = TIDY.foldAfter / DAY;
 export const EXPIRE_DAYS = TIDY.expireAfter / DAY;
+/** How old something that is forgotten is, as the rule says it: before the latest thing that was counted, and not by the clock of the PC, which a wrong clock would move. */
+const EXPIRED_AFTER = `more than ${EXPIRE_DAYS} days before the latest thing that was counted`;
 const KEPT_YEARS = TIDY.months / 12;
 
 /** How a task ended, in the words of a person. */
@@ -59,15 +61,49 @@ export function tallyInWords(succeeded: number, failed: number, cancelled: numbe
   return parts.join(', ');
 }
 
-/** What was refused when the page asked to forget, in words that never repeat anything that was kept. */
-export function forgetRefusal(reason: LearnedRefusal): string {
+/** What is said when the user decided something of a preference: by what they did, and what the preference was before they did it. */
+export function decidedInWords(
+  op: 'use' | 'decline' | 'forget' | 'rememberBrowser' | 'declineBrowser',
+  before: 'suggested' | 'on' | 'off',
+): string {
+  switch (op) {
+    case 'use':
+      return 'Kept. Beekeeper opens that app without asking when you say those words.';
+    case 'decline':
+      return before === 'on'
+        ? 'Stopped. Beekeeper asks which app you mean when you say those words, and does not suggest that app for them again.'
+        : 'Noted. It is not suggested again.';
+    case 'forget':
+      return 'Forgotten.';
+    case 'rememberBrowser':
+      return 'Remembered as your browser. It is in the list of memories above.';
+    case 'declineBrowser':
+      return 'Noted. It is not suggested again.';
+  }
+}
+
+/** What the page asked for, which the words of a refusal name: something forgotten, tidied up, kept (a decision of the user about a preference), or begun again. */
+export type Asked = 'forget' | 'tidy' | 'keep' | 'start';
+
+/** What was done (or not), for each thing that the page asks for. */
+const NOTHING: Readonly<Record<Asked, { is: string; was: string }>> = {
+  forget: { is: 'nothing is forgotten', was: 'nothing was forgotten' },
+  tidy: { is: 'nothing is tidied', was: 'nothing was tidied' },
+  keep: { is: 'nothing is kept', was: 'nothing was kept' },
+  start: { is: 'nothing is started afresh', was: 'nothing was started afresh' },
+};
+
+/** What was refused when the page asked for something, in words that name what was asked for and never repeat anything that was kept. */
+export function refusalInWords(reason: LearnedRefusal, asked: Asked): string {
   switch (reason) {
     case 'private':
-      return 'A private session is on, so nothing is forgotten now. End the private session first.';
+      return `A private session is on, so ${NOTHING[asked].is} now. End the private session first.`;
     case 'off':
-      return 'Learning is off, so nothing is tidied now.';
+      return asked === 'tidy'
+        ? 'Learning is off, so nothing is tidied now.'
+        : 'Learning is off, so that cannot be done now.';
     case 'stale':
-      return 'Something changed while Beekeeper was getting to it, so nothing was tidied. Try again.';
+      return `Something changed while Beekeeper was getting to it, so ${NOTHING[asked].was}. Try again.`;
     case 'locked':
       return 'What Beekeeper learned was made for another user of Windows, so it is left alone.';
     case 'damaged':
@@ -146,11 +182,11 @@ export function logLineInWords(line: LogEntry): string {
     case 'folded':
       return `Folded ${pluralize(line.count, 'task')} into the totals of their months.`;
     case 'expired-apps':
-      return `Forgot ${pluralize(line.count, 'app')} that ${was(line.count)} not used for ${EXPIRE_DAYS} days.`;
+      return `Forgot ${pluralize(line.count, 'app')} that ${was(line.count)} used ${EXPIRED_AFTER}.`;
     case 'expired-picks':
-      return `Forgot ${pluralize(line.count, 'pick')} of an app for some words that ${was(line.count)} not made for ${EXPIRE_DAYS} days.`;
+      return `Forgot ${pluralize(line.count, 'pick')} of an app for some words that ${was(line.count)} made ${EXPIRED_AFTER}.`;
     case 'expired-folders':
-      return `Forgot ${pluralize(line.count, 'folder')} that ${was(line.count)} not used for ${EXPIRE_DAYS} days.`;
+      return `Forgot ${pluralize(line.count, 'folder')} that ${was(line.count)} used ${EXPIRED_AFTER}.`;
     case 'expired-months':
       return `Dropped the totals of ${pluralize(line.count, 'month')} that ${was(line.count)} more than ${KEPT_YEARS} years older than the latest.`;
   }

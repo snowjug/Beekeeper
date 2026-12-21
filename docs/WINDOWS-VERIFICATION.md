@@ -1220,12 +1220,16 @@ task of the Queen is never given it). You can change it to another app that the 
 the memory keeps "my browser is Edge" as if you had said it, under its own rules (the memory is on, no private session, no read-only mode, one browser). `npm run verify:windows` runs one check that what was kept is read
 again after the program is made again, on the real file system of Windows, and lists the manual check of step 9 under "Manual checks".
 
-1. Do step 3 of ME-05 first: say `open micro` (or the first letters of two apps of this PC that begin alike) and press the same app three times. Settings > Memory > **What Beekeeper noticed** says "When you say "micro",
-   you pick that app (all 3 times that you were asked)."
+1. Do step 3 of ME-05 first: say `open micro` (or the first letters of two apps of this PC that begin alike) and press one app four times and the other app once (the rule needs the same app in 4 of every 5 answers, and the
+   box of step 4 lists only the apps that the words were picked for, so it is there only when there is more than one). Settings > Memory > **What Beekeeper noticed** says "When you say "micro", you pick that app (4 of
+   the 5 times that you were asked)."
 2. Press **Use it**. Say `open micro`: the app opens at once, the card says "Opening ..." and "You chose it for "micro". You can change that in Settings > Memory.", and no question is asked. Write down whether the card
    stays long enough to be read.
 3. With the Queen on (Settings > AI), ask for a task that opens `micro`: it is asked which app you meant (or says that it could not tell), and nothing is opened for it.
-4. Choose another app in the box of that line and press **Change**: `open micro` opens the other app. Press **Stop using it**: the question is asked again, and the line says that you said no.
+4. Choose the other app in the box of that line and press **Change**: `open micro` opens the other app. Press **Stop using it** (it is about the app that is kept, whatever the box shows): the question is asked
+   again, the line says that you said no to that app, and says "Stopped."
+   Resize the Settings window to its smallest width: the box beside the line stays inside its card, also for an app with a very long name. Press a button of a line that is far down the page: the page does not jump to
+   the top, the focus stays on that line (Tab goes to its buttons), and the line says what was done.
 5. Turn **Learn from how I use Beekeeper** off: the question is asked again though the line is listed ("It is not used while learning is off"). Turn it on again: the app opens without asking again.
 6. With nothing remembered as your browser (forget it in the list of memories), open a browser five times (`open edge`, closing it between). The line says that the browser that you open most seems to be Edge. With the
    memory off, **Remember it as my browser** is off and says where to turn the memory on. Turn the memory on and press it: the list of memories above gets "my browser is Edge", the line goes, and `open my browser`
@@ -1250,7 +1254,7 @@ one check that a document with an old task and an old app is tidied and read aga
 3. Say `open notepad` and `open calc` (close them), then press **Tidy up now** again: nothing is old, so nothing is forgotten, and the list says nothing (a tidying that does nothing adds no line).
 4. Switch learning off, press **Show what was learned**: the block says "Learning is off, so nothing is tidied." and **Tidy up now** is off. Start a private session (Settings > Guardian): **Tidy up now** and **Clear this list** are off.
 5. Optional, on a PC or a profile whose learned data you do not mind losing, to see a real tidying: with learning on, switch off the automatic time of Windows and set the date 100 days ahead, say `open notepad`, press **Tidy up now**, and
-   look at the list: "Forgot ... app that was not used for 90 days" for the apps that were counted before, and "Folded ... into the totals of their months" for the tasks. Set the date back, switch the automatic time on, and press **Forget
+   look at the list: "Forgot ... app that was used more than 90 days before the latest thing that was counted" for the apps that were counted before, and "Folded ... into the totals of their months" for the tasks. Set the date back, switch the automatic time on, and press **Forget
    what Beekeeper counted** and **Forget how my tasks ended**: the lines about them go with them. (A thing that was used while the clock was ahead stays later than today until the date catches up: this is why the step is optional.)
 6. Press **Clear this list** and confirm: the list is empty, the page says "Cleared the list." under the button, and "Last tidied" is still shown.
 7. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit`, and open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: no name of an app, of a folder or of a memory, and none of the words of the list ("Folded", "Forgot"), is in them.

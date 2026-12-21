@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
@@ -150,7 +150,9 @@ describe('Settings > Memory: what Beekeeper noticed of how the user likes things
     expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
       'Kept. Beekeeper opens that app without asking when you say those words.',
     );
-    expect(await within(await list()).findByText(/without asking/)).toHaveTextContent(
+    expect(
+      await within(await list()).findByText(/you picked it 4 of the 5 times/),
+    ).toHaveTextContent(
       'When you say \u201Ccode\u201D, Beekeeper opens Visual Studio Code without asking (you picked it 4 of the 5 times that you were asked).',
     );
     h.stop();
@@ -199,6 +201,146 @@ describe('Settings > Memory: what Beekeeper noticed of how the user likes things
       ]),
     );
     h.stop();
+  });
+
+  it('keeps the page where it is after a request, puts the focus on the line that was changed, and says what was done in that line (c-ui F2)', async () => {
+    const user = userEvent.setup();
+    const mail = appPref('suggested', { id: 'app:mail', subject: 'mail' });
+    const h = await mount(holding([appPref('suggested'), mail]));
+    const lines = () => within(screen.getByRole('list', { name: 'What Beekeeper noticed' }));
+    const second = (await within(await list()).findAllByRole('listitem'))[1] as HTMLElement;
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    await user.click(
+      within(second).getByRole('button', { name: 'Use Visual Studio Code for \u201Cmail\u201D' }),
+    );
+    await waitFor(() => expect(h.inputsOf('learned:prefer')).toHaveLength(1));
+    // The line that was changed has the focus (not the heading of the section, which scrolls the page to the top), and it says what was done.
+    await waitFor(() => expect(lines().getAllByRole('listitem')[1]).toHaveFocus());
+    expect(screen.getByRole('heading', { name: 'What Beekeeper learned' })).not.toHaveFocus();
+    expect(
+      within(lines().getAllByRole('listitem')[1] as HTMLElement).getByText(
+        'Kept. Beekeeper opens that app without asking when you say those words.',
+      ),
+    ).toBeInTheDocument();
+    // It is put there without scrolling the page to it.
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    // The other line says nothing of it, and it is said once in the list: not again under the heading, which is for a line that is gone.
+    expect(
+      within(lines().getAllByRole('listitem')[0] as HTMLElement).queryByText(/^Kept\./),
+    ).not.toBeInTheDocument();
+    const area = screen.getByRole('heading', { name: 'What Beekeeper noticed' }).parentElement;
+    expect(
+      within(area as HTMLElement).getAllByText(/^Kept\. Beekeeper opens that app/),
+    ).toHaveLength(1);
+    h.stop();
+  });
+
+  it('keeps the focus on the line, and says in that line what went wrong, when a request is refused (c-ui F2)', async () => {
+    const user = userEvent.setup();
+    const held = holding([
+      appPref('suggested'),
+      appPref('suggested', { id: 'app:mail', subject: 'mail' }),
+    ]);
+    held.main.answer = { ok: false, reason: 'write-failed' };
+    const h = await mount(held);
+    const lines = () => within(screen.getByRole('list', { name: 'What Beekeeper noticed' }));
+    const second = (await within(await list()).findAllByRole('listitem'))[1] as HTMLElement;
+    await user.click(
+      within(second).getByRole('button', { name: 'Use Visual Studio Code for \u201Cmail\u201D' }),
+    );
+    await waitFor(() => expect(lines().getAllByRole('listitem')[1]).toHaveFocus());
+    expect(screen.getByRole('heading', { name: 'What Beekeeper learned' })).not.toHaveFocus();
+    expect(
+      within(lines().getAllByRole('listitem')[1] as HTMLElement).getByText(
+        'Beekeeper could not save that. Nothing was changed.',
+      ),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('puts the focus on the heading of the list when the line that was acted on is gone, and says what was done under it, not at the end of the page (c-ui F2)', async () => {
+    const user = userEvent.setup();
+    const h = await mount(holding([appPref('off')]));
+    await user.click(
+      await screen.findByRole('button', { name: 'Forget what you decided for \u201Ccode\u201D' }),
+    );
+    await waitFor(() => expect(h.inputsOf('learned:prefer')).toHaveLength(1));
+    const heading = screen.getByRole('heading', { name: 'What Beekeeper noticed' });
+    await waitFor(() => expect(heading).toHaveFocus());
+    expect(screen.getByRole('heading', { name: 'What Beekeeper learned' })).not.toHaveFocus();
+    // Said in the list that the user acted in (the status of the whole page is at the end of it, where the user is not looking).
+    expect(
+      within(heading.parentElement as HTMLElement).getByText('Forgotten.'),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('lets the box of apps shrink to the card, whatever the name of an app is: a name of 80 letters pushed it out of the window at 780 px (c-ui F1)', async () => {
+    const long = 'W'.repeat(80);
+    const wide = appPref('on', {
+      candidates: [
+        { ...CODE, picked: 4 },
+        { key: 'w'.repeat(80), name: long, kind: 'shortcut', picked: 1 },
+      ],
+    });
+    const h = await mount(holding([wide]));
+    const box = await screen.findByRole('combobox', {
+      name: 'The app to open for \u201Ccode\u201D',
+    });
+    // A box that is as wide as its widest name cannot go inside a card that is narrower: these two let it be as narrow as the card is.
+    expect(box).toHaveClass('min-w-0', 'max-w-full');
+    expect(within(box).getByRole('option', { name: long })).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('stops using the app that is kept and says no to the app that is suggested, whichever app the box shows: only Use it and Change take the app of the box (c-cor F3)', async () => {
+    const user = userEvent.setup();
+    const kept = await mount(holding([appPref('on')]));
+    const choose = await screen.findByRole('combobox', {
+      name: 'The app to open for \u201Ccode\u201D',
+    });
+    await user.selectOptions(choose, 'shortcut:code blocks');
+    // The button names the app that is kept, and the one that would be put in its place has its own button.
+    expect(
+      screen.getByRole('button', { name: 'Change to Code Blocks for \u201Ccode\u201D' }),
+    ).toBeEnabled();
+    await user.click(
+      screen.getByRole('button', { name: 'Stop using Visual Studio Code for \u201Ccode\u201D' }),
+    );
+    await waitFor(() =>
+      expect(kept.inputsOf('learned:prefer')).toEqual([
+        { op: 'decline', subject: 'code', key: 'visual studio code', kind: 'shortcut' },
+      ]),
+    );
+    expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
+      'Stopped. Beekeeper asks which app you mean when you say those words, and does not suggest that app for them again.',
+    );
+    kept.stop();
+    cleanup();
+
+    const suggested = await mount(holding([appPref('suggested')]));
+    const box = await screen.findByRole('combobox', {
+      name: 'The app to open for \u201Ccode\u201D',
+    });
+    await user.selectOptions(box, 'shortcut:code blocks');
+    expect(
+      screen.getByRole('button', { name: 'Use Code Blocks for \u201Ccode\u201D' }),
+    ).toBeEnabled();
+    await user.click(
+      screen.getByRole('button', { name: 'Not Visual Studio Code for \u201Ccode\u201D' }),
+    );
+    await waitFor(() =>
+      expect(suggested.inputsOf('learned:prefer')).toEqual([
+        { op: 'decline', subject: 'code', key: 'visual studio code', kind: 'shortcut' },
+      ]),
+    );
+    expect(await screen.findByText(/You said no to/)).toHaveTextContent(
+      'You said no to Visual Studio Code for \u201Ccode\u201D.',
+    );
+    expect(screen.getByRole('status', { name: 'What was done' })).toHaveTextContent(
+      'Noted. It is not suggested again.',
+    );
+    suggested.stop();
   });
 
   it('stops using what was kept, and forgets what was decided, by the words that it was decided for', async () => {
@@ -317,9 +459,10 @@ describe('Settings > Memory: what Beekeeper noticed of how the user likes things
       'The memory did not keep it: it may be full, or it may hold a browser already. Look at the list of memories above.',
     ],
     ['not-found', 'That is not there any more.'],
+    ['private', 'A private session is on, so nothing is kept now. End the private session first.'],
     [
-      'private',
-      'A private session is on, so nothing is forgotten now. End the private session first.',
+      'stale',
+      'Something changed while Beekeeper was getting to it, so nothing was kept. Try again.',
     ],
   ] as const)(
     'says what was refused (%s) in words that repeat nothing that was kept',
@@ -329,7 +472,10 @@ describe('Settings > Memory: what Beekeeper noticed of how the user likes things
       held.main.answer = { ok: false, reason };
       const h = await mount(held);
       await user.click(await screen.findByRole('button', { name: 'Remember Edge as my browser' }));
-      expect(await screen.findByText(words)).toBeInTheDocument();
+      expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(words);
+      // And in the line of the browser, where the user acted.
+      const row = within(await list()).getAllByRole('listitem')[0] as HTMLElement;
+      expect(within(row).getByText(words)).toBeInTheDocument();
       h.stop();
     },
   );
@@ -347,9 +493,9 @@ describe('Settings > Memory: what Beekeeper noticed of how the user likes things
     await user.click(
       await screen.findByRole('button', { name: 'Use Visual Studio Code for \u201Ccode\u201D' }),
     );
-    expect(
-      await screen.findByText('Beekeeper could not ask for that just now. Nothing was changed.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
+      'Beekeeper could not ask for that just now. Nothing was changed.',
+    );
     expect(
       screen.getByRole('button', { name: 'Use Visual Studio Code for \u201Ccode\u201D' }),
     ).toBeEnabled();
