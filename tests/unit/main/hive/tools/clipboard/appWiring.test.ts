@@ -84,6 +84,19 @@ describe('app.ts and the clipboard history', () => {
     ).toHaveLength(1);
   });
 
+  it('is told when read-only mode turns as well, so that the windows that are being moved are ended at once', () => {
+    const [told] = callsOf('hiveTools.refresh').filter((call) => within(call, 'settings.onChange'));
+    let condition: string | null = null;
+    for (let up: ts.Node | undefined = told?.parent; up !== undefined; up = up.parent) {
+      if (ts.isIfStatement(up)) {
+        condition = up.expression.getText(app);
+        break;
+      }
+    }
+    expect(condition).toContain('next.tools');
+    expect(condition).toContain('next.guardian.readOnly !== previous.guardian.readOnly');
+  });
+
   it('stops with the program', () => {
     const disposals = callsOf('hiveTools.dispose');
     expect(disposals).toHaveLength(1);

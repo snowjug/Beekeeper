@@ -1031,8 +1031,14 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
-    // A switch of the everyday tools turned: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look.
-    if (JSON.stringify(next.tools) !== JSON.stringify(previous.tools)) hiveTools.refresh();
+    // A switch of the everyday tools turned, or read-only mode did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, and the windows that are being arranged
+    // or put back are ended (the service looks at the switch and at the mode again at every window, and this is what tells it at once).
+    if (
+      JSON.stringify(next.tools) !== JSON.stringify(previous.tools) ||
+      next.guardian.readOnly !== previous.guardian.readOnly
+    ) {
+      hiveTools.refresh();
+    }
     // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
     if (previous.doctor.internetChecks && !next.doctor.internetChecks)
       doctor.service.stopInternet();

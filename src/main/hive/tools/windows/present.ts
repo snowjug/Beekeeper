@@ -181,13 +181,26 @@ function doneWords(outcome: Extract<ArrangeOutcome, { ok: true }>): string {
   }
 }
 
+/** What is said when the switch or read-only mode ended a request that was under way: the windows that it did not reach are not named one by one. */
+const HALTED: Readonly<Record<ArrangeRefusal, string>> = {
+  'read-only':
+    'Read-only mode was turned on while this was done, so the windows that were not reached were left as they are',
+  off: 'Arranging windows was turned off while this was done, so the windows that were not reached were left as they are',
+};
+
 export function arrangedCard(
   ctx: RunContext,
   outcome: Extract<ArrangeOutcome, { ok: true }>,
 ): Card {
   const problems = outcome.windows
-    .filter((window) => window.result !== 'moved' && window.result !== 'unchanged')
+    .filter(
+      (window) =>
+        window.result !== 'moved' &&
+        window.result !== 'unchanged' &&
+        !(window.result === 'stopped' && outcome.halted !== undefined),
+    )
     .map((window) => `${window.app}: ${PROBLEMS[window.result as keyof typeof PROBLEMS]}`);
+  if (outcome.halted !== undefined) problems.unshift(HALTED[outcome.halted]);
   if (outcome.missing.length > 0) {
     problems.push(`no window of ${namesOf(outcome.missing)} to arrange`);
   }
@@ -227,8 +240,13 @@ const UNDO_PROBLEMS: Readonly<Record<Exclude<UndoResult, 'restored'>, string>> =
 export function undoneCard(ctx: RunContext, outcome: Extract<UndoOutcome, { ok: true }>): Card {
   const restored = outcome.windows.filter((window) => window.result === 'restored');
   const problems = outcome.windows
-    .filter((window) => window.result !== 'restored')
+    .filter(
+      (window) =>
+        window.result !== 'restored' &&
+        !(window.result === 'stopped' && outcome.halted !== undefined),
+    )
     .map((window) => `${window.app} ${UNDO_PROBLEMS[window.result as keyof typeof UNDO_PROBLEMS]}`);
+  if (outcome.halted !== undefined) problems.unshift(HALTED[outcome.halted]);
   if (restored.length === 0) {
     return statusCard(ctx, {
       tone: 'warning',
