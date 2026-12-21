@@ -1,0 +1,169 @@
+import { describe, expect, it } from 'vitest';
+import {
+  formatBytes,
+  formatDuration,
+  formatPercent,
+  MAX_PROGRAM_NAME,
+  plain,
+  programName,
+  slug,
+  spokenBytes,
+} from '@shared/hive/doctor/text';
+import { property, TROUBLE } from '../../../support/property';
+
+const GIB = 1024 ** 3;
+const MIB = 1024 ** 2;
+
+describe('plain', () => {
+  it('makes one line of what a reader would see, and cuts it', () => {
+    expect(plain('  two\n\tlines   and\u200b hidden\u202e', 100)).toBe('two lines and hidden');
+    expect(plain('\uff21\uff22\uff23 and \ufb01', 100)).toBe('ABC and fi');
+    expect(plain('abcdefghij', 5)).toBe('abcd\u2026');
+  });
+
+  property(
+    'never leaves a character that is not seen, a line break or more than the length asked for',
+    (random) => {
+      const text = random.text(0, 60);
+      const said = plain(text, 20);
+      expect(Array.from(said).length).toBeLessThanOrEqual(20);
+      expect(said).not.toMatch(/[\p{Cc}\p{Cf}\u2028\u2029]/u);
+      expect(said).toBe(said.trim());
+    },
+  );
+});
+
+describe('the name of a program', () => {
+  it.each([
+    ['chrome', 'chrome'],
+    ['msedge.exe', 'msedge'],
+    ['  Notepad.EXE ', 'Notepad'],
+    ['Code - Insiders', 'Code - Insiders'],
+    ['Adobe Desktop Service', 'Adobe Desktop Service'],
+    ['node.js (x64)', 'node.js (x64)'],
+    ['7zFM', '7zFM'],
+    ['Zoom & Co', 'Zoom & Co'],
+    [
+      '\u0915\u0949\u0932\u0915\u0941\u0932\u0947\u091f\u0930',
+      '\u0915\u0949\u0932\u0915\u0941\u0932\u0947\u091f\u0930',
+    ],
+  ])('keeps %j as %j', (raw, name) => {
+    expect(programName(raw)).toBe(name);
+  });
+
+  it.each([
+    ['a path', 'C:\\Windows\\System32\\cmd.exe'],
+    ['a path with a slash', 'a/b'],
+    ['a quote', 'say "hi"'],
+    ['an apostrophe-led name', "'; drop"],
+    ['a control character', 'a\u0007b'],
+    ['a line break', 'a\nb'],
+    ['a character that is not seen', 'chr\u200bome'],
+    ['a direction override', 'exe\u202etxt'],
+    ['a tag character', 'a\u{e0041}b'],
+    ['nothing', ''],
+    ['only blanks', '   '],
+    ['only ".exe"', '.exe'],
+    ['a name that starts with a mark', '.hidden'],
+    ['a name that starts with a dash', '-rf'],
+    ['a name that is too long', 'a'.repeat(MAX_PROGRAM_NAME + 1)],
+    ['a letter in its full-width form', '\uff43hrome'],
+    ['a name that is a smear of marks', 'a\u0301\u0302\u0303\u0304\u0305'],
+    ['a ligature', '\ufb01nder'],
+  ])('refuses %s', (_what, raw) => {
+    expect(programName(raw)).toBeNull();
+  });
+
+  it('takes the longest name that is allowed, and no longer one', () => {
+    expect(programName('a'.repeat(MAX_PROGRAM_NAME))).toBe('a'.repeat(MAX_PROGRAM_NAME));
+    expect(programName(`${'a'.repeat(MAX_PROGRAM_NAME)}.exe`)).toBe('a'.repeat(MAX_PROGRAM_NAME));
+  });
+
+  it('refuses what is not a text', () => {
+    for (const raw of [undefined, null, 42, {}, [], true]) expect(programName(raw)).toBeNull();
+  });
+
+  property('is a plain name or nothing, whatever the text', (random) => {
+    const name = programName(random.text(0, 70));
+    if (name === null) return;
+    expect(name.length).toBeLessThanOrEqual(MAX_PROGRAM_NAME);
+    expect(plain(name, 200)).toBe(name);
+    expect(name).not.toMatch(/["'\\/\n]/);
+  });
+});
+
+describe('a name as a part of an id', () => {
+  it.each([
+    ['Google Chrome', 'google-chrome'],
+    ['msedge', 'msedge'],
+    ['  --x--  ', 'x'],
+    ['\u00c6\u00d8', 'aeo'],
+    ['', 'x'],
+    ['\u0915\u0949', 'x'],
+  ])('writes %j as %j', (text, id) => {
+    expect(slug(text)).toBe(id);
+  });
+
+  it('is cut at the length asked for and never ends in a dash', () => {
+    expect(slug('a'.repeat(40))).toBe('a'.repeat(24));
+    expect(slug('abcdefgh ijklmnop qrstuvwx yz', 17)).toBe('abcdefgh-ijklmnop');
+    expect(slug('abcdefgh ijklmnop qrstuvwx yz', 18)).toBe('abcdefgh-ijklmnop');
+  });
+
+  property('is always a short id of letters, digits and dashes', (random) => {
+    const id = slug(random.text(0, 50, TROUBLE), 12);
+    expect(id).toMatch(/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/);
+    expect(id.length).toBeLessThanOrEqual(12);
+  });
+});
+
+describe('sizes, percentages and times', () => {
+  it.each([
+    [0, '1 KB'],
+    [512, '1 KB'],
+    [40 * 1024, '40 KB'],
+    [MIB, '1 MB'],
+    [512 * MIB, '512 MB'],
+    [1023 * MIB, '1023 MB'],
+    [GIB, '1 GB'],
+    [1.5 * GIB, '1.5 GB'],
+    [4.2 * GIB, '4.2 GB'],
+    [15.94 * GIB, '15.9 GB'],
+  ])('says %d bytes as %s', (bytes, words) => {
+    expect(formatBytes(bytes)).toBe(words);
+  });
+
+  it('does not make a size of what is not one', () => {
+    for (const bytes of [Number.NaN, -1, Number.POSITIVE_INFINITY]) {
+      expect(formatBytes(bytes)).toBe('an unknown amount');
+      expect(spokenBytes(bytes)).toBe('an unknown amount');
+    }
+  });
+
+  it('says a size for a voice in words', () => {
+    expect(spokenBytes(4.2 * GIB)).toBe('4.2 gigabytes');
+    expect(spokenBytes(GIB)).toBe('1 gigabyte');
+    expect(spokenBytes(300 * MIB)).toBe('300 megabytes');
+  });
+
+  it('says a percentage as a whole number', () => {
+    expect(formatPercent(92.6)).toBe('93%');
+    expect(formatPercent(0.2)).toBe('0%');
+  });
+
+  it.each([
+    [30, '1 minute'],
+    [59 * 60, '59 minutes'],
+    [3600, '1 hour'],
+    [5 * 3600 + 1800, '5 hours'],
+    [86_400, '1 day'],
+    [19 * 86_400 + 5, '19 days'],
+  ])('says %d seconds as %s', (seconds, words) => {
+    expect(formatDuration(seconds)).toBe(words);
+  });
+
+  it('does not make a time of what is not one', () => {
+    expect(formatDuration(-5)).toBe('an unknown time');
+    expect(formatDuration(Number.NaN)).toBe('an unknown time');
+  });
+});
