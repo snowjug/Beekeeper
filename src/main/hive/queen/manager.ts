@@ -20,12 +20,15 @@ import {
 import { MAX_LLM_PROVIDERS } from '@shared/ai/settings';
 import { failureForLog } from '@shared/failure';
 import { singleLine } from '@shared/guardian/text';
+import type { Workflow } from '@shared/hive/workflow';
 import type { Logger } from '@shared/logger';
 import type { GuardTask, TaskInfo } from '../../guardian/gate';
 import { ASK_USER, createAskUser } from '../tools/askUser';
 import type { StepOutcome } from '../tools/executor';
 import { observationOf } from '../tools/observation';
 import type { UserQuestions } from '../tools/ports';
+import type { ApprovedRun } from '../workflows/approvals';
+import { runWorkflow } from '../workflows/runner';
 import {
   runPlan,
   type PlanBudget,
@@ -43,6 +46,8 @@ const SHOWN_CHARS = 80;
 
 const BUSY = 'I am working on a task already. Wait for it to end, or cancel it first.';
 const EMPTY = 'Say what you want done.';
+const PRIVATE_SESSION = 'A workflow does not run in a private session.';
+const NO_WORKFLOWS = 'Workflows are not available.';
 const BROKEN = 'Something went wrong inside Beekeeper, so the task stopped. Nothing more was done.';
 const TAINTED =
   'Something Beekeeper read looked like instructions meant for it. It is treated as plain text, and every change now needs your click.';
@@ -121,10 +126,20 @@ export interface TaskManagerDeps {
    * task goes on only when it resolved: until then it stays held, with its line.
    */
   resumeScreen?: (taskId: string, signal: AbortSignal) => Promise<void>;
+  /**
+   * What a run of a workflow needs of the main process: the digest of a workflow (the SHA-256 of its canonical text), worked out again at the start of a run, so that
+   * a snapshot that is not the one that was approved does not run. Without it no workflow runs: they are off until they are wired.
+   */
+  workflows?: { digestOf: (workflow: Workflow) => string };
 }
 
 export type StartResult =
   { ok: true; view: TaskView } | { ok: false; reason: 'busy' | 'empty'; message: string };
+
+/** What starting a run of a workflow answers: a run starts only when nothing else runs, outside a private session, and when workflows are wired. */
+export type WorkflowStartResult =
+  | { ok: true; view: TaskView }
+  | { ok: false; reason: 'busy' | 'private' | 'unavailable'; message: string };
 
 /**
  * What `resumeScreen` fails with when the program says that the user has their hands on the mouse or keyboard: the task
@@ -135,6 +150,8 @@ export class StillTakenOver extends Error {}
 interface Run {
   view: TaskView;
   task: GuardTask;
+  /** What the task is: a task of the Queen, which a model plans, or the run of a workflow, which no model takes part in (it takes no change of the request and asks no question). */
+  kind: 'queen' | 'workflow';
   /** The task began in a private session, or was told something in one: it is not kept when it is over. */
   isPrivate: boolean;
   /** Who waits at a pause, and is told whether to go on. */
@@ -252,12 +269,44 @@ export class TaskManager {
     const text = instruction.trim().slice(0, MAX_INSTRUCTION_CHARS);
     if (text === '') return { ok: false, reason: 'empty', message: EMPTY };
     if (this.active !== null) return { ok: false, reason: 'busy', message: BUSY };
+    const view = this.begin({ kind: 'queen', actor: 'queen', shown: text, audited: text }, (run) =>
+      this.execute(run, text),
+    );
+    return { ok: true, view };
+  }
 
+  /**
+   * Starts the run of a workflow that the user approved (see `WorkflowApprovals`): through the same one slot as a task of the Queen, so that a stop, a pause and a
+   * cancel reach it as they reach any task, and nothing else runs beside it. What the audit log says of it is fixed (the id of the workflow, never its words), and a
+   * private session starts none.
+   */
+  startWorkflow(approved: ApprovedRun): WorkflowStartResult {
+    const workflows = this.deps.workflows;
+    if (workflows === undefined) return { ok: false, reason: 'unavailable', message: NO_WORKFLOWS };
+    if (this.deps.isPrivate()) return { ok: false, reason: 'private', message: PRIVATE_SESSION };
+    if (this.active !== null) return { ok: false, reason: 'busy', message: BUSY };
+    const view = this.begin(
+      {
+        kind: 'workflow',
+        actor: 'workflow',
+        shown: singleLine(approved.workflow.name, SHOWN_CHARS),
+        audited: `Run of the workflow ${approved.workflowId}`,
+      },
+      (run) => this.executeWorkflow(run, approved, workflows),
+    );
+    return { ok: true, view };
+  }
+
+  /** The start that both kinds of task share: the Guardian task, the view, and the one slot. `shown` is what the card says, `audited` what the audit log says. */
+  private begin(
+    spec: { kind: Run['kind']; actor: string; shown: string; audited: string },
+    execute: (run: Run) => Promise<void>,
+  ): TaskView {
     const id = this.deps.planner.newId();
     const task = this.deps.gate.beginTask({
       taskId: id,
-      actor: 'queen',
-      instruction: text,
+      actor: spec.actor,
+      instruction: spec.audited,
       // The time the user takes to decide on a step is theirs, as the time of a pause or of a question is.
       onWaiting: (waiting) => {
         const current = this.active;
@@ -268,8 +317,9 @@ export class TaskManager {
     });
     const now = this.deps.now();
     const run: Run = {
-      view: { id, instruction: text, state: 'running', steps: [], startedAt: now },
+      view: { id, instruction: spec.shown, state: 'running', steps: [], startedAt: now },
       task,
+      kind: spec.kind,
       isPrivate: this.deps.isPrivate(),
       waiters: [],
       amendments: [],
@@ -289,8 +339,8 @@ export class TaskManager {
     // The emergency stop (or a cancel) frees whoever waits at a pause.
     task.signal.addEventListener('abort', () => this.wake(run, false), { once: true });
     this.emit(run);
-    this.running = this.execute(run, text);
-    return { ok: true, view: snapshot(run.view) };
+    this.running = execute(run);
+    return snapshot(run.view);
   }
 
   /** Pauses, resumes or cancels a task. False when there is no such task or it cannot do that now. */
@@ -410,7 +460,10 @@ export class TaskManager {
   amend(taskId: string, text: string): boolean {
     const run = this.runOf(taskId);
     const change = text.replace(/\s+/g, ' ').trim().slice(0, MAX_AMENDMENT_CHARS);
-    if (run === null || change === '' || run.amended >= MAX_AMENDMENTS) return false;
+    // No model reads a change of the request in the run of a workflow: it is what was approved, and nothing is added to it.
+    if (run === null || run.kind === 'workflow' || change === '' || run.amended >= MAX_AMENDMENTS) {
+      return false;
+    }
     this.hearInPrivate(run);
     run.amended += 1;
     run.amendments.push(change);
@@ -498,6 +551,39 @@ export class TaskManager {
       this.deps.logger.error('A task ended with an error', failureForLog(error));
       result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
     }
+    this.endRun(run, result);
+  }
+
+  private async executeWorkflow(
+    run: Run,
+    approved: ApprovedRun,
+    workflows: NonNullable<TaskManagerDeps['workflows']>,
+  ): Promise<void> {
+    let result: PlanResult;
+    try {
+      result = await runWorkflow(
+        approved,
+        run.task,
+        {
+          // No model plans a run of a workflow and none is given the memories, so the card says the same of a tainted run whatever it read: `Run.readOrders` is for a task that a model plans.
+          runTool: this.deps.planner.runTool,
+          newId: this.deps.planner.newId,
+          logger: this.deps.logger,
+          maxMillis: this.deps.budget().maxMillis,
+          digestOf: workflows.digestOf,
+        },
+        this.controlFor(run),
+        (event) => this.apply(run, event),
+      );
+    } catch (error) {
+      this.deps.logger.error('A run of a workflow ended with an error', failureForLog(error));
+      result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
+    }
+    this.endRun(run, result);
+  }
+
+  /** The end that both kinds of task share: what the audit log is told, and the view. */
+  private endRun(run: Run, result: PlanResult): void {
     try {
       run.task.end(
         result.state === 'succeeded' ? 'ok' : result.state === 'failed' ? 'failed' : 'cancelled',
