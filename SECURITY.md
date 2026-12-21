@@ -85,10 +85,12 @@ architecture is built around "renderers cannot do anything the main process has 
   good, a model on this PC included. A block is made under the epoch of the memory, so that the same words given again after a forget are
   another block: what was said before the forget stays kept from every model, whatever is given after it. Forgetting all names the list
   that you confirmed (a digest of the ids and versions of its memories,
-  no word of them) and is refused when the memory is another list by the time it is asked. On Windows a folder cannot be flushed, so the
-  new file is flushed after the rename, and "kept" and "forgotten" are said after that, and a flush that fails is told as an outcome that
-  is not known; Windows does not promise that the log of an NTFS volume is on the disk when a file is flushed, so a power loss right after
-  "Forgotten" may still bring back the older file on a drive that misreports its cache (not run on Windows, see ME-01 in
+  no word of them) and is refused when the memory is another list by the time it is asked. On Windows the new file is put in place by `MoveFileExW` with
+  `MOVEFILE_WRITE_THROUGH` (kernel32, through koffi, loaded when the first file is put in place, for the files of the memory and of the workflows alike),
+  which does not return until the move is on the disk, so that nothing is flushed after it and "kept" and "forgotten" are said after it; a move that fails is an
+  I/O failure and the old file is still there. Where it cannot be loaded, and off Windows, the file is renamed and then flushed (the folder where one can be opened,
+  and on Windows the file, which does not promise that the rename itself is on the disk): a flush that fails is told as an outcome that is not known, and a power
+  loss right after "Forgotten" may then still bring back the older file on a drive that misreports its cache (not run on Windows, see ME-01 in
   `docs/WINDOWS-VERIFICATION.md`). A temporary file that a write which was cut off left behind (an older memory, sealed with the same
   key) is removed at the first look at the memory and tried again at every look and write while a program has it open; a look at a memory that is
   already kept reads nothing, and it tries that removal too. A change that waits for a program that has the file open is asked again, right before the file is put

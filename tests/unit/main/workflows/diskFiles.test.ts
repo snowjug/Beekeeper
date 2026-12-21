@@ -9,7 +9,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createDiskWorkflowFiles, pauseSync } from '@main/workflows/diskFiles';
+import { createDiskWorkflowFiles, pauseSync, type DiskDeps } from '@main/workflows/diskFiles';
 import { WorkflowWriteError, type WorkflowFiles } from '@main/workflows/ports';
 import { DIR, FakeFs, temp, type Op } from './fakeFs';
 import { asText, errno, flush, raised, rejection, utf8 } from './support';
@@ -17,7 +17,10 @@ import { asText, errno, flush, raised, rejection, utf8 } from './support';
 const NOW = Date.UTC(2026, 11, 20, 15, 24, 27, 123);
 const STAMP = '2026-12-20T15-24-27-123Z';
 
-function make(platform: NodeJS.Platform = 'linux') {
+/** What gives the move that is on the disk when it returns, made over the file system of a test. */
+type Durable = (fs: FakeFs) => DiskDeps['durableMove'];
+
+function make(platform: NodeJS.Platform = 'linux', options: { durableMove?: Durable } = {}) {
   const fs = new FakeFs();
   const sleeps: number[] = [];
   let draws = 0;
@@ -33,6 +36,7 @@ function make(platform: NodeJS.Platform = 'linux') {
     },
     now: () => NOW,
     platform,
+    ...(options.durableMove === undefined ? {} : { durableMove: options.durableMove(fs) }),
   });
   return { fs, files, sleeps };
 }
@@ -488,6 +492,175 @@ describe('createDiskWorkflowFiles', () => {
         expect(fs.log.filter((line) => line.startsWith('syncFile'))).toEqual([]);
       });
     });
+  });
+
+  // c-cor 083709 F2 (P1): the files of the workflows were put in place by a rename that a flush follows, which is no promise that the rename is on the disk (the flush of a file does not flush the entry of
+  // the folder that records the rename). Where the platform has a move that is on the disk when it returns (`durableMove`: Windows binds MoveFileExW with write-through, see `createDurableMove`), the file
+  // is put in place by it and not by the rename, with the tries and the question that the rename has, and nothing is flushed after it.
+  describe('when the platform has a move that is on the disk when it returns', () => {
+    const withMove: Durable = (fs) => () => Promise.resolve(fs.moveThrough);
+    const moved = (fs: FakeFs): number => fs.moves.length;
+    const flushes = (fs: FakeFs): string[] =>
+      fs.log.filter((line) => line.startsWith('syncFile') || line.startsWith('syncFolder'));
+
+    it('puts the file in place with the move and not with the rename, gives it the whole paths, and flushes nothing after it', async () => {
+      const { fs, files } = make('win32', { durableMove: withMove });
+      fs.seed('workflows.json', 'the old');
+      await files.write('workflows.json', utf8('the new'));
+      expect(fs.log).toEqual([
+        'mkdir . 700',
+        `open ${temp('workflows.json')} wx 600`,
+        `writeFile ${temp('workflows.json')} 7`,
+        `sync ${temp('workflows.json')}`,
+        `close ${temp('workflows.json')}`,
+        `moveThrough ${temp('workflows.json')} -> workflows.json`,
+      ]);
+      expect(fs.moves).toEqual([
+        { from: join(DIR, temp('workflows.json')), to: join(DIR, 'workflows.json') },
+      ]);
+      expect(fs.content('workflows.json')).toBe('the new');
+      expect(fs.names()).toEqual(['workflows.json']);
+    });
+
+    it.each(['win32', 'linux', 'darwin'] as const)(
+      'flushes neither the folder nor the file after the move, on %s: the move is the flush',
+      async (platform) => {
+        const { fs, files } = make(platform, { durableMove: withMove });
+        await files.write('workflow-history.json', utf8('x'));
+        expect(moved(fs)).toBe(1);
+        expect(flushes(fs)).toEqual([]);
+      },
+    );
+
+    it.each(['EPERM', 'EBUSY', 'EACCES'])(
+      'tries the move again after %s, with the waits that the rename has',
+      async (code) => {
+        const { fs, files, sleeps } = make('win32', { durableMove: withMove });
+        fs.seed('workflows.json', 'the old');
+        fs.fail('moveThrough', errno(code), { times: 2 });
+        await files.write('workflows.json', utf8('the new'));
+        expect(moved(fs)).toBe(3);
+        expect(sleeps).toEqual([20, 40]);
+        expect(fs.content('workflows.json')).toBe('the new');
+        expect(fs.names()).toEqual(['workflows.json']);
+        expect(unlinks(fs)).toEqual([]);
+        expect(flushes(fs)).toEqual([]);
+      },
+    );
+
+    it('gives up after eight tries, removes the temporary file, and leaves the old file as it was', async () => {
+      const { fs, files, sleeps } = make('win32', { durableMove: withMove });
+      fs.seed('workflows.json', 'the old');
+      fs.fail('moveThrough', errno('EBUSY'));
+      const error = await rejection(files.write('workflows.json', utf8('the new')));
+      expect(error).toBeInstanceOf(WorkflowWriteError);
+      expect(error).toMatchObject({ kind: 'io' });
+      expect((error as Error).message).toContain('EBUSY');
+      expect(moved(fs)).toBe(8);
+      expect(sleeps).toEqual([20, 40, 80, 160, 320, 320, 320]);
+      expect(unlinks(fs)).toEqual([`unlink ${temp('workflows.json')}`]);
+      expect(fs.names()).toEqual(['workflows.json']);
+      expect(fs.content('workflows.json')).toBe('the old');
+    });
+
+    it('ends the write as an I/O failure at once, and removes the temporary file, when the move fails with a code that nobody waits for', async () => {
+      const { fs, files, sleeps } = make('win32', { durableMove: withMove });
+      fs.seed('workflows.json', 'the old');
+      fs.fail('moveThrough', errno('ENOSPC'));
+      const error = await rejection(files.write('workflows.json', utf8('the new')));
+      expect(error).toMatchObject({ kind: 'io' });
+      expect((error as Error).message).toContain('ENOSPC');
+      expect(moved(fs)).toBe(1);
+      expect(sleeps).toEqual([]);
+      expect(unlinks(fs)).toEqual([`unlink ${temp('workflows.json')}`]);
+      expect(fs.content('workflows.json')).toBe('the old');
+    });
+
+    it('asks the one who writes before the first try, and moves nothing and removes the temporary file when it says no', async () => {
+      const { fs, files } = make('win32', { durableMove: withMove });
+      fs.seed('workflows.json', 'the old');
+      const error = await rejection(files.write('workflows.json', utf8('the new'), () => false));
+      expect(error).toMatchObject({ kind: 'refused' });
+      expect(moved(fs)).toBe(0);
+      expect(unlinks(fs)).toEqual([`unlink ${temp('workflows.json')}`]);
+      expect(fs.content('workflows.json')).toBe('the old');
+    });
+
+    it('asks again before every try that follows a wait, and does not try again once the one who writes says no meanwhile', async () => {
+      const { fs, files, sleeps } = make('win32', { durableMove: withMove });
+      fs.seed('workflows.json', 'the old');
+      fs.fail('moveThrough', errno('EBUSY'), { times: 5 });
+      let asked = 0;
+      const error = await rejection(
+        files.write('workflows.json', utf8('the new'), () => {
+          asked += 1;
+          return asked < 3;
+        }),
+      );
+      expect(error).toMatchObject({ kind: 'refused' });
+      expect(asked).toBe(3);
+      expect(moved(fs)).toBe(2);
+      expect(sleeps).toEqual([20, 40]);
+      expect(fs.content('workflows.json')).toBe('the old');
+    });
+
+    it('is asked for the move when a file comes to be put in place, and not before: not by the making of the files, a read, a look through the folder, nor a write that fails first', async () => {
+      let asked = 0;
+      const { fs, files } = make('win32', {
+        durableMove: (own) => () => {
+          asked += 1;
+          return Promise.resolve(own.moveThrough);
+        },
+      });
+      expect(asked).toBe(0);
+      files.read('workflows.json');
+      files.removeStale();
+      files.moveAside('workflows.json');
+      expect(asked).toBe(0);
+      fs.fail('mkdir', errno('ENOSPC'), { times: 1 });
+      await rejection(files.write('workflows.json', utf8('x')));
+      expect(asked).toBe(0);
+      await files.write('workflows.json', utf8('x'));
+      expect(asked).toBe(1);
+    });
+
+    it.each([
+      ['win32', 'syncFile workflows.json'],
+      ['linux', 'syncFolder .'],
+    ] as const)(
+      'renames the file and flushes it as it does without a move, on %s, when what gives the move gives none',
+      async (platform, flush) => {
+        const { fs, files } = make(platform, {
+          durableMove: () => () => Promise.resolve(undefined),
+        });
+        await files.write('workflows.json', utf8('abc'));
+        expect(fs.log.slice(-2)).toEqual([
+          `rename ${temp('workflows.json')} -> workflows.json`,
+          flush,
+        ]);
+        expect(moved(fs)).toBe(0);
+      },
+    );
+
+    it.each([
+      ['fails', () => Promise.reject(new Error('the native module cannot be loaded'))],
+      [
+        'throws',
+        () => {
+          throw new Error('the native module cannot be loaded');
+        },
+      ],
+    ] as const)(
+      'renames the file and flushes it, and the write does not fail, when what gives the move %s',
+      async (_how, give) => {
+        const { fs, files } = make('win32', { durableMove: () => give });
+        await files.write('workflows.json', utf8('abc'));
+        expect(fs.log).toContain(`rename ${temp('workflows.json')} -> workflows.json`);
+        expect(fs.log).toContain('syncFile workflows.json');
+        expect(moved(fs)).toBe(0);
+        expect(fs.content('workflows.json')).toBe('abc');
+      },
+    );
   });
 
   describe('moveAside', () => {

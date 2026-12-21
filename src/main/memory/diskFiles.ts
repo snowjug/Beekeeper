@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { createDurableMove } from '../system/win32Move';
 import { MemoryWriteError, type MemoryFileName, type MemoryFiles } from './ports';
 
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
@@ -282,14 +283,20 @@ class DiskMemoryFiles implements MemoryFiles {
   }
 }
 
-/** The files of the memory in the folder `dir`. `deps` is for tests; the real ones are the defaults. */
+/**
+ * The files of the memory in the folder `dir`. `deps` is for tests; the real ones are the defaults, and the move that is on the disk when it returns (Windows' `MoveFileExW` with write-through, `createDurableMove`) is one of them: without it
+ * an acknowledged write, or forget, could be undone by a power loss soon after (c-sec 082655 F3, c-wire 094311 F2, c-cor 083709 F2). The move works on the real file system, so it is a default only for the real one: a file system
+ * that a test gives is not moved in by a call that does not know of it, and a test that wants a move gives its own.
+ */
 export function createDiskMemoryFiles(dir: string, deps: Partial<DiskDeps> = {}): MemoryFiles {
+  const durableMove = deps.fs === undefined ? createDurableMove() : undefined;
   return new DiskMemoryFiles(dir, {
     fs: realFs,
     sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
     random: (bytes) => randomBytes(bytes),
     now: () => Date.now(),
     platform: process.platform,
+    ...(durableMove === undefined ? {} : { durableMove }),
     ...deps,
   });
 }

@@ -18,7 +18,8 @@ export type Op =
   | 'rename'
   | 'unlink'
   | 'syncFolder'
-  | 'syncFile';
+  | 'syncFile'
+  | 'moveThrough';
 
 export const short = (path: string): string => (path === DIR ? '.' : basename(path));
 
@@ -62,6 +63,19 @@ export class FakeFs implements DiskFs {
     this.folders.add(DIR);
     this.files.set(join(DIR, name), utf8(value));
   }
+
+  /** What was asked of the move that is on the disk when it returns: every try, with the whole paths. */
+  readonly moves: Array<{ from: string; to: string }> = [];
+
+  /** That move (MoveFileExW with write-through on Windows): the file is put over the target in one step, and it throws where it is told to. */
+  readonly moveThrough = (from: string, to: string): void => {
+    this.moves.push({ from, to });
+    this.act('moveThrough', from, `moveThrough ${short(from)} -> ${short(to)}`);
+    const bytes = this.files.get(from);
+    if (bytes === undefined) throw errno('ENOENT');
+    this.files.set(to, bytes);
+    this.files.delete(from);
+  };
 
   names(): string[] {
     return [...this.files.keys()]

@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { readdirSync, readFileSync, renameSync, unlinkSync } from 'node:fs';
 import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
+import { createDurableMove, type DurableMove } from '../system/win32Move';
 import { WorkflowWriteError, type WorkflowFileName, type WorkflowFiles } from './ports';
 
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
@@ -40,12 +41,18 @@ export interface DiskFs {
 
 export interface DiskDeps {
   fs: DiskFs;
-  /** What the retries of a rename wait with. */
+  /** What the retries of a rename, or of the move, wait with. */
   sleep: (ms: number) => Promise<void>;
   /** Bytes for the names of the temporary files. */
   random: (bytes: number) => Uint8Array;
   now: () => number;
   platform: NodeJS.Platform;
+  /**
+   * What gives the move of the platform that is on the disk when it returns (Windows' `MoveFileExW` with write-through, see `createDurableMove`), asked when a file comes to be put in place and not before.
+   * It gives nothing where there is no such move, and what fails to give it is as good as what gives none. A file is put in place by the move that it gives and not by `fs.rename`, with the same tries,
+   * and nothing is flushed after it. Without one the file is renamed and then flushed, as far as Node alone can do it, which is no promise that the rename itself is on the disk.
+   */
+  durableMove?: () => Promise<DurableMove | undefined>;
 }
 
 const noop = (): void => undefined;
@@ -175,10 +182,12 @@ class DiskWorkflowFiles implements WorkflowFiles {
     mayReplace?: () => boolean,
   ): Promise<void> {
     const target = join(this.folder, name);
+    let move: DurableMove | undefined;
     try {
       await this.deps.fs.mkdir(this.folder, { recursive: true, mode: FOLDER_MODE });
       await this.stage(temp, data);
-      await this.replace(temp, target, mayReplace);
+      move = await this.durable();
+      await this.replace(temp, target, move, mayReplace);
     } catch (error) {
       if (error instanceof NotReplaced) {
         throw new WorkflowWriteError('refused', `${name} was not put in place: it was refused`);
@@ -189,8 +198,9 @@ class DiskWorkflowFiles implements WorkflowFiles {
       );
     }
     try {
-      // A folder is flushed so that the name of the file is kept; Windows cannot open one, and there the file is flushed, which makes the volume write
-      // its log up to the rename. Either way, what could not be flushed is not known to be kept.
+      // A move that is on the disk when it returns leaves nothing to flush. Otherwise a folder is flushed so that the name of the file is kept; Windows cannot open one, and there the file is
+      // flushed, which makes the volume write its log up to the rename and is no promise that the rename itself is on the disk. Either way, what could not be flushed is not known to be kept.
+      if (move !== undefined) return;
       if (this.deps.platform === 'win32') {
         await this.whileBusy(() => this.deps.fs.syncFile(target));
       } else {
@@ -201,6 +211,15 @@ class DiskWorkflowFiles implements WorkflowFiles {
         'unknown-outcome',
         `${name} was put in place, and it is not known that it is kept (${codeOf(error) || 'no code'})`,
       );
+    }
+  }
+
+  /** The move of the platform that is on the disk when it returns, when there is one: what fails to give it is as good as what gives none. */
+  private async durable(): Promise<DurableMove | undefined> {
+    try {
+      return await this.deps.durableMove?.();
+    } catch {
+      return undefined;
     }
   }
 
@@ -233,15 +252,23 @@ class DiskWorkflowFiles implements WorkflowFiles {
   }
 
   /**
-   * Puts the file in place over the old one, trying again while Windows says that a program has it open. The one who writes is asked right before each try, the first included: a
-   * private session can begin during the waits (they come to 1.26 s), and nothing is put in place after it. A no ends the write, and the temporary file goes with it.
+   * Puts the file in place over the old one, by the move that is on the disk when it returns when there is one and by the rename when there is not, trying again while Windows says that a program has it
+   * open. The one who writes is asked right before each try, the first included: a private session can begin during the waits (they come to 1.26 s), and nothing is put in place after it. A no ends the
+   * write, and the temporary file goes with it.
    */
-  private async replace(temp: string, target: string, mayReplace?: () => boolean): Promise<void> {
+  private async replace(
+    temp: string,
+    target: string,
+    move: DurableMove | undefined,
+    mayReplace?: () => boolean,
+  ): Promise<void> {
     const { fs } = this.deps;
     try {
       await this.whileBusy(() => {
         if (mayReplace?.() === false) throw new NotReplaced();
-        return fs.rename(temp, target);
+        if (move === undefined) return fs.rename(temp, target);
+        move(temp, target);
+        return Promise.resolve();
       });
     } catch (error) {
       await fs.unlink(temp).catch(noop);
@@ -250,14 +277,20 @@ class DiskWorkflowFiles implements WorkflowFiles {
   }
 }
 
-/** The files of the workflows in the folder `dir`. `deps` is for tests; the real ones are the defaults. */
+/**
+ * The files of the workflows in the folder `dir`. `deps` is for tests; the real ones are the defaults, and the move that is on the disk when it returns (Windows' `MoveFileExW` with write-through,
+ * `createDurableMove`) is one of them: without it an acknowledged write could be undone by a power loss soon after (c-cor 083709 F2). The move works on the real file system, so it is a default only
+ * for the real one: a file system that a test gives is not moved in by a call that does not know of it, and a test that wants a move gives its own.
+ */
 export function createDiskWorkflowFiles(dir: string, deps: Partial<DiskDeps> = {}): WorkflowFiles {
+  const durableMove = deps.fs === undefined ? createDurableMove() : undefined;
   return new DiskWorkflowFiles(dir, {
     fs: realFs,
     sleep: (ms) => new Promise((done) => setTimeout(done, ms)),
     random: (bytes) => randomBytes(bytes),
     now: () => Date.now(),
     platform: process.platform,
+    ...(durableMove === undefined ? {} : { durableMove }),
     ...deps,
   });
 }

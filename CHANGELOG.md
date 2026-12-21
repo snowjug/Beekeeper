@@ -328,6 +328,12 @@ All notable changes to Beekeeper are documented here. The format follows
   stop for the bar, whatever the spelling and the slip of the recognizer. The words for "off" (`बंद`, `band`, `off`) and the words that only stand beside a stop (`जाओ`, `अभी`) are still no stop to
   the question of a task: they are its answer, though the commands run them as a stop when they are said by themselves. When the commands cannot be asked, the words are sent as a request and
   never given to the task as its answer. See LV-06 in `docs/WINDOWS-VERIFICATION.md`.
+- **The files of the memory and of the workflows are put in place by the move that is on the disk when it returns, on Windows, and not by a rename.** `MoveFileExW` with the
+  write-through flag was written and tested, and nothing asked for it: the factories of the files made a rename and a flush, which does not promise that the rename itself is on the
+  disk, so a power loss soon after "Forgotten" could still bring the older file back. The factories (`createDiskMemoryFiles`, `createDiskWorkflowFiles`) now give the real files the move of this
+  PC (it is loaded when the first file is put in place, and where it cannot be loaded, and off Windows, the file is renamed and flushed as before). The files of the workflows have the move,
+  the same tries and the same question to the one who writes as those of the memory. A test makes the files as the application does, with only koffi faked, and sees `MoveFileExW`
+  called with the write-through flag for the key, the memory and a forget.
 - **A stop said in Hindi or Hinglish as the answer to a question of a task is a stop.** `रुको`, `बस करो`, `चुप हो जाओ`, `chup ho jao`, `ruko` and
   `रहने दो`, said after **Answer by voice**, were taken for the answer (the task was told `The user answered: "रुको"`) and nothing stopped, though
   the commands run the same words as a stop. The bar and the commands now read one list of those words, and a stop is one of them with, beside it, the
