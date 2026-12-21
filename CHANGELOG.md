@@ -361,6 +361,12 @@ All notable changes to Beekeeper are documented here. The format follows
   answer that is streamed: after `calculate 15% of 2400` (360) and a question that a model answered, "copy that" copied `360` and said that it had copied what was on the bar. The text is kept as it is
   written, so that it is what is copied while the answer is still being written and when it ended short (a stop, a failure), and it is not kept for an answer of a conversation that was forgotten (a private
   session that ended) or of a request that a newer one came after.
+- **A joiner between two letters of Latin is no longer let through as writing that needs it.** A note whose text had `pay` and `load` with a zero-width joiner (U+200D) or non-joiner (U+200C) between them passed the schema of
+  the note and the gate (both sides of the joiner are seen), the question showed `payload` (it leaves out what is not seen) and the note that was kept had the joiner in it: a model could carry hidden bits in the joiners
+  between ordinary letters, and the approval did not show them. A joiner passes now only where it changes how the text is drawn: between the parts of an emoji of several (a skin tone and the selector of a form are
+  looked through), after the virama of an Indic script and before a letter of it, and between two letters of the Arabic script (a vowel sign on the first is looked through); anywhere else, two letters of Latin,
+  two digits, two ideographs, it is a character that is not seen and the note is refused with `unseen-text`. A test holds every pair of printable characters of ASCII with each joiner between them, and the
+  writing that needs them (emoji of several with a skin tone or a flag, Persian, Arabic, Hindi, Sinhala).
 - **A stop said in Hindi or Hinglish as the answer to a question of a task is a stop.** `रुको`, `बस करो`, `चुप हो जाओ`, `chup ho jao`, `ruko` and
   `रहने दो`, said after **Answer by voice**, were taken for the answer (the task was told `The user answered: "रुको"`) and nothing stopped, though
   the commands run the same words as a stop. The bar and the commands now read one list of those words, and a stop is one of them with, beside it, the

@@ -46,8 +46,22 @@ const HAN = /^\p{Script=Han}$/u;
 const EMOJI = /^\p{Emoji}$/u;
 /** What joins the letters of Indic and Arabic scripts, and the emoji that are made of several. */
 const JOINERS: ReadonlySet<number> = new Set([0x200c, 0x200d]);
+const ZERO_WIDTH_JOINER = 0x200d;
 /** What says that the emoji before it is drawn as a picture or as text. */
 const FORM_SELECTORS: ReadonlySet<number> = new Set([0xfe0e, 0xfe0f]);
+/** The pictures that an emoji of several is made of, and the skin tone that may stand between one of them and its joiner. */
+const PICTOGRAPH = /^\p{Extended_Pictographic}$/u;
+const SKIN_TONE = /^\p{Emoji_Modifier}$/u;
+/** The letters of the scripts of India and Sri Lanka, whose letters a virama joins, and the viramas that they have: the joiner after one asks for the conjunct or for none. */
+const INDIC_LETTER =
+  /^(?=\p{L})[\p{Script=Devanagari}\p{Script=Bengali}\p{Script=Gurmukhi}\p{Script=Gujarati}\p{Script=Oriya}\p{Script=Tamil}\p{Script=Telugu}\p{Script=Kannada}\p{Script=Malayalam}\p{Script=Sinhala}]$/u;
+const VIRAMAS: ReadonlySet<number> = new Set([
+  0x094d, 0x09cd, 0x0a4d, 0x0acd, 0x0b4d, 0x0bcd, 0x0c4d, 0x0ccd, 0x0d4d, 0x0dca,
+]);
+/** A letter of the Arabic script (Arabic, Persian, Urdu, Pashto): the joiner between two asks for them joined and the non-joiner for them apart. */
+const ARABIC_LETTER = /^(?=\p{L})\p{Script=Arabic}$/u;
+/** A mark that sits on the character before it and is not the one that a joiner joins: the vowel signs and the stress of Arabic, and the selector of a form of an emoji, which is one too. */
+const MARK = /^\p{Mn}$/u;
 
 /** A character that a reader sees: not one of the hidden characters, and not a blank. */
 function isSeen(character: string | undefined): character is string {
@@ -57,8 +71,11 @@ function isSeen(character: string | undefined): character is string {
 /**
  * Whether the text has a character that a reader does not see and that `stripHidden` would take out, other than line breaks and tabs: a text that is
  * shown with them gone is not the text that is kept with them in it. The few that writing needs are let through where they have a meaning and nowhere
- * else: a joiner between two characters that are seen (the letters of Hindi and of Persian, an emoji of a family), the selector of a picture or of a text
- * form right after an emoji, and the selector of an ideograph right after one. A run of them, or one at an end or beside a blank, is a message that no one sees.
+ * else. A joiner has one where it changes how the text is drawn: in an emoji of several (a family, a person with a skin tone and a job), after the virama
+ * of an Indic script and before a letter of it (the conjunct, or none), and between two letters of the Arabic script (joined, or apart: the half-space of
+ * Persian); between two letters of Latin, two digits, two ideographs or any other two characters it changes nothing, and it is a message that no one sees
+ * (c-sec 070956 F4: `pay` and `load` with one between them were let through, since both sides are seen). The selector of a picture or of a text form is let
+ * through right after an emoji, and the selector of an ideograph right after one. A run of them, or one at an end or beside a blank, is a message that no one sees.
  */
 export function hasUnseen(text: string): boolean {
   const characters = Array.from(text);
@@ -67,17 +84,33 @@ export function hasUnseen(text: string): boolean {
     const base = characters[at - 1];
     return isSeen(base) && EMOJI.test(base);
   };
-  /** The character before the one at `at`, as the one that a joiner joins: a form selector is looked through, as the emoji "heart on fire" has one before its joiner. */
+  /**
+   * The character before the one at `at`, as the one that a joiner joins: what sits on a character is looked through, a mark that is no virama (the vowel signs and the stress of Arabic, and the form
+   * selector of an emoji: the emoji "heart on fire" has one before its joiner; whether it has a meaning is looked at where it stands) and a skin tone, as the one that is joined is what they sit on.
+   */
   const joined = (at: number): string | undefined => {
-    const one = characters[at - 1];
-    return one !== undefined && FORM_SELECTORS.has(one.codePointAt(0) ?? 0) && selects(at - 1)
-      ? characters[at - 2]
-      : one;
+    for (let index = at - 1; index >= 0; index -= 1) {
+      const one = characters[index];
+      if (one === undefined) return undefined;
+      const sitsOn =
+        SKIN_TONE.test(one) || (MARK.test(one) && !VIRAMAS.has(one.codePointAt(0) ?? 0));
+      if (!sitsOn) return one;
+    }
+    return undefined;
+  };
+  /** Whether the joiner at `at` changes how the text is drawn, which is all that a joiner is for. */
+  const joins = (at: number, code: number): boolean => {
+    const left = joined(at);
+    const right = characters[at + 1];
+    if (!isSeen(left) || !isSeen(right)) return false;
+    if (code === ZERO_WIDTH_JOINER && PICTOGRAPH.test(left) && PICTOGRAPH.test(right)) return true;
+    if (VIRAMAS.has(left.codePointAt(0) ?? 0) && INDIC_LETTER.test(right)) return true;
+    return ARABIC_LETTER.test(left) && ARABIC_LETTER.test(right);
   };
   return characters.some((character, at) => {
     if (!UNSEEN.test(character) || WHITESPACE.has(character)) return false;
     const code = character.codePointAt(0) ?? 0;
-    if (JOINERS.has(code)) return !(isSeen(joined(at)) && isSeen(characters[at + 1]));
+    if (JOINERS.has(code)) return !joins(at, code);
     if (FORM_SELECTORS.has(code)) return !selects(at);
     if (code >= 0xe0100 && code <= 0xe01ef) {
       const base = characters[at - 1];

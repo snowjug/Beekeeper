@@ -362,8 +362,11 @@ architecture is built around "renderers cannot do anything the main process has 
   `too-long-to-show` (a line in the audit log, before anything runs), and the model is told to say it again with a shorter text. The same for a note
   that has a character that is not seen (a zero-width space, a mark that turns the direction of the text, a tag, a soft hyphen): the question shows the text
   with such characters left out, and the note that was kept would have them in it, so it is refused with the code `unseen-text`, and the tool takes no such
-  note at its arguments either. The joiners that writing needs pass where they join (an emoji of a family, the half-space of Persian, the joiner of the letters
-  of Hindi), but the question shows the text without them. A tool says that
+  note at its arguments either. The joiners that writing needs pass only where they change how the text is drawn: between the parts of an emoji of several (a family, a person with a
+  skin tone and a job), after the virama of an Indic script and before a letter of it (the conjunct of Hindi, or none), and between two letters of the Arabic script (joined, or apart: the
+  half-space of Persian); between two letters of Latin, two digits, two ideographs or any other two characters a joiner changes nothing that is drawn and is a character that is not seen
+  like any other (`pay` and `load` with a joiner between them were let through, since both sides are seen, and the question showed `payload`: a model could carry hidden bits in
+  them). The limit is that a joiner between two letters of Arabic that do not join, or after a virama that has nothing to join, still draws as it would without it, and one can carry a bit there; the question shows the text without them. A tool says that
   the detail of a step is all of what it does (`detailIsWhole`, set for `add_note` only); the question of a permission shows no detail, so it
   is asked as it was.
 - **One gate, and questions you can see.** Every step a task takes on your PC passes a single

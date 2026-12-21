@@ -606,6 +606,10 @@ describe('the arguments a model sends', () => {
     for (const hidden of ['\u200b', '\u202e', '\u00ad', '\ufeff', String.fromCodePoint(0xe0041)]) {
       expect(noteOf(`milk${hidden}eggs`).success, JSON.stringify(hidden)).toBe(false);
     }
+    // c-sec 070956 F4 (P1): a joiner between two letters of Latin changes nothing that is drawn, and the question would leave it out.
+    for (const joiner of ['\u200c', '\u200d']) {
+      expect(noteOf(`pay${joiner}load`).success, JSON.stringify(joiner)).toBe(false);
+    }
     const unseen = noteOf('milk\u200beggs');
     expect(unseen.success).toBe(false);
     if (unseen.success) return;

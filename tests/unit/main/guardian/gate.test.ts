@@ -965,6 +965,9 @@ describe('a step that needs the human', () => {
       ['a soft hyphen', 'SECRETWORD meet at the sta\u00adtion'],
       ['a tag character', `SECRETWORD keep ${String.fromCodePoint(0xe0041)} this`],
       ['a joiner at the end', 'SECRETWORD buy milk\u200d'],
+      // c-sec 070956 F4 (P1): both neighbours are seen, and the question leaves the joiner out.
+      ['a joiner between two letters of Latin', 'SECRETWORD pay\u200dload'],
+      ['a non-joiner between two letters of Latin', 'SECRETWORD pay\u200cload'],
     ])(
       'is not asked about, and is not done, when the text has %s: the question would leave it out',
       async (_name, text) => {

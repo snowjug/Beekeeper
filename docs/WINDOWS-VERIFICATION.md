@@ -1542,7 +1542,8 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
    the verdict deny and the code `too-long-to-show`. Write down the longest note that was still asked about (the room is what is left of 600 characters
    under what Guardian itself says in the question), and whether a note of that length was shown to the end. Then ask for a note whose text has a character that cannot be seen
    (copy `a` and `b` with a zero-width space between them from a page that shows one, or ask the model to put one in): the task ends with "...carries text with characters that
-   a question cannot show...", no question appears, nothing is saved, and the audit log has the line with the code `unseen-text`. A note with an emoji of a family (`buy a gift for the
+   a question cannot show...", no question appears, nothing is saved, and the audit log has the line with the code `unseen-text`. The same for a joiner between two letters of Latin (copy `pay` and `load` with a
+   zero-width joiner, U+200D, between them from a page that shows one): it is a character that cannot be seen, and the note is refused. A note with an emoji of a family (`buy a gift for the
 👨‍👩‍👧 family`), or with the Persian `می‌خواهم`, is asked about and saved: write down whether the question showed it as it was saved (the joiners are left out of the question).
 
 ### GU-12: Complete action audit history

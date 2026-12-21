@@ -123,12 +123,58 @@ describe('hasUnseen', () => {
     ['an emoji drawn as text', '\u2764\ufe0e'],
     ['a digit in a keycap', '1\ufe0f\u20e3'],
     ['letters of Persian with a half-space', '\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645'],
+    ['letters of Persian with a half-space after a vowel sign', '\u0645\u064e\u200c\u0645'],
+    ['letters of Arabic that a joiner joins', '\u0628\u200d\u0628'],
     ['letters of Hindi with a joiner after the virama', '\u0915\u094d\u200d\u0937'],
+    ['letters of Hindi with a non-joiner after the virama', '\u0915\u094d\u200c\u0937'],
+    ['letters of Sinhala with a joiner after the virama', '\u0dc1\u0dca\u200d\u0dbb'],
+    ['a person with a skin tone and a job', '\u{1F469}\u{1F3FD}\u200d\u2695\ufe0f'],
+    ['a flag with a joiner', '\u{1F3F3}\ufe0f\u200d\u{1F308}'],
     ['an ideograph with its selector', '\u8fbb\u{E0100}'],
     ['an ideograph with the last selector', '\u8fbb\u{E01EF}'],
   ])('leaves %s alone, which writing needs', (_name, text) => {
     expect(hasUnseen(text)).toBe(false);
     expect(hasUnseen(`note: ${text} and more`)).toBe(false);
+  });
+
+  // c-sec 070956 F4 (P1): a joiner was let through between any two characters that are seen, so `pay` and `load` with one between them were a text that the question shows as `payload` and that was
+  // saved with the joiner in it: a model could carry hidden bits in the joiners between ordinary letters. A joiner is let through where it changes how the text is drawn, and nowhere else.
+  it.each([
+    ['two letters of Latin', 'pay\u200dload'],
+    ['two letters of Latin, as a non-joiner', 'pay\u200cload'],
+    ['two digits', '12\u200d34'],
+    ['two letters with accents', 'caf\u00e9\u200dna\u00efve'],
+    ['two letters of Cyrillic', '\u043f\u0440\u0438\u200d\u0432\u0435\u0442'],
+    ['two ideographs', '\u4f60\u200d\u597d'],
+    ['two letters of Hangul', '\ud55c\u200d\uad6d'],
+    ['two letters of Hindi that no virama joins', '\u0915\u200d\u0937'],
+    ['a vowel sign of Hindi and a letter', '\u0915\u093e\u200d\u0937'],
+    ['a virama of Hindi and a letter of Latin', '\u0915\u094d\u200dx'],
+    ['a letter of Arabic and a letter of Latin', '\u0645\u200cx'],
+    ['a letter of Latin and a letter of Arabic', 'x\u200c\u0645'],
+    ['two emoji, as a non-joiner', '\u{1F468}\u200c\u{1F469}'],
+    ['a letter of Latin and an emoji', 'a\u200d\u{1F469}'],
+    ['an emoji and a letter of Latin', '\u{1F469}\u200da'],
+    ['a skin tone that has no emoji before it and an emoji', 'a\u{1F3FD}\u200d\u{1F469}'],
+  ])(
+    'finds a joiner between %s: it changes nothing that is drawn, and carries a message that no one sees',
+    (_name, text) => {
+      expect(hasUnseen(text)).toBe(true);
+      expect(hasUnseen(`note: ${text} and more`)).toBe(true);
+    },
+  );
+
+  it('finds a joiner or a non-joiner between any two printable characters of ASCII', () => {
+    const found: string[] = [];
+    for (let one = 0x21; one < 0x7f; one += 1) {
+      for (let two = 0x21; two < 0x7f; two += 1) {
+        for (const joiner of ['\u200c', '\u200d']) {
+          const text = `${String.fromCharCode(one)}${joiner}${String.fromCharCode(two)}`;
+          if (!hasUnseen(text)) found.push(text);
+        }
+      }
+    }
+    expect(found).toEqual([]);
   });
 
   it.each([
