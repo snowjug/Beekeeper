@@ -5076,8 +5076,49 @@ describe('the voice system: the answer to the question of a task', () => {
 
       await say(bed, mic, 0, 'open notepad');
 
+      expect(bed.answer).toHaveBeenCalledTimes(1);
       expect(bed.answer).toHaveBeenCalledWith('t1', 3, 'open notepad');
       expect(bed.submit).not.toHaveBeenCalled();
+    },
+  );
+
+  // c-ui 231538 F1 (a duplicate of c-cor 062026 F1, fixed by 1d2a718): what the capture that waited for the download goes on for is the
+  // question, if it is still the one that the bar shows, and nothing else: no request is listened for in its place.
+  it.each(DOWNLOADS)(
+    'does not listen when the download of %s finishes after a stop, though the capture that waited was for a question',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      store().notice?.onAction?.();
+      await settle();
+      bed.hooks.stopListening(false);
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+      expect(store().answering).toBeNull();
+      expect(bed.answer).not.toHaveBeenCalled();
+      expect(bed.submit).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(DOWNLOADS)(
+    'does not listen when the download of %s finishes after the task asked another question: that one is not what was asked to answer',
+    async (_name, make) => {
+      const { bed, finish } = await make();
+      store().upsertTask(QUESTION);
+      await bed.hooks.listenForAnswer('t1', 3);
+      store().notice?.onAction?.();
+      await settle();
+      store().upsertTask({ ...QUESTION, question: 'Which report?', questionId: 4 });
+
+      finish();
+      await settle();
+
+      expect(hoisted.openMic).not.toHaveBeenCalled();
+      expect(store().answering).toBeNull();
     },
   );
 
