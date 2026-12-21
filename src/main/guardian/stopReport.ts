@@ -8,6 +8,7 @@ export const STOP_OPERATIONS = {
   speech: 'speech',
   commands: 'commands',
   memory: 'memory',
+  workflows: 'workflows',
 } as const;
 
 /** Things that were actually cancelled (a confirmation, an answer, a task), not merely asked to stop. */
