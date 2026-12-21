@@ -6,6 +6,7 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import { GuardianSchema } from '@shared/guardian/policy';
 import { isTaskFinished, type TaskView } from '@shared/hive/task';
+import type { RunInput } from '@shared/hive/workflowHistory';
 import { parseWorkflow, workflowDigest, type Workflow } from '@shared/hive/workflow';
 import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
 import { AuditLog } from '@main/guardian/audit';
@@ -17,7 +18,7 @@ import type { StepOutcome, ToolRunner } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import type { ApprovedRun } from '@main/hive/workflows/approvals';
 import { WORKFLOW_ANSWERS } from '@main/hive/workflows/runner';
-import { createFakeLogger } from '../../commands/helpers';
+import { createFakeLogger, loggedText } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
 
@@ -73,6 +74,7 @@ function setup(
     runTool?: ToolRunner;
     digestOf?: (workflow: Workflow) => string;
     maxMillis?: number;
+    recording?: () => ((run: RunInput) => void) | null;
   } = {},
 ) {
   const clock = { now: 5_000_000 };
@@ -107,11 +109,12 @@ function setup(
     });
   const runTool = vi.fn(options.runTool ?? holding);
   const memory = vi.fn(() => undefined);
+  const logger = createFakeLogger();
   let counter = 0;
   const manager = new TaskManager({
     gate: guardian,
     planner: { model, toolbox: new Toolbox([]), runTool, newId: () => `id-${(counter += 1)}` },
-    logger: createFakeLogger(),
+    logger,
     prompt: () => 'SYSTEM',
     budget: () =>
       options.maxMillis === undefined
@@ -126,6 +129,7 @@ function setup(
           workflows: {
             digestOf:
               options.digestOf ?? ((workflow: Workflow) => workflowDigest(workflow, sha256)),
+            ...(options.recording === undefined ? {} : { recording: options.recording }),
           },
         }),
   });
@@ -148,6 +152,7 @@ function setup(
     approvals,
     session,
     clock,
+    logger,
   };
 }
 
@@ -461,5 +466,162 @@ describe('the manager that has run a workflow', () => {
     heldAt(0).release();
     await manager.idle();
     expect(manager.start('   ')).toMatchObject({ ok: false, reason: 'empty' });
+  });
+});
+
+// Phase 6, P6-C2: a run that is kept in the history hands on, when its card has ended, what the history keeps of it: the ids, the closed words, the times.
+describe('the record of a run for the history', () => {
+  const recorder = () => {
+    const kept: RunInput[] = [];
+    const asked: number[] = [];
+    return {
+      kept,
+      asked,
+      recording: () => {
+        asked.push(1);
+        return (run: RunInput) => {
+          kept.push(run);
+        };
+      },
+    };
+  };
+
+  it('is handed on once when the run is over, with the id of the workflow and its digest, when it began, how long it took, how it ended and how each step went', async () => {
+    const { recording, kept } = recorder();
+    const { manager, heldAt, clock, views } = setup({ recording });
+    const wf = workflowOf(['a', 'b']);
+    const started = manager.startWorkflow(approved(wf, 'w9'));
+    expect(started.ok).toBe(true);
+    await tick();
+    clock.now += 40;
+    heldAt(0).release();
+    await tick();
+    clock.now += 60;
+    heldAt(1).release({ status: 'failed' });
+    await manager.idle();
+    expect(kept).toEqual([
+      {
+        workflowId: 'w9',
+        digest: workflowDigest(wf, sha256),
+        startedAt: 5_000_000,
+        durationMs: 100,
+        ending: 'failed',
+        steps: [
+          { stepId: 'a', result: 'done', durationMs: 40 },
+          { stepId: 'b', result: 'failed', durationMs: 60 },
+        ],
+      },
+    ]);
+    // The card had ended when it was handed on.
+    expect(lastView(views)).toMatchObject({ state: 'failed' });
+  });
+
+  it('is asked for after every check that refuses a run, so that a run that does not begin takes none of the history’s turns', async () => {
+    const { recording, asked, kept } = recorder();
+    const { manager, heldAt, session } = setup({ recording });
+    session.on = true;
+    expect(manager.startWorkflow(approved(workflowOf(['a'])))).toMatchObject({
+      ok: false,
+      reason: 'private',
+    });
+    session.on = false;
+    expect(manager.startWorkflow(approved(workflowOf(['a'])))).toMatchObject({ ok: true });
+    expect(manager.startWorkflow(approved(workflowOf(['a'])))).toMatchObject({
+      ok: false,
+      reason: 'busy',
+    });
+    expect(asked).toHaveLength(1);
+    await tick();
+    heldAt(0).release();
+    await manager.idle();
+    expect(kept).toHaveLength(1);
+  });
+
+  it('is handed on as a run that failed with no step reached when the runner itself failed, and not left out', async () => {
+    const { recording, kept } = recorder();
+    const { manager, views } = setup({
+      recording,
+      digestOf: () => {
+        throw new Error('the digest could not be worked out');
+      },
+    });
+    manager.startWorkflow(approved(workflowOf(['a', 'b'])));
+    await manager.idle();
+    expect(lastView(views)).toMatchObject({ state: 'failed' });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({
+      ending: 'failed',
+      steps: [
+        { stepId: 'a', result: 'not-reached', durationMs: 0 },
+        { stepId: 'b', result: 'not-reached', durationMs: 0 },
+      ],
+    });
+  });
+
+  it('is nothing when the history keeps nothing of the run, and the run goes on as it would', async () => {
+    const { manager, heldAt, views } = setup({ recording: () => null });
+    manager.startWorkflow(approved(workflowOf(['a'])));
+    await tick();
+    heldAt(0).release();
+    await manager.idle();
+    expect(lastView(views)).toMatchObject({ state: 'succeeded' });
+  });
+
+  it('is handed on for a run that was stopped, with the steps that were not reached', async () => {
+    const { recording, kept } = recorder();
+    const { manager, heldAt } = setup({ recording });
+    manager.startWorkflow(approved(workflowOf(['a', 'b', 'c'])));
+    await tick();
+    manager.cancelWorkflow();
+    heldAt(0).release({ status: 'stopped' });
+    await manager.idle();
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({
+      ending: 'stopped',
+      steps: [
+        { stepId: 'a', result: 'stopped' },
+        { stepId: 'b', result: 'not-reached', durationMs: 0 },
+        { stepId: 'c', result: 'not-reached', durationMs: 0 },
+      ],
+    });
+  });
+
+  it('does not let what the history does, or throws, change the run, and says so in the log without what was thrown', async () => {
+    const thrown = 'the history is gone: C:\\Users\\Priya\\history.json';
+    const writing = setup({
+      recording: () => () => {
+        throw new Error(thrown);
+      },
+    });
+    writing.manager.startWorkflow(approved(workflowOf(['a'])));
+    await tick();
+    writing.heldAt(0).release();
+    await writing.manager.idle();
+    expect(lastView(writing.views)).toMatchObject({ state: 'succeeded' });
+    expect(loggedText(writing.logger)).toContain('could not be put in the history');
+    expect(loggedText(writing.logger)).not.toContain('Priya');
+
+    const asking = setup({
+      recording: () => {
+        throw new Error(thrown);
+      },
+    });
+    expect(asking.manager.startWorkflow(approved(workflowOf(['a']))).ok).toBe(true);
+    await tick();
+    asking.heldAt(0).release();
+    await asking.manager.idle();
+    expect(lastView(asking.views)).toMatchObject({ state: 'succeeded' });
+    expect(loggedText(asking.logger)).toContain('could not be put in the history');
+    expect(loggedText(asking.logger)).not.toContain('Priya');
+  });
+
+  it('is nothing of the words of the workflow: no name, no value, no answer of a tool', async () => {
+    const { recording, kept } = recorder();
+    const { manager, heldAt } = setup({ recording });
+    manager.startWorkflow(approved(workflowOf(['a'], 'SECRET-NAME')));
+    await tick();
+    heldAt(0).release({ summary: 'SECRET-ANSWER', observation: 'SECRET-SEEN' });
+    await manager.idle();
+    expect(JSON.stringify(kept)).not.toContain('SECRET');
   });
 });

@@ -21,6 +21,7 @@ import { MAX_LLM_PROVIDERS } from '@shared/ai/settings';
 import { failureForLog } from '@shared/failure';
 import { singleLine } from '@shared/guardian/text';
 import type { Workflow } from '@shared/hive/workflow';
+import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
 import type { ToolCall } from '../../ai/chat';
 import type { GuardTask, TaskInfo } from '../../guardian/gate';
@@ -30,7 +31,7 @@ import { observationOf } from '../tools/observation';
 import type { UserQuestions } from '../tools/ports';
 import type { ApprovedRun } from '../workflows/approvals';
 import type { RecordedCall, TaskRecord } from '../workflows/collect';
-import { runWorkflow } from '../workflows/runner';
+import { runWorkflow, type RunSummary } from '../workflows/runner';
 import {
   runPlan,
   type PlanBudget,
@@ -151,8 +152,15 @@ export interface TaskManagerDeps {
   /**
    * What a run of a workflow needs of the main process: the digest of a workflow (the SHA-256 of its canonical text), worked out again at the start of a run, so that
    * a snapshot that is not the one that was approved does not run. Without it no workflow runs: they are off until they are wired.
+   *
+   * `recording` is asked when a run is admitted, after every check that refuses one, and gives what is to be called when the run is over with its record for the history (how it
+   * ended and how each step went, in the words of closed lists: no word of the workflow), or null when nothing is to be kept of that run (the history is off, or a private session is
+   * on). What either does or throws is of no concern to the run.
    */
-  workflows?: { digestOf: (workflow: Workflow) => string };
+  workflows?: {
+    digestOf: (workflow: Workflow) => string;
+    recording?: () => ((run: RunInput) => void) | null;
+  };
 }
 
 export type StartResult =
@@ -318,6 +326,7 @@ export class TaskManager {
     if (workflows === undefined) return { ok: false, reason: 'unavailable', message: NO_WORKFLOWS };
     if (this.deps.isPrivate()) return { ok: false, reason: 'private', message: PRIVATE_SESSION };
     if (this.active !== null) return { ok: false, reason: 'busy', message: BUSY };
+    const record = this.recordingOf(workflows);
     const view = this.begin(
       {
         kind: 'workflow',
@@ -325,7 +334,7 @@ export class TaskManager {
         shown: singleLine(approved.workflow.name, SHOWN_CHARS),
         audited: `Run of the workflow ${approved.workflowId}`,
       },
-      (run) => this.executeWorkflow(run, approved, workflows),
+      (run) => this.executeWorkflow(run, approved, workflows, record),
     );
     return { ok: true, view };
   }
@@ -638,12 +647,29 @@ export class TaskManager {
     this.endRun(run, result);
   }
 
+  /** What a run of a workflow is to hand its record to when it is over, or null when nothing is kept of it. Asked once, and never a failure. */
+  private recordingOf(
+    workflows: NonNullable<TaskManagerDeps['workflows']>,
+  ): ((run: RunInput) => void) | null {
+    try {
+      return workflows.recording?.() ?? null;
+    } catch (error) {
+      this.deps.logger.error(
+        'A run of a workflow could not be put in the history',
+        failureForLog(error),
+      );
+      return null;
+    }
+  }
+
   private async executeWorkflow(
     run: Run,
     approved: ApprovedRun,
     workflows: NonNullable<TaskManagerDeps['workflows']>,
+    record: ((run: RunInput) => void) | null,
   ): Promise<void> {
     let result: PlanResult;
+    const ended: { summary: RunSummary | null } = { summary: null };
     try {
       result = await runWorkflow(
         approved,
@@ -655,6 +681,10 @@ export class TaskManager {
           logger: this.deps.logger,
           maxMillis: this.deps.budget().maxMillis,
           digestOf: workflows.digestOf,
+          now: this.deps.now,
+          onEnd: (summary) => {
+            ended.summary = summary;
+          },
         },
         this.controlFor(run),
         (event) => this.apply(run, event),
@@ -664,6 +694,43 @@ export class TaskManager {
       result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
     }
     this.endRun(run, result);
+    if (record !== null) this.hand(record, run, approved, ended.summary);
+  }
+
+  /**
+   * The record of a run of a workflow, for the history, handed on when the card has ended: the id of the workflow and its digest, when it began, how long it took (by the clock, a pause
+   * included) and how it ended. A run that the runner did not end well (it threw) is a run that failed, with no step reached.
+   */
+  private hand(
+    record: (run: RunInput) => void,
+    run: Run,
+    approved: ApprovedRun,
+    summary: RunSummary | null,
+  ): void {
+    const { view } = run;
+    const ending = summary?.ending ?? 'failed';
+    const steps =
+      summary?.steps ??
+      approved.workflow.steps.map((step) => ({
+        stepId: step.id,
+        result: 'not-reached' as const,
+        durationMs: 0,
+      }));
+    try {
+      record({
+        workflowId: approved.workflowId,
+        digest: approved.digest,
+        startedAt: view.startedAt,
+        durationMs: Math.max(0, (view.endedAt ?? this.deps.now()) - view.startedAt),
+        ending,
+        steps,
+      });
+    } catch (error) {
+      this.deps.logger.error(
+        'A run of a workflow could not be put in the history',
+        failureForLog(error),
+      );
+    }
   }
 
   /** The end that both kinds of task share: what the audit log is told, and the view. */

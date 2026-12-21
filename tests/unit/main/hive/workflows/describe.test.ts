@@ -39,6 +39,24 @@ describe('what a tool says of a step', () => {
     expect(describe('set_volume', { action: 'get' })).toMatchObject({ risk: 'observe' });
   });
 
+  it('says that "my browser" is the browser that Beekeeper remembers when the step runs, and says nothing of the kind for an app that is named', () => {
+    const describe = describeWith();
+    for (const name of ['my browser', 'My  Default Browser', 'browser']) {
+      expect(describe('open_app', { name })).toMatchObject({
+        detail: 'The browser that Beekeeper remembers for you when it runs',
+      });
+    }
+    expect(describe('open_app', { name: 'edge browser' })).toMatchObject({ detail: null });
+    expect(describe('open_app', { name: 'chrome' })).toMatchObject({ detail: null });
+    expect(describe('open_website', { address: 'github.com' })).toMatchObject({
+      detail: 'https://github.com/',
+    });
+    // Only the step that opens an app: a search for those words is a search.
+    expect(describe('search_web', { query: 'my browser' })).toMatchObject({
+      detail: 'With engine: "bing"',
+    });
+  });
+
   it('says what a tool that takes a time would do at the moment of the run: the clock is the one that it is given', () => {
     const describe = describeWith();
     expect(describe('set_alarm', { at: AHEAD })).toMatchObject({ risk: 'low' });
