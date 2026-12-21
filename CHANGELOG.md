@@ -256,6 +256,38 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Fixed
 
+- What you forgot, or switched off, is not sent to a model afterwards, and that holds for a task that is under way. Forgetting a memory,
+  forgetting all of them, starting afresh, switching Memory off or beginning a private session now holds for the very next request of the
+  task. Before, a model on this PC that was slow to fail could hand the task to a model in the cloud with the memories as they were when the
+  task began, and a memory whose forget was waiting behind another change (a file that an antivirus has open) was still given to the
+  planner. A conversation that holds what a model said of your memories (a question to you, or a call that quotes one) is held to the same:
+  it goes to no model once the memory has moved on, and to a model in the cloud only while **Use my memories when a task is planned in the
+  cloud** is on in Settings > Memory (off until you turn it on). The task then ends with a message that says what to do: use a model on this PC,
+  allow it in Settings > Memory, or ask again.
+- `forget number 1` is about the list that was last shown, and `forget that` about whatever came last (the one thing that was just kept,
+  or the browser that was offered for forgetting): a memory that was kept after the list was shown no longer takes the place of a number,
+  so what you never saw numbered is never the one that is forgotten. A request that you stopped (Esc, "stop") after its write had begun is
+  made whole, as a file is never left half written, and sets nothing for `forget that`: what you were never shown is not what "that" means.
+  A number with no list asks which one. Both are good for five minutes, and no longer once the memory has changed in a way that makes them wrong.
+- **Forget all** in Settings > Memory forgets the list that you confirmed, and nothing else. The page names the list that it shows, and the
+  memory refuses when it is another by the time the request is made (something was kept in the bar, or forgotten, while you were deciding):
+  "The memory changed while you were deciding, so nothing was forgotten. The list is up to date now: forget all again if you still want to."
+- "Remember that ..." says no where it should. "remember that I prefer Edge and open Chrome" (a second request that only names an app) and
+  "can you remember that who is Maya?" (a question put after "that") are refused, and so are "my Wi-Fi key", "my product key" and the other
+  keys of a network, a licence or a machine, which are told as a secret as a password is (a key of a house or a car is not one). "remember
+  that what I prefer is tea" is one fact again, though it begins with a word that asks, and two teachings of a browser that are made at
+  the same moment keep one browser and say which. Opera and Opera GX are two browsers, each kept under its own name: taught after the
+  other, it is a different browser, and Beekeeper asks.
+- On Windows "Forgotten" and "Remembered" are said only when the new file is flushed to the disk as well as renamed into place: Windows cannot
+  flush a folder, so the file that was put in place is flushed after the rename (tried again while a program has it open), and a flush that fails
+  is said to be an outcome that is not known ("I am not sure that was forgotten. Check the list."). What this does not promise: Windows says
+  that the data of a flushed file is on the disk, not that the log of the volume is, and a drive that misreports its cache misreports this
+  too; it was not run on Windows (the check is in `docs/WINDOWS-VERIFICATION.md`, ME-01). A temporary file that a write that was cut off left
+  behind, and that could not be removed because a program had it open, is tried again at every look and at every write until it is gone: it
+  holds an older memory, encrypted with the same key.
+- A memory may be 300 characters, counted as you count them: an emoji, or a rare Chinese character, is one, and no longer two (a text of 200
+  bees was refused as too long to remember). The size of the file is still limited in bytes (256 KiB), which is what holds a memory of many
+  long texts.
 - Reading a window: a box that holds a secret is now told by its name as a person reads it. A character that cannot be seen
   (a variation selector, a grapheme joiner, a filler, a tag, a soft hyphen: every one that Unicode says is to be ignored when
   text is drawn) hidden inside "PIN", "password" or "API key" no longer hides the word, in the name, the id, the help text or

@@ -75,7 +75,18 @@ architecture is built around "renderers cannot do anything the main process has 
   runner asks that setting for every provider that it tries, so turning it off holds for the very next request, and a fallback from a model
   on this PC to one in the cloud is held to it too. A task whose model was given them is treated as one that read text that looks like
   orders: every step of it that changes something asks for your click, the audit log notes that they were given and to whom (never what
-  they say), and the card of the task names a model in the cloud that had them. No other service is sent any of it.
+  they say), and the card of the task names a model in the cloud that had them. No other service is sent any of it. What was forgotten, or
+  switched off, is not used again: the block of memories that a request carries is good only while the memory is as it was when the block
+  was made (a forget, forgetting all, starting afresh, the switch and a private session each change it, and so does a forget that was asked
+  for and still waits for its turn), the runner asks the filter again at the moment that each request is made, and a conversation that holds
+  what a model said of the memories (it is marked with the first block that a model of it was given) goes to no model once that block is not
+  good, a model on this PC included. Forgetting all names the list that you confirmed (a digest of the ids and versions of its memories,
+  no word of them) and is refused when the memory is another list by the time it is asked. On Windows a folder cannot be flushed, so the
+  new file is flushed after the rename, and "kept" and "forgotten" are said after that, and a flush that fails is told as an outcome that
+  is not known; Windows does not promise that the log of an NTFS volume is on the disk when a file is flushed, so a power loss right after
+  "Forgotten" may still bring back the older file on a drive that misreports its cache (not run on Windows, see ME-01 in
+  `docs/WINDOWS-VERIFICATION.md`). A temporary file that a write which was cut off left behind (an older memory, sealed with the same
+  key) is removed at the first look at the memory and tried again at every look and write while a program has it open.
 - **Each window is given only the part of the settings that its page reads.** The settings hold your standing instructions,
   the addresses of the models, the allow-list of Guardian, the place of the weather and your folders, and only the Settings
   window is given all of it. Every other window (the bar, Circle, Capture Studio, the first-run tour and the rest) is given

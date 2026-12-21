@@ -1081,6 +1081,13 @@ removes it.
    again after a restart; a copy of the folder opened by another Windows user is told as a memory that Beekeeper cannot open and the
    files stay as they were; an antivirus or the indexer that holds a file for a moment does not lose or refuse the memory for good;
    a user-data folder in a folder that OneDrive synchronises, or on a network drive, keeps the memory): do each as its text says.
+7. About "Remembered" and "Forgotten" and a power loss: Windows cannot flush a folder, so after the rename Beekeeper flushes the new
+   file itself, and says that something was kept or forgotten only after that; a flush that fails is told as "I am not sure that was
+   forgotten. Check the list." (the page and the bar). A person cannot test a power loss, and Windows does not promise that the log of
+   an NTFS volume is on the disk when a file is flushed, only that the data is. What can be checked is that Windows lets the flush
+   through: the write checks of `npm run verify:windows` go through the real flush, so a check that fails with a message that says "it is
+   not known that it is kept" means that Windows refused it (an antivirus that blocks the file, a volume that does not flush); write down
+   the code that the message gives, and which antivirus is on the PC.
 
 ### ME-02: Remember user preferences and habits
 
@@ -1099,6 +1106,11 @@ by itself are not built. Memory on, and a default browser of Windows that is not
 5. With Chrome as the remembered browser, and both Google Chrome and Chrome Remote Desktop installed, `open my browser` opens Google
    Chrome and never Chrome Remote Desktop. With only Chrome Remote Desktop installed it opens nothing, and the card says that it could
    not find Chrome and tells you to forget it (`what do you remember`) and tell another browser. Write down what the card said.
+6. Opera and Opera GX are two browsers. With both installed, forget any browser that is kept, and say
+   `remember that my browser is Opera GX`: `open my browser` opens Opera GX and not Opera. Then say
+   `remember that my browser is Opera`: the card says "I remember a different browser" and offers **Forget it**, as it does for Chrome
+   after Edge. Press it, say it again, and `open my browser` opens Opera. (Their shortcuts may be called "Opera GX Browser" and "Opera
+   Browser": write down what the Start menu of the PC calls them.)
 
 ### ME-08: Contextual memory retrieval during execution
 
@@ -1119,6 +1131,14 @@ Guardian is on "Ask every time".
    again at once: no line, and no name: the switch holds for the very next request.
 5. Start a private session (GU-14) and ask the same as in 1 with a model on this PC: the memory is read (the card says that it was
    given), nothing is written, and nothing is remembered from the task.
+6. What you forget while a task is under way is not used afterwards. This needs a model on this PC that takes a while to answer (a large
+   model on Ollama, or one that is slow on this PC), and, to see the hand-over, a key for a model in the cloud with **Keep questions on this
+   PC** off and **Use my memories when a task is planned in the cloud** on. Ask as in 1; while the model on this PC is still working,
+   open Settings > Memory and press **Forget** on the memory. Whatever the task does next is done without the name: if the model on this
+   PC fails and the model in the cloud takes over, the request that it gets does not have the name and the card does not say that the
+   memories were sent to it; and if the conversation had held the name (the model asked you "should I write to Maya?"), the task ends
+   with "This task has used your memories, and they may not go to this model now ...". The window is the time that the model takes: the
+   tests make the race, and a person can only widen it. Write down what the card said.
 
 ### ME-11: Delete or forget specific information
 
@@ -1134,6 +1154,15 @@ Guardian is on "Ask every time".
 5. Quit and start Beekeeper again: what you forgot is still gone, and the time of `memory.bin` changed at each forget.
 6. If Beekeeper says that it cannot open its memory (another Windows user, a damaged file), **Start fresh** asks first, and
    afterwards the old files are next to it as `memory.<date>.old`: Beekeeper never deletes them.
+7. A number is a number of the list that you were shown. Say `remember that my cat is called Mo` and `remember that my dog is called Bo`,
+   `what do you remember` (Bo is 1 and Mo is 2), then `remember that my rabbit is called Pip`, and then `forget number 1`: the card says
+   "Forgotten" and the list that you ask for next has Pip and Mo; Bo is gone, and Pip, which you never saw numbered, is still there.
+   Then say `remember that my hamster is called Ted` and `forget that`: Ted is forgotten, and not something older.
+8. **Forget all** in Settings forgets the list that it shows. With the page open, say `remember that my fish is called Finn` in the bar:
+   the list in Settings gains it at once, and **Forget all** asks about one more thing than before. A request whose list is not the one
+   that was confirmed (the memory changed between the question and the answer) is refused with "The memory changed while you were
+   deciding, so nothing was forgotten. The list is up to date now: forget all again if you still want to." The window of that race is
+   the time between a change and the page being told of it, which a person cannot make on purpose: the tests make it.
 
 ### ME-12: Temporary conversations without memory retention
 

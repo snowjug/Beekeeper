@@ -34,7 +34,12 @@ back (Beekeeper says "Remembered", and the bar shows the words on its card). A p
 read-only mode keeps Beekeeper from changing the memory by words (Settings can still forget). The channels to the memory (list, forget one
 thing, forget all of it, start afresh) are open to the Settings window only; every other window has only the words that you say to
 Beekeeper, and "forget everything" is not done from the bar. Forgetting replaces the file at once; as for any file on a disk,
-Windows or a backup may keep older copies of the bytes, which are encrypted.
+Windows or a backup may keep older copies of the bytes, which are encrypted. What you forget, or switch off, is not given to a model
+afterwards: not to the next request of a task that is under way, and not to a model in the cloud that takes over from one on this PC.
+On Windows Beekeeper says that something was kept or forgotten only after the new file was flushed to the disk as well, and that is the
+most that a program can do: a drive that misreports its cache can still bring back the older file after a power loss. A temporary
+file that a write which was cut off left behind holds an older version of the memory, encrypted with the same key: it is removed
+when Beekeeper next looks at the memory, and tried again at every write while a program has it open.
 
 Your voice is processed **on this PC** by the on-device Whisper recognizer (or the small Vosk model if you chose it), and
 replies are spoken by the on-device voice. Audio is not recorded to disk, and neither recognised text from dictation nor
