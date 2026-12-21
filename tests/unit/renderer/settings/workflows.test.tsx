@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Param } from '@shared/hive/workflow';
 import type { WorkflowItem, WorkflowRunAnswer, WorkflowsView } from '@shared/hive/workflowPage';
 import { WorkflowsSection } from '@renderer/settings/sections/WorkflowsSection';
+import { KEEP_WORDS } from '@renderer/assistant/cards/tasks';
 import { RUN_REFUSAL_WORDS, STORE_STATE_WORDS } from '@renderer/settings/lib/workflows';
 import {
   clearToasts,
@@ -198,6 +199,17 @@ describe('Workflows page: the list', () => {
       h.stop();
     },
   );
+
+  // c-wire 151215 F1 [P1]: the card said, for a list that is full, "Delete one in Settings > Workflows first", and the page has no control that deletes. The words follow what the page has.
+  it('has no control that deletes a workflow, and the card that says that the list is full sends the user to the folder and not to a control that is not here', async () => {
+    const h = await mount({ main: view({ workflows: [workflow(1), workflow(2)] }) });
+    expect(await screen.findByText('Workflow 1')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /delete|remove|clear/i })).toBeNull();
+    expect(KEEP_WORDS.full).not.toMatch(/delete one in settings/i);
+    expect(KEEP_WORDS.full).toContain('cannot delete one yet');
+    expect(KEEP_WORDS.full).toContain('%APPDATA%\\Beekeeper\\workflows');
+    h.stop();
+  });
 
   it('says that a private session is on, and does not let a workflow be run in it', async () => {
     const h = await mount({ main: view({ private: true, workflows: [workflow(1)] }) });
