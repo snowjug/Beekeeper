@@ -26,6 +26,9 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   startup: 'the programs that start with Windows',
   services: 'the services of Windows',
   background: 'where the programs in the background run from',
+  activity: 'how busy the drives and the graphics processor are',
+  'drive-activity': 'how busy the drives are',
+  gpu: 'the graphics processor',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
@@ -246,12 +249,12 @@ export function describeNoCheck(reason: 'off' | 'stopped' | 'internet-off'): str
 }
 
 /**
- * What a check of the startup entries did not read, for the model that tells the user: the scheduled tasks and the services that start with Windows, the apps of the Microsoft Store that
- * start with it (the new Teams is one), the entries that a policy sets, and the entries of other accounts. Said at the end of the check, so that a model does not say that nothing starts
- * with Windows, or that a program cannot start, on what is a part of the places that Windows has.
+ * What a check of the startup entries did not read, for the model that tells the user: the scheduled tasks and the services that start with Windows, the entries that a policy sets, and the
+ * entries of other accounts. Said at the end of the check, so that a model does not say that nothing starts with Windows, or that a program cannot start, on what is a part of the places
+ * that Windows has.
  */
 export function describeNotReadStartup(): string {
-  return 'Not read by this check: scheduled tasks and services that start with Windows, apps of the Microsoft Store that start with it, entries that a policy sets, and the entries of other accounts. Only the startup lists of this account and of all accounts and the two Startup folders were read, and of each entry only its name, the program that it starts when that is certain, and whether it is on. A program that is not listed may still start in one of the ways that were not read.';
+  return 'Not read by this check: scheduled tasks and services that start with Windows, entries that a policy sets, and the entries of other accounts. Only the startup lists of this account and of all accounts, the two Startup folders and the startup switches of the apps from the Microsoft Store (as far as Windows has noted them for this account) were read, and of each entry only its name, the program that it starts when that is certain, and whether it is on. A program that is not listed may still start in one of the ways that were not read.';
 }
 
 /**
@@ -309,6 +312,11 @@ export function describeNoReport(
     case 'failed':
       return 'The report could not be written.';
   }
+}
+
+/** A report that was not to be kept and that Windows would not let the doctor remove: said, never taken for nothing saved. */
+export function describeReportStays(name: string): string {
+  return `The report was not to be kept, but Windows would not let me remove it: delete "${name}" in Documents\\Beekeeper\\Reports yourself.`;
 }
 
 /** Why a fix was not carried out, in words that say that nothing was changed. */
@@ -402,6 +410,11 @@ export function describeApplied(fix: AppliedFix): { text: string; note: string }
         : `${title}: done.`;
     lines.push(done);
     note = fix.completion === 'already' ? 'it had already ended' : 'done';
+    if (fix.uncovered === true) {
+      lines.push(
+        'It has more processes than Beekeeper closes at once, so some of them may still be running.',
+      );
+    }
   }
   if (fix.verify !== null) {
     const said = describeVerify(fix.verify);

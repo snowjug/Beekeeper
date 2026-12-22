@@ -83,6 +83,22 @@ describe('Privacy section', () => {
     h.stop();
   });
 
+  it('keeping the last conversation is off, says where it goes, and needs the history to be saved', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(<PrivacySection />, { handlers: { 'assistant:history': history } });
+    const keeping = screen.getByRole('switch', {
+      name: 'Keep the last conversation after a restart',
+    });
+    expect(keeping).not.toBeChecked();
+    expect(screen.getByText(/to your AI model, also one in the cloud/)).toBeInTheDocument();
+    await user.click(keeping);
+    expect(h.inputsOf('settings:update')).toEqual([{ privacy: { keepConversation: true } }]);
+    await user.click(screen.getByRole('switch', { name: 'Save conversation history' }));
+    await waitFor(() => expect(keeping).toBeDisabled());
+    expect(keeping).not.toBeChecked();
+    h.stop();
+  });
+
   it('clearing history needs a second press, then reports how many items went', async () => {
     const user = userEvent.setup();
     const { h } = await mount(<PrivacySection />, {

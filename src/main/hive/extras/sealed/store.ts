@@ -222,6 +222,26 @@ export class SealedStore<T> {
     return this.locked(async () => this.erase(() => true));
   }
 
+  /**
+   * Removes the files of the document, for what must not be left when writing an empty one might fail: `remove` deletes them, the key first, so that what stays cannot
+   * be opened. Made in a private session and while the switch is off, as a purge is; the next look reads the files anew.
+   */
+  destroy(remove: () => void): Promise<SealedResult<void>> {
+    this.invalidations += 1;
+    return this.locked(() => {
+      this.current = null;
+      try {
+        remove();
+      } catch {
+        this.fail('write-failed');
+        return refused('write-failed');
+      }
+      this.problem = null;
+      this.notice();
+      return { ok: true, result: undefined };
+    });
+  }
+
   /** Puts the document with nothing in it in place of the file, when there is a file that holds something. */
   private async erase(mayReplace: () => boolean): Promise<SealedResult<void>> {
     const load = this.known();

@@ -27,6 +27,7 @@ import { registerPaletteHandlers } from './palette/handlers';
 import { createUniversalSearch } from './search/service';
 import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
+import { createClipboardWriting, type WritingDeps } from './clipboard/writing';
 import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
 import { createFocus } from './focus/service';
@@ -79,7 +80,13 @@ export interface HiveToolsDeps {
   summaries?: SummariesPorts;
   /** What the palette of the bar needs (TO-01): the commands, how words would be read, the apps of the PC. Without it nothing is listed while the person types. */
   palette?: PalettePorts;
+  /** What rewriting and translating what was copied needs (TO-05) besides the clipboard's own ports: the models and the audit log. Without it the command says that it is off. */
+  writing?: Pick<WritingDeps, 'models' | 'audit'>;
 }
+
+/** Whether a model in the cloud may be given the words of the user's documents or clipboard: the switch of Settings > Tools, and not "Keep questions on this PC". */
+const cloudTextAllowed = (settings: Settings): boolean =>
+  settings.tools.cloudText && !settings.ai.localOnly;
 
 /** What the palette needs of the program besides the files and workspaces of these tools. */
 export type PalettePorts = Pick<
@@ -104,10 +111,7 @@ function createDocumentSummaries(deps: HiveToolsDeps, ports: SummariesPorts) {
       if (!settings.tools.summaries) return 'off';
       return settings.guardian.fileAccess === 'deny' ? 'denied' : null;
     },
-    cloudAllowed: () => {
-      const settings = deps.settings();
-      return settings.tools.cloudText && !settings.ai.localOnly;
-    },
+    cloudAllowed: () => cloudTextAllowed(deps.settings()),
     readOnly: () => deps.settings().guardian.readOnly,
   });
 }
@@ -288,6 +292,21 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     deps.summaries === undefined ? undefined : createDocumentSummaries(deps, deps.summaries);
   const clipboard =
     deps.clipboard === undefined ? undefined : createClipboard(deps.settings, deps.clipboard);
+  // What was copied is read only when the user asks (its own switch), whether or not the history keeps anything.
+  const writing =
+    deps.writing === undefined || deps.clipboard === undefined
+      ? undefined
+      : createClipboardWriting({
+          ...deps.writing,
+          probe: deps.clipboard.probe,
+          text: deps.clipboard.text,
+          selfPid: deps.clipboard.selfPid,
+          ...(clipboard === undefined ? {} : { history: clipboard }),
+          enabled: () => deps.settings().tools.clipboardAi,
+          cloudAllowed: () => cloudTextAllowed(deps.settings()),
+          readOnly: () => deps.settings().guardian.readOnly,
+          isPrivate: deps.clipboard.isPrivate,
+        });
   const windows =
     deps.windows === undefined
       ? undefined
@@ -405,6 +424,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
         ...(clipboard === undefined ? {} : { clipboard }),
       }),
       ...(clipboard === undefined ? {} : { clipboard }),
+      ...(writing === undefined ? {} : { writing }),
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),
       ...(focus === undefined ? {} : { focus }),
@@ -423,6 +443,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     endPrivateSession() {
       changes?.endPrivateSession();
       summaries?.endPrivateSession();
+      writing?.endPrivateSession();
       windows?.endPrivateSession();
       workspaces?.endPrivateSession();
       palette?.end();

@@ -114,6 +114,21 @@ function Get-StartMs {
   }
 }
 
+# The name of the program of a process id, or $null when it has ended or began after `$Since` (epoch milliseconds): then it is another one that was given the id.
+function Get-ProgramOf {
+  param([int]$Id, [long]$Since)
+  try { $process = [System.Diagnostics.Process]::GetProcessById($Id) } catch { return $null }
+  try {
+    $began = Get-StartMs $process
+    if ($null -ne $began -and $began -gt $Since) { return $null }
+    return $process.ProcessName
+  } catch {
+    return $null
+  } finally {
+    $process.Dispose()
+  }
+}
+
 # Whether a process began at the moment that it was measured at, in epoch milliseconds. A moment that was read twice may differ by one millisecond (Windows says it to
 # the tenth of a microsecond and it is rounded down: the same moment, written twice, is the same to within one), and a process that began at another moment than that
 # is another process, whatever its id. A moment that is not known (Get-StartMs gave null) is no moment that was measured.
@@ -351,6 +366,34 @@ function Get-FirstGateway {
   return $found
 }
 
+# The router of the way that Windows uses to the address (the default route when it was not found or is no IPv4 address), among the gateways of the adapters that are up with an address
+# that a network gave them, by the number of the interface (c-cor 170352 F2). $null when the way goes through none of them (a VPN) or cannot be told: a router is never guessed.
+function Get-RouterOfRoute {
+  param([string]$V4, $Gateways)
+  $destination = if ($V4) { $V4 } else { '0.0.0.0' }
+  $index = Get-BestInterfaceIndex $destination
+  if ($null -eq $index -or -not $Gateways.ContainsKey([int]$index)) { return $null }
+  return $Gateways[[int]$index]
+}
+
+# The interface that the routing table of Windows names for an IPv4 address (GetBestInterface: a look in the table, nothing is sent), or $null.
+function Get-BestInterfaceIndex {
+  param([string]$Address)
+  if (-not (Test-WindowsHere)) { return $null }
+  try {
+    if (-not ('Beekeeper.DoctorRoute' -as [type])) {
+      Add-Type -Namespace Beekeeper -Name DoctorRoute -MemberDefinition '[DllImport("iphlpapi.dll")] public static extern int GetBestInterface(uint destination, out uint index);'
+    }
+    # The address is given in the order of the network, as the bytes of an address are.
+    $destination = [System.BitConverter]::ToUInt32([System.Net.IPAddress]::Parse($Address).GetAddressBytes(), 0)
+    $index = [uint32]0
+    if ([Beekeeper.DoctorRoute]::GetBestInterface($destination, [ref]$index) -ne 0) { return $null }
+    return [int]$index
+  } catch {
+    return $null
+  }
+}
+
 # ---- The internet checks (doctor-network -Probe 1) --------------------------------------------------------------------------------------------------------------------------
 # They ask the router of this PC and ONE address of the internet: the one that Windows itself asks to tell whether it is online. Nothing of the user is in what they ask, and what
 # they print is a word of a closed list and numbers: not an address that answered, not a page. They are made only when the script is called with -Probe 1, which the doctor does
@@ -409,19 +452,25 @@ function Invoke-DnsProbe {
     $task = [System.Net.Dns]::GetHostAddressesAsync($Name)
     if (-not $task.Wait($TimeoutMs)) { return @{ Ok = $false; Json = '{"result":"timeout","ms":null}' } }
     if ($task.Result.Length -eq 0) { return @{ Ok = $false; Json = '{"result":"failed","ms":null}' } }
-    return @{ Ok = $true; Json = '{"result":"ok","ms":' + (ConvertTo-JsonInt $watch.ElapsedMilliseconds) + '}' }
+    $v4 = @($task.Result | Where-Object { [string]$_.AddressFamily -eq 'InterNetwork' })
+    $found = @{ Ok = $true; Json = '{"result":"ok","ms":' + (ConvertTo-JsonInt $watch.ElapsedMilliseconds) + '}'; V4 = $null }
+    if ($v4.Length -gt 0) { $found.V4 = $v4[0].ToString() }
+    return $found
   } catch {
     return @{ Ok = $false; Json = '{"result":"failed","ms":null}' }
   }
 }
 
-# Fetches a small page and says what it was: the page that was expected ("ok"), another page or a redirect ("portal": what a sign-in page of a public network does), an address that
-# could not be reached or answered with an error ("failed"), or "timeout". It follows no redirect, sends no credentials and no cookie, reads at most 256 bytes, and prints no part of
-# the page.
+# Fetches a small page and says what it was: the page that was expected ("ok"), another page, a redirect or "network authentication required" (511) ("portal": what a sign-in page of a
+# public network does), an address that could not be reached or answered with an error ("failed"), or "timeout". It follows no redirect, sends no credentials and no cookie, reads at
+# most 256 bytes, and prints no part of the page. `$TimeoutMs` is for the whole of it, headers and body (c-cor 170352 F1). `$HostName` is the name to ask by when the address of the
+# URL is a number.
 function Invoke-WebProbe {
-  param([string]$Url, [string]$Expected, [int]$TimeoutMs = 5000)
+  param([string]$Url, [string]$Expected, [int]$TimeoutMs = 5000, [string]$HostName = '')
   $watch = [System.Diagnostics.Stopwatch]::StartNew()
   $response = $null
+  $request = $null
+  $late = '{"result":"timeout","ms":null}'
   try {
     $request = [System.Net.HttpWebRequest]::Create($Url)
     $request.Method = 'GET'
@@ -432,21 +481,27 @@ function Invoke-WebProbe {
     $request.UserAgent = $script:ProbeAgent
     $request.UseDefaultCredentials = $false
     $request.Credentials = $null
+    if ($HostName) { $request.Host = $HostName }
     $task = $request.GetResponseAsync()
-    if (-not $task.Wait($TimeoutMs + 3000)) {
+    if (-not $task.Wait([math]::Max(1, $TimeoutMs - [int]$watch.ElapsedMilliseconds))) {
       $request.Abort()
-      return '{"result":"timeout","ms":null}'
+      return $late
     }
     $response = $task.Result
     $code = [int]$response.StatusCode
     $took = ConvertTo-JsonInt $watch.ElapsedMilliseconds
-    if ($code -ge 300 -and $code -lt 400) { return '{"result":"portal","ms":' + $took + '}' }
+    if (($code -ge 300 -and $code -lt 400) -or $code -eq 511) { return '{"result":"portal","ms":' + $took + '}' }
     if ($code -ne 200) { return '{"result":"failed","ms":null}' }
     $stream = $response.GetResponseStream()
     $buffer = New-Object 'byte[]' 256
     $total = 0
     while ($total -lt 256) {
-      $read = $stream.Read($buffer, $total, 256 - $total)
+      $reading = $stream.ReadAsync($buffer, $total, 256 - $total)
+      if (-not $reading.Wait([math]::Max(1, $TimeoutMs - [int]$watch.ElapsedMilliseconds))) {
+        $request.Abort()
+        return $late
+      }
+      $read = $reading.Result
       if ($read -le 0) { break }
       $total += $read
     }
@@ -457,16 +512,32 @@ function Invoke-WebProbe {
     $inner = $_.Exception
     while ($null -ne $inner.InnerException -and $inner -isnot [System.Net.WebException]) { $inner = $inner.InnerException }
     if ($inner -is [System.Net.WebException]) {
-      if ([string]$inner.Status -eq 'Timeout') { return '{"result":"timeout","ms":null}' }
+      if ([string]$inner.Status -eq 'Timeout') { return $late }
       if ($null -ne $inner.Response) {
         $code = [int]$inner.Response.StatusCode
-        if ($code -ge 300 -and $code -lt 400) { return '{"result":"portal","ms":' + (ConvertTo-JsonInt $watch.ElapsedMilliseconds) + '}' }
+        if (($code -ge 300 -and $code -lt 400) -or $code -eq 511) { return '{"result":"portal","ms":' + (ConvertTo-JsonInt $watch.ElapsedMilliseconds) + '}' }
       }
     }
     return '{"result":"failed","ms":null}'
   } finally {
     if ($null -ne $response) { $response.Close() }
   }
+}
+
+# Whether the URL is asked without a proxy, as far as can be told.
+function Test-NoProxy {
+  param([string]$Url)
+  try { return [System.Net.WebRequest]::DefaultWebProxy.IsBypassed([System.Uri]$Url) } catch { return $false }
+}
+
+# The page that did not come by its name, asked by the IPv4 address that the name was found at (c-win 192342 F3: .NET can wait out a broken IPv6 route and never try IPv4). Only
+# without a proxy (a proxy may refuse a number), and only an answer that the page came, or that another one did, is taken from it.
+function Get-PageByAddress {
+  param([string]$Fetch, [string]$V4)
+  if ($Fetch -match '"result":"(ok|portal)"' -or -not $V4 -or -not (Test-NoProxy $script:ProbeUrl)) { return $Fetch }
+  $again = Invoke-WebProbe $script:ProbeUrl.Replace($script:ProbeHost, $V4) $script:ProbePage 5000 $script:ProbeHost
+  if ($again -match '"result":"(ok|portal)"') { return $again }
+  return $Fetch
 }
 
 # ---- The System log (doctor-events) -----------------------------------------------------------------------------------------------------------------------------------------
@@ -604,10 +675,11 @@ function Read-WatchedEvents {
 
 # ---- What starts with Windows (doctor-startup) ------------------------------------------------------------------------------------------------------------------------------
 # The places that Windows starts programs from when the user signs in, which Task Manager (Startup apps) and Settings (Apps > Startup) show and switch: the Run keys of the registry (of the
-# account, of all accounts, and of all accounts for 32-bit programs) and the two Startup folders (of the account and of all accounts). Each has its own key of approvals
-# (Explorer\StartupApproved\...) where Windows keeps whether the entry is on or off. Nothing else is read: not the scheduled tasks, not the services, not the apps of the Microsoft Store, not
-# the entries that a policy sets, not RunOnce, and not another user's. What is printed of an entry is its name (when that is short), the program that its command starts (the file name, never
-# a path, an argument or the command), and whether it is on: what a command says is data that someone else wrote and may hold a path, a user name or a secret.
+# account, of all accounts, and of all accounts for 32-bit programs), the two Startup folders (of the account and of all accounts), and the startup switches of the apps from the Microsoft
+# Store (`packaged`: a key for each startup task of a package, with its state). Each Run key and folder has its own key of approvals (Explorer\StartupApproved\...) where Windows keeps whether
+# the entry is on or off. Nothing else is read: not the scheduled tasks, not the services, not the entries that a policy sets, not RunOnce, and not another user's. What is printed of an entry
+# is its name (when that is short), the program that its command starts (the file name, never a path, an argument or the command), and whether it is on: what a command says is data that
+# someone else wrote and may hold a path, a user name or a secret.
 #
 # The table is held to the closed list of the doctor (STARTUP_SOURCES in src/shared/hive/doctor/readings.ts) by a test. `Hive` and `Path` are Windows' own: nothing that is given to a
 # script ever names a key or a folder (a script of this kind is told which source by the table's `Id` and no more).
@@ -617,7 +689,8 @@ $script:StartupSources = @(
   @{ Id = 'run-machine'; Kind = 'run'; Hive = 'LocalMachine'; Path = 'Software\Microsoft\Windows\CurrentVersion\Run'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' },
   @{ Id = 'run-machine32'; Kind = 'run'; Hive = 'LocalMachine'; Path = 'Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32' },
   @{ Id = 'folder-user'; Kind = 'folder'; Hive = 'CurrentUser'; Special = 'Startup'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' },
-  @{ Id = 'folder-common'; Kind = 'folder'; Hive = 'LocalMachine'; Special = 'CommonStartup'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
+  @{ Id = 'folder-common'; Kind = 'folder'; Hive = 'LocalMachine'; Special = 'CommonStartup'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' },
+  @{ Id = 'packaged'; Kind = 'packaged'; Hive = 'CurrentUser'; Path = 'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData' }
 )
 
 # The longest command that is looked at, and the longest name that is told: a longer one is no entry that anyone made by hand, and it is read as one that cannot be told.
@@ -761,7 +834,8 @@ function Test-LocalFolder {
 function Get-StartupFolderFiles {
   param([string]$Path, [int]$Max)
   $names = [System.Collections.Generic.List[string]]::new()
-  if ([string]::IsNullOrEmpty($Path)) { return , $names }
+  # Windows has no path for the folder (no profile folder of that kind): it was not read, and is not told as empty (c-cor 015159 F2).
+  if ([string]::IsNullOrEmpty($Path)) { throw [System.IO.IOException]::new('Windows has no path for this folder.') }
   if (-not (Test-LocalFolder $Path)) { throw (New-DeclinedError) }
   try {
     foreach ($file in (Get-FolderFilePaths $Path)) {
@@ -777,12 +851,64 @@ function Get-StartupFolderFiles {
   return , $names
 }
 
+# The startup switches of the apps from the Microsoft Store: under the key of each package, a key for each of its startup tasks with its `State` (2 and 4 on; 0, 1 and 3 off). A package or a
+# task that Windows will not open is left out, and `$script:PackagedRefused` says so. The tests put their own states in its place.
+function Get-PackagedTaskStates {
+  param([string]$Hive, [string]$Path)
+  $script:PackagedRefused = $false
+  $states = [System.Collections.Generic.List[object]]::new()
+  $root = Open-StartupKey $Hive $Path
+  if ($null -eq $root) { return , $states }
+  try { $families = $root.GetSubKeyNames() } finally { $root.Dispose() }
+  foreach ($family in $families) {
+    try {
+      $key = Open-StartupKey $Hive "$Path\$family"
+      if ($null -eq $key) { continue }
+      try { $tasks = $key.GetSubKeyNames() } finally { $key.Dispose() }
+      foreach ($task in $tasks) {
+        $sub = Open-StartupKey $Hive "$Path\$family\$task"
+        if ($null -eq $sub) { continue }
+        try { $value = $sub.GetValue('State') } finally { $sub.Dispose() }
+        if ($value -is [int]) { $states.Add([pscustomobject]@{ Family = [string]$family; State = [int]$value }) }
+      }
+    } catch [System.Security.SecurityException], [System.UnauthorizedAccessException] {
+      $script:PackagedRefused = $true
+    }
+  }
+  return , $states
+}
+
+# The apps from the Microsoft Store that have a startup switch, one entry for each package, by the part of its family name before "_": on when any of its tasks is on. At most `$Max`,
+# the first of them in the order of their names.
+function Read-PackagedStartup {
+  param($Source, [int]$Max)
+  $on = @{}
+  foreach ($task in (Get-PackagedTaskStates ([string]$Source.Hive) ([string]$Source.Path))) {
+    if ($task.State -lt 0 -or $task.State -gt 4) { continue }
+    $name = ([string]$task.Family).Split([char]'_')[0]
+    if ($name.Length -eq 0) { continue }
+    $on[$name] = [bool]$on[$name] -or $task.State -eq 2 -or $task.State -eq 4
+  }
+  $names = [System.Collections.Generic.List[string]]::new()
+  foreach ($name in $on.Keys) { $names.Add([string]$name) }
+  $names.Sort([System.StringComparer]::OrdinalIgnoreCase)
+  $found = [System.Collections.Generic.List[object]]::new()
+  foreach ($name in $names) {
+    if ($found.Count -ge $Max) { break }
+    $state = 'off'
+    if ($on[$name]) { $state = 'on' }
+    $found.Add([pscustomobject]@{ Name = $name; Command = $null; State = $state })
+  }
+  return , $found
+}
+
 # What one source holds, as a list of @{ Name; Command }: for a Run key the name and the command of each value that is text (what Windows runs; a number or bytes it does not run), the
-# command not expanded; for a Startup folder the name of each file, with no command. At most `$Max` entries: the caller asks for one more than it tells, to know that there are more.
-# A key that is not there holds nothing, and one that Windows refuses is an exception. The list is returned as a list (never unrolled). The place that reads the registry and the folders:
-# the tests of this helper put their own entries in its place.
+# command not expanded; for a Startup folder the name of each file, with no command; for the apps from the Microsoft Store as Read-PackagedStartup says. At most `$Max` entries: the caller
+# asks for one more than it tells, to know that there are more. A key that is not there holds nothing, and one that Windows refuses is an exception. The list is returned as a list (never
+# unrolled). The place that reads the registry and the folders: the tests of this helper put their own entries in its place.
 function Read-StartupSource {
   param($Source, [int]$Max)
+  if ($Source.Kind -eq 'packaged') { return , (Read-PackagedStartup $Source $Max) }
   $found = [System.Collections.Generic.List[object]]::new()
   if ($Source.Kind -eq 'folder') {
     $files = Get-StartupFolderFiles (Get-StartupFolderPath ([string]$Source.Special)) $Max
@@ -1189,7 +1315,9 @@ function Get-UnusualRoots {
     $value = '{374DE290-123F-4565-9164-39C4925E467B}'
     $moved = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' -Name $value -ErrorAction Stop).$value
   } catch { $moved = $null }
-  if ($moved -and (& $usable $moved)) { $downloads.Add([string]$moved) }
+  # The value is kept unexpanded ("%USERPROFILE%\OneDrive\Downloads"); a path that names a variable that is not set is left out.
+  if ($moved) { $moved = [System.Environment]::ExpandEnvironmentVariables([string]$moved) }
+  if ($moved -and -not ([string]$moved).Contains('%') -and (& $usable $moved)) { $downloads.Add([string]$moved) }
   if ($profileFolder -and (& $usable ($profileFolder + '\Downloads'))) { $downloads.Add($profileFolder + '\Downloads') }
   return @{ temp = $temp; downloads = $downloads }
 }
@@ -1234,7 +1362,11 @@ function Get-SignatureState {
     [void][System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($Path)
     return 'present'
   } catch {
-    if ($_.Exception.GetBaseException() -is [System.Security.Cryptography.CryptographicException]) { return 'absent' }
+    # Only Windows' own "there is no signature" says so: a file that is gone or cannot be read is unknown (c-adv 120211 F4, c-win 111125 F4).
+    $code = 0
+    try { $code = [int]$_.Exception.GetBaseException().HResult } catch { $code = 0 }
+    # CRYPT_E_NO_MATCH and TRUST_E_NOSIGNATURE
+    if ($code -eq -2146885623 -or $code -eq -2146762496) { return 'absent' }
     return 'unknown'
   }
 }

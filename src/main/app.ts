@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import {
@@ -68,6 +68,7 @@ import { createGuardianCore } from './guardian';
 import { registerGuardianHandlers } from './guardian/handlers';
 import { createApprovalPresenter, declineWhenBarHides } from './guardian/approvalPresenter';
 import { createConfirmationApprovals } from './guardian/approvals';
+import { createWriteApproval } from './workflows/writeApproval';
 import { Guardian } from './guardian/gate';
 import { hideSensitive } from './guardian/mask';
 import { wirePrivateSession } from './guardian/privateEffects';
@@ -85,6 +86,7 @@ import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { summaryAudit } from './hive/tools/files/summaries/auditNotes';
 import { createSummaryModels } from './hive/tools/files/summaries/models';
+import { writingAudit } from './hive/tools/clipboard/writingAudit';
 import { createDoctor } from './doctor';
 import { registerDoctorHandlers } from './doctor/handlers';
 import { createHistoryStore } from './doctor/historyStore';
@@ -92,10 +94,12 @@ import { createLiveSampler } from './doctor/live';
 import { createDoctorMonitor } from './doctor/monitor';
 import { createNoticeStore } from './doctor/noticeStore';
 import { createTrendStore } from './doctor/trendStore';
+import { pruneExpired } from './hive/doctor/recurrence';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
 import { createLearned } from './hive/extras/learned/compose';
+import { createContextKeeper } from './hive/extras/context/compose';
 import { holdQuit, storeAtQuit } from './hive/extras/quit';
 import { kindThrough, withFolderCounting } from './hive/extras/usage/files';
 import { createActiveContext } from './hive/extras/vision/activeContext';
@@ -123,6 +127,7 @@ import { registerDeveloperHandlers } from './hive/developer/handlers';
 import { createProjectReader } from './hive/developer/project';
 import { createDeveloperTools } from './hive/developer/tools';
 import { createPluginFiles } from './hive/plugins/files';
+import { registerPluginHandlers } from './hive/plugins/handlers';
 import { createPluginStore, emptyPins, parsePinsFile, type PinsFile } from './hive/plugins/store';
 import { createPluginTools } from './hive/plugins/tools';
 import { createWindowReader } from './hive/ui/reader';
@@ -253,6 +258,9 @@ export function bootstrap(mainDir: string): AppContext {
     // A mis-heard sentence falls back to a web search: end-to-end runs must never start the
     // developer's own browser.
     shell.openExternal = () => Promise.resolve();
+    // The tests also run on Linux, which has no keyring to seal with: there, and only in a test, the sealed files are
+    // sealed with Electron's own key. Beekeeper itself is a Windows program.
+    if (process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
   }
 
   app.setAppUserModelId(APP_ID);
@@ -693,6 +701,16 @@ export function bootstrap(mainDir: string): AppContext {
   // The Queen needs Guardian, which needs the IPC router: she is built once both exist.
   let queen: Queen | null = null;
 
+  // The last conversation, kept across a restart while "Keep the last conversation after a restart" is on (LV-14), sealed as the memory is. It is made anew after every change of the turns; a private
+  // session, a clear of the history and a switch turned off erase it.
+  const conversationKeeper = createContextKeeper({
+    dir: join(paths.userData, 'context'),
+    secret: safeStorage,
+    enabled: () => settings.get().privacy.saveHistory && settings.get().privacy.keepConversation,
+    isPrivate: () => privateSession.isOn(),
+    turns: () => assistantService.getTurns(),
+    logger,
+  });
   const assistantService: AssistantService = new AssistantService({
     engine: createCommandEngine({ modules: allCommands, logger }),
     // Late-bound: the services (UI bridge) need the assistant service and vice versa.
@@ -719,6 +737,7 @@ export function bootstrap(mainDir: string): AppContext {
       workflows.stoppable() ||
       rollback.list().some((one) => one.state === 'undoing'),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
+    conversationChanged: () => void conversationKeeper.sync(),
     // The bar may show the history (pinned, say), and the dashboard the newest requests, when a task that one started is over: they are told to read it again.
     historyChanged: () => {
       windows.send('assistant', 'assistant:historyChanged', null);
@@ -756,6 +775,14 @@ export function bootstrap(mainDir: string): AppContext {
     forget: () => assistantService.forgetConversation(),
     logger,
   });
+  // A private session that begins erases the kept conversation at once (the end of one forgets the conversation, which erases it too).
+  privateSession.onChange(() => void conversationKeeper.sync());
+  // The last conversation, when it was kept, is there before anything is asked.
+  try {
+    assistantService.restoreTurns(conversationKeeper.restore(history.list(), Date.now()));
+  } catch (error) {
+    logger.warn('The last conversation could not be brought back', failureForLog(error));
+  }
   const services: CommandServices = {
     system,
     weather,
@@ -948,6 +975,15 @@ export function bootstrap(mainDir: string): AppContext {
         assistant,
         send: (card) => windows.send('assistant', 'guardian:approval', { card }),
       }),
+      // A step that writes lines (a file of the project) is confirmed in a window of Windows, over the bar.
+      native: createWriteApproval({
+        confirm: (pages) => workflows.confirm(pages, 'assistant'),
+        abort: () => workflows.abortConfirm(),
+        present: () => {
+          if (!assistant.isVisible()) assistant.show({ listen: false, source: 'api' });
+          assistant.setPinned(true);
+        },
+      }),
     }),
     privateMode: () => privateSession.isOn(),
     protectedPaths: () => protectedRoots,
@@ -1034,9 +1070,13 @@ export function bootstrap(mainDir: string): AppContext {
     secret: safeStorage,
     enabled: () => doctorSwitches(settings.get().doctor).remember,
     isPrivate: () => privateSession.isOn(),
+    changed: () => windows.send('settings', 'doctor:memoryChanged', {}),
     logger,
   });
   privateSession.onChange(() => doctorHistory.modeChanged());
+  // What is older than it is kept is taken out of the file at the start and every few hours, also while the switch is off.
+  void pruneExpired(doctorHistory, Date.now());
+  setInterval(() => void pruneExpired(doctorHistory, Date.now()), 6 * 60 * 60_000).unref();
   // How busy this PC is over time (DO-11), off until "Keep a history of how busy this PC is" is on: ten-minute numbers only, sealed, and nothing of a private session. While it
   // is off, what was kept is removed, also what a run that ended early could not remove.
   const doctorTrends = createTrendStore({
@@ -1061,6 +1101,7 @@ export function bootstrap(mainDir: string): AppContext {
     selfName: basename(process.execPath, '.exe'),
     newId: randomUUID,
     documents: () => app.getPath('documents'),
+    drives: createLazyDrivePort(),
     privateNow: () => privateSession.isOn(),
     mayChange: () => !isGuideOnly(settings.get().guardian),
     history: doctorHistory,
@@ -1120,8 +1161,9 @@ export function bootstrap(mainDir: string): AppContext {
     parse: parsePinsFile,
     logger,
   });
+  const pluginsFolder = join(paths.userData, 'plugins');
   const pluginStore = createPluginStore({
-    files: createPluginFiles(join(paths.userData, 'plugins')),
+    files: createPluginFiles(pluginsFolder),
     pins: pluginPins,
     logger,
   });
@@ -1320,6 +1362,15 @@ export function bootstrap(mainDir: string): AppContext {
       newId: randomUUID,
       isPrivate: () => privateSession.isOn(),
     },
+    // Summarizing, rewriting and translating what was copied (Settings > Tools, off until the user turns it on): the same models as a summary of a document, with the same question before the cloud.
+    writing: {
+      models: createSummaryModels({ chat }),
+      audit: writingAudit({
+        append: (record) => guardianCore.audit().append(record),
+        isPrivate: () => privateSession.isOn(),
+        logger,
+      }),
+    },
   });
   // What the palette looked for and listed is forgotten with the bar, and a stop ends what it is opening.
   assistant.onVisibility((visible) => {
@@ -1466,6 +1517,19 @@ export function bootstrap(mainDir: string): AppContext {
     pickFolder: createFolderPicker(() => windows.get('settings')),
     notSaved: NOT_SAVED,
   });
+  registerPluginHandlers({
+    router,
+    store: pluginStore,
+    folder: pluginsFolder,
+    enabled: () => settings.get().ai.agentPlugins,
+    confirm: (pages) => workflows.confirm(pages, 'settings'),
+    saved: () => pluginPins.flush(),
+    openFolder: async () => {
+      await mkdir(pluginsFolder, { recursive: true });
+      return (await shell.openPath(pluginsFolder)) === '';
+    },
+    notSaved: NOT_SAVED,
+  });
   // The tray shows that a task is working the screen (GU-02), beside what the card of the task says, and has an item that stops it.
   queen.manager.onChange(trackScreenUse((inUse) => tray.setScreenInUse(inUse)));
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
@@ -1567,6 +1631,16 @@ export function bootstrap(mainDir: string): AppContext {
       // A request that is under way is not saved to the history across a switch that was turned off and on again (c-sec 024705 F1).
       assistantService.historySwitched();
     }
+    // The keeping of the last conversation (LV-14) and the history that it needs: turned off, what was kept is erased and what was brought back is dropped.
+    if (
+      next.privacy.saveHistory !== previous.privacy.saveHistory ||
+      next.privacy.keepConversation !== previous.privacy.keepConversation
+    ) {
+      if (!(next.privacy.saveHistory && next.privacy.keepConversation)) {
+        assistantService.forgetRestored();
+      }
+      void conversationKeeper.sync();
+    }
     // The switch of the pointing out in the bar (ME-14): what was offered is not what the user turned on, or off.
     if (next.memory.suggestions !== previous.memory.suggestions) learned.suggest.switched();
     // What may be told of the program that was in front (VI-12) changed: what was noted before is not told, also after a switch that was turned off and on again.
@@ -1614,6 +1688,13 @@ export function bootstrap(mainDir: string): AppContext {
     // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
     if (previous.doctor.internetChecks && !next.doctor.internetChecks)
       doctor.service.stopInternet();
+    // Never for what runs on this PC: what is under way stops, and what was read is let go, so that no model is given it (c-sec 105748 F1).
+    if (
+      previous.guardian.diagnosticsAccess !== 'deny' &&
+      next.guardian.diagnosticsAccess === 'deny'
+    ) {
+      doctor.service.revoke();
+    }
     // The notices or the history of the doctor turned, or the permission for what runs on this PC did: what is under way is worthless, and it begins again or stops.
     const trendsWere = doctorSwitches(previous.doctor).history;
     const trendsAre = doctorSwitches(next.doctor).history;
@@ -1725,11 +1806,20 @@ export function bootstrap(mainDir: string): AppContext {
     flush: flushStores,
     logger,
   });
+  const queenTasks = {
+    active: () => {
+      const status = queen?.manager.status() ?? null;
+      return status !== null && isTaskStatusActive(status);
+    },
+    idle: () => queen?.manager.idle() ?? Promise.resolve(),
+  };
   app.on('before-quit', (event) => {
     if (leaving) return;
     leaving = true;
     // Nothing started on the user's behalf may outlive the app.
     stop.trigger('shutdown');
+    // An erase of the kept conversation that failed (another program held its files) is tried once more, and waited for.
+    conversationKeeper.settle();
     // The program is asked to stop and is waited for (at the most a moment), so that it lets go of a key that it holds: once the
     // app is gone nothing can do that for it. After it, and for a moment at the most, what the sealed documents still hold back is written out, and so is the record of the task that the
     // stop above ends (it is asked for a moment after the stop).
@@ -1737,13 +1827,13 @@ export function bootstrap(mainDir: string): AppContext {
       holdQuit({
         engine: (quit) => holdQuitForEngine(screenEngine, quit, logger),
         stores: [
-          storeAtQuit(learned, {
-            active: () => {
-              const status = queen?.manager.status() ?? null;
-              return status !== null && isTaskStatusActive(status);
-            },
-            idle: () => queen?.manager.idle() ?? Promise.resolve(),
-          }),
+          conversationKeeper,
+          storeAtQuit(learned, queenTasks),
+          // What the doctor remembers of a task is written when the task ends, which the stop above brings about.
+          storeAtQuit(
+            { busy: () => doctorHistory.busy, idle: () => doctorHistory.idle() },
+            queenTasks,
+          ),
         ],
         quit: () => app.quit(),
         logger,

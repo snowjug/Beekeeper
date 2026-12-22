@@ -29,7 +29,8 @@ import {
   type ClearTimer,
   type SetTimer,
 } from '../services/timers';
-import { Confirmer, type ConfirmPort } from './confirmer';
+import type { ConfirmPage } from './confirmation';
+import { Confirmer, type Confirmed, type ConfirmOwner, type ConfirmPort } from './confirmer';
 import { createDiskWorkflowFiles, pauseSync } from './diskFiles';
 import type { DraftModel } from './draft';
 import { WorkflowFile } from './file';
@@ -128,6 +129,13 @@ export interface Workflows {
   dispose: () => void;
   /** Whether a window of the workflows is open now, or what a run changed is being put back, which a stop would end: the assistant does not give "forget that" to the memory while one is. It needs no `attach`. */
   stoppable: () => boolean;
+  /**
+   * The one native window of the app, for what else is confirmed in it (a plug-in, AG-17; lines that a task would write, AG-07): a stop, a private session or the switch of the workflows closes it,
+   * and its answer is then a no.
+   */
+  confirm: (pages: readonly ConfirmPage[], owner: ConfirmOwner) => Promise<Confirmed>;
+  /** Closes the window that is open, whose answer is then a no. */
+  abortConfirm: () => void;
   /** What was said or typed is the phrase of a workflow (LE-06): its window is opened, and what that came to is told. Null when the words are no phrase, and until `attach`. */
   askByPhrase: (said: string) => WorkflowAsk | null;
 }
@@ -317,6 +325,10 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
     },
     stoppable: () =>
       confirmer.busy || (service?.puttingBack() ?? false) || (service?.isDrafting() ?? false),
+    confirm: (pages, owner) => confirmer.ask(pages, owner),
+    abortConfirm: () => {
+      confirmer.abort();
+    },
     askByPhrase: (said) => service?.askByPhrase(said) ?? null,
   };
 }

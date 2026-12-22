@@ -51,6 +51,8 @@ export const RULES = [
   'trend-memory',
   'trend-cpu',
   'trend-disk',
+  'disk-busy',
+  'gpu-busy',
 ] as const;
 export type RuleId = (typeof RULES)[number];
 

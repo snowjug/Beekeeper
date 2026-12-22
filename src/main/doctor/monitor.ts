@@ -23,7 +23,7 @@ import {
   type NoticeState,
   type Streaks,
 } from '../hive/doctor/notices';
-import type { Notifier } from '../notifier';
+import type { Notifier, NotifyResult } from '../notifier';
 import { busyBetween, processorTotals, systemDriveOf, type LiveSamplerDeps } from './live';
 import type { TrendStore, TrendTicket } from './trendStore';
 
@@ -161,24 +161,34 @@ export function createDoctorMonitor(deps: MonitorDeps): DoctorMonitor & { look()
     const time = now();
     if (choose(streaks, view.value, time) === null) return;
     // The time is written before the notice is shown: one that could not be remembered would be made again at the next start.
+    let before: NoticeState | undefined;
+    const quiet = (): boolean => deps.locked() || deps.notifier.holding();
     const written = await deps.store.record<NoticeKind | null>(
       (current) => {
         const kind = choose(streaks, current, time);
+        before = current;
         return kind === null
           ? { kind: 'same', result: null }
           : { kind: 'write', next: noted(current, kind, time), result: kind };
       },
       undefined,
-      () => mine === generation && active(),
+      () => mine === generation && active() && !quiet(),
     );
     if (!written.ok || written.result === null) return;
-    shownAt = monotonic();
-    if (mine !== generation || !active() || deps.locked()) return;
-    deps.notifier.notify({
-      ...NOTICE_WORDS[written.result],
-      kind: 'informational',
-      onClick: deps.open,
-    });
+    let outcome: NotifyResult = 'held';
+    if (mine === generation && active() && !quiet()) {
+      outcome = deps.notifier.notify({
+        ...NOTICE_WORDS[written.result],
+        kind: 'informational',
+        onClick: deps.open,
+      });
+    }
+    // One that was not shown does not count (c-adv 120211 F3, c-cor 105851 F1): the time is taken back, and it may be said later. A PC that cannot show it is not asked again today.
+    if (outcome !== 'held') shownAt = monotonic();
+    const previous = before;
+    if (outcome !== 'shown' && previous !== undefined) {
+      await deps.store.record<void>(() => ({ kind: 'write', next: previous, result: undefined }));
+    }
   };
 
   const look = async (): Promise<void> => {

@@ -55,7 +55,7 @@ describe('a slow PC: evidence, an approved fix and a verified result', () => {
   it('reads the PC, says what is wrong and why, and offers the fix with what led to it', async () => {
     const s = setup();
     const diagnosis = await diagnosed(s);
-    expect(s.world.reads).toEqual(['health', 'programs']);
+    expect(s.world.reads).toEqual(['health', 'programs', 'activity']);
     expect(diagnosis.id).toBe('d1');
     expect(diagnosis.takenAt).toBe(START);
     expect(diagnosis.gaps).toEqual([]);
@@ -113,7 +113,7 @@ describe('a slow PC: evidence, an approved fix and a verified result', () => {
     ]);
     expect(s.sleeps).toEqual([THRESHOLDS.settleMs]);
     // The second reading of the health came after the wait, from the PC as it was left.
-    expect(s.world.reads).toEqual(['health', 'programs', 'health']);
+    expect(s.world.reads).toEqual(['health', 'programs', 'activity', 'health']);
     expect(s.world.world.programs.map((one) => one.name)).toEqual(['Code', 'MsMpEng']);
     expect(fix).toMatchObject({
       completion: 'confirmed',
@@ -195,7 +195,7 @@ describe('a slow PC: evidence, an approved fix and a verified result', () => {
     expect(s.world.world.programs.map((one) => one.name)).toContain('chrome');
     // No wait and no measurement for a change that did not happen.
     expect(s.sleeps).toEqual([]);
-    expect(s.world.reads).toEqual(['health', 'programs']);
+    expect(s.world.reads).toEqual(['health', 'programs', 'activity']);
   });
 });
 

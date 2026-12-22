@@ -10,6 +10,7 @@ import {
   type Win32Placer,
   type WindowPlacerOptions,
 } from '@main/system/windowPlacer';
+import { isOffLimits } from '@shared/guardian/policy';
 import type { Rect } from '@shared/hive/tools/windows/types';
 import { FakeBarWindow } from '../../support/fakeBarWindow';
 import { FULL, listed } from '../hive/tools/windows/support';
@@ -92,6 +93,8 @@ interface FakeWindow {
   exStyle?: number;
   /** The handle of the window that owns it (a dialog has its owner): absent, none. */
   owner?: number;
+  /** Its caption: absent, one that says nothing of it. */
+  title?: string;
   /** The least size that it takes: it is given more than it is asked for, when it is asked for less. */
   minWidth: number;
   minHeight: number;
@@ -522,6 +525,15 @@ class FakeDesktop implements Win32Placer {
     window.props ??= new Map();
     window.props.set(name.toString('utf16le'), data);
     return 1;
+  };
+
+  getWindowTextW = (handle: number, text: Buffer, max: number): number => {
+    this.enter('getWindowTextW');
+    const window = this.windows.get(handle);
+    if (window === undefined) return 0;
+    const written = (window.title ?? 'A window').slice(0, max - 1);
+    text.write(written, 0, 'utf16le');
+    return written.length;
   };
 
   removePropW = (handle: number, name: Buffer): number => {
@@ -2607,12 +2619,13 @@ describe('the placer of this PC', () => {
       ['user32.dll', 'intptr_t GetPropW(intptr_t hWnd, void *lpString)'],
       ['user32.dll', 'int SetPropW(intptr_t hWnd, void *lpString, intptr_t hData)'],
       ['user32.dll', 'intptr_t RemovePropW(intptr_t hWnd, void *lpString)'],
+      ['user32.dll', 'int GetWindowTextW(intptr_t hWnd, void *lpString, int nMaxCount)'],
       [
         'dwmapi.dll',
         'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
       ],
     ]);
-    expect(Object.keys(functions)).toHaveLength(16);
+    expect(Object.keys(functions)).toHaveLength(17);
   });
 });
 
@@ -2777,6 +2790,50 @@ describe('a rule that comes while a window is being moved (c-wire 115906 F1)', (
       windows: [{ result: 'restored' }],
     });
     expect((await placer.read(KEY))?.state).toBe('maximized');
+    arranger.dispose();
+  });
+
+  it('tells the caption of a window as it is, cut where the probe cuts it, and nothing that it cannot read', () => {
+    const { desktop, placer } = scene({ window: { title: 'x'.repeat(301) } });
+    expect(placer.titleOf(KEY)).toEqual({ title: 'x'.repeat(300), titleCut: true });
+    const window = desktop.windows.get(HANDLE);
+    Object.assign(window ?? {}, { title: '' });
+    expect(placer.titleOf(KEY)).toBeNull();
+    expect(placer.titleOf({ ...KEY, pid: PID + 1 })).toBeNull();
+  });
+
+  it('holds a rule for a title to the title that the window has when it is changed (c-adv 125109 F1)', async () => {
+    const { desktop, placer } = scene({
+      window: { show: SW_SHOWMAXIMIZED, title: 'Chrome - lunch' },
+    });
+    const arranger = createWindowArranger({
+      probe: {
+        visible: () =>
+          Promise.resolve([
+            listed(KEY.id, 'chrome.exe', undefined, { pid: PID, title: 'Chrome - lunch' }),
+          ]),
+      },
+      placer,
+      monitors: () => [FULL],
+      policy: () => ({ enabled: true, readOnly: false }),
+      selfPid: 1,
+      now: () => 0,
+    });
+    // The tab changes while the window is restored.
+    desktop.onWait = () => {
+      Object.assign(desktop.windows.get(HANDLE) ?? {}, { title: 'Chrome - payroll' });
+    };
+    const rules = [{ app: 'chrome', title: 'payroll', access: 'never' as const }];
+    const outcome = await arranger.arrange(
+      {
+        operation: { kind: 'snap', where: 'left' },
+        subject: { kind: 'apps', names: ['chrome'], byProgram: true },
+      },
+      signal,
+      { mayTouch: (window) => !isOffLimits({ appRules: rules }, window) },
+    );
+    expect(outcome).toMatchObject({ ok: true, windows: [{ result: 'blocked' }] });
+    expect(desktop.positions).toEqual([]);
     arranger.dispose();
   });
 });

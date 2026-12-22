@@ -2,6 +2,7 @@ import type { AnswerCard, Card, CommandResult, ConversationTurn, TaskCard } from
 import { failureForLog } from '@shared/failure';
 import { ACTION_CATALOG } from '@shared/guardian/actions';
 import { inSeveralSteps } from '@shared/hive/intent';
+import { CONTEXT_KEEP_MS } from '@shared/hive/extras/context';
 import { isTaskStatusActive, taskCardOf, type TaskView } from '@shared/hive/task';
 import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
@@ -91,6 +92,8 @@ export interface AssistantServiceDeps {
    */
   memory?: MemoryPort | null;
   emitStream: (event: StreamEvent) => void;
+  /** The turns of the conversation changed: whoever keeps them for after a restart is told (LV-14). */
+  conversationChanged?: () => void;
   /** The saved requests were changed by the service itself (a task that a request started is over): the bar, which may show them, is told. */
   historyChanged?: () => void;
   /** A private session is on: nothing that is asked is saved. Default: never. */
@@ -270,7 +273,27 @@ export class AssistantService {
   }
 
   getTurns(): readonly ConversationTurn[] {
+    this.dropStaleRestored((this.deps.now ?? (() => new Date()))().getTime());
     return this.turns;
+  }
+
+  /** Brings back the turns of the last conversation (LV-14), at the start of the program and before anything was asked. */
+  restoreTurns(turns: readonly ConversationTurn[]): void {
+    if (this.turns.length === 0 && this.generation === 0) this.turns = turns.slice(-MAX_TURNS);
+  }
+
+  /** The keeping of the conversation was switched off (LV-14): what was brought back goes, and nothing that is here is kept any more. */
+  forgetRestored(): void {
+    this.turns = this.turns
+      .filter((turn) => turn.restored !== true)
+      .map((turn) => (turn.keep === true ? { ...turn, keep: false } : turn));
+  }
+
+  /** A restored turn is used for 30 minutes after its request, and not by a clock that moved back before it. */
+  private dropStaleRestored(now: number): void {
+    this.turns = this.turns.filter(
+      (turn) => turn.restored !== true || (now >= turn.at && now - turn.at <= CONTEXT_KEEP_MS),
+    );
   }
 
   /**
@@ -281,6 +304,7 @@ export class AssistantService {
     this.generation += 1;
     this.turns = [];
     this.last = null;
+    this.deps.conversationChanged?.();
   }
 
   /**
@@ -301,7 +325,10 @@ export class AssistantService {
       (turn) => turn.historyId === undefined || !going.has(turn.historyId),
     );
     const dropped = this.turns.length - kept.length;
-    if (dropped > 0) this.turns = kept;
+    if (dropped > 0) {
+      this.turns = kept;
+      this.deps.conversationChanged?.();
+    }
     return dropped;
   }
 
@@ -407,6 +434,7 @@ export class AssistantService {
 
   async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<SubmitResult> {
     const now = (this.deps.now ?? (() => new Date()))();
+    this.dropStaleRestored(now.getTime());
     const settings = this.deps.getSettings();
     // Read-only mode is looked at when the request is made, and again at each call of the command that changes
     // something: a command can take a while, and the mode can be switched on in that time.
@@ -507,6 +535,11 @@ export class AssistantService {
     if (saved !== null && task !== undefined) {
       this.taskRows.started(task.id, { id: saved.id, generation, epoch: historyEpoch });
     }
+    // Kept for after a restart only when the switch was on when the request was made, and is on now.
+    const keep =
+      saved !== null &&
+      settings.privacy.keepConversation &&
+      this.deps.getSettings().privacy.keepConversation;
     const turn: ConversationTurn = {
       id: this.deps.newId(),
       at: now.getTime(),
@@ -516,6 +549,7 @@ export class AssistantService {
       ...(result.context ? { context: result.context } : {}),
       // So that the user who deletes the row of this request from the history takes it out of the context as well (`forgetHistory`).
       ...(saved === null ? {} : { historyId: saved.id }),
+      ...(keep ? { keep: true } : {}),
     };
     // The answer that is being written belongs to this request, and so to its row.
     const row = saved === null ? null : saved.id;
@@ -525,6 +559,7 @@ export class AssistantService {
     }
     if (current) {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
+      this.deps.conversationChanged?.();
       const answer = answerTextOf(result.cards);
       if (answer) {
         this.last = { text: answer, owner: { row, withdrawn: false } };

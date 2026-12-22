@@ -115,6 +115,18 @@ describe('app.ts puts the PC doctor in', () => {
     ]);
   });
 
+  it('lets go of what it read, and stops what is under way, when Guardian is set to Never for what runs on this PC', () => {
+    const [change] = callbacksOf('settings.onChange');
+    if (change === undefined) throw new Error('nothing is told of a change of the settings');
+    const found = conditions(change).filter(([, statement]) =>
+      statement.includes('doctor.service.revoke()'),
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]?.[0].replace(/\s+/g, ' ')).toBe(
+      "previous.guardian.diagnosticsAccess !== 'deny' && next.guardian.diagnosticsAccess === 'deny'",
+    );
+  });
+
   it('watches the figures for the notices from the switches and Guardian as they are when it looks, tells the watcher of every change that matters, and stops it at quit', () => {
     const made = givenTo('createDoctorMonitor');
     expect(made).toHaveLength(1);

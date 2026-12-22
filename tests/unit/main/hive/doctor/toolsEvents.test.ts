@@ -216,7 +216,7 @@ describe('what a model may not do with the check of the system log', () => {
     ]);
     await run(built, 'my pc keeps restarting');
     expect(built.approvals.asked.map((asked) => asked.prompt.title)).toEqual([ALLOW_LOOK]);
-    expect(s.world.reads).toEqual(['health', 'programs', 'events']);
+    expect(s.world.reads).toEqual(['health', 'programs', 'activity', 'events']);
     const decisions = built.audit.recent().filter((entry) => entry.type === 'decision');
     expect(decisions.map((entry) => entry.kind)).toEqual(['system.inspect', 'system.inspect']);
   });

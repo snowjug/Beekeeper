@@ -76,6 +76,26 @@ afterEach(() => {
 });
 
 describe('which steps the Guardian Bee looks at', () => {
+  it('is shown the lines that a step would write, as the user is', async () => {
+    const t = setup('risky');
+    const task = t.begin();
+
+    await task.run(
+      {
+        kind: 'file.write',
+        summary: 'Change a file of your project',
+        detail: 'In shop: price.ts',
+        preview: ['- const price = 1;', '+ const price = 0;'],
+        target: { path: 'C:\\code\\shop\\price.ts' },
+      },
+      () => Promise.resolve('done'),
+    );
+
+    expect(t.review.mock.calls[0]?.[0].detail).toBe(
+      'In shop: price.ts\n- const price = 1;\n+ const price = 0;',
+    );
+  });
+
   it('is none of them while it is off or not wired in, which is how it is delivered', async () => {
     for (const mode of ['off', null] as const) {
       const t = setup(mode);

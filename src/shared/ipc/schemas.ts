@@ -18,7 +18,7 @@ import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
 import { developerInvokeSchemas } from './areas/developer.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
-import { doctorInvokeSchemas } from './areas/doctor.contract';
+import { doctorEventSchemas, doctorInvokeSchemas } from './areas/doctor.contract';
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { focusEventSchemas, focusInvokeSchemas } from './areas/focus.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
@@ -28,6 +28,7 @@ import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contr
 import { liveEventSchemas, liveInvokeSchemas } from './areas/live.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { paletteInvokeSchemas } from './areas/palette.contract';
+import { pluginsInvokeSchemas } from './areas/plugins.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
 import { suggestionsInvokeSchemas } from './areas/suggestions.contract';
@@ -136,6 +137,7 @@ export const invokeSchemas = {
   ...paletteInvokeSchemas,
   ...doctorInvokeSchemas,
   ...developerInvokeSchemas,
+  ...pluginsInvokeSchemas,
   ...liveInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
@@ -332,6 +334,7 @@ export const eventSchemas = {
   ...focusEventSchemas,
   ...workspacesEventSchemas,
   ...liveEventSchemas,
+  ...doctorEventSchemas,
   'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),

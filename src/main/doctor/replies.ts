@@ -38,6 +38,7 @@ import {
   STARTUP_STATES,
   UNUSUAL_PLACES,
   type AdapterReading,
+  type ActivityReading,
   type BackgroundReading,
   type CrashGroup,
   type CrashesReading,
@@ -59,6 +60,7 @@ import {
 } from '@shared/hive/doctor/readings';
 import { SERVICES, SERVICE_FAILURES, failureOf, serviceNamed } from '@shared/hive/doctor/services';
 import { normalStopCode } from '@shared/hive/doctor/stopcodes';
+import { packagedApp } from '@shared/hive/doctor/startup';
 import { entryName, programName, startupProgramName } from '@shared/hive/doctor/text';
 import type { CloseOutcome, StartupOffRequest, StartupOutcome } from '../hive/doctor/ports';
 
@@ -230,6 +232,60 @@ export function parseBackground(data: unknown, now: number): Reading<BackgroundR
   };
 }
 
+const ActivityReplySchema = z
+  .object({
+    takenAt: epochMs,
+    windowMs: z.number().int().min(0).max(600_000),
+    disks: z
+      .array(
+        z
+          .object({
+            disk: z.number().int().min(0).max(999),
+            drives: z.array(z.string().regex(/^[A-Z]:$/)).max(26),
+            busyPercent: percent,
+          })
+          .strict(),
+      )
+      .max(32)
+      .nullable(),
+    gpu: z
+      .object({
+        percent,
+        programs: z.array(z.object({ name: z.string().min(1).max(260), percent }).strict()).max(3),
+      })
+      .strict()
+      .nullable(),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+/** How busy the drives and the graphics processor were (DO-02); a program by a name that the doctor tells (a name that is not a plain name is left out). */
+export function parseActivity(data: unknown, now: number): Reading<ActivityReading> {
+  const parsed = ActivityReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('activity');
+  const reply = parsed.data;
+  const gpu =
+    reply.gpu === null
+      ? null
+      : {
+          percent: reply.gpu.percent,
+          programs: reply.gpu.programs.flatMap((row) => {
+            const name = programName(row.name);
+            return name === null ? [] : [{ name, percent: row.percent }];
+          }),
+        };
+  return {
+    status: 'ok',
+    data: {
+      at: stamp(reply.takenAt, now),
+      windowMs: reply.windowMs,
+      disks: reply.disks,
+      gpu,
+      gaps: reply.gaps,
+    },
+  };
+}
+
 const sumKnown = (values: ReadonlyArray<number | null>): number | null => {
   const known = values.flatMap((value) => (value === null ? [] : [value]));
   return known.length === 0 ? null : known.reduce((sum, value) => sum + value, 0);
@@ -268,7 +324,11 @@ function programOf(name: string, rows: readonly ProcessRow[]): ProgramUse {
  * tells, and its processes are left out), the heaviest first, as many as a reading holds. The list holds the biggest users of the processor and then the biggest
  * of the memory, so that what a rule looks for in either is in it.
  */
-export function parsePrograms(data: unknown, now: number): Reading<ProgramReading> {
+export function parsePrograms(
+  data: unknown,
+  now: number,
+  pick?: 'windowless',
+): Reading<ProgramReading> {
   const parsed = ProgramsReplySchema.safeParse(data);
   if (!parsed.success) return invalid('programs');
   const reply = parsed.data;
@@ -282,7 +342,10 @@ export function parsePrograms(data: unknown, now: number): Reading<ProgramReadin
     if (group === undefined) groups.set(key, { name, rows: [row] });
     else group.rows.push(row);
   }
-  const all = [...groups.values()].map(({ name, rows }) => programOf(name, rows));
+  // The background check takes the heaviest of those without a window, not those of them that happen to be among the heaviest of all (c-cor 105851 F2).
+  const all = [...groups.values()]
+    .map(({ name, rows }) => programOf(name, rows))
+    .filter((use) => pick === undefined || (!use.hasWindow && use.unsureWindow !== true));
 
   const byMemory = [...all].sort((a, b) => (b.workingSetBytes ?? 0) - (a.workingSetBytes ?? 0));
   const byCpu = [...all].sort((a, b) => (b.cpuPercent ?? 0) - (a.cpuPercent ?? 0));
@@ -683,7 +746,8 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
     const taken = (count.get(row.source) ?? 0) + 1;
     if (taken > MAX_STARTUP_PER_SOURCE) return invalid('startup');
     count.set(row.source, taken);
-    if (row.program !== null && row.source.startsWith('folder-')) return invalid('startup');
+    // Nothing is made of the command of a file of a Startup folder, and an app from the Microsoft Store has none.
+    if (row.program !== null && !row.source.startsWith('run-')) return invalid('startup');
     // An identity is for an entry of the user's own list that is on, whose program is told and whose name is the one that it is the identity of: anywhere else it is a script that is wrong.
     if (
       row.pin !== null &&
@@ -695,10 +759,17 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
     ) {
       return invalid('startup');
     }
-    const name = entryName(row.name);
+    // An app from the Microsoft Store is told by the name that a person knows it by, from the name of its package.
+    const packaged = row.source === 'packaged' && row.name !== null ? packagedApp(row.name) : null;
+    const name = entryName(packaged === null ? row.name : packaged.label);
     // The script has taken the ending off the program already: the name is held to what it is, as it is (see `startupProgramName`), and an entry whose program is none has no identity,
     // since nothing is ever offered for it.
-    const program = row.program === null ? null : startupProgramName(row.program);
+    const program =
+      packaged !== null
+        ? packaged.program
+        : row.program === null
+          ? null
+          : startupProgramName(row.program);
     if (row.name !== null) {
       // A name that is told is told once for a source: Windows has no two entries of a name that differs only in case.
       const seen = perSource.get(row.source) ?? new Set<string>();

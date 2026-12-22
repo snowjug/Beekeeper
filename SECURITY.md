@@ -211,6 +211,12 @@ architecture is built around "renderers cannot do anything the main process has 
   sent are names and never words, and the words of a search are never sent at all. The words that matched are marked as pieces of the text that React puts in as text (`markWords`: no `innerHTML`, no pattern made of the
   words of the user; a test puts `<img onerror>` in a request). What is limited: what a backup or a
   synchronisation already copied of `history.json` is not reached. Not run on Windows (see ME-03 and ME-09 in `docs/WINDOWS-VERIFICATION.md`).
+- **The kept conversation (LV-14, off by default) holds no words, is made anew from memory, and is brought back only when it says what came last.** With Settings > Privacy > Keep the last conversation after a
+  restart, `userData\context` is a sealed document (the memory's cipher and writes) of history ids, times, command ids and, for the weather, the question, place and day. It is written whole from the turns in memory
+  after every change of them, and erased (the key first, so that what stays cannot be opened; an empty document if it cannot be removed) by a private session, a clear, either switch, a write that fails and a
+  newest turn that may not be kept. At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
+  come from the row, and a row that looks like it holds a secret gives no words. With the switch on those words go to the model of the next question or task, also a cloud one, as they did before the restart; the
+  switch says so. A program that edits `history.json` can change the words of a kept row, which reach a model's context, as editing the standing instructions in `settings.json` already can. (`src/main/hive/extras/context`.)
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
@@ -799,6 +805,12 @@ architecture is built around "renderers cannot do anything the main process has 
   for where its words came from). The audit log says "Read a file of the project", never its name or
   what was searched for. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
+- **A plug-in is a list of addresses, approved in a window of Windows (AG-17).** With **Let tasks use plug-ins** on (Settings > AI, off until you switch it on) a task may call the tools of the plug-ins that you
+  approved: no code of a plug-in runs. A `plugin.json` names at most four public https hosts and, for each tool, one address with places for checked, percent-encoded values; anything else, text that reads like
+  instructions to a model or hidden characters make it unusable. It is approved in the one native window of the app, which shows all of it, and what is approved is its digest: a file that changes is not used until
+  it is approved again, the pins are a file that only the main process writes, and a page names a plug-in by its folder and nothing else. Every request is a `plugin.call` step: Guardian asks with the whole address
+  at every level and refuses it in read-only and suggest-only mode and for a task that was given your memories; the request is made with the checks of a web page that is read (below), and the answer is untrusted
+  data of the web. Removing the approval, or switching plug-ins off, stops what is under way. What it does not do: it cannot vouch for a site: a value of a request goes to it. See [docs/PLUGINS.md](docs/PLUGINS.md).
 - **A task can read a web page, at an address that is shown whole and checked twice (AG-03).** With **Let tasks read web pages** on
   (Settings > AI, off until you switch it on), the tool `fetch_page` reads the words of one page: the Scout Bee has it while the
   bees help, the Queen herself when they are off (so the planner, which has the notes and the memories, does not read from the
@@ -851,8 +863,8 @@ architecture is built around "renderers cannot do anything the main process has 
   what is found is told to the AI model that plans the task) and is
   asked of the gate like any other look. The plain figures of "system info" and "battery" (`system.info`) need none. A change of the
   permission is written to the audit log with the others.
-- **The PC doctor reads numbers, and closes only what it measured.** Its helper scripts (`resources/scripts/doctor-*.ps1`) are ASCII, read the processors and the
-  processes from WMI classes (which are called the same in every language of Windows), and print numbers and, for what they could not read, one word of a closed
+- **The PC doctor reads numbers, and closes only what it measured.** Its helper scripts (`resources/scripts/doctor-*.ps1`) are ASCII, read the processors, the processes, the drives and the engines of the graphics
+  processor from WMI classes (which are called the same in every language of Windows), and print numbers and, for what they could not read, one word of a closed
   list (denied, unavailable, timeout, ...), never the text of an error, which can hold a path or a name. Each reply is held to a strict shape before anything is made
   of it (a field that is not named is refused), and the name of a program is used only when it is a plain name (letters, digits, blanks and a few marks, on one
   line, at most 60 characters, nothing that cannot be seen or that turns the text round). The doctor may do one thing to a program: ask it to close, or, as a second
@@ -888,9 +900,11 @@ architecture is built around "renderers cannot do anything the main process has 
   `www.msftconnecttest.com` through the resolver of the PC, and, only when the name was found, `GET http://www.msftconnecttest.com/connecttest.txt`: the address is written in the
   script and is no parameter (the functions that make the checks take it as a parameter of their own so that the tests can ask a server of the machine, and only the script calls them,
   with its constants, which a test holds to the one address). The request follows no redirect, sends no credentials, no cookie and no referrer, announces itself as "Beekeeper PC doctor
-  (connection check)", is held to five seconds, reads at most 256 bytes and prints none of them: only whether they were the words that the page holds ("ok"), something else or a redirect
+  (connection check)", is held to five seconds for the whole page, reads at most 256 bytes and prints none of them: only whether they were the words that the page holds ("ok"), something else or a redirect
   ("portal", which is what the sign-in page of a public network does), an error ("failed") or too slow ("timeout"). What the helper prints is counts, times and those words: no address that
-  answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own.
+  answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own. The router that is pinged is that of the way that Windows' routing table
+  names for the address that the name was found at (none when it cannot be told, or goes through a VPN). Without a proxy, a page that does not come by its name is asked for once more at the IPv4 address that
+  the name was found at, by the same name, so that a broken IPv6 route does not read as no internet.
 - **The check of the system log counts a short list of events, and says that a log is evidence and no proof.** `resources/scripts/doctor-events.ps1` reads the System log of Windows
   (never the Application log, which any program can write, and never the Security log) with one `Get-WinEvent` query for each id of each provider of a closed table (`src/shared/hive/doctor/events.ts`,
   held to the table that the script has by a test): the records of those ids, at the levels critical, error and warning, in the last 7 days, the newest 1000 of each id (an id that
@@ -918,8 +932,9 @@ architecture is built around "renderers cannot do anything the main process has 
   reading. A source that could not be read is named and never taken for one that is empty, and one with more entries than are read is named as cut (and told "only part of it could be
   read"). The doctor suggests turning off only a program of a small table of consumer programs that the user opens by hand (`src/shared/hive/doctor/startup.ts`: Spotify, Steam, Epic Games
   Launcher, Skype, Zoom, uTorrent, Telegram, Viber), by the program that the entry starts and never by what the entry is called, so a name that an entry gives itself decides nothing; a program
-  that is not in the table is counted and never suggested. It does not read the scheduled tasks, the services, the apps of the Microsoft Store, the entries that a policy sets or the entries of other accounts, and says so at
-  the end of what it tells. **It never makes this PC contact another computer to list a Startup folder:** the text of the folder is asked of Windows without verifying it (`Environment.GetFolderPath` with
+  that is not in the table is counted and never suggested. It does not read the scheduled tasks, the services, the entries that a policy sets or the entries of other accounts, and says so at
+  the end of what it tells. Of the apps from the Microsoft Store it reads only the name of each package and the state of its startup tasks (`HKCU\...\AppModel\SystemAppData`), read only:
+  nothing is changed or offered for them. **It never makes this PC contact another computer to list a Startup folder:** the text of the folder is asked of Windows without verifying it (`Environment.GetFolderPath` with
   `DoNotVerify`: by default it looks for the folder, which for one that is redirected to a share is a call to the server), and the folder is listed only when it is written in full with a drive letter, is on the drive that
   Windows is on (a drive of another letter may be a share, and asking a drive what it is can ask the server) and has no link in its path (a symbolic link may lead to a share). The parts of the path are asked about one by
   one from the drive down and never below a link; a folder that does not pass is not listed and is told as `declined` ("it is kept on another computer or drive, or reached through a link, so it was not looked at"),
@@ -981,9 +996,10 @@ architecture is built around "renderers cannot do anything the main process has 
   program name cannot become Markdown, and never a word of a model. The name is fixed (`Beekeeper report <date> <time>.md`), the folder is `Documents\Beekeeper\Reports`, the file is opened so that it never replaces
   one, and nothing is written when `Beekeeper` or `Reports` there is a link. It is a `file.write` for Guardian (asked, refused in read-only and "Suggest only" mode), is refused in a private session and when the
   doctor is off, is the Queen's alone, and the model is told the folder as Windows shows it and not its full path (which holds the account name). Whether it may still be written is asked again right before the
-  file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now): a no, or a stop while it
-  is written, leaves no file, and only a file that this save made is ever removed. **What this does not promise:** the check for a link and the write are
-  two steps, so software running as the same user that swaps the folder between them is not caught, and a Documents folder that is redirected to OneDrive or a network share puts the file there.
+  file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now, and whether what the text was
+  made of still stands: nothing of it over its time, the doctor not switched off meanwhile, no memory in it forgotten since): a no, or a stop while it is written, leaves no file, and only a file that this save made
+  is ever removed; a file that Windows holds is removed again for about a second, and one that still cannot be is named to the user as left behind. A Documents folder on a network drive (a mapped letter too) or
+  in OneDrive is said in the question. **What this does not promise:** the check for a link and the write are two steps, so software running as the same user that swaps the folder between them is not caught.
 - **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only (the dashboard of Settings
   reads `doctor:live` too, only while the doctor is on). The figures that are
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while
@@ -992,15 +1008,17 @@ architecture is built around "renderers cannot do anything the main process has 
 - **What the doctor remembers is a sealed list of its own rule names, days and, for a fix that helped, a program's name (DO-16, ME-06).** `doctor.remember` (off) writes `%APPDATA%\Beekeeper\doctor-history` with the sealed store that the memory uses (AES-256-GCM, the key
   sealed for the Windows user): for each kind of problem that a task's check found with a warning or worse, the rule's name (a closed list, held by the schema) and the day; no figure, path or word of a model can
   be in it. The one name that can be is that of a program whose closing, approved by the user, was measured to help (the memory or processor figure fell by about what was expected): it is held to the same filter as a
-  name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends, under the store's epoch of the task's
-  first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90
-  days go. A later check says "an earlier check on another day found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
+  name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends (dated by when it was seen), under the store's
+  epoch of the task's first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90 days are taken out of the file at the start, every few hours,
+  when the page is read and when a check uses it. A check that said something out of it is forgotten, and a report loses it, once it is forgotten or switched off. A later check says "an earlier check on another day
+  found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
   running as the same user can read or delete the file as it can the memory's.
 - **The notices of the doctor look only at figures, seldom speak, and keep only when they last did (DO-17).** With "Tell me when something needs attention" on (off by default) the main process reads, once a minute,
   how busy the processors are, the memory in use and the room on the drive of Windows from its own runtime: no helper, no program, no file, no model, nothing sent. Nothing is read in a private session, while Guardian's
   permission for what runs on this PC is Never or while the session is locked, and a look that was under way when a switch or the session changed is thrown away. A notice has fixed words, is silent and of the kind that
   focus mode holds back; it needs a level of a problem in three looks in a row and comes at most once a day and once a week of one kind. Its time is written, sealed (`doctor-notices`, emptied by turning the switch off),
-  before it is shown, and a notice whose time cannot be written is not shown; a damaged file is put aside and counts as a notice just made.
+  before it is shown, and a notice whose time cannot be written is not shown; one that was not shown after all (a lock or focus mode meanwhile) is taken back; a damaged file is put aside and counts as a notice just
+  made.
 - **The history of how busy the PC is holds numbers only, and is read only for a task that may be told (DO-11).** With "Keep a history of how busy this PC is" on (off by default), the same look once a minute is added to
   a ten-minute bucket of means and counts (`doctor-trends`, the sealed store of the memory; no program, file or name; 7 days unless the settings file says otherwise). It is made and read only while the switch is on, no
   private session is and the look was begun under them (an epoch), and turning the switch or the doctor off removes the folder, also at the next start when it could not be removed. A check asks for the privacy of the
@@ -1463,6 +1481,18 @@ architecture is built around "renderers cannot do anything the main process has 
   rules for text that a task read). "Copy number 2 again" puts the text on the clipboard through Electron, which Beekeeper's own process then does not record again; read-only mode refuses it and refuses
   pinning, and does not refuse deleting what Beekeeper kept. What it does not do: it keeps nothing of Windows' own clipboard history (Win+V), it does not encrypt what is in memory (another program of the
   same user can read the memory of any program of the same user, and the clipboard itself), and it does not know what a program meant by a copy that names no format. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): rewriting and translating what was copied (TO-05).** It is off until you turn it on (Settings > Tools > Rewrite and translate what I copied). It is a command of the bar only:
+  no tool of a model or of a task reaches it, and the words have to name the clipboard or an item of the history's list. The copy is read once, when you ask, and only after every question about it is
+  answered (`checkCopySource`, `src/shared/hive/tools/clipboard/writing.ts`): a format that says "do not record", an owner that Windows cannot name (a program that was closed since) and a password manager
+  (by the name of its program) are refused before anything is read. Beekeeper's own copies and those of a terminal are read, since you asked: the rules for apps and the never-touch list are for what
+  Beekeeper does by itself and for tasks, not for this explicit command. A text that looks like a password, a key or a card number, or one word that mixes letters, digits and signs, is given to no model. The
+  number that counts the changes of the clipboard is compared before and after the read, so a copy that changed while it was read is not used. The text goes to one model, as a value of JSON with no tool to
+  use, and no other takes over. **A model in the cloud** needs "Let a cloud model read what you ask about" on and "Keep questions on this PC" off, and a confirmation card that names the model and the
+  amount and shows how the text begins; the switches, read-only mode (a model on this PC answers instead, if there is one), the model and its address, the private session and, for an item of the history,
+  that it is still there are looked at again when it is pressed. The audit log gets the model and the number of characters before anything is sent (nothing is sent when it cannot be written). The answer is
+  shown as plain text (nothing in it can be clicked), says when it holds a web or email address that your text did not, and reaches the clipboard only by Copy or "copy that"; a cut answer cannot be copied,
+  and the history of the bar keeps only that it was done. **What it does not cover:** a model may write what the copied text tells it to, so read an answer before you use it; a secret without a known shape
+  is sent like any text; and a copy that a dictation paste restored is one of Beekeeper's own, so the mark of a password manager on the copy before it is gone. Not yet seen on Windows.
 - **Everyday tools (HiveTools): arranging windows.** It is off until you turn it on (Settings > Tools > Arrange my windows), and the switch is read again by the one service that the bar ends in
   (`src/main/hive/tools/windows/service.ts`), which is also what a task's tool will end in. "This window" is the window that was in front when the bar was opened: it is asked of Windows
   (`GetForegroundWindow`) in the same turn in which the bar is told to show, before it takes its place, only while the switch is on, and kept in memory for ten minutes; a window that cannot be told,
@@ -1480,7 +1510,7 @@ architecture is built around "renderers cannot do anything the main process has 
   when Beekeeper closes, and what a request that was still under way when that happened would have written down is not written down after it; "put my windows back" puts a window back only if it is still where Beekeeper left it (its state and its place, to four pixels), so a window that was moved by somebody else since is not
   moved again. Read-only mode refuses the arrangement and the undo. The words of the answers name programs, never titles. The direct commands of the bar do not apply Guardian's never-touch list or the rules for
   apps (as no direct command does: they are the words of the user); a task arranges windows with the tool `arrange_windows` (`src/main/hive/tools/pcTools.ts`), which names the programs by their files, so that Guardian's never-touch list and the
-  rules for apps are held to them at the question, and again at each window right before it is changed (by its title too; there a Never touch rule also holds when it calls the app as Windows shows it, "Google Chrome", which the question's own check does not), and by the adapter before each call to Windows that changes it, after whatever it waited for (a restore, an earlier try), so that a program set to Never touch after the question is left alone from then on (c-adv 105900 F1, c-wire 115906 F1, c-sec 122618 F1), and asks Guardian for its own step (`window.arrange`, low, asked like any step that changes something); it has no "this window" and no undo, and the moves of one task are put back by one "put my windows
+  rules for apps are held to them at the question, and again at each window right before it is changed (by the title that it has right then, read again, as a tab of a browser may have changed since the windows were listed; a title that cannot be read is not known, and a rule for a title holds; there a Never touch rule also holds when it calls the app as Windows shows it, "Google Chrome", which the question's own check does not), and by the adapter before each call to Windows that changes it, after whatever it waited for (a restore, an earlier try), so that a program set to Never touch after the question is left alone from then on (c-adv 105900 F1, c-wire 115906 F1, c-sec 122618 F1), and asks Guardian for its own step (`window.arrange`, low, asked like any step that changes something); it has no "this window" and no undo, and the moves of one task are put back by one "put my windows
   back". What it does not do: it does not close, focus, type into or click a window, it does not see a window of another desktop or a minimized one (it lists the windows that can be
   seen), and it does not move a window that Windows keeps from being moved. Nothing here has been run on Windows.
 - **Everyday tools (HiveTools): workspaces.** A workspace is a name for at most 8 items that open together: a program (by name, with an optional place for its window), a file (by a full path of a drive) and a web page
@@ -1589,9 +1619,15 @@ architecture is built around "renderers cannot do anything the main process has 
   holds her, the changes that you make to the request reach it, what it spends is spent from the Queen's budget (its tool calls from the same pool, counted with her own against the
   most that a task may call, so that what the bees used is not there for her to use again; its time never past what is
   left of hers) and the time that it waits for you is not the task's. A task that handed a part over keeps nothing for the draft of a workflow, which would leave the part out.
-  What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: a bee
-  does not work the screen yet (no screen tool is in any bee's kit), only the bees that look and change nothing run beside each other (AG-11: a ceiling of "look only" and no screen kit), and a bee's answer is data for the Queen to weigh and not proof
+  What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: no bee
+  works the screen (the Vision Bee looks at it, see below, and has no tool that moves the pointer or types), only the bees that look and change nothing run beside each other (AG-11: a ceiling of "look only" and no screen, look or window kit), and a bee's answer is data for the Queen to weigh and not proof
   that the thing was done.
+- **The Vision Bee looks at the screen, and nothing that it does reaches the pointer (AG-04).** It has the tools of the `window` and `look` kits, under the screen's rules
+  for its own task: the way in first, then what it opens; no picture for a model that cannot be shown one (and the bee is not offered while there is none); nothing while the
+  screen is switched off. One set of drive tools serves the Queen and her bees: each task of a request keeps what it saw in a slot of its own, a look by a bee makes the
+  Queen's earlier one out of date (the engine places every step against the last picture it took), a takeover of the mouse or keyboard reaches every slot and holds the
+  whole task, and the end of the task lets every slot go. It asks for the screen in its own name, and Guardian holds it to looking (a ceiling of "look only", and no kind of
+  step that clicks or types).
 - **The tools of the families reach a bee only through its kits, and the one fix of the PC doctor is the Queen's (AG-06).** The PC doctor and the tools of this PC are families of
   tools that other parts of the app hand to the Queen. A tool is in a bee's hands only when a kit names it (`src/shared/hive/agents/kits.ts`: deny by default, and a test fails
   for a tool that is in no kit, not the planner's own and not listed as the Queen's alone), and the switch of its family is asked at every look-up, in the bee's toolbox as in
@@ -1626,8 +1662,8 @@ architecture is built around "renderers cannot do anything the main process has 
   the same model holds the answers and has the same tools on the internet itself, so a note is not checked against what the bees found (it is scanned for orders, like any text that a model
   writes, and the tool tells the Queen not to put what was found on this PC in the note of a bee that uses the internet).
 - **Bees work at the same time only when they look and change nothing, and a call is checked whole before any of them begins (AG-11).** `delegate_many` hands two or three parts over (the
-  schema takes no fewer and no more, and the same part schema as `delegate`). `mayRunBeside` (a ceiling of "look only" and no screen kit) is the rule, held in the runtime and not only in
-  what the tool offers: one desktop and one mouse, so a bee that changes things on the PC or works the screen is refused beside another, whatever the Queen's model sends. Every part is
+  schema takes no fewer and no more, and the same part schema as `delegate`). `mayRunBeside` (a ceiling of "look only" and no screen, look or window kit) is the rule, held in the runtime and not only in
+  what the tool offers: one desktop and one mouse, so a bee that changes things on the PC or looks at or works the screen is refused beside another, whatever the Queen's model sends. Every part is
   planned first, with everything that `delegate` checks (the switch, the bee, the permissions, the answers named for it, the parts left, the time, the tool calls), and the parts
   before it in the call counted as spent; one that cannot be handed over refuses the call, and nothing has begun, none of the notes has been looked at and nothing is counted. The tool calls that
   are left are shared between the parts (each gets an equal part of what is left, less what the earlier ones were given), so that together they never take more than the task has, and one

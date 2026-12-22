@@ -442,8 +442,7 @@ const CASES = [
   '$out.folderCapped = @($capped)',
   "$absent = Get-StartupFolderFiles ([System.IO.Path]::Combine($folder, 'missing')) 10",
   '$out.folderMissing = @($absent).Count',
-  "$nowhere = Get-StartupFolderFiles '' 10",
-  '$out.folderNoPath = @($nowhere).Count',
+  "try { [void](Get-StartupFolderFiles '' 10); $out.folderNoPath = 'listed' } catch { $out.folderNoPath = Get-GapCode $_.Exception }",
   'Remove-Item -LiteralPath $folder -Recurse -Force',
   '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
 ];
@@ -1080,12 +1079,12 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
     },
   },
   {
-    name: 'list the files of a Startup folder by name, without desktop.ini and without a folder, the first few when asked for few, and none for a folder that is not there',
+    name: 'list the files of a Startup folder by name, without desktop.ini and without a folder, the first few when asked for few, none for a folder that is not there, and as not read one that Windows has no path for',
     check: (out) => {
       expect(out['folderType']).toMatch(/^List/);
       expect(out['folder']).toEqual(['A.url', 'b.lnk', 'c.exe', 'Z.lnk']);
       expect(out['folderCapped']).toEqual(['A.url', 'b.lnk']);
-      expect([out['folderMissing'], out['folderNoPath']]).toEqual([0, 0]);
+      expect([out['folderMissing'], out['folderNoPath']]).toEqual([0, 'failed']);
     },
   },
   {
