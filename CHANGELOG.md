@@ -8,6 +8,9 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Keep the last conversation after a restart (LV-14, off by default).** Settings > Privacy: after a restart, your last few requests of the past 30 minutes are given to your AI model again with your next question
+  or task (also a cloud one, as before the restart), and the weather follow-up ("and tomorrow?") and "undo" of a sorting or renaming work again. Kept sealed, without the words (they are read from the History), and
+  erased by a private session, a clear and the switch. Never run on Windows.
 - **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, a live conversation ends,
   a window that was given the microphone is closed (and made again without it) whatever its page does, and the audit log records the change. Never run on Windows.
 - **Translate a selection in place (VI-01).** In the results of Circle to Search, **Translate here** translates the English text that the offline reading found, with your language model (Settings > AI; the results say which, and

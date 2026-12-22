@@ -104,6 +104,13 @@ export function PrivacySection() {
           checked={privacy.saveHistory}
           onChange={(on) => setPrivacy('saveHistory', on)}
         />
+        <ToggleRow
+          label="Keep the last conversation after a restart"
+          description="After a restart, your last few requests from the past 30 minutes (also ones Beekeeper answered itself) are sent with your next question or task to your AI model, also one in the cloud. Weather follow-ups, and “undo” of a sorting or renaming, work too. Kept sealed on this PC; needs the history to be saved."
+          checked={privacy.saveHistory && privacy.keepConversation}
+          disabled={!privacy.saveHistory}
+          onChange={(on) => setPrivacy('keepConversation', on)}
+        />
         <SettingRow
           label="Clear history"
           description={

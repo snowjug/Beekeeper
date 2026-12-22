@@ -800,6 +800,34 @@ describe('SealedStore: purging, which a private session does not keep from happe
     expect(await store.purge()).toEqual({ ok: false, reason: 'locked' });
     expect(file.commits).toEqual([]);
   });
+
+  it('removes the files after the write that is under way, in a private session too, and reads them anew', async () => {
+    const { store, file, mode } = setup();
+    let release = (): void => undefined;
+    file.held = new Promise((resolve) => (release = resolve));
+    const written = store.record(bump);
+    await flush();
+    const removed = store.destroy(() => (file.stored = null));
+    release();
+    expect(await written).toEqual({ ok: true, result: 1 });
+    expect(await removed).toEqual({ ok: true, result: undefined });
+    expect(file.stored).toBeNull();
+    expect(store.view().state).toBe('absent');
+
+    mode.isPrivate = true;
+    file.stored = { n: 7, names: [] };
+    const ticket = store.epoch;
+    expect(await store.destroy(() => (file.stored = null))).toEqual({
+      ok: true,
+      result: undefined,
+    });
+    expect(file.stored).toBeNull();
+    expect(store.epoch).toBeGreaterThan(ticket);
+    const failed = await store.destroy(() => {
+      throw new Error('EPERM');
+    });
+    expect(failed).toEqual({ ok: false, reason: 'write-failed' });
+  });
 });
 
 describe('SealedStore: the end of the program', () => {

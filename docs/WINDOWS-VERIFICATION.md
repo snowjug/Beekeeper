@@ -1164,6 +1164,22 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     say `put the PC to sleep` and press the button of its card: while its countdown of ten seconds runs, say `forget that`: the
     countdown is cancelled and the PC does not go to sleep, and the memory is as it was.
 
+### LV-14: Maintain conversation context across tasks (across a restart)
+
+What is built: with **Keep the last conversation after a restart** (Settings > Privacy, off by default; it needs **Save conversation history**) the last few requests of the past 30 minutes are there again after a
+restart: given to the model of the next question or task, and followed up by "and tomorrow?" after the weather and by "undo" after a sorting or a renaming. Open questions, lists of files or copies and window
+arrangements are not kept. `npm run test:e2e` runs steps 2 and 3 in the app with a model of the test (`tests/e2e/context.spec.ts`).
+
+1. With the switch off, ask `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: it is not taken for the weather of Paris.
+2. Turn the switch on. Ask `weather in Paris`, quit from the tray, start, and ask `and tomorrow?`: the weather of Paris tomorrow. `%APPDATA%\Beekeeper\context` holds `memory.key` and `memory.bin`; `memory.bin`
+   opened in Notepad is bytes, and "Paris" is not in it.
+3. With a model, ask a question, quit and start, and ask `what did I just ask you?`: the answer knows it.
+4. Sort your Downloads (Settings > Tools), quit, start, say `undo`: the files are put back.
+5. Start a private session and end it: the folder `context` is gone; after a restart nothing is followed up. The same after **Clear history** and after turning the switch off. Delete the newest request in the
+   History of the bar, quit and start: that request is not brought back (ask `what did I just ask you?`: it names the one before).
+6. Wait 31 minutes after a request, quit and start: `and tomorrow?` is not taken for the weather of that place.
+7. Shut Windows down right after a request (not quitting Beekeeper), start it again: the follow-up works or is not understood, and never answers for a place of an older request.
+
 ## HiveMemory
 
 The memory is off at a fresh install. Set-up for every check below: the packaged app (`npm run dist`, or the portable exe) on a
