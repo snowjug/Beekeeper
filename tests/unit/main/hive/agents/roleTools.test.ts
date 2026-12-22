@@ -6,6 +6,8 @@ import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
+import { createProjectReader } from '@main/hive/developer/project';
+import { createDeveloperTools } from '@main/hive/developer/tools';
 import { createDoctorTools } from '@main/hive/doctor/tools';
 import { createWebTools } from '@main/hive/web/tools';
 import { createToolRunner, type StepOutcome } from '@main/hive/tools/executor';
@@ -16,6 +18,7 @@ import { Toolbox } from '@main/hive/tools/toolbox';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
+import { FakeDisk, fakeDrives } from '../developer/support/fakeDisk';
 import { setup as doctorSetup } from '../doctor/support';
 import { fakeSearchPort } from '../tools/support/fakeSearchPort';
 
@@ -23,6 +26,7 @@ import { fakeSearchPort } from '../tools/support/fakeSearchPort';
 // runner and the real commands, over a PC that is only a fake), and with every tool of the Queen in the toolbox the gate alone keeps a bee to its role.
 
 const PATH = 'C:\\Users\\me\\Documents\\plan.txt';
+const PROJECT = 'C:\\Users\\me\\code\\shop';
 const LATER = '2026-11-11T07:30:00';
 
 /** Arguments that a model could give each tool of the commands, one step each. */
@@ -59,11 +63,14 @@ const SAMPLES: Readonly<Record<string, unknown>> = {
   power: { action: 'sleep' },
   empty_recycle_bin: {},
   compose_email: { to: 'mum@example.com', subject: 'Hello', body: 'Hi mum' },
-  // What the families of the app bring: the tools of this PC and the PC doctor.
+  // What the families of the app bring: the tools of this PC, the PC doctor, the reading of a page and of the project folder.
   search_files: { query: 'plan' },
   check_pc: {},
   apply_fix: { fix: 'f1' },
   fetch_page: { url: 'https://example.com/page' },
+  project_list: {},
+  project_read: { path: 'readme.md' },
+  project_search: { text: 'shop' },
 };
 
 function world() {
@@ -108,11 +115,26 @@ function world() {
     },
     enabled: () => true,
   });
+  const disk = new FakeDisk();
+  disk.file(`${PROJECT}\\readme.md`, 'The shop.\n');
+  const developer = createDeveloperTools({
+    reader: createProjectReader({
+      disk,
+      drives: fakeDrives(),
+      protectedRoots: () => [],
+      profile: () => 'C:\\Users\\me',
+    }),
+    enabled: () => true,
+    folder: () => PROJECT,
+    hide: () => true,
+    permitted: () => true,
+  });
   const tools = [
     ...COMMAND_TOOLS,
     ...files.tools,
     ...doctor.tools,
     ...web.tools,
+    ...developer.tools,
     ...hive.family.tools,
   ];
   const services = createFakeServices(allCommands);
@@ -125,6 +147,7 @@ function world() {
         ...files.modules,
         ...doctor.modules,
         ...web.modules,
+        ...developer.modules,
         ...hive.family.modules,
       ],
       services: () => services,

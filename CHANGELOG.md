@@ -8,6 +8,16 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Passwords and card numbers are painted over on the pictures a task takes (GU-07).** With **Hide passwords and card numbers from tasks** on, every word of a line of a screen picture in which one was read is blacked
+  out before the picture goes to a model; a picture that cannot be checked is not sent, and nothing is clicked on it. The Guardian Bee is no longer told such values either. What the reading misses or misreads stays; a
+  picture that you circle and ask about is not changed. Never run on Windows.
+- **The tray shows when a task is working your screen (GU-02).** While a task works the screen, the tray icon carries a red dot, its hover text says "using your screen" and its menu starts with **Stop the task that
+  is using your screen**, beside the line that the card of the task already shows. Never run on Windows.
+- **The Developer Bee reads a project folder (AG-07, read-only, off by default).** A new switch in Settings > AI, **Let tasks read a project folder**, and a folder that you choose with the folder window of Windows: a task
+  may then list, read and search its files, so that you can ask where something is done in your code or what a function does. The Developer Bee does it while the bees help, the Queen herself when they are off; it asks once
+  for a task, as for any look at your files. Nothing is changed or run. Files that hold keys or passwords by their name, installed and built files, version-control folders, links and hidden or online-only files are not
+  read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and nothing that was found is handed to a bee that goes on the internet. Editing files,
+  Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
 - **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
   duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
   the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for
@@ -421,7 +431,7 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   power button, which the record does not tell apart), a blue screen with its stop code and what that code usually comes from, a drive that reports errors or has to retry (back up first), a
   hardware error that was not corrected, hardware errors that the hardware corrected by itself, the graphics driver reset, Windows running short of virtual memory, the processor held back
   by its firmware, and Windows updates that failed. It reads only counts and times: never the text of a record (so no path, no file or program name), never the Security log, and not the
-  Application log (the crashes of programs wait for the service diagnostics). A log with nothing that it knows is told as "nothing that I recognise in the system log of the last 7 days", in the
+  Application log (the crashes of programs are read by a check of their own, `check_crashes`). A log with nothing that it knows is told as "nothing that I recognise in the system log of the last 7 days", in the
   past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing (what the other providers of the same area counted is told as "at least", with the one
   that was not read named). The log is asked once for each id of a closed list, so that a noisy id does not hide an older, rarer one of the same provider. It is the same permission as the other looks at the PC ("What runs on this
   PC"), changes nothing, sends nothing and is the Queen's alone. See DO-05 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which
@@ -459,6 +469,12 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
   check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
   request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
+- **The PC doctor can look at the programs that crashed or froze (DO-05).** When a program keeps crashing, freezing or closing by itself (`chrome keeps crashing`, `why does word keep closing`,
+  `which programs crashed`), a ninth tool, `check_crashes`, reads what Windows recorded in its Application log in the last 7 days: for each program, by the name of its file, how often it crashed or
+  stopped responding, on how many days, and for a crash the code of the exception, which is explained from the table of codes. A program that did it three times or more is told (a problem when it
+  happened on three days or more), and many programs failing are told as such. Only the name and the code of a record are read, never a path, a version or any text; any program can write to that log,
+  so a name is data, nothing is offered, and nothing is changed. Under the same permission as the other looks of the doctor, forgotten as they are, and the Queen's alone. See DO-05 in
+  `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7 that is not Windows, and which value of a record holds what has not been checked on Windows.
 - **The PC doctor can look at the services of Windows (DO-09).** When you say that something that runs in the background does not work (`which services failed`, `windows update is stuck`, `why won't my
 printer print`, `why is there no sound`, `bluetooth is not working`), an eighth tool, `check_services`, reads, for a closed list of thirty-two services of Windows (the ones that updates, the network,
   sound, printing, security, the system and devices depend on) and never any other, whether each runs and how it is set to start (by itself, a little after startup, when it is needed, or Disabled: a
@@ -768,6 +784,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   be there, or removed; a read that a private session dropped is made again when the session ends, and one that could not be made after half a minute, and what was copied meanwhile is put above what the file holds. Settings
   says that the history is not on its disk yet while the file cannot be read. A copy from a program that you forbade while its text was being read is not kept, and a card number that was copied from a table, a PDF or a mail (in cells
   apart by a tab, a line break, several or non-breaking spaces, or a dash of any kind: an en dash, a minus, a non-breaking hyphen) is held back as one written with plain spaces.
+- **What you delete from the clipboard history stays deleted when its file could not be read, and a deletion is only confirmed when the disk has it (TO-04).** A copy that was deleted while the file could not be read came back
+  with the next read; a deletion could be answered as off the disk while a later write that was to remove it was still to come or had failed; and what was copied while the file could not be read was never written after it was
+  read. What was deleted (or unpinned) is now taken out of what is read, the answer waits for the write that holds it, the recovered list is written, at most five pins are kept after it, and **Clear now** is offered while the
+  file may still hold copies.
 - **Focus mode takes no time with a minus sign, and the countdown follows a clock that was set (TO-16).** "Focus for -25 minutes" started 25 minutes, and "extend focus by -10 minutes" added ten; a time with a sign in front
   of it is no time now. When the clock of the PC was set back or forward, the chip went on counting down to the end that it had been told, which was not the end any more; the end that is, is told again.
 - **A window that gives its handle to another program while Beekeeper waits for it is not touched (TO-10).** Between two calls to Windows there are waits (400 to 500 milliseconds for a window to settle, a second and a half for

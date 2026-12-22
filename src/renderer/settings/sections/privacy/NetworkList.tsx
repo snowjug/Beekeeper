@@ -85,7 +85,7 @@ export const NETWORK_USES: readonly NetworkUse[] = [
   {
     icon: 'sparkle',
     title: 'Tasks with several steps (optional)',
-    text: 'What a task reads goes to the model that plans it: your request and the last things you asked, the names of the tools, and what each step returns (names of files and folders, your notes if it listed them, the text of a window, and a picture of the screen if you allowed it). With a model in the cloud this leaves this PC; "Keep questions on this PC" keeps it here.',
+    text: 'What a task reads goes to the model that plans it: your request and the last things you asked, the names of the tools, and what each step returns (names of files and folders, your notes if it listed them, the text of a window, a picture of the screen if you allowed it, and, if you let tasks read a project folder, lines of its files). With a model in the cloud this leaves this PC; "Keep questions on this PC" keeps it here.',
   },
   {
     icon: 'globe',

@@ -1,6 +1,7 @@
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { CLIPBOARD_FILE_VERSION, type ClipboardItem } from '@shared/hive/tools/clipboard/item';
+import type { ClipboardStorage } from '@main/hive/tools/clipboard/ports';
 import {
   createSealedStorage,
   openItems,
@@ -49,8 +50,10 @@ class MemFiles implements SealedFiles {
 
   async write(name: SealedName, data: Uint8Array): Promise<void> {
     this.log.push(`write ${name}`);
+    // Whether the disk refuses a write is settled when it begins, so that a write that is held up and a later one can end differently.
+    const refusal = this.failWrite;
     if (this.gate !== null) await this.gate;
-    if (this.failWrite !== null) throw this.failWrite;
+    if (refusal !== null) throw refusal;
     this.bytes.set(name, Uint8Array.from(data));
   }
 
@@ -245,6 +248,52 @@ describe('the sealed file of the clipboard history', () => {
     expect(await storage.erase()).toBe(true);
     expect(await storage.flush()).toBe(true);
   });
+
+  it.each<[string, boolean, (files: MemFiles, storage: ClipboardStorage) => void]>([
+    ['a write that is made', true, (_files, storage) => storage.save([ITEMS[1] as ClipboardItem])],
+    [
+      'a write that the disk refuses',
+      false,
+      (files, storage) => {
+        files.failWrite = new Error('The file is locked.');
+        storage.save([ITEMS[1] as ClipboardItem]);
+      },
+    ],
+    ['an erase that removes the files', true, (_files, storage) => void storage.erase()],
+    [
+      'an erase that cannot remove them',
+      false,
+      (files, storage) => {
+        files.removable = false;
+        void storage.erase();
+      },
+    ],
+  ])(
+    'answers a flush with %s that came in place of the write it waited for, and not before that is done',
+    async (_what, reached, replace) => {
+      const { files, storage, settle } = world();
+      let release: () => void = () => undefined;
+      files.gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      // An older write is held by the disk; the deletion of one item waits behind it, and its flush with it.
+      storage.save(ITEMS);
+      await flush();
+      storage.save([ITEMS[1] as ClipboardItem]);
+      let done = -1;
+      const flushed = storage.flush().then((answer) => {
+        done = files.log.length;
+        return answer;
+      });
+      replace(files, storage);
+      await flush();
+      expect(done).toBe(-1);
+      release();
+      expect(await flushed).toBe(reached);
+      await settle();
+      expect(done).toBe(files.log.length);
+    },
+  );
 
   it('makes a new key when the one in place cannot be opened, after removing what it sealed', async () => {
     const { files, cipher, storage, settle } = world();

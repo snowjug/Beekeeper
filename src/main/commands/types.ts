@@ -108,6 +108,11 @@ export interface CommandModule<S = unknown> {
    * in them), is read as it was said when this command matches it, and as it was rewritten when any other does.
    */
   readonly readsQuotedText?: true;
+  /**
+   * Whether this reading of a request holds words that the person gave as a name and that the rewriting of Hindi would translate (a workspace called काम would become "down"): when the words as they were said are
+   * read like this, they are read as they were said. A method, like `run`, so that a command of typed slots is still a command of any slots.
+   */
+  readsAsSaid?(slots: S): boolean;
   /** Pure function: decide whether the input is for this command and extract slots. */
   match(input: NormalizedInput, ctx: ParseContext): CommandMatch<S> | null;
   run(slots: S, ctx: RunContext): Promise<CommandResult> | CommandResult;

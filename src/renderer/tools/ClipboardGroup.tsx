@@ -85,6 +85,8 @@ export function ClipboardGroup() {
   const keep = useToolsSwitch('clipboardKeepOnDisk');
   const { status, unread, retrying, retry, change } = useClipboardStatus(tools.clipboardHistory);
   const holding = useRef<HTMLDivElement>(null);
+  // Whether the last clear could not remove the files: kept by itself, so that it is said even while the state of the history cannot be asked. Once the state is known, main says it.
+  const [clearFailed, setClearFailed] = useState(false);
 
   // The button of "Try again" is gone when the answer comes: the focus goes to the row that it brought back.
   const tryAgain = (): void => {
@@ -98,17 +100,25 @@ export function ClipboardGroup() {
       bridge.invoke('clipboard:clear', { confirm: true }),
     );
     if (result === undefined) return;
+    setClearFailed(!result.diskCleared);
     change((current) => ({ ...current, count: 0, diskProblem: !result.diskCleared }));
     if (unread) void retry();
-    showToast({
-      title:
-        result.cleared === 0 ? 'Nothing to clear' : `Cleared ${pluralize(result.cleared, 'item')}`,
-      tone: 'success',
-    });
+    // Files that are still there are not said to be done with: the title of the bar's card for the same, as a warning.
+    showToast(
+      result.diskCleared
+        ? {
+            title:
+              result.cleared === 0
+                ? 'Nothing to clear'
+                : `Cleared ${pluralize(result.cleared, 'item')}`,
+            tone: 'success',
+          }
+        : { title: 'Cleared, but a file is still there', tone: 'warning', durationMs: 8000 },
+    );
   };
 
   const count = status?.count ?? 0;
-  const problem = status?.diskProblem === true;
+  const problem = status?.diskProblem ?? clearFailed;
   const saveProblem = status?.saveProblem === true;
 
   return (
@@ -163,7 +173,7 @@ export function ClipboardGroup() {
           description={holdingWords(status, tools.clipboardHistory, unread)}
           below={
             problem ? (
-              <InlineNotice tone="warning">
+              <InlineNotice tone="warning" live>
                 Beekeeper could not remove everything that it kept. Press “Clear now” to try again.
               </InlineNotice>
             ) : undefined
@@ -171,11 +181,14 @@ export function ClipboardGroup() {
         >
           <ConfirmButton
             label="Clear now"
+            // A list that is not on the disk as it is may have more there than it counts.
             confirmLabel={
-              unread ? 'Yes, forget all' : `Yes, forget ${pluralize(Math.max(count, 1), 'item')}`
+              unread || saveProblem
+                ? 'Yes, forget all'
+                : `Yes, forget ${pluralize(Math.max(count, 1), 'item')}`
             }
             icon="trash-can"
-            disabled={!unread && count === 0 && !problem}
+            disabled={!unread && count === 0 && !problem && !saveProblem}
             onConfirm={clear}
           />
         </SettingRow>

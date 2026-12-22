@@ -59,6 +59,23 @@ describe('the folder that the user chooses', () => {
     expect(folderProblem('C:\\app\\Con')).not.toBeNull();
     expect(folderProblem('c:\\APP\\lpt9.log')).not.toBeNull();
   });
+
+  it.each([
+    'C:\\app\\.git',
+    'C:\\app\\.GIT\\hooks',
+    'C:\\app\\.svn',
+    'C:\\Users\\Ana\\.ssh',
+    'D:\\keys\\.gnupg\\x',
+    'C:\\Users\\Ana\\.gcloud',
+  ])('is not one that holds keys or the records of a version control: %s', (path) => {
+    expect(folderProblem(path)).toMatch(/keys or the records of a version control/);
+  });
+
+  it('may have a name of a folder that is built or installed on the way, since a person may keep projects under one', () => {
+    for (const path of ['C:\\build\\app', 'D:\\vendor\\tool', 'C:\\out\\x', 'C:\\dist']) {
+      expect(folderProblem(path), path).toBeNull();
+    }
+  });
 });
 
 describe('a name of a file or of a folder', () => {
@@ -253,6 +270,19 @@ describe('the files that hold secrets are not read, by their name', () => {
     'service-account.json',
     'serviceAccountKey.json',
     'application_default_credentials.json',
+    'auth.json',
+    'token.json',
+    '.pgpass',
+    'pgpass.conf',
+    '.s3cfg',
+    '.boto',
+    '.sentryclirc',
+    '.terraformrc',
+    'terraform.rc',
+    '.vault-token',
+    'kubeconfig',
+    'prod.kubeconfig',
+    'aws.credentials',
   ])('%s', (name) => {
     expect(isSecretName(name)).toBe(true);
   });
@@ -273,6 +303,9 @@ describe('the files that hold secrets are not read, by their name', () => {
     'keys.ts',
     'idea.txt',
     'pem.ts',
+    // The design values of a page are named so, and are not secrets.
+    'tokens.json',
+    'auth.ts',
   ])('and not %s', (name) => {
     expect(isSecretName(name)).toBe(false);
   });

@@ -7,6 +7,8 @@ import type { FixTarget, ProgramTarget, ProposalDraft } from '@shared/hive/docto
 import type { EventLevel } from '@shared/hive/doctor/events';
 import type {
   AdapterReading,
+  CrashGroup,
+  CrashesReading,
   EventGroup,
   EventsReading,
   Gap,
@@ -230,6 +232,7 @@ export interface FakeWorld {
     events?: Reading<EventsReading>;
     startup?: Reading<StartupReading>;
     services?: Reading<ServicesReading>;
+    crashes?: Reading<CrashesReading>;
   };
   /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
   closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
@@ -386,6 +389,37 @@ export function servicesReading(
   };
 }
 
+/** What the Application log held of the programs that crashed or froze. */
+export function crashesReading(
+  groups: CrashGroup[] = [],
+  overrides: Partial<CrashesReading> = {},
+  at = START,
+): CrashesReading {
+  return {
+    at,
+    windowDays: THRESHOLDS.crashes.windowDays,
+    groups,
+    others: 0,
+    cut: false,
+    unread: false,
+    gaps: [],
+    ...overrides,
+  };
+}
+
+/** One group of the Application log, as a test says it: chrome crashed three times on one day unless it says otherwise. */
+export function crashGroup(extra: Partial<CrashGroup> = {}): CrashGroup {
+  return {
+    kind: 'crash',
+    program: 'chrome',
+    code: '0xc0000005',
+    count: 3,
+    days: [20261222],
+    lastAt: START - 3_600_000,
+    ...extra,
+  };
+}
+
 export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeWorld {
   const state: FakeWorld = {
     world: initial,
@@ -447,6 +481,17 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
           state.override.services ?? {
             status: 'ok',
             data: servicesReading({}, {}, clock.now),
+          },
+        );
+      },
+      crashes: (signal) => {
+        state.reads.push('crashes');
+        state.onRead?.('crashes');
+        if (signal.aborted) return Promise.resolve(gap('application-log', 'stopped'));
+        return Promise.resolve(
+          state.override.crashes ?? {
+            status: 'ok',
+            data: crashesReading([], {}, clock.now),
           },
         );
       },

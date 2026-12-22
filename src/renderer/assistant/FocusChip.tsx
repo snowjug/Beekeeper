@@ -13,7 +13,7 @@ const MINUTE = 60_000;
 export function FocusChip() {
   const controller = useController();
   const focus = useAssistantStore((state) => state.focus);
-  const now = useNow(MINUTE, focus.active);
+  const now = useNow(MINUTE, focus.active, focus.active ? focus.endsAt : 0);
   if (!focus.active) return null;
   return (
     <div

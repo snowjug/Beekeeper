@@ -175,6 +175,10 @@ describe('Settings > Tools > Focus, the programs that are kept out of the way', 
     await user.click(screen.getByRole('button', { name: 'Add program' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/holds 10 programs at the most/);
     expect(h.inputsOf('settings:update')).toEqual([]);
+    // What was typed stays, to be mended.
+    expect(screen.getByRole('textbox', { name: 'Program to keep minimized' })).toHaveValue(
+      'one-more',
+    );
     h.stop();
   });
 
@@ -207,6 +211,20 @@ describe('Settings > Tools > Focus, the programs that have a window', () => {
     expect(h.inputsOf('settings:update')).toEqual([{ tools: { focusApps: ['slack', 'notepad'] } }]);
     expect(within(open).queryByRole('button', { name: 'Add notepad' })).not.toBeInTheDocument();
     expect(within(open).getByRole('button', { name: 'Add discord' })).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('refuses an eleventh program that is picked from the open ones, as it refuses one that is typed', async () => {
+    const user = userEvent.setup();
+    const ten = Array.from({ length: 10 }, (_unused, index) => `app${String(index)}`);
+    const { h } = await mount({
+      view: withApps(...ten),
+      handlers: { 'focus:programs': () => listing(['zoom']) },
+    });
+    await user.click(screen.getByRole('button', { name: 'Choose from open programs' }));
+    await user.click(await screen.findByRole('button', { name: 'Add zoom' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/holds 10 programs at the most/);
+    expect(h.inputsOf('settings:update')).toEqual([]);
     h.stop();
   });
 
@@ -276,7 +294,11 @@ describe('Settings > Tools > Focus, while focus is on', () => {
     expect(
       screen.getByText(new RegExp(`Until ${timeOf(endsAt)}, 12 minutes left`)),
     ).toBeInTheDocument();
-    expect(screen.getByText(/The programs below are kept minimized/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /The programs that were in the list when this focus began are kept minimized/,
+      ),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'End focus' }));
     expect(h.inputsOf('focus:end')).toHaveLength(1);
     await vi.waitFor(() => expect(screen.queryByText('Focus is on')).not.toBeInTheDocument());
@@ -330,6 +352,24 @@ describe('Settings > Tools > Focus, while focus is on', () => {
         await vi.advanceTimersByTimeAsync(MINUTE);
       });
       expect(screen.getByText(/2 minutes left/)).toBeInTheDocument();
+      h.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('looks at the clock again when the end that it is told moves, as when the clock of the PC is set back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.setSystemTime(new Date(2026, 10, 10, 15, 0, 0));
+      const endsAt = Date.now() + 30 * MINUTE;
+      const { h } = await mount({
+        handlers: { 'focus:status': () => ({ active: true, endsAt, keeping: 'none' }) },
+      });
+      expect(await screen.findByText(/30 minutes left/)).toBeInTheDocument();
+      vi.setSystemTime(new Date(2026, 10, 10, 14, 0, 0));
+      h.emit('focus:changed', { active: true, endsAt: Date.now() + 30 * MINUTE, keeping: 'none' });
+      expect(screen.getByText(/30 minutes left/)).toBeInTheDocument();
       h.stop();
     } finally {
       vi.useRealTimers();
