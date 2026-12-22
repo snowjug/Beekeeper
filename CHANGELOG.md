@@ -488,6 +488,10 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 - **The PC doctor can remember what keeps coming back (DO-16).** With **Remember what the doctor finds** (Settings > Doctor, off until you turn it on), Beekeeper notes on this PC, sealed for your Windows
   account, which kinds of problem your checks found and on which days, and a later check says when the same kind was found on another day. What is said of it goes to the planning model with the check's
   findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor can tell you when something needs attention (DO-17).** With **Tell me when something needs attention** (Settings > Doctor, off until you turn it on), Beekeeper looks once a minute at how busy the
+  processor is, the memory in use and the room on the drive of Windows, and shows a silent notice when one of them has been at the level of a problem for a few minutes: at most one a day and one of each kind a week,
+  never in a private session, under Guardian's Never, on a locked screen or during a focus session. No helper, no program name, no model, nothing sent; only when the notices were shown is kept, sealed. See DO-17 in
+  `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
 - **The PC doctor remembers what helped (ME-06).** When closing a program that you allowed was measured to help, and **Remember what the doctor finds** is on, Beekeeper notes its name with that day, and a later
   check that finds the same problem says that it got better after that program was closed. Settings > Doctor lists it and forgets it with the rest. A change of a startup entry cannot be measured, so is not noted.
 - **The health of your PC on the Doctor page (UX-14, DO-01).** While the PC doctor is on, Settings > Doctor shows **Health now**: how busy the processors are, the memory in use, the free room on the drive of
@@ -624,6 +628,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   after 1 step"), the search finds it by those words, and a "Tasks" filter shows only such requests. Only that is kept in `history.json`, never what the task did or answered. Nothing of it is written for a task
   that became private, or when the history was switched off and on or cleared, or a private session ended, while it ran. Built and tested with a simulated Queen, never run on Windows: see UX-15 in
   `docs/WINDOWS-VERIFICATION.md`.
+- **A dashboard, full screen (UX-10).** Settings has a new first page, **Dashboard**: whether the bees are working and how many tasks were recorded, the figures of the PC, the newest saved requests with how their
+  tasks went, how much the memory holds, how many workflows there are, focus, and the look, each card with a button to its page. It reads what the pages read, and nothing of the memory or the PC while they are
+  off. "Open my dashboard" (in the bar, by voice, or in Hindi) opens it in full screen; a **Full screen** button, Esc and F11 work on every page of Settings. Built and tested with simulated windows, never run on
+  Windows: see UX-10 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
@@ -770,6 +778,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
+  questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had
   just ended.
 - **Clear stays on when nothing is listed** (Settings > Privacy, and the History of the bar), so that a clear that could not take away a copy of the history file can be made again once the other program lets go of it.

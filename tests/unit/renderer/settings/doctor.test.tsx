@@ -259,6 +259,26 @@ describe('PC doctor page', () => {
     h.stop();
   });
 
+  it('turns the notices on and off with one switch that sets both keys, and is offered only while the doctor is on', async () => {
+    const off = await mount();
+    expect(
+      screen.queryByRole('switch', { name: 'Tell me when something needs attention' }),
+    ).toBeNull();
+    off.h.stop();
+    off.unmount();
+
+    const { h } = await mount((view) => {
+      view.doctor.enabled = true;
+    });
+    const notices = screen.getByRole('switch', { name: 'Tell me when something needs attention' });
+    expect(notices).not.toBeChecked();
+    await userEvent.setup().click(notices);
+    expect(h.inputsOf('settings:update').map(asPatch)).toEqual([
+      { doctor: { monitor: true, notify: true } },
+    ]);
+    h.stop();
+  });
+
   describe('what the doctor remembers', () => {
     const on = (view: View) => {
       view.doctor.enabled = true;

@@ -2302,6 +2302,18 @@ programs to use most of the memory.
    memory in use came down and the task has ended, the page lists "What helped: memory almost full" with the program's name. Open the program again with as many tabs and ask `my pc is slow` (the next day): the answer
    says "Before, it got better after <program> was closed (yesterday)". A fix that changed nothing, or one in a private session, is not listed.
 
+### DO-17: Notices when something needs attention
+
+Set-up: Settings > Doctor on and **Tell me when something needs attention** on; Windows notifications on for Beekeeper. A test drive that Windows is not on will not do: fill the system drive of a test PC until under
+5 % and 10 GB are free (or under 2 GB), or start enough programs that the memory in use stays at 93 % or more in Task Manager.
+
+1. Keep the level for five minutes. One silent notice appears ("The drive of Windows is almost full", "Your PC’s memory is almost full" or "The processor has been very busy for a few minutes"), with no program
+   name or figure; a click opens the bar. No other notice of this kind of thing appears for the rest of the day, and none of the same kind for a week, restarts of Beekeeper included.
+2. Lock the PC (Win+L) with the level still there: nothing appears on the lock screen. Put it to sleep and wake it: no notice for three minutes after the wake.
+3. A private session (Settings > Guardian), "What runs on this PC" set to Never, or a focus session (TO-16): no notice while it lasts. Turn each off: the notice comes within a few minutes.
+4. Open `%APPDATA%\Beekeeper\doctor-notices`: a `memory.bin` and a `memory.key`, neither readable as text. Turn the switch off: nothing is looked at again (Process Monitor shows no new process for it either way,
+   the figures come from Beekeeper itself), and after turning it on again a notice may come at once after the three looks, as the times were forgotten.
+
 ## HiveGuardian
 
 ### GU-01: Explicit microphone and screen capture permissions
@@ -3140,8 +3152,18 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
     minimized again: a program of the Store may change its window when it is minimized).
 19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
     `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
-    they hold with no full path of a file. Say `put my windows back`: both go back. Ask `start focus for 1 minute` while it is on: it says that focus is on already and the end does not move. Turn **Arrange my windows** off and ask for
-    another arrangement: the task says that it cannot.
+    they hold with no full path of a file. Say `put my windows back`: both go back. While focus is on, ask `first tell me the time, then start focus for 1 minute`: the task says that focus is on already and the end does not move (`start focus for 1 minute`
+    on its own is the bar's command, which starts focus again from now). Turn **Arrange my windows** off and ask for another arrangement: the task says that it cannot.
+
+### UX-10: The dashboard
+
+Set-up: the packaged app on a Windows 11 PC, with two monitors if you have them. Nothing of this was run on Windows when it was written. There is nothing for `npm run verify:windows` to check: it is what is on the screen and how Windows puts a window into full screen.
+
+1. Say `open my dashboard`, or `डैशबोर्ड खोलो`: Settings opens on **Dashboard** in full screen, on the monitor where the pointer is, and the card in the bar says that it is opening your dashboard. No program called "dashboard" or Discord is opened.
+2. Full screen. The taskbar is covered. Press **Exit full screen** at the top: the window is as it was, with its caption buttons. Press **Full screen**, then **Esc**: it leaves. Press **F11** twice: it enters and leaves, and the button at the top says which it is each time.
+3. The cards. With the PC doctor on (Settings > Doctor), **PC health** shows the processor, the memory and the system drive and changes as you use the PC; with it off, the card says that it is off. With the memory on, **Memory** says how many things are remembered and shows none of them. Each card's button (**Open Hive**, **Open Memory** and so on) opens its page, and the focus is on that page's tab (Tab and Shift+Tab from there).
+4. Esc elsewhere. In full screen, open Settings > Workflows, run a workflow that changes something, press **Undo…** on it, confirm in the window of Windows and press Esc while it puts back: the put-back stops and the window stays in full screen.
+5. Narrator reads each card's title and each button's name; the window is usable at 200% text size in full screen and in a normal window.
 
 ### UX-15: How a task went, in the History
 
@@ -3150,7 +3172,7 @@ written. There is nothing for `npm run verify:windows` to check: it is what is o
 
 1. Ask a request of several steps, for example `first tell me the time, then set the volume to 30`, and let it finish. Open the History of the bar: the row of the request says "Task done in 2 steps" (or the number of steps that the task
    card showed), not "Started a task". Search `done`: the row is found and the word is marked.
-2. Ask another request of several steps and press **Stop** on the task card while it works: the row says "Task stopped" with the steps that it took. A task that fails says "Task failed".
+2. Ask another request of several steps and press **Cancel** on the task card while it works: the row says "Task stopped" with the steps that it took. A task that fails says "Task failed".
 3. With tasks and other requests in the list, choose the **Tasks** filter: only the requests that started a task are shown. Choose **All** again.
 4. Open `%APPDATA%\Beekeeper\history.json`: the row of the task has `"task": {"state": "done", "steps": 2}` and no word of the answer or of the steps.
 5. Start a task, and while it works turn **Save conversation history** off and on again: when it ends, the row says "Started a task" and no more. The same with a private session started and ended while it works.

@@ -7,6 +7,7 @@ import { createChatRunner } from '@main/ai/chatRunner';
 import { AiError } from '@main/ai/errors';
 import type { RunEvent } from '@main/ai/fallback';
 import { createRegistry } from '@main/ai/registry';
+import { routeModels } from '@main/ai/router';
 import { UsageMeter, type UsageStore } from '@main/ai/usageMeter';
 import type { SecretName } from '@main/services/secureKeys';
 
@@ -217,6 +218,42 @@ describe('the providers that can be used', () => {
     expect(registry.list().map((info) => info.id)).toEqual(['openai']);
     configure({ llmProviders: [] });
     expect(registry.list()).toEqual([]);
+  });
+});
+
+describe('a model that a server on this PC only passes on to the cloud (Ollama cloud models)', () => {
+  const CLOUD = {
+    ...OLLAMA,
+    id: 'ollama-cloud',
+    label: 'Ollama cloud',
+    model: 'gpt-oss:120b-cloud',
+  };
+
+  it.each(['gpt-oss:120b-cloud', 'glm-4.6:cloud', 'QWEN3-CODER:480B-CLOUD'])(
+    'is in the cloud (%s), though its address is on this PC, and is asked without a key all the same',
+    async (model) => {
+      const { registry, fetchMock } = setup({ llmProviders: [{ ...CLOUD, model }] });
+      const [info] = registry.list();
+      expect(info).toMatchObject({ local: false, endpoint: 'http://localhost:11434/v1' });
+      if (info === undefined) throw new Error('not listed');
+      await read(registry.open(info));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('is not one that a question that stays on this PC may go to', () => {
+    const { registry } = setup({ llmProviders: [CLOUD, OLLAMA] });
+    expect(routeModels(registry.list(), { mode: 'fast', localOnly: true })).toMatchObject({
+      ok: true,
+      providers: [{ id: 'ollama' }],
+    });
+  });
+
+  it('leaves a name that only has the word in it on this PC', () => {
+    for (const model of ['llama3.2', 'cloudy:7b', 'my-cloud-model:latest']) {
+      const { registry } = setup({ llmProviders: [{ ...OLLAMA, model }] });
+      expect(registry.list()[0]?.local, model).toBe(true);
+    }
   });
 });
 

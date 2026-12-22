@@ -277,7 +277,8 @@ export function FocusGroup() {
         description={
           'Say "focus for 25 minutes" in the bar. For that time Beekeeper holds back the notices of its own that arrive by themselves (an update that is ready, for example) ' +
           `and keeps the windows of the programs below minimized (that also needs "${WINDOWS_SWITCH_LABEL}"). ` +
-          'It always ends by itself, in at most 8 hours, and "end focus" ends it at once. It does not switch on the Do Not Disturb of Windows: that is in Settings > System > Notifications.'
+          'It always ends by itself, in at most 8 hours, and "end focus" ends it at once. It does not switch on the Do Not Disturb of Windows: that is in Settings > System > Notifications. ' +
+          'In a task, how long is left and the programs that are kept minimized are given to the AI model that plans the task (a model on this PC, or the one in the cloud that you chose under AI).'
         }
         checked={tools.focus}
         onChange={start.change}

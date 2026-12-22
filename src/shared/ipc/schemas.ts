@@ -86,6 +86,7 @@ export const cardActionSchema = z.discriminatedUnion('type', [
 ]);
 
 export const SETTINGS_PAGES = [
+  'dashboard',
   'general',
   'voice',
   'hotkeys',
@@ -164,6 +165,10 @@ export const invokeSchemas = {
   },
   'window:openOnboarding': { input: z.void(), output: z.void() },
   'window:closeSelf': { input: z.void(), output: z.void() },
+  'window:fullScreen': {
+    input: z.object({ on: z.boolean().optional() }).strict(),
+    output: out<{ fullScreen: boolean }>(),
+  },
 
   'assistant:submit': {
     input: z.object({
@@ -328,6 +333,7 @@ export const eventSchemas = {
   'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),
+  'window:fullScreenChanged': out<{ fullScreen: boolean }>(),
   'assistant:show': out<AssistantShowEvent>(),
   'assistant:hide': out<{ reason: 'blur' | 'hotkey' | 'escape' | 'api' }>(),
   'assistant:startListening': out<{ source: AssistantShowEvent['source'] }>(),

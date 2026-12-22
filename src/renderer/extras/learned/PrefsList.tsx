@@ -19,8 +19,11 @@ export interface PrefSaid {
   tone: 'success' | 'warning';
 }
 
-/** The id of the line that a request is about, as the line is called after the request has been made (a browser that is said no to is the line of the browser that was said no to). */
-export function rowOfRequest(request: PreferInput): string {
+/**
+ * The id of the line that a request is about once it is `done`, as the line is called then: a browser that is said no to
+ * is the line of the browser that was said no to, and one that could not be is the suggestion still.
+ */
+export function rowOfRequest(request: PreferInput, done: boolean): string {
   switch (request.op) {
     case 'use':
     case 'decline':
@@ -30,7 +33,7 @@ export function rowOfRequest(request: PreferInput): string {
     case 'rememberBrowser':
       return 'browser:suggested';
     case 'declineBrowser':
-      return 'browser:off';
+      return done ? 'browser:off' : 'browser:suggested';
   }
 }
 

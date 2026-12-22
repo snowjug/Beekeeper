@@ -77,6 +77,8 @@ export const INVOKE_CHANNELS = {
   'window:openSettings': ['assistant', 'circle', 'studio'],
   'window:openOnboarding': ['settings'],
   'window:closeSelf': ['settings', 'onboarding', 'circle'],
+  /** Puts the window of Settings into full screen or takes it out, and says which it is in (UX-10). Settings only. */
+  'window:fullScreen': ['settings'],
 
   // assistant bar
   'assistant:submit': ['assistant'],
@@ -160,6 +162,8 @@ export const EVENT_CHANNELS = {
   'theme:changed': ALL,
   'settings:changed': SETTINGS_READERS,
   'settings:navigate': ['settings'],
+  /** The window of Settings went into full screen or came out of it, by F11 or anything else. */
+  'window:fullScreenChanged': ['settings'],
   'assistant:show': ['assistant'],
   'assistant:hide': ['assistant'],
   'assistant:startListening': ['assistant'],

@@ -149,6 +149,7 @@ export function createFakeSystem(overrides: Partial<SystemApi> = {}): SystemApi 
 
 export interface FakeUi {
   openSettings: Mock<UiBridge['openSettings']>;
+  openDashboard: Mock<UiBridge['openDashboard']>;
   openCircleToSearch: Mock<UiBridge['openCircleToSearch']>;
   startCapture: Mock<UiBridge['startCapture']>;
   openCaptureStudio: Mock<UiBridge['openCaptureStudio']>;
@@ -220,6 +221,7 @@ export function createFakeServices(
     },
     ui: {
       openSettings: vi.fn(),
+      openDashboard: vi.fn(),
       openCircleToSearch: vi.fn(),
       startCapture: vi.fn(),
       openCaptureStudio: vi.fn(),

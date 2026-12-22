@@ -7,7 +7,6 @@ import { waitingPathOf } from '@shared/hive/tools/waitingName';
 import {
   checkRoot,
   folderStaysInside,
-  hiddenOrInCloud,
   isUnknown,
   onlyCase,
   placeIsFree,
@@ -181,11 +180,19 @@ export async function applyPlan(
         }
         // The folder that this one is made in is looked at as it is now, right before it is made, and not as it was when the sorted folder was checked: the sorted folder itself for a folder of
         // the first level (it may have been made a link to another place while the record was written, and Windows makes the folder in the place that the link leads to), and a plain
-        // folder of the sorted one for a folder inside another (it may have been made a link since it was made).
+        // folder of the sorted one, in sight and on this PC, for a folder inside another (it may have been made a link since it was made, or given up to the cloud, which making a folder in
+        // it would fetch).
         const parentStays =
           depth === 1
             ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
-            : await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(path));
+            : await folderStaysInside(
+                ops,
+                env.places,
+                plan.root,
+                rootReal,
+                win32.dirname(path),
+                true,
+              );
         if (!parentStays) {
           refused.add(folder.name.toLowerCase());
           break;
@@ -237,8 +244,7 @@ export async function applyPlan(
       const stays =
         plan.kind === 'rename'
           ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
-          : (await folderStaysInside(ops, env.places, plan.root, rootReal, into)) &&
-            !(await hiddenOrInCloud(ops, plan.root, into));
+          : await folderStaysInside(ops, env.places, plan.root, rootReal, into, true);
       if (!stays) {
         move.state = 'skipped';
         continue;

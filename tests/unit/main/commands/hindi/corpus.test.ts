@@ -394,11 +394,21 @@ describe('theme, screenshot and PC control', () => {
 });
 
 describe('the assistant itself', () => {
+  it('never takes the dashboard for an app that sounds like it', () => {
+    expect(understand('डैशबोर्ड बंद करो').intent?.command.id).not.toBe('close-app');
+  });
+
   check([
     ['सर्कल टू सर्च', 'circle-to-search'],
     ['स्क्रीन पर सर्च करो', 'circle-to-search'],
     ['स्क्रीन पर क्या है', 'circle-to-search'],
     ['सेटिंग्स खोलो', 'settings-and-help', { action: 'settings' }],
+    ['डैशबोर्ड खोलो', 'settings-and-help', { action: 'dashboard' }],
+    ['मेरा डैशबोर्ड दिखाओ', 'settings-and-help', { action: 'dashboard' }],
+    ['बीकीपर डैशबोर्ड खोलो', 'settings-and-help', { action: 'dashboard' }],
+    ['मेरा बीकीपर डैशबोर्ड खोलो', 'settings-and-help', { action: 'dashboard' }],
+    ['ओपन माय डैशबोर्ड', 'settings-and-help', { action: 'dashboard' }],
+    ['मेरा डेशबोर्ड खोलिए', 'settings-and-help', { action: 'dashboard' }],
     ['तुम क्या कर सकते हो', 'settings-and-help', { action: 'help' }],
     ['आप क्या क्या कर सकते हैं', 'settings-and-help', { action: 'help' }],
     ['मदद करो', 'settings-and-help', { action: 'help' }],

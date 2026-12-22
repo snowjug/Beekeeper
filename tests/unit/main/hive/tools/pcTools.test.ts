@@ -2,6 +2,8 @@
  * The tools of the Queen for windows, focus mode and workspaces (TO-10, TO-11, TO-16), through the Queen as the app puts her together: the real tool runner and Guardian gate, the family and the services that
  * `createHiveTools` makes, and a PC that is a list of windows, a memory document and a clock.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { emptyWorkspaces } from '@main/hive/tools/workspaces/store';
@@ -115,6 +117,30 @@ const offered = (world: ReturnType<typeof pc>): string[] =>
   (world.requests[0]?.tools ?? []).map((tool) => tool.name);
 const ALL = { windows: true, workspaces: true, focus: true, focusApps: ['slack'] };
 const snapChrome = { action: 'snap', programs: ['chrome'], where: 'left' };
+
+describe('PRIVACY.md and the tools of the Queen for windows, focus mode and workspaces', () => {
+  // c-docs 103042 F1 (P0): the inventory said that arrangements, workspaces and focus never leave this PC, while a task that uses these tools gives what they read to the model that plans it.
+  const rows = readFileSync(join(process.cwd(), 'PRIVACY.md'), 'utf8')
+    .split('\n')
+    .filter((line) => line.startsWith('|'));
+  const rowOf = (first: string): string =>
+    rows.find((line) => (line.split('|')[1] ?? '').trim() === first) ?? '';
+  const ROWS: Readonly<Record<string, string>> = {
+    focus_status: 'Focus mode (TO-16)',
+    focus_start: 'Focus mode (TO-16)',
+    list_workspaces: 'Workspaces (TO-11)',
+    arrange_windows: 'Arranged windows (TO-10)',
+  };
+
+  it.each(createPcTools({ focusActive: () => false, focusPrograms: () => [] }).tools)(
+    'says in the row of its feature that the planning model is given what $name reads, and promises nothing else',
+    ({ name }) => {
+      const row = rowOf(ROWS[name] ?? '');
+      expect(row).toMatch(/A task [^|]*?model that plans it \(a cloud one, if you use one\)/);
+      expect(row).not.toMatch(/never sent anywhere|[Nn]othing leaves this PC/);
+    },
+  );
+});
 
 describe('the tools of focus mode, the workspaces and the windows', () => {
   it.each([

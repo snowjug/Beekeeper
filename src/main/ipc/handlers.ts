@@ -171,6 +171,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   router.handle('window:closeSelf', (_input, { role }) => {
     if (role === 'settings' || role === 'onboarding' || role === 'circle') ctx.openers.close(role);
   });
+  router.handle('window:fullScreen', ({ on }) => ({ fullScreen: ctx.openers.fullScreen(on) }));
   router.handle('onboarding:finish', () => {
     ctx.settings.update({ onboarding: { completed: true } });
     ctx.openers.close('onboarding');
