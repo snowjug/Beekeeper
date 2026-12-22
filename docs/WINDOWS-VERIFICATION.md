@@ -2330,8 +2330,8 @@ what is open` with Notepad running: it is refused as Notepad is. Take `notepad` 
 ### GU-06: Exclude sensitive applications from screen capture
 
 Same set-up as DR-02, with a password manager installed (for example KeePass or Bitwarden), Guardian on "Ask every
-time" and "Your screen" on "Ask for each task". This check covers what a task is shown; it does not cover the pictures
-of Circle to Search and Photo assist.
+time" and "Your screen" on "Ask for each task". Steps 1 to 7 check what a task is shown; step 8 checks the pictures that
+you take yourself.
 
 1. Open the password manager and bring it to the front. Ask `look at the screen and tell me what is open`. Allow the
    look. The task says that it cannot see the window in front and asks you to close it or minimise it. The
@@ -2365,6 +2365,12 @@ of Circle to Search and Photo assist.
    window still asks, while one in a page with a short title does not. This relies on `GetWindowTextW` giving the
    whole caption, which has never been run on Windows: if a long caption is not refused, note its length and the
    program.
+8. In Settings > Guardian, group **Pictures you take**, switch **Black out sensitive programs** on. Open the password
+   manager beside Notepad and type `take a screenshot`: in the saved picture the password manager is black and Notepad
+   is not. Move Notepad over half of the password manager: only the other half is black. Cover it completely: nothing is
+   black. Capture with the Capture Studio hotkey and with Circle to Search: the same. On a display at 150 % scaling the
+   black area lines up with the window (note any pixels of the window that show at its edges or corners), and on a
+   second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the screen is.
 
 ### GU-07: Password and sensitive information protection
 

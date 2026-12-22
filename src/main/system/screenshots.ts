@@ -1,4 +1,5 @@
 import { win32 } from 'node:path';
+import { CaptureNotChecked } from '../capture/notChecked';
 import { fingerprintOf, type SystemFs } from './systemFs';
 import {
   ScreenshotLeftBehind,
@@ -150,7 +151,11 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
       try {
         captured = await capture();
       } catch (error) {
-        throw new SystemError('failed', 'Could not capture the screen.', { cause: error });
+        throw new SystemError(
+          'failed',
+          error instanceof CaptureNotChecked ? error.message : 'Could not capture the screen.',
+          { cause: error },
+        );
       }
       // The screen was captured while the task could have been stopped: nothing is saved after that.
       signal?.throwIfAborted();

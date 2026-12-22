@@ -69,4 +69,15 @@ describe('app.ts', () => {
       'reviewer: createStepReviewer({ model: chat, hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text), }),',
     );
   });
+
+  // GU-06: every picture that the user takes goes through the same check of the windows.
+  it('takes the screenshots, Capture Studio pictures and Circle pictures through the black-out of the programs that are never touched', () => {
+    expect(app).toContain('enabled: () => settings.get().guardian.coverInCaptures,');
+    expect(app).toContain('isOffLimits(settings.get().guardian, {');
+    expect(app).toContain('const capture = await takePicture(displayUnderCursor());');
+    expect(app).toContain('logger, capture: takePicture,');
+    expect(
+      app.match(/captureDisplay\(display, screen\.getAllDisplays\(\), logger\)/g),
+    ).toHaveLength(3);
+  });
 });
