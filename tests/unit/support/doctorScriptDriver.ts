@@ -224,9 +224,13 @@ const CASES = [
   '$none = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153) } $d1 50',
   '$out.readNone = @($none).Count',
   '$script:mode = "denied"',
-  'try { [void](Read-WatchedEvents @{ Provider = "disk"; Ids = @(7) } $d1 50); $out.readDenied = "no error" } catch { $out.readDenied = Get-GapCode $_.Exception }',
+  // A query that fails does not take the records of the ids that were read with it (a confirmed bad block is told, whatever happened to the ids after it): the reader keeps them, goes on with
+  // the ids that are left, and says why it did not read all of them (`$script:EventsStopped`, the first failure), for the caller to tell the provider as one that was not read in full.
+  '$deniedList = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7) } $d1 50',
+  '$out.readDenied = Get-GapCode $script:EventsStopped',
+  '$out.readDeniedCount = @($deniedList).Count',
   // The log is asked once for each id of a provider, in the order of its row (a noisy id fills its own share of records and no other id's), and the records come back together. The time of the whole
-  // script is looked at between two ids: when it is spent nothing more is asked and the provider is not read (a half of a provider is not what it says that it is).
+  // script is looked at between two ids: when it is spent nothing more is asked, and what was read before stands.
   'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:idsAsked += ,([string]$FilterHashtable.Id + "/" + [string]$MaxEvents); if ($FilterHashtable.Id -eq 7) { return @((New-FakeRecord 7 2 $d1 $null)) }; if ($FilterHashtable.Id -eq 153) { return @((New-FakeRecord 153 3 $d2 $null), (New-FakeRecord 153 3 $d3 $null)) }; throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new("none"), "NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand", [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null) }',
   '$script:idsAsked = @()',
   '$perId = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153, 11) } $d1 50',
@@ -235,9 +239,27 @@ const CASES = [
   '$out.perIdType = $perId.GetType().Name',
   '$script:idsAsked = @()',
   '$script:EventsDeadline = [DateTime]::UtcNow.AddMilliseconds(-1)',
-  'try { [void](Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153) } $d1 50); $out.spent = "no error" } catch { $out.spent = Get-GapCode $_.Exception }',
+  '$spentList = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153) } $d1 50',
+  '$out.spent = Get-GapCode $script:EventsStopped',
   '$out.spentAsked = @($script:idsAsked).Count',
+  '$out.spentCount = @($spentList).Count',
   '$script:EventsDeadline = $null',
+  // The time runs out between two ids (the first id's query spends it): the record that it gave stands, the id after it is not asked, and the reason is a time out.
+  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:idsAsked += ,([string]$FilterHashtable.Id + "/" + [string]$MaxEvents); if ($FilterHashtable.Id -eq 7) { $script:EventsDeadline = [DateTime]::UtcNow.AddMilliseconds(-1); return @((New-FakeRecord 7 2 $d1 $null)) }; throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new("none"), "NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand", [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null) }',
+  '$script:idsAsked = @()',
+  '$midList = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153, 11) } $d1 50',
+  '$out.midSpent = Get-GapCode $script:EventsStopped',
+  '$out.midSpentAsked = @($script:idsAsked)',
+  '$out.midSpentCount = @($midList).Count',
+  '$script:EventsDeadline = $null',
+  // An id whose query fails is the only id that is lost: the ids after it are asked, and what they give is kept; the reason is the FIRST failure (a later one of another kind does not replace it).
+  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:idsAsked += ,([string]$FilterHashtable.Id + "/" + [string]$MaxEvents); if ($FilterHashtable.Id -eq 153) { throw [System.UnauthorizedAccessException]::new("x") }; if ($FilterHashtable.Id -eq 52) { throw [System.TimeoutException]::new("x") }; if ($FilterHashtable.Id -eq 7) { return @((New-FakeRecord 7 2 $d1 $null)) }; return @((New-FakeRecord 11 2 $d2 $null)) }',
+  '$script:idsAsked = @()',
+  '$partialList = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153, 11, 52) } $d1 50',
+  '$out.partialStopped = Get-GapCode $script:EventsStopped',
+  '$out.partialAsked = @($script:idsAsked)',
+  '$out.partialIds = @($partialList | ForEach-Object { [int]$_.Id })',
+  '$script:EventsStopped = $null',
   // What starts with Windows (DO-08): the program that a command starts is the file name when that is certain and none otherwise; whether an entry is on comes from the first byte of its approval;
   // and the files of a Startup folder are the files, by name, without desktop.ini. The commands are written here, so that the cases do not depend on the machine that they run on.
   '$progs = [ordered]@{}',
@@ -252,6 +274,10 @@ const CASES = [
   String.raw`$progs.unc = Get-StartupProgram '\\server\share\tool.exe'`,
   String.raw`$progs.noPath = Get-StartupProgram 'notepad.exe'`,
   String.raw`$progs.spaceName = Get-StartupProgram '"C:\Program Files\My App\my app.exe"'`,
+  // The entry that the checklist of Windows tells to make (docs/WINDOWS-VERIFICATION.md, DO-08 step 11), in a profile with a blank in its name: with quotes around the path the program is told, and
+  // without them it is not (c-docs F2), so the entry is made with quotes stored in the value.
+  String.raw`$progs.fixtureQuoted = Get-StartupProgram '"C:\Users\Jane Doe\AppData\Local\Temp\Spotify.exe"'`,
+  String.raw`$progs.fixtureUnquoted = Get-StartupProgram 'C:\Users\Jane Doe\AppData\Local\Temp\Spotify.exe'`,
   String.raw`$progs.leading = Get-StartupProgram '   "C:\apps\foo.exe"'`,
   String.raw`$progs.afterQuote = Get-StartupProgram '"C:\apps\foo.exe"x'`,
   // The name is what the file is called, with ONE ending taken off and nothing else cleaned (the reader holds it to that: a second ending and a blank are no name of a known program).
@@ -315,6 +341,40 @@ const CASES = [
   '$out.offUnixMs = [long]([System.BitConverter]::ToInt64($off, 4) / 10000) - 11644473600000',
   "$kept = New-ApprovalOff '020a0b0c0000000000000000'",
   '$out.offKept = (ConvertTo-HexBytes $kept).Substring(0, 8)',
+  // Which folders are asked what they hold (c-docs F1, P0): a Startup folder on a share, behind a link or on a drive that is not the one of Windows would make this PC contact another computer, so
+  // only a folder that is written with a drive letter, is on the drive of Windows and has no link in its path is looked at. What a Windows says of its own drive and of the attributes of a part
+  // of a path is said here, so that no drive is asked: `Asked` is what the check looked at, part by part.
+  '$script:Asked = [System.Collections.Generic.List[string]]::new()',
+  'function Get-WindowsDriveLetter { return "C" }',
+  'function Get-PathAttributes { param([string]$Path) $script:Asked.Add($Path); if ($Path -like "*Missing*") { throw [System.IO.FileNotFoundException]::new("x") }; if ($Path -like "*Gone*") { throw [System.IO.DirectoryNotFoundException]::new("x") }; if ($Path -like "*Link*") { return ([System.IO.FileAttributes]::Directory -bor [System.IO.FileAttributes]::ReparsePoint) }; return [System.IO.FileAttributes]::Directory }',
+  'function Test-FolderAsked { param([string]$Path) $script:Asked.Clear(); $says = Test-LocalFolder $Path; return [pscustomobject]@{ says = $says; asked = @($script:Asked) } }',
+  "$out.gPlain = Test-FolderAsked 'C:\\Users\\ana\\AppData\\Roaming\\Startup'",
+  "$out.gLowerDrive = Test-FolderAsked 'c:\\Users\\ana'",
+  "$out.gTrailing = Test-FolderAsked 'C:\\Users\\ana\\\\'",
+  "$out.gMissing = Test-FolderAsked 'C:\\Users\\Missing\\Startup'",
+  "$out.gGone = Test-FolderAsked 'C:\\Users\\Gone\\Startup'",
+  "$out.gShare = Test-FolderAsked '\\\\server\\share\\Startup'",
+  "$out.gExtendedShare = Test-FolderAsked '\\\\?\\UNC\\server\\share\\Startup'",
+  "$out.gExtendedLocal = Test-FolderAsked '\\\\?\\C:\\Users\\ana'",
+  "$out.gDevice = Test-FolderAsked '\\\\.\\C:\\Users\\ana'",
+  "$out.gMapped = Test-FolderAsked 'Z:\\Startup'",
+  "$out.gLinkMiddle = Test-FolderAsked 'C:\\Users\\ana\\Link\\Startup'",
+  "$out.gLinkLeaf = Test-FolderAsked 'C:\\Users\\ana\\StartupLink'",
+  "$out.gDots = Test-FolderAsked 'C:\\Users\\ana\\..\\..\\Startup'",
+  "$out.gDot = Test-FolderAsked 'C:\\Users\\.\\ana'",
+  "$out.gBlankPart = Test-FolderAsked 'C:\\Users\\ \\ana'",
+  "$out.gStream = Test-FolderAsked 'C:\\Users\\ana:Zone'",
+  "$out.gRelative = Test-FolderAsked 'Startup'",
+  "$out.gRooted = Test-FolderAsked '\\Users\\ana'",
+  "$out.gDriveRelative = Test-FolderAsked 'C:Users\\ana'",
+  "$out.gSlashes = Test-FolderAsked 'C:/Users/ana'",
+  "$out.gSlashInside = Test-FolderAsked 'C:\\Users\\ana\\Link/Startup'",
+  "$out.gEmpty = Test-FolderAsked ''",
+  '$script:Asked.Clear()',
+  "try { [void](Get-StartupFolderFiles '\\\\server\\share\\Startup' 10); $out.shareListed = 'no error' } catch { $out.shareListed = Get-GapCode $_.Exception; $out.shareListedMessage = $_.Exception.Message }",
+  '$out.shareListedAsked = $script:Asked.Count',
+  // From here a folder is a folder: what the listing does with the names is what these cases are about, on whatever system they run (the check has its own cases above).
+  'function Test-LocalFolder { param([string]$Path) return $true }',
   "$folder = Join-Path ([System.IO.Path]::GetTempPath()) ('bk-startup-' + [guid]::NewGuid().ToString('N'))",
   '[void][System.IO.Directory]::CreateDirectory($folder)',
   "foreach ($n in @('b.lnk', 'A.url', 'c.exe', 'Z.lnk', 'desktop.ini', 'Desktop.INI')) { [System.IO.File]::WriteAllText([System.IO.Path]::Combine($folder, $n), 'x') }",
@@ -342,8 +402,11 @@ export interface HelperRunOptions {
   env?: (folder: string) => NodeJS.ProcessEnv;
 }
 
-/** Runs every case in one PowerShell, and answers what it reported for each. Throws when it could not be run. */
-export function runHelperCases(options: HelperRunOptions): Record<string, unknown> {
+/** Runs every case in one PowerShell (the cases of the helpers, or those that the caller gives), and answers what it reported for each. Throws when it could not be run. */
+export function runHelperCases(
+  options: HelperRunOptions,
+  cases: readonly string[] = CASES,
+): Record<string, unknown> {
   const folder = mkdtempSync(join(tmpdir(), 'beekeeper-doctor-helpers-'));
   try {
     const driver = join(folder, 'driver.ps1');
@@ -352,7 +415,7 @@ export function runHelperCases(options: HelperRunOptions): Record<string, unknow
       [
         `. ${quoted(join(SCRIPTS, '_common.ps1'))}`,
         `. ${quoted(join(SCRIPTS, '_doctor.ps1'))}`,
-        ...CASES,
+        ...cases,
       ].join('\r\n'),
       'utf8',
     );
@@ -613,13 +676,23 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       // A provider that wrote none of them gives none (Windows says it as an error that is known by its id), and any other failure is not hidden: the caller tells it by one word.
       expect(out['readNone']).toBe(0);
       expect(out['readDenied']).toBe('denied');
+      expect(out['readDeniedCount']).toBe(0);
       // One query for each id, in the order of the row, each for the limit that was given; the records of all of them come back together, as a list that is not unrolled.
       expect(out['perIdAsked']).toEqual(['7/50', '153/50', '11/50']);
       expect(out['perIdCount']).toBe(3);
       expect(out['perIdType']).toMatch(/^List/);
-      // The time of the whole script is spent: nothing is asked, and the provider is one that was not read (told as a time out).
+      // The time of the whole script is spent: nothing is asked, and the reason is a time out.
       expect(out['spent']).toBe('timeout');
       expect(out['spentAsked']).toBe(0);
+      expect(out['spentCount']).toBe(0);
+      // c-cor F1 (P1): the time runs out after the first id: the record that it gave stands, the ids after it are not asked, and the reason is a time out.
+      expect(out['midSpent']).toBe('timeout');
+      expect(out['midSpentAsked']).toEqual(['7/50']);
+      expect(out['midSpentCount']).toBe(1);
+      // An id whose query fails is the only id that is lost: the others are asked and give what they have, and the reason is the first failure.
+      expect(out['partialStopped']).toBe('denied');
+      expect(out['partialAsked']).toEqual(['7/50', '153/50', '11/50', '52/50']);
+      expect(out['partialIds']).toEqual([7, 11]);
     },
   },
   {
@@ -782,6 +855,8 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
         unc: 'tool',
         noPath: 'notepad',
         spaceName: 'my app',
+        fixtureQuoted: 'Spotify',
+        fixtureUnquoted: null,
         leading: 'foo',
         // What follows the closing quote is what the program is given, and is not looked at.
         afterQuote: 'foo',
@@ -876,6 +951,71 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       expect(out['folder']).toEqual(['A.url', 'b.lnk', 'c.exe', 'Z.lnk']);
       expect(out['folderCapped']).toEqual(['A.url', 'b.lnk']);
       expect([out['folderMissing'], out['folderNoPath']]).toEqual([0, 0]);
+    },
+  },
+  {
+    name: 'look into a Startup folder only when it is written with a drive letter, is on the drive of Windows and has no link in its path, asking about the parts of its path one by one from the drive down and never about a part below a link',
+    check: (out) => {
+      const root = 'C:\\Users\\ana';
+      expect(out['gPlain']).toEqual({
+        says: true,
+        asked: [
+          'C:\\Users',
+          root,
+          `${root}\\AppData`,
+          `${root}\\AppData\\Roaming`,
+          `${root}\\AppData\\Roaming\\Startup`,
+        ],
+      });
+      // The letter of the drive is the same whatever its case, and a part that is written twice or last is no other part.
+      expect(out['gLowerDrive']).toEqual({ says: true, asked: ['c:\\Users', 'c:\\Users\\ana'] });
+      expect(out['gTrailing']).toEqual({ says: true, asked: ['C:\\Users', root] });
+      // A part that is not there ends the walk: nothing is protected where there is nothing, and the listing says that the folder is not there (whether Windows says that the file or that the
+      // folder was not found).
+      expect(out['gMissing']).toEqual({ says: true, asked: ['C:\\Users', 'C:\\Users\\Missing'] });
+      expect(out['gGone']).toEqual({ says: true, asked: ['C:\\Users', 'C:\\Users\\Gone'] });
+      // A link ends it too, and nothing below it is asked.
+      expect(out['gLinkMiddle']).toEqual({
+        says: false,
+        asked: ['C:\\Users', root, `${root}\\Link`],
+      });
+      expect(out['gLinkLeaf']).toEqual({
+        says: false,
+        asked: ['C:\\Users', root, `${root}\\StartupLink`],
+      });
+    },
+  },
+  {
+    name: 'ask nothing at all of a share, of a drive that is not the one of Windows, of a path that is not written in full and of a name that leads somewhere else: it is not looked at, and no connection can be made',
+    check: (out) => {
+      for (const key of [
+        'gShare',
+        'gExtendedShare',
+        'gExtendedLocal',
+        'gDevice',
+        'gMapped',
+        'gDots',
+        'gDot',
+        'gBlankPart',
+        'gStream',
+        'gRelative',
+        'gRooted',
+        'gDriveRelative',
+        'gSlashes',
+        // A slash is a separator for Windows as much as a backslash is: a part that holds one is two parts, of which the first would be walked through before it is asked about.
+        'gSlashInside',
+        'gEmpty',
+      ]) {
+        expect(out[key], key).toEqual({ says: false, asked: [] });
+      }
+    },
+  },
+  {
+    name: 'refuse to list a Startup folder that is not looked at, with the word that says so and in no word of its path, having asked nothing',
+    check: (out) => {
+      expect(out['shareListed']).toBe('declined');
+      expect(String(out['shareListedMessage'])).not.toMatch(/server|share|Startup|\\/i);
+      expect(out['shareListedAsked']).toBe(0);
     },
   },
 ];

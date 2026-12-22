@@ -8,6 +8,12 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
+  out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
+  never splits a conversation; a filter shows only what was typed, said, or made with the circle. A request, or all the requests of a conversation (it asks first, and says how many are hidden by the search or the filter), can
+  be deleted, and the page says "Deleted" only when the file holds it. Deleting or clearing also makes Beekeeper forget those requests in the last five exchanges that it keeps in memory (what a model is given as the earlier
+  requests, and what "copy that" copies), and a request that began before a clear is not saved after it. The rows ME-03 and ME-09 are built on this narrow reading: the saved requests, as conversations and as a timeline
+  (restoring a conversation after a restart is LV-14; tasks in the same list are UX-15).
 - **Suggestions in the bar (ME-14, off by default).** A second switch in Settings > Memory, **Suggest things based on what Beekeeper learned**, which works only while "Learn from how I use Beekeeper" is on: now and then,
   when the bar is open and idle, a card says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory, with **Look at it** (opens that page), **Not now**
   (it waits a week, then a month, then for ever) and **Not again**. The card names no app, no word and no number; nothing that was learned or decided is changed by it. It comes only when Settings > Memory has a suggestion
@@ -363,6 +369,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   address is ever asked, and the page is not shown or kept. The tool is held to the same permission as the check of the network ("What runs on this PC": Never refuses it, Ask asks once for the task), is gone on the very next call when you switch the checks off (and ends
   one that is under way), and the check of the network never makes them. See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
   real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
+- **The check of the system log keeps what it read when its time runs out or a query fails (DO-05, review c-cor F1).** A drive that had a bad block was told as nothing when a later id of the same provider could not
+  be asked in time, because the whole provider was thrown away. Now what was read of the ids that were reached is told, the provider is named as one that was not read in full (with the word for why: it took too
+  long, or Windows did not allow it), and what was counted is told as "at least"; a query that fails costs only its own id.
 - **The PC doctor can look at the log of Windows (DO-05).** When you say that your PC restarted or shut down by itself, shows a blue screen or keeps crashing (`why did my pc restart by
 itself`, `i got a blue screen`), or ask about the error log or the event log, a fifth tool, `check_events`, counts what Windows recorded in its **System** log in the last 7 days of a short,
   fixed list of known events and says what they come to, with the evidence under each finding (`ev.shutdown`, `ev.bugcheck`): a shutdown without warning (a power cut, a crash or the
@@ -390,6 +399,23 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   program if it is open now, that another entry or another way of starting may still start it, and that what it does to the next sign-in was not measured. See DO-08 in
   `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which first byte of an approval means what, and that Task Manager shows the entry as
   disabled after the change, have not been checked on Windows.
+- **The PC doctor says in plain words what a code that Windows showed means (DO-10).** When you paste or read out a code and ask what it is (`what does error 0x80070005 mean`, `windows update
+failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does event 41 Kernel-Power mean`), a seventh tool, `explain_error`, looks it up in a fixed table of about a hundred and forty
+  codes (system errors, the statuses of the kernel that a crash of a program shows, errors of Windows Update and of the servicing that installs updates, the stop codes of blue screens, and the events
+  of the system log that the doctor counts) and says what it means and what to try first, and that the code says what Windows could not do and not why it happened on this PC. A code can be given as
+  hex (`0x80070005`, or eight digits), by name (`ERROR_ACCESS_DENIED`, `E_ACCESSDENIED`), in decimal as a log or a script writes it (`-2147024891`, `-1073741819`) or as an error number (`error 1603`, a
+  system error); a number that is both a stop code and a system error (`0x7e`) is told as the two, and the user is asked which one they saw. A code that is not in the table is told by its kind, with the
+  words that the model has to say that anything more is from general knowledge and a guess for this PC. The answer is made of the words of the table and never repeats a word of what was pasted, the tool
+  reads nothing of the PC, sends nothing, asks nobody (a look-up) and is the Queen's alone; it is there only when Settings > Doctor is on. See DO-10 in `docs/WINDOWS-VERIFICATION.md`; the table is
+  taken from the public lists of Microsoft and has not been compared with a Windows (`net helpmsg`, Event Viewer).
+- **The check of what starts with Windows no longer makes this PC contact another computer to list a Startup folder (DO-08, review c-docs F1).** The text of a Startup folder was asked of Windows with the default of
+  `Environment.GetFolderPath`, which looks for the folder, and the folder was then listed: a folder that Windows redirects to a share (`\\server\share`), that is a mapped network drive or that is reached through a
+  link would have made this PC look up the server, connect and sign in to it, which PRIVACY.md says that the doctor never does outside the internet checks that you switch on. The text is now asked without looking for the
+  folder, and a folder is listed only when it is written in full with a drive letter, is on the drive that Windows is on and has no link in its path (the parts are asked about one by one, never below a link). A folder
+  that does not pass is not looked at and is told as "the programs that start with Windows (it is kept on another computer or drive, or reached through a link, so it was not looked at)", never as empty (a new word,
+  `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
+  check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
+  request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
@@ -467,6 +493,22 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   The workspaces are in `%APPDATA%\Beekeeper\workspaces.json`, plain, with names, paths and addresses only; a file that cannot be read is left alone and a file that is not one is put aside. Not built: a tool for the
   Queen. Built and tested with simulated programs, files and windows, never run on Windows: see TO-11 in `docs/WINDOWS-VERIFICATION.md`. A confirmation that only makes Beekeeper forget what it kept (the clipboard
   history, a workspace) is no longer held back by read-only mode, as the Forget buttons are not.
+- **Focus mode: a time with your own notices held back and your distractions out of the way (Settings > Tools > Focus, off until you turn on "Focus mode").** Say "focus for 25 minutes" (a minute to eight hours;
+  "start focus mode" is 25 minutes), "extend focus by 10 minutes", "how long is left in focus mode" or "end focus": it always ends by itself, and a focus of more than a few minutes tells you a minute before the end.
+  While it is on, the notices of Beekeeper's own that arrive by themselves are held back: they are counted and dropped, and what they said is not kept (today that is the "Update ready" toast of an update that the
+  automatic check downloaded; the end of a task, a timer, a screenshot that was saved and a question that a task waits on are still shown), and the windows of the programs that you name in Settings > Tools > Focus
+  (ten at most, by the whole name of the program: `winword` for Word, and "word" is not "winword"; Settings can list the programs that have a window) are kept minimized, a few at a time, every two seconds. That also
+  needs "Arrange my windows"; a window that you bring back is left alone for the rest of the focus (and so is one that was minimized or hidden by its program when the focus began), a window that has no button in
+  the taskbar (a dialog that its program owns) is never minimized, and nothing is
+  closed or moved. The bar shows "Focus: 12 minutes left" with an End button (it is not read out every minute), the tray says "Focus until 4:20 PM" with an End focus item, and Settings says until when. It never
+  switches on the Do Not Disturb of Windows, which no program can: "do not disturb" gets a card that says so, with a button that starts focus mode for the time that you said. A stop (the words "stop" or "cancel", a Stop
+  button, the double Escape of a task that works the screen) ends the keeping of the windows and leaves the rest of focus on, and leaves the line that every stop leaves in the audit log ("cancelled focus 1": no program,
+  no window, none in a private session); Escape alone, the words that only close the bar ("close", "never mind", "be quiet") and quitting are not a stop of it. Read-only mode refuses a start (and says what "do not
+  disturb" is, for that begins nothing), and read-only mode turned on or the switch turned off ends it at once; ending is never refused. It is in memory only: nothing about it is written to the disk (the list of programs
+  is a setting), quitting ends it, and a focus that was on while a private session was on makes no notice of Windows and leaves nothing in the audit log. Not built: a tool for the Queen. Also: every notice of the
+  PC is now made in one place (`src/main/notifier.electron.ts`, and a test fails for any other), the "Update ready" toast of an update that you asked for with "Check for updates" is shown as always, and
+  the buttons of "which one did you mean?" still answer it when the words were handed on from workspaces or focus to opening an app. Built and tested with simulated windows and notices, never run on Windows:
+  see TO-16 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's

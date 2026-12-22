@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { DownloadRuleSchema, MAX_DOWNLOAD_RULES } from './downloadRules';
+import { FocusAppsSchema } from './focus/model';
 
 export const ToolsSchema = z.object({
   /** Look for files and folders, and show or open what was found: what reads the names of the files of the user. */
@@ -25,6 +26,11 @@ export const ToolsSchema = z.object({
   workspaces: z.boolean().default(false),
   /** Focus mode: a timer, quiet notifications and the windows of the apps that were named kept out of the way. */
   focus: z.boolean().default(false),
+  /**
+   * The programs whose windows focus mode keeps minimized while it is on (at most ten, by the name of the program as a workspace names one, none twice). Not a switch: they are used only when
+   * "Focus mode" is on and the person asks for focus, and only when arranging windows is on as well.
+   */
+  focusApps: FocusAppsSchema.default([]),
   /** Meetings and the routines of a day, made of what Beekeeper already does. */
   routines: z.boolean().default(false),
   /**

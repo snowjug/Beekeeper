@@ -4,15 +4,15 @@
  * (never a path or a command line), a file by a full path of a drive (the files service decides whether it may be opened), and a page by an https address.
  */
 import { z } from 'zod';
-import { hasUnseen, isControlCodePoint } from '@shared/guardian/text';
 import { parseSafeExternalUrl } from '@shared/url';
 import { SNAPS, type Snap } from '../windows/types';
+import { MAX_PROGRAM_NAME, ProgramNameSchema, seenAsOneLine } from '../windows/program';
 import { PLACE_WORDS } from '../windows/words';
 
 export const MAX_WORKSPACES = 20;
 export const MAX_ITEMS = 8;
 export const MAX_NAME = 40;
-export const MAX_APP = 60;
+export const MAX_APP = MAX_PROGRAM_NAME;
 export const MAX_PATH = 400;
 export const MAX_URL = 2000;
 
@@ -22,14 +22,7 @@ export const WORKSPACES_GROUP_TITLE = 'Workspaces';
 /** What the switch of that group is called: the row of the page and the words that tell the user to turn it on use this one name. */
 export const WORKSPACES_SWITCH_LABEL = 'Start workspaces';
 
-const isPlain = (text: string): boolean =>
-  [...text].every((character) => !isControlCodePoint(character.codePointAt(0) ?? 0));
-
-/** One line that a reader sees whole: no control character, and nothing that is not seen (a zero-width space, a mark that turns the text round). */
-const seen = (text: string): boolean => isPlain(text) && !hasUnseen(text);
-
-/** What a name of a program may not have: it would be a path, a switch or a command line, and a workspace opens programs by their names only. */
-const NOT_IN_A_PROGRAM_NAME = /[\\/:*?"<>|]/;
+const seen = seenAsOneLine;
 
 const workspaceName = z
   .string()
@@ -38,15 +31,7 @@ const workspaceName = z
   .max(MAX_NAME)
   .refine(seen, { message: 'a name is one line of plain text' });
 
-const appName = z
-  .string()
-  .trim()
-  .min(1)
-  .max(MAX_APP)
-  .refine(seen, { message: 'a program is named in one line of plain text' })
-  .refine((text) => !NOT_IN_A_PROGRAM_NAME.test(text), {
-    message: 'a program is named, not found by a path',
-  });
+const appName = ProgramNameSchema;
 
 const filePath = z
   .string()

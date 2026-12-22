@@ -35,7 +35,7 @@ $Watched = @(
 )
 
 # The longest that all the queries together may take: a provider that is not reached by then is told as one that could not be read, and not waited for. The time is looked at before each
-# provider here and before each id in Read-WatchedEvents (through `$script:EventsDeadline`), so that nothing is told of a half of a provider.
+# provider here and before each id in Read-WatchedEvents (through `$script:EventsDeadline`): a provider whose ids were not all reached keeps what it read and is told as not read in full.
 $BudgetMs = 40000
 $script:EventsDeadline = [DateTime]::UtcNow.AddMilliseconds($BudgetMs)
 
@@ -68,9 +68,16 @@ try {
         continue
       }
       try {
+        $script:EventsStopped = $null
         $records = Read-WatchedEvents $watch $since $MaxPerId
         $lines = Get-EventGroups $watch $records $MaxPerId
         foreach ($line in $lines) { $groups.Add($line) }
+        # What was read of the ids that were reached is told (a count that was made is a right count, as far as it goes); the provider is named as one that was not read in full, and why, so that the
+        # reader of the counts takes them for the least that there is, and not for the whole of it.
+        if ($null -ne $script:EventsStopped) {
+          $unread.Add($watch.Provider)
+          & $tell (Get-GapCode $script:EventsStopped)
+        }
       } catch {
         $unread.Add($watch.Provider)
         & $tell (Get-GapCode $_.Exception)

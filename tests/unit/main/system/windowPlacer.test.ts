@@ -64,6 +64,10 @@ interface FakeWindow {
   /** What that rectangle holds around the frame that is drawn, in its normal state. */
   borders: Edges;
   style: number;
+  /** The extended style (WS_EX_...): absent, none. */
+  exStyle?: number;
+  /** The handle of the window that owns it (a dialog has its owner): absent, none. */
+  owner?: number;
   /** The least size that it takes: it is given more than it is asked for, when it is asked for less. */
   minWidth: number;
   minHeight: number;
@@ -450,8 +454,15 @@ class FakeDesktop implements Win32Placer {
 
   getWindowLongPtrW = (handle: number, index: number): number => {
     this.enter('getWindowLongPtrW');
-    // GWL_STYLE is -16.
-    return index === -16 ? (this.windows.get(handle)?.style ?? 0) : 0;
+    // GWL_STYLE is -16 and GWL_EXSTYLE is -20.
+    if (index === -16) return this.windows.get(handle)?.style ?? 0;
+    return index === -20 ? (this.windows.get(handle)?.exStyle ?? 0) : 0;
+  };
+
+  getWindow = (handle: number, command: number): number => {
+    this.enter('getWindow');
+    // GW_OWNER is 4.
+    return command === 4 ? (this.windows.get(handle)?.owner ?? 0) : 0;
   };
 
   dwmGetWindowAttribute = (
@@ -546,6 +557,7 @@ describe('how a window stands', () => {
       // The rectangle of the window is 100, 100 to 900, 700: the frame is what is drawn inside it.
       frame: { x: 107, y: 100, width: 786, height: 593 },
       resizable: true,
+      recoverable: true,
       token: desktop.placementOf(HANDLE).toString('base64'),
     });
   });
@@ -602,6 +614,23 @@ describe('how a window stands', () => {
     expect((await sizable.placer.read(KEY))?.resizable).toBe(true);
     const fixed = scene({ window: { style: FIXED_STYLE } });
     expect((await fixed.placer.read(KEY))?.resizable).toBe(false);
+  });
+
+  it('can be brought back from the taskbar when nothing owns it and it is no tool window, or when it asks for a button of its own, and cannot be when a dialog is owned or a tool window has no button', async () => {
+    const WS_EX_TOOLWINDOW = 0x80;
+    const WS_EX_APPWINDOW = 0x40000;
+    const recoverable = async (window: { owner?: number; exStyle?: number }) =>
+      (await scene({ window }).placer.read(KEY))?.recoverable;
+    expect(await recoverable({})).toBe(true);
+    // A dialog is owned by the window that it blocks: it has no button, and its owner cannot be reached while it is there.
+    expect(await recoverable({ owner: 777 })).toBe(false);
+    expect(await recoverable({ exStyle: WS_EX_TOOLWINDOW })).toBe(false);
+    expect(await recoverable({ exStyle: WS_EX_TOOLWINDOW, owner: 777 })).toBe(false);
+    // A window that asks for a button has one, owned or not (it is the rule that the taskbar keeps).
+    expect(await recoverable({ exStyle: WS_EX_APPWINDOW })).toBe(true);
+    expect(await recoverable({ exStyle: WS_EX_APPWINDOW | WS_EX_TOOLWINDOW, owner: 777 })).toBe(
+      true,
+    );
   });
 
   it('is not told of a window that is gone, one of another process, or a name that is no handle, and nothing more is asked of Windows then', async () => {
@@ -752,6 +781,7 @@ describe('putting a window in a place', () => {
         state: 'normal',
         frame: LEFT_HALF,
         resizable: true,
+        recoverable: true,
         token: desktop.placementOf(HANDLE).toString('base64'),
       },
     });
@@ -886,6 +916,7 @@ describe('putting a window in a place', () => {
         state: 'maximized',
         frame: { x: 0, y: 0, width: 1920, height: 1040 },
         resizable: true,
+        recoverable: true,
         token: desktop.placementOf(HANDLE).toString('base64'),
       },
     });
@@ -952,6 +983,7 @@ describe('putting a window in a place', () => {
         state: 'normal',
         frame: { x: 10, y: 20, width: 486, height: 200 },
         resizable: true,
+        recoverable: true,
         token: desktop.placementOf(HANDLE).toString('base64'),
       },
     });
@@ -1076,6 +1108,7 @@ describe('asking again, when a window that was put in a place did not land', () 
         state: 'normal',
         frame: LEFT_HALF,
         resizable: true,
+        recoverable: true,
         token: desktop.placementOf(HANDLE).toString('base64'),
       },
     });
@@ -1107,6 +1140,7 @@ describe('asking again, when a window that was put in a place did not land', () 
         state: 'normal',
         frame: { x: 50, y: 0, width: 910, height: 1040 },
         resizable: true,
+        recoverable: true,
         token: desktop.placementOf(HANDLE).toString('base64'),
       },
     });
@@ -1474,6 +1508,8 @@ describe('putting a window back, by a call that is made on a worker thread', () 
       'getWindowPlacement',
       'dwmGetWindowAttribute',
       'getWindowLongPtrW',
+      'getWindowLongPtrW',
+      'getWindow',
     ]);
   });
 
@@ -1693,7 +1729,12 @@ describe('a call to Windows that fails', () => {
     failure: unknown;
   }
   const identity = ['isWindow', 'getWindowThreadProcessId', 'findWindowExW'] as const;
-  const look = ['getWindowPlacement', 'dwmGetWindowAttribute', 'getWindowLongPtrW'] as const;
+  const look = [
+    'getWindowPlacement',
+    'dwmGetWindowAttribute',
+    'getWindowLongPtrW',
+    'getWindow',
+  ] as const;
   const maximized: Setup = { window: { show: SW_SHOWMAXIMIZED } };
   const attempts: Record<string, Attempt> = {
     'tells the window in front': {
@@ -1805,6 +1846,7 @@ function koffiOf(desktop: FakeDesktop): KoffiLike {
     SetWindowPos: desktop.setWindowPos,
     ShowWindowAsync: desktop.showWindowAsync,
     GetWindowLongPtrW: desktop.getWindowLongPtrW,
+    GetWindow: desktop.getWindow,
     DwmGetWindowAttribute: desktop.dwmGetWindowAttribute,
   };
   return {
@@ -1941,12 +1983,13 @@ describe('the placer of this PC', () => {
       ],
       ['user32.dll', 'int ShowWindowAsync(intptr_t hWnd, int nCmdShow)'],
       ['user32.dll', 'intptr_t GetWindowLongPtrW(intptr_t hWnd, int nIndex)'],
+      ['user32.dll', 'intptr_t GetWindow(intptr_t hWnd, uint32 uCmd)'],
       [
         'dwmapi.dll',
         'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
       ],
     ]);
-    expect(Object.keys(functions)).toHaveLength(12);
+    expect(Object.keys(functions)).toHaveLength(13);
   });
 });
 

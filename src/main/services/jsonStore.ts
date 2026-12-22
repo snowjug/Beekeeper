@@ -24,13 +24,15 @@ export interface JsonStoreOptions<T> {
 }
 
 /**
- * A clear of private data was made, and a copy of it that the end of the process left (`<file>.exit.tmp`, see `JsonStore.assertNoExitSnapshot`) is still on the disk, because a program has it open.
- * The words are the ones that the page shows for an error, and they say what is left and where, in no more than the page shows of one.
+ * A clear of private data, or a delete of some of it, was made, and a copy of it that the end of the process left (`<file>.exit.tmp`, see `JsonStore.assertNoExitSnapshot`) is still on the disk, because a program has it open.
+ * The words are the ones that the page shows for an error, and they say what is left and where, in no more than the page shows of one. After a delete there is no list left to delete from again, so they say when the copy goes.
  */
 export class ExitCopyLeftError extends Error {
-  constructor(what: string, file: string) {
+  constructor(what: string, file: string, change: 'clear' | 'delete' = 'clear') {
     super(
-      `Your ${what} were cleared, but a copy of them that Beekeeper made when it last closed is still on your disk: ${file} is in use by another program. Close that program, and clear again.`,
+      change === 'delete'
+        ? `The ${what} that you deleted are gone, but a copy of them that Beekeeper made when it last closed is still on your disk: ${file} is in use by another program. Close that program: the copy goes at the next save.`
+        : `Your ${what} were cleared, but a copy of them that Beekeeper made when it last closed is still on your disk: ${file} is in use by another program. Close that program, and clear again.`,
     );
     this.name = 'ExitCopyLeftError';
   }
@@ -265,9 +267,9 @@ export class JsonStore<T> {
    * For what clears private data (the notes, the history): takes away the copy that the end of the process left, and throws `ExitCopyLeftError` when it cannot be taken away (a program has it
    * open), so that a clear does not say that the text of the user is gone while a copy of it is on the disk (c-win 43b1c0d F2).
    */
-  assertNoExitSnapshot(what: string): void {
+  assertNoExitSnapshot(what: string, change: 'clear' | 'delete' = 'clear'): void {
     if (!this.dropExitSnapshot()) {
-      throw new ExitCopyLeftError(what, `${basename(this.options.filePath)}.exit.tmp`);
+      throw new ExitCopyLeftError(what, `${basename(this.options.filePath)}.exit.tmp`, change);
     }
   }
 

@@ -12,6 +12,10 @@ param(
 # that starts with Windows (not the scheduled tasks, the services, the apps of the Microsoft Store, the entries that a policy sets, RunOnce, or another user's), and says so by being
 # silent about them: the doctor tells that at the end of what it says.
 #
+# A Startup folder is listed only when it is a plain folder on the drive that Windows is on (see Test-LocalFolder in _doctor.ps1): one that is redirected to another computer, is on a drive of another
+# letter or is reached through a link is not looked at, because the doctor uses the network for the internet checks that the user turned on and for nothing else. It is told as a source that was not
+# read, with the word `declined`; the other sources are read as usual.
+#
 # It never prints a command, a path, an argument or the text of an error; a name that is too long is told as no name. A source that it could not read is named (and what it holds is not
 # known: it is never told as empty), a source with more entries than it reads is named as cut, and one word of a closed list (see Get-GapCode) says why. It sends nothing to anyone and
 # changes nothing: what Windows keeps of an entry is read and never written.

@@ -63,6 +63,17 @@ const WORKSPACE_KINDS: Readonly<Record<string, CommandKind>> = {
   capture: 'note.write',
 };
 
+/**
+ * Focus mode: starting it and extending it keep windows out of the way, so read-only mode refuses them before they begin; ending it and asking how long is left change nothing on the PC, and the way out
+ * is open in every mode (the user is never kept from it).
+ */
+const FOCUS_KINDS: Readonly<Record<string, CommandKind>> = {
+  start: 'window.arrange',
+  extend: 'window.arrange',
+  end: 'none',
+  status: 'none',
+};
+
 /** One entry for every command there is; a test fails for a command that has none. */
 const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'open-app': fixed('app.open'),
@@ -113,6 +124,11 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'arrange-windows': fixed('window.arrange'),
   // An action that is not one of the known ways is treated as the worst of them.
   workspace: (slots) => WORKSPACE_KINDS[String(slots['action'])] ?? 'app.open',
+  // An action that is not one of the known ways is treated as the worst of them. "Do not disturb" begins nothing (it only tells what focus mode is), so read-only mode lets it be answered.
+  focus: (slots) =>
+    slots['action'] === 'start' && slots['doNotDisturb'] === true
+      ? 'none'
+      : (FOCUS_KINDS[String(slots['action'])] ?? 'window.arrange'),
   // An action that is not one of the known ways is treated as the worst of them.
   'clipboard-history': (slots) =>
     CLIPBOARD_HISTORY_KINDS[String(slots['action'])] ?? 'clipboard.write',

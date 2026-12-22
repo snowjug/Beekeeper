@@ -132,6 +132,30 @@ export class HistoryServiceImpl implements HistoryService {
   }
 
   /**
+   * Takes these requests out of the history, for a request that the user deletes or the requests of a conversation (ME-03): how many of them there were. A name that is not there is none, and one that
+   * is given twice is one. Like a clear it needs a file that can be read (what stands for a file that cannot be read holds nothing, and nothing would be removed), and nothing that was removed
+   * is left in the copy that the end of the program could not put in place.
+   */
+  remove(ids: readonly string[]): number {
+    this.store.assertReadable();
+    const going = new Set(ids);
+    const count = this.store.get().entries.filter((entry) => going.has(entry.id)).length;
+    if (count > 0) {
+      this.store.update((file) => ({
+        ...file,
+        entries: file.entries.filter((entry) => !going.has(entry.id)),
+      }));
+    }
+    this.store.assertNoExitSnapshot('requests', 'delete');
+    return count;
+  }
+
+  /** Writes what was changed now, and says whether it is on the disk (false when the write failed: the store tries again by itself). A delete is told to the user as done when this says so. */
+  flush(): Promise<boolean> {
+    return this.store.flush();
+  }
+
+  /**
    * Up-arrow recall: the user text `offset` steps back (0 = most recent). Consecutive repeats
    * count once, so pressing Up never shows the same line twice in a row.
    */

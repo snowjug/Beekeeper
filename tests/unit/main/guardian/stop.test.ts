@@ -16,6 +16,17 @@ function steppingClock(step: number) {
 }
 
 describe('triggering', () => {
+  it('tells every operation what the stop said of itself, when it said something, and passes nothing more when it said nothing', () => {
+    const stop = new EmergencyStop();
+    const seen = vi.fn();
+    stop.register({ id: 'a', cancel: seen });
+    stop.trigger('voice', { dismissal: true });
+    expect(seen).toHaveBeenLastCalledWith('voice', { dismissal: true });
+    stop.trigger('voice');
+    expect(seen).toHaveBeenLastCalledWith('voice');
+    expect(seen.mock.calls.at(-1)).toHaveLength(1);
+  });
+
   it('cancels every registered operation and adds up what each one cancelled', () => {
     const stop = new EmergencyStop();
     const confirmations = vi.fn(() => 2);

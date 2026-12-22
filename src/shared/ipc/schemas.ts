@@ -12,8 +12,10 @@ import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
+import { focusEventSchemas, focusInvokeSchemas } from './areas/focus.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
+import { historyInvokeSchemas } from './areas/history.contract';
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
@@ -114,9 +116,11 @@ export const invokeSchemas = {
   ...memoryInvokeSchemas,
   ...learnedInvokeSchemas,
   ...suggestionsInvokeSchemas,
+  ...historyInvokeSchemas,
   ...workflowsInvokeSchemas,
   ...clipboardInvokeSchemas,
   ...workspacesInvokeSchemas,
+  ...focusInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -287,6 +291,7 @@ export const eventSchemas = {
   ...memoryEventSchemas,
   ...learnedEventSchemas,
   ...workflowsEventSchemas,
+  ...focusEventSchemas,
   'theme:changed': out<{ theme: 'light' | 'dark' }>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),

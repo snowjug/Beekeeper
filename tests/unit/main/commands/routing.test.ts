@@ -271,6 +271,15 @@ const PHRASES: Record<string, readonly string[]> = {
     'save my windows as writing',
     'delete the writing workspace',
   ],
+  // Focus mode: a time that ends by itself, quiet notices and windows kept out of the way (tried in tests/unit/main/commands/tools/focus.test.ts).
+  focus: [
+    'focus for 25 minutes',
+    'start focus mode',
+    'do not disturb for an hour',
+    'extend focus by 10 minutes',
+    'how long is left in focus mode',
+    'end focus',
+  ],
 };
 
 const TYPOS: Array<[string, string]> = [

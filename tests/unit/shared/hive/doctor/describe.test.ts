@@ -177,6 +177,12 @@ describe('the words of a check', () => {
     }
   });
 
+  it('says of a folder that was left alone for where it is kept that it was not looked at, and not that Windows refused it', () => {
+    expect(describeGap({ part: 'startup', code: 'declined' })).toBe(
+      'the programs that start with Windows (it is kept on another computer or drive, or reached through a link, so it was not looked at)',
+    );
+  });
+
   it('says why no check was made', () => {
     expect(describeNoCheck('off')).toMatch(/switched off.*Settings > Doctor/);
     expect(describeNoCheck('stopped')).toMatch(/stopped/);

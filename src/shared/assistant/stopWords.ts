@@ -7,9 +7,21 @@
 const STOP_WORDS =
   /^(?:stop|cancel|never ?mind|nvm|forget (?:it|that|about it)|be quiet|quiet|silence|hush|shush|enough|that'?s (?:all|enough)|that will be all|that'?ll be all|dismiss|close)(?:\s+(?:that|it|this|now|listening|talking|speaking|everything))?$/;
 
+/**
+ * Of the words that are a stop, those that only close the bar or quiet it, and do not say that Beekeeper is to stop what it does ("stop" and "cancel" do): "close", "dismiss", "never mind", "that's all",
+ * "enough", "be quiet". They stop everything that is under way all the same, as they always did, but what works in the background for the person's own purpose (focus mode keeping windows out of the way) is
+ * not what they were said to.
+ */
+const DISMISSAL_WORDS = /^(?!stop\b|cancel\b)/;
+
 /** Whether text that the command engine has already normalised is a complete request to stop. */
 export function isStopText(normalized: string): boolean {
   return STOP_WORDS.test(normalized);
+}
+
+/** Whether a request to stop is one that only closes the bar or quiets it: "never mind", "close", "be quiet" and the others, which are not "stop" or "cancel". */
+export function isDismissalText(normalized: string): boolean {
+  return isStopText(normalized) && DISMISSAL_WORDS.test(normalized);
 }
 
 /**

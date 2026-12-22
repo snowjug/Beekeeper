@@ -5,11 +5,12 @@
  */
 import type { EventLevel } from './events';
 
-/** Why a part could not be read. */
+/** Why a part could not be read. `declined` is a part that was not looked at, because of where it is kept (a folder on another computer or drive, or behind a link): it is no refusal by Windows. */
 export const GAP_CODES = [
   'unsupported',
   'unavailable',
   'denied',
+  'declined',
   'timeout',
   'failed',
   'invalid',

@@ -120,10 +120,16 @@ describe.skipIf(!enabled)('the window placer, asked to arrange a throw-away wind
       null,
     );
     expect(inside, 'the window of a program of the Store inside the throw-away window').toBe(0);
+    const standing = await placer.read(key);
     expect(
-      await placer.read(key),
+      standing,
       'how the placer reads a window that has no window of a program of the Store inside it',
     ).not.toBeNull();
+    // TO-16: focus mode keeps minimized only a window that has a button in the taskbar, which is told by GetWindow(GW_OWNER) and the extended style. The form is a window that nothing owns and that is no tool window.
+    expect(
+      standing?.recoverable,
+      'a window that nothing owns and that is no tool window has a button in the taskbar: GetWindow with GW_OWNER says 0 for it, and its extended style has no WS_EX_TOOLWINDOW',
+    ).toBe(true);
   });
 
   it('[TO-10] puts the throw-away window on the left half of its monitor and the visible frame lands where it was asked (within 2 px)', async () => {
@@ -271,6 +277,20 @@ describe.skipIf(!enabled)('the window placer, asked to arrange a throw-away wind
       ],
       expected:
         'After each request the visible frame is where the words say on the monitor that the window is on, to the pixel (on the edge of the monitor and on its middle line), at both scalings. The window is not left larger or smaller than the place by the change of scaling, and the card says that it was snapped, and not that the window did not end up where it was put.',
+    },
+  );
+
+  manualCheck(
+    '[TO-16] focus mode does not minimize a window that has no button in the taskbar (a dialog that its program owns, a tool window)',
+    {
+      steps: [
+        'Switch on Settings > Tools > Focus mode and Arrange my windows, and name `notepad` in Settings > Tools > Focus.',
+        'Open Notepad, choose File > Open (the dialog that Notepad owns), and leave the dialog open. Open the bar and say `focus for 5 minutes`.',
+        'Wait ten seconds, then look at the taskbar and at the screen.',
+        'Close the dialog, and wait ten more seconds.',
+      ],
+      expected:
+        'While the dialog is open it is not minimized and Notepad is not left blocked behind a window that cannot be found (Notepad is minimized only when the dialog is closed, or not at all while the dialog is the one that is in front). The dialog has no button in the taskbar, and nothing that focus mode does leaves a window that cannot be brought back.',
     },
   );
 });

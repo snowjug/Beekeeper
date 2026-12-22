@@ -27,8 +27,7 @@ import type {
   Workspaces,
 } from '../../hive/tools/workspaces/service';
 import { defineCommand, type RunContext } from '../types';
-import { createCommandEngine } from '../engine';
-import { runIntent } from '../runner';
+import { handOn } from './handOn';
 
 /**
  * Workspaces (TO-11) by the words of the user: "start my writing workspace", "what is in my writing workspace", "list my workspaces", "save my windows as writing", "delete the writing workspace". A workspace
@@ -42,25 +41,9 @@ type Slots = ParsedWorkspace & { said: string };
 
 const SELF = 'workspace';
 
-/**
- * What the words come to when no workspace is what they are about: "open citrix workspace" is about an app, and "start my slack workspace" may be. They go where they would have gone if there were no
- * command for workspaces (every other command is asked, as the engine does), and what came of that is said first. When nothing was done for them, what the workspaces have to say of the words follows it,
- * so that someone who has workspaces and mistyped a name is shown the names, and someone who does not is told where they are turned on. Words that no other command takes are answered by `ours` alone.
- */
-async function otherwise(
-  said: string,
-  ctx: RunContext,
-  ours: CommandResult,
-): Promise<CommandResult> {
-  const others = ctx.services.listCommands().filter(({ id }) => id !== SELF);
-  const intent = createCommandEngine({ modules: others }).parse(said, {
-    now: ctx.now,
-    turns: ctx.turns,
-  });
-  if (intent === null) return ours;
-  const result = await runIntent(intent, ctx);
-  return result.failed === true ? { ...result, cards: [...result.cards, ...ours.cards] } : result;
-}
+/** What the words come to when no workspace is what they are about: see `handOn`. */
+const otherwise = (said: string, ctx: RunContext, ours: CommandResult): Promise<CommandResult> =>
+  handOn(SELF, said, ctx, ours);
 
 /** The name as it was written, with its capitals: the words are read in lower case, and a workspace that is kept by a name is called what the person called it. */
 function writtenAs(raw: string, name: string): string {

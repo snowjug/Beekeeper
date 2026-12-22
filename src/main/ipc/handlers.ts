@@ -9,6 +9,7 @@ import { parseSafeExternalUrl } from '@shared/url';
 import type { AppContext } from '../context';
 import { cancelledTotal } from '../guardian/stopReport';
 import { isAllowedUserPath } from '../pathGuard';
+import { ExitCopyLeftError } from '../services/jsonStore';
 import { displayUnderCursor } from '../windows/assistantController';
 import { toVoiceModelState } from './modelState';
 import type { IpcRouter } from './router';
@@ -34,6 +35,22 @@ function clearing<T>(clear: () => T): T {
     if (error instanceof StoreLockedError) throw new Error(NOT_CLEARED);
     throw error;
   }
+}
+
+/**
+ * A clear or a delete of the history that makes the program forget what it holds in memory of the conversation too, whenever the rows were taken out: also when it is told that a copy that the end
+ * of the program left could not be taken away (the rows are gone then, and what the page is told says so). Not when the file could not be read: nothing was deleted then, and nothing is forgotten (ME-03).
+ */
+function forgettingToo<T>(forget: () => void, take: () => T): T {
+  let result: T;
+  try {
+    result = take();
+  } catch (error) {
+    if (error instanceof ExitCopyLeftError) forget();
+    throw error;
+  }
+  forget();
+  return result;
 }
 
 /**
@@ -209,11 +226,23 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   });
   // How the tasks went (numbers, no words) is history as well, and goes with it: after the history, which is the one that can be refused, so that a clear that says that nothing was deleted deleted none of it.
   router.handle('assistant:clearHistory', () =>
-    clearing(() => {
-      const cleared = ctx.history.clear();
-      return cleared + ctx.hiveActivity.clear();
-    }),
+    forgettingToo(
+      () => ctx.assistantService.forgetConversation(),
+      () =>
+        clearing(() => {
+          const cleared = ctx.history.clear();
+          return cleared + ctx.hiveActivity.clear();
+        }),
+    ),
   );
+  router.handle('assistant:deleteHistory', async ({ ids }) => {
+    const removed = forgettingToo(
+      () => ctx.assistantService.forgetHistory(ids),
+      () => clearing(() => ctx.history.remove(ids)),
+    );
+    // It is said to be deleted when the file says so: a write that failed is tried again by the store, and the page does not claim a deletion until then.
+    return { removed, saved: await ctx.history.flush() };
+  });
   router.handle('assistant:recall', ({ offset }) => ctx.history.recall(offset));
   router.handle('assistant:timers', () => ctx.timers.list());
   router.handle('assistant:cancelTimer', ({ id }) => ctx.timers.cancel(id));
