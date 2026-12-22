@@ -498,6 +498,22 @@ describe('a request to be told what an error code means', () => {
     expect(wantsErrorExplained(text), text).toBe(false);
   });
 
+  // c-adv 021735 F3: a word that only happens to be there is no sum, and the words of an error's name say nothing of the request.
+  it.each([
+    'What does error 0x80070005 mean? It happened three times.',
+    'Can you explain this hex error code 0x80070005?',
+    'What does ERROR_VIRUS_INFECTED mean?',
+  ])('is for an explanation, whatever words happen to be in it: %s', (text) => {
+    expect(wantsErrorExplained(text)).toBe(true);
+  });
+
+  it.each(['what is 0x80070005 + 0x20', 'what is 0x80070005 times 2'])(
+    'is a sum and no question of an error: %s',
+    (text) => {
+      expect(wantsErrorExplained(text)).toBe(false);
+    },
+  );
+
   it('is not taken for a request by a long text that has a code in it', () => {
     const long =
       'what does error 0x80070005 mean and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';

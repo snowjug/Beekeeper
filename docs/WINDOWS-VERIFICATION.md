@@ -1843,8 +1843,8 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
    Kernel-Processor-Power 37; WindowsUpdateClient 20, 31; disk 15, "the device is not ready for access yet", is not in it: it is what a boot, a card reader or an optical drive writes, and no sign of
    a drive that retries). For each id and level that is there, the check counts the same number (the count of the check is "N reports"; for the retries and the
    processor held back it goes by days). A PC with a hundred of Kernel-Processor-Power 37 on one day is told nothing, and one with two days of them gets a note, "The firmware held the
-   processor below its full speed". Disk 51 ("an error during a paging operation") is one of the signs of a failing drive and is told with disk 7, 11 and 52 as "an error while Windows read or wrote
-   its paging file". The log is asked once for each id (at most 1000 records of each), so a week of one noisy id of a provider does not hide an older, rarer one of the same provider: on a PC that
+   processor below its full speed". Disk 51 ("an error during a paging operation", which is any read or write that goes through memory and not only the paging file) is one of the signs of a failing drive and is told with
+   disk 7, 11 and 52 as "a read or write of the drive that failed". The log is asked once for each id (at most 1000 records of each), so a week of one noisy id of a provider does not hide an older, rarer one of the same provider: on a PC that
    has both a hundred and more of disk 153 and one disk 7 from the first day of the week, Event Viewer shows the 7 and so does the check.
 5. Ask on a PC with a very big System log (a server, or a PC that was never cleared): the check ends in well under a minute; if a provider took too long it is said ("Could not read: the system log (it
    took too long)") and what was read is told, and the area of that provider is not called quiet. When one provider of an area could not be read and another of it did count something

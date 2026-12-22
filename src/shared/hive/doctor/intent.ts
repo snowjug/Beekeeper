@@ -450,9 +450,13 @@ function troubleOf(spoken: readonly string[]): boolean {
 /** What is asked of an error: what it means, what it is, how to fix it, why it came. */
 const ERROR_ASKS =
   /\b(?:mean|means|meaning|explain|what(?:'s| is| are| does)|why (?:am i getting|do i get|did i get|is it saying)|how (?:do i|can i|to) fix|fix|help|error|errors|code|failed|failure|bsod|bug check|stop code)\b/;
-/** What makes a number a sum or a conversion and no error code ("what is 0x1000 plus 0x20"). */
+/** What makes a number a sum or a conversion and no error code ("what is 0x1000 plus 0x20", "what is 0x80070005 in decimal"): not a word that only happens to be there ("it happened three times"). */
 const ARITHMETIC =
-  /\b(?:decimal|binary|octal|hexadecimal|hex|convert|calculate|plus|minus|times|divided|sum|multiply)\b/;
+  /\b(?:convert|calculate|multiply|sum of|difference of)\b|\b(?:in|to|into|as) (?:decimal|binary|octal|hex|hexadecimal)\b|\b(?:decimal|binary|octal) (?:value|form|number|equivalent)\b|\b(?:0x[0-9a-f]+|\d+) (?:plus|minus|times|divided by|multiplied by) (?:0x[0-9a-f]+|\d+)\b/;
+/** The same, written with a sign: the signs are not words, so they are looked for in the text as it is. */
+const SIGNED_SUM = /(?:0x[0-9a-f]+|\b\d+)\s*[+*\u00d7]\s*(?:0x[0-9a-f]+|\d+)\b/i;
+/** The name of an error, as it is pasted: the words in it ("virus" in ERROR_VIRUS_INFECTED) say nothing of what is asked about. */
+const ERROR_NAME = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g;
 /** A word that says that the number is an error. */
 const ERRORISH = /\b(?:error|errors|code|errno|errorlevel|status|bsod|bug check|blue screen)\b/;
 
@@ -462,10 +466,11 @@ const ERRORISH = /\b(?:error|errors|code|errno|errorlevel|status|bsod|bug check|
  * conversion is not, and neither is a code on another device.
  */
 export function wantsErrorExplained(text: string): boolean {
-  const asked = askedOf(text);
+  const asked = askedOf(text.replace(ERROR_NAME, 'error'));
   if (asked === null) return false;
   const { flat } = asked;
-  if (ARITHMETIC.test(flat) || ANOTHER_DEVICE.test(flat) || !ERROR_ASKS.test(flat)) return false;
+  if (ARITHMETIC.test(flat) || SIGNED_SUM.test(text) || ANOTHER_DEVICE.test(flat)) return false;
+  if (!ERROR_ASKS.test(flat)) return false;
   const query = parseErrorQuery(text);
   if (query === null) return false;
   if (query.kind === 'value' && query.value < 0x80000000) {
