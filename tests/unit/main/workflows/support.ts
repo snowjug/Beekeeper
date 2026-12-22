@@ -241,7 +241,7 @@ export function fakeSchedules() {
 
 /** The document of the triggers of the workflows (LE-08), in memory, which can be held and can fail to reach the disk as `fakeSchedules` can. */
 export function fakeTriggers() {
-  const held = { file: emptyTriggerFile(), locked: false, unsaved: false };
+  const held = { file: emptyTriggerFile(), locked: false, unsaved: false, exitCopy: false };
   const listeners: Array<() => void> = [];
   let wasLocked = false;
   const readable = (): boolean => {
@@ -265,6 +265,9 @@ export function fakeTriggers() {
     },
     isReady: readable,
     flush: () => Promise.resolve(!held.unsaved),
+    assertNoExitSnapshot: () => {
+      if (held.exitCopy) throw new Error('a copy is left');
+    },
     onRecovered: (listener) => {
       listeners.push(listener);
       return () => void listeners.splice(listeners.indexOf(listener), 1);

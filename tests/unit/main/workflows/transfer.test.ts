@@ -369,6 +369,26 @@ describe('a stop between the stages of a transfer (c-adv 074652 F1)', () => {
     expect(asked).toEqual([true]);
   });
 
+  it('writes nothing once the workflows were switched off while it writes, though they are on again (c-win 203320 F2)', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const asked: boolean[] = [];
+    w.write.mockImplementationOnce((_path, _text, stopped) => {
+      // As between two tries of a move that another program holds up.
+      w.mode.enabled = false;
+      w.transfer.modeChanged();
+      w.mode.enabled = true;
+      w.transfer.modeChanged();
+      asked.push(stopped?.() ?? false);
+      return Promise.resolve(false);
+    });
+    const exporting = w.transfer.exportWorkflow(id);
+    await flush();
+    w.saves[0]?.choose('C:\\out.json');
+    await expect(exporting).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(asked).toEqual([true]);
+  });
+
   it('shows no window of the steps when the stop comes after the file was read', async () => {
     const w = world();
     w.file(textOf(5));
