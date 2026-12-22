@@ -78,10 +78,12 @@ export async function makeRenamePlan(
   // What the earlier parts of this renaming did: those files are left, and a numbering goes on after them.
   const done = doneBefore(digest);
   let start = done.next;
-  // A move that was only planned was made when the file under the name that it was to give is its file, whether or not the selection takes that name.
+  // A move that was only planned was made when the file under the name that it was to give is its file, whether or not the selection takes that name. The name is as the folder spells it: a
+  // rename that only changes the case and was not made leaves the file under the old letters, which Windows would find under the new ones all the same.
+  const spelled = new Set(names);
   for (const [name, { id, pending }] of done.names) {
     if (signal.aborted) return 'stopped';
-    if (pending === null || pending <= start) continue;
+    if (pending === null || pending <= start || !spelled.has(name)) continue;
     if ((await ops.facts(win32.join(root, name)))?.id === id) start = pending;
   }
   // What is looked at on the disk is counted in the names that the selection takes: the others cost nothing, so that a file that is asked for is found wherever its name sorts.

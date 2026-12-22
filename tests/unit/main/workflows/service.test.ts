@@ -3907,17 +3907,38 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     },
   );
 
-  it('keeps no trigger when the stop comes after the window closed, before what waited for it goes on (c-adv 204640 F1)', async () => {
-    const w = world();
-    const id = await w.keep(1);
-    w.folder.next = FOLDER;
-    w.folder.onAsk = () => queueMicrotask(() => queueMicrotask(() => w.service.stopped()));
-    await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({
-      ok: false,
-      reason: 'declined',
-    });
-    expect(w.triggers.file.triggers).toEqual({});
-  });
+  it.each([
+    ['a stop', (w: ReturnType<typeof world>) => void w.service.stopped()],
+    [
+      'the switch turned off and on again',
+      (w: ReturnType<typeof world>) => {
+        w.mode.enabled = false;
+        w.service.modeChanged();
+        w.mode.enabled = true;
+      },
+    ],
+    [
+      'a private session that has ended again',
+      (w: ReturnType<typeof world>) => {
+        w.mode.isPrivate = true;
+        w.service.modeChanged();
+        w.mode.isPrivate = false;
+      },
+    ],
+  ])(
+    'keeps no trigger when %s comes after the window closed, before what waited for it goes on (c-adv 204640 F1, c-sec 213236 F2)',
+    async (_what, come) => {
+      const w = world();
+      const id = await w.keep(1);
+      w.folder.next = FOLDER;
+      w.folder.onAsk = () => queueMicrotask(() => queueMicrotask(() => come(w)));
+      await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({
+        ok: false,
+        reason: 'declined',
+      });
+      expect(w.triggers.file.triggers).toEqual({});
+    },
+  );
 
   it.each([
     ['came from a file', (draft: Record<string, unknown>) => void (draft['source'] = 'imported')],

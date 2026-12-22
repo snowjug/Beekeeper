@@ -2,7 +2,7 @@
  * What watches for the triggers of the workflows (LE-08) on this PC: the watch of the file system for a folder, the files that are in it, and the windows of the programs as the window probe lists them. An
  * adapter, outside the Hive and without Electron: it reads nothing of a file and no title of a window.
  */
-import { watch } from 'node:fs';
+import { realpathSync, watch } from 'node:fs';
 import { lstat, readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { WindowProbe } from '../hive/drive/windows';
@@ -11,24 +11,34 @@ import type { TriggerWatchDeps } from '../workflows/triggerWatch';
 /** How long the probe may take for one look at the windows. */
 const LOOK_LIMIT_MS = 5_000;
 
-/** What of the file system the files of a folder are listed with; a test gives its own. */
+/** What of the file system the folder of a trigger is watched and listed with; a test gives its own. */
 export interface TriggerFs {
   readdir: (
     folder: string,
   ) => Promise<readonly { name: string; isFile(): boolean; isSymbolicLink(): boolean }[]>;
   lstat: (path: string) => Promise<{ isFile(): boolean }>;
+  /** The long name of a folder, as Windows keeps it. */
+  realpath: (path: string) => string;
 }
 
 const NODE_FS: TriggerFs = {
   readdir: (folder) => readdir(folder, { withFileTypes: true }),
   lstat,
+  realpath: (path) => realpathSync.native(path),
 };
+
+/** What a short name of Windows holds (`RUNNER~1`). */
+const SHORT_NAME = /~\d/;
 
 /**
  * The names of the files of a folder, its folders left out. Node calls every reparse point of Windows a link, a file of OneDrive that is not downloaded among them: each is asked about without following
- * it, so that such a file counts and a real link, which may lead to a share, does not. One that cannot be asked about now counts as there, or it would be a new file when it can be again.
+ * it, so that such a file counts and a real link, which may lead to a share, does not. One that cannot be asked about now is given to `unsure`: it is not known to be a file, nor not to be one.
  */
-async function filesOf(fs: TriggerFs, folder: string): Promise<readonly string[]> {
+async function filesOf(
+  fs: TriggerFs,
+  folder: string,
+  unsure: (name: string) => void,
+): Promise<readonly string[]> {
   const names = await Promise.all(
     (await fs.readdir(folder)).map(async (entry) => {
       if (entry.isFile()) return entry.name;
@@ -36,7 +46,8 @@ async function filesOf(fs: TriggerFs, folder: string): Promise<readonly string[]
       try {
         return (await fs.lstat(join(folder, entry.name))).isFile() ? entry.name : null;
       } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : entry.name;
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') unsure(entry.name);
+        return null;
       }
     }),
   );
@@ -49,14 +60,16 @@ export function createTriggerPorts(
 ): Pick<TriggerWatchDeps, 'watchFolder' | 'filesIn' | 'windows'> {
   return {
     watchFolder: (folder, happened, failed) => {
-      const watcher = watch(folder, { persistent: false }, () => happened());
+      // libuv aborts the whole process when something changes under a folder that is watched by a short name (libuv 5010), so the long name is watched.
+      const watched = SHORT_NAME.test(folder) ? fs.realpath(folder) : folder;
+      const watcher = watch(watched, { persistent: false }, () => happened());
       watcher.on('error', () => {
         watcher.close();
         failed();
       });
       return () => watcher.close();
     },
-    filesIn: (folder) => filesOf(fs, folder),
+    filesIn: (folder, unsure = () => undefined) => filesOf(fs, folder, unsure),
     windows: async (programs) => {
       const signal = AbortSignal.timeout(LOOK_LIMIT_MS);
       const shown = await probe.visible(signal);

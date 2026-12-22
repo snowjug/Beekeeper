@@ -653,6 +653,29 @@ describe('PC doctor page', () => {
       },
     );
 
+    // c-wire 211304 F2: leaving the page does not end the check in the main process, so the button is still busy when the page is back.
+    it('stays busy with a check under way when the page is left and opened again', async () => {
+      const answers: Array<(value: unknown) => void> = [];
+      const { h, unmount } = await mount(on, {
+        handlers: {
+          'doctor:check': () => new Promise((resolve) => answers.push(resolve as never)),
+        },
+      });
+      const user = userEvent.setup();
+      const check = () => screen.getByRole('button', { name: /Check now|Checking/ });
+      await user.click(check());
+      unmount();
+      renderWithController(<DoctorSection />, h.controller);
+
+      expect(check()).toHaveTextContent('Checking…');
+      expect(check()).toBeDisabled();
+      expect(h.inputsOf('doctor:check')).toHaveLength(1);
+      answers.shift()?.({ ok: false, reason: 'failed' });
+      await waitFor(() => expect(check()).toBeEnabled());
+      expect(check()).toHaveTextContent('Check now');
+      h.stop();
+    });
+
     it('announces what came of a check, also when it failed', async () => {
       const { h } = await mount(on, {
         handlers: { 'doctor:check': () => ({ ok: false, reason: 'failed' }) },

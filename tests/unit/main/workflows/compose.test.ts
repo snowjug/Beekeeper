@@ -1194,6 +1194,29 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     },
   );
 
+  it('keeps the hold that the file of the times gives back while the start reads the workflows (c-sec 213236 F1)', async () => {
+    const before = make();
+    attached(before);
+    await before.workflows.store.save(workflowOf(1));
+    before.workflows.dispose();
+
+    const files = before.files;
+    const w = make({ files });
+    w.schedules.file = { version: 1, schedules: {}, held: true };
+    w.schedules.locked = true;
+    // The program that holds the file of the times lets go while the workflows are read for the first time.
+    const read = files.read.bind(files);
+    files.read = (name) => {
+      w.schedules.locked = false;
+      return read(name);
+    };
+    w.triggers.file = { version: 1, triggers: { 'wf-000001': { kind: 'folder', folder: FOLDER } } };
+    attached(w);
+    for (const timer of w.clock.timers.splice(0)) timer.run();
+    expect(w.watched.watched.size).toBe(0);
+    w.workflows.dispose();
+  });
+
   it('cancels an export that writes when the switch goes off, though it comes back on (c-win 203320 F2)', async () => {
     const w = make();
     attached(w);

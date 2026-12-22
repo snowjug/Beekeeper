@@ -89,18 +89,51 @@ const BETWEEN = /[^\p{L}\p{N}]+/u;
 /** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
 const unbroken = (text: string): string => text.replace(/[\s-]+/gu, '');
 
-/** The pieces that a value runs over when they are read on without spaces and hyphens: one, or more where lines broke it. */
-function spannedBy(pieces: readonly string[], values: readonly string[]): number[] {
-  const texts = pieces.map(unbroken);
-  const owners = texts.flatMap((text, index) => Array<number>(text.length).fill(index));
-  const whole = texts.join('');
-  return values.flatMap((value) => {
-    const found: number[] = [];
-    for (let at = whole.indexOf(value); at !== -1; at = whole.indexOf(value, at + 1)) {
-      found.push(...owners.slice(at, at + value.length));
+/**
+ * The pieces that hold a value when they are read without spaces and hyphens: each with all of it, and those that break
+ * it between them in whatever order, as columns are read one between the other: one ends with its start, whole ones go
+ * on with it, and one begins with its end. `texts` are the pieces without spaces and hyphens.
+ */
+function piecesWith(texts: readonly string[], value: string): number[] {
+  const found = texts.flatMap((text, index) => (text.includes(value) ? [index] : []));
+  // The pieces that make up the first `end` characters of the value.
+  const chains = Array.from(
+    { length: value.length },
+    (_, end) =>
+      new Set(
+        texts.flatMap((text, index) =>
+          end > 0 && text.endsWith(value.slice(0, end)) ? [index] : [],
+        ),
+      ),
+  );
+  for (let end = 1; end < value.length; end += 1) {
+    const chain = chains[end]!;
+    if (chain.size === 0) continue;
+    const rest = value.slice(end);
+    texts.forEach((text, index) => {
+      if (text.startsWith(rest)) found.push(index, ...chain);
+      else if (text !== '' && rest.startsWith(text)) {
+        const next = chains[end + text.length]!;
+        for (const at of [...chain, index]) next.add(at);
+      }
+    });
+  }
+  return found;
+}
+
+/** The words of the pieces, one that ends in a hyphen put together with the next, each with the pieces that it is in. */
+function brokenWords(pieces: readonly string[]): Array<{ text: string; pieces: number[] }> {
+  const words: Array<{ text: string; pieces: number[] }> = [];
+  pieces.forEach((piece, index) => {
+    for (const word of wordsOf(piece)) {
+      const last = words.at(-1);
+      if (last && BROKEN_VALUE.test(last.text)) {
+        last.text += word;
+        last.pieces.push(index);
+      } else words.push({ text: word, pieces: [index] });
     }
-    return found;
   });
+  return words;
 }
 
 /**
@@ -129,13 +162,24 @@ export function sensitivePieces(
               (part) => part === value || (broken && value.length > 1 && part.startsWith(value)),
             ),
     );
-  const long = values
-    .map(({ value }) => unbroken(value))
-    .filter((value) => value.length >= INSIDE_LENGTH);
-  const found = new Set(spannedBy(pieces, long));
+  const plain = values.map(({ value }) => unbroken(value));
+  const long = plain.filter((value) => value.length >= INSIDE_LENGTH);
+  const short = new Set(plain.filter((value) => value.length < INSIDE_LENGTH));
+  const texts = pieces.map(unbroken);
+  const found = new Set(long.flatMap((value) => piecesWith(texts, value)));
   pieces.forEach((text, index) => {
     if (wordsOf(text).some(isHidden)) found.add(index);
   });
+  // A value that is short without its hyphens is looked for as a whole part of a word, broken words put together.
+  for (const word of brokenWords(pieces)) {
+    if (
+      unbroken(word.text)
+        .split(BETWEEN)
+        .some((part) => short.has(part))
+    ) {
+      for (const index of word.pieces) found.add(index);
+    }
+  }
   return found;
 }
 

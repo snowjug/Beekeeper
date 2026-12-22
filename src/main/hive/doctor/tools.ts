@@ -167,8 +167,6 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     topic: string,
     found: Diagnosis,
   ): Diagnosis => {
-    // The kind of drive a report would go to is found out now: the question about one cannot wait for it (c-win 143230 F3).
-    reports?.look?.();
     const secret = secretOf(scope);
     const { diagnosis, changed } = service.withMemory(found, subject === 'pc', secret());
     if (scope !== undefined) {
@@ -366,6 +364,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   });
 
   // A report is offered only where there is a folder to keep it in.
+  // The folder that the question about a report named, by the request and the name of the report: it is written there and nowhere else (c-sec 205909 F1).
+  const asked = new Map<string, string>();
   const saveReport =
     reports === undefined
       ? undefined
@@ -393,6 +393,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
             }
             const name = reportName(ctx.now.getTime());
             const folder = reports.folder();
+            asked.set(`${scope}/${name}`, folder);
             if (ctx.isPrivate !== undefined) service.notePrivacy(scope, ctx.isPrivate);
             // Where it goes is said when it is not only this PC: a folder on a network drive, or one that OneDrive syncs.
             const elsewhere =
@@ -494,15 +495,29 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     run,
   });
 
+  /** A check also learns where a report would go, before its result is told: the question about one is made at once (DO-15). */
+  const check = (
+    id: string,
+    number: number,
+    title: string,
+    run: AnyCommandModule['run'],
+  ): AnyCommandModule =>
+    hidden(id, number, title, async (slots, ctx) => {
+      const looking = reports?.look?.();
+      const result = await run(slots, ctx);
+      await looking;
+      return result;
+    });
+
   const modules: AnyCommandModule[] = [
-    hidden('doctor-check', 701, 'Check the PC', async (slots, ctx): Promise<CommandResult> => {
+    check('doctor-check', 701, 'Check the PC', async (slots, ctx): Promise<CommandResult> => {
       const { scope } = CheckSlots.parse(slots);
       const result = await service.diagnose(scope, ctx.signal);
       if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
       const said = describeDiagnosis(told(scope, 'pc', '', result.diagnosis));
       return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
     }),
-    hidden(
+    check(
       'doctor-network',
       703,
       'Check the network',
@@ -516,7 +531,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
       },
     ),
-    hidden(
+    check(
       'doctor-internet',
       704,
       'Test the internet',
@@ -528,7 +543,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
       },
     ),
-    hidden(
+    check(
       'doctor-events',
       705,
       'Check the system log',
@@ -542,7 +557,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
       },
     ),
-    hidden(
+    check(
       'doctor-startup',
       706,
       'Check what starts with Windows',
@@ -566,7 +581,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         stepNote: said.note,
       });
     }),
-    hidden(
+    check(
       'doctor-services',
       708,
       'Check the services of Windows',
@@ -583,7 +598,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
       },
     ),
-    hidden(
+    check(
       'doctor-crashes',
       709,
       'Check which programs crashed',
@@ -596,7 +611,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
       },
     ),
-    hidden(
+    check(
       'doctor-background',
       711,
       'Check what runs in the background',
@@ -678,14 +693,17 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
             return notDone(ctx, describeNoReport('forgotten'));
           }
           let saved: string | null;
+          const into = asked.get(`${scope}/${name}`);
+          asked.delete(`${scope}/${name}`);
           try {
-            saved = await reports.save(name, buildReport(kept, ctx.now.getTime()), {
+            const guard = {
               signal: ctx.signal,
               // Guardian's last word (read-only mode) is asked first, and nothing is awaited after what is asked here.
               mayWrite: async () =>
                 (ctx.beforeHandoff === undefined || (await ctx.beforeHandoff())) &&
                 refusal() === null,
-            });
+            };
+            saved = await reports.save(name, buildReport(kept, ctx.now.getTime()), guard, into);
           } catch (error) {
             ctx.logger.warn('A diagnostic report could not be written', failureForLog(error));
             if (error instanceof ReportStays) {
