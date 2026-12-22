@@ -192,6 +192,28 @@ describe('the words of an Office file', () => {
     });
   });
 
+  // c-adv 193933 F7: a prefix means what the element around it declares, so that a section list that binds "p" anew names no slide of the list.
+  it('are read in the order of the list, though a part further in gives the prefix of the list another meaning', () => {
+    const slide = (words: string) => `<p:sld><a:p><a:r><a:t>${words}</a:t></a:r></a:p></p:sld>`;
+    const main = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+    const file = zipOf([
+      {
+        name: 'ppt/presentation.xml',
+        content:
+          `<p:presentation xmlns:p="${main}"><!-- <p:sldIdLst> --><p:sldIdLst><p:sldId id="257" r:id="r2"/><p:sldId id="256" r:id="r1"/></p:sldIdLst>` +
+          '<p:extLst><p:ext><p:sectionLst xmlns:p="http://schemas.microsoft.com/office/powerpoint/2010/main"><p:section name="Main"><p:sldIdLst><p:sldId id="257"/><p:sldId id="256"/></p:sldIdLst></p:section></p:sectionLst></p:ext></p:extLst></p:presentation>',
+      },
+      {
+        name: 'ppt/_rels/presentation.xml.rels',
+        content:
+          '<Relationships><Relationship Id="r1" Type="x" Target="slides/slide1.xml"/><Relationship Id="r2" Type="x" Target="slides/slide2.xml"/></Relationships>',
+      },
+      { name: 'ppt/slides/slide1.xml', content: slide('Old') },
+      { name: 'ppt/slides/slide2.xml', content: slide('New') },
+    ]);
+    expect(text(file, 'slides')).toEqual({ ok: true, text: 'Slide 1:\nNew\n\nSlide 2:\nOld' });
+  });
+
   it('are not cut down to the slides whose relationship is written as they expect', () => {
     const slide = (words: string) => `<p:sld><a:p><a:r><a:t>${words}</a:t></a:r></a:p></p:sld>`;
     const deck = (listed: string, relations: string) =>

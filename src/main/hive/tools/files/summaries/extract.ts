@@ -185,6 +185,44 @@ function partNamed(target: string): string {
   }
 }
 
+/** The start and end tags of an XML text, and its empty elements. */
+const TAGS = /<(\/?)([\w.:-]+)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+
+/**
+ * The tags of the slides of the presentation's list of slides: the list that is a child of its root, and its children, in the namespace of the root (its sections, further in, name the slides
+ * again, by number alone). A prefix means what the element, or one around it, declares for it.
+ */
+function listedSlides(presentation: string): string[] {
+  const listed: string[] = [];
+  const open: { spaces: ReadonlyMap<string, string>; list: boolean }[] = [];
+  let own: string | undefined;
+  for (const [tag, close, name = '', attributes = '', empty] of presentation
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .matchAll(TAGS)) {
+    if (close === '/') {
+      open.pop();
+      continue;
+    }
+    const spaces = new Map(open.at(-1)?.spaces);
+    for (const [, prefix = '', quoted, single] of attributes.matchAll(
+      /\sxmlns(?::([\w.-]+))?\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+    )) {
+      spaces.set(prefix, unescape(quoted ?? single ?? ''));
+    }
+    const colon = name.indexOf(':');
+    const prefix = colon === -1 ? '' : name.slice(0, colon);
+    const local = name.slice(colon + 1);
+    // A prefix that is bound to nothing stands for itself.
+    const space = spaces.get(prefix) ?? `unbound ${prefix}`;
+    own ??= space;
+    if (open.at(-1)?.list === true && local === 'sldId' && space === own) listed.push(tag);
+    if (empty !== '/') {
+      open.push({ spaces, list: open.length === 1 && local === 'sldIdLst' && space === own });
+    }
+  }
+  return listed;
+}
+
 /**
  * The parts of the slides in the order of the presentation, as its list of slides and their relationships say, or null when it lists none. A listed slide that they do not lead to is given a
  * name that no part has, so that the presentation is not read at all, rather than in part.
@@ -199,20 +237,9 @@ function slideOrder(bytes: Buffer, entries: readonly ZipEntry[]): string[] | nul
     const target = attributeOf(tag, 'Target');
     if (id !== undefined && target !== undefined) targets.set(id, partNamed(target));
   }
-  // The list of the slides is in the namespace of the presentation itself, whatever prefix stands for it; its sections name them again, by number alone, in another.
-  const spaces = new Map<string, string>();
-  for (const [, prefix = '', quoted, single] of presentation.matchAll(
-    /\sxmlns(?::([\w.-]+))?\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
-  )) {
-    if (!spaces.has(prefix)) spaces.set(prefix, quoted ?? single ?? '');
-  }
-  // A prefix that is bound to nothing stands for itself.
-  const spaceOf = (prefix: string): string =>
-    spaces.get(prefix.slice(0, -1)) ?? `unbound ${prefix}`;
-  const own = spaceOf(/<((?:[\w.-]+:)?)presentation[\s/>]/.exec(presentation)?.[1] ?? '');
-  const parts = [...presentation.matchAll(/<((?:[\w.-]+:)?)sldId\b[^<>]*>/g)]
-    .filter((match) => spaceOf(match[1] ?? '') === own)
-    .map(([tag]) => targets.get(attributeOf(tag, '[\\w.-]+:id') ?? '') ?? '');
+  const parts = listedSlides(presentation).map(
+    (tag) => targets.get(attributeOf(tag, '[\\w.-]+:id') ?? '') ?? '',
+  );
   return parts.length === 0 ? null : parts;
 }
 
