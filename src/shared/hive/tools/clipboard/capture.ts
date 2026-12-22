@@ -147,11 +147,23 @@ function passesCardCheck(digits: string): boolean {
 }
 
 /**
+ * The text as the numbers of cards are looked for in it: a run of blanks of any kind (a tab, a line break, a non-breaking space) is one space, and a dash of any kind (a non-breaking hyphen, an en dash, a minus) is a
+ * hyphen, with the blank that a person leaves beside it taken away. A number that was copied from a table, a page of a PDF or a mail has these as often as plain spaces. (The small and the full-width forms of the
+ * hyphen are written plainly by `asShown`, and the shapes hold only digits and one blank or hyphen between two groups of them: what is done beside a hyphen that no digit is beside makes no difference to them.)
+ */
+function asLookedForCards(text: string): string {
+  return asShown(text)
+    .replace(/\s+/g, ' ')
+    .replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/ ?- ?/g, '-');
+}
+
+/**
  * Whether a text holds the number of a payment card: digits of the length of one, written in one of the shapes of one, that pass the check that card numbers pass. A history of what the user copies keeps
  * no such number, whatever else the text says (a card number is not on the list of what `looksSecret` knows, and a password manager's own copy is left out by the format that it sets, not by this).
  */
 export function holdsCardNumber(text: string): boolean {
-  const plain = asShown(text);
+  const plain = asLookedForCards(text);
   return CARD_SHAPES.some((shape) =>
     [...plain.matchAll(shape)].some((found) => passesCardCheck(found[0].replace(/\D/g, ''))),
   );

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { listed } from '../windows/support';
-import { createFocus } from '@main/hive/tools/focus/service';
+import { createFocus, type FocusStatus } from '@main/hive/tools/focus/service';
 import type { KeeperOutcome } from '@main/hive/tools/windows/service';
 import { createNotifier } from '@main/notifier';
 import { DEFAULT_FOCUS_MS, MAX_FOCUS_MS } from '@shared/hive/tools/focus/model';
@@ -443,6 +443,46 @@ describe('ending focus', () => {
       title: 'Focus is over',
       body: 'You focused for 10 minutes.',
     });
+  });
+
+  it('tells again what it is when the time of the PC is set back or forward, so that a countdown that was shown follows the end that is, and not before', async () => {
+    const world = focusWorld();
+    const told: FocusStatus[] = [];
+    world.focus.onChange((status) => told.push(status));
+    world.focus.start({ durationMs: 10 * MINUTE });
+    await world.clock.advance(4 * MINUTE);
+    const before = told.length;
+    // Nothing is told while the clocks go on together.
+    await world.clock.advance(2_000);
+    expect(told).toHaveLength(before);
+    world.clock.jump(-60 * MINUTE);
+    await world.clock.advance(2_000);
+    expect(told.at(-1)).toEqual(world.focus.status());
+    expect(told).toHaveLength(before + 1);
+    // And once only: the end that was told is the end that is.
+    await world.clock.advance(2_000);
+    expect(told).toHaveLength(before + 1);
+    world.clock.jump(30 * MINUTE);
+    await world.clock.advance(2_000);
+    expect(told.at(-1)).toEqual(world.focus.status());
+    expect(told).toHaveLength(before + 2);
+    // A few seconds are told as well: a countdown that is shown does not count down to an end that is that far off.
+    world.clock.jump(5_000);
+    await world.clock.advance(2_000);
+    expect(told.at(-1)).toEqual(world.focus.status());
+    expect(told).toHaveLength(before + 3);
+  });
+
+  it('does not tell again for the little that two reads of the clocks differ by', async () => {
+    const world = focusWorld();
+    const told: FocusStatus[] = [];
+    world.focus.onChange((status) => told.push(status));
+    world.focus.start({ durationMs: 10 * MINUTE });
+    const before = told.length;
+    // The clock of the PC is a few hundred milliseconds behind the one that only goes forward: no one needs to be told.
+    world.clock.jump(-900);
+    await world.clock.advance(2_000);
+    expect(told).toHaveLength(before);
   });
 
   it('is ended in the middle of a look at the windows without a window being moved after it, and nothing is left waiting', async () => {

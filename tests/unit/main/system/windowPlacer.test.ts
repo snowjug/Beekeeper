@@ -34,6 +34,8 @@ const FIXED_STYLE = 0x14cb0000;
 const HANDLE = 1001;
 const PID = 4242;
 const KEY: WindowKey = { id: '1001', pid: PID };
+/** The calls that ask who a window is: whether the handle names a window, and the process that it is attributed to. */
+const WHO_IT_IS = ['isWindow', 'getWindowThreadProcessId', 'findWindowExW'];
 
 interface Edges {
   left: number;
@@ -790,15 +792,27 @@ describe('putting a window in a place', () => {
   it('checks who the window is before it looks at it, and puts it once', async () => {
     const { desktop, placer } = scene();
     await placer.place(KEY, { rect: LEFT_HALF }, signal);
-    expect(desktop.calls.slice(0, 4)).toEqual([
-      'isWindow',
-      'getWindowThreadProcessId',
-      'findWindowExW',
-      'getWindowPlacement',
-    ]);
+    expect(desktop.calls.slice(0, 3)).toEqual(WHO_IT_IS);
     expect(desktop.calls.filter((call) => call === 'setWindowPos')).toHaveLength(1);
     expect(desktop.calls).not.toContain('showWindowAsync');
     expect(desktop.calls).not.toContain('setWindowPlacement');
+  });
+
+  it('asks who the window is again just before every look at it and every call that changes it, so that a handle that was given to another window during a wait is not looked at or moved', async () => {
+    const { desktop, placer } = scene({
+      quirks: { ignoresRequests: 1 },
+      window: { show: SW_SHOWMAXIMIZED },
+    });
+    await placer.place(KEY, { rect: LEFT_HALF }, signal);
+    const asks = ['getWindowPlacement', 'setWindowPos', 'showWindowAsync', 'setWindowPlacement'];
+    const calls = desktop.calls.flatMap((call, index) => (asks.includes(call) ? [index] : []));
+    // A window that is restored, put, and put again has many looks, one restore and two moves.
+    expect(calls.length).toBeGreaterThan(10);
+    for (const index of calls) {
+      expect(desktop.calls.slice(index - 3, index), `before the call ${String(index)}`).toEqual(
+        WHO_IT_IS,
+      );
+    }
   });
 
   it('restores a window that is maximized first, and measures the borders on it once it is in its normal state', async () => {
@@ -1500,11 +1514,12 @@ describe('putting a window back, by a call that is made on a worker thread', () 
       standing: { state: 'maximized' },
     });
     expect(desktop.sleeps).toEqual([1500]);
+    // Who the window is is asked as the call is made, again just before the placement is set, and again before the first look after the answer.
     expect(desktop.calls).toEqual([
-      'isWindow',
-      'getWindowThreadProcessId',
-      'findWindowExW',
+      ...WHO_IT_IS,
+      ...WHO_IT_IS,
       'setWindowPlacement',
+      ...WHO_IT_IS,
       'getWindowPlacement',
       'dwmGetWindowAttribute',
       'getWindowLongPtrW',
@@ -1644,6 +1659,91 @@ describe('a window that is not the one that was looked at', () => {
         });
       }
       expect(desktop.calls).toEqual([]);
+    });
+  });
+
+  describe('whose handle is given to a window of another program while it is worked on', () => {
+    /** The window of the key is closed, and Windows gives its handle to a window of another program. */
+    const takenOver = (desktop: FakeDesktop, window: Partial<FakeWindow> = {}): void => {
+      desktop.windows.set(HANDLE, { ...standardWindow(), pid: PID + 1, ...window });
+    };
+
+    it('is not moved: who it is is asked again just before the call that moves it', async () => {
+      const { desktop, placer } = scene();
+      desktop.onCall = (count) => {
+        // The borders are measured as the last thing before the window is asked to move.
+        if (desktop.calls[count - 1] === 'dwmGetWindowAttribute') takenOver(desktop);
+      };
+      expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toEqual({
+        ok: false,
+        reason: 'not-the-same',
+      });
+      expect(desktop.positions).toEqual([]);
+    });
+
+    it('is not put back: who it is is asked again just before the call that sets its placement', async () => {
+      const { desktop, placer } = scene();
+      let asked = 0;
+      desktop.onCall = (count) => {
+        // Who it is is asked when the call is made, and again just before the placement is set.
+        if (desktop.calls[count - 1] === 'isWindow' && (asked += 1) === 2) takenOver(desktop);
+      };
+      const token = placementBytes(SW_SHOWMAXIMIZED, WORK).toString('base64');
+      expect(await placer.restore(KEY, token, signal)).toEqual({
+        ok: false,
+        reason: 'not-the-same',
+      });
+      expect(desktop.placementsSet).toEqual([]);
+    });
+
+    it('is not asked to show itself again: a window that is restored once more is asked when it is the one that was asked about', async () => {
+      const { desktop, placer } = scene({
+        window: { show: SW_SHOWMINIMIZED, flags: WPF_RESTORETOMAXIMIZED },
+      });
+      desktop.onWait = (count) => {
+        if (count === 1) takenOver(desktop, { show: SW_SHOWMAXIMIZED });
+      };
+      expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toEqual({
+        ok: false,
+        reason: 'not-the-same',
+      });
+      expect(desktop.shows).toEqual([SW_RESTORE]);
+      expect(desktop.positions).toEqual([]);
+    });
+
+    it('is not asked to move again after the first request did not land, and the wait for it went on while the handle changed hands', async () => {
+      const { desktop, placer } = scene({ quirks: { ignoresRequests: 1 } });
+      desktop.onWait = (count) => {
+        if (count === 10) takenOver(desktop);
+      };
+      expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toEqual({
+        ok: false,
+        reason: 'not-the-same',
+      });
+      expect(desktop.positions).toHaveLength(1);
+    });
+
+    it('is not taken for the window that was asked about because it stands as that window was asked to stand', async () => {
+      const { desktop, placer } = scene();
+      desktop.onWait = (count) => {
+        if (count === 1) takenOver(desktop, { show: SW_SHOWMAXIMIZED });
+      };
+      expect(await placer.place(KEY, { state: 'maximize' }, signal)).toEqual({
+        ok: false,
+        reason: 'not-the-same',
+      });
+    });
+
+    it('is gone, and no more is asked of Windows, when the window is closed while it is waited for', async () => {
+      const { desktop, placer } = scene();
+      desktop.onWait = (count) => {
+        if (count === 1) desktop.windows.delete(HANDLE);
+      };
+      expect(await placer.place(KEY, { state: 'maximize' }, signal)).toEqual({
+        ok: false,
+        reason: 'gone',
+      });
+      expect(desktop.calls.at(-1)).toBe('isWindow');
     });
   });
 });
