@@ -1707,6 +1707,18 @@ Set-up: **Keep tasks as workflows, and run them** on. Save this as `dim.workflow
 2. Run it again and press **Cancel** on the card (or say `stop`) during the two seconds: the step is not tried again, and the answer says that it was stopped.
 3. None of this has been seen on Windows: the tests use a fake tool that fails.
 
+### LE-11: A workflow edited
+
+Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a task that opens Notepad and sets the volume to 20, and a model set up in Settings > AI.
+
+1. Press **Edit steps…** on its row: the name, what it is for and the two steps are shown, the volume with its level. Change the level to 40, move the volume step up and press **Save changes…**: a window of
+   Windows shows the steps in their new order, with **Cancel** lit. Press **Save changes**: the row says `The changes were saved.`; **Run** does the new steps.
+2. Edit it again, remove a step, write `then set the brightness to 60` under **New steps, in your words** and save: `Asking the model for the new steps.` with **Stop** shows while it is asked, then the window
+   shows the new step with `60` listed as not from your words.
+3. Edit it, press Escape: nothing changes. Edit it, delete the workflow from another window of Settings (or keep another task) before you save: the change is kept only if this workflow itself was not changed.
+4. With a private session on, **Edit steps…** is off.
+5. None of this has been seen on Windows: the tests use fake windows and a fake model.
+
 ### LE-08: A workflow offered when something happens
 
 Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when they are due** on, one workflow kept from a task that opens Notepad, and an empty folder `Downloads\bk-trigger`.

@@ -28,6 +28,8 @@ function setup() {
     startFreshHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
     undoRun: vi.fn((_id: string, _owner: string) => ({ ok: true, undone: 2, left: 0 })),
     setPhrase: vi.fn((_id: string, _phrase: string | null) => ({ ok: true })),
+    editable: vi.fn((_id: string) => ({ ok: false, reason: 'missing' })),
+    edit: vi.fn((_edit: unknown) => ({ ok: true, kept: 'saved' })),
     setTrigger: vi.fn((_id: string, _trigger: unknown) => ({ ok: true })),
     chooseTriggerFolder: vi.fn((_id: string) => ({ ok: true })),
     programs: vi.fn(() => ['winword.exe']),
@@ -72,6 +74,8 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:undoRun'), `${role} undoRun`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:setPhrase'), `${role} setPhrase`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:draft'), `${role} draft`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:editable'), `${role} editable`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:edit'), `${role} edit`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:setSchedule'), `${role} setSchedule`).toBe(
         role === 'settings',
       );
@@ -260,6 +264,41 @@ describe('the IPC of the workflows', () => {
     expect(call('workflows:undoRun', { id: ID })).toEqual({ ok: true, undone: 2, left: 0 });
     expect(service.undoRun).toHaveBeenCalledTimes(1);
     expect(service.undoRun).toHaveBeenCalledWith(ID, 'settings');
+  });
+
+  it('takes for an edit the steps to keep by where they stand, the values that were changed and the words for new ones, and passes it on as it is', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:edit', payload).ok;
+    const edit = {
+      id: ID,
+      digest: 'a'.repeat(64),
+      name: 'Morning',
+      description: '',
+      steps: [{ from: 1, values: { percent: 30, repeating: false, name: 'x' } }],
+    };
+    expect(takes(edit)).toBe(true);
+    expect(takes({ ...edit, steps: [], add: 'mute' })).toBe(true);
+    for (const bad of [
+      { ...edit, id: 'short' },
+      { ...edit, digest: 'z'.repeat(64) },
+      { ...edit, name: '' },
+      { ...edit, name: 'x'.repeat(81) },
+      { ...edit, description: 'x'.repeat(501) },
+      { ...edit, add: 'x'.repeat(501) },
+      { ...edit, confirm: true },
+      { ...edit, steps: [{ from: 50, values: {} }] },
+      { ...edit, steps: [{ from: -1, values: {} }] },
+      { ...edit, steps: [{ from: 0, values: { percent: null } }] },
+      { ...edit, steps: [{ from: 0, values: { 'a b': 1 } }] },
+      { ...edit, steps: [{ from: 0, values: {}, tool: 'open_app' }] },
+      { ...edit, steps: Array.from({ length: 51 }, (_, from) => ({ from, values: {} })) },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+    const { call, service } = setup();
+    call('workflows:edit', edit);
+    expect(service.edit).toHaveBeenCalledWith(edit);
+    call('workflows:editable', { id: ID });
+    expect(service.editable).toHaveBeenCalledWith(ID);
   });
 
   it('passes a program to the service as the trigger of its kind, nothing as taking it away, and for the window of the folders the id alone', () => {

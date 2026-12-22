@@ -149,10 +149,10 @@ function datumLines(value: string): string[] {
 }
 
 /**
- * Where the values that are to be checked came from: what Beekeeper read while it did a task, the file that a workflow was brought in from (nobody vouches for what a file says of itself), or the model that
- * drafted it from what the user wrote (LE-05).
+ * Where the values that are to be checked came from: what Beekeeper read while it did a task, the file that a workflow was brought in from (nobody vouches for what a file says of itself), the model that
+ * drafted it from what the user wrote (LE-05), or, for a workflow that was edited (LE-11), any of them.
  */
-type Origin = 'read' | 'file' | 'draft';
+type Origin = 'read' | 'file' | 'draft' | 'edit';
 
 /** What is said above the values of a step that are not the user's own, and in the line that counts them (a file says it of itself, so it is said of it in the present). */
 const NOT_YOURS: Readonly<Record<Origin, { list: string; counted: (one: boolean) => string }>> = {
@@ -167,6 +167,10 @@ const NOT_YOURS: Readonly<Record<Origin, { list: string; counted: (one: boolean)
   draft: {
     list: 'Chosen by the model, not from your words:',
     counted: (one) => `${one ? 'value was' : 'values were'} chosen by the model`,
+  },
+  edit: {
+    list: 'Not from your words:',
+    counted: (one) => `${one ? 'value is' : 'values are'} not from your words`,
   },
 };
 
@@ -251,12 +255,15 @@ function reviewed(
   notes: readonly string[] = [],
   /** Lines that are laid out already, such as data that the user wrote, placed after the introduction. */
   quoted: readonly string[] = [],
+  /** Where the values to check came from, when the source of the workflow does not say. */
+  from?: Origin,
 ): Confirmation {
   if (!review.runnable) return { ok: false, reason: 'not-runnable' };
   const count = review.steps.length;
   // What a workflow that was brought in from a file lists is every text and number in it, and it came from the file.
   const origin: Origin =
-    review.source === 'imported' ? 'file' : review.source === 'drafted' ? 'draft' : 'read';
+    from ??
+    (review.source === 'imported' ? 'file' : review.source === 'drafted' ? 'draft' : 'read');
   return paged(
     [
       ...plain(said(intro)),
@@ -341,6 +348,10 @@ export function saveConfirmation(
   );
 }
 
+/** Said when a value is asked for when the workflow runs: what is shown for it is a stand-in that nobody chose. */
+const STAND_INS_ASKED =
+  ' A value that is asked for when the workflow runs is shown as a stand-in here: a text as <its question>, a number as its smallest value or 0, a switch as No, a choice as its first.';
+
 /** Said when the file leaves a value for the run to ask for: what is shown for it is a stand-in that nobody chose. */
 const STAND_INS =
   ' A value that the file leaves to be asked for when the workflow runs is shown as a stand-in here: a text as <its question>, a number as its smallest value or 0, a switch as No, a choice as its first.';
@@ -401,6 +412,28 @@ export function pluginConfirmation(manifest: PluginManifest): Confirmation {
     }
   });
   return paged(lines, 'Let tasks use this plug-in?', 'Approve', 'Tool');
+}
+
+/**
+ * What the user is shown before a workflow that they edited is kept in the place of the one that it was (LE-11): each step as it will be, the values that are not from their words, what they wrote for new
+ * steps, and how many of the steps that a model drafted for it are left out. Nothing is run. `standIns` says that a value that a run asks for is shown as a stand-in.
+ */
+export function editConfirmation(
+  review: WorkflowReview,
+  added: string | null,
+  cannot = 0,
+  standIns = false,
+): Confirmation {
+  return reviewed(
+    review,
+    `These are the steps of the workflow as you changed them. Nothing has been run. It is changed only if you say so, and it runs only when you ask, and you are asked again then.${standIns ? STAND_INS_ASKED : ''}`,
+    'Name:',
+    'Save the changes to this workflow?',
+    'Save changes',
+    leftOutLines(cannot, 'cannot be in a workflow', 'draft'),
+    added === null ? [] : ['For new steps you wrote:', ...datumLines(added)],
+    'edit',
+  );
 }
 
 /** What is asked before a change that cannot be taken back. */

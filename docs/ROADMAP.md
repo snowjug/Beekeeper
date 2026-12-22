@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **124** built, **7** with a foundation, **7** planned.
+**179 requirements** in 11 pillars: **41** shipped, **125** built, **7** with a foundation, **6** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -40,14 +40,14 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveVision                   |          4 |        9 |             0 |          0 |      13 |
 | HiveLive                     |          9 |        4 |             1 |          0 |      14 |
 | HiveMemory                   |          0 |       14 |             0 |          0 |      14 |
-| HiveLearn                    |          0 |       10 |             1 |          5 |      16 |
+| HiveLearn                    |          0 |       11 |             1 |          4 |      16 |
 | HiveDoctor                   |          0 |       16 |             1 |          0 |      17 |
 | HiveTools                    |          4 |       11 |             2 |          2 |      19 |
 | The Hive                     |          0 |       15 |             2 |          0 |      17 |
 | HiveGuardian                 |          6 |       12 |             0 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |       10 |             0 |          0 |      25 |
-| **All pillars**              |     **41** |  **124** |         **7** |      **7** | **179** |
+| **All pillars**              |     **41** |  **125** |         **7** |      **6** | **179** |
 
 <!-- snapshot:end -->
 
@@ -147,7 +147,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | LE-08 | Event-triggered automations                                               |   🧪   | A workflow can be given a trigger besides a time (LE-07): a new file in a folder that you choose in a window of Windows, or a program that opens a window. A notification then says that it is offered, and a click opens the window of its steps, which is what runs it. Nothing of what happened is given to it. Unit-tested with fake windows and a real folder, never run on Windows ([check](WINDOWS-VERIFICATION.md#le-08-a-workflow-offered-when-something-happens)). |
 | LE-09 | Adapt workflows when application interfaces change                        |   🔜   | Re-grounding steps against the live UI.                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | LE-10 | Automatically recover from workflow failures                              |   🧪   | A run tries once more, after two seconds, a step that did not work and that can be done twice without doing anything twice (a volume, a brightness or a theme that is set to a value, a page of Windows Settings, a look-up), and says which steps worked then; anything else stops the run and says which step. No other way of doing a step is looked for ([check](WINDOWS-VERIFICATION.md#le-10-a-step-that-did-not-work-is-tried-once-more)).                            |
-| LE-11 | Editable visual workflow builder                                          |   🔜   | A window in the full-screen dashboard.                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| LE-11 | Editable visual workflow builder                                          |   🧪   | On the Workflows page (which can fill the screen): **Edit steps…** moves, removes and changes the steps of a workflow and adds new ones from your words; a window of Windows shows every step before the change is kept. Unit-tested with fake windows and a fake model, never run on Windows ([check](WINDOWS-VERIFICATION.md#le-11-a-workflow-edited)).                                                                                                                    |
 | LE-12 | Import and export workflows                                               |   🧪   | A workflow goes to a file and comes from one in windows of Windows in which you name the file. A file is checked strictly (a closed list of tools, its digest) and kept only after you confirm every step. The format is written down in [WORKFLOW-FORMAT.md](WORKFLOW-FORMAT.md) ([check](WINDOWS-VERIFICATION.md#le-12-take-a-workflow-out-to-a-file-and-bring-one-in)).                                                                                                   |
 | LE-13 | Reusable workflow templates                                               |   🧪   | A workflow can have typed parameters (text, number, yes or no, a choice): its row asks for them, and the window shows the steps with them. A workflow file can carry them; **Keep as a workflow** does not make them ([check](WINDOWS-VERIFICATION.md#le-13-a-workflow-with-values)).                                                                                                                                                                                        |
 | LE-14 | Maintain workflow execution history                                       |   🧪   | With **Keep a history of the runs** on, Settings > Workflows lists the newest runs (which workflow, when, how it ended, how many steps went well, how long it took), deletes them and starts a damaged file again; no word of what a step said is kept ([check](WINDOWS-VERIFICATION.md#le-14-the-history-of-the-runs-and-the-step-that-did-not-work-with-le-16)).                                                                                                           |

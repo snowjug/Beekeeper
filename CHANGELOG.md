@@ -66,6 +66,9 @@ All notable changes to Beekeeper are documented here. The format follows
   due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself. A notice that is clicked an hour late, after you said or pressed stop, or after its time was changed or taken
   away, says that it has passed; an emergency stop holds the offers back, after a restart as well, until you turn the switch off and on again. A workflow with a value that was not in your words, one that needs a value
   from you, or one that came from a file is not offered. Unit-tested with a fake clock, never run on Windows: see LE-07 in `docs/WINDOWS-VERIFICATION.md`.
+- **Edit a workflow (Settings > Workflows, LE-11).** **Edit steps…** on a workflow's row shows its name, what it is for and its steps, which you can move, remove and give other values (an app, a level, a
+  text), and a field for new steps in your words, which a model drafts as for a new workflow. **Save changes…** opens a window of Windows that shows every step as it will be, and only your yes there changes it.
+  Unit-tested with fake windows and a fake model, never run on Windows: see LE-11 in `docs/WINDOWS-VERIFICATION.md`.
 - **Offer a workflow when something happens (Settings > Workflows, LE-08).** On a workflow's row press **Offer it when something happens…** and choose a new file in a folder, which you name in a window of
   Windows, or a program that opens a window, chosen from those that have one now. With **Offer workflows when they are due** on, a notice then says that it is offered, and a click on it opens the window of its
   steps, which is what runs it. Nothing runs by itself, nothing that happened (a file's name, a window's title) is given to the workflow, and a workflow is offered at most once in ten minutes for its trigger.

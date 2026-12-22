@@ -21,6 +21,7 @@ import {
   type ClearOutcome,
   type DeleteOutcome,
   type RepairOutcome,
+  type ReplaceOutcome,
   type SaveOutcome,
   type StartFreshOutcome,
   type WorkflowStoreView,
@@ -181,6 +182,48 @@ export class WorkflowStore {
     return this.locked<SaveOutcome>(() => this.saved(kept.workflow, kept.digest, ticket), {
       outcome: 'failed',
     });
+  }
+
+  /**
+   * Puts a workflow, read again as every one is, in the place of the workflow `id`, when the one that is kept is still the one that was edited (`digest`; an edit, LE-11). The record keeps its id and the time
+   * that it was made at. What was made from the old one and is still under way is no longer good, so that is said before the file is changed, as for a delete.
+   */
+  replace(id: string, workflow: Workflow, digest: string): Promise<ReplaceOutcome> {
+    let kept: { workflow: Workflow; digest: string };
+    try {
+      const read = parseWorkflow(workflow);
+      if (!read.ok) return Promise.resolve<ReplaceOutcome>({ outcome: 'invalid' });
+      kept = { workflow: read.workflow, digest: workflowDigest(read.workflow, this.deps.sha256) };
+    } catch {
+      return Promise.resolve<ReplaceOutcome>({ outcome: 'failed' });
+    }
+    const ticket = this.asking();
+    return this.locked<ReplaceOutcome>(
+      async () => {
+        if (this.deps.isPrivate()) return { outcome: 'private' };
+        if (this.stale(ticket)) return { outcome: 'failed' };
+        const open = this.readable();
+        if (open === null) return { outcome: 'unreadable' };
+        if (open.dropped > 0) return { outcome: 'needs-repair' };
+        const old = open.records.find((one) => one.id === id);
+        if (old === undefined) return { outcome: 'missing' };
+        if (old.digest !== digest) return { outcome: 'changed' };
+        if (old.digest === kept.digest) return { outcome: 'unchanged' };
+        const record: StoredWorkflow = Object.freeze({
+          id,
+          workflow: kept.workflow,
+          digest: kept.digest,
+          createdAt: old.createdAt,
+          updatedAt: this.deps.now(),
+        });
+        const next = open.records.map((one) => (one.id === id ? record : one));
+        if (storedFileSize(next) > WORKFLOW_STORE_LIMITS.fileBytes) return { outcome: 'full' };
+        this.changes += 1;
+        const written = await this.write(next, ticket);
+        return { outcome: written === 'written' ? 'saved' : written };
+      },
+      { outcome: 'failed' },
+    );
   }
 
   /** Deletes one workflow, when `revision` is the revision of the view that the user acted on: it is `changed`, and nothing is deleted, when it is not by the time that its turn comes. */

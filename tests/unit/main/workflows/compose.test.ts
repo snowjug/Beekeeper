@@ -246,7 +246,7 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the eighteen of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the twenty of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
@@ -257,6 +257,8 @@ describe('the stages', () => {
       'workflows:clearHistory',
       'workflows:delete',
       'workflows:draft',
+      'workflows:edit',
+      'workflows:editable',
       'workflows:export',
       'workflows:import',
       'workflows:programs',

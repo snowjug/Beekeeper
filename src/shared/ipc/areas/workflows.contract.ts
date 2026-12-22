@@ -3,6 +3,11 @@ import { z } from 'zod';
 import { TaskIdSchema } from '../../hive/task';
 import { WORKFLOW_LIMITS } from '../../hive/workflow';
 import {
+  workflowEditSchema,
+  type WorkflowEditableAnswer,
+  type WorkflowEditAnswer,
+} from '../../hive/workflowEdit';
+import {
   DRAFT_MAX_CHARS,
   type WorkflowChangeAnswer,
   type WorkflowDraftAnswer,
@@ -65,6 +70,11 @@ export const workflowsInvokeSchemas = {
     input: z.object({ description: z.string().trim().min(1).max(DRAFT_MAX_CHARS) }).strict(),
     output: out<WorkflowDraftAnswer>(),
   },
+  'workflows:editable': {
+    input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
+    output: out<WorkflowEditableAnswer>(),
+  },
+  'workflows:edit': { input: workflowEditSchema, output: out<WorkflowEditAnswer>() },
   'workflows:export': {
     input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
     output: out<WorkflowExportAnswer>(),

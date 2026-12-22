@@ -112,7 +112,7 @@ is compared with them on this PC, only when no command of Beekeeper matches it.
 You can also write what a new workflow should do and press **Draft it…** on the Workflows page. Your words, a short fixed instruction, and the names and descriptions of the tools that a workflow can use are sent to
 the language model that you use (one on this PC when you keep questions on this PC; if it cannot answer, to another that you have set up, as any question is), and nothing else of yours is: no memory, no file, no
 screen and no conversation. What the model answers is turned into steps that you see, with what you wrote, in a window of Windows before anything is kept, and nothing is run. If you keep the workflow, the first
-words of what you wrote are its name.
+words of what you wrote are its name. Words for new steps that you write while you edit a workflow (**Edit steps…**) are sent to the model in the same way.
 A workflow that you give a time (**Offer it at a time…**, with **Offer workflows when they are due** on) keeps that time in `%APPDATA%\Beekeeper\workflow-schedules.json`, on this PC, and at that time a Windows
 notification with the name of the workflow says that it is due (Windows may show it on the lock screen, as your notification settings say).
 A workflow that you give a trigger (**Offer it when something happens…**) keeps what you chose in `%APPDATA%\Beekeeper\workflow-triggers.json`, on this PC: the path of the folder, or the name of the file of the

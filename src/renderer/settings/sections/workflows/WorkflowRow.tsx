@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type {
+  WorkflowEdit,
+  WorkflowEditableAnswer,
+  WorkflowEditAnswer,
+} from '@shared/hive/workflowEdit';
 import type { WorkflowItem } from '@shared/hive/workflowPage';
 import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import { Button } from '@renderer/components/Button';
@@ -10,6 +15,7 @@ import { InlineNotice, type NoticeTone } from '../../ui/InlineNotice';
 import { PhraseEditor } from './PhraseEditor';
 import { ScheduleEditor } from './ScheduleEditor';
 import { TriggerEditor } from './TriggerEditor';
+import { WorkflowEditor } from './WorkflowEditor';
 
 /** What a press of a button of this row came to, in words, and how much it matters. */
 export interface Said {
@@ -49,6 +55,12 @@ export interface WorkflowRowProps {
   onTriggerFolder: (item: WorkflowItem) => Promise<boolean>;
   /** The programs that have a window now. */
   onPrograms: () => Promise<readonly string[]>;
+  /** The steps of the workflow, to be edited (LE-11). */
+  onEditable: (id: string) => Promise<WorkflowEditableAnswer>;
+  /** Asks for an edit to be kept, which the user confirms in a window of Windows. */
+  onEdit: (item: WorkflowItem, edit: WorkflowEdit) => Promise<WorkflowEditAnswer>;
+  /** A model is being asked for steps, which a stop ends. */
+  drafting: boolean;
   /** The switch of the offers is on. */
   offering: boolean;
   /** Gives the page the button that deletes this workflow, and takes it back when the row goes: the focus is put there. */
@@ -80,6 +92,9 @@ export function WorkflowRow({
   onTrigger,
   onTriggerFolder,
   onPrograms,
+  onEditable,
+  onEdit,
+  drafting,
   offering,
   deleteRef,
 }: WorkflowRowProps) {
@@ -88,13 +103,16 @@ export function WorkflowRow({
   const [exporting, setExporting] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [back, setBack] = useState<'run' | 'export' | 'undo' | null>(null);
+  /** The workflow is being edited (LE-11). */
+  const [editing, setEditing] = useState(false);
+  const [back, setBack] = useState<'run' | 'export' | 'undo' | 'edit' | null>(null);
   const [fields, setFields] = useState<Record<string, FieldState>>(() =>
     Object.fromEntries(item.params.map((param) => [param.name, initialField(param)])),
   );
   const runButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement | null>(null);
   const formId = useId();
 
@@ -117,7 +135,9 @@ export function WorkflowRow({
         ? runButton.current
         : back === 'export'
           ? exportButton.current
-          : (undoButton.current ?? runButton.current ?? deleteButton.current);
+          : back === 'edit'
+            ? editButton.current
+            : (undoButton.current ?? runButton.current ?? deleteButton.current);
     if (button !== null && !button.disabled) button.focus({ preventScroll: said !== null });
     setBack(null);
   }, [back, said]);
@@ -252,6 +272,35 @@ export function WorkflowRow({
           </Button>
         </div>
       </div>
+
+      {runnable && !editing ? (
+        <div>
+          <Button
+            ref={editButton}
+            size="sm"
+            variant="ghost"
+            aria-label={`Edit: ${item.name}`}
+            disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+            onClick={() => setEditing(true)}
+          >
+            Edit steps…
+          </Button>
+        </div>
+      ) : null}
+      {runnable && editing ? (
+        <WorkflowEditor
+          item={item}
+          disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+          drafting={drafting}
+          onEditable={onEditable}
+          onEdit={onEdit}
+          onStop={onStop}
+          onClose={() => {
+            setEditing(false);
+            setBack('edit');
+          }}
+        />
+      ) : null}
 
       {runnable ? (
         <ScheduleEditor

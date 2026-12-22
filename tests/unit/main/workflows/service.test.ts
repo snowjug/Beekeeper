@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RollbackDataByKind, RollbackView, UndoResult } from '@shared/guardian/rollback';
 import type { TaskView } from '@shared/hive/task';
+import type { WorkflowEdit } from '@shared/hive/workflowEdit';
 import type {
   ClearHistoryOutcome,
   HistoryState,
@@ -204,6 +205,8 @@ function world(
     },
     save: (workflow: Parameters<WorkflowStore['save']>[0]) =>
       saving.override === null ? realStore.save(workflow) : saving.override(),
+    replace: (id: string, workflow: Parameters<WorkflowStore['save']>[0], digest: string) =>
+      realStore.replace(id, workflow, digest),
     delete: (id: string, revision: number) => realStore.delete(id, revision),
     clear: (revision: number) => realStore.clear(revision),
     repair: (revision: number) => realStore.repair(revision),
@@ -1777,6 +1780,197 @@ describe('keeping a task as a workflow', () => {
     });
     expect(loggedText(w.logger)).toContain('could not be kept as a workflow');
     expect(loggedText(w.logger)).not.toContain('Priya');
+  });
+});
+
+describe('editing a workflow (LE-11)', () => {
+  /** A workflow of two steps: an app and the volume. */
+  const kept = async (w: ReturnType<typeof world>) =>
+    w.keep(1, (draft) => {
+      draft['steps'] = [
+        {
+          id: 's1',
+          tool: 'open_app',
+          args: { name: 'notepad' },
+          intent: '',
+          maxRisk: 'low',
+          derived: [],
+        },
+        {
+          id: 's2',
+          tool: 'set_volume',
+          args: { action: 'set', percent: 20 },
+          intent: '',
+          maxRisk: 'low',
+          derived: [],
+        },
+      ];
+    });
+  const editOf = (w: ReturnType<typeof world>, id: string, over: Partial<WorkflowEdit> = {}) => ({
+    id,
+    digest: w.store.get(id)!.digest,
+    name: 'Morning',
+    description: '',
+    steps: [
+      { from: 1, values: { percent: 40 } },
+      { from: 0, values: {} },
+    ],
+    ...over,
+  });
+  const shown = (w: ReturnType<typeof world>): string =>
+    w.windows.opened.map((one) => one.page.detail).join('\n');
+
+  it('tells the steps with their values and whether new ones can be added, and nothing of them while workflows are off or private', async () => {
+    const w = world();
+    const id = await kept(w);
+    const answer = w.service.editable(id);
+    expect(answer).toMatchObject({
+      ok: true,
+      workflow: {
+        digest: w.store.get(id)?.digest,
+        name: 'Workflow 1',
+        description: 'What number 1 is for',
+        canAdd: true,
+        steps: [{ words: 'Open notepad' }, { fields: [{ key: 'action' }, { key: 'percent' }] }],
+      },
+    });
+    w.model.available = false;
+    expect(w.service.editable(id)).toMatchObject({ ok: true, workflow: { canAdd: false } });
+    expect(w.service.editable('wf-999999')).toEqual({ ok: false, reason: 'missing' });
+    w.mode.isPrivate = true;
+    expect(w.service.editable(id)).toEqual({ ok: false, reason: 'private' });
+    w.mode.isPrivate = false;
+    w.mode.enabled = false;
+    expect(w.service.editable(id)).toEqual({ ok: false, reason: 'off' });
+  });
+
+  it('keeps the edit in its place only on a yes in a window that shows every step as it will be, and tells what offers and watches', async () => {
+    const w = world();
+    const id = await kept(w);
+    const answer = w.service.edit(editOf(w, id));
+    await flush();
+    expect(w.windows.opened[0]?.owner).toBe('settings');
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Save the changes to this workflow?',
+      ok: 'Save changes',
+    });
+    expect(shown(w)).toContain('| Morning');
+    expect(shown(w)).toContain('| Change the volume');
+    expect(w.store.get(id)?.workflow.name).toBe('Workflow 1');
+    w.windows.press(0, true);
+    await expect(answer).resolves.toEqual({ ok: true, kept: 'saved' });
+    const { workflow } = w.store.get(id)!;
+    expect(workflow.name).toBe('Morning');
+    expect(workflow.steps.map((one) => [one.id, one.args])).toEqual([
+      ['s2', { action: 'set', percent: 40 }],
+      ['s1', { name: 'notepad' }],
+    ]);
+    expect(w.offers.set).toHaveBeenCalled();
+    expect(w.armTriggers).toHaveBeenCalled();
+    expect(w.changed).toHaveBeenCalled();
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing for an edit that changes nothing', async () => {
+    const w = world();
+    const id = await kept(w);
+    await expect(
+      w.service.edit(
+        editOf(w, id, {
+          name: 'Workflow 1',
+          description: 'What number 1 is for',
+          steps: [
+            { from: 0, values: {} },
+            { from: 1, values: { percent: 20 } },
+          ],
+        }),
+      ),
+    ).resolves.toEqual({ ok: true, kept: 'unchanged' });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it.each<[string, Partial<WorkflowEdit>, string]>([
+    ['a step that there is not', { steps: [{ from: 5, values: {} }] }, 'invalid'],
+    ['no step at all', { steps: [] }, 'invalid'],
+    ['a name that may not be', { name: 'a\u202eb' }, 'invalid'],
+    [
+      'a value that the tool does not take',
+      { steps: [{ from: 1, values: { percent: 900 } }] },
+      'not-runnable',
+    ],
+    ['an older one', { digest: 'e'.repeat(64) }, 'changed'],
+  ])('keeps nothing for %s, and asks nothing', async (_what, over, reason) => {
+    const w = world();
+    const id = await kept(w);
+    await expect(w.service.edit(editOf(w, id, over))).resolves.toEqual({ ok: false, reason });
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.store.get(id)?.workflow.name).toBe('Workflow 1');
+  });
+
+  it.each<[string, (w: ReturnType<typeof world>, id: string) => Promise<unknown> | void, string]>([
+    ['the user says no', (w) => w.windows.press(0, false), 'declined'],
+    [
+      'a private session begins while the window is open',
+      (w) => {
+        w.mode.isPrivate = true;
+        w.windows.press(0, true);
+      },
+      'changed',
+    ],
+    [
+      'a stop comes before the yes is acted on',
+      (w) => {
+        w.windows.press(0, true);
+        w.service.stopped();
+      },
+      'declined',
+    ],
+  ])('keeps nothing when %s', async (_what, then, reason) => {
+    const w = world();
+    const id = await kept(w);
+    const answer = w.service.edit(editOf(w, id));
+    await flush();
+    await then(w, id);
+    await expect(answer).resolves.toEqual({ ok: false, reason });
+    expect(w.store.get(id)?.workflow.name).toBe('Workflow 1');
+  });
+
+  it('adds the steps that a model drafts from words after the others, shown with the words and the values that are not the user’s', async () => {
+    const w = world();
+    const id = await kept(w);
+    w.model.calls = [{ name: 'set_brightness', args: { action: 'set', percent: 70 } }];
+    const answer = w.service.edit(editOf(w, id, { add: 'brighten the screen' }));
+    await flush();
+    expect(w.model.requests[0]?.request.messages[1]?.content).toBe('brighten the screen');
+    for (let page = 0; page < w.windows.opened.length; page += 1) {
+      w.windows.press(page, true);
+      await flush();
+    }
+    await expect(answer).resolves.toEqual({ ok: true, kept: 'saved' });
+    expect(shown(w)).toContain('For new steps you wrote:\n| brighten the screen');
+    expect(shown(w)).toContain('Not from your words:');
+    expect(w.store.get(id)?.workflow.steps.map((one) => one.tool)).toEqual([
+      'set_volume',
+      'open_app',
+      'set_brightness',
+    ]);
+  });
+
+  it('keeps nothing when the model does not answer or is not there, and asks no window', async () => {
+    const w = world();
+    const id = await kept(w);
+    w.model.available = false;
+    await expect(w.service.edit(editOf(w, id, { add: 'mute' }))).resolves.toEqual({
+      ok: false,
+      reason: 'no-model',
+    });
+    w.model.available = true;
+    w.model.fails = new AiError('network', 'down');
+    await expect(w.service.edit(editOf(w, id, { add: 'mute' }))).resolves.toMatchObject({
+      ok: false,
+      reason: 'model',
+    });
+    expect(w.windows.opened).toHaveLength(0);
   });
 });
 

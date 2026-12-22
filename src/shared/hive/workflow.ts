@@ -277,7 +277,7 @@ interface ArgContext {
   readonly refs: { readonly name: string; readonly at: string }[];
 }
 
-function isParamRef(node: ArgNode): boolean {
+export function isParamRef(node: ArgNode): node is ParamRef {
   return (
     typeof node === 'object' &&
     node !== null &&
@@ -1039,7 +1039,7 @@ function substitute(node: ArgNode, values: ParamValues): ResolvedArg | undefined
     return items;
   }
   if (isParamRef(node)) {
-    const name = (node as ParamRef).param;
+    const name = node.param;
     return Object.hasOwn(values, name) ? values[name] : undefined;
   }
   const entries: [string, ResolvedArg][] = [];

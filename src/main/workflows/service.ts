@@ -27,7 +27,18 @@
  * Every answer is of a closed list (`workflowPage.ts`) and none of them repeats a word that a workflow, a page or a failure wrote. A failure is logged by its kind and answers `unavailable`.
  */
 import { failureForLog } from '@shared/failure';
-import { resolveParams, type ParamValues, type Workflow } from '@shared/hive/workflow';
+import {
+  canonicalJson,
+  parseWorkflow,
+  resolveParams,
+  type ParamValues,
+  type Workflow,
+} from '@shared/hive/workflow';
+import type {
+  WorkflowEdit,
+  WorkflowEditableAnswer,
+  WorkflowEditAnswer,
+} from '@shared/hive/workflowEdit';
 import {
   HISTORY_PAGE_RUNS,
   type HistoryPage,
@@ -67,6 +78,7 @@ import {
   type ClearOutcome,
   type DeleteOutcome,
   type RepairOutcome,
+  type ReplaceOutcome,
   type SaveOutcome,
   type StartFreshOutcome,
   type WorkflowStoreView,
@@ -83,16 +95,19 @@ import { describeFailure } from '../ai/errors';
 import {
   destructiveConfirmation,
   draftConfirmation,
+  editConfirmation,
   runConfirmation,
   saveConfirmation,
   type ConfirmPage,
 } from './confirmation';
 import type { ConfirmOwner, Confirmer } from './confirmer';
 import { DRAFT_OPTIONS, draftCalls, type DraftModel } from './draft';
+import { editedWorkflow, editStepsOf } from './edit';
 import { mayBeOffered, type WorkflowOffers } from './offers';
 import type { WorkflowPhrases } from './phrases';
 import type { StoredWorkflow } from './ports';
 import type { WorkflowSchedules } from './schedules';
+import { valuesForReview } from './transfer';
 import type { WorkflowTriggers } from './triggers';
 
 export interface WorkflowServiceDeps {
@@ -101,6 +116,7 @@ export interface WorkflowServiceDeps {
     get(id: string): StoredWorkflow | null;
     readonly generation: number;
     save(workflow: Workflow): Promise<SaveOutcome>;
+    replace(id: string, workflow: Workflow, digest: string): Promise<ReplaceOutcome>;
     delete(id: string, revision: number): Promise<DeleteOutcome>;
     clear(revision: number): Promise<ClearOutcome>;
     repair(revision: number): Promise<RepairOutcome>;
@@ -234,6 +250,15 @@ type Asked =
   | {
       readonly ok: false;
       readonly reason: 'model' | 'changed' | 'stopped';
+      readonly message?: string;
+    };
+
+/** A draft of a workflow from words, and how many calls of the model are left out of it, or why there is none. */
+type Drafted =
+  | { readonly ok: true; readonly workflow: Workflow; readonly leftOut: number }
+  | {
+      readonly ok: false;
+      readonly reason: 'no-model' | 'model' | 'changed' | 'stopped' | 'nothing' | 'unavailable';
       readonly message?: string;
     };
 
@@ -703,36 +728,147 @@ export class WorkflowService {
       if (!this.deps.enabled()) return { ok: false, reason: 'off' };
       if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
       if (this.deps.confirmer.busy || this.drafting !== null) return { ok: false, reason: 'busy' };
-      const tools = this.deps.draftTools();
-      if (tools.length === 0 || !this.deps.model.isAvailable(DRAFT_OPTIONS)) {
-        return { ok: false, reason: 'no-model' };
-      }
-      const stops = this.stops;
-      const asked = await this.askModel(description, tools);
-      if (!asked.ok) return asked;
-      // Looked at again before a window is opened, whoever told of a change of the mode, and a stop that came once the model had answered.
-      if (!this.allowed()) return { ok: false, reason: 'changed' };
-      if (this.stops !== stops) return { ok: false, reason: 'stopped' };
-      // A workflow holds the tools that were offered and no other: a call of another one, which a model may make up, is left out.
-      const offered = new Set(tools.map((tool) => tool.name));
-      const calls = asked.calls.filter((call) => offered.has(call.tool));
-      const collected = collectWorkflow(
-        { instruction: description, memoriesGiven: false, words: [], calls },
-        { schemaOf: this.deps.schemaOf, describe: this.deps.describe },
-        'drafted',
-      );
-      if (!collected.ok) {
-        return { ok: false, reason: collected.reason === 'nothing' ? 'nothing' : 'unavailable' };
-      }
-      const { workflow, skipped } = collected;
+      const drafted = await this.draftFrom(description);
+      if (!drafted.ok) return drafted;
+      const { workflow, leftOut } = drafted;
       const review = reviewWorkflow(workflow, {}, this.deps.describe);
-      const leftOut = skipped.length + asked.over + (asked.calls.length - calls.length);
       const confirmation = draftConfirmation(review, description, leftOut);
       if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
       return await this.askToKeep(workflow, confirmation.pages, 'settings', () => true);
     } catch (error) {
       this.deps.logger.error('A workflow could not be drafted', failureForLog(error));
       return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /**
+   * The workflow that a model drafts from words of the user, and how many of its calls are left out of it, or why there is none. It is read as a task is, with the words as what the user said, and only the
+   * tools that were offered count. A stop or a change of the mode that came meanwhile makes it nothing.
+   */
+  private async draftFrom(description: string): Promise<Drafted> {
+    const tools = this.deps.draftTools();
+    if (tools.length === 0 || !this.deps.model.isAvailable(DRAFT_OPTIONS)) {
+      return { ok: false, reason: 'no-model' };
+    }
+    const stops = this.stops;
+    const asked = await this.askModel(description, tools);
+    if (!asked.ok) return asked;
+    // Looked at again before a window is opened, whoever told of a change of the mode, and a stop that came once the model had answered.
+    if (!this.allowed()) return { ok: false, reason: 'changed' };
+    if (this.stops !== stops) return { ok: false, reason: 'stopped' };
+    // A workflow holds the tools that were offered and no other: a call of another one, which a model may make up, is left out.
+    const offered = new Set(tools.map((tool) => tool.name));
+    const calls = asked.calls.filter((call) => offered.has(call.tool));
+    const collected = collectWorkflow(
+      { instruction: description, memoriesGiven: false, words: [], calls },
+      { schemaOf: this.deps.schemaOf, describe: this.deps.describe },
+      'drafted',
+    );
+    if (!collected.ok) {
+      return { ok: false, reason: collected.reason === 'nothing' ? 'nothing' : 'unavailable' };
+    }
+    const { workflow, skipped } = collected;
+    const leftOut = skipped.length + asked.over + (asked.calls.length - calls.length);
+    return { ok: true, workflow, leftOut };
+  }
+
+  /** The steps of the workflow `id` as the page edits them (LE-11): each as its tool says it, with its values. Nothing is changed. */
+  editable(id: string): WorkflowEditableAnswer {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+      if (record === null) return { ok: false, reason: 'missing' };
+      const { workflow } = record;
+      return {
+        ok: true,
+        workflow: {
+          digest: record.digest,
+          name: workflow.name,
+          description: workflow.description,
+          steps: editStepsOf(workflow, this.deps),
+          canAdd: this.deps.draftTools().length > 0 && this.deps.model.isAvailable(DRAFT_OPTIONS),
+        },
+      };
+    } catch (error) {
+      this.deps.logger.error('A workflow could not be told to be edited', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /**
+   * Keeps an edit of a workflow (LE-11) in its place, when the user confirms every step of it in a native window: the workflow is rebuilt from the one that is kept and what the edit may change, with the
+   * steps that a model drafts from the words for new ones after the others. An edit of an older list is not kept; one that changes nothing asks nothing.
+   */
+  async edit(edit: WorkflowEdit): Promise<WorkflowEditAnswer> {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      if (this.deps.confirmer.busy || this.drafting !== null) return { ok: false, reason: 'busy' };
+      const record = isWorkflowId(edit.id) ? this.deps.store.get(edit.id) : null;
+      if (record === null) return { ok: false, reason: 'missing' };
+      const words = edit.add?.trim() ?? '';
+      let added: Workflow['steps'] = [];
+      let leftOut = 0;
+      if (words !== '') {
+        const drafted = await this.draftFrom(words);
+        if (!drafted.ok) return drafted;
+        added = drafted.workflow.steps;
+        leftOut = drafted.leftOut;
+      }
+      // Looked at here, after the model was waited for: an edit of a workflow that is not the one that the page saw is not kept.
+      if (this.deps.store.get(edit.id)?.digest !== edit.digest) {
+        return { ok: false, reason: 'changed' };
+      }
+      const edited = editedWorkflow(record.workflow, edit, this.deps, added);
+      const read = edited === null ? null : parseWorkflow(edited);
+      if (read === null || !read.ok) return { ok: false, reason: 'invalid' };
+      const { workflow } = read;
+      if (canonicalJson(workflow) === canonicalJson(record.workflow)) {
+        return { ok: true, kept: 'unchanged' };
+      }
+      const resolved = resolveParams(workflow, valuesForReview(workflow.params));
+      if (!resolved.ok) return { ok: false, reason: 'invalid' };
+      const confirmation = editConfirmation(
+        reviewWorkflow(workflow, resolved.values, this.deps.describe),
+        words === '' ? null : words,
+        leftOut,
+        workflow.params.some((param) => param.default === undefined),
+      );
+      if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
+      return await this.askToReplace(edit, workflow, confirmation.pages);
+    } catch (error) {
+      this.deps.logger.error('A workflow could not be edited', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  private async askToReplace(
+    edit: WorkflowEdit,
+    workflow: Workflow,
+    pages: readonly ConfirmPage[],
+  ): Promise<WorkflowEditAnswer> {
+    const stops = this.stops;
+    const answer = await this.deps.confirmer.ask(pages, 'settings');
+    if (answer === 'busy') return { ok: false, reason: 'busy' };
+    const same = this.allowed() && this.deps.store.get(edit.id)?.digest === edit.digest;
+    if (answer === 'no') return { ok: false, reason: same ? 'declined' : 'changed' };
+    if (!same) return { ok: false, reason: 'changed' };
+    if (this.stops !== stops) return { ok: false, reason: 'declined' };
+
+    const { outcome } = await this.deps.store.replace(edit.id, workflow, edit.digest);
+    if (outcome === 'failed' && this.stops !== stops) return { ok: false, reason: 'declined' };
+    switch (outcome) {
+      case 'saved':
+        // What the workflow may be offered for can have changed with its steps.
+        this.deps.offers.set(this.deps.schedules.all());
+        this.deps.armTriggers();
+        this.deps.changed();
+        return { ok: true, kept: 'saved' };
+      case 'unchanged':
+        return { ok: true, kept: 'unchanged' };
+      default:
+        return { ok: false, reason: outcome };
     }
   }
 

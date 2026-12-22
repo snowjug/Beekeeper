@@ -10,6 +10,7 @@ import type {
   WorkflowTriggerRefusal,
   WorkflowUndoRefusal,
 } from '@shared/hive/workflowPage';
+import type { WorkflowEditRefusal } from '@shared/hive/workflowEdit';
 import type { WorkflowStoreState } from '@shared/hive/workflowStore';
 import type { WorkflowExportRefusal, WorkflowImportRefusal } from '@shared/hive/workflowTransfer';
 import { pluralize } from './format';
@@ -135,6 +136,60 @@ export const TRIGGER_REFUSAL_WORDS: Readonly<Record<WorkflowTriggerRefusal, stri
   unavailable: 'Something went wrong, so nothing was saved.',
   declined: null,
 };
+
+/** What the page says when the steps of a workflow could not be read to be edited (LE-11). */
+export const EDITABLE_WORDS: Readonly<
+  Record<'off' | 'private' | 'missing' | 'unavailable', string>
+> = {
+  off: 'Workflows are off. Turn them on above to edit one.',
+  private: 'A private session is on. End it to edit a workflow.',
+  missing: 'That workflow is not there any more.',
+  unavailable: 'Something went wrong, so the steps cannot be read.',
+};
+
+/** What the page says of an edit of a workflow that was not kept (LE-11). Nothing is said of one that the user did not confirm: they pressed Cancel, and know it. */
+export const EDIT_REFUSAL_WORDS: Readonly<Record<WorkflowEditRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was changed.',
+  private: 'A private session is on, so nothing was changed. End it to edit a workflow.',
+  busy: 'Beekeeper is busy with a draft or with a window that asks you something, so nothing was changed. Try again when it is done.',
+  'no-model':
+    'No language model that can call tools is ready, so no steps were added and nothing was changed. Take the words out to save the rest, or check Settings > AI.',
+  model: 'The model did not answer, so nothing was changed.',
+  stopped: 'Stopped: nothing was changed.',
+  nothing:
+    'The model found no step that a workflow can hold in what you wrote, so nothing was changed. Say what to open or change, step by step.',
+  'not-runnable':
+    'A step cannot run as you have set it, or cannot be described, so nothing was changed. Check the values.',
+  'too-long':
+    'The workflow is too long to confirm in the windows of Windows, so nothing was changed.',
+  declined: null,
+  changed:
+    'The workflow changed while it was edited (or a private session or the switch came while the window was open), so nothing was changed. Open it again to edit it.',
+  full: 'The workflows are as big as Beekeeper can hold, so nothing was changed. Delete one first.',
+  'needs-repair':
+    'The file of your workflows has to be repaired before anything is changed in it, so nothing was changed.',
+  unreadable: 'The file of your workflows cannot be read right now, so nothing was changed.',
+  failed: 'The change could not be written to your disk, so nothing was changed.',
+  unknown: 'It is not known whether the change was kept. Look at the list below.',
+  unavailable: 'Something went wrong, so nothing was changed.',
+  missing: 'That workflow is not there any more, so nothing was changed.',
+  invalid:
+    'What you entered does not make a workflow that can be kept (a name or a value may not be allowed), so nothing was changed.',
+};
+
+/** The names of the values of steps that need more than a capital to be read. */
+const FIELD_LABELS: Readonly<Record<string, string>> = {
+  at: 'Date and time',
+  url: 'Address',
+  query: 'Search for',
+  percent: 'Level (%)',
+  amount: 'By (%)',
+};
+
+/** The name of a value of a step, from the name of the argument of its tool. */
+export function fieldLabel(key: string): string {
+  return FIELD_LABELS[key] ?? `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
+}
 
 /** What the page says of a voice command that was not saved. */
 export const PHRASE_REFUSAL_WORDS: Readonly<Record<WorkflowPhraseRefusal, string>> = {

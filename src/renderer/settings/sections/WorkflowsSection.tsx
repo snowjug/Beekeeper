@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type {
+  WorkflowEdit,
+  WorkflowEditableAnswer,
+  WorkflowEditAnswer,
+} from '@shared/hive/workflowEdit';
 import type { WorkflowChangeAnswer, WorkflowItem } from '@shared/hive/workflowPage';
 import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import { Button } from '@renderer/components/Button';
@@ -11,6 +16,7 @@ import {
   changeRefusalWords,
   DRAFT_REFUSAL_WORDS,
   droppedWords,
+  EDIT_REFUSAL_WORDS,
   EXPORT_REFUSAL_WORDS,
   IMPORT_KEPT_WORDS,
   IMPORT_REFUSAL_WORDS,
@@ -77,6 +83,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
   const [waitingFor, setWaitingFor] = useState<WorkflowChange | null>(null);
   /** The windows of Windows of an import are open (the one in which the file is named, and the one that confirms it). */
   const [importing, setImporting] = useState(false);
+  /** An edit asks a model for new steps (LE-11): the wait is said on that workflow, not beside the draft of a new one. */
+  const [adding, setAdding] = useState(false);
   /** What the last import or draft came to, beside the buttons that add a workflow: a file that was refused is no workflow's, so it is not told under one. */
   const [imported, setImported] = useState<{ tone: NoticeTone; text: string } | null>(null);
   const deletes = useRef(new Map<string, HTMLButtonElement>());
@@ -350,6 +358,57 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
     [controller],
   );
 
+  /** The steps of a workflow, to be edited (LE-11). */
+  const readSteps = useCallback(
+    async (id: string): Promise<WorkflowEditableAnswer> => {
+      try {
+        return await controller.bridge.invoke('workflows:editable', { id });
+      } catch (error) {
+        controller.report('workflows:editable', error);
+        return { ok: false, reason: 'unavailable' };
+      }
+    },
+    [controller],
+  );
+
+  /** Asks for an edit of a workflow to be kept, which the user confirms in a window of Windows that shows every step; what came of it is said under the workflow. */
+  const editOne = useCallback(
+    async (item: WorkflowItem, edit: WorkflowEdit): Promise<WorkflowEditAnswer> => {
+      setBusy(true);
+      setSaid(null);
+      setImported(null);
+      // A model that is asked for new steps is stopped with Esc.
+      const release = edit.add === undefined ? undefined : controller.stopWithEscape();
+      setAdding(edit.add !== undefined);
+      try {
+        const answer = await controller.bridge.invoke('workflows:edit', edit);
+        if (answer.ok) {
+          setSaid({
+            key: item.id,
+            text: answer.kept === 'saved' ? 'The changes were saved.' : 'Nothing was changed.',
+            tone: 'success',
+          });
+        } else {
+          const words =
+            answer.message === undefined
+              ? EDIT_REFUSAL_WORDS[answer.reason]
+              : `${answer.message} Nothing was changed.`;
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+        }
+        return answer;
+      } catch (error) {
+        controller.report('workflows:edit', error);
+        setSaid({ key: item.id, text: EDIT_REFUSAL_WORDS.unavailable ?? '', tone: 'warning' });
+        return { ok: false, reason: 'unavailable' };
+      } finally {
+        release?.();
+        setAdding(false);
+        setBusy(false);
+      }
+    },
+    [controller],
+  );
+
   // A request for a draft that the page did not make itself (the settings were opened again while it was under way) is ended with Esc too.
   const drafting = view?.drafting === true;
   useEffect(() => {
@@ -573,7 +632,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       ) : null}
       {view.state === 'ready' && enabled ? (
         <DraftForm
-          drafting={view.drafting}
+          drafting={view.drafting && !adding}
           disabled={blocked}
           onDraft={draftOne}
           onStop={stopEverything}
@@ -652,6 +711,9 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
                 onTrigger={setTrigger}
                 onTriggerFolder={chooseTriggerFolder}
                 onPrograms={listPrograms}
+                onEditable={readSteps}
+                onEdit={editOne}
+                drafting={view.drafting}
                 offering={offering}
                 deleteRef={(node) => {
                   if (node === null) deletes.current.delete(item.id);

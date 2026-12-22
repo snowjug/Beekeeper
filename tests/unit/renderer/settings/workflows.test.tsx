@@ -19,6 +19,12 @@ import {
   type WorkflowUndoAnswer,
   type WorkflowsView,
 } from '@shared/hive/workflowPage';
+import type {
+  EditableWorkflow,
+  WorkflowEdit,
+  WorkflowEditableAnswer,
+  WorkflowEditAnswer,
+} from '@shared/hive/workflowEdit';
 import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import type { WorkflowExportAnswer, WorkflowImportAnswer } from '@shared/hive/workflowTransfer';
 import { WorkflowsSection } from '@renderer/settings/sections/WorkflowsSection';
@@ -28,6 +34,8 @@ import {
   DRAFT_REFUSAL_WORDS,
   droppedWords,
   durationWords,
+  EDIT_REFUSAL_WORDS,
+  EDITABLE_WORDS,
   ENDING_WORDS,
   EXPORT_REFUSAL_WORDS,
   HISTORY_STATE_WORDS,
@@ -2592,6 +2600,184 @@ describe('Workflows page: the time of a workflow (LE-07)', () => {
     await screen.findByText('Workflow 1');
     expect(screen.queryByText(/An emergency stop holds back the offers/)).toBeNull();
     off.stop();
+  });
+});
+
+describe('Workflows page: editing a workflow (LE-11)', () => {
+  const DIGEST = 'a'.repeat(64);
+  const editable = (over: Partial<EditableWorkflow> = {}): EditableWorkflow => ({
+    digest: DIGEST,
+    name: 'Workflow 1',
+    description: 'For the morning',
+    steps: [
+      {
+        words: 'Open notepad',
+        fields: [{ key: 'name', type: 'text', value: 'notepad' }],
+        asks: [],
+      },
+      {
+        words: 'Change the volume',
+        fields: [
+          { key: 'action', type: 'choice', value: 'set', options: ['set', 'mute'] },
+          { key: 'percent', type: 'number', value: 20, min: 0, max: 100 },
+        ],
+        asks: [],
+      },
+      {
+        words: 'Remind you to drink',
+        fields: [{ key: 'repeating', type: 'boolean', value: false }],
+        asks: ['What to drink'],
+      },
+    ],
+    canAdd: true,
+    ...over,
+  });
+  const reading = (
+    answer: WorkflowEditableAnswer = { ok: true, workflow: editable() },
+    edited: (input: WorkflowEdit) => WorkflowEditAnswer = () => ({ ok: true, kept: 'saved' }),
+  ) =>
+    ({
+      'workflows:editable': (() => answer) as never,
+      'workflows:edit': ((input: WorkflowEdit) => edited(input)) as never,
+    }) satisfies Handlers;
+  const editButton = () => screen.getByRole('button', { name: 'Edit: Workflow 1' });
+  const nameField = () => screen.getByRole('textbox', { name: 'Name' });
+  const saveButton = () => screen.getByRole('button', { name: 'Save changes…' });
+  const open = async (handlers: Handlers, main = view({ workflows: [workflow(1)] })) => {
+    const user = userEvent.setup();
+    const h = await mount({ main, handlers });
+    await screen.findByText('Workflow 1');
+    await user.click(editButton());
+    return { user, h };
+  };
+
+  it('shows the steps in the words of their tools, with their values and what they ask for, and the focus on the name', async () => {
+    const { h } = await open(reading());
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    expect(h.inputsOf('workflows:editable')).toEqual([{ id: 'wf-000001' }]);
+    expect(screen.getByRole('textbox', { name: 'What it is for' })).toHaveValue('For the morning');
+    const steps = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(steps).toHaveLength(3);
+    expect(steps[0]).toHaveTextContent('Step 1: Open notepad');
+    expect(steps[2]).toHaveTextContent('Asks for: What to drink');
+    expect(screen.getByRole('textbox', { name: 'Name of step 1' })).toHaveValue('notepad');
+    expect(screen.getByRole('combobox', { name: 'Action of step 2' })).toHaveValue('set');
+    expect(screen.getByRole('spinbutton', { name: 'Level (%) of step 2' })).toHaveValue(20);
+    expect(screen.getByRole('checkbox', { name: 'Repeating of step 3' })).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Edit: Workflow 1' })).toBeNull();
+    h.stop();
+  });
+
+  it('asks to keep the steps in their new order, without the removed one, with the values that were changed and the words for new ones', async () => {
+    const { user, h } = await open(reading());
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    await user.clear(nameField());
+    await user.type(nameField(), 'Evening ');
+    await user.click(screen.getByRole('button', { name: 'Move step 2 up' }));
+    // The focus goes with the step: it is first now, so its button up is off and the one down has it.
+    expect(screen.getByRole('button', { name: 'Move step 1 down' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Remove step 3' }));
+    expect(screen.getByRole('button', { name: 'Remove step 2' })).toHaveFocus();
+    const level = screen.getByRole('spinbutton', { name: 'Level (%) of step 1' });
+    await user.clear(level);
+    await user.type(level, '30');
+    expect(screen.getByRole('list', { name: 'Steps' })).toHaveTextContent('(as it was; changed)');
+    await user.type(screen.getByRole('textbox', { name: 'New steps, in your words' }), 'then mute');
+    await user.click(saveButton());
+    expect(h.inputsOf('workflows:edit')).toEqual([
+      {
+        id: 'wf-000001',
+        digest: DIGEST,
+        name: 'Evening',
+        description: 'For the morning',
+        steps: [
+          { from: 1, values: { percent: 30 } },
+          { from: 0, values: {} },
+        ],
+        add: 'then mute',
+      },
+    ]);
+    expect(await screen.findByText('The changes were saved.')).toBeVisible();
+    await waitFor(() => expect(editButton()).toHaveFocus());
+    expect(screen.queryByRole('form', { name: 'Edit Workflow 1' })).toBeNull();
+    h.stop();
+  });
+
+  it('keeps the form and says why when the change cannot be kept, and closes it when the workflow changed meanwhile', async () => {
+    let reason: 'not-runnable' | 'changed' | 'declined' = 'not-runnable';
+    const { user, h } = await open(reading(undefined, () => ({ ok: false, reason })));
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    await user.click(saveButton());
+    expect(await screen.findByText(EDIT_REFUSAL_WORDS['not-runnable'] ?? '')).toBeVisible();
+    reason = 'declined';
+    await user.click(saveButton());
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    expect(screen.queryByText(EDIT_REFUSAL_WORDS['not-runnable'] ?? '')).toBeNull();
+    reason = 'changed';
+    await user.click(saveButton());
+    expect(await screen.findByText(EDIT_REFUSAL_WORDS.changed ?? '')).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    expect(h.inputsOf('workflows:edit')).toHaveLength(3);
+    h.stop();
+  });
+
+  it('closes on Escape or Cancel with nothing asked, and cannot save with no step left and no words', async () => {
+    const { user, h } = await open(reading());
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    await waitFor(() => expect(editButton()).toHaveFocus());
+    await user.click(editButton());
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    for (const n of [3, 2, 1]) {
+      await user.click(screen.getByRole('button', { name: `Remove step ${n}` }));
+    }
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'New steps, in your words' })).toHaveFocus();
+    expect(screen.getByText(/No step is left/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(h.inputsOf('workflows:edit')).toEqual([]);
+    h.stop();
+  });
+
+  it('says why the steps cannot be read', async () => {
+    const { user, h } = await open(reading({ ok: false, reason: 'missing' }));
+    expect(await screen.findByText(EDITABLE_WORDS.missing)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(EDITABLE_WORDS.missing)).toBeNull();
+    h.stop();
+  });
+
+  it('offers Stop while a model is asked for new steps, says so on the workflow only, and takes Esc for a stop', async () => {
+    const dialog = gate();
+    const { user, h } = await open({
+      ...reading(),
+      'workflows:edit': (async () => {
+        await dialog.promise;
+        return { ok: false, reason: 'stopped' };
+      }) as never,
+      'guardian:stop': () => ({ cancelled: 1, incomplete: false, durationMs: 1 }),
+    });
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    await user.type(screen.getByRole('textbox', { name: 'New steps, in your words' }), 'more');
+    await user.click(saveButton());
+    h.emit('workflows:changed', view({ drafting: true, workflows: [workflow(1)] }));
+    expect(
+      await screen.findByText('Asking the model for the new steps. Esc or Stop ends it.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Asking the model for the steps. Esc or Stop ends it.')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop').length).toBeGreaterThan(0);
+    expect(nameField()).toBeInTheDocument();
+    h.emit('workflows:changed', view({ workflows: [workflow(1)] }));
+    await act(async () => {
+      dialog.open();
+      await dialog.promise;
+    });
+    expect(await screen.findByText(EDIT_REFUSAL_WORDS.stopped ?? '')).toBeVisible();
+    expect(saveButton()).toBeEnabled();
+    h.stop();
   });
 });
 
