@@ -30,8 +30,10 @@ import {
 } from './changes/present';
 import type { FilePlan, PlanKind } from './changes/types';
 import { hiddenModule } from '../hidden';
+import type { UserFolder } from '../ports';
 import type { FileChangesService } from '../services';
 import { defineTool, type HiveTool, type ToolContext } from '../types';
+import { asUserFolder, folderNamed } from '../userFolders';
 import type { FileWorkTools } from './tools';
 
 const FOLDERS = ['documents', 'desktop', 'downloads', 'pictures'] as const;
@@ -125,10 +127,10 @@ function planCards(ctx: RunContext, plan: FilePlan): CommandResult['cards'] {
 
 export function createFileChangeTools(
   changes: FileChangesService | undefined,
-  roots: () => readonly string[],
+  folders: () => readonly (string | UserFolder)[],
 ): FileWorkTools {
   const rootOf = (folder: string): string | undefined =>
-    roots().find((root) => win32.basename(root).toLowerCase() === folder);
+    folderNamed(folders().map(asUserFolder), folder)?.path;
 
   const planOrganize = defineTool({
     name: 'plan_organize_files',

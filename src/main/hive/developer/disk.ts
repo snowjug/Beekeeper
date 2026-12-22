@@ -42,8 +42,8 @@ export interface ProjectFile {
   close(): Promise<void>;
 }
 
-/** `exists`: something is where the file was to go. `held`: the last word said no and nothing was done. */
-export type PlaceResult = 'moved' | 'exists' | 'held' | 'failed';
+/** `exists`: something is where the file was to go. `held`: the last word said no and nothing was done. `stranded`: it was not done, and the file that was there is under another name. */
+export type PlaceResult = 'moved' | 'exists' | 'held' | 'stranded' | 'failed';
 
 /** What puts the file of a change in its place, handed in by `app.ts` from the adapter of the system layer. Never rejects; `proceed` is asked right before the call of Windows. */
 export interface ProjectMoves {

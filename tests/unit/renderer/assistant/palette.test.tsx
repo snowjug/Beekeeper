@@ -10,6 +10,11 @@ import type { PaletteItem } from '@shared/hive/tools/palette';
 import { ControllerContext } from '@renderer/assistant/context';
 import { AssistantController } from '@renderer/assistant/controller';
 import { InputBar } from '@renderer/assistant/InputBar';
+import {
+  PALETTE_AGAIN_MS,
+  PALETTE_SLOW_MS,
+  PaletteDriver,
+} from '@renderer/assistant/palette/driver';
 import { useAssistantStore } from '@renderer/assistant/store';
 import { useToastStore } from '@renderer/components/Toast';
 import { baseHandlers, createBridge, VIEW, voice, type Handler } from './support';
@@ -257,5 +262,34 @@ describe('the palette', () => {
     expect(fake.inputsOf('window:openSettings')).toEqual([]);
     await act(async () => void (await controller.close('escape').catch(() => undefined)));
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+});
+
+describe('apps that are listed after the slow rows', () => {
+  it('are asked for once more, and take the place of the first ones', async () => {
+    vi.useFakeTimers();
+    try {
+      const [app, file] = ROWS.slow as [PaletteItem, PaletteItem];
+      const fake = createBridge(
+        baseHandlers({
+          'palette:query': (input) => {
+            const { part } = input as { part: 'quick' | 'slow' | 'apps' };
+            if (part === 'slow') return { items: [file], again: true };
+            return { items: part === 'apps' ? [app] : [] };
+          },
+        }),
+      );
+      const state = useAssistantStore.getState();
+      state.setSettings({ ...VIEW, tools: { palette: true } });
+      state.setInput('pai');
+      new PaletteDriver(fake.bridge, useAssistantStore).typed('pai');
+      await vi.advanceTimersByTimeAsync(PALETTE_SLOW_MS);
+      expect(useAssistantStore.getState().palette?.items).toEqual([file]);
+      await vi.advanceTimersByTimeAsync(PALETTE_AGAIN_MS);
+      expect(fake.inputsOf('palette:query').at(-1)).toEqual({ text: 'pai', part: 'apps' });
+      expect(useAssistantStore.getState().palette?.items).toEqual([app, file]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -6,7 +6,10 @@ const FROM = 'C:\\app\\src\\.bk-write-1.tmp';
 const TO = 'C:\\app\\src\\main.ts';
 const BACKUP = '\\\\?\\C:\\app\\src\\.bk-old-n1.tmp';
 
-function native(replaced: number) {
+function native(
+  replaced: number,
+  exists: (path: string) => Promise<boolean> = () => Promise.resolve(false),
+) {
   const made = {
     replaceFileW: vi.fn<Win32Replace['replaceFileW']>(() => replaced),
     moveFileExW: vi.fn<Win32Replace['moveFileExW']>(() => 1),
@@ -19,6 +22,7 @@ function native(replaced: number) {
       return Promise.resolve();
     },
     () => 'n1',
+    exists,
   );
   return { ...made, removed, replace };
 }
@@ -43,6 +47,30 @@ describe('a file that is put in the place of another', () => {
 
     expect(w.moveFileExW.mock.calls).toEqual([[BACKUP, `\\\\?\\${TO}`, 0]]);
     expect(w.removed).toEqual([]);
+  });
+
+  // c-cor 172946 F2: the move back was not looked at: the only copy could be left under the other name while the change was said to have failed cleanly.
+  it.each([
+    ['moved back', 1, true, 'failed'],
+    ['not there to move back', 0, false, 'failed'],
+    ['left under the other name', 0, true, 'stranded'],
+  ])(
+    'says whether the file that was there is %s when it cannot be replaced',
+    async (_what, moved, there, result) => {
+      const w = native(0, () => Promise.resolve(there));
+      w.moveFileExW.mockReturnValue(moved);
+      await expect(w.replace(FROM, TO, () => true)).resolves.toBe(result);
+    },
+  );
+
+  it('moves it back when the call of Windows throws', async () => {
+    const w = native(1, () => Promise.resolve(true));
+    w.replaceFileW.mockImplementation(() => {
+      throw new Error('gone');
+    });
+    w.moveFileExW.mockReturnValue(0);
+    await expect(w.replace(FROM, TO, () => true)).resolves.toBe('stranded');
+    expect(w.moveFileExW.mock.calls).toEqual([[BACKUP, `\\\\?\\${TO}`, 0]]);
   });
 
   it('is not put there when the last word says no, asked right before the call', async () => {

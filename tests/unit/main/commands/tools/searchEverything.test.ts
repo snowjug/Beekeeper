@@ -107,6 +107,7 @@ describe('the words that search everything', () => {
     'where can i find drivers on my computer',
     'tell me how to search my pc',
     'what is the best way to search for files on my computer',
+    'do i have drivers on my computer',
   ])('are not taken for them: "%s"', (text) => {
     expect(idFor(text)).not.toBe('search-everything');
   });
@@ -158,6 +159,12 @@ describe('the words that search everything', () => {
     expect(idFor(text)).toBe('search-everything');
   });
 
+  it('take "do a search" as a search, with nothing left undone', () => {
+    expect(
+      matchOf(searchEverythingCommand, 'do a search on my computer for the lease')?.slots,
+    ).toEqual({ query: 'lease' });
+  });
+
   it('look up words in a folder of the user with the file search', () => {
     expect(idFor('look up payroll in my documents')).toBe('search-files');
   });
@@ -165,6 +172,8 @@ describe('the words that search everything', () => {
   it.each([
     'search everything for salt and pepper on youtube',
     'search everything for cats, dogs on youtube',
+    // c-adv 175302 F4: "play" after an "and" is a word of the query, not something done with what is found.
+    'search everything for plug and play on youtube',
   ])('leave "%s" to the web: its words say where', (text) => {
     expect(engine.parse(text, parseContext())?.command.sendsWords).toBe(true);
   });

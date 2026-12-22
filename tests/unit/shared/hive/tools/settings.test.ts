@@ -127,6 +127,21 @@ describe('the rules for sorting the Downloads folder', () => {
     expect(refused(many.slice(0, 20))).toBe(false);
   });
 
+  it('give a folder that shows as another name the shown one, or drop the rule, and keep the rest of the section', () => {
+    const stored = parseStoredSettings({
+      tools: {
+        files: true,
+        downloadRules: [
+          { ...invoices, folder: 'Invoices  Tax\u200b' },
+          { ...invoices, folder: '\u200b\u202e' },
+          invoices,
+        ],
+      },
+    }).tools;
+    expect(stored.files).toBe(true);
+    expect(stored.downloadRules).toEqual([{ ...invoices, folder: 'Invoices Tax' }, invoices]);
+  });
+
   it('reset their own section, and no other, when a stored rule is bad', () => {
     const stored = parseStoredSettings({
       general: { theme: 'light' },

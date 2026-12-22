@@ -477,11 +477,15 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
   }
 
   return {
-    async findApps(query, limit = 5): Promise<AppMatch[]> {
+    async findApps(query, limit = 5, options): Promise<AppMatch[]> {
       const text = query.trim();
       if (text === '') return [];
       let matches = rankApps(text, await index.snapshot(), limit);
-      if (!index.isUwpLoaded && (matches[0]?.score ?? 0) < STRONG_MATCH_SCORE) {
+      if (
+        options?.indexedOnly !== true &&
+        !index.isUwpLoaded &&
+        (matches[0]?.score ?? 0) < STRONG_MATCH_SCORE
+      ) {
         await index.waitForUwp(uwpWaitMs);
         matches = rankApps(text, await index.snapshot(), limit);
       }

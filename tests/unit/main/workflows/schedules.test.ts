@@ -67,6 +67,17 @@ describe('the file of the times', () => {
     await expect(times.hold(true)).rejects.toThrow();
   });
 
+  it('does not call a time removed or a hold kept on a second request while it is not written (c-adv 153753 F3)', async () => {
+    const held = fakeSchedules();
+    const times = new WorkflowSchedules(held.document);
+    await times.set(idOf(1), DAILY, () => true);
+    held.unsaved = true;
+    for (let n = 0; n < 2; n += 1) {
+      await expect(times.remove(idOf(1))).resolves.toBe(false);
+      await expect(times.hold(true)).resolves.toBe(false);
+    }
+  });
+
   it('does not call a time removed while its file cannot be read, for the file may still hold it', async () => {
     const held = fakeSchedules();
     const times = new WorkflowSchedules(held.document);

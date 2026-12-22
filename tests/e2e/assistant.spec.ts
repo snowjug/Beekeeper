@@ -1,8 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { buildBoxApps } from '../windows/tools2/boxApp';
 import { expect, launchApp, openAssistant, test } from './fixtures';
 
 test.describe('assistant bar', () => {
@@ -75,6 +77,71 @@ test.describe('assistant bar', () => {
     } finally {
       await launched.close();
       server.close();
+    }
+  });
+
+  // Wiring on Windows: what another program copies is kept by the history and put back from the bar, over the adapters that the app makes.
+  test('[TO-04] keeps what another program copies, and puts it back from the bar', async () => {
+    test.skip(process.platform !== 'win32', 'The program that copies is compiled by Windows.');
+    const words = 'beekeeper e2e words that another program copied';
+    const apps = buildBoxApps(['bkverifyfrom']);
+    const source = apps.file('copy.txt');
+    writeFileSync(source, words, 'utf8');
+    const launched = await launchApp({ settings: { tools: { clipboardHistory: true } } });
+    const clipboardText = () => launched.app.evaluate(({ clipboard }) => clipboard.readText());
+    try {
+      // The history begins where the clipboard stands when it is first looked at, a moment after the start.
+      await sleep(3000);
+      apps.start('bkverifyfrom', 'beekeeper e2e copy', 'copy', source);
+      await expect.poll(clipboardText, { timeout: 30_000 }).toBe(words);
+      // It looks every 750 milliseconds, and keeps a copy only while its program is there to be told.
+      await sleep(2500);
+      await apps.stopAll();
+      await launched.app.evaluate(({ clipboard }) => clipboard.writeText('beekeeper e2e own copy'));
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill('show my clipboard history');
+      await input.press('Enter');
+      const list = page.locator('[data-card-kind="text"]').filter({ hasText: words });
+      await expect(list).toContainText('bkverifyfrom');
+      await expect(list).not.toContainText('beekeeper e2e own copy');
+      await input.fill('copy number 1 again');
+      await input.press('Enter');
+      await expect.poll(clipboardText).toBe(words);
+    } finally {
+      await launched.close();
+      await apps.dispose();
+    }
+  });
+
+  test('[TO-18] pastes what was copied into a program that is named, after the yes in the bar', async () => {
+    test.skip(
+      process.platform !== 'win32',
+      'The program that is pasted into is compiled by Windows.',
+    );
+    const words = 'beekeeper e2e words to paste';
+    const apps = buildBoxApps(['bkverifyto']);
+    const pasted = apps.file('pasted.txt');
+    const launched = await launchApp({ settings: { tools: { transfer: true } } });
+    try {
+      await launched.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), words);
+      apps.start('bkverifyto', 'beekeeper e2e paste', 'paste', pasted);
+      await expect.poll(() => existsSync(`${pasted}.shown`), { timeout: 30_000 }).toBe(true);
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill('paste what I copied into bkverifyto');
+      await input.press('Enter');
+      const question = page.locator('[data-card-kind="confirm"]');
+      await expect(question).toContainText('Paste into bkverifyto?');
+      await question.getByRole('button', { name: 'Paste' }).click();
+      const refused = page.getByText('I could not bring bkverifyto to the front');
+      await expect(page.getByText('Sent to bkverifyto').or(refused)).toBeVisible();
+      // Windows may not let the bar bring a window forward when a test, not a person, pressed the button.
+      test.skip(await refused.isVisible(), 'Windows did not bring the window forward.');
+      await expect.poll(() => (existsSync(pasted) ? readFileSync(pasted, 'utf8') : '')).toBe(words);
+    } finally {
+      await launched.close();
+      await apps.dispose();
     }
   });
 

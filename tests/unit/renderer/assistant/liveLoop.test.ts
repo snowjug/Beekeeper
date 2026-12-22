@@ -57,7 +57,11 @@ function setup(
     audibleUntil: () => audibleUntil,
     close: vi.fn(),
   };
-  const spies = { add: vi.fn(), slice: () => null, clear: vi.fn() };
+  const spies = {
+    add: vi.fn(),
+    slice: (_from?: number, _length?: number): Float32Array | null => null,
+    clear: vi.fn(),
+  };
   const handlers = {
     onState: vi.fn<LiveLoopHandlers['onState']>(),
     onWords: vi.fn<LiveLoopHandlers['onWords']>(),
@@ -338,6 +342,24 @@ describe('what the service is sent while an answer plays', () => {
     w.feed(speech());
     w.feed(speech());
     expect(w.sentChunks()).toEqual([false, false, true]);
+  });
+
+  it('judges a frame that waited for a busy page by what sounded when it was heard (c-adv 144719 F3)', async () => {
+    const w = await live();
+    const asked: number[] = [];
+    w.reference.slice = (from) => {
+      asked.push(from ?? 0);
+      return null;
+    };
+    const start = w.now();
+    w.playUntil(start + 100);
+    w.pass(ECHO_TAIL_MS + 200);
+    // Heard while the echo of the answer was still in the room, delivered after it had died.
+    w.microphone.feed(speech(), ECHO_TAIL_MS);
+    expect(w.sentChunks()).toEqual([false]);
+    expect(asked).toEqual([start + 100]);
+    w.microphone.feed(speech());
+    expect(w.sentChunks()).toEqual([false, true]);
   });
 
   it('keeps sending a voice that talked over the answer, also after the answer is muted', async () => {

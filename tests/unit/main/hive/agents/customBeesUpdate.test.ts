@@ -78,6 +78,11 @@ describe('settings:update for what a task may read', () => {
     ['the reading of pages switched off', { ai: { agentReadPages: false } }],
     ['the reading of the project switched off', { ai: { agentDeveloper: false } }],
     ['the project folder taken away', { ai: { developerFolder: '' } }],
+    ['the changes of the project switched off', { ai: { agentDeveloperEdits: false } }],
+    ['the test command taken away', { ai: { developerTestCommand: '' } }],
+    ['the plug-ins switched off', { ai: { agentPlugins: false } }],
+    ['the Guardian Bee switched on', { ai: { guardianReview: 'every' as const } }],
+    ['the Guardian Bee made required', { ai: { guardianReviewRequired: true } }],
   ])('is on disk before the page is told: %s', async (_label, patch: SettingsPatch) => {
     const settings = { update: vi.fn(), flush: vi.fn(() => Promise.resolve(false)) };
 

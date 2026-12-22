@@ -116,6 +116,10 @@ describe('the address of a call', () => {
     ['a text too long', { word: 'a'.repeat(101) }],
     ['only dots, which would lead elsewhere', { word: '..' }],
     ['a mark that is not seen', { word: 'a\u202eb' }],
+    // c-adv 094924 F3: encodeURIComponent threw on these, outside Guardian's catch, and ended the task.
+    ['half of a character at the start', { word: '\ud800' }],
+    ['half of a character at the end', { word: '\udfff' }],
+    ['half of a character inside', { word: 'z\ud800z' }],
   ])('is refused with %s', (_what, args) => {
     expect(fillUrl(look(word, 'https://api.example.org/v1/{word}'), args).ok).toBe(false);
   });

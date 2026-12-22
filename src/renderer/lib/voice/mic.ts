@@ -44,8 +44,15 @@ export interface MicSession {
   readonly sampleRate: number;
   /** Current time-domain RMS, 0..1. Call once per animation frame. */
   readLevel(): number;
-  onSamples(listener: (samples: Float32Array, sampleRate: number) => void): void;
+  /** `ageMs` is how long ago the chunk was heard: more than a moment only when the page was busy. */
+  onSamples(listener: (samples: Float32Array, sampleRate: number, ageMs?: number) => void): void;
   stop(): void;
+}
+
+/** What the capture worklet posts: a chunk, and where it ends on the clock of the audio context, in seconds. */
+interface CapturedChunk {
+  readonly samples: Float32Array;
+  readonly end: number;
 }
 
 const SAMPLE_RATE = 16_000;
@@ -176,9 +183,13 @@ async function startCapture(held: Held, options: OpenMicOptions): Promise<MicSes
   worklet.connect(mute).connect(context.destination);
 
   const buffer = new Float32Array(analyser.fftSize);
-  const listeners = new Set<(samples: Float32Array, sampleRate: number) => void>();
-  worklet.port.onmessage = (event: MessageEvent<Float32Array>) => {
-    for (const listener of listeners) listener(event.data, context.sampleRate);
+  const listeners = new Set<(samples: Float32Array, sampleRate: number, ageMs: number) => void>();
+  worklet.port.onmessage = (event: MessageEvent<CapturedChunk>) => {
+    const { samples, end } = event.data;
+    // The audio clock runs on while the page is busy: the chunk waited that long.
+    const age = (context.currentTime - end) * 1000;
+    const ageMs = Number.isFinite(age) && age > 0 ? age : 0;
+    for (const listener of listeners) listener(samples, context.sampleRate, ageMs);
   };
 
   let stopped = false;

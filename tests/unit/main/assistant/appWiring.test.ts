@@ -50,6 +50,21 @@ describe('app.ts tells the assistant service', () => {
     }
   });
 
+  // c-wire 165355 F1 (P1): the answer of an action that waits for a yes arrives after the request, so the service is told of it or "copy that" never has it.
+  it('of what an agreed-to action came to, so that "copy that" means the answer that came after the yes', () => {
+    const told = everyNode(app).filter(
+      (node): node is ts.IfStatement =>
+        ts.isIfStatement(node) &&
+        within(node, 'createConfirmationService') &&
+        node.thenStatement
+          .getText(app)
+          .includes('assistantService.noteSettled(event.confirmId, event.card)'),
+    );
+    expect(told.map((node) => node.expression.getText(app))).toEqual([
+      "event.status === 'executed' && event.card !== undefined",
+    ]);
+  });
+
   // c-sec 024705 F1 (P1): a request that is under way is not saved to the history across a switch that was turned off and on again; the service cannot see that by itself (it reads the settings at its start and at its end).
   it('of every turn of "Save conversation history", whichever way, so that a request that is under way is not saved across it', () => {
     const told = everyNode(app).filter(

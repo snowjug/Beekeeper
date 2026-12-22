@@ -80,7 +80,9 @@ function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
     ): Promise<{ ok: true; text: string } | { ok: false; reason: 'too-large' | 'unreadable' }> =>
       Promise.resolve({ ok: false, reason: 'unreadable' }),
   );
-  const write = vi.fn((_path: string, _text: string): Promise<boolean> => Promise.resolve(true));
+  const write = vi.fn((_path: string, _text: string, _stopped?: () => boolean): Promise<boolean> =>
+    Promise.resolve(true),
+  );
   const ports: TransferPorts = {
     chooseToSave: (proposed, signal) =>
       new Promise((resolve) => saves.push({ proposed, signal, choose: resolve })),
@@ -332,6 +334,39 @@ describe('a stop between the stages of a transfer (c-adv 074652 F1)', () => {
     w.saves[0]?.choose('C:\\out.json');
     await expect(exporting).resolves.toEqual({ ok: false, reason: 'declined' });
     expect(w.write).not.toHaveBeenCalled();
+  });
+
+  it('tells the writer of a stop that comes while it writes, and says declined, not failed', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const asked: boolean[] = [];
+    w.write.mockImplementationOnce((_path, _text, stopped) => {
+      asked.push(stopped?.() ?? false);
+      w.transfer.stopped();
+      asked.push(stopped?.() ?? false);
+      return Promise.resolve(false);
+    });
+    const exporting = w.transfer.exportWorkflow(id);
+    await flush();
+    w.saves[0]?.choose('C:\\out.json');
+    await expect(exporting).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(asked).toEqual([false, true]);
+  });
+
+  it('tells the writer that the switch was turned off while it writes, and says changed, not failed', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const asked: boolean[] = [];
+    w.write.mockImplementationOnce((_path, _text, stopped) => {
+      w.mode.enabled = false;
+      asked.push(stopped?.() ?? false);
+      return Promise.resolve(false);
+    });
+    const exporting = w.transfer.exportWorkflow(id);
+    await flush();
+    w.saves[0]?.choose('C:\\out.json');
+    await expect(exporting).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(asked).toEqual([true]);
   });
 
   it('shows no window of the steps when the stop comes after the file was read', async () => {

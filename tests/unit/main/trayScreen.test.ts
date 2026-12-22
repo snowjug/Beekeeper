@@ -85,6 +85,26 @@ function trayWith(stopScreen?: () => void, stopRecording?: () => void) {
 
 const painted = (): boolean => (shown.images.at(-1) as { painted?: Buffer }).painted !== undefined;
 
+describe('the tray while a task runs the command of a project (AG-07c)', () => {
+  it('has a dot, says so, and stops it from its menu, which works wherever the user is', () => {
+    const stop = vi.fn();
+    const { tray, labels } = trayWith(stop);
+
+    tray.setCommandRunning(true);
+
+    expect(painted()).toBe(true);
+    expect(shown.tooltips.at(-1)).toContain(' - running a command');
+    expect(labels()[0]).toBe('Stop the command that is running');
+    (shown.menus.at(-1) as MenuItem[])[0]?.click?.();
+    expect(stop).toHaveBeenCalledTimes(1);
+
+    tray.setCommandRunning(false);
+
+    expect(painted()).toBe(false);
+    expect(labels()[0]).toBe('Open Beekeeper');
+  });
+});
+
 describe('the tray while a task works the screen', () => {
   it('has a dot on its icon, says so when it is pointed at, and stops the task from its menu', () => {
     const stop = vi.fn();

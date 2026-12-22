@@ -1041,6 +1041,61 @@ describe('what is changed in the folder', () => {
     expect(await namesIn(disk, `${ROOT}\\src`)).toEqual(['hello.ts', 'main.ts']);
   });
 
+  // c-cor 172946 F1: nothing of ours has the file open when Windows is asked to put the new text over it.
+  it('has closed the file before it is put in its place', async () => {
+    const disk = project();
+    const open = disk.open.bind(disk);
+    let held = 0;
+    disk.open = async (path) => {
+      const file = await open(path);
+      if (path !== MAIN) return file;
+      held += 1;
+      let closed = false;
+      return {
+        ...file,
+        close: async () => {
+          if (!closed) held -= 1;
+          closed = true;
+          await file.close();
+        },
+      };
+    };
+    let atReplace = -1;
+    disk.before = (op) => {
+      if (op === 'replace') atReplace = held;
+    };
+
+    expect(await edit(disk)).toEqual({ ok: true, path: 'src\\main.ts' });
+    expect(atReplace).toBe(0);
+  });
+
+  it('says that the file was left under another name when Windows could not move it back', async () => {
+    const disk = project();
+    disk.replace = () => Promise.resolve('stranded');
+
+    expect(await edit(disk)).toEqual({ ok: false, reason: 'stranded' });
+    expect(await namesIn(disk, `${ROOT}\\src`)).toEqual(['hello.ts', 'main.ts']);
+  });
+
+  // c-cor 172946 F3, c-sec 172820 F2: a backup that could not be removed holds what the file was, secrets that a change took out of it among that.
+  it('does not list, search or read a file that Beekeeper keeps while it changes another', async () => {
+    const disk = project();
+    const backup = ['src', '.bk-old-0a1b.tmp'];
+    disk.file(`${ROOT}\\${backup.join('\\')}`, 'hello();\n');
+    const files = reader(disk);
+
+    const listed = await files.list(ROOT, [], 4, signal);
+    expect(listed.ok ? listed.entries.map((entry) => entry.path) : []).not.toContain(
+      'src\\.bk-old-0a1b.tmp',
+    );
+    expect(await files.read(ROOT, backup, 1, 10, signal, plain)).toEqual({
+      ok: false,
+      reason: 'scratch',
+    });
+    const found = await files.search(ROOT, [], 'hello();', 10, signal, plain);
+    expect(found.ok ? found.matches.map((match) => match.path) : []).toEqual(['src\\main.ts']);
+  });
+
   // c-win 155019 F2: what was taken away after a failure was found by name, and an editor's file of that name could be taken with it.
   it('leaves a file that another program saves under the name while the new one is made', async () => {
     const disk = project();

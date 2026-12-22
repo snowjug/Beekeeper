@@ -9,7 +9,7 @@ import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
-import { asksThisPc, keepsWords } from '../commands/lib/thisPc';
+import { asksThisPc, handsOnWhatIsFound, keepsWords } from '../commands/lib/thisPc';
 import { normalizeInput } from '../commands/text';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
@@ -125,12 +125,12 @@ function readings(text: string): string[] {
 }
 
 /**
- * Words that are not the Queen's: a search of this PC (her tools could look for the same words on the web), and, unless they are a task of several steps ("… and email it"), words about the
- * user's own things, since she plans with a model that is given the words.
+ * Words that are not the Queen's: a search of this PC (her tools could look for the same words on the web), and, unless they go on to hand on what is found ("… and send it to sam"), words
+ * about the user's own things, since she plans with a model that is given the words.
  */
 function keptFromTheQueen(text: string): boolean {
   return readings(text).some(
-    (read) => asksThisPc(read) || (keepsWords(read) && !inSeveralSteps(text)),
+    (read) => asksThisPc(read) || (keepsWords(read) && !handsOnWhatIsFound(read)),
   );
 }
 
@@ -196,6 +196,9 @@ export class AssistantService {
   private turns: ConversationTurn[] = [];
   /** The last answer and whose it is: the row of the history of the request that it answers, so that a delete of the row takes the answer out whatever the turns are (they are five). */
   private last: { text: string; owner: AnswerOwner } | null = null;
+  /** The confirm cards of the last request, with its turn and row: what one of them comes to, once it is agreed to, is what "copy that" means (`noteSettled`). */
+  private asked: { confirmIds: ReadonlySet<string>; turnId: string; row: string | null } | null =
+    null;
   /** The answers that are being written, by their cards: the row of the request is known only when its turn is made, after the answer has begun. */
   private readonly writing = new Map<string, AnswerOwner>();
   /** Grows each time what was said so far is forgotten: a request that began before that is not part of what follows. */
@@ -243,6 +246,27 @@ export class AssistantService {
 
   getLastAnswerText(): string | null {
     return this.last?.text ?? null;
+  }
+
+  /**
+   * An action that was agreed to on its confirm card has run and says what it did, such as the text that a model in the cloud wrote once it was agreed to. That is what "copy that" means when the card is one of
+   * the last request. Nothing is taken for a request after which another was said, nor for one that was forgotten or deleted from the history since.
+   */
+  noteSettled(confirmId: string, card: Card): void {
+    const asked = this.asked;
+    if (asked === null || !asked.confirmIds.has(confirmId)) return;
+    if (this.turns.at(-1)?.id !== asked.turnId) return;
+    this.noteAnswer([card], asked.row);
+  }
+
+  private noteAnswer(cards: readonly Card[], row: string | null): void {
+    const answer = answerTextOf(cards);
+    if (answer) {
+      this.last = { text: answer, owner: { row, withdrawn: false } };
+    } else if (cards.some((card) => card.sensitive === true)) {
+      // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
+      this.last = null;
+    }
   }
 
   /**
@@ -583,13 +607,11 @@ export class AssistantService {
     if (current) {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
       this.deps.conversationChanged?.();
-      const answer = answerTextOf(result.cards);
-      if (answer) {
-        this.last = { text: answer, owner: { row, withdrawn: false } };
-      } else if (result.cards.some((card) => card.sensitive === true)) {
-        // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
-        this.last = null;
-      }
+      this.noteAnswer(result.cards, row);
+      const confirmIds = result.cards.flatMap((card) =>
+        card.kind === 'confirm' ? [card.confirmId] : [],
+      );
+      this.asked = { confirmIds: new Set(confirmIds), turnId: turn.id, row };
     }
 
     return {
@@ -663,7 +685,8 @@ export class AssistantService {
    * "open Notepad then Word" fits the command that opens an app, as an app with a long name, but only as a guess:
    * said in several steps, and matched at less than a sure score, it is a request for the Queen when she takes it.
    * A command that is sure of what was said (a note with a "then" in it) keeps it, unless a family of her tools says that the request is
-   * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it.
+   * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it. A family's word holds against a guess too ("run the
+   * tests" fits the command that opens an app).
    * A search of this PC is never hers: a task has tools that could look for the same words on the web.
    */
   private isForTheQueen(intent: ParsedIntent, text: string): boolean {
@@ -672,8 +695,10 @@ export class AssistantService {
     if (command.id === 'search-everything' || asksThisPc(input.text)) return false;
     if (keptFromTheQueen(text)) return false;
     const queen = this.deps.queen;
-    if (score < SURE_MATCH) return inSeveralSteps(text) && (queen?.takes(text) ?? false);
-    return queen?.claims?.(text, command.id) ?? false;
+    const claimed = queen?.claims?.(text, command.id) ?? false;
+    if (score < SURE_MATCH)
+      return claimed || (inSeveralSteps(text) && (queen?.takes(text) ?? false));
+    return claimed;
   }
 
   /**

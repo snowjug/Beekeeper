@@ -83,4 +83,27 @@ describe('the text in quotes of a request to rename files, through the applicati
     await service.submit('set a "tea" timer for पाँच मिनट', 'text');
     expect(startTimer).toHaveBeenCalledWith(expect.objectContaining({ durationMs: 300_000 }));
   });
+
+  it.each([
+    ['a time in Hindi', 'set a "दो घंटे" timer for 5 minutes', '"दो घंटे"'],
+    [
+      'a time in Hindi written in Latin letters',
+      'set a "do ghante" timer for 5 minutes',
+      '"do ghante"',
+    ],
+    ['a word in Hindi', 'set a "आज" timer for 5 minutes', '"आज"'],
+    [
+      'a time, while the time of the timer is in Hindi',
+      'set a "2 hours" timer for पाँच मिनट',
+      '2 hours',
+    ],
+    ['a time in Hindi, in a request in Hindi', '"दो घंटे" का टाइमर 5 मिनट के लिए लगाओ', 'दो घंटे'],
+  ])(
+    'is the name of a timer and not how long it runs, when it is %s and the time is said outside it',
+    async (_what, words, label) => {
+      const { service, startTimer } = setup();
+      await service.submit(words, 'text');
+      expect(startTimer).toHaveBeenCalledWith({ durationMs: 300_000, label });
+    },
+  );
 });

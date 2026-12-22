@@ -12,6 +12,7 @@ import {
   troubleWords,
 } from '../../lib/workflows';
 import { InlineNotice } from '../../ui/InlineNotice';
+import { Revealed } from './Revealed';
 
 export interface WorkflowHistoryProps {
   history: HistoryPage;
@@ -59,6 +60,7 @@ export function WorkflowHistory({
   const kept = `${pluralize(history.total, 'run')} kept${
     history.total > history.runs.length ? `, and the newest ${history.runs.length} are listed` : ''
   }.`;
+  const result = said === null ? null : <Revealed said={{ tone: 'warning', text: said }} />;
 
   return (
     <section
@@ -90,11 +92,7 @@ export function WorkflowHistory({
       {history.state === 'ready' && history.dropped > 0 ? (
         <InlineNotice tone="warning">{historyDroppedWords(history.dropped)}</InlineNotice>
       ) : null}
-      {said === null ? null : (
-        <InlineNotice tone="warning" live>
-          {said}
-        </InlineNotice>
-      )}
+      {clearable ? null : result}
       {history.state === 'ready' && history.runs.length === 0 ? (
         <div ref={emptyRef} tabIndex={-1} className="outline-none">
           <InlineNotice>
@@ -146,6 +144,8 @@ export function WorkflowHistory({
           ))}
         </ul>
       ) : null}
+      {/* By the button that asked, which the focus goes back to: a list of many runs is above it. */}
+      {clearable ? result : null}
       {clearable ? (
         <div className="flex items-center justify-between gap-3">
           <p className="text-[12px] leading-[18px] text-fg-muted">{listed ? kept : null}</p>

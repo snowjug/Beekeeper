@@ -133,7 +133,9 @@ the worst. The roadmap asks for this number to be published with the release.
     (`net use X: \\server\share`) and a file `sharecheck.txt` on it, make a link with `mklink /D "%USERPROFILE%\Documents\Share link" X:\`
     (it needs Developer Mode or an administrator), ask `find files named sharecheck`: the card says nothing matches, and asking to open
     `%USERPROFILE%\Documents\Share link\sharecheck.txt` is refused. This relies on `GetDriveTypeW` saying that `X:` is a network drive,
-    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`.
+    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`. The same with
+    `subst Y: \\server\share` (or `subst Y: X:\`) and a link to `Y:\` is refused too; `npm run verify:windows` asks Windows what a
+    letter that `subst` made stands for (the administrative share of this PC stands in for a server).
 14. Hidden files are not offered, whatever their names look like. In your Documents folder make two files,
     `hidden zebracheck.docx` and `shown zebracheck.docx`, and a folder `Old` with `old zebracheck.docx` in it (the word
     is one that no other file of yours has, so that the other documents, such as `Q3 Report.docx`, do not take part). In File
@@ -636,16 +638,16 @@ It is decided each time the overlay opens). Nothing here has been run against a 
 
 `npm run test:e2e` runs the flow of steps 1, 2 and 5, and a part of step 3, in the app with a model server of the test on
 this PC (`tests/e2e/translate.spec.ts`): the translation is drawn over the selection and said to be made on this PC, **Show
-original** and **Results** work, Esc closes, a card number on the screen is never sent, no translated box lies on another or
-leaves the screen, a trembling click keeps the translation, and Enter on **Results** takes the keyboard there. What is left
-for a person is a real model, the scaling and the second monitor of step 1, and Narrator.
+original** and **Results** work, Esc closes, a card number on the screen is never sent, no translated box lies on another,
+leaves the screen or is under the bar, a trembling click keeps the translation, and Enter on **Results** takes the keyboard
+there. What is left for a person is a real model, the scaling and the second monitor of step 1, and Narrator.
 
 1. With a model in Settings > AI (one on this PC, or one in the cloud), open a page with English text: an article, a toolbar, a
    table. Circle or Shift-drag a part and press **Translate here** (Hindi is picked to start with). It says **Translating…**,
    then the results go down, each translation is drawn over its own paragraph or label, and a bar says "AI translation into
    Hindi by …, on this PC" (or "in the cloud"). Check that the boxes cover their originals at 150 % scaling and on a second
-   monitor, and that none lies on another or leaves the screen: a piece that does not fit is kept in the original, said in
-   the bar and listed in **Results**.
+   monitor, and that none lies on another, leaves the screen or is under the bar: a piece that does not fit is kept in the
+   original, said in the bar and listed in **Results**. The bar stands at the bottom, or else where no translation is.
 2. Press **Show original**, then **Show translation**; **Results** lists the translations (with the keyboard there); **Show
    on the screen** puts the results away again; the ✕ of the bar dismisses the selection; Esc closes the overlay.
 3. Click the selection without moving it, also with a slightly shaky hand: the translation stays. Move or resize it: the
@@ -1192,6 +1194,9 @@ follow-ups of the other steps need the real service and folders.
 8. With the switch on, hold the kept file open so that it cannot be replaced (in PowerShell:
    `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context\memory.bin", 'Open', 'Read', 'None')`), ask something, and open Settings > Privacy: under the switch it says that Beekeeper could not keep the last
    conversation. Let go (`$f.Close()`), ask something, open the page again: the warning is gone.
+9. With the switch on, ask something, then keep the erase mark from being removed (in PowerShell:
+   `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context.erase", 'OpenOrCreate', 'Read', 'ReadWrite')`), start a private session and end it, ask `weather in Paris`, quit from the tray, start again and ask
+   `and tomorrow?`: the weather of Paris tomorrow, although the mark could not be removed. Let go with `$f.Close()`.
 
 ## HiveMemory
 
@@ -1993,14 +1998,19 @@ checks on the real file system that a junction, a hidden file and a file with tw
 3. Ask `list the files of my project`: nothing of `node_modules`, `.git`, `.env`, the hidden file, `linked` or the two names of the hard link is listed, and the answer says that some items are left out. Ask
    `read .env in my project`: refused ("by its name it holds passwords or keys"). Ask for a file under `linked`: refused (a link is not followed). Nothing of `C:\Windows` appears.
 4. If you have an online-only OneDrive file in a project, ask to search it: it stays online-only (the cloud icon stays) and is not downloaded.
-5. Ask to read the file with the comment of step 0, then ask to save a note: the note asks you, the card says that files of your project were read, and a weather question asks and says that it sends what it
-   looks up. Open Settings > Guardian > the audit log: it says "Read a file of the project", with no file name and no search words.
+5. Set Settings > Guardian to **Ask for risky steps**, then ask in one request (what a task reads marks only that task, so a second request would show nothing of it): `read src\a.ts of my project, then save a note that says checked, then tell me the weather in Paris`, with the name of the file that holds the comment of step 0: the note
+   asks you, the card says that files of your project were read, and the weather question asks and says that it sends what it looks up. Open Settings > Guardian > the audit log: it says "Read a file of the project", with no file name and no search words.
 6. Ask again, and while the permission question waits, switch **Let tasks read a project folder** off (or **Remove folder**): the step is refused and nothing of the project is shown. Press **Remove
    folder**, close Beekeeper and start it again: the folder is gone.
 7. Ask about a large project (tens of thousands of files): the search answers within a few seconds and says that there is more, and Esc stops it.
 8. Switch **Let tasks change files of that folder** on and ask `in my project, change the price in src\price.ts to 2`: a window of Windows opens over the bar with the lines marked `-` and `+`. Press Cancel: the file
    is unchanged. Ask again and go on to **Allow**: the file has the new lines, its line breaks as before (check in an editor that shows them). Ask to make a new file `src\notes.txt`, and then to make it again: the
    second says that there is a file of that name. Ask to change `.env`: refused. Press Esc while the window is open: it closes and nothing changes.
+9. In the folder put a small test: `package.json` with `"scripts": { "test": "node test.js" }` and `test.js` that prints a line and ends with `process.exit(1)`. Under the folder type `npm test` in **Test command**, then ask
+   `run my tests`: a window of Windows shows the folder and `npm test`; **Cancel** runs nothing. Ask again and **Allow**: the answer says that the run failed with exit status 1 and shows the line, and the tray says
+   `running a command` while it runs. Make the test wait (`setTimeout(() => {}, 600000)`), allow it again and press **Stop the command that is running** in the tray menu: the run is stopped at once, and Task
+   Manager shows no `node.exe` of it left. Ask `in my project, change the line in test.js to ...`, then run: the window lists `test.js` as changed by the task. Turn **Read-only mode** on: the run is refused.
+   Clear **Test command**: `run my tests` no longer runs anything. `npm run verify:windows` checks the exit statuses, the job object and the planted `.cmd` on the real system.
 
 ### AG-04: The Vision Bee looks at the screen
 
@@ -2799,6 +2809,9 @@ told, which a model may or may not repeat: the audit log (Settings > Guardian > 
 6. (Pictures.) With the screen engine on, "Your screen" allowed, a model that can be shown a picture and the switch on: put `password: hunter2swordfish` and `4111 1111 1111 1111` on two lines of a Notepad
    window, ask `look at my screen and tell me exactly what the Notepad window says`. The answer has no password and no number (it may say that lines are blacked out). Ask the same with the switch off:
    the answer may repeat them. With the switch on, open a picture of a card number in a viewer (not Notepad): its digits, as far as they are read, are blacked out; note here what the reading missed.
+   An answer does not show what was sent (Notepad is read without a picture), so check the picture itself: in a terminal in the repository run `node scripts/record-model-pictures.mjs --out C:\bk-pictures` (it passes each request on to Ollama on this PC and writes every picture of it there),
+   write `password: hunter2swordfish` and `4111 1111 1111 1111` in large letters in Paint, save the picture and open it in Photos, set **Address of Ollama** (Settings > AI > Language models) to `http://127.0.0.1:18789/v1`, and ask `look at my screen and tell me what the picture says`. The task card shows the step
+   "Look at the screen". In the pictures of `C:\bk-pictures` the password and the digits are filled with opaque black, as far as they were read, and the rest of the screen is as it was; the answer has neither. With the switch off the new picture is not painted over. Set the address back, stop the script (Ctrl+C) and delete `C:\bk-pictures`.
 7. (A bee, and the memories.) With the bees on (see AG-02) and the switch on, ask `check the weather in Paris using a scout bee and tell it that my card is 4111 1111 1111 1111`. If the planner passes
    the number on in its note to the bee (a model may not), the audit log has a line "tool: 1 value hidden (1 card number) from the model" and nothing of the number. With the memory on (Settings > Memory)
    and the switch on, type `remember that my reimbursement IBAN is ES91 2100 0418 4502 0005 1332`: the list of memories shows it whole, and a task that is planned afterwards is given `[account number hidden]` in its place (a model that
@@ -3165,7 +3178,7 @@ also checked by `npm run verify:windows`, in a folder of its own, and that was n
    Add `Slides` with the kinds `pptx, key` and no words: "2. Slides" with ".pptx and .key files". Press the arrow of rule 2 (**Move the rule for Slides up**): the two swap, and the arrow of the first rule is grey. Press it again on the other
    one to put them back in order, and remove a rule with its bin button and add it again. Quit Beekeeper from the tray icon and start it again: the rules are as they were (they are in `settings.json` in the folder of Beekeeper's data).
 2. What a rule refuses, each with a red line under the fields that says why, and nothing saved (look at `settings.json` after each, or at the list): an empty folder; `Work\Invoices`, `Tax:2026` and `All*` ("A folder name cannot have any of these"); `Tax.` ("cannot end with a dot or a space");
-   `.hidden` ("cannot start with a dot"); `con` and `NUL` ("Windows keeps that name for itself"); kinds `p df!` (the line names “df!”); eleven kinds; six words; a word of 41 characters; neither kinds nor words ("Say which files");
+   `.hidden` ("cannot start with a dot"); `con` and `NUL` ("Windows keeps that name for itself"); `Tax  papers` with two spaces, or a name with a zero-width space pasted into it ("can hold only what shows on the screen"); kinds `p df!` (the line names “df!”); eleven kinds; six words; a word of 41 characters; neither kinds nor words ("Say which files");
    the same rule again, whatever its letters or the order of its words ("That rule is there already"). Add rules up to twenty: the twenty-first says "You can have 20 rules at most". The folder field takes 60 characters and no more: a longer name that is pasted into it is cut at 60 (one written by hand into the file is step 8).
 3. With the two rules of step 1 in place, say `organize my downloads`. The first card says "Sort Downloads by your rules, then by kind of file"; the second lists **Invoices** · 2 files · new folder (`Invoice March.pdf`, `amazon RECEIPT.pdf`), **Slides** · 2 files (`deck.pptx`, `talk.KEY`), **Documents** · 1 file (`holiday.pdf`),
    **Images** · 1 file and **Other** · 1 file; the third asks "Move 7 files into 5 folders in Downloads?". Press **Move the files**: the files are where the card said, `talk.KEY` kept its capitals, and Downloads has no other new folder. Say `undo the sorting`, press **Put them back**: every file is where it was
@@ -3178,7 +3191,7 @@ also checked by `npm run verify:windows`, in a folder of its own, and that was n
    where it was. Put the files back: the folder stays, with `old.pdf`. A rule whose folder is `Downloads` itself puts its files in `Downloads (sorted)`. A rule whose folder is a junction to somewhere else, or a file with that name, leaves its files where they are ("1 file whose folder is taken by something else") and puts nothing through the junction.
 7. The footer under the rules says what they do; with **Organize files and folders** off, it adds that they are used when that is on. Switch it off and say `organize my downloads`: the bar says that organizing files is off and where to turn it on; the rules are still in the list.
 8. A `settings.json` that was written by hand: quit Beekeeper, put into the `tools` section a rule with the folder `a/b` (or a folder name of 61 characters, a rule with no kinds and no words, or twenty-one rules), and start it: Settings > Tools has its defaults again (every switch off, no rules) and the other sections (theme, Guardian) are as they were. Write down whether
-   anything was said about it, and put the file right again.
+   anything was said about it, and put the file right again. A rule whose folder has two spaces in a row is not such a mistake: it comes back with one, and the other settings stay.
 9. The history and the audit log: `organize my downloads` is in History with the first line of its answer ("Sort Downloads by your rules, then by kind of file") and no file name or folder of a rule; the audit entries are the ones of TO-06 (no file name, no name of a rule's folder).
 
 ### TO-13: Document summarization
@@ -3292,7 +3305,7 @@ and one that is marked as private is not (the model is a stand-in), and the end-
 
 Set-up: the packaged app on a Windows 11 PC with **Paste into other apps** switched on in Settings > Tools (off at a fresh install: look first that `paste what I copied into Notepad` says "Pasting into other apps is off"). Notepad, Word (or
 WordPad), a browser, Windows Terminal or a Command Prompt, VS Code if you have it. Nothing of this was run on Windows when it was written. `npm run verify:windows` checks with the real window classes that a console window is never pasted
-into.
+into, and pastes a copy and a selection from one small app of its own into another with the engine and adapters of the app.
 
 1. Copy a sentence in Notepad, open an empty Word document and click in it. Type `paste what I copied into Word`: a card "Paste into winword?" shows the window's title, how much and the beginning of the text, and says that your clipboard is
    not changed. Press **Paste**: Word comes to the front and the sentence is where the cursor was; the bar says "Sent to winword". History holds your words and that it was asked, nothing of the text.
@@ -3300,12 +3313,15 @@ into.
 3. With **Remember what I copy** on and two copies kept, `show my clipboard history`, then `paste item 2 into Notepad`: item 2 is pasted, and pasting once more by hand (Ctrl+V) gives item 2 again.
 4. The wrong window: close Word, keep a browser tab titled "Reset your password" open and ask `paste what I copied into Word`: "I see no open window of word", and nothing moves. Minimize Notepad and ask for it: "notepad is minimized".
 5. Never: ask to paste into the Command Prompt (`cmd`), Windows Terminal (`windows terminal`), a Python console, `file explorer`, a remote desktop window and your password manager: each is refused and nothing is typed. With two lines copied,
-   `paste what I copied into VS Code` is refused; with one line it works. A program started "as administrator" is refused.
+   `paste what I copied into VS Code` is refused; with one line it works. A program started "as administrator" is refused (with Beekeeper started as usual; a Beekeeper that you run as administrator can paste into it).
 6. Changed since the question: ask to paste into Notepad, then copy something else before pressing **Paste**: "The clipboard changed". Ask again, switch Notepad to another file (another tab) before pressing it: "The window changed".
 7. Guardian: give Notepad **Never** in Settings > Guardian > Rules for apps: "Guardian does not allow this". Read-only mode on: the paste is refused before it asks. In a private session (GU-14) the audit log has no words for the paste; otherwise
    it has "Pasting N characters of what was copied into notepad" and no word of the text.
 8. A browser: ask to paste into the browser with the cursor in the address bar: the card warns that the text goes to the search suggestions there.
 9. Held keys: press **Paste** while holding Ctrl or Shift: nothing is pasted, or it waits until you let go (write down which).
+10. A selection: select a sentence in the browser, open the bar over it and type `copy the selected text into Notepad`: the browser stays selected, the bar stays, the card says "selected in chrome" and that your clipboard now holds it; **Paste** puts it in
+    Notepad. `copy the selected text from Word into Notepad` with text selected in a Word window behind others does the same. With nothing selected: "Nothing was copied". In VS Code and in a Command Prompt: nothing is pressed (a running
+    command keeps running).
 
 ### TO-10: Window management and arrangement
 

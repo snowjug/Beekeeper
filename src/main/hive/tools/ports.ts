@@ -19,6 +19,15 @@ export interface FoundFile {
   kind?: 'file' | 'folder';
 }
 
+/**
+ * A folder of the user under the name that Windows knows it by. One that was moved elsewhere ("Documents" on D:\Work) keeps that name: the words of a
+ * request, the lists and the buttons go by it, whatever its directory is called.
+ */
+export interface UserFolder {
+  name: string;
+  path: string;
+}
+
 export interface FilePort {
   /**
    * The folders `find` looks in, as full Windows paths: the places the user keeps their documents. They are the
@@ -51,6 +60,8 @@ export interface FileSearchResult {
 
 /** The files port with the search of a request in plain words, and a way to show a result where it is. */
 export interface FileSearchPort extends FilePort {
+  /** The folders of `roots`, each under its name. Without it each goes by the name of its directory. */
+  folders?(): readonly UserFolder[];
   /**
    * Files and folders that the request asks for, in the folders `roots` names and nowhere else: never a place that Guardian protects,
    * never one that Windows keeps out of sight, never through a link. A request that asks for nothing (no word, kind, time or size)
