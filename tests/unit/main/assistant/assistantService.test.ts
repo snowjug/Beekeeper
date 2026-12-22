@@ -1535,6 +1535,24 @@ describe('a request for the Queen', () => {
     expect(question?.outcome?.()).toMatchObject({ kind: 'task' });
   });
 
+  it.each<[string, (built: ReturnType<typeof setup>, port: QueenPort) => void]>([
+    // What was said in a private session must not become a task after it.
+    ['the conversation was forgotten', ({ service }) => service.forgetConversation()],
+    ['tasks were switched off', (_built, port) => (port.takes = () => false)],
+  ])('starts no task on a late yes once %s', async (_what, then) => {
+    const { port, start } = queen();
+    const built = setup({ queen: port });
+    await built.service.submit(
+      'look through my documents for the payslip and send it to sam',
+      'text',
+    );
+    then(built, port);
+    const question = built.questions()[0];
+    await question?.run(new AbortController().signal);
+    expect(start).not.toHaveBeenCalled();
+    expect(question?.outcome?.()).toMatchObject({ title: 'No task was started' });
+  });
+
   // c-adv 213518 F2: a long request is read at once, however its words repeat.
   it('reads a long request about the user’s own things at once', async () => {
     const { port } = queen();

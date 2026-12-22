@@ -840,6 +840,7 @@ export class AssistantService {
   private offerTask(queen: QueenPort, text: string, context: RunContext): CommandResult {
     const words = text.trim().replace(/\s+/g, ' ');
     const shown = words.length > SHOWN_WORDS ? `${words.slice(0, SHOWN_WORDS)}…` : words;
+    const generation = this.generation;
     let started: StartResult | undefined;
     const question = context.services.confirm.request({
       action: 'start-task',
@@ -848,10 +849,22 @@ export class AssistantService {
       confirmLabel: 'Start the task',
       danger: false,
       run: () => {
-        started = queen.start(text);
+        // A late yes sends nothing once the conversation was forgotten (its private session ended, the history was cleared) or the Queen no longer takes the words (tasks switched off).
+        if (this.generation === generation && queen.takes(text)) started = queen.start(text);
         return Promise.resolve();
       },
-      outcome: () => (started === undefined ? undefined : this.startedCard(started, context)),
+      outcome: () =>
+        started === undefined
+          ? {
+              kind: 'status',
+              id: this.deps.newId(),
+              createdAt: context.now.getTime(),
+              tone: 'neutral',
+              icon: 'info',
+              title: 'No task was started',
+              detail: 'Nothing was sent. Ask again if you still want it.',
+            }
+          : this.startedCard(started, context),
     });
     return {
       cards: [question],
