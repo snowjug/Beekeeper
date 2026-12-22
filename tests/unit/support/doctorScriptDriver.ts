@@ -75,6 +75,8 @@ const CASES = [
   "$out.kindLoopback = Get-AdapterKind 'Loopback' 'Software Loopback Interface 1'",
   "$out.kindTunnel = Get-AdapterKind 'Tunnel' 'Microsoft ISATAP Adapter'",
   "$out.kindHyperV = Get-AdapterKind 'Ethernet' 'Hyper-V Virtual Ethernet Adapter'",
+  "$out.kindGuest = Get-AdapterKind 'Ethernet' 'Microsoft Hyper-V Network Adapter #2'",
+  "$out.kindVirtio = Get-AdapterKind 'Ethernet' 'Red Hat VirtIO Ethernet Adapter'",
   "$out.kindVmware = Get-AdapterKind 'Ethernet' 'VMware Virtual Ethernet Adapter for VMnet8'",
   "$out.kindTap = Get-AdapterKind 'Ethernet' 'TAP-Windows Adapter V9'",
   "$out.kindWifiDirect = Get-AdapterKind 'Wireless80211' 'Microsoft Wi-Fi Direct Virtual Adapter'",
@@ -440,8 +442,7 @@ const CASES = [
   '$out.folderCapped = @($capped)',
   "$absent = Get-StartupFolderFiles ([System.IO.Path]::Combine($folder, 'missing')) 10",
   '$out.folderMissing = @($absent).Count',
-  "$nowhere = Get-StartupFolderFiles '' 10",
-  '$out.folderNoPath = @($nowhere).Count',
+  "try { [void](Get-StartupFolderFiles '' 10); $out.folderNoPath = 'listed' } catch { $out.folderNoPath = Get-GapCode $_.Exception }",
   'Remove-Item -LiteralPath $folder -Recurse -Force',
   '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
 ];
@@ -858,6 +859,8 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       expect([out['kindWifi'], out['kindEthernet'], out['kindGigabit'], out['kindMobile']]).toEqual(
         ['wifi', 'ethernet', 'ethernet', 'other'],
       );
+      // Inside a virtual machine the card that the machine is given is its one real card (a Windows run in Azure found it left out, DO-03).
+      expect([out['kindGuest'], out['kindVirtio']]).toEqual(['ethernet', 'ethernet']);
       for (const key of [
         'kindLoopback',
         'kindTunnel',
@@ -1076,12 +1079,12 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
     },
   },
   {
-    name: 'list the files of a Startup folder by name, without desktop.ini and without a folder, the first few when asked for few, and none for a folder that is not there',
+    name: 'list the files of a Startup folder by name, without desktop.ini and without a folder, the first few when asked for few, none for a folder that is not there, and as not read one that Windows has no path for',
     check: (out) => {
       expect(out['folderType']).toMatch(/^List/);
       expect(out['folder']).toEqual(['A.url', 'b.lnk', 'c.exe', 'Z.lnk']);
       expect(out['folderCapped']).toEqual(['A.url', 'b.lnk']);
-      expect([out['folderMissing'], out['folderNoPath']]).toEqual([0, 0]);
+      expect([out['folderMissing'], out['folderNoPath']]).toEqual([0, 'failed']);
     },
   },
   {

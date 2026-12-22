@@ -13,3 +13,8 @@ export const DOCTOR_INVOKE = {
   /** Forgets all of it. */
   'doctor:forgetMemory': ['settings'],
 } as const satisfies Record<string, Roles>;
+
+export const DOCTOR_EVENTS = {
+  /** What the doctor remembers changed: the page asks for it again. It carries nothing of it. */
+  'doctor:memoryChanged': ['settings'],
+} as const satisfies Record<string, Roles>;

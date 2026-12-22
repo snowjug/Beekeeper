@@ -89,6 +89,11 @@ export const NETWORK_USES: readonly NetworkUse[] = [
   },
   {
     icon: 'sparkle',
+    title: 'Summaries of documents (optional)',
+    text: 'Only if you switch on Settings > Tools > "Summarize documents": the words of the one document that you ask about, with the passwords, card numbers, keys and ID numbers that can be told hidden first, go to the model that would answer you. A model in the cloud gets them only with "Let a cloud model read what you ask about" on as well, "Keep questions on this PC" off, and after your yes for that document.',
+  },
+  {
+    icon: 'sparkle',
     title: 'Tasks with several steps (optional)',
     text: 'What a task reads goes to the model that plans it: your request and the last things you asked, the names of the tools, and what each step returns (names of files and folders, your notes if it listed them, the text of a window, a picture of the screen if you allowed it, and, if you let tasks read a project folder, lines of its files). With a model in the cloud this leaves this PC; "Keep questions on this PC" keeps it here.',
   },
@@ -96,6 +101,11 @@ export const NETWORK_USES: readonly NetworkUse[] = [
     icon: 'globe',
     title: 'Reading web pages for a task (optional)',
     text: 'Only if you switch on Settings > AI > "Let tasks read web pages": a task may read the words of one page of the internet at a time, at an address that its language model gave. You are asked before each page, with the whole address in the question, because the address is sent to the site and its path and its query can carry words. Only an https address of a site is read, never one of this PC or of a network, and nothing is sent but the request for the page: no cookie, no sign-in, no referrer. The words of the page go to the model that plans the task, as what any step returns does (with a model in the cloud this leaves this PC); "Keep questions on this PC" does not keep the request for the page away.',
+  },
+  {
+    icon: 'globe',
+    title: 'Plug-ins for tasks (optional)',
+    text: 'Only if you switch on Settings > AI > "Let tasks use plug-ins", and only for a plug-in that you approved: a task may ask the sites that it names for an answer. You are asked before each request, with the whole address in the question, because the address and the values in it are sent to the site. Only an https address of a site is asked, never one of this PC or of a network, and nothing is sent but the request: no cookie, no sign-in, no referrer. The answer goes to the model that plans the task, as what any step returns does (with a model in the cloud this leaves this PC); "Keep questions on this PC" does not keep the request away.',
   },
   {
     icon: 'folder',

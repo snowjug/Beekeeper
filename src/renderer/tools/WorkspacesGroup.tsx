@@ -30,6 +30,7 @@ import { ConfirmButton } from '@renderer/settings/ui/ConfirmButton';
 import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { useToolsSwitch } from './useToolsSwitch';
 import { ReadError } from './ReadError';
+import { useStillThere } from './useStillThere';
 
 const INPUT_CLASS =
   'h-9 min-w-0 rounded-control border border-line bg-sunken px-3 text-[14px] text-fg placeholder:text-fg-faint disabled:opacity-50';
@@ -292,6 +293,7 @@ export function WorkspacesGroup() {
   const newButton = useRef<HTMLButtonElement>(null);
   const reads = useRef(0);
   const retried = useRef(false);
+  const { watch, stillThere } = useStillThere();
   // Counts the times that the editor was asked for, by Change or New workspace: each time it is brought into view with the cursor in the name, as the list above it may be longer than the window.
   const [asked, setAsked] = useState(0);
 
@@ -331,12 +333,12 @@ export function WorkspacesGroup() {
   // What the bar keeps or deletes while the page is open is shown; a draft that is being edited is not touched.
   useEffect(() => controller.bridge.on('workspaces:changed', reload), [controller, reload]);
 
-  // The button of "Try again" is gone when the answer comes: the focus goes to the button that the group can be used by.
+  // The button of "Try again" is gone when the answer comes: the focus goes to the button that the group can be used by, unless the person has gone on to something else.
   useEffect(() => {
     if (!retried.current || failed || reading || listing === null) return;
     retried.current = false;
-    newButton.current?.focus();
-  }, [failed, reading, listing]);
+    if (stillThere()) newButton.current?.focus();
+  }, [failed, reading, listing, stillThere]);
 
   const save = async (): Promise<void> => {
     if (draft === null || busy) return;
@@ -416,7 +418,8 @@ export function WorkspacesGroup() {
         description={
           'Say "start my writing workspace" in the bar to open a few programs, files and web pages together. ' +
           `"Save my windows as writing" makes a workspace of the programs that are open now and where their windows are: that, and putting a window in its place, also need "${WINDOWS_SWITCH_LABEL}". ` +
-          'Files open only while "Look for files and folders" is on and inside your folders.'
+          'Files open only while "Look for files and folders" is on and inside your folders. ' +
+          'In a task, the names of your workspaces, of their programs and files (without folders) and the sites of their pages are given to the AI model that plans the task (a model on this PC, or the one in the cloud that you chose under AI).'
         }
         checked={tools.workspaces}
         onChange={start.change}
@@ -438,8 +441,9 @@ export function WorkspacesGroup() {
           title="Beekeeper could not ask for your workspaces just now."
           description="Nothing here can be added or changed until it can."
           retrying={reading}
-          onRetry={() => {
+          onRetry={(button) => {
             retried.current = true;
+            watch(button);
             reload();
           }}
         />

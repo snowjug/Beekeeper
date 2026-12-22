@@ -230,6 +230,21 @@ describe('memory that is almost full', () => {
     expect(drafts[0]?.preview.at(-1)).toBe('Anything in it that is not saved may be lost.');
   });
 
+  // c-cor 155537 F3.
+  it('says, of a program with more processes than one fix takes up, that some may stay', () => {
+    const world = machine();
+    const reading = programsOf(world, START);
+    const { outputs } = run(world, {
+      programs: {
+        ...reading,
+        programs: reading.programs.map((use) => ({ ...use, membersCut: use.name === 'chrome' })),
+      },
+    });
+    const draft = only(outputs, 'memory-full').drafts[0];
+    expect(draft?.target).toMatchObject({ name: 'chrome', more: true });
+    expect(draft?.preview.at(-1)).toContain('more processes than one fix takes up (32)');
+  });
+
   it('calls it a warning before it is a problem, and in other words', () => {
     const { outputs } = run(machine({ baseBytes: 1 * GIB, programs: [program('Code', 12.8)] }));
     expect(only(outputs, 'memory-full').finding).toMatchObject({

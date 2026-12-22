@@ -10,6 +10,7 @@ import {
 } from '@shared/hive/extras/learned';
 import type { LogEntry, Rollup } from '@shared/hive/extras/tidy';
 import { LearnedSection } from '@renderer/extras/learned/LearnedSection';
+import { LEFTOVER } from '@renderer/extras/learned/words';
 import {
   clearToasts,
   gate,
@@ -405,6 +406,24 @@ describe('Settings > Memory: Tidying up (ME-13)', () => {
       await waitFor(() => expect(status).toHaveTextContent('Cleared the list.'));
       await waitFor(() => expect(status).toHaveFocus());
       expect(tidying.contains(document.activeElement)).toBe(true);
+    });
+
+    it('keeps the keyboard on the words when the list is cleared though an older copy of the file remains (c-adv 035847 F2)', async () => {
+      const user = userEvent.setup();
+      const held = holding({ log: [line('folded', 3)] });
+      const forget = held.handlers['learned:forget'];
+      held.handlers['learned:forget'] = (input) => {
+        forget?.(input);
+        return { ok: true, leftover: true };
+      };
+      await mount({ handlers: held.handlers });
+      const tidying = await region();
+      await user.click(within(tidying).getByRole('button', { name: 'Clear this list' }));
+      within(tidying).getByRole('button', { name: 'Clear' }).focus();
+      await user.keyboard('{Enter}');
+      const status = within(tidying).getByRole('status');
+      await waitFor(() => expect(status).toHaveTextContent(LEFTOVER));
+      await waitFor(() => expect(status).toHaveFocus());
     });
 
     it('does not move the focus to the status when the list could not be cleared: the button is there still', async () => {

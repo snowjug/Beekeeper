@@ -51,6 +51,8 @@ export interface SpawnDetachedOptions {
    * not done. A signal that was aborted before the call starts nothing.
    */
   signal?: AbortSignal;
+  /** The current folder of the started program; the one of this process when left out. */
+  cwd?: string;
 }
 
 /** Starts a program that outlives Beekeeper's interest in it; resolves once it has started. */
@@ -92,6 +94,7 @@ export const defaultSpawnDetached: SpawnDetachedFn = (file, args, options = {}) 
       stdio: 'ignore',
       windowsHide: options.hidden === true,
       windowsVerbatimArguments: options.verbatimArguments === true,
+      ...(options.cwd === undefined ? {} : { cwd: options.cwd }),
     });
     let giveUp: NodeJS.Timeout | undefined;
     let over = false;
@@ -168,6 +171,15 @@ export interface SystemPaths {
   rundll32: string;
   shutdown: string;
   taskkill: string;
+}
+
+/** The folder of the user (`%USERPROFILE%`, else `%HOMEDRIVE%%HOMEPATH%`), where Windows starts a shell; undefined when it is not told. */
+export function userFolder(env: NodeJS.ProcessEnv): string | undefined {
+  const profile = getEnv(env, 'USERPROFILE');
+  if (profile !== undefined && profile !== '') return profile;
+  const drive = getEnv(env, 'HOMEDRIVE') ?? '';
+  const path = getEnv(env, 'HOMEPATH') ?? '';
+  return drive === '' || path === '' ? undefined : drive + path;
 }
 
 /**

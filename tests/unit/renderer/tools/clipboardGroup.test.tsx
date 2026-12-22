@@ -7,6 +7,7 @@ import { ToolsSection } from '@renderer/tools/ToolsSection';
 import {
   asPatch,
   clearToasts,
+  gate,
   makeView,
   renderWithController,
   startController,
@@ -335,6 +336,46 @@ describe('Settings > Tools > Clipboard history', () => {
     expect(screen.getByRole('group', { name: 'What the history keeps' })).toHaveFocus();
     h.stop();
   });
+
+  it.each([
+    ['typing in another field', () => screen.getByLabelText('Program to keep minimized')],
+    ['a press elsewhere on the page', () => screen.getByRole('heading', { name: 'Workspaces' })],
+  ])(
+    'leaves the focus where the person has taken it while the answer to Try again is awaited: %s',
+    async (_what, elsewhere) => {
+      const user = userEvent.setup();
+      let broken = true;
+      const answer = gate();
+      const { h } = await mount({
+        view: makeView((view) => (view.tools.clipboardHistory = true)),
+        handlers: {
+          'clipboard:status': async () => {
+            if (broken) throw new Error('The history could not be reached.');
+            await answer.promise;
+            return { ...OFF, enabled: true, recording: true };
+          },
+        },
+      });
+      await screen.findByRole('alert');
+      broken = false;
+      await user.click(screen.getByRole('button', { name: 'Try again' }));
+      const target = elsewhere();
+      await user.click(target);
+      if (target instanceof HTMLInputElement) await user.keyboard('note');
+      const taken = document.activeElement;
+      await act(async () => {
+        answer.open();
+        await answer.promise;
+      });
+      expect(await screen.findByText(/Nothing is kept yet/)).toBeInTheDocument();
+      expect(taken).toHaveFocus();
+      if (target instanceof HTMLInputElement) {
+        await user.keyboard('pad');
+        expect(target).toHaveValue('notepad');
+      }
+      h.stop();
+    },
+  );
 
   it('can be cleared while what it holds cannot be asked, and asks again after it', async () => {
     const user = userEvent.setup();

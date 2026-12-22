@@ -4,6 +4,7 @@
  * tools are offered to a task at all. Nothing here reaches past a port: `app.ts` hands in the ports that touch the PC.
  */
 import { win32 } from 'node:path';
+import { isOffLimits, type AppRule } from '@shared/guardian/policy';
 import type { Settings } from '@shared/settings';
 import type { Logger } from '@shared/logger';
 import type { ToolsSwitch } from '@shared/hive/tools/settings';
@@ -20,6 +21,8 @@ import type { HashPort } from './files/duplicates/group';
 import { createOneAtATime } from './files/oneAtATime';
 import { createFileSearchTools } from './files/tools';
 import { createFileToolsService } from './files/service';
+import { createSummaries, type SummariesDeps } from './files/summaries/engine';
+import { createUniversalSearch } from './search/service';
 import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
 import { registerClipboardHandlers } from './clipboard/handlers';
@@ -70,6 +73,33 @@ export interface HiveToolsDeps {
   workspaces?: WorkspacesDeps;
   /** What focus mode needs (TO-16): the notifier that holds back what arrives by itself. Without it there is no focus mode, and the commands that would say that it is off. */
   focus?: FocusDeps;
+  /** What summarizing a document needs (TO-13): a disk to read through, the models and the audit log. Without it the command says that summarizing is off. */
+  summaries?: SummariesPorts;
+}
+
+/** What summarizing a document needs of the PC; what may be read and sent is decided by the settings, here. */
+export type SummariesPorts = Pick<
+  SummariesDeps,
+  'disk' | 'protectedPaths' | 'isLocal' | 'resolve' | 'models' | 'isPrivate' | 'nonce' | 'audit'
+>;
+
+/** Summarizing with its switch, Guardian's permission to read files, the cloud switch and "Keep questions on this PC", and read-only mode, looked at for every call. */
+function createDocumentSummaries(deps: HiveToolsDeps, ports: SummariesPorts) {
+  return createSummaries({
+    ...ports,
+    search: deps.files,
+    roots: () => deps.files.roots(),
+    hold: () => {
+      const settings = deps.settings();
+      if (!settings.tools.summaries) return 'off';
+      return settings.guardian.fileAccess === 'deny' ? 'denied' : null;
+    },
+    cloudAllowed: () => {
+      const settings = deps.settings();
+      return settings.tools.cloudText && !settings.ai.localOnly;
+    },
+    readOnly: () => deps.settings().guardian.readOnly,
+  });
 }
 
 /** What focus mode needs of the PC: the one way to tell the user of something (which can hold back the notices that arrive by themselves), whether a private session is on, the time, and a way to run something later. */
@@ -90,6 +120,18 @@ const realSchedule = (run: () => void, ms: number): (() => void) => {
   return () => clearTimeout(timer);
 };
 
+/** The rules for apps, each "Never touch" one also by the programs that its name stands for: a rule may call an app as Windows shows it ("Google Chrome"), and a window is told by its file ("chrome"). */
+function rulesByProgram(
+  rules: readonly AppRule[],
+  programsOf: (app: string) => readonly string[],
+): AppRule[] {
+  return rules.flatMap((rule) =>
+    rule.access === 'never'
+      ? [rule, ...programsOf(rule.app).map((app) => ({ ...rule, app }))]
+      : [rule],
+  );
+}
+
 /** What workspaces need of the PC: a document of the user data folder, the id of a new workspace and whether a private session is on. The windows that a workspace arranges are the ones of `windows`. */
 export interface WorkspacesDeps {
   store: WorkspaceStorePort;
@@ -106,6 +148,8 @@ export interface WindowsDeps {
   selfPid: number;
   /** The programs of the app that a word is the known name of ("file explorer" is explorer): the table of the PC. Without it a name is looked for by the looser words only. */
   knownPrograms?: WindowArrangerDeps['knownPrograms'];
+  /** The programs that the name of an app stands for, as Guardian resolves it: the rules for apps may call an app as Windows shows it. */
+  programsOf?: (app: string) => readonly string[];
   now?: () => number;
   logger?: Logger;
 }
@@ -226,6 +270,8 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
   });
   const fileTools = createFileSearchTools(files);
   const changes = deps.changes === undefined ? undefined : createChanges(deps, deps.changes);
+  const summaries =
+    deps.summaries === undefined ? undefined : createDocumentSummaries(deps, deps.summaries);
   const clipboard =
     deps.clipboard === undefined ? undefined : createClipboard(deps.settings, deps.clipboard);
   const windows =
@@ -292,6 +338,17 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       const { tools } = deps.settings();
       return tools.windows ? tools.focusApps : [];
     },
+    // Guardian's rules for apps as they stand at the window that a task is about to change (they may have changed since the question was asked).
+    mayTouch: ({ app, title, titleCut }) =>
+      !isOffLimits(
+        {
+          appRules: rulesByProgram(
+            deps.settings().guardian.appRules,
+            deps.windows?.programsOf ?? (() => []),
+          ),
+        },
+        { app, title, titleCut },
+      ),
   });
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
@@ -316,6 +373,13 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       files,
       ...(changes === undefined ? {} : { changes: changes.service }),
       ...(changes?.duplicates === undefined ? {} : { duplicates: changes.duplicates }),
+      ...(summaries === undefined ? {} : { summaries }),
+      search: createUniversalSearch({
+        settings: deps.settings,
+        files,
+        ...(workspaces === undefined ? {} : { workspaces }),
+        ...(clipboard === undefined ? {} : { clipboard }),
+      }),
       ...(clipboard === undefined ? {} : { clipboard }),
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),
@@ -334,6 +398,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     endPrivateSession() {
       changes?.endPrivateSession();
+      summaries?.endPrivateSession();
       windows?.endPrivateSession();
       workspaces?.endPrivateSession();
     },

@@ -1,7 +1,7 @@
 /**
  * The words of the native windows in which the user confirms what a workflow does: a run, the saving of a task as a workflow, and the changes that cannot be taken back (delete one,
- * delete all, repair the list, start it again). The window is the operating system's, opened by the main process, and nothing that a page sends is in it but what this makes of data
- * that the main process holds (a review of a frozen workflow).
+ * delete all, repair the list, start it again); and the approval of a plug-in of agent tools (AG-17). The window is the operating system's, opened by the main process, and nothing that a page sends is in it but what this makes of data
+ * that the main process holds (a review of a frozen workflow, a manifest that it read itself).
  *
  * Everything that a workflow, a page or a model wrote is DATA here: it is on lines of its own that begin with a marker (`| `), so that a value that has a line break in it, or that
  * looks like a heading or like the line that says Run, is plainly something that was written and not something that Beekeeper says. What Beekeeper says never begins with the marker.
@@ -11,6 +11,7 @@
  * is that it is too long, and nothing is run or saved on a page that did not show all of it.
  */
 import { asAsked } from '@shared/guardian/text';
+import type { PluginManifest, PluginParam } from '@shared/hive/plugins/manifest';
 import type { WorkflowReview } from '@shared/hive/workflowReview';
 
 export const CONFIRMATION_LIMITS = {
@@ -191,7 +192,12 @@ function stepLines(
 }
 
 /** Cuts the lines into windows. A window that goes on with a step says which, in its first line, so that no window shows a line without saying whose it is. */
-function paged(lines: readonly Line[], heading: string, ok: string): Confirmation {
+function paged(
+  lines: readonly Line[],
+  heading: string,
+  ok: string,
+  unit: 'Step' | 'Tool' = 'Step',
+): Confirmation {
   const pages: Line[][] = [];
   let current: Line[] = [];
   let before: Line | undefined;
@@ -207,7 +213,7 @@ function paged(lines: readonly Line[], heading: string, ok: string): Confirmatio
       before.step === line.step &&
       line.opens !== true
     ) {
-      current.push({ text: `Step ${line.step}, continued:`, step: line.step });
+      current.push({ text: `${unit} ${line.step}, continued:`, step: line.step });
     }
     current.push(line);
     before = line;
@@ -351,6 +357,50 @@ export function importConfirmation(review: WorkflowReview, standIns = false): Co
     'Keep this workflow from a file?',
     'Keep workflow',
   );
+}
+
+/** What a value of a plug-in's tool is, as the window says it. */
+function paramText(name: string, param: PluginParam): string {
+  const kind =
+    param.type === 'string'
+      ? `a text of up to ${param.maxLength} characters`
+      : param.type === 'enum'
+        ? `one of: ${param.values.join(', ')}`
+        : param.type === 'number'
+          ? 'a number'
+          : 'true or false';
+  return `{${name}}: ${kind}. ${param.description}`;
+}
+
+/**
+ * What the user is shown before a plug-in of agent tools is approved (AG-17): what it is called and says of itself, the sites that it asks, and each of its tools with the values that a task gives it
+ * and the whole address that they are put in. All of it was written by the plug-in's author, so it is all shown as data.
+ */
+export function pluginConfirmation(manifest: PluginManifest): Confirmation {
+  const lines: Line[] = [
+    ...plain(
+      said(
+        'A task may ask the sites of this plug-in for an answer, at the addresses below, with values that its language model fills in. No program of the plug-in runs, and you are asked about each request before it is sent. The lines marked with | are its author’s words.',
+      ),
+    ),
+    ...plain(['Plug-in:', ...datumLines(`${manifest.name} (${manifest.id})`)]),
+    ...plain(datumLines(manifest.description)),
+    ...plain(['Sites:', ...manifest.hosts.flatMap(datumLines)]),
+  ];
+  manifest.tools.forEach((tool, index) => {
+    const step = index + 1;
+    lines.push({ text: `Tool ${step} of ${manifest.tools.length}:`, step, opens: true });
+    for (const text of [
+      ...datumLines(tool.name),
+      ...datumLines(tool.description),
+      ...Object.entries(tool.params).flatMap(([name, param]) => datumLines(paramText(name, param))),
+      'Address:',
+      ...datumLines(tool.url),
+    ]) {
+      lines.push({ text, step });
+    }
+  });
+  return paged(lines, 'Let tasks use this plug-in?', 'Approve', 'Tool');
 }
 
 /** What is asked before a change that cannot be taken back. */

@@ -99,9 +99,9 @@ interface Found {
   item: ServiceItem;
 }
 
-/** What a service is doing and how it is set, in words that tell the two apart. */
+/** What a service is doing and how it is set, in words that tell the two apart: a paused service is paused, not stopped (c-adv 100525 F9, c-cor 094732 F6). */
 function conditionOf(item: ServiceItem): string {
-  if (item.start !== 'disabled') return 'stopped';
+  if (item.start !== 'disabled') return item.state === 'paused' ? 'paused' : 'stopped';
   if (item.state === 'running') return 'set to Disabled, and it is still running now';
   return item.state === 'stopped' ? 'stopped and set to Disabled' : 'set to Disabled';
 }

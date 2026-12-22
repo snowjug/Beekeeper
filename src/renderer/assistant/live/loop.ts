@@ -82,6 +82,8 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
   let epoch = 0;
   let session: number | null = null;
   let mic: MicSession | null = null;
+  /** Ends a microphone that is still being opened: nothing holds it yet, so only this can let it go. */
+  let opening: AbortController | null = null;
   let player: LivePlayer | null = null;
   let lastError: LiveErrorKind | null = null;
   let early: LiveEvent[] = [];
@@ -191,6 +193,8 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
     resetGate();
     heard = false;
     quietRoom.reset();
+    opening?.abort();
+    opening = null;
     const open = mic;
     mic = null;
     if (open !== null) {
@@ -294,9 +298,11 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
 
       let opened: MicSession;
       try {
+        opening = new AbortController();
         opened = await deps.openMic(deviceId, {
           sampleRate: LIVE_SAMPLE_RATE,
           chunkSamples: LIVE_CHUNK_SAMPLES,
+          signal: opening.signal,
         });
       } catch (error) {
         if (epoch !== mine) return { ok: false, reason: 'stopped', kind: null };

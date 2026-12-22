@@ -16,11 +16,21 @@ const electron = vi.hoisted(() => {
     visible = false;
     private destroyed = false;
     private readonly listeners = new Map<string, Listener[]>();
+    /** What the page was sent, once it had loaded. */
+    readonly sent: Array<{ channel: string; payload: unknown }> = [];
+    private loaded: Listener = () => undefined;
     readonly webContents = {
       id: FakeWindow.all.length + 1,
-      on: () => undefined,
-      send: () => undefined,
+      on: (event: string, listener: Listener) => {
+        if (event === 'did-finish-load') this.loaded = listener;
+      },
+      send: (channel: string, payload: unknown) => {
+        this.sent.push({ channel, payload });
+      },
     };
+    finishLoading(): void {
+      this.loaded();
+    }
     constructor() {
       FakeWindow.all.push(this);
     }
@@ -97,7 +107,8 @@ vi.mock('electron', () => electron.module);
 const { installSecurity } = await import('@main/security');
 const { AssistantController } = await import('@main/windows/assistantController');
 const { WindowManager } = await import('@main/windows/manager');
-const { MicrophoneGrants, revokeMicrophone } = await import('@main/windows/microphone');
+const { MicrophoneGrants, recordsSound, revokeMicrophone } =
+  await import('@main/windows/microphone');
 const { WindowOpeners } = await import('@main/windows/openers');
 
 type Request = (
@@ -111,18 +122,19 @@ function setup() {
   let allowed = true;
   const logger = createFakeLogger();
   const grants = new MicrophoneGrants();
-  installSecurity({
-    dev: false,
-    devOrigin: null,
-    logger,
-    microphoneAllowed: () => allowed,
-    microphoneGranted: (id) => grants.add(id),
-  });
   const windows = new WindowManager({
     paths: { preloadDir: '/preload' } as never,
     logger,
     dev: false,
     devOrigin: null,
+  });
+  installSecurity({
+    dev: false,
+    devOrigin: null,
+    logger,
+    microphoneAllowed: () => allowed,
+    mayRecord: (contents) => recordsSound(windows.roleOf(contents)),
+    microphoneGranted: (id) => grants.add(id),
   });
   const assistant = new AssistantController({ windows, logger, hideOnBlur: false });
   const openers = new WindowOpeners(windows);
@@ -131,9 +143,8 @@ function setup() {
     if (win === undefined) throw new Error(`no ${role} window`);
     return win as unknown as InstanceType<typeof electron.FakeWindow>;
   };
-  /** The page of the role asks for the microphone, as getUserMedia does. */
-  const ask = (role: WindowRole): boolean => {
-    const win = windowOf(role);
+  /** A page asks for the microphone, as getUserMedia does. */
+  const askFrom = (win: InstanceType<typeof electron.FakeWindow>): boolean => {
     let answer = false;
     (electron.handlers.request as Request)(win.webContents, 'media', (given) => (answer = given), {
       requestingUrl: win.url,
@@ -142,12 +153,38 @@ function setup() {
     win.given ||= answer;
     return answer;
   };
+  /** The page of the role asks for the microphone. */
+  const ask = (role: WindowRole): boolean => askFrom(windowOf(role));
   const recording = () => electron.FakeWindow.all.filter((win) => win.given && !win.isDestroyed());
+  const flush = vi.fn(() => Promise.resolve(true));
+  const glow = { hideImmediately: vi.fn(() => true) };
+  const tray = { setMicActive: vi.fn() };
   const switchOff = (): void => {
     allowed = false;
-    revokeMicrophone({ windows, grants, assistant, openers });
+    revokeMicrophone({
+      windows,
+      grants,
+      assistant,
+      openers,
+      glow,
+      tray,
+      settings: { flush },
+      notSaved: 'Not saved.',
+    });
   };
-  return { windows, assistant, openers, windowOf, ask, recording, switchOff };
+  return {
+    windows,
+    assistant,
+    openers,
+    windowOf,
+    ask,
+    askFrom,
+    recording,
+    switchOff,
+    flush,
+    glow,
+    tray,
+  };
 }
 
 beforeEach(() => {
@@ -172,6 +209,9 @@ describe('the microphone switched off', () => {
 
     expect(w.recording()).toEqual([]);
     for (const win of before) expect(win.isDestroyed()).toBe(true);
+    // c-wire 104802 F1: the page that turned them on is gone, so the glow and the tray are turned off here.
+    expect(w.glow.hideImmediately).toHaveBeenCalled();
+    expect(w.tray.setMicActive).toHaveBeenCalledWith(false);
     expect(w.windows.get('worker')).toBeUndefined();
     expect(w.windows.get('dictation')).toBeUndefined();
     // The bar is made again, hidden; Settings on the page of the switch, shown; and the welcome window.
@@ -203,6 +243,55 @@ describe('the microphone switched off', () => {
     expect(w.assistant.isVisible()).toBe(true);
     expect(w.windowOf('settings')).toBe(settings);
     expect(electron.FakeWindow.all).toHaveLength(3);
+  });
+
+  // c-cor 103108 F1: a page of another window was given it, and the switch never destroyed that window.
+  it('gives it to no page but those of the windows that record, whatever address they show', () => {
+    const w = setup();
+    const others = (['circle', 'edgeGlow', 'studio'] as const).map((role) => {
+      w.windows.ensure(role);
+      return w.windowOf(role);
+    });
+    others.push(w.windows.createExtra('pin') as unknown as (typeof others)[number]);
+    // And a page that is none of the windows of the app.
+    others.push(new electron.FakeWindow());
+    for (const win of others) {
+      expect(w.askFrom(win), win.url).toBe(false);
+      // As a page of it could write its address (history.pushState).
+      win.url = 'beekeeper://app/assistant/index.html';
+      expect(w.askFrom(win), win.url).toBe(false);
+    }
+    expect(w.recording()).toEqual([]);
+  });
+
+  // c-win 105537 F2: the page that asked was destroyed with the answer that said the switch could not be saved.
+  it.each([
+    ['says that the switch could not be saved on the Settings page that is made again', false],
+    ['says nothing when it was saved', true],
+  ])('%s', async (_name, saved) => {
+    const w = setup();
+    w.flush.mockResolvedValue(saved);
+    w.openers.openSettings();
+    w.ask('settings');
+
+    w.switchOff();
+    w.windowOf('settings').finishLoading();
+    await Promise.resolve();
+
+    expect(w.windowOf('settings').sent.filter(({ channel }) => channel === 'toast:show')).toEqual(
+      saved
+        ? []
+        : [
+            {
+              channel: 'toast:show',
+              payload: {
+                title: 'Could not save that setting',
+                message: 'Not saved.',
+                tone: 'error',
+              },
+            },
+          ],
+    );
   });
 
   it('takes it from a page that is made anew only when that page was given it', () => {

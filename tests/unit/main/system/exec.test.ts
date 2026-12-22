@@ -141,6 +141,17 @@ describe('defaultSpawnDetached', () => {
     });
   });
 
+  it('starts the program in the folder that it is given', async () => {
+    const script =
+      "const fs = require('node:fs'); const at = (path) => fs.realpathSync.native(path); process.exit(at(process.cwd()) === at(process.argv[1]) ? 0 : 3)";
+    await expect(
+      defaultSpawnDetached(process.execPath, ['-e', script, __dirname], {
+        cwd: __dirname,
+        launcherWaitMs: 10_000,
+      }),
+    ).resolves.toBeUndefined();
+  });
+
   it('does not look at how a program ends unless it is a launcher (Explorer ends with 1 when it worked)', async () => {
     await expect(
       defaultSpawnDetached(process.execPath, ['-e', 'process.exit(1)']),

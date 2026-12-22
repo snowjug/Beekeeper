@@ -2205,6 +2205,9 @@ describe('the requests that the checks of the Queen ask for', () => {
     'first check the weather in Paris, then check the weather in Rome',
     'first check the weather in Paris, then set an alarm for 7:30',
     'first list my notes, then tell me the time',
+    // TO-16's Windows check: "start focus for 1 minute" alone is the bar's command, which starts focus again (c-wire 083401 F2).
+    'first tell me the time, then start focus for 1 minute',
+    'put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces',
   ];
   // What one command knows: it is run by that command, which is why no check asks for these where it is about the steps of a task.
   const FOR_A_COMMAND = ['set the volume to 20', 'what is 2 plus 2', 'take a note buy milk'];

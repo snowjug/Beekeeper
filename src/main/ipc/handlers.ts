@@ -23,6 +23,8 @@ export const NOT_SAVED =
 /** Said to the page when what it asked to clear is in a file that another program has open, which cannot be read: nothing of it was deleted. Nothing of the file is in it. */
 const NOT_CLEARED =
   'Beekeeper could not clear that: the file that holds it is in use by another program, so nothing was deleted. Try again in a moment.';
+const NOT_DELETED =
+  'Beekeeper could not delete that: the file that holds it is in use by another program, so nothing was deleted. Try again in a moment.';
 
 /** Said to the page when the history was cleared but the file on this PC does not hold that yet (a write that failed is tried again by Beekeeper): what was cleared may come back if Beekeeper closes now. */
 const CLEARED_NOT_SAVED =
@@ -32,11 +34,11 @@ const CLEARED_NOT_SAVED =
  * Makes a clear that was refused because the file that holds what is to be cleared cannot be read (a program has it open) an error that says that nothing was deleted: the page shows the
  * words of an error, and what it is told is "cleared" only when it was (c-cor aa44e55 F6).
  */
-function clearing<T>(clear: () => T): T {
+function clearing<T>(clear: () => T, refused = NOT_CLEARED): T {
   try {
     return clear();
   } catch (error) {
-    if (error instanceof StoreLockedError) throw new Error(NOT_CLEARED);
+    if (error instanceof StoreLockedError) throw new Error(refused);
     throw error;
   }
 }
@@ -59,7 +61,7 @@ function forgettingToo<T>(forget: () => void, take: () => T): T {
 
 /**
  * Whether a change is of what restricts what Beekeeper may keep or do: the memory, the workflows, the doctor (it records and watches the PC), the everyday tools (the clipboard history keeps what the
- * user copies), Guardian, the privacy settings, "keep questions on this PC", a live conversation turned off, the bees that the user made (one that is turned off, or has tools taken away, must not come back with them), the
+ * user copies), Guardian, the privacy settings, "keep questions on this PC", a live conversation or the microphone turned off, the bees that the user made (one that is turned off, or has tools taken away, must not come back with them), the
  * reading of pages and of the project folder. A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow, a history, a watch of the PC or a reading that
  * comes back on.
  */
@@ -76,7 +78,8 @@ function restricts(patch: SettingsPatch): boolean {
     patch.ai?.agentReadPages !== undefined ||
     patch.ai?.agentDeveloper !== undefined ||
     patch.ai?.developerFolder !== undefined ||
-    patch.voice?.liveConversation === false
+    patch.voice?.liveConversation === false ||
+    patch.voice?.microphoneAllowed === false
   );
 }
 
@@ -170,6 +173,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   router.handle('window:closeSelf', (_input, { role }) => {
     if (role === 'settings' || role === 'onboarding' || role === 'circle') ctx.openers.close(role);
   });
+  router.handle('window:fullScreen', ({ on }) => ({ fullScreen: ctx.openers.fullScreen(on) }));
   router.handle('onboarding:finish', () => {
     ctx.settings.update({ onboarding: { completed: true } });
     ctx.openers.close('onboarding');
@@ -241,9 +245,11 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   });
   // How the tasks went (numbers, no words) is history as well, and goes with it: after the history, which is the one that can be refused, so that a clear that says that nothing was deleted deleted none of it.
   // When the rows were taken out and a copy that the end of the program left could not be (`ExitCopyLeftError`), the history is cleared as far as the user can tell, and so are the tasks: they are forgotten and the error is told.
-  // The bar is told that the saved requests changed (it may be open, pinned, on its History, while the clear is made in Settings), and the clear is told as made only when the file holds it.
-  const requestsChanged = (): void =>
+  // The bar is told that the saved requests changed (it may be open, pinned, on its History, while the clear is made in Settings), and the dashboard of Settings, which lists the newest; and the clear is told as made only when the file holds it.
+  const requestsChanged = (): void => {
     ctx.windows.send('assistant', 'assistant:historyChanged', null);
+    ctx.windows.send('settings', 'assistant:historyChanged', null);
+  };
   router.handle('assistant:clearHistory', async () => {
     const cleared = forgettingToo(
       () => {
@@ -271,7 +277,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
         ctx.assistantService.forgetHistory(ids);
         requestsChanged();
       },
-      () => clearing(() => ctx.history.remove(ids)),
+      () => clearing(() => ctx.history.remove(ids), NOT_DELETED),
     );
     // It is said to be deleted when the file says so: a write that failed is tried again by the store, and the page does not claim a deletion until then.
     return { removed, saved: await ctx.history.flush() };

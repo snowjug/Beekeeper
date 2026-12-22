@@ -17,6 +17,7 @@ import type {
   WindowPlacerPort,
 } from '../hive/tools/windows/ports';
 import { loadKoffi, type KoffiLike, type KoffiLoader } from './win32';
+import { MAX_TITLE_CHARS } from './windowProbe';
 
 /** The raw Win32 functions the placer uses. Buffers are filled in place, exactly like the C structures (little endian). */
 export interface Win32Placer {
@@ -59,6 +60,8 @@ export interface Win32Placer {
   setPropW: (handle: number, name: Buffer, data: number) => number;
   /** Takes a property off a window, and gives what it held. */
   removePropW: (handle: number, name: Buffer) => number;
+  /** Writes the caption of a window as UTF-16 into `text`, at most `max` - 1 characters, and gives how many it wrote; 0 for no caption or one that cannot be read. It does not wait for the program of the window. */
+  getWindowTextW: (handle: number, text: Buffer, max: number) => number;
   /** An attribute of a window by DWM; 0 is success. */
   dwmGetWindowAttribute: (handle: number, attribute: number, value: Buffer, size: number) => number;
 }
@@ -156,6 +159,9 @@ export function bindWin32Placer(koffi: KoffiLike): Win32Placer {
     removePropW: user32.func(
       'intptr_t RemovePropW(intptr_t hWnd, void *lpString)',
     ) as Win32Placer['removePropW'],
+    getWindowTextW: user32.func(
+      'int GetWindowTextW(intptr_t hWnd, void *lpString, int nMaxCount)',
+    ) as Win32Placer['getWindowTextW'],
     dwmGetWindowAttribute: dwmapi.func(
       'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
     ) as Win32Placer['dwmGetWindowAttribute'],
@@ -225,6 +231,28 @@ class Changed extends Error {
   }
 }
 
+/** What a window that the caller's rules keep it from unwinds with: a rule came while it waited. It never leaves this module. */
+class Barred extends Error {
+  constructor() {
+    super('The window is not to be changed.');
+  }
+}
+
+/** The calls of a placement that change a window, each of which first asks whether the caller may still change it: there are waits between them, during which a rule may come. */
+function allowedOnly(api: Win32Placer, mayChange: () => boolean): Win32Placer {
+  const gate =
+    <Args extends unknown[], Result>(call: (...args: Args) => Result) =>
+    (...args: Args): Result => {
+      if (!mayChange()) throw new Barred();
+      return call(...args);
+    };
+  return {
+    ...api,
+    setWindowPos: gate(api.setWindowPos),
+    showWindowAsync: gate(api.showWindowAsync),
+  };
+}
+
 /** The same calls, each of which looks first whether a stop has come: nothing is asked of Windows after it. */
 function stoppable(native: Win32Placer, signal: AbortSignal): Win32Placer {
   const gate =
@@ -249,6 +277,7 @@ function stoppable(native: Win32Placer, signal: AbortSignal): Win32Placer {
     getPropW: gate(native.getPropW),
     setPropW: gate(native.setPropW),
     removePropW: gate(native.removePropW),
+    getWindowTextW: gate(native.getWindowTextW),
     dwmGetWindowAttribute: gate(native.dwmGetWindowAttribute),
   };
 }
@@ -681,16 +710,22 @@ export function createWindowPlacer(
     }
   }
 
-  /** Does what `work` does with the calls to Windows that a stop can come between, and that a change of the window cannot; a stop, a window that is not the one that was asked about, or a call that fails, is an outcome and never a throw. */
+  /**
+   * Does what `work` does with the calls to Windows that a stop can come between, and that a change of the window cannot, nor a rule that keeps the caller from the window (`mayChange`); a stop, a window that is not the one
+   * that was asked about, a rule that came, or a call that fails, is an outcome and never a throw.
+   */
   async function operate(
     window: WindowKey,
     signal: AbortSignal,
     work: (api: Win32Placer) => Promise<PlaceOutcome>,
+    mayChange?: () => boolean,
   ): Promise<PlaceOutcome> {
     try {
-      return await work(ofWindow(stoppable(native, signal), window));
+      const api = ofWindow(stoppable(native, signal), window);
+      return await work(mayChange === undefined ? api : allowedOnly(api, mayChange));
     } catch (error) {
       if (error instanceof Changed) return fail(error.reason);
+      if (error instanceof Barred) return fail('blocked');
       return fail(error instanceof Stopped ? 'stopped' : 'failed');
     }
   }
@@ -752,14 +787,37 @@ export function createWindowPlacer(
       }
     },
 
-    place(window, target, signal) {
-      return operate(window, signal, async (api) => {
-        const found = identify(api, window);
-        if (!found.ok) return found;
-        return 'rect' in target
-          ? await putInRect(api, found.handle, target.rect)
-          : await showAs(api, found.handle, target);
-      });
+    titleOf(window) {
+      try {
+        const found = identify(native, window);
+        if (!found.ok) return null;
+        const text = Buffer.alloc((MAX_TITLE_CHARS + 2) * 2);
+        // Room for one more than the cap, as the probe reads it: a caption that comes back longer than the cap was cut.
+        const length = native.getWindowTextW(found.handle, text, MAX_TITLE_CHARS + 2);
+        // An empty answer is also what a caption that cannot be read gives: it is not known, so a rule for a title holds.
+        if (length <= 0) return null;
+        return {
+          title: text.toString('utf16le', 0, Math.min(length, MAX_TITLE_CHARS) * 2),
+          titleCut: length > MAX_TITLE_CHARS,
+        };
+      } catch {
+        return null;
+      }
+    },
+
+    place(window, target, signal, mayChange) {
+      return operate(
+        window,
+        signal,
+        async (api) => {
+          const found = identify(api, window);
+          if (!found.ok) return found;
+          return 'rect' in target
+            ? await putInRect(api, found.handle, target.rect)
+            : await showAs(api, found.handle, target);
+        },
+        mayChange,
+      );
     },
 
     restore(window, token, signal) {
@@ -814,6 +872,7 @@ export function createLazyWindowPlacer(options: LazyWindowPlacerOptions = {}): L
     mark: (window) => window,
     unmark: () => undefined,
     isThere: () => false,
+    titleOf: () => null,
     place: () => Promise.resolve(fail('failed')),
     restore: () => Promise.resolve(fail('failed')),
   };
@@ -841,7 +900,8 @@ export function createLazyWindowPlacer(options: LazyWindowPlacerOptions = {}): L
     mark: (window) => ready().mark(window),
     unmark: (window) => ready().unmark(window),
     isThere: (window) => ready().isThere(window),
-    place: (window, target, signal) => ready().place(window, target, signal),
+    titleOf: (window) => ready().titleOf(window),
+    place: (window, target, signal, mayChange) => ready().place(window, target, signal, mayChange),
     restore: (window, token, signal) => ready().restore(window, token, signal),
   };
 }

@@ -25,6 +25,10 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   'application-log': 'the application log',
   startup: 'the programs that start with Windows',
   services: 'the services of Windows',
+  background: 'where the programs in the background run from',
+  activity: 'how busy the drives and the graphics processor are',
+  'drive-activity': 'how busy the drives are',
+  gpu: 'the graphics processor',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
@@ -145,6 +149,14 @@ const SUBJECTS = {
     clear: 'nothing wrong with the services that I look at',
     quiet: `I found nothing wrong with the services that I look at, now or in the last ${THRESHOLDS.services.windowDays.toString()} days. I look at only a short list of services of Windows.`,
     gapsFirst: true,
+  },
+  background: {
+    heading: 'Background check',
+    figures: ['program'],
+    whole: 'what runs in the background',
+    clear: 'nothing in the background that stands out',
+    quiet:
+      'I found nothing in the background that stands out. I looked at the programs without a window: how much they use, and whether they run from a Temp or Downloads folder.',
   },
 } as const satisfies Record<
   string,
@@ -302,6 +314,11 @@ export function describeNoReport(
   }
 }
 
+/** A report that was not to be kept and that Windows would not let the doctor remove: said, never taken for nothing saved. */
+export function describeReportStays(name: string): string {
+  return `The report was not to be kept, but Windows would not let me remove it: delete "${name}" in Documents\\Beekeeper\\Reports yourself.`;
+}
+
 /** Why a fix was not carried out, in words that say that nothing was changed. */
 export function describeRefusal(refusal: ApplyRefusal, status?: ProposalStatus): string {
   switch (refusal) {
@@ -393,6 +410,11 @@ export function describeApplied(fix: AppliedFix): { text: string; note: string }
         : `${title}: done.`;
     lines.push(done);
     note = fix.completion === 'already' ? 'it had already ended' : 'done';
+    if (fix.uncovered === true) {
+      lines.push(
+        'It has more processes than Beekeeper closes at once, so some of them may still be running.',
+      );
+    }
   }
   if (fix.verify !== null) {
     const said = describeVerify(fix.verify);

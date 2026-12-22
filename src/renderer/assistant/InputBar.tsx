@@ -5,6 +5,7 @@ import { Orb } from '@renderer/components/Orb';
 import { Waveform } from '@renderer/components/Waveform';
 import { spring } from '@renderer/motion/tokens';
 import { useController } from './context';
+import { LiveWords } from './live/LiveWords';
 import { useAssistantStore } from './store';
 import { Transcript } from './Transcript';
 
@@ -74,12 +75,14 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
                   listening={listening}
                 />
               ) : (
-                <p className="text-[14px] break-words whitespace-pre-wrap text-fg-muted">
-                  {live.words ||
+                <LiveWords
+                  text={
+                    live.words ||
                     (live.state === 'connecting'
                       ? 'Connecting the live conversation...'
-                      : `Live: talk any time. Your voice goes to ${live.host ?? 'the service'}.`)}
-                </p>
+                      : `Live: talk any time. Your voice goes to ${live.host ?? 'the service'}.`)
+                  }
+                />
               )}
             </div>
           </motion.div>

@@ -60,6 +60,8 @@ interface Session {
   pillShown: boolean;
   micOn: boolean;
   wakePaused: boolean;
+  /** The microphone was switched off: not one more character is typed (GU-01). */
+  revoked: boolean;
   watchdog: NodeJS.Timeout | null;
   stopTimer: NodeJS.Timeout | null;
   hideTimer: NodeJS.Timeout | null;
@@ -152,6 +154,11 @@ export class DictationController implements DictationFeature {
       return { ok: false, message };
     }
     if (this.stale(session)) return { ok: false, message: 'Cancelled.' };
+    // Switched off while it was being transcribed: nothing of it is written (GU-01).
+    if (!this.deps.settings().voice.microphoneAllowed) {
+      this.cancel('mic-off');
+      return { ok: false, message: 'Cancelled.' };
+    }
 
     const text = postProcess(heard.text, {
       spokenPunctuation: settings.dictation.spokenPunctuation,
@@ -186,10 +193,11 @@ export class DictationController implements DictationFeature {
   cancel(reason: CancelReason): void {
     const session = this.session;
     if (!session || session.ended) return;
-    if (this.state === 'typing' || this.state === 'idle' || this.state === 'finishing') return;
-    // What was recorded before the microphone was switched off is still written: only an open microphone is given up.
-    if (reason === 'mic-off' && this.state === 'transcribing') return;
+    if (this.state === 'idle' || this.state === 'finishing') return;
+    // What is being typed is not taken back by Esc; the microphone switched off stops it where it is (GU-01).
+    if (this.state === 'typing' && reason !== 'mic-off') return;
     this.deps.logger.info(`Dictation cancelled (${listed(reason, CANCEL_REASONS)})`);
+    session.revoked ||= reason === 'mic-off';
     this.end(session);
     this.deps.pill.stop(false);
     this.deps.pill.status({ phase: 'cancelled' });
@@ -225,6 +233,7 @@ export class DictationController implements DictationFeature {
       pillShown: false,
       micOn: false,
       wakePaused: false,
+      revoked: false,
       watchdog: null,
       stopTimer: null,
       hideTimer: null,
@@ -390,12 +399,13 @@ export class DictationController implements DictationFeature {
     if (foreground.blocksInput(current)) return undelivered('the app runs elevated');
 
     const payload = `${this.continuation(target, text)}${text}`;
+    // Not into another window, and nothing once the microphone is switched off.
+    const shouldContinue = (): boolean =>
+      !session.revoked && foreground.current()?.handle === target.handle;
     const outcome =
       settings.dictation.method === 'paste'
-        ? await injector.pasteText(payload)
-        : await injector.typeText(payload, {
-            shouldContinue: () => foreground.current()?.handle === target.handle,
-          });
+        ? await injector.pasteText(payload, { shouldContinue })
+        : await injector.typeText(payload, { shouldContinue });
     if (outcome.status === 'ok') {
       this.last = {
         handle: target.handle,

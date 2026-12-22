@@ -65,11 +65,12 @@ describe('a window that an agent may not look at', () => {
         ...(app === undefined ? {} : { app }),
         ...(title === undefined ? {} : { title }),
       };
+      const programsOf = (): string[] => also;
       const refused =
-        decide({ kind: 'input.click', target: window }, { settings, programsOf: () => also })
-          .code === 'app-blocked';
+        decide({ kind: 'input.click', target: window }, { settings, programsOf }).code ===
+        'app-blocked';
       expect(
-        isOffLimits(settings, { ...window, also }),
+        isOffLimits(settings, { ...window, also }, programsOf),
         JSON.stringify({ window, also, rules: settings.appRules }),
       ).toBe(refused);
     },

@@ -8,6 +8,8 @@ export interface CountedApp {
   key: string;
   name: string;
   kind: string;
+  /** The list of apps left out another of the same name and kind that leads elsewhere. */
+  twin?: boolean;
 }
 
 export interface UsageService {

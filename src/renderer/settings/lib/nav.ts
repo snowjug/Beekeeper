@@ -21,7 +21,16 @@ const GENERAL: SectionMeta = {
   icon: 'sliders',
 };
 
+const DASHBOARD: SectionMeta = {
+  id: 'dashboard',
+  label: 'Dashboard',
+  title: 'Dashboard',
+  description: 'What your bees are doing, how your PC is and what Beekeeper keeps, at a glance.',
+  icon: 'dashboard',
+};
+
 export const SECTIONS: readonly SectionMeta[] = [
+  DASHBOARD,
   GENERAL,
   {
     id: 'voice',

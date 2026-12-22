@@ -1918,11 +1918,19 @@ describe('Workflows page: Undo', () => {
       },
     });
     await screen.findByText('Workflow 1');
+    // What Esc was taken by marks it, so that it does not leave full screen as well (UX-10).
+    const pressed: KeyboardEvent[] = [];
+    const keep = (event: KeyboardEvent): void => {
+      pressed.push(event);
+    };
+    window.addEventListener('keydown', keep);
     await user.keyboard('{Escape}');
     expect(h.inputsOf('guardian:stop')).toHaveLength(0);
     await user.click(undoButton('Workflow 1'));
     await screen.findByRole('button', { name: 'Stop' });
     await user.keyboard('{Escape}');
+    expect(pressed.map((event) => event.defaultPrevented)).toEqual([false, true]);
+    window.removeEventListener('keydown', keep);
     await user.click(screen.getByRole('button', { name: 'Stop' }));
     expect(h.inputsOf('guardian:stop')).toHaveLength(2);
     held.open();

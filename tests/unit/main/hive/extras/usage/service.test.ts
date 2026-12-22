@@ -4,8 +4,11 @@ import { SealedFile } from '@main/hive/extras/sealed/file';
 import { SealedStore } from '@main/hive/extras/sealed/store';
 import { learnedCodec } from '@main/hive/extras/learned/codec';
 import { placeOf, UsageCounters, type NamedFolder } from '@main/hive/extras/usage/service';
+import { AppIndex } from '@main/system/appIndex';
+import { rankApps } from '@main/system/appRanking';
 import type { AppMatch, InstalledApp } from '@main/system/types';
 import { createFakeLogger } from '../../../commands/helpers';
+import { createMemoryFs, fakeRunner } from '../../../system/support';
 import { Draws, FakeCipher, FakeFiles, flush } from '../support/fakes';
 
 const PLACES: NamedFolder[] = [
@@ -415,6 +418,31 @@ describe('UsageCounters: the app that the user said to open for some words (ME-0
     expect(counters.preferred('code', [app('Visual Studio Code', 'uwp'), offered[2]!])).toBe(
       offered[2],
     );
+  });
+
+  it('asks again, through the real list of apps, once a shortcut of the same name as the kept one is added (c-win 001710 F1)', async () => {
+    const { counters, store } = setup();
+    await kept(store, [on()]);
+    const common = 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs';
+    const fs = createMemoryFs([`${common}\\Visual Studio Code.lnk`, `${common}\\Code Blocks.lnk`]);
+    const index = new AppIndex({
+      runner: fakeRunner(() => Promise.resolve([])).runner,
+      fs,
+      env: { APPDATA: 'C:\\Users\\me\\AppData\\Roaming', ProgramData: 'C:\\ProgramData' },
+      logger: createFakeLogger(),
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+    });
+    const choices = async () => rankApps('code', await index.refresh(), 7);
+    expect(counters.preferred('code', await choices())?.app.name).toBe('Visual Studio Code');
+    // A shortcut of the user's own takes the place of the all-users one in the list: which of the two was kept is not known.
+    await fs.writeNewFile(
+      'C:\\Users\\me\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Visual Studio Code.lnk',
+      new Uint8Array(),
+    );
+    const after = await choices();
+    expect(after.map(({ app: { name } }) => name)).toContain('Visual Studio Code');
+    expect(counters.preferred('code', after)).toBeNull();
   });
 
   it('gives none while learning is off or a private session is on (nothing that was learned is used there), and when what was learned cannot be had', async () => {

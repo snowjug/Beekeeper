@@ -8,6 +8,8 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Plug-ins of agent tools (AG-17).** A `plugin.json` in the plug-ins folder adds tools that ask a website for an answer (see [docs/PLUGINS.md](docs/PLUGINS.md)). Off until **Let tasks use plug-ins** in Settings > AI;
+  each plug-in is approved there in a window of Windows that shows all of it, and every request is asked about with its whole address. No program of a plug-in runs. Unit-tested with fakes, never run on Windows.
 - **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, a live conversation ends,
   a window that was given the microphone is closed (and made again without it) whatever its page does, and the audit log records the change. Never run on Windows.
 - **Translate a selection in place (VI-01).** In the results of Circle to Search, **Translate here** translates the English text that the offline reading found, with your language model (Settings > AI; the results say which, and
@@ -20,8 +22,8 @@ All notable changes to Beekeeper are documented here. The format follows
   the latest, when the bar goes, the screen locks, on the emergency stop, a private session or a change of the settings, and the ordinary turn-by-turn conversation is offered when it cannot start. It stays off while
   "Keep questions on this PC" or a monthly spending limit is set for a cloud service. Tested against fakes of the service, the microphone, the player and the detector; never run against a real service or heard on a
   real PC: see LV-02 in `docs/WINDOWS-VERIFICATION.md`.
-- **Your own screenshots can black out sensitive programs (GU-06).** With **Black out sensitive programs** in Settings > Guardian (off), screenshots, Capture Studio and Circle to Search paint over what is seen of
-  the windows of password managers, terminals and programs you set to never, and take no picture when Windows cannot say which windows are open. Never run on Windows.
+- **Your own screenshots can black out sensitive programs (GU-06).** With **Black out sensitive programs** in Settings > Guardian (off), screenshots, Capture Studio and Circle to Search paint over the windows of
+  password managers, terminals and programs you set to never, whole (also where another window lies over one), and take no picture when Windows cannot say which windows are open. Never run on Windows.
 - **Passwords and card numbers are painted over on the pictures a task takes (GU-07).** With **Hide passwords and card numbers from tasks** on, every word of a line of a screen picture in which one was read is blacked
   out before the picture goes to a model; a picture that cannot be checked is not sent, and nothing is clicked on it. The Guardian Bee is no longer told such values either. What the reading misses or misreads stays; a
   picture that you circle and ask about is not changed. Never run on Windows.
@@ -33,6 +35,14 @@ All notable changes to Beekeeper are documented here. The format follows
   read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
   internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
   Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+- **Search everything (TO-19, off by default).** "search everything for budget", "find the lease everywhere": one search of the places you switch on in Settings > Tools > Search everything (file names, notes,
+  reminders and timers, what you asked before, apps, workspaces), with a button that searches the clipboard history. "open 2" opens a file of the list. Nothing is indexed or kept, nothing leaves the PC, the card is not
+  copied by "copy that", and tasks cannot use it. Unit-tested against fakes; never run on Windows.
+- **Summaries of documents (TO-13, off by default).** Settings > Tools, **Summarize documents**: "summarize budget.docx", "give me a summary of the report in my downloads", "tl;dr notes.md", or after a search "summarize 2".
+  The bar finds the document by name in your Documents, Desktop, Downloads and Pictures folders (several fits are offered to choose from), reads Word, PowerPoint, OpenDocument, web page and text files, hides the
+  passwords, card numbers, keys and ID numbers it can tell, and asks a model on this PC with no tools to use. A model in the cloud is given the words only with **Let a cloud model read what you ask about** on (off),
+  "Keep questions on this PC" off, and your yes to a question that names the document, the model and how much; a list of passwords never goes there. The summary's links cannot be opened, it is not copied by "copy
+  that" and not kept in the history. PDF and Excel files are not read yet, and tasks cannot use it. Unit-tested against fakes; never run on Windows.
 - **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
   duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
   the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for
@@ -504,10 +514,21 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 - **The PC doctor can remember what keeps coming back (DO-16).** With **Remember what the doctor finds** (Settings > Doctor, off until you turn it on), Beekeeper notes on this PC, sealed for your Windows
   account, which kinds of problem your checks found and on which days, and a later check says when the same kind was found on another day. What is said of it goes to the planning model with the check's
   findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor can look at what runs in the background (DO-07).** When you ask (`what is running in the background`, `is something odd running`), a tenth tool, `check_background`, lists the programs without a
+  window that use the most, says which of them load the PC, and which run from a Temp folder or your Downloads folder and whether their file has a signature inside it (a warning only for none; a signature proves
+  nothing either way). No path is read into what is told, nothing is ended or scanned. See DO-07 in `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7 that is not Windows, and by an automatic
+  check of `npm run verify:windows` that has not yet run.
 - **The PC doctor can tell you when something needs attention (DO-17).** With **Tell me when something needs attention** (Settings > Doctor, off until you turn it on), Beekeeper looks once a minute at how busy the
   processor is, the memory in use and the room on the drive of Windows, and shows a silent notice when one of them has been at the level of a problem for a few minutes: at most one a day and one of each kind a week,
   never in a private session, under Guardian's Never, on a locked screen or during a focus session. No helper, no program name, no model, nothing sent; only when the notices were shown is kept, sealed. See DO-17 in
   `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor looks at the drives and the graphics processor too (DO-02).** A check now says when a drive was busy 90% of the time or more, and when the graphics processor was, with the programs that used it
+  (numbers from the counters of Windows over about a second, so a note and not a verdict). A virtual PC without them says that it could not look. See DO-02 in `docs/WINDOWS-VERIFICATION.md`; built and tested
+  against fakes and a real PowerShell 7 that is not Windows.
+- **The PC doctor can say what kept happening (DO-11).** With **Keep a history of how busy this PC is** (Settings > Doctor, off until you turn it on), Beekeeper keeps ten minutes at a time of how busy the processor
+  and the memory were and how much room the drive of Windows had, numbers only and sealed, for seven days. A check of your PC then says when the memory was often almost full or the processor often busy over the last
+  day, and when the drive is filling up at a rate that would fill it within weeks. Turning it off deletes it; nothing of a private session. See DO-11 in `docs/WINDOWS-VERIFICATION.md`; built and tested against
+  fakes, not on Windows.
 - **The PC doctor remembers what helped (ME-06).** When closing a program that you allowed was measured to help, and **Remember what the doctor finds** is on, Beekeeper notes its name with that day, and a later
   check that finds the same problem says that it got better after that program was closed. Settings > Doctor lists it and forgets it with the rest. A change of a startup entry cannot be measured, so is not noted.
 - **The health of your PC on the Doctor page (UX-14, DO-01).** While the PC doctor is on, Settings > Doctor shows **Health now**: how busy the processors are, the memory in use, the free room on the drive of
@@ -644,6 +665,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   after 1 step"), the search finds it by those words, and a "Tasks" filter shows only such requests. Only that is kept in `history.json`, never what the task did or answered. Nothing of it is written for a task
   that became private, or when the history was switched off and on or cleared, or a private session ended, while it ran. Built and tested with a simulated Queen, never run on Windows: see UX-15 in
   `docs/WINDOWS-VERIFICATION.md`.
+- **A dashboard, full screen (UX-10).** Settings has a new first page, **Dashboard**: whether the bees are working and how many tasks were recorded, the figures of the PC, the newest saved requests with how their
+  tasks went, how much the memory holds, how many workflows there are, focus, and the look, each card with a button to its page. It reads what the pages read, and nothing of the memory or the PC while they are
+  off. "Open my dashboard" (in the bar, by voice, or in Hindi) opens it in full screen; a **Full screen** button, Esc and F11 work on every page of Settings. Built and tested with simulated windows, never run on
+  Windows: see UX-10 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
@@ -790,6 +815,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A program you set to Never touch is left alone by what a task had already begun.** A task's focus mode went on minimizing a program, and a task's arrangement went on to it, when you set it to Never touch after you had allowed
+  the task. Both now look at your rules for apps again at every window, right before changing it, and the card says which program it left alone. Your own commands are not held to these rules, as before. Never run on Windows.
 - **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
   a task that reads a window got every box as a plain pane named by its text, a password box's included. The helper registers them now where Windows can, and takes an edit box that it cannot tell from one for a secret. Found by the tests on
   real Windows.
@@ -873,6 +900,12 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   with the next read; a deletion could be answered as off the disk while a later write that was to remove it was still to come or had failed; and what was copied while the file could not be read was never written after it was
   read. What was deleted (or unpinned) is now taken out of what is read, the answer waits for the write that holds it, the recovered list is written, at most five pins are kept after it, and **Clear now** is offered while the
   file may still hold copies.
+- **A deletion from the clipboard history is not confirmed while the old file is still there, and a copy keeps its time (TO-04).** With "Keep it when Beekeeper closes" off, "delete number 3" answered that the item was deleted
+  while a file that could not be removed still held it; the removal is now tried again, and the card says when it fails. A pin that was taken off because more than five came together (the file was read late) could make a copy
+  that was days old look just copied, and keep it for longer than a week: it keeps the time of the copy now.
+- **Settings > Tools leaves you where you are, and the language badge of dictation reads over any window (UX-17).** A "Try again" that worked while you typed in another field took the cursor from it and scrolled the page; it moves
+  the focus only while you are still at the button now. The badge of the dictation pill (EN, हि, Auto) was tinted over the see-through glass of the pill, so that its text fell below 4.5:1 over a white or a black window, in
+  some themes and colors; its tint lies on an opaque fill now.
 - **Focus mode takes no time with a minus sign, and the countdown follows a clock that was set (TO-16).** "Focus for -25 minutes" started 25 minutes, and "extend focus by -10 minutes" added ten; a time with a sign in front
   of it is no time now. When the clock of the PC was set back or forward, the chip went on counting down to the end that it had been told, which was not the end any more; the end that is, is told again.
 - **A window that gives its handle to another program while Beekeeper waits for it is not touched (TO-10).** Between two calls to Windows there are waits (400 to 500 milliseconds for a window to settle, a second and a half for
@@ -883,6 +916,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   on changes nothing; a loss of focus just after the bar is shown is taken back while a window is being changed; "-.5 hours" and "(-25) minutes" are no time.
 - **Workspaces open what they name (TO-11).** `cmd` and `powershell` open the shells of Windows and not a shortcut that runs a script; a web app of a browser or a document is not taken for the program; Device Manager and Event Viewer, which share one
   program, are opened and not placed; a yes to replacing a workspace is for the workspace as it was shown; the page of Settings follows what the bar keeps or deletes, and **Change** brings the editor into view; a name in Hindi is read as it was said.
+- **Workspaces take only the app that was named, and move only its window (TO-11).** A web app called after a browser ("Chrome Remote Desktop", or a shortcut that opens a page with `--app`) is not opened or kept for the browser; a shortcut
+  that became a document after it was looked at is not opened; a shortcut to PowerShell 7 whose arguments run something is not taken for PowerShell; Command Prompt and PowerShell start in your user folder and their windows, which another
+  program draws, are not moved; a program whose file name begins or ends with a space has no window moved; and File Explorer moves only a window that was not on the screen before (not the Control Panel).
 - **Turning off the suggestions in the bar voids what was offered (ME-14).** An offer that the bar had been given could still be taken by the main process after the switch was turned off (and was still good when it was turned
   on again): the time that it was shown could be kept, and an answer could be taken. The switch (and Guardian's read-only mode) is looked at when the bar says that it drew the card and when the user answers, and again
   right before the file is put in place; turning the switch off or on lets the offer go. The history of a Hindi request that opened an app that you kept now has its summary in Hindi too.

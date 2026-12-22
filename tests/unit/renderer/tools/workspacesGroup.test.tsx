@@ -119,6 +119,32 @@ describe('Settings > Tools > Workspaces', () => {
     h.stop();
   });
 
+  it('leaves the cursor in the field that the person went on to while the answer to Try again was awaited', async () => {
+    const user = userEvent.setup();
+    let broken = true;
+    const answer = gate();
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': async () => {
+          if (broken) throw new Error('the main process did not answer');
+          await answer.promise;
+          return { ready: true, workspaces: [writing], onDisk: true };
+        },
+      },
+    });
+    await screen.findByRole('alert');
+    broken = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    const field = screen.getByLabelText('Program to keep minimized');
+    await user.type(field, 'note');
+    answer.open();
+    expect(await screen.findByText('Writing')).toBeInTheDocument();
+    await user.keyboard('pad');
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue('notepad');
+    h.stop();
+  });
+
   it('says that it is trying again while the answer is awaited, and says so again when it fails again', async () => {
     const user = userEvent.setup();
     const answer = gate();

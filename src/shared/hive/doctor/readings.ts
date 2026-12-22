@@ -35,6 +35,10 @@ export const GAP_PARTS = [
   'application-log',
   'startup',
   'services',
+  'background',
+  'activity',
+  'drive-activity',
+  'gpu',
 ] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
 
@@ -81,6 +85,30 @@ export interface HealthReading {
   gaps: Gap[];
 }
 
+/** A physical drive over a moment: its number, the letters on it and the share of the time that it was not idle, 0 to 100. */
+export interface DriveActivity {
+  disk: number;
+  drives: string[];
+  busyPercent: number;
+}
+
+/** The busiest engine of the graphics processor over a moment, and the programs that used it. */
+export interface GpuActivity {
+  percent: number;
+  programs: Array<{ name: string; percent: number }>;
+}
+
+/** How busy the drives and the graphics processor were over a moment (DO-02). A part that could not be measured is null and said in the gaps. */
+export interface ActivityReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  /** How long the counters were watched. */
+  windowMs: number;
+  disks: DriveActivity[] | null;
+  gpu: GpuActivity | null;
+  gaps: Gap[];
+}
+
 /** One member of a program: a process, and when it began (null when Windows would not say, which makes it a process that nothing may be done to). */
 export interface ProgramMember {
   pid: number;
@@ -99,6 +127,8 @@ export interface ProgramUse {
   workingSetBytes: number | null;
   /** At least one of its processes shows a window that a person can close. */
   hasWindow: boolean;
+  /** Windows did not say whether one of its processes has a window, and none is known to have one: it is not known to run in the background. */
+  unsureWindow?: true;
   /** Its processes, at most `MAX_MEMBERS`. */
   members: ProgramMember[];
   /** It has more processes than `members` holds. */
@@ -117,6 +147,33 @@ export interface ProgramReading {
   totalMemoryBytes: number;
   programs: ProgramUse[];
   /** The PC runs more programs than the list holds. */
+  cut: boolean;
+  gaps: Gap[];
+}
+
+/** The programs that run without a window from a folder that programs are not usually run from (DO-07): which folder, and whether the file has a signature inside it. No path is held. */
+export const UNUSUAL_PLACES = ['temp', 'downloads'] as const;
+export type UnusualPlace = (typeof UNUSUAL_PLACES)[number];
+
+/** Whether a file has a signature inside it: it has, it has none, or it could not be told. No chain or revocation is checked, so it is no proof of anything. */
+export const SIGNATURE_STATES = ['present', 'absent', 'unknown'] as const;
+export type SignatureState = (typeof SIGNATURE_STATES)[number];
+
+/** The most such programs that a reading holds. */
+export const MAX_UNUSUAL = 40;
+
+export interface UnusualProgram {
+  name: string;
+  where: UnusualPlace;
+  signature: SignatureState;
+}
+
+export interface BackgroundReading {
+  at: number;
+  programs: UnusualProgram[];
+  /** The processes without a window whose file Windows did not name. */
+  unread: number;
+  /** There were more such programs than the list holds. */
   cut: boolean;
   gaps: Gap[];
 }

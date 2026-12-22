@@ -7,7 +7,7 @@ import type { WindowRole } from '../windows';
 import { CLIPBOARD_INVOKE } from './areas/clipboard.channels';
 import { DEVELOPER_INVOKE } from './areas/developer.channels';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
-import { DOCTOR_INVOKE } from './areas/doctor.channels';
+import { DOCTOR_EVENTS, DOCTOR_INVOKE } from './areas/doctor.channels';
 import { DRIVE_EVENTS, DRIVE_INVOKE } from './areas/drive.channels';
 import { FOCUS_EVENTS, FOCUS_INVOKE } from './areas/focus.channels';
 import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from './areas/guardian.channels';
@@ -16,6 +16,7 @@ import { HISTORY_EVENTS, HISTORY_INVOKE } from './areas/history.channels';
 import { LEARNED_EVENTS, LEARNED_INVOKE } from './areas/learned.channels';
 import { LIVE_EVENTS, LIVE_INVOKE } from './areas/live.channels';
 import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
+import { PLUGINS_INVOKE } from './areas/plugins.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
 import { SUGGESTIONS_INVOKE } from './areas/suggestions.channels';
@@ -58,6 +59,7 @@ export const INVOKE_CHANNELS = {
   ...FOCUS_INVOKE,
   ...DOCTOR_INVOKE,
   ...DEVELOPER_INVOKE,
+  ...PLUGINS_INVOKE,
   ...LIVE_INVOKE,
 
   // app
@@ -77,6 +79,8 @@ export const INVOKE_CHANNELS = {
   'window:openSettings': ['assistant', 'circle', 'studio'],
   'window:openOnboarding': ['settings'],
   'window:closeSelf': ['settings', 'onboarding', 'circle'],
+  /** Puts the window of Settings into full screen or takes it out, and says which it is in (UX-10). Settings only. */
+  'window:fullScreen': ['settings'],
 
   // assistant bar
   'assistant:submit': ['assistant'],
@@ -156,10 +160,13 @@ export const EVENT_CHANNELS = {
   ...FOCUS_EVENTS,
   ...WORKSPACES_EVENTS,
   ...LIVE_EVENTS,
+  ...DOCTOR_EVENTS,
 
   'theme:changed': ALL,
   'settings:changed': SETTINGS_READERS,
   'settings:navigate': ['settings'],
+  /** The window of Settings went into full screen or came out of it, by F11 or anything else. */
+  'window:fullScreenChanged': ['settings'],
   'assistant:show': ['assistant'],
   'assistant:hide': ['assistant'],
   'assistant:startListening': ['assistant'],

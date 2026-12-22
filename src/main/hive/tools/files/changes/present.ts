@@ -692,6 +692,7 @@ export function appliedCard(
   const { moved, skipped, failed, stoppedBy, undoable } = outcome;
   const stranded = outcome.stranded ?? 0;
   const unmade = outcome.unmade ?? 0;
+  const shut = outcome.shut ?? 0;
   const stopped =
     stoppedBy === null
       ? ''
@@ -699,10 +700,13 @@ export function appliedCard(
         ? `I was stopped after ${String(moved)} of ${String(total)}.`
         : `Changes were turned off, so I stopped after ${String(moved)} of ${String(total)}.`;
   const rest = [
-    skipped > 0 && stoppedBy === null ? words.stayed(skipped) : '',
+    skipped - shut > 0 && stoppedBy === null ? words.stayed(skipped - shut) : '',
     failed - stranded - unmade > 0 ? words.couldNot(failed - stranded - unmade) : '',
     unmade > 0
       ? `${plural(unmade, 'file')} could not be moved: ${unmade === 1 ? 'its folder' : 'their folders'} could not be made.`
+      : '',
+    shut > 0
+      ? `${plural(shut, 'file')} stayed: ${shut === 1 ? 'its folder' : 'their folders'} cannot take files now (hidden, only in the cloud, a link, protected or gone).`
       : '',
     stranded > 0
       ? `${underTheName(stranded)}: ${undoable ? `say "undo" to put ${stranded === 1 ? 'its old name' : 'their old names'} back` : `rename ${stranded === 1 ? 'it' : 'them'} back by hand (the ending of the name is kept)`}.`

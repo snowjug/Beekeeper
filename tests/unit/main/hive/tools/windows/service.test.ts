@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isOffLimits } from '@shared/guardian/policy';
 import type { ArrangeRequest, MonitorTarget } from '@shared/hive/tools/windows/types';
 import { FULL, listed, MINUTE, RIGHT, SELF_PID, windowsWorld, type WindowsWorld } from './support';
 
@@ -136,6 +137,47 @@ describe('"this window"', () => {
     world.arranger.noteForeground();
     const outcome = await world.arranger.arrange(snapLeft, world.signal);
     expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'notepad', result: 'moved' }] });
+  });
+
+  it('is not a new window that is given the handle of the noted one (c-adv 080035 F2)', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    world.placer.reuse('1', { x: 200, y: 200, width: 900, height: 600 });
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'gone-window',
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it('is left when it could not be marked: a new window with its handle could not be told from it (c-sec 113435 F1)', async () => {
+    const world = threeWindows();
+    world.placer.mark = (window) => ({ id: window.id, pid: window.pid });
+    world.arranger.noteForeground();
+    world.placer.reuse('1', { x: 200, y: 200, width: 900, height: 600 });
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toMatchObject({
+      ok: true,
+      windows: [{ result: 'refused' }],
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it('carries a mark while it is noted, which goes when another is noted, when it is too old and when a private session ends', () => {
+    const world = threeWindows();
+    const marked = (): string[] => [...world.placer.marks.keys()];
+    world.arranger.noteForeground();
+    world.arranger.noteForeground();
+    expect(marked()).toEqual(['1']);
+    expect(world.placer.marks.get('1')?.holders).toBe(1);
+    world.placer.foreground = { id: '2', pid: 1002 };
+    world.arranger.noteForeground();
+    expect(marked()).toEqual(['2']);
+    world.clock.now += 10 * MINUTE + 1;
+    world.arranger.hasUndo();
+    expect(marked()).toEqual([]);
+    world.arranger.noteForeground();
+    world.arranger.endPrivateSession();
+    expect(marked()).toEqual([]);
   });
 
   it('is refused, and nothing else is moved in its place, when it is not on the screen any more', async () => {
@@ -1772,5 +1814,41 @@ describe('the windows as they stand', () => {
     world.policy.enabled = false;
     release();
     expect(await pending).toEqual({ ok: false, reason: 'off' });
+  });
+});
+
+describe('a rule for a title that a task carries (c-adv 125109 F1)', () => {
+  const minimizeChrome: ArrangeRequest = {
+    operation: { kind: 'state', state: 'minimize' },
+    subject: { kind: 'apps', names: ['chrome'], byProgram: true },
+  };
+  const rules = [{ app: 'chrome', title: 'payroll', access: 'never' as const }];
+  const mayTouch = (window: Parameters<typeof isOffLimits>[1]): boolean =>
+    !isOffLimits({ appRules: rules }, window);
+
+  it('is held to the title that the window has when it is changed, not the one that it was listed with', async () => {
+    const world = windowsWorld([listed('1', 'chrome.exe', undefined, { title: 'Chrome - lunch' })]);
+    const read = world.placer.read.bind(world.placer);
+    world.placer.read = async (key) => {
+      const standing = await read(key);
+      // The tab changes after the windows were listed.
+      world.placer.titleSource = () => ({ title: 'Chrome - payroll' });
+      return standing;
+    };
+    expect(await world.arranger.arrange(minimizeChrome, world.signal, { mayTouch })).toMatchObject({
+      ok: true,
+      windows: [{ result: 'blocked' }],
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it('holds when the title cannot be read', async () => {
+    const world = windowsWorld([listed('1', 'chrome.exe', undefined, { title: 'Chrome - lunch' })]);
+    world.placer.titleSource = () => null;
+    expect(await world.arranger.arrange(minimizeChrome, world.signal, { mayTouch })).toMatchObject({
+      ok: true,
+      windows: [{ result: 'blocked' }],
+    });
+    expect(world.placer.placed).toEqual([]);
   });
 });

@@ -181,6 +181,15 @@ describe('mergeApps', () => {
   it('ignores entries without a usable name', () => {
     expect(mergeApps([{ name: '***', key: '', kind: 'shortcut', target: 'x.lnk' }])).toEqual([]);
   });
+
+  it('marks the one that it keeps when another of the same name and kind, leading elsewhere, is left out', () => {
+    const own = app('Code', 'shortcut', `${USER_MENU}\\Code.lnk`);
+    const common = app('Code', 'shortcut', `${COMMON_MENU}\\Code.lnk`);
+    expect(mergeApps([own, common])).toEqual([{ ...own, twin: true }]);
+    expect(mergeApps([own], [common])).toEqual([{ ...own, twin: true }]);
+    expect(mergeApps([own, { ...own }])).toEqual([own]);
+    expect(mergeApps([own, app('Code', 'uwp', 'Code_1!App')])).toEqual([own]);
+  });
 });
 
 describe('builtinApps', () => {

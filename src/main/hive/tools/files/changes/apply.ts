@@ -7,7 +7,6 @@ import { waitingPathOf } from '@shared/hive/tools/waitingName';
 import {
   checkRoot,
   folderStaysInside,
-  hiddenOrInCloud,
   isUnknown,
   onlyCase,
   placeIsFree,
@@ -111,6 +110,8 @@ export interface Applied {
   stranded?: number;
   /** How many of the files counted in `failed` were not moved because their folder could not be made. Not there when there is none. */
   unmade?: number;
+  /** How many of the files counted in `skipped` were left because their folder could not take them any more (hidden, only in the cloud, a link, protected or gone). Not there when there is none. */
+  shut?: number;
   stoppedBy: 'stop' | 'hold' | null;
   /** The folders that files were put in. */
   folders: string[];
@@ -162,6 +163,8 @@ export async function applyPlan(
   let failed = 0;
   /** Of the `failed`, the files whose folder could not be made. */
   let notMade = 0;
+  /** The files that are left because their folder could not take them any more. */
+  let shutOut = 0;
   let stoppedBy: Applied['stoppedBy'] = null;
   const filled = new Set<string>();
   /** The moves whose file is left under the name that it waits under: neither at its old name nor at its new one. */
@@ -181,11 +184,19 @@ export async function applyPlan(
         }
         // The folder that this one is made in is looked at as it is now, right before it is made, and not as it was when the sorted folder was checked: the sorted folder itself for a folder of
         // the first level (it may have been made a link to another place while the record was written, and Windows makes the folder in the place that the link leads to), and a plain
-        // folder of the sorted one for a folder inside another (it may have been made a link since it was made).
+        // folder of the sorted one, in sight and on this PC, for a folder inside another (it may have been made a link since it was made, or given up to the cloud, which making a folder in
+        // it would fetch).
         const parentStays =
           depth === 1
             ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
-            : await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(path));
+            : await folderStaysInside(
+                ops,
+                env.places,
+                plan.root,
+                rootReal,
+                win32.dirname(path),
+                true,
+              );
         if (!parentStays) {
           refused.add(folder.name.toLowerCase());
           break;
@@ -224,6 +235,7 @@ export async function applyPlan(
       }
       if (refused.has(folder)) {
         move.state = 'skipped';
+        shutOut += 1;
         continue;
       }
       // The file may have changed while the ones before it were moved.
@@ -237,10 +249,10 @@ export async function applyPlan(
       const stays =
         plan.kind === 'rename'
           ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
-          : (await folderStaysInside(ops, env.places, plan.root, rootReal, into)) &&
-            !(await hiddenOrInCloud(ops, plan.root, into));
+          : await folderStaysInside(ops, env.places, plan.root, rootReal, into, true);
       if (!stays) {
         move.state = 'skipped';
+        shutOut += 1;
         continue;
       }
       const result = await ops.move(move.from, move.to, proceed);
@@ -323,6 +335,7 @@ export async function applyPlan(
     failed,
     ...(stranded.size > 0 ? { stranded: stranded.size } : {}),
     ...(notMade > 0 ? { unmade: notMade } : {}),
+    ...(shutOut > 0 ? { shut: shutOut } : {}),
     stoppedBy,
     folders: plan.folders
       .filter((folder) => filled.has(folder.name.toLowerCase()))

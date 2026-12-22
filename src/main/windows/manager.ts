@@ -99,19 +99,30 @@ export class WindowManager {
     if (existing) return existing;
 
     const win = new BrowserWindow(this.optionsFor(role));
+    // Making a window can run other events before it returns (a nested message loop), and one of them may have asked for
+    // this role: that window is the one that stays, or what is sent would go to a second one that nobody sees.
+    const meanwhile = this.get(role);
+    if (meanwhile) {
+      win.destroy();
+      return meanwhile;
+    }
     this.windows.set(role, win);
     this.roleByContents.set(win.webContents.id, role);
     // A new window has loaded nothing, also when the one before it was destroyed and its `closed` has not been told yet.
     this.loaded.delete(role);
     const contentsId = win.webContents.id;
 
+    // What a window that was replaced says afterwards (its process ending, a late load) is not of the one that took its place.
+    const current = (): boolean => this.windows.get(role) === win;
     win.webContents.on('did-finish-load', () => {
+      if (!current()) return;
       this.loaded.add(role);
       const queue = this.queues.get(role) ?? [];
       this.queues.delete(role);
       for (const flush of queue) flush();
     });
     win.webContents.on('render-process-gone', (_event, details) => {
+      if (!current()) return;
       this.deps.logger.error(
         `Renderer for ${role} gone`,
         listed(details.reason, RENDERER_GONE_REASONS),
@@ -122,12 +133,10 @@ export class WindowManager {
     win.on('unresponsive', () => this.deps.logger.warn(`Window ${role} is unresponsive`));
     win.on('closed', () => {
       this.roleByContents.delete(contentsId);
-      // The window of the role may be a newer one by now: its entries are left as they are.
-      if (this.windows.get(role) === win) {
-        this.windows.delete(role);
-        this.loaded.delete(role);
-        this.queues.delete(role);
-      }
+      if (!current()) return;
+      this.windows.delete(role);
+      this.loaded.delete(role);
+      this.queues.delete(role);
       this.gone(role);
     });
 

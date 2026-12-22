@@ -8,7 +8,7 @@ import { z } from 'zod';
 import type { Card, CommandResult, TextCard } from '@shared/cards';
 import { singleLine } from '@shared/guardian/text';
 import { DEFAULT_FOCUS_MS, leftWords, MAX_FOCUS_MS } from '@shared/hive/tools/focus/model';
-import { ProgramNameSchema } from '@shared/hive/tools/windows/program';
+import { programIdentity, ProgramNameSchema } from '@shared/hive/tools/windows/program';
 import {
   SNAPS,
   TILES,
@@ -37,6 +37,7 @@ import {
   refusalCard as arrangeRefusalCard,
 } from './windows/present';
 import { lockedCard, refusalCard as workspaceRefusalCard } from './workspaces/present';
+import type { MayTouch } from './windows/service';
 
 /** What the model is shown of the list of workspaces, in characters: twenty of them, eight things each. */
 const LIST_CHARS = 4000;
@@ -58,6 +59,8 @@ export interface PcToolsDeps {
   focusActive: () => boolean;
   /** The programs that focus keeps minimized now (none while arranging windows is off): the question names them, and they are started for no others. */
   focusPrograms: () => readonly string[];
+  /** What a task may change now, by Guardian's rules for apps: the question held the programs to them, and this holds each window to them as they stand when it is changed. */
+  mayTouch: MayTouch;
 }
 
 const arrangeArgs = z
@@ -113,6 +116,16 @@ function operationOf(args: ArrangeArgs): { operation: Operation; verb: string; t
         to: '',
       };
   }
+}
+
+/** Each program once, as it was named first: "slack", "SLACK" and "slack.exe" are one program, and one window of it is arranged. */
+function uniquePrograms(names: readonly string[]): string[] {
+  const named = new Map<string, string>();
+  for (const name of names) {
+    const identity = programIdentity(name);
+    if (!named.has(identity)) named.set(identity, name);
+  }
+  return [...named.values()];
 }
 
 interface ArrangeSlots {
@@ -265,7 +278,7 @@ export function createPcTools(deps: PcToolsDeps): {
       'Arrange the windows of programs, the top window of each: "snap" to a half, a third, a quarter or the center ("where"), "maximize", "minimize", "restore", "move_to_monitor" ("monitor") or "tile" them ("layout"). Programs are named by their files, without .exe: chrome, msedge (Edge), winword (Word), code (VS Code), notepad, explorer (File Explorer). The user can put every window back by saying "put my windows back".',
     args: arrangeArgs,
     plan: (args, ctx) => {
-      const programs = [...new Set(args.programs)];
+      const programs = uniquePrograms(args.programs);
       const { operation, verb, to } = operationOf(args);
       return {
         ok: true,
@@ -312,7 +325,7 @@ export function createPcTools(deps: PcToolsDeps): {
       }
       const held = ctx.holdEffect?.(ctx.signal);
       // The programs that were asked about, and no others: none while arranging windows is off, whatever is switched on later.
-      const outcome = focus.start({ durationMs, apps: programs });
+      const outcome = focus.start({ durationMs, apps: programs, mayTouch: deps.mayTouch });
       held?.release();
       if (!outcome.ok) return { cards: [startFailureCard(ctx, outcome.reason)], failed: true };
       return { cards: [startedCard(ctx, outcome.status, { restarted: false })] };
@@ -343,7 +356,10 @@ export function createPcTools(deps: PcToolsDeps): {
         const held = ctx.holdEffect?.(ctx.signal);
         let outcome: Awaited<ReturnType<typeof windows.arrange>>;
         try {
-          outcome = await windows.arrange(request, held?.signal ?? ctx.signal, { group });
+          outcome = await windows.arrange(request, held?.signal ?? ctx.signal, {
+            group,
+            mayTouch: deps.mayTouch,
+          });
         } finally {
           held?.release();
         }

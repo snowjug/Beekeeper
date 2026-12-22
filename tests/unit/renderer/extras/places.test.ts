@@ -56,7 +56,7 @@ describe('the lines of the preferences are called by what they are, and a browse
   });
 
   it('knows the line that a request is about once it is made: a browser that was said no to, or forgotten, is a line of "no"; one that is kept is the line of a suggestion', () => {
-    const asked = (request: PreferInput): string => rowOfRequest(request);
+    const asked = (request: PreferInput): string => rowOfRequest(request, true);
     expect(asked({ op: 'use', subject: 'code', key: CODE.key, kind: 'shortcut' })).toBe('app:code');
     expect(asked({ op: 'decline', subject: 'code', key: CODE.key, kind: 'shortcut' })).toBe(
       'app:code',
@@ -65,6 +65,8 @@ describe('the lines of the preferences are called by what they are, and a browse
     expect(asked({ op: 'forget', id: 'browser' })).toBe('browser:off');
     expect(asked({ op: 'declineBrowser', value: 'Edge' })).toBe('browser:off');
     expect(asked({ op: 'rememberBrowser', value: 'Edge' })).toBe('browser:suggested');
+    // A "no" that could not be kept leaves the suggestion where it was.
+    expect(rowOfRequest({ op: 'declineBrowser', value: 'Edge' }, false)).toBe('browser:suggested');
   });
 
   it('finds the neighbours of a line by the name of the line, so that the line of a browser is not the line of the other one', () => {

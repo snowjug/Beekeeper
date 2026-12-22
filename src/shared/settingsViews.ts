@@ -40,6 +40,8 @@ export const SETTINGS_FIELDS = {
     ],
     hotkeys: ['assistant'],
     ai: ['useAzureSpeech'],
+    // The card that points out what was noticed (ME-14) goes when one of these is turned off.
+    memory: ['learn', 'suggestions'],
   },
   circle: { voice: ['ttsEngine', 'ttsVoiceUri', 'ttsRate'] },
   studio: { capture: ['shutterSound'], voice: ['earcons'] },

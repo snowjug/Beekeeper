@@ -18,7 +18,7 @@ import { InlineNotice } from '../../ui/InlineNotice';
 
 export const LIVE_EVERY_MS = 2000;
 
-const REFUSALS: Record<HealthRefusal, string> = {
+export const REFUSALS: Record<HealthRefusal, string> = {
   off: 'The PC doctor is off.',
   'not-allowed': 'Guardian is set to Never for “What runs on this PC”, so nothing is read.',
   busy: 'A check is already running.',
@@ -26,7 +26,7 @@ const REFUSALS: Record<HealthRefusal, string> = {
   failed: 'Your PC could not be read just now.',
 };
 
-function tilesOf(health: LiveHealth): Array<{ label: string; value: string }> {
+export function tilesOf(health: LiveHealth): Array<{ label: string; value: string }> {
   const { memory, systemDrive } = health;
   const percent = memory.totalBytes > 0 ? (memory.usedBytes / memory.totalBytes) * 100 : 0;
   return [
@@ -51,7 +51,7 @@ function tilesOf(health: LiveHealth): Array<{ label: string; value: string }> {
 }
 
 /** The figures, read again every few seconds while the page is shown; one question at a time. */
-function useLiveHealth(): LiveAnswer | null {
+export function useLiveHealth(): LiveAnswer | null {
   const controller = useController();
   const [live, setLive] = useState<LiveAnswer | null>(null);
   useEffect(() => {
@@ -88,7 +88,7 @@ function CheckResult({ check }: { check: HealthCheck }) {
     return <InlineNotice tone="warning">{REFUSALS[check.reason]}</InlineNotice>;
   }
   return (
-    <div className="px-4 py-3 text-[13px] leading-5 text-fg" aria-live="polite">
+    <div className="px-4 py-3 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]">
       <p className="font-semibold">
         {check.headline}. Checked at {new Date(check.takenAt).toLocaleTimeString()}.
       </p>
@@ -129,50 +129,67 @@ export function HealthGroup() {
   const live = useLiveHealth();
   const [check, setCheck] = useState<HealthCheck | null>(null);
   const [checking, setChecking] = useState(false);
+  /** What a screen reader is told of the check that was asked for, whatever came of it (c-ui 100918 F3). */
+  const [said, setSaid] = useState('');
   // Once nothing may be shown (the doctor off, Guardian set to Never), what was found before is not shown either.
   const refused =
     live !== null && !live.ok && (live.reason === 'off' || live.reason === 'not-allowed');
 
   const run = async (): Promise<void> => {
     setChecking(true);
+    setSaid('');
+    let result: HealthCheck;
     try {
-      setCheck(await controller.bridge.invoke('doctor:check'));
+      result = await controller.bridge.invoke('doctor:check');
     } catch (error) {
       controller.report('doctor:check', error);
-      setCheck({ ok: false, reason: 'failed' });
-    } finally {
-      setChecking(false);
+      result = { ok: false, reason: 'failed' };
     }
+    setCheck(result);
+    // A refusal of what may be shown is written out above already: what is said of it is short.
+    setSaid(
+      result.ok
+        ? `${result.headline}.`
+        : result.reason === 'off' || result.reason === 'not-allowed'
+          ? 'Nothing was read.'
+          : REFUSALS[result.reason],
+    );
+    setChecking(false);
   };
 
   return (
-    <SettingsGroup
-      title="Health now"
-      footer="The figures are read from this PC while this page is open and are not kept or sent anywhere. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
-    >
-      {live === null || live.ok ? (
-        <dl className="grid grid-cols-2 gap-3 px-4 py-3">
-          {(live === null ? [] : tilesOf(live.health)).map((tile) => (
-            <div key={tile.label}>
-              <dt className="text-[12px] text-fg-muted">{tile.label}</dt>
-              <dd className="text-[14px] font-medium text-fg [overflow-wrap:anywhere]">
-                {tile.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : (
-        <InlineNotice tone="warning">{REFUSALS[live.reason]}</InlineNotice>
-      )}
-      <SettingRow
-        label="Check this PC"
-        description="Reads the processors, the memory, the drives and the programs that use the most, and says what looks wrong."
+    <>
+      <span role="status" className="sr-only">
+        {said}
+      </span>
+      <SettingsGroup
+        title="Health now"
+        footer="The figures are read from this PC while this page is open and are not kept or sent anywhere. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
       >
-        <Button size="sm" disabled={checking} onClick={() => void run()}>
-          {checking ? 'Checking…' : 'Check now'}
-        </Button>
-      </SettingRow>
-      {check === null || refused ? null : <CheckResult check={check} />}
-    </SettingsGroup>
+        {live === null || live.ok ? (
+          <dl className="grid grid-cols-2 gap-3 px-4 py-3">
+            {(live === null ? [] : tilesOf(live.health)).map((tile) => (
+              <div key={tile.label}>
+                <dt className="text-[12px] text-fg-muted">{tile.label}</dt>
+                <dd className="text-[14px] font-medium text-fg [overflow-wrap:anywhere]">
+                  {tile.value}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <InlineNotice tone="warning">{REFUSALS[live.reason]}</InlineNotice>
+        )}
+        <SettingRow
+          label="Check this PC"
+          description="Reads the processors, the memory, the drives and the programs that use the most, and says what looks wrong."
+        >
+          <Button size="sm" disabled={checking} onClick={() => void run()}>
+            {checking ? 'Checking…' : 'Check now'}
+          </Button>
+        </SettingRow>
+        {check === null || refused ? null : <CheckResult check={check} />}
+      </SettingsGroup>
+    </>
   );
 }

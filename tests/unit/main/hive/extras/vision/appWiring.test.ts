@@ -60,7 +60,7 @@ describe('app.ts puts the program in front into the Queen', () => {
     expect(given(deps, 'isPrivate')).toBe('() => privateSession.isOn()');
     // The programs that Guardian never looks at, and the ones that the user listed, are told of neither (c-win 025413 F2).
     expect(given(deps, 'mayLookAt')).toBe(
-      '(window) => !isOffLimits(settings.get().guardian, { app: window.app ?? undefined, title: window.title, titleCut: window.titleCut, })',
+      '(window) => !isOffLimits( settings.get().guardian, { app: window.app ?? undefined, title: window.title, titleCut: window.titleCut, }, programsOf, )',
     );
     expect(given(deps, 'programName')).toBe('programName');
     expect(given(deps, 'probe')).toBe('queenWindows');

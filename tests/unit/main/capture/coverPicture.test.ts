@@ -73,7 +73,7 @@ describe('app.ts', () => {
   // GU-06: every picture that the user takes goes through the same check of the windows.
   it('takes the screenshots, Capture Studio pictures and Circle pictures through the black-out of the programs that are never touched', () => {
     expect(app).toContain('enabled: () => settings.get().guardian.coverInCaptures,');
-    expect(app).toContain('isOffLimits(settings.get().guardian, {');
+    expect(app).toContain('isOffLimits( settings.get().guardian, {');
     expect(app).toContain('const capture = await takePicture(displayUnderCursor());');
     expect(app).toContain('logger, capture: takePicture,');
     expect(
@@ -84,9 +84,12 @@ describe('app.ts', () => {
   // GU-01: the switch of the microphone reaches the permissions, and what holds the microphone lets go of it or is destroyed.
   it('denies the microphone to every page while it is switched off, and takes it from whatever holds it', () => {
     expect(app).toContain('microphoneAllowed: () => settings.get().voice.microphoneAllowed,');
+    expect(app).toContain('mayRecord: (contents) => recordsSound(windows.roleOf(contents)),');
     expect(app).toContain('microphoneGranted: (contentsId) => microphoneGrants.add(contentsId),');
     expect(app).toContain(
-      "if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) { features?.dictation.cancel('mic-off'); windows.send('assistant', 'assistant:stopListening', { submit: false }); revokeMicrophone({ windows, grants: microphoneGrants, assistant, openers }); }",
+      "if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) { features?.dictation.cancel('mic-off'); revokeMicrophone({ windows, grants: microphoneGrants, assistant, openers, glow: edgeGlow, tray: trayState, settings, notSaved: NOT_SAVED, }); }",
     );
+    // No stop of the bar is sent for it: that would end an answer being read, which the bar's own settings listener leaves.
+    expect(app).not.toMatch(/microphoneAllowed\) \{[^}]*assistant:stopListening/);
   });
 });

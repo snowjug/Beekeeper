@@ -46,6 +46,8 @@ export type PlaceFailure =
   | 'not-where-put'
   /** A stop came between two steps: what was done is left as it is. */
   | 'stopped'
+  /** The caller's rules keep it from the window now (`mayChange` said no): nothing more was asked of Windows, and what was done is left as it is. */
+  | 'blocked'
   /** The PC could not be asked. */
   | 'failed';
 
@@ -69,11 +71,18 @@ export interface WindowPlacerPort {
   unmark(window: WindowKey): void;
   /** Whether the window of a key is there and is the one that it names (its process, and its mark when it has one). Never throws. */
   isThere(window: WindowKey): boolean;
+  /** The caption of the window of a key as it is now, and whether it was cut; null when it cannot be told (the window is gone or another one, or has no caption that can be read). Never throws. */
+  titleOf(window: WindowKey): { title: string; titleCut: boolean } | null;
   /**
    * Puts a window where `target` says and says how it stands after. A window that is minimized or maximized is restored first when it is given a place. Nothing is asked of Windows
-   * after the signal is aborted. Never rejects.
+   * after the signal is aborted. `mayChange`, when it is given, is asked right before each call that changes the window, after any wait that came before it, and no such call is made once it says no. Never rejects.
    */
-  place(window: WindowKey, target: Target, signal: AbortSignal): Promise<PlaceOutcome>;
+  place(
+    window: WindowKey,
+    target: Target,
+    signal: AbortSignal,
+    mayChange?: () => boolean,
+  ): Promise<PlaceOutcome>;
   /** Puts a window as it was when `token` was made (its state and its place). Never rejects. */
   restore(window: WindowKey, token: string, signal: AbortSignal): Promise<PlaceOutcome>;
 }

@@ -222,6 +222,8 @@ const COMPUTER: readonly VocabularyEntry[] = [
   ],
   ['EMPTY', 'खाली ख़ाली साफ़ साफ सफाई क्लियर क्लीयर एम्प्टी clear empty saaf khali'],
   ['SETTINGS', 'सेटिंग सेटिंग्स सेटिंगस सेटिंग्ज़ settings setting'],
+  // Only in Devanagari: "dashboard" in Latin letters needs no help, and without these words the loanword fallback hears an app that sounds like it.
+  ['DASHBOARD', 'डैशबोर्ड डेशबोर्ड डैशबॉर्ड डेशबॉर्ड'],
   [
     'WIFI',
     'वाईफाई वाई_फाई वाईफ़ाई वाइफाई वाई_फ़ाई वायफाई नेटवर्क इंटरनेट इन्टरनेट wifi wi_fi network internet wlan',

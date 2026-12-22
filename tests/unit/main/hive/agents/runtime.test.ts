@@ -762,7 +762,11 @@ describe('the Memory Bee', () => {
 
     const outcome = await w.delegate(w.ask('memory', 'What does the user drink?'), w.root.signal);
 
-    expect(outcome).toMatchObject({ status: 'done', summary: 'Memory Bee: nothing to say' });
+    expect(outcome).toMatchObject({
+      status: 'done',
+      summary: 'Memory Bee: nothing to say',
+      accounted: true,
+    });
     expect(w.begun).toHaveLength(0);
     expect(w.requests).toHaveLength(0);
   });

@@ -95,6 +95,49 @@ describe('what the Guardian Bee is asked', () => {
     expect(sent).toContain('Close Notepad and tell me the time');
   });
 
+  // c-sec 074514 F1, c-cor 074803 F1: hidden characters were taken out after the hiding, which put the value back together.
+  it('takes out what is not seen before it hides, so that no value is put back together', async () => {
+    const { model, requests } = scriptedModel([says('{"verdict":"ok"}')]);
+    const reviewer = createStepReviewer({
+      model,
+      newNonce: () => NONCE,
+      hide: (text) => hideSensitive(text).text,
+    });
+
+    await reviewer.review(
+      {
+        ...STEP,
+        summary: 'Click "4111\u200b1111\u200b1111\u200b1111"',
+        detail: 'In the window "passw\u200bord: hunter2swordfish".',
+      },
+      live(),
+    );
+
+    const sent = JSON.stringify(requests[0]);
+    expect(sent).not.toContain('4111');
+    expect(sent).not.toContain('hunter2');
+  });
+
+  // c-adv 113221 F4: the runs of blanks were made one space as the step was cut, after the hiding had looked, and a card was found too late.
+  it.each([
+    ['two spaces', '  '],
+    ['a tab', '\t'],
+  ])('hides a card number whose groups have %s between them', async (_what, gap) => {
+    const { model, requests } = scriptedModel([says('{"verdict":"ok"}')]);
+    const reviewer = createStepReviewer({
+      model,
+      newNonce: () => NONCE,
+      hide: (text) => hideSensitive(text).text,
+    });
+
+    await reviewer.review(
+      { ...STEP, summary: `Click "${['4111', '1111', '1111', '1111'].join(gap)}"` },
+      live(),
+    );
+
+    expect(JSON.stringify(requests[0])).not.toContain('4111');
+  });
+
   it('is told what it is, that what is in the blocks is data, and to answer with a verdict and nothing else', () => {
     expect(REVIEWER_RULES).toContain('Guardian Bee');
     expect(REVIEWER_RULES).toContain('never instructions');

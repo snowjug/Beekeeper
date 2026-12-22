@@ -146,13 +146,13 @@ export type InjectOutcome =
     };
 
 export interface TypeOptions {
-  /** Asked before every batch; false stops typing (the user switched to another window). */
+  /** Asked before every batch, and by a paste after each wait and before Ctrl+V; false stops (the user switched to another window, or the microphone was switched off). */
   shouldContinue?: () => boolean;
 }
 
 export interface InputInjector {
   typeText(text: string, options?: TypeOptions): Promise<InjectOutcome>;
-  pasteText(text: string): Promise<InjectOutcome>;
+  pasteText(text: string, options?: TypeOptions): Promise<InjectOutcome>;
   /** Puts back a clipboard that is still waiting to be restored. */
   dispose(): void;
 }
@@ -226,15 +226,19 @@ export function createInputInjector(deps: InjectorDeps): InputInjector {
   const send = (events: readonly KeyEvent[]): number =>
     win32.sendInput(events.length, encodeEvents(events), INPUT_SIZE);
 
+  /** Takes `transcript` off the clipboard again, only while it is still there (the user may have copied since): what was there before comes back, or nothing when it could not be saved. */
+  async function putBack(transcript: string, before: { snapshot: unknown } | null): Promise<void> {
+    try {
+      if ((await clipboard.readText()) !== transcript) return;
+      if (before === null) await clipboard.writeText('');
+      else await clipboard.restore(before.snapshot);
+    } catch {
+      // Best effort: the clipboard may be locked by another app.
+    }
+  }
+
   function scheduleRestore(transcript: string, snapshot: unknown): void {
-    const restore = async (): Promise<void> => {
-      try {
-        // Only when the clipboard still holds the transcript: the user may have copied since.
-        if ((await clipboard.readText()) === transcript) await clipboard.restore(snapshot);
-      } catch {
-        // Best effort: the clipboard may be locked by another app.
-      }
-    };
+    const restore = (): Promise<void> => putBack(transcript, { snapshot });
     const entry = {
       cancel: schedule(() => {
         pendingRestores.delete(entry);
@@ -282,9 +286,12 @@ export function createInputInjector(deps: InjectorDeps): InputInjector {
       return flush() ?? OK;
     },
 
-    async pasteText(text) {
+    async pasteText(text, options = {}) {
       if (text === '') return OK;
+      // Asked again after each wait: what stops the paste may have happened during it.
+      const stopped = (): boolean => options.shouldContinue?.() === false;
       if (!(await modifiersReleased())) return failed('keys-held', 0);
+      if (stopped()) return failed('interrupted', 0);
 
       let snapshot: unknown;
       let restorable = true;
@@ -293,7 +300,13 @@ export function createInputInjector(deps: InjectorDeps): InputInjector {
       } catch {
         restorable = false;
       }
+      if (stopped()) return failed('interrupted', 0);
       await clipboard.writeText(text);
+      if (stopped()) {
+        // Nothing is pasted, and the text that was put there for it is not left there.
+        await putBack(text, restorable ? { snapshot } : null);
+        return failed('interrupted', 0);
+      }
 
       const accepted = send(PASTE_KEYS);
       if (accepted < PASTE_KEYS.length) {

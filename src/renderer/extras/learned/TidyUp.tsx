@@ -11,6 +11,11 @@ export interface Said {
   tone: 'success' | 'warning';
 }
 
+/** What clearing the log came to: `cleared` when the list went, though an older copy of the file may remain. */
+export interface ClearSaid extends Said {
+  cleared?: boolean;
+}
+
 /** How many lines of the log are shown at first: all of them when the user asks. */
 const SHOWN = 8;
 
@@ -24,7 +29,7 @@ interface TidyUpProps {
   /** Tidies now, and says what it came to. It reports its own failures. */
   onTidy: () => Promise<Said>;
   /** Forgets the log, and says so. It reports its own failures. */
-  onClear: () => Promise<Said>;
+  onClear: () => Promise<ClearSaid>;
 }
 
 /**
@@ -39,7 +44,7 @@ export function TidyUp({ tidy, now, off, disabled, onTidy, onClear }: TidyUpProp
   // Goes up when the list was cleared: the button that was pressed goes with the list (it is there only while the list has lines), so the focus is put on the words that say that it was done.
   const [cleared, setCleared] = useState(0);
   const shown = all ? tidy.log : tidy.log.slice(0, SHOWN);
-  const say = async (request: () => Promise<Said>): Promise<Said> => {
+  const say = async <T extends Said>(request: () => Promise<T>): Promise<T> => {
     const result = await request();
     setSaid(result);
     return result;
@@ -93,7 +98,7 @@ export function TidyUp({ tidy, now, off, disabled, onTidy, onClear }: TidyUpProp
             disabled={disabled}
             onConfirm={async () => {
               const result = await say(onClear);
-              if (result.tone === 'success') setCleared((count) => count + 1);
+              if (result.cleared) setCleared((count) => count + 1);
             }}
           />
         )}

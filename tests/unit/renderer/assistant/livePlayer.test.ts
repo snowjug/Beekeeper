@@ -66,6 +66,8 @@ function setup() {
     pass,
     piece,
     now: () => now,
+    /** Time passes on the clock of the page alone: the audio does not move. */
+    wait: (ms: number) => (now += ms),
   };
 }
 
@@ -73,6 +75,62 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('playing a live answer', () => {
+  it('counts what waits as audible while the audio does not run, and times what is heard from when it does', async () => {
+    const w = setup();
+    let resume = (): void => undefined;
+    w.context.state = 'suspended';
+    w.context.resume = vi.fn(
+      () =>
+        new Promise<void>((resolved) => {
+          resume = () => {
+            w.context.state = 'running';
+            resolved();
+          };
+        }),
+    );
+    w.player.enqueue('r1', w.piece(1_000));
+    // Two seconds go by before the sound starts.
+    w.wait(2_000);
+    expect(w.player.audibleUntil()).toBeGreaterThan(w.now());
+    expect(w.references).toEqual([]);
+    resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.references).toEqual([[24_000, w.now() + 50]]);
+    // And while it stops again in the middle.
+    w.pass(300);
+    w.wait(5_000);
+    expect(w.player.audibleUntil()).toBeGreaterThan(w.now());
+    w.pass(1_000);
+    expect(w.player.audibleUntil()).toBeLessThan(w.now());
+  });
+
+  it('tells what waited once the audio runs, however it came to run, and nothing of what was muted', async () => {
+    const w = setup();
+    // Held by the system: resume does nothing, so only the next tick sees that it runs again.
+    w.context.state = 'interrupted';
+    w.player.enqueue('r1', w.piece(200));
+    w.context.state = 'running';
+    w.pass(100);
+    expect(w.references).toHaveLength(1);
+
+    let resume = (): void => undefined;
+    w.context.state = 'suspended';
+    w.context.resume = vi.fn(
+      () =>
+        new Promise<void>((resolved) => {
+          resume = () => {
+            w.context.state = 'running';
+            resolved();
+          };
+        }),
+    );
+    w.player.enqueue('r2', w.piece(200));
+    w.player.mute('r2');
+    resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.references).toHaveLength(1);
+  });
+
   it('schedules piece after piece, a little ahead, and says when the sound ends', () => {
     const w = setup();
     w.player.enqueue('r1', w.piece(200));
@@ -144,7 +202,7 @@ describe('playing a live answer', () => {
     w.pass(1_000);
     // An answer of which nothing came is muted: no new echo is waited for.
     w.player.mute('r2');
-    expect(w.player.audibleUntil()).toBe(until);
+    expect(w.player.audibleUntil()).toBeCloseTo(until, 6);
   });
 
   it('takes no more while too much waits to be played', () => {

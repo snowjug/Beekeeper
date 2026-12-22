@@ -562,6 +562,10 @@ describe('a request about programs that crash or freeze', () => {
     'why does acrobat keep freezing',
     'why does rundll32 keep crashing',
     'rundll32.exe keeps crashing',
+    // c-adv 100525 F6: a name of more than one word, or with a dot in it.
+    'Adobe Acrobat Reader keeps crashing',
+    'Paint.NET keeps crashing',
+    'LibreOffice Writer keeps freezing',
   ])('is for the doctor: %s', (text) => {
     expect(wantsCrashes(text)).toBe(true);
     expect(wantsDoctor(text)).toBe(true);
@@ -573,6 +577,9 @@ describe('a request about programs that crash or freeze', () => {
     'why does the shop keep closing early',
     'why does my car keep crashing',
     'the lake keeps freezing',
+    'our old car keeps crashing',
+    'my friend keeps freezing',
+    'the video meeting room keeps freezing',
     'sign up for the crash course in excel',
     'open chrome',
     'close the word document',

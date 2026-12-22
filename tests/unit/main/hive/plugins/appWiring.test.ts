@@ -12,7 +12,8 @@ const app = readFileSync(
 
 describe('app.ts', () => {
   it('reads the plug-ins of the data folder of the app, with the pins of its own file, and gives the Queen their tool', () => {
-    expect(app).toContain("files: createPluginFiles(join(paths.userData, 'plugins')),");
+    expect(app).toContain("const pluginsFolder = join(paths.userData, 'plugins');");
+    expect(app).toContain('files: createPluginFiles(pluginsFolder),');
     expect(app).toContain("filePath: join(paths.userData, 'plugin-pins.json'),");
     expect(app).toContain('parse: parsePinsFile,');
     expect(app).toContain(
@@ -20,6 +21,12 @@ describe('app.ts', () => {
     );
     expect(app).toContain('enabled: () => settings.get().ai.agentPlugins,');
     expect(app).toContain('pluginPins.flushSync();');
+  });
+
+  it('gives Settings the plug-ins of that folder, with the one native window of the app and the pins written before the page is told', () => {
+    expect(app).toContain(
+      'registerPluginHandlers({ router, store: pluginStore, folder: pluginsFolder, enabled: () => settings.get().ai.agentPlugins, confirm: workflows.confirmInSettings, saved: () => pluginPins.flush(),',
+    );
   });
 
   it('reads the folder when plug-ins are switched on, and stops what is under way when they are switched off', () => {

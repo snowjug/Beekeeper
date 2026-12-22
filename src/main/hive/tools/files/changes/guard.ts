@@ -45,7 +45,11 @@ export interface Places {
 }
 
 /** Whether a path is in a place that Guardian protects, by the name that it has and by where the protected places really are (a link can give one a second name). */
-async function isProtected(ops: FileOpsPort, places: Places, path: string): Promise<boolean> {
+export async function isProtected(
+  ops: Pick<FileOpsPort, 'realpath'>,
+  places: Pick<Places, 'protectedPaths'>,
+  path: string,
+): Promise<boolean> {
   const named = places.protectedPaths().filter((place) => win32.isAbsolute(place));
   if (named.some((place) => inside(place, path))) return true;
   for (const place of named) {
@@ -100,28 +104,11 @@ export function fileFolderStays(
 export type RootRefusal = 'protected' | 'not-local' | 'unreadable' | 'moved';
 
 /**
- * Whether a folder that files are sorted into, or one above it in the sorted folder, is hidden or only in the cloud (one that cannot be told of is taken so): a file that went into it would be
- * lost to sight, and listing it would fetch it. A folder that is not there yet is neither.
- */
-export async function hiddenOrInCloud(
-  ops: FileOpsPort,
-  root: string,
-  folder: string,
-): Promise<boolean> {
-  let path = root;
-  for (const part of win32.relative(root, folder).split('\\')) {
-    path = win32.join(path, part);
-    const found = await ops.facts(path);
-    if (found === null) return false;
-    if (found.hidden || found.placeholder) return true;
-  }
-  return false;
-}
-
-/**
  * Whether a folder of the folder that is changed is still a plain folder of it: each folder from the root inwards to it is a folder and no link (a junction put in the place of a folder
  * that files were sorted into would lead the engine to another place, one that Guardian protects included), and where it really is lies inside where the root really is, deeper than
- * the root itself, and not in a place that Guardian protects. `root` and `folder` are as the record has them, `rootReal` is where the root really is.
+ * the root itself, and not in a place that Guardian protects. `root` and `folder` are as the record has them, `rootReal` is where the root really is. With `inSight` none of them may be
+ * hidden or only in the cloud either: a file that went into one would be lost to sight, and making a folder in it would fetch it. That is looked at in the same walk, so that no look comes
+ * after the one that refuses a link.
  */
 export async function folderStaysInside(
   ops: FileOpsPort,
@@ -129,6 +116,7 @@ export async function folderStaysInside(
   root: string,
   rootReal: string,
   folder: string,
+  inSight = false,
 ): Promise<boolean> {
   if (!inside(root, folder) || samePath(root, folder)) return false;
   let path = root;
@@ -136,6 +124,7 @@ export async function folderStaysInside(
     path = win32.join(path, part);
     const found = await ops.facts(path);
     if (found === null || found.kind !== 'folder') return false;
+    if (inSight && (found.hidden || found.placeholder)) return false;
   }
   const real = await ops.realpath(folder);
   if (real === null || !inside(rootReal, real) || samePath(real, rootReal)) return false;

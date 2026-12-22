@@ -96,13 +96,14 @@ describe('when a notice is made', () => {
         state = noted(state, kind, now);
         said.push({ kind, at: now });
       }
-      for (const [index, one] of said.entries()) {
-        for (const earlier of said.slice(0, index)) {
-          expect(one.at - earlier.at).toBeGreaterThanOrEqual(DAY);
-          if (earlier.kind === one.kind) {
-            expect(one.at - earlier.at).toBeGreaterThanOrEqual(7 * DAY);
-          }
-        }
+      // The times only move on, so that the last notice and the last of its kind are the nearest ones: the others are farther.
+      let previous = -Infinity;
+      const lastOfKind = new Map<NoticeKind, number>();
+      for (const one of said) {
+        expect(one.at - previous).toBeGreaterThanOrEqual(DAY);
+        expect(one.at - (lastOfKind.get(one.kind) ?? -Infinity)).toBeGreaterThanOrEqual(7 * DAY);
+        previous = one.at;
+        lastOfKind.set(one.kind, one.at);
       }
     },
   );

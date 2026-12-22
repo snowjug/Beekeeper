@@ -77,7 +77,10 @@ export class SettingsController {
   /** How many things that a stop ends are under way for the pages now: Esc stops while there is one. */
   private stoppable = 0;
   private readonly stopKey = (event: KeyboardEvent): void => {
-    if (event.key === 'Escape' && !event.isComposing) this.stopEverything();
+    if (event.key !== 'Escape' || event.isComposing) return;
+    // Esc is taken here: it does not leave full screen as well (`useFullScreen`).
+    event.preventDefault();
+    this.stopEverything();
   };
 
   constructor(

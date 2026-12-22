@@ -1,6 +1,7 @@
 import { getEventListeners } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaceOutcome, WindowKey, WindowPlacerPort } from '@main/hive/tools/windows/ports';
+import { createWindowArranger } from '@main/hive/tools/windows/service';
 import type { KoffiLike } from '@main/system/win32';
 import {
   bindWin32Placer,
@@ -9,8 +10,10 @@ import {
   type Win32Placer,
   type WindowPlacerOptions,
 } from '@main/system/windowPlacer';
+import { isOffLimits } from '@shared/guardian/policy';
 import type { Rect } from '@shared/hive/tools/windows/types';
 import { FakeBarWindow } from '../../support/fakeBarWindow';
+import { FULL, listed } from '../hive/tools/windows/support';
 
 const barDisplay = {
   id: 1,
@@ -90,6 +93,8 @@ interface FakeWindow {
   exStyle?: number;
   /** The handle of the window that owns it (a dialog has its owner): absent, none. */
   owner?: number;
+  /** Its caption: absent, one that says nothing of it. */
+  title?: string;
   /** The least size that it takes: it is given more than it is asked for, when it is asked for less. */
   minWidth: number;
   minHeight: number;
@@ -520,6 +525,15 @@ class FakeDesktop implements Win32Placer {
     window.props ??= new Map();
     window.props.set(name.toString('utf16le'), data);
     return 1;
+  };
+
+  getWindowTextW = (handle: number, text: Buffer, max: number): number => {
+    this.enter('getWindowTextW');
+    const window = this.windows.get(handle);
+    if (window === undefined) return 0;
+    const written = (window.title ?? 'A window').slice(0, max - 1);
+    text.write(written, 0, 'utf16le');
+    return written.length;
   };
 
   removePropW = (handle: number, name: Buffer): number => {
@@ -2506,6 +2520,21 @@ describe('the placer of this PC', () => {
     expect(log).toEqual(['held', 'let go']);
   });
 
+  it('hands the rules that a caller carries on to the placer that it makes', async () => {
+    const { desktop } = scene();
+    const placer = createLazyWindowPlacer({
+      platform: 'win32',
+      load: () => Promise.resolve(koffiOf(desktop)),
+      sleep: desktop.sleep,
+    });
+    await placer.warm();
+    expect(await placer.place(KEY, { state: 'maximize' }, signal, () => false)).toEqual({
+      ok: false,
+      reason: 'blocked',
+    });
+    expect(desktop.shows).toEqual([]);
+  });
+
   it('is warmed by a call that waits for the module, once, and then tells the window in front at once', async () => {
     const { desktop } = scene();
     desktop.front = HANDLE;
@@ -2590,12 +2619,13 @@ describe('the placer of this PC', () => {
       ['user32.dll', 'intptr_t GetPropW(intptr_t hWnd, void *lpString)'],
       ['user32.dll', 'int SetPropW(intptr_t hWnd, void *lpString, intptr_t hData)'],
       ['user32.dll', 'intptr_t RemovePropW(intptr_t hWnd, void *lpString)'],
+      ['user32.dll', 'int GetWindowTextW(intptr_t hWnd, void *lpString, int nMaxCount)'],
       [
         'dwmapi.dll',
         'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
       ],
     ]);
-    expect(Object.keys(functions)).toHaveLength(16);
+    expect(Object.keys(functions)).toHaveLength(17);
   });
 });
 
@@ -2691,5 +2721,119 @@ describe('SetWindowPlacement through the asynchronous call of koffi', () => {
     expect(started).toHaveLength(4);
     for (const call of started.slice(1)) call.done(null, 1);
     await expect(Promise.all([...waiting.slice(1), again])).resolves.toEqual([1, 1, 1]);
+  });
+});
+
+describe('a rule that comes while a window is being moved (c-wire 115906 F1)', () => {
+  it('ends the move before the next call that changes the window: one that was restored is not put in its place', async () => {
+    const { desktop, placer } = scene({ window: { show: SW_SHOWMAXIMIZED } });
+    let allowed = true;
+    desktop.onWait = () => {
+      allowed = false;
+    };
+    expect(await placer.place(KEY, { rect: LEFT_HALF }, signal, () => allowed)).toEqual({
+      ok: false,
+      reason: 'blocked',
+    });
+    expect(desktop.shows).toEqual([SW_RESTORE]);
+    expect(desktop.positions).toEqual([]);
+  });
+
+  it('asks for no second restore of a window that comes back maximized', async () => {
+    const { desktop, placer } = scene({
+      window: { show: SW_SHOWMINIMIZED, flags: WPF_RESTORETOMAXIMIZED },
+    });
+    let allowed = true;
+    desktop.onWait = () => {
+      allowed = false;
+    };
+    expect(await placer.place(KEY, { state: 'restore' }, signal, () => allowed)).toEqual({
+      ok: false,
+      reason: 'blocked',
+    });
+    expect(desktop.shows).toEqual([SW_RESTORE]);
+  });
+
+  it('is asked through the arranging of windows of a task, which writes down what it had done so that it can be put back', async () => {
+    const { desktop, placer } = scene({ window: { show: SW_SHOWMAXIMIZED } });
+    const arranger = createWindowArranger({
+      probe: {
+        visible: () => Promise.resolve([listed(KEY.id, 'notepad.exe', undefined, { pid: PID })]),
+      },
+      placer,
+      monitors: () => [FULL],
+      policy: () => ({ enabled: true, readOnly: false }),
+      selfPid: 1,
+      now: () => 0,
+    });
+    let allowed = true;
+    desktop.onWait = () => {
+      allowed = false;
+    };
+    const outcome = await arranger.arrange(
+      {
+        operation: { kind: 'snap', where: 'left' },
+        subject: { kind: 'apps', names: ['notepad'], byProgram: true },
+      },
+      signal,
+      { mayTouch: () => allowed },
+    );
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [{ app: 'notepad', result: 'blocked' }],
+      undoable: true,
+    });
+    expect(desktop.positions).toEqual([]);
+    // What had been done by then, the restore, is put back by "put my windows back".
+    expect(await arranger.undo(signal)).toMatchObject({
+      ok: true,
+      windows: [{ result: 'restored' }],
+    });
+    expect((await placer.read(KEY))?.state).toBe('maximized');
+    arranger.dispose();
+  });
+
+  it('tells the caption of a window as it is, cut where the probe cuts it, and nothing that it cannot read', () => {
+    const { desktop, placer } = scene({ window: { title: 'x'.repeat(301) } });
+    expect(placer.titleOf(KEY)).toEqual({ title: 'x'.repeat(300), titleCut: true });
+    const window = desktop.windows.get(HANDLE);
+    Object.assign(window ?? {}, { title: '' });
+    expect(placer.titleOf(KEY)).toBeNull();
+    expect(placer.titleOf({ ...KEY, pid: PID + 1 })).toBeNull();
+  });
+
+  it('holds a rule for a title to the title that the window has when it is changed (c-adv 125109 F1)', async () => {
+    const { desktop, placer } = scene({
+      window: { show: SW_SHOWMAXIMIZED, title: 'Chrome - lunch' },
+    });
+    const arranger = createWindowArranger({
+      probe: {
+        visible: () =>
+          Promise.resolve([
+            listed(KEY.id, 'chrome.exe', undefined, { pid: PID, title: 'Chrome - lunch' }),
+          ]),
+      },
+      placer,
+      monitors: () => [FULL],
+      policy: () => ({ enabled: true, readOnly: false }),
+      selfPid: 1,
+      now: () => 0,
+    });
+    // The tab changes while the window is restored.
+    desktop.onWait = () => {
+      Object.assign(desktop.windows.get(HANDLE) ?? {}, { title: 'Chrome - payroll' });
+    };
+    const rules = [{ app: 'chrome', title: 'payroll', access: 'never' as const }];
+    const outcome = await arranger.arrange(
+      {
+        operation: { kind: 'snap', where: 'left' },
+        subject: { kind: 'apps', names: ['chrome'], byProgram: true },
+      },
+      signal,
+      { mayTouch: (window) => !isOffLimits({ appRules: rules }, window) },
+    );
+    expect(outcome).toMatchObject({ ok: true, windows: [{ result: 'blocked' }] });
+    expect(desktop.positions).toEqual([]);
+    arranger.dispose();
   });
 });

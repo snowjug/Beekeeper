@@ -1,5 +1,5 @@
 /**
- * GU-06: what of the pictures that the user takes is blacked out: the parts of the windows of programs that are never touched that no window above them covers. Electron's pictures are a fake.
+ * GU-06: what of the pictures that the user takes is blacked out: every window of a program that is never touched, whole, whatever lies over it. Electron's pictures are a fake.
  */
 import { describe, expect, it, vi } from 'vitest';
 import type { PixelRect } from '@shared/hive/drive';
@@ -44,38 +44,32 @@ describe('the parts of the windows that are never touched', () => {
     expect(excludedParts(windows, SCREEN, isVault)).toEqual([at(90, 40, 10, 10)]);
   });
 
-  it('leave out what a window above covers, which is not in the picture', () => {
-    const vault = win('vault.exe', at(10, 10, 40, 30));
-    const covered = [win('browser.exe', at(0, 0, 100, 50)), vault];
-    expect(excludedParts(covered, SCREEN, isVault)).toEqual([]);
+  it('are cut at every edge of the frame', () => {
+    const windows = [win('vault.exe', at(-5, -5, 20, 15)), win('vault.exe', at(95, 45, 30, 30))];
 
-    // A window over its middle leaves the four sides of it to be seen.
-    const middle = [win('notepad.exe', at(20, 20, 10, 10)), vault];
-    expect(excludedParts(middle, SCREEN, isVault)).toEqual([
-      at(10, 10, 40, 10),
-      at(10, 30, 40, 10),
-      at(10, 20, 10, 10),
-      at(30, 20, 20, 10),
-    ]);
-
-    // What is below it does not cover it.
-    const below = [vault, win('browser.exe', at(0, 0, 100, 50))];
-    expect(excludedParts(below, SCREEN, isVault)).toEqual([at(10, 10, 40, 30)]);
+    expect(excludedParts(windows, SCREEN, isVault)).toEqual([at(0, 0, 15, 10), at(95, 45, 5, 5)]);
   });
 
-  it('are not hidden by a window that may be see-through, nor by one of Beekeeper, which is hidden before the picture', () => {
-    const all = at(0, 0, 100, 50);
+  it('are painted whole, also where a window lies over them: it may be see-through, or gone before the picture is taken', () => {
     const vault = win('vault.exe', at(10, 10, 40, 30));
     for (const above of [
-      win('overlay.exe', all, { clickThrough: true }),
-      win('widget.exe', all, { topmost: true }),
-      win('beekeeper.exe', all, { own: true }),
+      win('browser.exe', at(0, 0, 100, 50)),
+      win('notepad.exe', at(20, 20, 10, 10)),
+      win('overlay.exe', at(0, 0, 100, 50), { clickThrough: true }),
+      win('widget.exe', at(0, 0, 100, 50), { topmost: true }),
+      win('beekeeper.exe', at(0, 0, 100, 50), { own: true }),
     ]) {
       expect(excludedParts([above, vault], SCREEN, isVault), above.app ?? '').toEqual([
         at(10, 10, 40, 30),
       ]);
     }
-    expect(excludedParts([win('vault.exe', all, { own: true })], SCREEN, isVault)).toEqual([]);
+  });
+
+  it('are of Beekeeper itself too, when the user excluded it: its Settings window is on the screen', () => {
+    const settings = win('beekeeper.exe', at(0, 0, 30, 20), { own: true });
+    expect(excludedParts([settings], SCREEN, (window) => window.app === 'beekeeper.exe')).toEqual([
+      at(0, 0, 30, 20),
+    ]);
   });
 });
 

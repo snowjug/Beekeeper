@@ -286,6 +286,7 @@ export function wantsDoctor(text: string): boolean {
     startupTroubleOf(flat) ||
     servicesTroubleOf(flat) ||
     crashTroubleOf(flat) ||
+    backgroundAskOf(flat) ||
     reportAskOf(flat)
   );
 }
@@ -429,8 +430,10 @@ const CRASHING =
   "(?:crash(?:es|ed|ing)?|freez(?:es|ing)|froze|frozen|(?:stops?|stopped|not|isn't) responding|hangs|hanging|hung|(?:keeps?|kept) closing|clos(?:es|ing) (?:by itself|on its own|suddenly|randomly|unexpectedly))";
 /** What only a program does, for one that is named by no word of the list. */
 const HARD_CRASH = '(?:crash(?:es|ing)?|freez(?:es|ing)|(?:stops?|stopping|not) responding)';
-/** One word that may be a program's name: not the machine, a part of it, another device, or a thing that is no program. */
-const ANY_PROGRAM = `(?!(?:${MACHINES}|windows|system|screen|monitor|mouse|keyboard|display|audio|sound|camera|webcam|microphone|phone|iphone|android|tablet|ipad|tv|television|printer|car|bus|train|plane|bike|motorcycle|truck|drone|boat|ship|market|economy|server|website|site|page|internet|wifi|network|router|modem|connection|it|this|that|he|she|they|you|we|everything|something|anything|friend|brother|sister|dad|mom|mum|guest|roommate|flatmate|cousin|kid|kids|baby|dog|cat|weather|lake|river|ground|water)\\b)[a-z][a-z0-9]{2,30}(?: exe)?`;
+/** A word that may be a word of a program's name: not the machine, a part of it, another device, a possessive, or a thing that is no program. */
+const NOT_A_PROGRAM = `${MACHINES}|windows|system|screen|monitor|mouse|keyboard|display|audio|sound|camera|webcam|microphone|phone|iphone|android|tablet|ipad|tv|television|printer|car|bus|train|plane|bike|motorcycle|truck|drone|boat|ship|market|economy|server|website|site|page|internet|wifi|network|router|modem|connection|it|this|that|he|she|they|you|we|our|your|his|her|their|everything|something|anything|friend|brother|sister|dad|mom|mum|guest|roommate|flatmate|cousin|kid|kids|baby|dog|cat|weather|lake|river|ground|water|room|meeting`;
+/** The name of a program that no list holds: up to three words ("Adobe Acrobat Reader", "Paint.NET" heard as two), and ".exe". */
+const ANY_PROGRAM = `(?!(?:${NOT_A_PROGRAM})\\b)[a-z][a-z0-9]{2,30}(?: (?!(?:${NOT_A_PROGRAM})\\b)[a-z0-9]{1,30}){0,2}(?: exe)?`;
 const CRASH_ASKS: readonly RegExp[] = [
   // "chrome keeps crashing", "my games are freezing", "word is not responding".
   new RegExp(
@@ -464,6 +467,27 @@ export function wantsCrashes(text: string): boolean {
 function crashTroubleOf(flat: string): boolean {
   if (ANOTHER_DEVICE.test(flat)) return false;
   return CRASH_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/** A request about what runs in the background (DO-07): which programs run without a window, or whether something odd is running. */
+const BACKGROUND_ASKS: readonly RegExp[] = [
+  // "what is running in the background", "which programs are running in the background", "what's going on in the background".
+  /\b(?:what(?:'s| is| are)?|which|show me|list|any) (?:(?:programs?|apps?|applications?|processes|tasks|things?|stuff|else) )?(?:(?:is|are) )?(?:running|going on) in the background\b/,
+  /\b(?:show|list|check|what are) (?:me )?(?:(?:my|the|all) )?background (?:processes|programs|apps|tasks)\b/,
+  /\bbackground (?:processes|programs|apps|tasks) (?:are )?(?:using|slowing|eating|taking)\b/,
+  // "is something odd running", "is anything suspicious running on my pc".
+  /\b(?:something|anything) (?:odd|weird|strange|suspicious|unusual|fishy|dodgy) (?:is )?running\b/,
+  /\bis (?:there )?(?:something|anything) (?:running|going on) (?:in the background|on (?:my|this) (?:pc|computer|laptop))\b/,
+];
+
+export function wantsBackground(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && backgroundAskOf(asked.flat);
+}
+
+function backgroundAskOf(flat: string): boolean {
+  if (ANOTHER_DEVICE.test(flat)) return false;
+  return BACKGROUND_ASKS.some((pattern) => pattern.test(flat));
 }
 
 /** A request to save what the doctor found (DO-15): "save a diagnostic report", "write a report of what you found". */

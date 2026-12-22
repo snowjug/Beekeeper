@@ -464,6 +464,20 @@ describe('Language models: testing a model', () => {
     h.stop();
   });
 
+  it('can be done for a model that a server on this PC passes on to the cloud, with no key', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(withProviders({ ...OLLAMA, model: 'gpt-oss:120b-cloud' }), {
+      'ai:testProvider': () => ({ ok: true, message: 'Connected.', latencyMs: 90 }),
+    });
+    const card = group('Ollama');
+    expect(within(card).getByText('In the cloud')).toBeInTheDocument();
+    expect(within(card).getByText(/^Only if your server asks for one\./)).toBeInTheDocument();
+    await user.click(within(card).getByRole('button', { name: 'Test connection' }));
+    expect(await within(card).findByText('Connected')).toBeInTheDocument();
+    expect(h.inputsOf('ai:testProvider')).toEqual([{ id: 'ollama' }]);
+    h.stop();
+  });
+
   it('can be done for a model on this PC that is on, and shows the result with its latency', async () => {
     const user = userEvent.setup();
     const { h } = await mount(withProviders(OLLAMA), {
