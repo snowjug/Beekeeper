@@ -52,7 +52,10 @@ function installed() {
     now: () => 0,
     sleep: () => Promise.resolve(),
     selfPid: 4242,
-    readShortcut: (path) => LEADS[path] ?? null,
+    readShortcut: (path) => {
+      const target = LEADS[path];
+      return target === undefined ? null : { target, args: '' };
+    },
   });
   const ports: OpenPorts = {
     findApps: (query, limit) => api.findApps(query, limit),
@@ -68,7 +71,7 @@ const SYSTEM32 = 'C:\\Windows\\System32';
 const POWERSHELL = `${SYSTEM32}\\WindowsPowerShell\\v1.0\\powershell.exe`;
 
 /** A PC whose Start menu has one shortcut, which leads to `target`; what is no program there opens in `opensWith`. */
-function withShortcut(name: string, target: string, opensWith: string) {
+function withShortcut(name: string, target: string, opensWith: string, args = '') {
   const spawned = vi.fn<SpawnDetachedFn>(() => Promise.resolve());
   const link = `${MENU}\\${name}.lnk`;
   const api = createAppsApi({
@@ -82,7 +85,7 @@ function withShortcut(name: string, target: string, opensWith: string) {
     now: () => 0,
     sleep: () => Promise.resolve(),
     selfPid: 4242,
-    readShortcut: (path) => (path === link ? target : null),
+    readShortcut: (path) => (path === link ? { target, args } : null),
     programForFile: () => Promise.resolve(opensWith),
   });
   const ports: OpenPorts = {
@@ -98,6 +101,184 @@ function withShortcut(name: string, target: string, opensWith: string) {
 /** What was started, as the launcher was told: the file that was run, and what it was given. */
 const startedWith = (spawned: ReturnType<typeof installed>['spawned']) =>
   spawned.mock.calls.map(([file, args]) => ({ file, args }));
+
+/** The ids of the windows that were moved. */
+const movedIn = (world: ReturnType<typeof workspacesWorld>): string[] =>
+  world.windows?.placer.placed.map((move) => move.id) ?? [];
+
+describe('a web app of a browser that is called after the browser, over the real list of apps', () => {
+  const PROXY = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome_proxy.exe';
+
+  it.each([
+    ['Chrome Remote Desktop', CHROME, ''],
+    ['Chrome Gmail', CHROME, '--profile-directory=Default --app=https://mail.google.com'],
+    ['Chrome Remote Desktop', PROXY, '--profile-directory=Default --app-id=abcdefgh'],
+  ])(
+    '"%s" (%s %s) is not opened for "chrome", nor kept for its windows, and is opened by its own name',
+    async (name, target, args) => {
+      const pc = withShortcut(name, target, 'chrome', args);
+      const world = workspacesWorld({
+        workspaces: [
+          workspace('Browser', [{ kind: 'app', app: 'chrome' }], 1),
+          workspace('Web', [{ kind: 'app', app: name }], 2),
+        ],
+        windows: [listed('1', 'chrome.exe', snapRect(FULL.work, 'left'))],
+      });
+      const byBrowser = await world.service.start(idOf(1), pc.ports, world.signal);
+      expect(byBrowser).toMatchObject({ ok: true, items: [{ result: 'not-found' }] });
+      const made = await world.service.capture('Reading', pc.ports, world.signal);
+      expect(made).toMatchObject({ ok: true, workspace: { items: [{ app: 'chrome' }] } });
+      expect(pc.spawned).not.toHaveBeenCalled();
+
+      const byName = await world.service.start(idOf(2), pc.ports, world.signal);
+      expect(byName).toMatchObject({ ok: true, items: [{ result: 'opened' }] });
+      expect(startedWith(pc.spawned)).toEqual([{ file: PATHS.explorer, args: [pc.link] }]);
+    },
+  );
+});
+
+describe('a shortcut that has become a document since the Start menu was looked at, over the real list of apps', () => {
+  it('is not opened for the program that it started before, not even by its own name, which is the name of that program', async () => {
+    const tool = 'C:\\Tools\\foo.exe';
+    const document = 'C:\\Users\\me\\Documents\\report.foo';
+    const where = { target: tool };
+    const spawned = vi.fn<SpawnDetachedFn>(() => Promise.resolve());
+    const api = createAppsApi({
+      runner: fakeRunner(() => []).runner,
+      exec: fakeExec().exec,
+      spawnDetached: spawned,
+      fs: createMemoryFs([`${MENU}\\Foo.lnk`, tool, document]),
+      env: ENV,
+      paths: PATHS,
+      logger: silentLogger,
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      selfPid: 4242,
+      readShortcut: () => ({ target: where.target, args: '' }),
+      programForFile: () => Promise.resolve('foo'),
+    });
+    const ports: OpenPorts = {
+      findApps: (query, limit) => api.findApps(query, limit),
+      findAppsByProgram: (program, limit) => api.findAppsByProgram(program, limit),
+      launchApp: (app, signal, lastLook) => api.launchApp(app, signal, lastLook),
+      openFile: () => Promise.resolve({ ok: true, value: true }),
+      openUrl: () => Promise.resolve(true),
+    };
+    expect(await ports.findAppsByProgram('foo', 8)).toHaveLength(1);
+    where.target = document;
+    const world = workspacesWorld({
+      workspaces: [workspace('Work', [{ kind: 'app', app: 'foo' }], 1)],
+    });
+    const started = await world.service.start(idOf(1), ports, world.signal);
+    expect(started).toMatchObject({ ok: true, items: [{ result: 'not-found' }] });
+    expect(spawned).not.toHaveBeenCalled();
+  });
+});
+
+describe('programs that a workspace cannot place a window of, over the real list of apps', () => {
+  const PWSH = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+
+  it.each(['cmd', 'Command Prompt', 'powershell', 'PowerShell 7 (x64)'])(
+    'opens "%s" and moves no window, whichever program draws the window of the shell',
+    async (app) => {
+      const pc = withShortcut('PowerShell 7 (x64)', PWSH, '', '-WorkingDirectory ~');
+      const world = workspacesWorld({
+        workspaces: [workspace('Shell', [{ kind: 'app', app, slot: 'left' }], 1)],
+        windows: ['conhost', 'windowsterminal', 'cmd', 'powershell', 'pwsh'].map((program, at) =>
+          listed(String(at + 1), `${program}.exe`),
+        ),
+      });
+      const started = await world.service.start(idOf(1), pc.ports, world.signal);
+      expect(started).toMatchObject({
+        ok: true,
+        items: [{ result: 'opened' }],
+        slots: [{ result: 'not-arranged' }],
+      });
+      expect(movedIn(world)).toEqual([]);
+      expect(world.sleeps).toEqual([]);
+    },
+  );
+
+  it('moves no window of "tool.exe" for a shortcut to " tool.exe", which is another file', async () => {
+    const pc = withShortcut('Research Tool', 'C:\\Programs\\ tool.exe', '');
+    const world = workspacesWorld({
+      workspaces: [workspace('Research', [{ kind: 'app', app: 'Research Tool', slot: 'left' }], 1)],
+      windows: [listed('1', 'tool.exe'), listed('2', ' tool.exe')],
+    });
+    const started = await world.service.start(idOf(1), pc.ports, world.signal);
+    expect(started).toMatchObject({
+      ok: true,
+      items: [{ result: 'opened' }],
+      slots: [{ result: 'not-arranged' }],
+    });
+    expect(movedIn(world)).toEqual([]);
+  });
+});
+
+describe('two programs whose files are "tool.exe" and "tool.exe.exe", over the real list of apps', () => {
+  const PROGRAMS = {
+    Tool: 'C:\\Tools\\tool.exe',
+    'Tool Plus': 'C:\\Tools\\tool.exe.exe',
+  } as const;
+
+  function pc() {
+    const links = new Map(
+      Object.entries(PROGRAMS).map(([name, target]) => [`${MENU}\\${name}.lnk`, target]),
+    );
+    const api = createAppsApi({
+      runner: fakeRunner(() => []).runner,
+      exec: fakeExec().exec,
+      spawnDetached: () => Promise.resolve(),
+      fs: createMemoryFs([...links.keys(), ...links.values()]),
+      env: ENV,
+      paths: PATHS,
+      logger: silentLogger,
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      selfPid: 4242,
+      readShortcut: (path) => {
+        const target = links.get(path);
+        return target === undefined ? null : { target, args: '' };
+      },
+    });
+    const ports: OpenPorts = {
+      findApps: (query, limit) => api.findApps(query, limit),
+      findAppsByProgram: (program, limit) => api.findAppsByProgram(program, limit),
+      launchApp: (app, signal, lastLook) => api.launchApp(app, signal, lastLook),
+      openFile: () => Promise.resolve({ ok: true, value: true }),
+      openUrl: () => Promise.resolve(true),
+    };
+    return ports;
+  }
+  const windows = () => [listed('1', 'tool.exe'), listed('2', 'tool.exe.exe')];
+
+  it.each([
+    ['Tool', '1'],
+    ['Tool Plus', '2'],
+  ])('moves only the window of the program that "%s" starts', async (app, id) => {
+    const world = workspacesWorld({
+      workspaces: [workspace('Work', [{ kind: 'app', app, slot: 'left' }], 1)],
+      windows: windows(),
+    });
+    const started = await world.service.start(idOf(1), pc(), world.signal);
+    expect(started).toMatchObject({ ok: true, slots: [{ result: 'placed' }] });
+    expect(movedIn(world)).toEqual([id]);
+  });
+
+  it('keeps a window of "tool.exe.exe" as the app that starts that file, and moves its window when it is started again', async () => {
+    const world = workspacesWorld({
+      windows: [listed('2', 'tool.exe.exe', snapRect(FULL.work, 'left'))],
+    });
+    const made = await world.service.capture('Work', pc(), world.signal);
+    expect(made).toMatchObject({ ok: true, workspace: { items: [{ app: 'Tool Plus' }] } });
+    if (!made.ok || world.windows === undefined) throw new Error('The workspace was not made.');
+    world.windows.screen.windows = windows();
+    world.windows.placer.add('1', { x: 20, y: 20, width: 700, height: 500 });
+    world.windows.placer.add('2', { x: 60, y: 60, width: 400, height: 500 });
+    await world.service.start(made.workspace.id, pc(), world.signal);
+    expect(movedIn(world)).toEqual(['2']);
+  });
+});
 
 describe('a shell that a workspace names, over the real list of apps', () => {
   it.each([
@@ -172,7 +353,7 @@ describe('the consoles of Windows, which all run in "mmc", over the real list of
       now: () => 0,
       sleep: () => Promise.resolve(),
       selfPid: 4242,
-      readShortcut: (path) => (path === link ? SERVICES : null),
+      readShortcut: (path) => (path === link ? { target: SERVICES, args: '' } : null),
       programForFile: () => Promise.resolve('mmc'),
     });
     const ports: OpenPorts = {

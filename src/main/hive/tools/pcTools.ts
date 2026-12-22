@@ -37,6 +37,7 @@ import {
   refusalCard as arrangeRefusalCard,
 } from './windows/present';
 import { lockedCard, refusalCard as workspaceRefusalCard } from './workspaces/present';
+import type { MayTouch } from './windows/service';
 
 /** What the model is shown of the list of workspaces, in characters: twenty of them, eight things each. */
 const LIST_CHARS = 4000;
@@ -58,6 +59,8 @@ export interface PcToolsDeps {
   focusActive: () => boolean;
   /** The programs that focus keeps minimized now (none while arranging windows is off): the question names them, and they are started for no others. */
   focusPrograms: () => readonly string[];
+  /** What a task may change now, by Guardian's rules for apps: the question held the programs to them, and this holds each window to them as they stand when it is changed. */
+  mayTouch: MayTouch;
 }
 
 const arrangeArgs = z
@@ -312,7 +315,7 @@ export function createPcTools(deps: PcToolsDeps): {
       }
       const held = ctx.holdEffect?.(ctx.signal);
       // The programs that were asked about, and no others: none while arranging windows is off, whatever is switched on later.
-      const outcome = focus.start({ durationMs, apps: programs });
+      const outcome = focus.start({ durationMs, apps: programs, mayTouch: deps.mayTouch });
       held?.release();
       if (!outcome.ok) return { cards: [startFailureCard(ctx, outcome.reason)], failed: true };
       return { cards: [startedCard(ctx, outcome.status, { restarted: false })] };
@@ -343,7 +346,10 @@ export function createPcTools(deps: PcToolsDeps): {
         const held = ctx.holdEffect?.(ctx.signal);
         let outcome: Awaited<ReturnType<typeof windows.arrange>>;
         try {
-          outcome = await windows.arrange(request, held?.signal ?? ctx.signal, { group });
+          outcome = await windows.arrange(request, held?.signal ?? ctx.signal, {
+            group,
+            mayTouch: deps.mayTouch,
+          });
         } finally {
           held?.release();
         }

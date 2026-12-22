@@ -7,24 +7,28 @@ const REMARK_PLUGINS = [remarkGfm];
 /**
  * Markdown for answer cards. Raw HTML is never rendered (react-markdown escapes it), images are
  * dropped (the CSP forbids remote images anyway) and links open in the default browser through the
- * main process after validation - navigation inside the window is blocked.
+ * main process after validation - navigation inside the window is blocked. With `inertLinks` a link
+ * is only its words.
  */
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, inertLinks = false }: { text: string; inertLinks?: boolean }) {
   const controller = useController();
 
   const components: Components = {
-    a: ({ href, children }) => (
-      <a
-        href={href}
-        className="text-accent-text underline decoration-accent-text/40 underline-offset-2 hover:decoration-accent-text"
-        onClick={(event) => {
-          event.preventDefault();
-          if (href) void controller.openUrl(href);
-        }}
-      >
-        {children}
-      </a>
-    ),
+    a: ({ href, children }) =>
+      inertLinks ? (
+        <span>{children}</span>
+      ) : (
+        <a
+          href={href}
+          className="text-accent-text underline decoration-accent-text/40 underline-offset-2 hover:decoration-accent-text"
+          onClick={(event) => {
+            event.preventDefault();
+            if (href) void controller.openUrl(href);
+          }}
+        >
+          {children}
+        </a>
+      ),
     img: () => null,
     p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
     ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5">{children}</ul>,

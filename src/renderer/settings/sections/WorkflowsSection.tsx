@@ -8,10 +8,12 @@ import { pluralize } from '../lib/format';
 import { patchOf } from '../lib/patch';
 import {
   changeRefusalWords,
+  DRAFT_REFUSAL_WORDS,
   droppedWords,
   EXPORT_REFUSAL_WORDS,
   IMPORT_KEPT_WORDS,
   IMPORT_REFUSAL_WORDS,
+  PHRASE_REFUSAL_WORDS,
   RUN_REFUSAL_WORDS,
   STORE_STATE_WORDS,
   UNDO_REFUSAL_WORDS,
@@ -21,6 +23,7 @@ import {
 } from '../lib/workflows';
 import { InlineNotice, type NoticeTone } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
+import { DraftForm } from './workflows/DraftForm';
 import { WorkflowHistory } from './workflows/WorkflowHistory';
 import { WorkflowRow, type Said } from './workflows/WorkflowRow';
 
@@ -71,7 +74,7 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
   const [waitingFor, setWaitingFor] = useState<WorkflowChange | null>(null);
   /** The windows of Windows of an import are open (the one in which the file is named, and the one that confirms it). */
   const [importing, setImporting] = useState(false);
-  /** What the last import came to, beside the button that imports: a file that was refused is no workflow's, so it is not told under one. */
+  /** What the last import or draft came to, beside the buttons that add a workflow: a file that was refused is no workflow's, so it is not told under one. */
   const [imported, setImported] = useState<{ tone: NoticeTone; text: string } | null>(null);
   const deletes = useRef(new Map<string, HTMLButtonElement>());
   const deleteAll = useRef<HTMLButtonElement | null>(null);
@@ -180,6 +183,66 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
       .invoke('guardian:stop')
       .catch((error: unknown) => controller.report('guardian:stop', error));
   }, [controller]);
+
+  /** Gives a workflow its voice command, or takes it away, and says why when it could not. */
+  const setPhrase = useCallback(
+    async (item: WorkflowItem, phrase: string | null): Promise<boolean> => {
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:setPhrase', {
+          id: item.id,
+          phrase,
+        });
+        if (!answer.ok) {
+          setSaid({ key: item.id, text: PHRASE_REFUSAL_WORDS[answer.reason], tone: 'warning' });
+          return false;
+        }
+        setSaid({
+          key: item.id,
+          text:
+            phrase === null ? 'The voice command was taken away.' : 'The voice command was saved.',
+          tone: 'success',
+        });
+        return true;
+      } catch (error) {
+        controller.report('workflows:setPhrase', error);
+        setSaid({ key: item.id, text: PHRASE_REFUSAL_WORDS.unavailable, tone: 'warning' });
+        return false;
+      }
+    },
+    [controller],
+  );
+
+  /**
+   * Asks a model for a workflow from what the user wrote (LE-05): its steps are shown to them in a window of Windows, which is what keeps it. Resolves to whether one was kept.
+   */
+  const draftOne = useCallback(
+    async (description: string): Promise<boolean> => {
+      setBusy(true);
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:draft', { description });
+        if (answer.ok) {
+          setImported({ tone: 'success', text: IMPORT_KEPT_WORDS[answer.kept] });
+          return true;
+        }
+        const words =
+          answer.message === undefined
+            ? DRAFT_REFUSAL_WORDS[answer.reason]
+            : `${answer.message} Nothing was kept.`;
+        if (words !== null) setImported({ tone: 'warning', text: words });
+      } catch (error) {
+        controller.report('workflows:draft', error);
+        setImported({ tone: 'warning', text: DRAFT_REFUSAL_WORDS.unavailable ?? '' });
+      } finally {
+        setBusy(false);
+      }
+      return false;
+    },
+    [controller],
+  );
 
   /** Brings in a file that the user names in a window of Windows, and keeps it as a workflow when the user confirms every step in another: the page sends and learns nothing of the file. */
   const importOne = useCallback(async (): Promise<void> => {
@@ -321,7 +384,7 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
   }
 
   // Nothing is asked while another thing is, and nothing is changed in a private session: the controls are off then, and the page says why where it can.
-  const blocked = busy || view.confirming || view.private;
+  const blocked = busy || view.confirming || view.private || view.drafting;
   // The history is shown when it is on, when it holds runs, and when its file is not what it should be: a history that is off and empty has nothing to say.
   const { history } = view;
   const historyHolds = history.total > 0 || history.state !== 'ready' || history.dropped > 0;
@@ -385,6 +448,14 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
         </InlineNotice>
       ) : null}
       {view.state === 'ready' && enabled ? (
+        <DraftForm
+          drafting={view.drafting}
+          disabled={blocked}
+          onDraft={draftOne}
+          onStop={stopEverything}
+        />
+      ) : null}
+      {view.state === 'ready' && enabled ? (
         <div className="flex items-center gap-3">
           <p className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
             A workflow can be taken to another PC as a file. A file that you bring in is not
@@ -443,7 +514,7 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
                 key={item.id}
                 item={item}
                 now={now}
-                busy={busy || view.confirming}
+                busy={busy || view.confirming || view.drafting}
                 private={view.private}
                 runnable={enabled}
                 said={said?.key === item.id ? said : null}
@@ -452,6 +523,7 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
                 onUndo={undoOne}
                 onStop={stopEverything}
                 onDelete={deleteOne}
+                onPhrase={setPhrase}
                 deleteRef={(node) => {
                   if (node === null) deletes.current.delete(item.id);
                   else deletes.current.set(item.id, node);

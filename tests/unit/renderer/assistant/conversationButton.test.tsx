@@ -113,6 +113,30 @@ describe('the conversation button of the bar', () => {
     expect(screen.getByText('Hi.')).toBeInTheDocument();
   });
 
+  it('keeps a long live answer in a box of its own that follows the newest words, so that the controls stay on the screen (c-ui 080921 F1)', () => {
+    bar();
+    const say = (words: string): void =>
+      act(() => useAssistantStore.getState().setLive({ state: 'on', host: 'x.example', words }));
+    say('First.');
+    const box = screen.getByRole('group', { name: 'Live conversation' });
+    expect(box).toHaveClass('overflow-y-auto');
+    expect(box.className).toMatch(/\bmax-h-/);
+    expect(box).toHaveAttribute('tabindex', '0');
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => 900 });
+    Object.defineProperty(box, 'clientHeight', { configurable: true, get: () => 144 });
+    say('long '.repeat(800));
+    expect(box.scrollTop).toBe(900);
+    // Scrolled up to read it from the start: the newest words do not pull it down again.
+    box.scrollTop = 0;
+    fireEvent.scroll(box);
+    say('long '.repeat(801));
+    expect(box.scrollTop).toBe(0);
+    box.scrollTop = 750;
+    fireEvent.scroll(box);
+    say('long '.repeat(802));
+    expect(box.scrollTop).toBe(900);
+  });
+
   it('leaves the field to what is going on: the microphone that is open, and a request that is being worked on', () => {
     bar();
     act(() => useAssistantStore.getState().setConversation(true));

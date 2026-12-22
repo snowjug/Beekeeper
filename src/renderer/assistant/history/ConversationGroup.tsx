@@ -50,7 +50,7 @@ export function ConversationGroup({
   return (
     <li className="mb-2">
       {all > 1 ? (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-1 text-[12px] text-fg-faint">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-1 text-[12px] text-fg-muted">
           <span>{rangeOf(conversation.from, conversation.to)}</span>
           <span aria-hidden="true">·</span>
           <span>{conversationWords(shown, all)}</span>

@@ -152,6 +152,11 @@ export class DictationController implements DictationFeature {
       return { ok: false, message };
     }
     if (this.stale(session)) return { ok: false, message: 'Cancelled.' };
+    // Switched off while it was being transcribed: nothing of it is written (GU-01).
+    if (!this.deps.settings().voice.microphoneAllowed) {
+      this.cancel('mic-off');
+      return { ok: false, message: 'Cancelled.' };
+    }
 
     const text = postProcess(heard.text, {
       spokenPunctuation: settings.dictation.spokenPunctuation,
@@ -187,8 +192,6 @@ export class DictationController implements DictationFeature {
     const session = this.session;
     if (!session || session.ended) return;
     if (this.state === 'typing' || this.state === 'idle' || this.state === 'finishing') return;
-    // What was recorded before the microphone was switched off is still written: only an open microphone is given up.
-    if (reason === 'mic-off' && this.state === 'transcribing') return;
     this.deps.logger.info(`Dictation cancelled (${listed(reason, CANCEL_REASONS)})`);
     this.end(session);
     this.deps.pill.stop(false);

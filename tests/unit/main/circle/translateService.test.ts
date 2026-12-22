@@ -116,13 +116,14 @@ describe('AiService.translate', () => {
   it('stops a model that writes far more than a translation needs', async () => {
     const after = vi.fn();
     const { ai, asked } = aiWith(async function* () {
+      await Promise.resolve();
       yield provider(LOCAL);
       yield text('x'.repeat(MAX_REPLY_CHARS + 1));
       after();
     });
     await expect(ai.translate(pieces, 'es', live())).resolves.toEqual({
       ok: false,
-      message: expect.stringContaining('far more'),
+      message: expect.stringContaining('far more') as string,
     });
     expect(asked[0]?.signal.aborted).toBe(true);
     expect(after).not.toHaveBeenCalled();
@@ -131,6 +132,7 @@ describe('AiService.translate', () => {
   it('is stopped when the user stops it', async () => {
     const stop = new AbortController();
     const { ai, asked } = aiWith(async function* (signal) {
+      await Promise.resolve();
       yield provider(LOCAL);
       stop.abort();
       if (signal.aborted) throw new AiError('aborted', 'cancelled');
@@ -151,7 +153,7 @@ describe('AiService.translate', () => {
     const { ai } = aiWith(events(provider(LOCAL), text(reply), done(reason)));
     await expect(ai.translate(pieces, 'es', live())).resolves.toEqual({
       ok: false,
-      message: expect.stringContaining(words),
+      message: expect.stringContaining(words) as string,
     });
   });
 
@@ -322,7 +324,10 @@ describe('CircleService.translate', () => {
     const { service, asked } = circle();
     await expect(
       service.translate('session-translate', ['Password: hunter2!x9'], 'es'),
-    ).resolves.toEqual({ ok: false, message: expect.stringContaining('nothing was sent') });
+    ).resolves.toEqual({
+      ok: false,
+      message: expect.stringContaining('nothing was sent') as string,
+    });
     expect(asked).not.toHaveBeenCalled();
   });
 

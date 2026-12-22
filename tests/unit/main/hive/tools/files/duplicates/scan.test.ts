@@ -149,6 +149,14 @@ describe('the files that a search for copies looks at', () => {
     expect(listed).toEqual([DOWNLOADS]);
   });
 
+  it('list the folder that was asked for though it is marked hidden, and still leave what is hidden in it', async () => {
+    const ops = disk('a.pdf', 'Sub\\b.pdf', 'Secret\\s.pdf');
+    ops.hiddenFolders.add(ops.key(DOWNLOADS));
+    ops.hiddenFolders.add(ops.key(`${DOWNLOADS}\\Secret`));
+    ops.file(`${DOWNLOADS}\\c.pdf`, KB, OLD, { hidden: true });
+    expect(await scan(ops)).toMatchObject({ names: ['a.pdf', 'Sub\\b.pdf'], left: { hidden: 2 } });
+  });
+
   it('look again right before a folder is listed whether it is only in the cloud or hidden since it was found', async () => {
     const changed = async (flag: 'cloudFolders' | 'hiddenFolders') => {
       const ops = disk('Sub\\a.pdf', 'z.pdf');

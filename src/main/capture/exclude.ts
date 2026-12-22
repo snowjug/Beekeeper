@@ -1,7 +1,7 @@
 /**
- * What of a picture that the user takes (Circle to Search, Capture Studio, "take a screenshot") is blacked out while Settings > Guardian says to (GU-06): the parts of it that show a window of a
- * program that is never touched (the built-in list and the user's), or of a program that cannot be named. What another window covers is not in the picture, and is not painted. Tasks are held to a
- * stricter rule (`hive/drive/tools.ts`: the whole picture is dropped).
+ * What of a picture that the user takes (Circle to Search, Capture Studio, "take a screenshot") is blacked out while Settings > Guardian says to (GU-06): where a window of a program that is never
+ * touched (the built-in list and the user's), or of a program that cannot be named, is inside it. The whole of each such window is painted, also where another window lies over it: a window can be
+ * see-through in ways that Windows does not tell, and one that lies over it can go while the picture is taken. Tasks are held to a stricter rule (`hive/drive/tools.ts`: the whole picture is dropped).
  */
 import { nativeImage, type NativeImage } from 'electron';
 import type { PixelRect } from '@shared/hive/drive';
@@ -29,51 +29,27 @@ export interface Picture {
   height: number;
 }
 
-/** `part` without what `cover` lies over: at most four rectangles that do not overlap. */
-function without(part: PixelRect, cover: PixelRect): PixelRect[] {
-  if (!overlaps(part, cover)) return [part];
-  const left = Math.max(part.x, cover.x);
-  const right = Math.min(part.x + part.width, cover.x + cover.width);
-  const top = Math.max(part.y, cover.y);
-  const bottom = Math.min(part.y + part.height, cover.y + cover.height);
-  return [
-    { x: part.x, y: part.y, width: part.width, height: top - part.y },
-    { x: part.x, y: bottom, width: part.width, height: part.y + part.height - bottom },
-    { x: part.x, y: top, width: left - part.x, height: bottom - top },
-    { x: right, y: top, width: part.x + part.width - right, height: bottom - top },
-  ].filter((rect) => rect.width > 0 && rect.height > 0);
-}
-
 /**
- * The parts of the excluded windows that are seen inside the frame, in the pixels of the screen. Beekeeper's own windows are hidden before a picture is taken, so that they neither cover nor are
- * painted; a window that lets clicks through or stays on top of all may be see-through (an overlay), so it is not taken to cover what is below it.
+ * The excluded windows as far as they are inside the frame, in the pixels of the screen. Beekeeper's own windows are held to the same rules: the bar and the glow are taken off the screen before a
+ * picture, and what is left of it (Settings, a pinned screenshot) is painted when the user excluded Beekeeper.
  */
 export function excludedParts(
   windows: readonly ProbedWindow[],
   frame: PixelRect,
   excluded: (window: ProbedWindow) => boolean,
 ): PixelRect[] {
-  const covers: PixelRect[] = [];
-  const parts: PixelRect[] = [];
-  for (const window of windows) {
-    if (window.own) continue;
-    if (overlaps(window.bounds, frame) && excluded(window)) {
-      const x = Math.max(window.bounds.x, frame.x);
-      const y = Math.max(window.bounds.y, frame.y);
-      let seen: PixelRect[] = [
-        {
-          x,
-          y,
-          width: Math.min(window.bounds.x + window.bounds.width, frame.x + frame.width) - x,
-          height: Math.min(window.bounds.y + window.bounds.height, frame.y + frame.height) - y,
-        },
-      ];
-      for (const cover of covers) seen = seen.flatMap((part) => without(part, cover));
-      parts.push(...seen);
-    }
-    if (window.clickThrough !== true && window.topmost !== true) covers.push(window.bounds);
-  }
-  return parts;
+  return windows
+    .filter((window) => overlaps(window.bounds, frame) && excluded(window))
+    .map(({ bounds }) => {
+      const x = Math.max(bounds.x, frame.x);
+      const y = Math.max(bounds.y, frame.y);
+      return {
+        x,
+        y,
+        width: Math.min(bounds.x + bounds.width, frame.x + frame.width) - x,
+        height: Math.min(bounds.y + bounds.height, frame.y + frame.height) - y,
+      };
+    });
 }
 
 /** The parts as pixels of the picture, which can be of another size than the frame of the display, rounded outwards. */

@@ -6,6 +6,12 @@ import type {
   RepairOutcome,
   StartFreshOutcome,
 } from '@shared/hive/workflowStore';
+import { StoreLockedError } from '@shared/storeLocked';
+import type { ChatRequest, FinishReason } from '@main/ai/chat';
+import type { RunOptions } from '@main/ai/chatRunner';
+import { AiError } from '@main/ai/errors';
+import type { DraftModel } from '@main/workflows/draft';
+import { emptyPhraseFile, type PhraseDocument } from '@main/workflows/phrases';
 import {
   WorkflowWriteError,
   type StoredWorkflow,
@@ -113,6 +119,61 @@ export function gate(): Gate {
     open = resolve;
   });
   return { promise, open };
+}
+
+/** The document of the phrases, in memory, which can be held by a program as the file of it can (it then reads as empty, as a `JsonStore` does, and takes no change), and whose writes can fail to reach the disk. */
+export function fakePhrases() {
+  const held = { file: emptyPhraseFile(), locked: false, unsaved: false };
+  const document: PhraseDocument = {
+    get: () => (held.locked ? emptyPhraseFile() : held.file),
+    update: (mutate) => {
+      if (held.locked) throw new StoreLockedError();
+      const result = mutate(held.file);
+      if (result !== undefined) held.file = result;
+      return held.file;
+    },
+    isReady: () => !held.locked,
+    flush: () => Promise.resolve(!held.unsaved),
+  };
+  return Object.assign(held, { document });
+}
+
+/** A model that answers a request for a draft (LE-05) with the calls that the test sets, after the gate when there is one; a request that is ended is ended as the runner ends one. */
+export function fakeModel() {
+  const held = {
+    available: true,
+    calls: [] as Array<{ name: string; args: unknown }>,
+    fails: null as Error | null,
+    wait: null as Promise<void> | null,
+    /** A model that goes on to answer a request that was ended. */
+    deaf: false,
+    /** Why the model says that it stopped. */
+    finish: 'tool-calls' as FinishReason,
+    /** What happens when the model is asked, before it answers. */
+    asked: () => undefined as void,
+    requests: [] as Array<{ request: ChatRequest; signal: AbortSignal; options?: RunOptions }>,
+  };
+  const port: DraftModel = {
+    isAvailable: () => held.available,
+    async *run(request, signal, options) {
+      held.requests.push({ request, signal, ...(options === undefined ? {} : { options }) });
+      held.asked();
+      if (held.wait !== null) {
+        const ended = new Promise<void>((resolve) =>
+          signal.addEventListener('abort', () => resolve(), { once: true }),
+        );
+        await (held.deaf ? held.wait : Promise.race([held.wait, ended]));
+      }
+      if (signal.aborted && !held.deaf) throw new AiError('aborted', 'Cancelled.');
+      if (held.fails !== null) throw held.fails;
+      for (const [at, call] of held.calls.entries()) {
+        const args = JSON.stringify(call.args);
+        yield { type: 'tool-call', call: { id: `c${at}`, name: call.name, arguments: args } };
+      }
+      yield { type: 'done', reason: held.finish };
+    },
+  };
+  return Object.assign(held, { port });
 }
 
 /** What the next write of a file does: it puts the file in place, fails before that, fails after it, or waits to be let go on. */

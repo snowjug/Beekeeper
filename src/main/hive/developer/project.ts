@@ -60,6 +60,9 @@ export const DEFAULT_PROJECT_LIMITS: ProjectLimits = {
   searchMs: 5_000,
 };
 
+/** The most links that are followed on the way to a protected place or to the profile: more are taken to go round. */
+const MAX_LINKS = 8;
+
 export type ProjectReason =
   | 'folder-name'
   | 'not-local'
@@ -207,6 +210,18 @@ function cutLine(line: string, most: number): string {
   return `${line.slice(0, end)}\u2026`;
 }
 
+/** Where in a line the place `lowered` of its lower case is: a letter may be longer in lower case (the Turkish capital İ). */
+function placeInLine(line: string, lowered: number): number {
+  let at = 0;
+  let low = 0;
+  for (const letter of line) {
+    if (low >= lowered) break;
+    low += letter.toLowerCase().length;
+    at += letter.length;
+  }
+  return at;
+}
+
 /** The part of a long line that holds what was found. */
 function around(line: string, at: number, most: number): string {
   if (line.length <= most) return line;
@@ -240,23 +255,63 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
   const touches = (places: readonly string[], folder: string): boolean =>
     places.some((place) => inside(place, folder) || inside(folder, place));
 
-  /** Where the places that agents are kept out of really are: one that is a link leads to a place that is kept out too. A place that is not there has none. */
-  const reallyProtected = async (): Promise<string[]> => {
-    const found = await Promise.all(
-      deps.protectedRoots().map((place) => disk.realpath(place).catch(() => null)),
-    );
-    return found.filter((place): place is string => place !== null);
+  /** Whether a path is on a drive of this PC: one on a share, or on a drive that is not, is not looked into. */
+  const onThisPc = async (path: string): Promise<boolean> => {
+    const { root } = paths.parse(path);
+    return !root.startsWith('\\\\') && (await deps.drives.kindOf(root)) === 'local';
   };
 
-  /** Where the profile really is: a profile that was moved is a link to another place. Where that cannot be told, no folder is taken. */
-  const reallyProfile = async (): Promise<string | undefined> => {
-    const profile = deps.profile();
-    if (profile === undefined || profile === '') return undefined;
-    try {
-      return await disk.realpath(profile);
-    } catch {
-      return refuse('unreadable');
+  /** The first link on the way to a path, and what is after it; null when there is none, or nothing is there. */
+  const firstLink = async (
+    path: string,
+  ): Promise<{ at: string; target: string; rest: string[] } | null | 'missing'> => {
+    let at = paths.parse(path).root;
+    const names = path
+      .slice(at.length)
+      .split(paths.sep)
+      .filter((name) => name !== '');
+    for (const [index, name] of names.entries()) {
+      at = paths.join(at, name);
+      let target: string | null | undefined;
+      try {
+        target = await disk.linkTarget(at);
+      } catch {
+        return refuse('unreadable');
+      }
+      if (target === undefined) return 'missing';
+      if (target !== null) return { at, target, rest: names.slice(index + 1) };
     }
+    return null;
+  };
+
+  /**
+   * The places that a place stands for: itself, and where the links on the way to it lead (a folder that was moved, or redirected to a share). The links are read and never opened, as opening one
+   * that leads to a share makes Windows contact that server and sign in to it. `there`: whether the place must be found (the profile).
+   */
+  const standsFor = async (place: string, there = false): Promise<string[]> => {
+    const places = [place];
+    let path = place;
+    for (let links = 0; links <= MAX_LINKS; links += 1) {
+      if (!(await onThisPc(path))) return places;
+      const link = await firstLink(path);
+      if (link === null) return places;
+      if (link === 'missing') return there ? refuse('unreadable') : places;
+      // As Windows may write it, with the prefix of its own namespace.
+      const target = link.target.replace(/^\\\?\?\\UNC\\/i, '\\\\').replace(/^\\\?\?\\/, '');
+      path = paths.join(paths.resolve(paths.dirname(link.at), target), ...link.rest);
+      places.push(path);
+    }
+    return refuse('unreadable');
+  };
+
+  /** Where the places that agents are kept out of are: one that is a link leads to a place that is kept out too. */
+  const reallyProtected = async (): Promise<string[]> =>
+    (await Promise.all(deps.protectedRoots().map((place) => standsFor(place)))).flat();
+
+  /** Where the profile is: a profile that was moved is a link to another place. Where that cannot be told, no folder is taken. */
+  const reallyProfile = async (): Promise<string[]> => {
+    const profile = deps.profile();
+    return profile === undefined || profile === '' ? [] : standsFor(profile, true);
   };
 
   /**
@@ -288,6 +343,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
       if (last === null) refuse('missing');
       else if (last.kind === 'link') refuse('link');
       else if (last.kind !== 'folder') refuse('not-a-folder');
+      else if (last.hidden) refuse('hidden');
       else if (last.placeholder) refuse('not-here');
     }
     let real: string;
@@ -299,8 +355,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     // It leads where it says, or not at all: a junction that was put on the way since it was looked at, or a drive that stands for another folder, would lead elsewhere.
     if (real.toLowerCase() !== root.toLowerCase()) refuse('link');
     if (touches(await reallyProtected(), root)) refuse('protected');
-    const profile = await reallyProfile();
-    if (profile !== undefined && inside(root, profile)) refuse('too-broad');
+    if ((await reallyProfile()).some((profile) => inside(root, profile))) refuse('too-broad');
     return { root, real, facts: last ?? refuse('not-a-folder') };
   }
 
@@ -340,17 +395,25 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     return file.size > limits.fileBytes ? 'too-large' : null;
   };
 
-  /** Reads all of a file that was opened, no further than the bound. */
-  async function readAll(file: ProjectFile, check: Check): Promise<Uint8Array> {
+  /** Reads all of a file that was opened, no further than the bound and than `left` of what the whole of the reading may take; `took` is told of every piece that was read. */
+  async function readAll(
+    file: ProjectFile,
+    check: Check,
+    left = limits.fileBytes,
+    took: (count: number) => void = () => undefined,
+  ): Promise<Uint8Array> {
+    const most = Math.min(limits.fileBytes, left);
     const pieces: Uint8Array[] = [];
     let total = 0;
     for (;;) {
       check();
-      const buffer = new Uint8Array(64 * 1024);
+      // One byte more than may be kept, so that a file that is longer is known to be.
+      const buffer = new Uint8Array(Math.min(64 * 1024, most - total + 1));
       const count = await file.read(buffer, total);
       if (count === 0) break;
       total += count;
-      if (total > limits.fileBytes) refuse('too-large');
+      took(count);
+      if (total > most) refuse('too-large');
       pieces.push(buffer.subarray(0, count));
     }
     return Buffer.concat(pieces);
@@ -365,6 +428,8 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     names: string[],
     found: { path: string; facts: Facts },
     check: Check,
+    left?: number,
+    took?: (count: number) => void,
   ): Promise<Uint8Array> {
     // Every way to the bytes of a file comes through here: a file of secrets is not read, however it was asked for.
     if (isSecretName(names[names.length - 1] ?? '')) refuse('secret');
@@ -402,7 +467,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         }
         refuse('changed');
       }
-      return await readAll(file, check);
+      return await readAll(file, check, left, took);
     } finally {
       await file.close().catch(() => undefined);
     }
@@ -636,10 +701,18 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
             return;
           }
           budget.files += 1;
-          budget.bytes += file.size;
           let text: string | null;
           try {
-            text = decode(await bytesOf(project, names, { path, facts: file }, check));
+            text = decode(
+              await bytesOf(
+                project,
+                names,
+                { path, facts: file },
+                check,
+                limits.bytes - budget.bytes,
+                (count) => (budget.bytes += count),
+              ),
+            );
           } catch (error) {
             if (
               aimed ||
@@ -647,6 +720,12 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
                 (error.reason === 'stopped' || error.reason === 'timeout'))
             ) {
               throw error;
+            }
+            // One that grew past what may still be read ends the search.
+            if (budget.bytes > limits.bytes) {
+              full = true;
+              more = true;
+              return;
             }
             unread += 1;
             return;
@@ -669,7 +748,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
               return;
             }
             here += 1;
-            const found = around(line, where, limits.line);
+            const found = around(line, placeInLine(line, where), limits.line);
             // As much as the model can be shown: each match is told as "path:line: text".
             shownChars += relative(names).length + String(index + 1).length + found.length + 4;
             if (shownChars > limits.chars) {

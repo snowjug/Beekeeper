@@ -81,6 +81,7 @@ describe('installSecurity', () => {
   let request: PermissionRequest;
   let check: PermissionCheck;
   let microphone = true;
+  let records = true;
   const granted = vi.fn((_contentsId: number) => undefined);
 
   function install(dev = false): void {
@@ -89,12 +90,14 @@ describe('installSecurity', () => {
     electron.state.headers = undefined;
     electron.state.created = undefined;
     microphone = true;
+    records = true;
     granted.mockClear();
     installSecurity({
       dev,
       devOrigin: dev ? DEV_ORIGIN : null,
       logger,
       microphoneAllowed: () => microphone,
+      mayRecord: () => records,
       microphoneGranted: granted,
     });
     request = electron.state.request as PermissionRequest;
@@ -154,6 +157,13 @@ describe('installSecurity', () => {
     microphone = true;
     expect(ask('media', page, ['audio'])).toBe(true);
     expect(check(null, 'media', 'beekeeper://app')).toBe(true);
+  });
+
+  // c-cor 103108 F1: only a page of a window that records is given it.
+  it('gives no microphone to a page that does not record', () => {
+    records = false;
+    expect(ask('media', 'beekeeper://app/assistant/index.html', ['audio'])).toBe(false);
+    expect(granted).not.toHaveBeenCalled();
   });
 
   // GU-01: whoever is given the microphone is remembered, so that it can be taken back.

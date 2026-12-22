@@ -153,4 +153,20 @@ describe('app.ts puts the workflows in', () => {
       cancel: '() => workflows.stopped()',
     });
   });
+
+  it('gives them the file of the phrases in the folder of the user data, asks the assistant whether words are its own, and asks them, from the assistant, whether words are a phrase', () => {
+    const [deps] = givenTo('createWorkflows');
+    expect(deps?.phrases).toBe('phrasesStore');
+    expect(deps?.reads).toBe('(words) => assistantService.readsAsRequest(words)');
+    expect(givenTo('JsonStore').map((store) => store.filePath)).toContain(
+      "join(paths.userData, 'workflow-phrases.json')",
+    );
+    const [assistant] = givenTo('AssistantService');
+    expect(assistant?.workflowPhrase).toContain('workflows.askByPhrase(said)');
+    expect(assistant?.workflowPhrase).toContain('phraseResult(ask,');
+    // The bar stays up under the window that the phrase opens.
+    expect(assistant?.workflowPhrase).toContain(
+      'if (ask.refusal === null) assistant.setPinned(true);',
+    );
+  });
 });

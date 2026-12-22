@@ -165,7 +165,7 @@ export const clipboardHistoryCommand = defineCommand<Slots>({
       // An item that could not be taken off the disk is said not to be gone for good, and the bar stays for the person to read it.
       if (!removed.onDisk) {
         return {
-          cards: [deletedNotFromDiskCard(ctx, removed.value)],
+          cards: [deletedNotFromDiskCard(ctx, removed.value, history.status().keepOnDisk)],
           speech: 'Deleted, but the file on the disk could not be updated.',
         };
       }
