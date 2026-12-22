@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { StatusCard } from '@shared/cards';
+import { EVERY_FILE } from '@shared/hive/tools/fileRename';
 import { appliedCard, leftWords } from '@main/hive/tools/files/changes/present';
 import { runContext } from '../../../../commands/helpers';
 import {
@@ -201,6 +202,49 @@ describe('a folder that files would be lost to sight in: hidden, or only in the 
     const card = appliedCard(runContext(), outcome, plan.moves.length, 'organize') as StatusCard;
     expect(card.detail).toContain('1 file could not be moved: its folder could not be made.');
     expect(card.detail).not.toContain('changed since');
+  });
+});
+
+// c-cor 155459 F5: a file that stayed because something else has its new name is not told as one that changed since the preview.
+describe('a file whose new place was taken after the preview', () => {
+  it('is said to have stayed for that, whether the place was taken before the record was written or as the file was moved', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\b.pdf`, KB, NOW - DAY);
+    world.ops.folder(`${DOWNLOADS}\\Documents`);
+    const plan = await planFor(world);
+    world.ops.file(`${DOWNLOADS}\\Documents\\a.pdf`, KB, NOW);
+    world.ops.onCall = (call, path) => {
+      if (call === 'move' && path === `${DOWNLOADS}\\b.pdf`) {
+        world.ops.file(`${DOWNLOADS}\\Documents\\b.pdf`, KB, NOW);
+      }
+    };
+    const outcome = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(outcome).toMatchObject({ ok: true, moved: 0, skipped: 2, taken: 2 });
+    const card = appliedCard(runContext(), outcome, 2, 'organize') as StatusCard;
+    expect(card.detail).toBe(
+      '2 files stayed where they were: something in the folder that they would go to has their names now.',
+    );
+  });
+
+  it('is said to have kept its name for that, in a renaming, apart from a file that changed', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\a.txt`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\b.txt`, KB, NOW - DAY);
+    const planned = await world.changes.planRename(
+      { folder: 'downloads', selection: EVERY_FILE, steps: [{ op: 'prefix', text: 'x-' }] },
+      'user',
+      world.signal,
+    );
+    if (!planned.ok) throw new Error(planned.reason);
+    world.ops.file(`${DOWNLOADS}\\x-a.txt`, KB, NOW);
+    world.ops.edit(`${DOWNLOADS}\\b.txt`, 2 * KB, NOW);
+    const outcome = await world.changes.apply(planned.plan.id, 'user', world.signal);
+    expect(outcome).toMatchObject({ ok: true, moved: 0, skipped: 2, taken: 1 });
+    const card = appliedCard(runContext(), outcome, 2, 'rename') as StatusCard;
+    expect(card.detail).toBe(
+      '1 file changed since the preview and kept its name. 1 file kept its name: the new name is taken now.',
+    );
   });
 });
 

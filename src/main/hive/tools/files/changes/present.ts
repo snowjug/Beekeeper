@@ -586,6 +586,8 @@ interface DoneWords {
   /** What is said when the change was made and there is nothing to put it back with: the record was dropped, because a private session ended while the files were changed. */
   noUndo: string;
   stayed: (count: number) => string;
+  /** Files that stayed because something else has the name that they would get. */
+  taken: (count: number) => string;
   couldNot: (count: number) => string;
   someDone: string;
 }
@@ -600,6 +602,8 @@ const DONE_WORDS: Readonly<Record<PlanKind, DoneWords>> = {
       'The private session ended while they were being moved, so nothing was kept to put them back: they cannot be undone.',
     stayed: (count) =>
       `${plural(count, 'file')} changed since the preview and stayed where ${count === 1 ? 'it was' : 'they were'}.`,
+    taken: (count) =>
+      `${plural(count, 'file')} stayed where ${count === 1 ? 'it was' : 'they were'}: something in the folder that ${count === 1 ? 'it' : 'they'} would go to has ${count === 1 ? 'its name' : 'their names'} now.`,
     couldNot: (count) =>
       `${plural(count, 'file')} could not be moved (a program has ${count === 1 ? 'it' : 'them'} open, perhaps).`,
     someDone: 'Some files may have been moved: say "undo" to put back what was.',
@@ -613,6 +617,8 @@ const DONE_WORDS: Readonly<Record<PlanKind, DoneWords>> = {
       'The private session ended while they were being renamed, so nothing was kept to put the old names back: they cannot be undone.',
     stayed: (count) =>
       `${plural(count, 'file')} changed since the preview and kept ${count === 1 ? 'its' : 'their'} ${count === 1 ? 'name' : 'names'}.`,
+    taken: (count) =>
+      `${plural(count, 'file')} kept ${count === 1 ? 'its name' : 'their names'}: the new ${count === 1 ? 'name is' : 'names are'} taken now.`,
     couldNot: (count) =>
       `${plural(count, 'file')} could not be renamed (a program has ${count === 1 ? 'it' : 'them'} open, perhaps).`,
     someDone: 'Some files may have been renamed: say "undo" to put back what was.',
@@ -693,6 +699,8 @@ export function appliedCard(
   const stranded = outcome.stranded ?? 0;
   const unmade = outcome.unmade ?? 0;
   const shut = outcome.shut ?? 0;
+  const taken = outcome.taken ?? 0;
+  const changed = skipped - shut - taken;
   const stopped =
     stoppedBy === null
       ? ''
@@ -700,7 +708,8 @@ export function appliedCard(
         ? `I was stopped after ${String(moved)} of ${String(total)}.`
         : `Changes were turned off, so I stopped after ${String(moved)} of ${String(total)}.`;
   const rest = [
-    skipped - shut > 0 && stoppedBy === null ? words.stayed(skipped - shut) : '',
+    changed > 0 && stoppedBy === null ? words.stayed(changed) : '',
+    taken > 0 ? words.taken(taken) : '',
     failed - stranded - unmade > 0 ? words.couldNot(failed - stranded - unmade) : '',
     unmade > 0
       ? `${plural(unmade, 'file')} could not be moved: ${unmade === 1 ? 'its folder' : 'their folders'} could not be made.`

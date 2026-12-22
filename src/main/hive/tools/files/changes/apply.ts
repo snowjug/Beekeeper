@@ -121,6 +121,8 @@ export interface Applied {
   unmade?: number;
   /** How many of the files counted in `skipped` were left because their folder could not take them any more (hidden, only in the cloud, a link, protected or gone). Not there when there is none. */
   shut?: number;
+  /** How many of the files counted in `skipped` were left because something else has, by now, the name that they would get. Not there when there is none. */
+  taken?: number;
   stoppedBy: 'stop' | 'hold' | null;
   /** The folders that files were put in. */
   folders: string[];
@@ -149,10 +151,15 @@ export async function applyPlan(
   // Every move is looked at once more before anything is done: what has changed since the plan was made is left out of the record, so that the record says what will be done.
   const folderOf = new Map(plan.moves.map((move) => [move.from, move.folder]));
   const recorded: RecordedMove[] = [];
+  /** The files that are left because something else has the name that they would get. */
+  let taken = 0;
   for (const move of plan.moves) {
     if (signal.aborted) return 'stopped';
     if (!sameFile(await ops.facts(move.from), move.was)) continue;
-    if (!(await placeIsFree(ops, move.from, move.to, move.was.id))) continue;
+    if (!(await placeIsFree(ops, move.from, move.to, move.was.id))) {
+      taken += 1;
+      continue;
+    }
     recorded.push({ from: move.from, to: move.to, was: move.was, state: 'planned' });
   }
 
@@ -288,6 +295,7 @@ export async function applyPlan(
         failed += 1;
       } else {
         move.state = 'skipped';
+        if (result === 'exists') taken += 1;
       }
       sinceSave += 1;
       if (sinceSave >= env.saveEvery) {
@@ -350,6 +358,7 @@ export async function applyPlan(
     ...(stranded.size > 0 ? { stranded: stranded.size } : {}),
     ...(notMade > 0 ? { unmade: notMade } : {}),
     ...(shutOut > 0 ? { shut: shutOut } : {}),
+    ...(taken > 0 ? { taken } : {}),
     stoppedBy,
     folders: plan.folders
       .filter((folder) => filled.has(folder.name.toLowerCase()))
