@@ -3408,7 +3408,7 @@ Set-up: Settings > Tools > **Meetings and daily routines** on. It is the daily b
 
 1. Say (or type) `start a meeting for 2 minutes`: "Meeting started", with a button for focus mode (nothing starts by itself). Two minutes later the timer "Meeting ends" rings.
 2. `meeting note: we ship on Friday` and `action item: send the report` by voice: each says it was noted, and `show my notes` lists them as "Meeting <time>: ..." and "Action (meeting <time>): ...".
-3. `end the meeting`: the summary has both, and the button **Remind me tomorrow: send the report** sets a reminder for 9:00 tomorrow with those words; `show my reminders` shows it. Press it again: "That reminder is set already".
+3. `end the meeting`: the summary has both, and the button **Remind me tomorrow: send the report** sets a reminder for 9:00 tomorrow with those words; `show my reminders` shows it. Press it again: "That reminder is set already". With Guardian's read-only mode on, `end the meeting` of a meeting with a length still gives the summary and says that its timer may still go off.
 4. `wrap up my day`: tomorrow's reminders, the timers still to come today and the notes of today.
 5. Switch the tool off: `start a meeting` goes where it went before (it may open an app called "meeting") and says that the switch is off.
 
