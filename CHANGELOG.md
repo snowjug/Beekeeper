@@ -452,6 +452,10 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
   check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
   request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
+- **The health of your PC on the Doctor page (UX-14, DO-01).** While the PC doctor is on, Settings > Doctor shows **Health now**: how busy the processors are, the memory in use, the free room on the drive of
+  Windows and the time since it started, read again every two seconds while the page is open, and **Check now**, which runs the same check as a task's and lists what looks wrong with the figures, without
+  offering to change anything. Nothing is kept or sent. It is refused when Guardian's permission for what runs on this PC is Never. Also fixed: the check of the processor said that no program stands out when
+  the list of programs could not be read; it now says that which programs use it could not be read. See UX-14 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
 - **The PC doctor can save a diagnostic report (DO-15).** When you say `save a diagnostic report` (or `write a report of what you found`), the doctor writes what it checked for that request, and the
   fixes it carried out, to a new file in `Documents\Beekeeper\Reports`, after Guardian has asked (it is a file that is written, so read-only mode and "Suggest only" refuse it). The report has the
   findings and the evidence in the same plain words as the answer, in blocks that nothing in them is read as Markdown, and says that it is a record and no proof. It holds names of programs and services

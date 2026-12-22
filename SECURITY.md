@@ -904,6 +904,10 @@ architecture is built around "renderers cannot do anything the main process has 
   one, and nothing is written when `Beekeeper` or `Reports` there is a link. It is a `file.write` for Guardian (asked, refused in read-only and "Suggest only" mode), is refused in a private session and when the
   doctor is off, is the Queen's alone, and the model is told the folder as Windows shows it and not its full path (which holds the account name). **What this does not promise:** the check for a link and the write are
   two steps, so software running as the same user that swaps the folder between them is not caught, and a Documents folder that is redirected to OneDrive or a network share puts the file there.
+- **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only. The figures that are
+  read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while
+  the doctor is off or Guardian's permission for what runs on this PC is Never, asked again when a check is back; with Ask the user's click is the yes. Nothing is stored, audited or sent. The emergency stop ends a
+  check as it ends a task's (Esc in the bar, or Settings > Guardian > Stop now).
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

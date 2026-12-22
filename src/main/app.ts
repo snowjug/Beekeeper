@@ -76,6 +76,8 @@ import { fileChangesAudit } from './hive/tools/files/changes/auditNotes';
 import { emptyJournal, parseJournalFile } from './hive/tools/files/changes/journal';
 import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDoctor } from './doctor';
+import { registerDoctorHandlers } from './doctor/handlers';
+import { createLiveSampler } from './doctor/live';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
@@ -864,6 +866,15 @@ export function bootstrap(mainDir: string): AppContext {
     documents: () => app.getPath('documents'),
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
+  registerDoctorHandlers({
+    router,
+    enabled: () => settings.get().doctor.enabled,
+    allowed: () => settings.get().guardian.diagnosticsAccess !== 'deny',
+    sample: createLiveSampler(),
+    look: (signal) => doctor.service.look(signal),
+    logger,
+  });
   // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
   // port, an address of the public internet only), follows no redirect, sends no cookie and reads text only; each page is asked about with the whole address in the question. A stop ends a read that is
   // under way: it is made with the signal of the task.

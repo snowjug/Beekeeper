@@ -44,7 +44,7 @@ export function describeGap(gap: Gap): string {
   return `${GAP_PART_WORDS[gap.part]} (${GAP_CODE_WORDS[gap.code]})`;
 }
 
-const SEVERITY_WORDS = { problem: 'Problem', warning: 'Warning', info: 'Note' } as const;
+export const SEVERITY_WORDS = { problem: 'Problem', warning: 'Warning', info: 'Note' } as const;
 
 const count = (n: number, one: string, many: string): string =>
   `${n.toString()} ${n === 1 ? one : many}`;

@@ -134,6 +134,10 @@ is sent, with what the model said or asked after it. What the answer of the task
 Beekeeper (about a hundred and forty codes, and the events of the log that the doctor counts): nothing of your PC is read for it, nothing is sent by the look-up and nothing of it is kept, and the answer
 is made of the words of the table and none of yours. The words that you wrote to ask reach the model as any words of yours do (to a model on this PC they stay here, and to a model in the cloud they go with the task,
 to the provider that you chose under AI and to no other service).
+While the doctor is on, its page in Settings can also show the health of this PC to you: how busy the processors are, the memory in use, the room on the drive of Windows and the time since it started,
+read every few seconds while you look at the page, and, when you press **Check now**, the same check as a task's, with the programs that use the most. It is read on this PC for your eyes, kept nowhere
+and sent nowhere, and no model takes part. It is your own doing, so it asks no question of Guardian and writes nothing in the audit log, and it is refused when the permission for what runs on this PC
+is set to Never.
 A workflow can be exported to a file that you name in a window of Windows, and a file can be imported: Beekeeper writes to the place that you chose and reads only the file that you
 chose, and neither goes anywhere else. An exported file holds the steps of the workflow and what they were given, as plain text, so it is yours to look after as the workflows are; an
 imported one is kept only after you have seen every step in a window of Windows. Exporting works in a private session as well (it writes only the file that you name and keeps nothing in the folders of Beekeeper); importing does not.

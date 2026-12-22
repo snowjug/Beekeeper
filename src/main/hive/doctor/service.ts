@@ -105,6 +105,8 @@ export interface HeldFix {
 export interface DoctorService {
   /** Reads the PC and judges it. The offers of the scope are replaced by those of this reading. */
   diagnose(scope: Scope, signal: AbortSignal): Promise<DiagnoseResult>;
+  /** The same readings and rules for the health view of the settings (UX-14): nothing is offered and no offer of a task is touched. */
+  look(signal: AbortSignal): Promise<DiagnoseResult>;
   /**
    * Reads how the PC is connected and judges that. Nothing is offered, because nothing of the network is changed by the doctor, and the offers of any scope are left as
    * they are: a check of the network does not take back a fix that a check of the PC offered. It never makes the internet checks, whatever the switch says: it reads what
@@ -273,7 +275,25 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     return { findings, offers };
   }
 
-  async function diagnose(scope: Scope, signal: AbortSignal): Promise<DiagnoseResult> {
+  /** The findings of a check with no offer, most serious first: for a look that nobody can take a fix up from. */
+  function withoutOffers(outputs: readonly RuleOutput[]): {
+    findings: Finding[];
+    offers: Proposal[];
+  } {
+    const findings: Finding[] = outputs.map((output) => ({ ...output.finding, fixes: [] }));
+    findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+    return { findings, offers: [] };
+  }
+
+  const diagnose = (scope: Scope, signal: AbortSignal): Promise<DiagnoseResult> =>
+    checkPc(signal, (outputs) => withOffers(scope, 'pc', outputs));
+
+  const look = (signal: AbortSignal): Promise<DiagnoseResult> => checkPc(signal, withoutOffers);
+
+  async function checkPc(
+    signal: AbortSignal,
+    judged: (outputs: readonly RuleOutput[]) => { findings: Finding[]; offers: Proposal[] },
+  ): Promise<DiagnoseResult> {
     if (!deps.enabled()) return { ok: false, reason: 'off' };
     const activity = begin(signal);
     try {
@@ -297,7 +317,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
         policy: deps.policy,
         book: evidence,
       });
-      const { findings, offers } = withOffers(scope, 'pc', outputs);
+      const { findings, offers } = judged(outputs);
 
       const at = Math.max(
         health.status === 'ok' ? health.data.at : 0,
@@ -748,6 +768,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
 
   return {
     diagnose,
+    look,
     diagnoseNetwork,
     diagnoseInternet,
     diagnoseEvents,

@@ -2155,6 +2155,18 @@ the same request found: ask for the checks and the report in one request. **Whic
 6. Ask twice within one second (or make a file of the same name first): the second file ends in ` (2).md` and the first is unchanged.
 7. Settings > Guardian > Audit log: "Save a diagnostic report", and nothing of what the file holds. Settings > Doctor off: the planner has no tool to save one.
 
+### UX-14 and DO-01: The health view on the Doctor page
+
+Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no helper); **Check now** runs the helpers of DO-06. **How Windows counts them has not been compared on Windows.**
+
+1. Open Settings > Doctor. Under **Health now**: Processor, Memory, the drive of Windows and Since start. Compare with Task Manager > Performance: the processor moves with it (start something heavy), the memory in use is close to Task
+   Manager's, the free space is what File Explorer says for C:, and Since start is close to Task Manager's Up time (Windows counts it differently after Fast Startup: write down the difference).
+2. Keep the page open for a minute: the figures move every two seconds and Beekeeper's own processor use stays low. Minimize the window: no figures are read while it is hidden (watch Beekeeper's processor use).
+3. Press **Check now**: a headline, the findings with Problem, Warning or Note, the figures (with program names) and, when something could not be read, "Could not read: ...". No Guardian question, nothing in the audit log, and no program
+   is offered for closing.
+4. Settings > Guardian > What runs on this PC: **Never**. The view says that nothing is read and a result shown before is gone. Set it back to Ask: the figures return.
+5. Turn the doctor off: the Health now group is gone.
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators
