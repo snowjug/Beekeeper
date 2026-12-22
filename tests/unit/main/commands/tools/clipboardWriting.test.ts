@@ -6,6 +6,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { Card, ConversationTurn, TextCard } from '@shared/cards';
+import { DEFAULT_SETTINGS } from '@shared/settings';
+import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
 import { clipboardWritingCommand } from '@main/commands/tools/clipboardWriting';
 import type { ConfirmRequest } from '@main/commands/types';
@@ -14,7 +16,14 @@ import type {
   PreparedWriting,
   Written,
 } from '@main/hive/tools/clipboard/writing';
-import { createFakeServices, matchOf, parseContext, runContext, turn } from '../helpers';
+import {
+  createFakeLogger,
+  createFakeServices,
+  matchOf,
+  parseContext,
+  runContext,
+  turn,
+} from '../helpers';
 
 const engine = createCommandEngine({ modules: allCommands });
 const idFor = (text: string, turns: readonly ConversationTurn[] = []): string | null =>
@@ -87,7 +96,20 @@ function world(options: { local?: boolean } = {}) {
     (services.confirm.request as unknown as { mock: { calls: ConfirmRequest[][] } }).mock.calls.map(
       ([request]) => request as ConfirmRequest,
     );
-  return { ran, run, asked };
+  return { ran, run, asked, services };
+}
+
+/** The assistant as `app.ts` makes it, over this world: what its commands answer is what "copy that" asks it for. */
+function assistantOver(w: ReturnType<typeof world>): AssistantService {
+  let id = 0;
+  return new AssistantService({
+    engine: createCommandEngine({ modules: allCommands }),
+    getServices: () => w.services,
+    getSettings: () => DEFAULT_SETTINGS,
+    logger: createFakeLogger(),
+    emitStream: () => undefined,
+    newId: () => `id-${(id += 1)}`,
+  });
 }
 
 const textCard = (card: Card | undefined): TextCard => {
@@ -160,6 +182,21 @@ describe('the words that the checklist of TO-05 says to type', () => {
       const bareItem = /\bitem\b/.test(span) && !span.includes('clipboard');
       expect(idFor(span, bareItem ? LIST : []), span).toBe('clipboard-writing');
     }
+  });
+});
+
+describe('the answer of a rewrite once its card is gone', () => {
+  it('is what "copy that" copies until its request is deleted or the conversation is forgotten, as PRIVACY says', async () => {
+    const assistant = assistantOver(world());
+    await assistant.submit('translate my clipboard into Hindi', 'text');
+    expect(assistant.getLastAnswerText()).toContain('बैठक');
+    // The fake history gives the row of a request this id.
+    expect(assistant.forgetHistory(['history-1'])).toBe(1);
+    expect(assistant.getLastAnswerText()).toBeNull();
+
+    await assistant.submit('translate my clipboard into Hindi', 'text');
+    assistant.forgetConversation();
+    expect(assistant.getLastAnswerText()).toBeNull();
   });
 });
 
