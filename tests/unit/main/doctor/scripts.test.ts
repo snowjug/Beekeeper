@@ -1075,8 +1075,9 @@ function Get-Rows {
       const one = data.processes.find((row) => row['pid'] === first);
       // Half of one processor, shared by what the PC has.
       expect(one).toMatchObject({ name: 'sleep', ws: 200 * 1024 ** 2 });
-      // The moment that it began is the one that another run says, to within the millisecond that it is rounded to.
-      expect(Math.abs((one?.['start'] as number) - start(first))).toBeLessThanOrEqual(1);
+      // The moment that it began is the one that another run says. Windows gives the kernel's own time; the Linux that this test runs on derives it from a boot time that each
+      // process estimates anew, so two runs can be a few milliseconds apart.
+      expect(Math.abs((one?.['start'] as number) - start(first))).toBeLessThanOrEqual(10);
       expect(Math.abs((one?.['cpu'] as number) - 50 / data.cores)).toBeLessThanOrEqual(0.0051);
       expect([true, false, null]).toContain(one?.['window']);
       // A process whose memory could not be read is null and not a zero.
