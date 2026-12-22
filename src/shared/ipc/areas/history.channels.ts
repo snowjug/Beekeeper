@@ -9,6 +9,9 @@ export const HISTORY_INVOKE = {
 } as const satisfies Record<string, Roles>;
 
 export const HISTORY_EVENTS = {
-  /** The saved requests were changed (cleared or deleted, from the bar or from Settings): what the bar holds of them is out of date, and it asks for the list again or lets go of it. Nothing is in it. */
-  'assistant:historyChanged': ['assistant'],
+  /**
+   * The saved requests were changed (cleared or deleted, from the bar or from Settings, or a task that one started is over): what the bar and the dashboard of Settings hold of them is out of date, and they ask
+   * for the list again or let go of it. Nothing is in it.
+   */
+  'assistant:historyChanged': ['assistant', 'settings'],
 } as const satisfies Record<string, Roles>;

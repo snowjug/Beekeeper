@@ -245,9 +245,11 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   });
   // How the tasks went (numbers, no words) is history as well, and goes with it: after the history, which is the one that can be refused, so that a clear that says that nothing was deleted deleted none of it.
   // When the rows were taken out and a copy that the end of the program left could not be (`ExitCopyLeftError`), the history is cleared as far as the user can tell, and so are the tasks: they are forgotten and the error is told.
-  // The bar is told that the saved requests changed (it may be open, pinned, on its History, while the clear is made in Settings), and the clear is told as made only when the file holds it.
-  const requestsChanged = (): void =>
+  // The bar is told that the saved requests changed (it may be open, pinned, on its History, while the clear is made in Settings), and the dashboard of Settings, which lists the newest; and the clear is told as made only when the file holds it.
+  const requestsChanged = (): void => {
     ctx.windows.send('assistant', 'assistant:historyChanged', null);
+    ctx.windows.send('settings', 'assistant:historyChanged', null);
+  };
   router.handle('assistant:clearHistory', async () => {
     const cleared = forgettingToo(
       () => {

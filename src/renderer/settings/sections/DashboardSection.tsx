@@ -202,7 +202,7 @@ function FocusCard() {
   );
 }
 
-/** The newest saved requests, read again when the window is looked at again (Settings is told of no change of the history). */
+/** The newest saved requests, read again when they change (a clear, a delete, a task that is over) and when the window is looked at again (a new request is not told). */
 function useRecent(): { entries: HistoryEntry[]; total: number } | 'failed' | null {
   const controller = useController();
   const [recent, setRecent] = useState<
@@ -210,21 +210,26 @@ function useRecent(): { entries: HistoryEntry[]; total: number } | 'failed' | nu
   >(null);
   useEffect(() => {
     let live = true;
+    let asks = 0;
     const read = (): void => {
+      const ask = (asks += 1);
       controller.bridge
         .invoke('assistant:history', { limit: RECENT })
         .then((list) => {
-          if (live) setRecent(list);
+          // An answer that a newer question overtook is of what was.
+          if (live && ask === asks) setRecent(list);
         })
         .catch((error: unknown) => {
           controller.report('assistant:history', error);
-          if (live) setRecent('failed');
+          if (live && ask === asks) setRecent('failed');
         });
     };
+    const off = controller.bridge.on('assistant:historyChanged', read);
     read();
     window.addEventListener('focus', read);
     return () => {
       live = false;
+      off();
       window.removeEventListener('focus', read);
     };
   }, [controller]);
