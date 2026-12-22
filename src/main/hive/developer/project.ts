@@ -207,6 +207,18 @@ function cutLine(line: string, most: number): string {
   return `${line.slice(0, end)}\u2026`;
 }
 
+/** Where in a line the place `lowered` of its lower case is: a letter may be longer in lower case (the Turkish capital İ). */
+function placeInLine(line: string, lowered: number): number {
+  let at = 0;
+  let low = 0;
+  for (const letter of line) {
+    if (low >= lowered) break;
+    low += letter.toLowerCase().length;
+    at += letter.length;
+  }
+  return at;
+}
+
 /** The part of a long line that holds what was found. */
 function around(line: string, at: number, most: number): string {
   if (line.length <= most) return line;
@@ -288,6 +300,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
       if (last === null) refuse('missing');
       else if (last.kind === 'link') refuse('link');
       else if (last.kind !== 'folder') refuse('not-a-folder');
+      else if (last.hidden) refuse('hidden');
       else if (last.placeholder) refuse('not-here');
     }
     let real: string;
@@ -340,17 +353,25 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     return file.size > limits.fileBytes ? 'too-large' : null;
   };
 
-  /** Reads all of a file that was opened, no further than the bound. */
-  async function readAll(file: ProjectFile, check: Check): Promise<Uint8Array> {
+  /** Reads all of a file that was opened, no further than the bound and than `left` of what the whole of the reading may take; `took` is told of every piece that was read. */
+  async function readAll(
+    file: ProjectFile,
+    check: Check,
+    left = limits.fileBytes,
+    took: (count: number) => void = () => undefined,
+  ): Promise<Uint8Array> {
+    const most = Math.min(limits.fileBytes, left);
     const pieces: Uint8Array[] = [];
     let total = 0;
     for (;;) {
       check();
-      const buffer = new Uint8Array(64 * 1024);
+      // One byte more than may be kept, so that a file that is longer is known to be.
+      const buffer = new Uint8Array(Math.min(64 * 1024, most - total + 1));
       const count = await file.read(buffer, total);
       if (count === 0) break;
       total += count;
-      if (total > limits.fileBytes) refuse('too-large');
+      took(count);
+      if (total > most) refuse('too-large');
       pieces.push(buffer.subarray(0, count));
     }
     return Buffer.concat(pieces);
@@ -365,6 +386,8 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     names: string[],
     found: { path: string; facts: Facts },
     check: Check,
+    left?: number,
+    took?: (count: number) => void,
   ): Promise<Uint8Array> {
     // Every way to the bytes of a file comes through here: a file of secrets is not read, however it was asked for.
     if (isSecretName(names[names.length - 1] ?? '')) refuse('secret');
@@ -402,7 +425,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         }
         refuse('changed');
       }
-      return await readAll(file, check);
+      return await readAll(file, check, left, took);
     } finally {
       await file.close().catch(() => undefined);
     }
@@ -636,10 +659,18 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
             return;
           }
           budget.files += 1;
-          budget.bytes += file.size;
           let text: string | null;
           try {
-            text = decode(await bytesOf(project, names, { path, facts: file }, check));
+            text = decode(
+              await bytesOf(
+                project,
+                names,
+                { path, facts: file },
+                check,
+                limits.bytes - budget.bytes,
+                (count) => (budget.bytes += count),
+              ),
+            );
           } catch (error) {
             if (
               aimed ||
@@ -647,6 +678,12 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
                 (error.reason === 'stopped' || error.reason === 'timeout'))
             ) {
               throw error;
+            }
+            // One that grew past what may still be read ends the search.
+            if (budget.bytes > limits.bytes) {
+              full = true;
+              more = true;
+              return;
             }
             unread += 1;
             return;
@@ -669,7 +706,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
               return;
             }
             here += 1;
-            const found = around(line, where, limits.line);
+            const found = around(line, placeInLine(line, where), limits.line);
             // As much as the model can be shown: each match is told as "path:line: text".
             shownChars += relative(names).length + String(index + 1).length + found.length + 4;
             if (shownChars > limits.chars) {

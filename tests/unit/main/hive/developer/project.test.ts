@@ -149,6 +149,25 @@ describe('the folder that is read', () => {
     expect(disk.calls.filter((call) => call.startsWith('realpath'))).toEqual([]);
   });
 
+  // c-adv 075731 F3: a chosen folder that Windows hides afterwards, or one on the way to it, is out of sight as one below it is.
+  it.each([
+    ['it', ROOT],
+    ['a folder on the way to it', 'C:\\Users\\Ana\\code'],
+  ])('is refused once Windows hides %s', async (_what, hidden) => {
+    const disk = project();
+    const own = reader(disk);
+    expect(await own.check(ROOT, signal)).toEqual({ ok: true });
+    disk.mkdir(hidden, { hidden: true });
+    for (const result of [
+      await own.check(ROOT, signal),
+      await own.list(ROOT, [], 1, signal),
+      await own.read(ROOT, ['package.json'], 1, 10, signal, plain),
+      await own.search(ROOT, [], 'name', 40, signal, plain),
+    ]) {
+      expect(result).toEqual({ ok: false, reason: 'hidden' });
+    }
+  });
+
   it('is refused when it is not on this PC', async () => {
     const disk = new FakeDisk();
     disk.mkdir('C:\\cloud', { placeholder: true });
@@ -804,6 +823,20 @@ describe('what is found in the folder', () => {
     expect(disk.calls.filter((call) => call.startsWith('open ')).length).toBe(5);
   });
 
+  // c-adv 075731 F5: what a file grew by after it was listed was read and not charged, so the bound of the whole was passed.
+  it('charges what it reads: files that grow after they were listed end the search at the bound', async () => {
+    const disk = new FakeDisk();
+    for (let n = 0; n < 8; n += 1) disk.file(`${ROOT}\\f${n}.txt`, 'x');
+    disk.before = (op, path) => {
+      if (op === 'open') disk.grow(path, `needle${'x'.repeat(993)}`);
+    };
+    const result = await search(disk, 'needle', { limits: { bytes: 2_500 } });
+    // The third would pass the bound: it is not looked in (nor told as unread), and no other file is opened.
+    expect(result).toMatchObject({ ok: true, more: true, unread: 0 });
+    expect(result.ok && result.matches.map((match) => match.path)).toEqual(['f0.txt', 'f1.txt']);
+    expect(disk.calls.filter((call) => call.startsWith('open ')).length).toBe(3);
+  });
+
   it('cuts a long line to what a model is shown, with the words in it', async () => {
     const disk = project();
     disk.file(`${ROOT}\\long.js`, `${'a'.repeat(1_000)}needle${'b'.repeat(1_000)}`);
@@ -811,6 +844,14 @@ describe('what is found in the folder', () => {
     const text = result.ok ? (result.matches[0]?.text ?? '') : '';
     expect(text).toContain('needle');
     expect(text.length).toBeLessThanOrEqual(402);
+  });
+
+  // c-adv 075731 F4: each İ is two units in lower case, so the place found in the lower case is further on than in the line.
+  it('keeps the found words in the part that is shown when the letters before them are longer in lower case', async () => {
+    const disk = project();
+    disk.file(`${ROOT}\\tr.js`, `${'\u0130'.repeat(400)}Needle${'x'.repeat(400)}`);
+    const result = await search(disk, 'needle');
+    expect(result.ok && result.matches[0]?.text).toContain('Needle');
   });
 
   it('stops when the task is stopped', async () => {
