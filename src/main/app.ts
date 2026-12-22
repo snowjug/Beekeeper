@@ -107,6 +107,7 @@ import { HiveActivity } from './hive/monitor/activity';
 import { HiveMonitor } from './hive/monitor/monitor';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
+import { PLAN_OPTIONS } from './hive/queen/planner';
 import {
   emptyWorkspaces,
   parseWorkspacesFile,
@@ -575,6 +576,16 @@ export function bootstrap(mainDir: string): AppContext {
       system,
     }),
     recordingShown: (watching) => tray.setRecording(watching),
+    // The Queen, whom a workflow is handed to when it is to be worked out (LE-04, LE-09), is made further down.
+    planner: {
+      available: () => settings.get().ai.agentEnabled && chat.isAvailable(PLAN_OPTIONS),
+      start: (text) =>
+        queen?.port.start(text) ?? {
+          ok: false,
+          reason: 'busy',
+          message: 'Beekeeper is still starting. Try again in a moment.',
+        },
+    },
     chooseFolder: createFolderPicker(() => windows.get('settings'), {
       title: 'Choose the folder to watch',
       buttonLabel: 'Watch this folder',

@@ -18,6 +18,8 @@ export const WORKFLOWS_INVOKE = {
   'workflows:reviewRecording': ['settings'],
   /** Throws away what is watched or waits to be reviewed. Only the settings window. */
   'workflows:discardRecording': ['settings'],
+  /** Hands one workflow to Beekeeper to work out as a task (LE-04, LE-09), when the user confirms its words in a native window. Only the settings window. */
+  'workflows:adapt': ['settings'],
   /** The steps of one workflow as they are edited (LE-11): what each does, in the words of its tool, and its values. Only the settings window. */
   'workflows:editable': ['settings'],
   /** Keeps an edit of a workflow (LE-11): the order of the steps that are kept, the values that were changed, the name, the purpose and words for new steps, when the user confirms every step in a native window. Only the settings window. */

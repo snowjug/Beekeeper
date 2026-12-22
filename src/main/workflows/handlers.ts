@@ -24,6 +24,7 @@ export interface WorkflowHandlerDeps {
     | 'record'
     | 'reviewRecording'
     | 'discardRecording'
+    | 'adapt'
     | 'editable'
     | 'edit'
     | 'delete'
@@ -50,6 +51,7 @@ export function registerWorkflowHandlers({ router, service, transfer }: Workflow
   router.handle('workflows:record', () => service.record());
   router.handle('workflows:reviewRecording', () => service.reviewRecording());
   router.handle('workflows:discardRecording', () => service.discardRecording());
+  router.handle('workflows:adapt', ({ id }) => service.adapt(id));
   router.handle('workflows:editable', ({ id }) => service.editable(id));
   router.handle('workflows:edit', (edit) => service.edit(edit));
   router.handle('workflows:export', ({ id }) => transfer.exportWorkflow(id));

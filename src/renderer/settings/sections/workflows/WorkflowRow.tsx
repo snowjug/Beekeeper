@@ -61,6 +61,8 @@ export interface WorkflowRowProps {
   onTriggerFolder: (item: WorkflowItem) => Promise<boolean>;
   /** The programs that have a window now. */
   onPrograms: () => Promise<readonly string[]>;
+  /** Hands the workflow to Beekeeper to work out (LE-04, LE-09). */
+  onAdapt: (item: WorkflowItem) => Promise<void>;
   /** The steps of the workflow, to be edited (LE-11). */
   onEditable: (id: string) => Promise<WorkflowEditableAnswer>;
   /** Asks for an edit to be kept, which the user confirms in a window of Windows. */
@@ -99,6 +101,7 @@ export function WorkflowRow({
   onTriggerFolder,
   onPrograms,
   onEditable,
+  onAdapt,
   onEdit,
   drafting,
   offering,
@@ -296,6 +299,17 @@ export function WorkflowRow({
           >
             Edit steps…
           </Button>
+          {item.schedulable ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Work it out: ${item.name}`}
+              disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+              onClick={() => void onAdapt(item)}
+            >
+              Work it out…
+            </Button>
+          ) : null}
         </div>
       ) : null}
       {runnable && editing ? (

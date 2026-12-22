@@ -1717,6 +1717,17 @@ Set-up: **Keep tasks as workflows, and run them** on. Save this as `dim.workflow
 2. Run it again and press **Cancel** on the card (or say `stop`) during the two seconds: the step is not tried again, and the answer says that it was stopped.
 3. None of this has been seen on Windows: the tests use a fake tool that fails.
 
+### LE-04, LE-09: A workflow worked out
+
+Set-up: **Keep tasks as workflows, and run them** and the agent (Settings > AI) on, with a model that can plan; a workflow kept from a task that opens Notepad.
+
+1. On its row press **Work it out…**: a window of Windows shows the task (its name, what it is for, `1. Open Notepad`), with **Cancel** lit. Press **Start task**: the card of a task appears in the bar, and it
+   opens Notepad.
+2. Make a step impossible as written (rename the app's shortcut, or keep a workflow that opens a page that has moved) and press **Work it out…** again: the task looks for another way and says what it did
+   differently, asking before anything risky.
+3. With the agent off: the row says that no model that can plan is ready, and nothing starts.
+4. None of this has been seen on Windows: the tests use a fake planner.
+
 ### LE-01, LE-02: A workflow recorded from what you do
 
 Set-up: **Keep tasks as workflows, and run them** on; Notepad closed; the volume at 40 and Windows in light mode.

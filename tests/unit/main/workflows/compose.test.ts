@@ -120,6 +120,10 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     chooseFolder: () => Promise.resolve(folder.next),
     recording: recording.ports,
     recordingShown: (on) => void shownRecording.push(on),
+    planner: {
+      available: () => true,
+      start: () => ({ ok: false, reason: 'busy', message: 'busy' }),
+    },
     offersEnabled: () => offering.on,
     notify: (notice) => void notices.push(notice),
     clock: {
@@ -254,12 +258,13 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the twenty-three of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the twenty-four of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
     attached(w);
     expect([...w.handlers.keys()].sort()).toEqual([
+      'workflows:adapt',
       'workflows:chooseFolder',
       'workflows:clear',
       'workflows:clearHistory',

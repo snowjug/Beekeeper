@@ -166,6 +166,10 @@ function workflowsWorld(
     watch: fakeWatched().ports,
     chooseFolder: () => Promise.resolve(null),
     recording: fakeRecording().ports,
+    planner: {
+      available: () => false,
+      start: () => ({ ok: false, reason: 'busy', message: 'busy' }),
+    },
     offersEnabled: () => false,
     notify: () => undefined,
     changed: () => undefined,

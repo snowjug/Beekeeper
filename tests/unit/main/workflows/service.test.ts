@@ -257,6 +257,8 @@ function world(
   /** The programs that have a window now, or null when they cannot be listed. */
   const programs = { next: [] as readonly string[] | null };
   const recorder = fakeRecorder();
+  /** The planner: whether a model is ready, what it was given, and whether it takes a task. */
+  const planner = { ready: true, refuses: false, started: [] as string[] };
   /** The words that Beekeeper reads as something of its own. */
   const own = new Set(['open notepad', 'stop']);
   const notice = vi.fn();
@@ -269,6 +271,14 @@ function world(
     undo: start.register ?? undo.port,
     approvals,
     recorder: recorder.port,
+    planner: {
+      available: () => planner.ready,
+      start: (instruction) => {
+        if (planner.refuses) return { ok: false, reason: 'busy', message: 'busy' };
+        planner.started.push(instruction);
+        return { ok: true, view: taskView('task-7') };
+      },
+    },
     manager,
     describe: describeStep,
     schemaOf: (tool) => toolbox.get(tool)?.args,
@@ -334,6 +344,7 @@ function world(
     folder,
     programs,
     recorder,
+    planner,
   };
 }
 
@@ -1828,6 +1839,88 @@ describe('keeping a task as a workflow', () => {
     });
     expect(loggedText(w.logger)).toContain('could not be kept as a workflow');
     expect(loggedText(w.logger)).not.toContain('Priya');
+  });
+});
+
+describe('handing a workflow to Beekeeper to work out (LE-04, LE-09)', () => {
+  it('shows the words of the task in a native window, and starts it as a task only on a yes, over the settings', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const answer = w.service.adapt(id);
+    await flush();
+    expect(w.windows.opened[0]?.owner).toBe('settings');
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Let Beekeeper work this out?',
+      ok: 'Start task',
+    });
+    expect(w.windows.opened[0]?.page.detail).toContain('| Carry out my routine “Workflow 1”.');
+    expect(w.planner.started).toEqual([]);
+    w.windows.press(0, true);
+    await expect(answer).resolves.toEqual({ ok: true, taskId: 'task-7' });
+    expect(w.planner.started).toEqual([expect.stringContaining('1. Open app-1')]);
+    expect(w.reveal).toHaveBeenCalled();
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing while off, private or busy, for a workflow that is not there or not eligible, or with no model to plan', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const imported = await w.keep(2, (draft) => void (draft['source'] = 'imported'));
+    w.mode.enabled = false;
+    await expect(w.service.adapt(id)).resolves.toEqual({ ok: false, reason: 'off' });
+    w.mode.enabled = true;
+    w.mode.isPrivate = true;
+    await expect(w.service.adapt(id)).resolves.toEqual({ ok: false, reason: 'private' });
+    w.mode.isPrivate = false;
+    await expect(w.service.adapt('wf-999999')).resolves.toEqual({ ok: false, reason: 'missing' });
+    await expect(w.service.adapt(imported)).resolves.toEqual({
+      ok: false,
+      reason: 'not-eligible',
+    });
+    w.planner.ready = false;
+    await expect(w.service.adapt(id)).resolves.toEqual({ ok: false, reason: 'no-model' });
+    w.planner.ready = true;
+    w.running.view = taskView('task-2');
+    await expect(w.service.adapt(id)).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it.each<[string, (w: ReturnType<typeof world>, id: string) => unknown, string]>([
+    ['the user says no', (w) => w.windows.press(0, false), 'declined'],
+    [
+      'a stop comes before the yes is acted on',
+      (w) => {
+        w.windows.press(0, true);
+        w.service.stopped();
+      },
+      'declined',
+    ],
+    [
+      'the workflow is deleted while the window is open',
+      async (w, id) => {
+        await w.store.delete(id);
+        w.windows.press(0, true);
+      },
+      'changed',
+    ],
+  ])('starts nothing when %s', async (_what, then, reason) => {
+    const w = world();
+    const id = await w.keep(1);
+    const answer = w.service.adapt(id);
+    await flush();
+    await then(w, id);
+    await expect(answer).resolves.toEqual({ ok: false, reason });
+    expect(w.planner.started).toEqual([]);
+  });
+
+  it('says busy when a task began meanwhile', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.planner.refuses = true;
+    const answer = w.service.adapt(id);
+    await flush();
+    w.windows.press(0, true);
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'busy' });
   });
 });
 

@@ -9,6 +9,7 @@ import {
 } from '../../hive/workflowEdit';
 import {
   DRAFT_MAX_CHARS,
+  type WorkflowAdaptAnswer,
   type WorkflowChangeAnswer,
   type WorkflowDraftAnswer,
   type WorkflowPhraseAnswer,
@@ -74,6 +75,10 @@ export const workflowsInvokeSchemas = {
   'workflows:record': { input: z.void(), output: out<WorkflowRecordStartAnswer>() },
   'workflows:reviewRecording': { input: z.void(), output: out<WorkflowRecordAnswer>() },
   'workflows:discardRecording': { input: z.void(), output: out<void>() },
+  'workflows:adapt': {
+    input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
+    output: out<WorkflowAdaptAnswer>(),
+  },
   'workflows:editable': {
     input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
     output: out<WorkflowEditableAnswer>(),

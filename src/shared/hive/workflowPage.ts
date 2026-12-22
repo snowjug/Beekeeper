@@ -114,6 +114,28 @@ export type WorkflowDraftAnswer =
   | { readonly ok: true; readonly id: string; readonly kept: 'saved' | 'unchanged' }
   | { readonly ok: false; readonly reason: WorkflowDraftRefusal; readonly message?: string };
 
+/**
+ * Why a workflow was not given to Beekeeper to work out (LE-04, LE-09): as for a run, or it cannot be handed over as it stands (`not-eligible`: a step that cannot be described, a value that was not in the
+ * user's words, a value with no default, or a file that it came from), its words are too long for a task, or no model that can plan is ready (`no-model`).
+ */
+export const WORKFLOW_ADAPT_REFUSALS = [
+  'off',
+  'private',
+  'busy',
+  'missing',
+  'not-eligible',
+  'too-long',
+  'no-model',
+  'declined',
+  'changed',
+  'unavailable',
+] as const;
+export type WorkflowAdaptRefusal = (typeof WORKFLOW_ADAPT_REFUSALS)[number];
+
+export type WorkflowAdaptAnswer =
+  | { readonly ok: true; readonly taskId: string }
+  | { readonly ok: false; readonly reason: WorkflowAdaptRefusal };
+
 /** How many runs of the history the page is told of: the newest ones (the history keeps 200, and `HistoryPage.total` says how many). */
 export const HISTORY_PAGE_RUNS = 50;
 

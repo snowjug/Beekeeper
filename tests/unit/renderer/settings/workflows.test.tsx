@@ -10,6 +10,7 @@ import {
   type HistoryPage,
   type HistoryRunItem,
   type WorkflowChangeAnswer,
+  type WorkflowAdaptAnswer,
   type WorkflowDraftAnswer,
   type WorkflowItem,
   type WorkflowPhraseAnswer,
@@ -30,6 +31,7 @@ import type { WorkflowExportAnswer, WorkflowImportAnswer } from '@shared/hive/wo
 import { WorkflowsSection } from '@renderer/settings/sections/WorkflowsSection';
 import { KEEP_WORDS } from '@renderer/assistant/cards/tasks';
 import {
+  ADAPT_REFUSAL_WORDS,
   changeRefusalWords,
   DRAFT_REFUSAL_WORDS,
   droppedWords,
@@ -2603,6 +2605,26 @@ describe('Workflows page: the time of a workflow (LE-07)', () => {
     await screen.findByText('Workflow 1');
     expect(screen.queryByText(/An emergency stop holds back the offers/)).toBeNull();
     off.stop();
+  });
+});
+
+describe('Workflows page: a workflow handed to Beekeeper to work out (LE-04, LE-09)', () => {
+  it('offers it only where it may be, asks the main process, and says what came of it on the row', async () => {
+    const user = userEvent.setup();
+    let answer: WorkflowAdaptAnswer = { ok: true, taskId: 'task-1' };
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { schedulable: true }), workflow(2)] }),
+      handlers: { 'workflows:adapt': () => answer },
+    });
+    await screen.findByText('Workflow 2');
+    expect(screen.queryByRole('button', { name: 'Work it out: Workflow 2' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Work it out: Workflow 1' }));
+    expect(h.inputsOf('workflows:adapt')).toEqual([{ id: 'wf-000001' }]);
+    expect(await screen.findByText('The task started: its card is in the bar.')).toBeVisible();
+    answer = { ok: false, reason: 'no-model' };
+    await user.click(screen.getByRole('button', { name: 'Work it out: Workflow 1' }));
+    expect(await screen.findByText(ADAPT_REFUSAL_WORDS['no-model'] ?? '')).toBeVisible();
+    h.stop();
   });
 });
 

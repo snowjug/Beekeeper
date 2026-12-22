@@ -13,6 +13,7 @@ import { useWorkflowsView } from '../hooks/useWorkflowsView';
 import { pluralize } from '../lib/format';
 import { patchOf } from '../lib/patch';
 import {
+  ADAPT_REFUSAL_WORDS,
   changeRefusalWords,
   DRAFT_REFUSAL_WORDS,
   droppedWords,
@@ -411,6 +412,34 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
     [controller],
   );
 
+  /** Hands a workflow to Beekeeper to work out (LE-04, LE-09), which the user confirms in a window of Windows that shows the words of the task. */
+  const adaptOne = useCallback(
+    async (item: WorkflowItem): Promise<void> => {
+      setBusy(true);
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:adapt', { id: item.id });
+        if (answer.ok) {
+          setSaid({
+            key: item.id,
+            text: 'The task started: its card is in the bar.',
+            tone: 'success',
+          });
+        } else {
+          const words = ADAPT_REFUSAL_WORDS[answer.reason];
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+        }
+      } catch (error) {
+        controller.report('workflows:adapt', error);
+        setSaid({ key: item.id, text: ADAPT_REFUSAL_WORDS.unavailable ?? '', tone: 'warning' });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [controller],
+  );
+
   /** The steps of a workflow, to be edited (LE-11). */
   const readSteps = useCallback(
     async (id: string): Promise<WorkflowEditableAnswer> => {
@@ -774,6 +803,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
                 onTriggerFolder={chooseTriggerFolder}
                 onPrograms={listPrograms}
                 onEditable={readSteps}
+                onAdapt={adaptOne}
                 onEdit={editOne}
                 drafting={view.drafting}
                 offering={offering}

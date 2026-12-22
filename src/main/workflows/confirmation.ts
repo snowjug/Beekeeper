@@ -463,6 +463,24 @@ export function recordConfirmation(review: WorkflowReview, cannot = 0): Confirma
   );
 }
 
+/**
+ * What the user is shown before a workflow is handed to Beekeeper to work out (LE-04, LE-09): the words of the task, whole, as data. It is a task as any other from the yes on.
+ */
+export function adaptConfirmation(instruction: string): Confirmation {
+  return paged(
+    [
+      ...plain(
+        said(
+          'Beekeeper will carry out this task and choose its own steps, finding another way where something has changed. It asks before anything risky, as for any task, and Esc stops it.',
+        ),
+      ),
+      ...plain(['The task:', ...datumLines(instruction)]),
+    ],
+    'Let Beekeeper work this out?',
+    'Start task',
+  );
+}
+
 /** What is asked before a change that cannot be taken back. */
 export type DestructiveChange =
   | { readonly kind: 'delete'; readonly name: string }

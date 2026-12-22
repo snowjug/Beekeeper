@@ -16,6 +16,7 @@ import { workflowDigest, type Sha256 } from '@shared/hive/workflow';
 import type { WorkflowRunRefusal, WorkflowsView } from '@shared/hive/workflowPage';
 import { isWorkflowTool, WORKFLOW_TOOLS } from '@shared/hive/workflowReview';
 import type { Logger } from '@shared/logger';
+import type { StartResult } from '../hive/queen/manager';
 import type { Queen, QueenDeps } from '../hive/queen/queen';
 import { ONE_TIME_TOOLS } from '../hive/workflows/collect';
 import { toolboxDescriber } from '../hive/workflows/describe';
@@ -80,6 +81,11 @@ export interface WorkflowsDeps {
   notify: (notice: Notice) => void;
   /** What a recording watches (LE-01, LE-02). */
   recording: RecorderPorts;
+  /** The planner that a workflow is handed to (LE-04, LE-09). */
+  planner: {
+    available: () => boolean;
+    start: (instruction: string) => StartResult;
+  };
   /** A recording is watching now, or no longer is: what shows it on the PC (the tray) is told. */
   recordingShown?: (watching: boolean) => void;
   /** The clock of the times (`PC_CLOCK`), where a test puts its own. */
@@ -287,6 +293,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         history,
         approvals,
         recorder: watching,
+        planner: deps.planner,
         manager: queen.manager,
         undo: {
           list: () => deps.undo().list(),

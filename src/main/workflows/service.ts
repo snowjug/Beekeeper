@@ -44,6 +44,7 @@ import {
   type HistoryPage,
   type HistoryRunItem,
   type HistoryTrouble,
+  type WorkflowAdaptAnswer,
   type WorkflowChangeAnswer,
   type WorkflowChangeRefusal,
   type WorkflowDraftAnswer,
@@ -92,11 +93,12 @@ import type { Logger } from '@shared/logger';
 import type { z } from 'zod';
 import { collectWorkflow, type RecordedCall, type TaskRecord } from '../hive/workflows/collect';
 import type { ApprovedRun, ReviewedRun } from '../hive/workflows/approvals';
-import type { WorkflowStartResult } from '../hive/queen/manager';
+import type { StartResult, WorkflowStartResult } from '../hive/queen/manager';
 import { isWithinTask } from '../guardian/tree';
 import type { ToolSpec } from '../ai/chat';
 import { describeFailure } from '../ai/errors';
 import {
+  adaptConfirmation,
   destructiveConfirmation,
   draftConfirmation,
   editConfirmation,
@@ -106,6 +108,7 @@ import {
   saveConfirmation,
   type ConfirmPage,
 } from './confirmation';
+import { adaptInstruction } from './adapt';
 import type { ConfirmOwner, Confirmer } from './confirmer';
 import { DRAFT_OPTIONS, draftCalls, type DraftModel } from './draft';
 import { editedWorkflow, editStepsOf } from './edit';
@@ -192,6 +195,11 @@ export interface WorkflowServiceDeps {
   notice: (reason: WorkflowRunRefusal) => void;
   /** Watches what the user does while a recording is on (LE-01, LE-02). */
   recorder: Pick<WorkflowRecorder, 'view' | 'start' | 'finish' | 'discard'>;
+  /** The planner that a workflow is handed to (LE-04, LE-09): whether a model that can plan is ready, and the start of a task with these words. */
+  planner: {
+    available: () => boolean;
+    start: (instruction: string) => StartResult;
+  };
   logger: Logger;
 }
 
@@ -1276,6 +1284,48 @@ export class WorkflowService {
     }
     this.deps.manager.captureChanged();
     this.deps.store.modeChanged();
+  }
+
+  /**
+   * Hands the workflow `id` to Beekeeper to work out (LE-04, LE-09), when the user confirms the words of the task in a native window: the planner carries it out and finds another way where something has
+   * changed, under Guardian as any task.
+   */
+  async adapt(id: string): Promise<WorkflowAdaptAnswer> {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      if (this.deps.confirmer.busy || this.deps.manager.current() !== null || this.puttingBack()) {
+        return { ok: false, reason: 'busy' };
+      }
+      const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+      if (record === null) return { ok: false, reason: 'missing' };
+      if (!mayBeOffered(record.workflow)) return { ok: false, reason: 'not-eligible' };
+      if (!this.deps.planner.available()) return { ok: false, reason: 'no-model' };
+      const adapted = adaptInstruction(record.workflow, this.deps.describe);
+      if (!adapted.ok) return adapted;
+      const confirmation = adaptConfirmation(adapted.instruction);
+      if (!confirmation.ok) return { ok: false, reason: 'too-long' };
+      const generation = this.deps.store.generation;
+      const stops = this.stops;
+      const answer = await this.deps.confirmer.ask(confirmation.pages, 'settings');
+      if (answer === 'busy') return { ok: false, reason: 'busy' };
+      const same =
+        this.allowed() &&
+        this.deps.store.generation === generation &&
+        this.deps.store.get(id)?.digest === record.digest;
+      if (answer === 'no') return { ok: false, reason: same ? 'declined' : 'changed' };
+      if (!same) return { ok: false, reason: 'changed' };
+      if (this.stops !== stops) return { ok: false, reason: 'declined' };
+      const started = this.deps.planner.start(adapted.instruction);
+      if (!started.ok) {
+        return { ok: false, reason: started.reason === 'busy' ? 'busy' : 'unavailable' };
+      }
+      this.deps.reveal?.();
+      return { ok: true, taskId: started.view.id };
+    } catch (error) {
+      this.deps.logger.error('A workflow could not be handed over', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
   }
 
   /**

@@ -30,6 +30,7 @@ function setup() {
     setPhrase: vi.fn((_id: string, _phrase: string | null) => ({ ok: true })),
     editable: vi.fn((_id: string) => ({ ok: false, reason: 'missing' })),
     edit: vi.fn((_edit: unknown) => ({ ok: true, kept: 'saved' })),
+    adapt: vi.fn((_id: string) => ({ ok: false, reason: 'no-model' })),
     record: vi.fn(() => ({ ok: true })),
     reviewRecording: vi.fn(() => ({ ok: false, reason: 'nothing' })),
     discardRecording: vi.fn(() => undefined),
@@ -79,6 +80,7 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:draft'), `${role} draft`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:editable'), `${role} editable`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:edit'), `${role} edit`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:adapt'), `${role} adapt`).toBe(role === 'settings');
       for (const channel of [
         'workflows:record',
         'workflows:reviewRecording',
@@ -309,6 +311,9 @@ describe('the IPC of the workflows', () => {
     expect(service.edit).toHaveBeenCalledWith(edit);
     call('workflows:editable', { id: ID });
     expect(service.editable).toHaveBeenCalledWith(ID);
+    call('workflows:adapt', { id: ID });
+    expect(service.adapt).toHaveBeenCalledWith(ID);
+    expect(validateInvoke('workflows:adapt', { id: ID, instruction: 'x' }).ok).toBe(false);
   });
 
   it('passes a recording to the service with nothing: the channels take no words', () => {

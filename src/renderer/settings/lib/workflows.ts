@@ -2,6 +2,7 @@ import type { Param, ParamValue, WorkflowSource } from '@shared/hive/workflow';
 import type { HistoryState, RunEnding } from '@shared/hive/workflowHistory';
 import type {
   HistoryTrouble,
+  WorkflowAdaptRefusal,
   WorkflowChangeRefusal,
   WorkflowDraftRefusal,
   WorkflowItem,
@@ -195,6 +196,22 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
 export function fieldLabel(key: string): string {
   return FIELD_LABELS[key] ?? `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
 }
+
+/** What the page says of a workflow that was not handed to Beekeeper to work out (LE-04, LE-09). Nothing is said of one that the user did not confirm: they pressed Cancel, and know it. */
+export const ADAPT_REFUSAL_WORDS: Readonly<Record<WorkflowAdaptRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was started. Turn them on above.',
+  private: 'A private session is on, so nothing was started. End it first.',
+  busy: 'Beekeeper is busy with a task or with a window that asks you something, so nothing was started. Try again when it is done.',
+  missing: 'That workflow is not there any more, so nothing was started.',
+  'not-eligible':
+    'This workflow cannot be worked out: a value in it was not in your words or has no default, a step cannot be described, or it came from a file. Nothing was started.',
+  'too-long': 'This workflow is too long to hand to Beekeeper as one task, so nothing was started.',
+  'no-model':
+    'No model that can plan is ready, so nothing was started. Check Settings > AI, and that the agent is on.',
+  declined: null,
+  changed: 'Something changed while the window was open, so nothing was started.',
+  unavailable: 'Something went wrong, so nothing was started.',
+};
 
 /** What the page says of a recording that did not begin (LE-02). Nothing is said of one that the user did not allow: they pressed Cancel, and know it. */
 export const RECORD_START_WORDS: Readonly<Record<WorkflowRecordStartRefusal, string | null>> = {
