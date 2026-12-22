@@ -99,6 +99,8 @@ export class WorkflowScheduler {
   private armed = false;
   /** Raised each time the timer is cleared or replaced, so that a callback that was already queued knows that it is not the timer that is wanted. */
   private generation = 0;
+  /** The zone that the times were last worked out in, so that a change of it is seen. */
+  private timesZone: string | null = null;
   private paused = false;
   private disposed = false;
   /** The stop epoch as it was when the offers were last turned on: a different one is a stop. */
@@ -139,6 +141,7 @@ export class WorkflowScheduler {
    */
   rearm(): void {
     if (this.disposed) return;
+    if (this.zoneChanged()) this.rezone();
     this.settle();
     this.recompute();
     this.arm();
@@ -210,6 +213,7 @@ export class WorkflowScheduler {
       this.logger.error('A workflow schedule could not be worked out', failureForLog(error));
       return;
     }
+    this.timesZone = this.zone();
     for (const entry of this.entries) {
       // From now (or as far back as is asked for), and from the last time that was dealt with when that is later: that time is not due again.
       const from = entry.handled === null ? now - back : Math.max(now - back, entry.handled);
@@ -224,6 +228,12 @@ export class WorkflowScheduler {
     } catch {
       return null;
     }
+  }
+
+  /** Whether the clock is in another zone than the one that the times were worked out in. */
+  private zoneChanged(): boolean {
+    const zone = this.zone();
+    return zone !== null && zone !== this.timesZone;
   }
 
   private clear(): void {
@@ -250,9 +260,8 @@ export class WorkflowScheduler {
         this.deps.maxWaitMs ?? MAX_TIMEOUT_MS,
       );
       const generation = this.generation;
-      const zone = this.zone();
       this.handle = this.deps.setTimer(() => {
-        this.onTimer(generation, zone);
+        this.onTimer(generation);
       }, wait);
       this.armed = true;
     } catch (error) {
@@ -260,13 +269,12 @@ export class WorkflowScheduler {
     }
   }
 
-  private onTimer(generation: number, zone: string | null): void {
+  private onTimer(generation: number): void {
     if (generation !== this.generation) return;
     this.armed = false;
     this.handle = undefined;
     // The zone was changed while it waited: the times are worked out again before what the old zone made due is offered.
-    const now = this.zone();
-    if (now !== null && now !== zone) this.rezone();
+    if (this.zoneChanged()) this.rezone();
     this.settle();
     this.arm();
   }

@@ -740,6 +740,24 @@ describe('a change of the zone', () => {
     expect(offers).toEqual([due('a', '2026-06-10T12:00:00Z')]);
   });
 
+  it.each([
+    // London is an hour ahead of UTC in June: seven here is eight there, so the time of the new zone came while it slept.
+    ['Europe/London', '2026-06-10T07:01:00Z', [due('a', '2026-06-10T07:00:00Z')]],
+    // New York is four hours behind: eight here is four there, and eight there is still to come.
+    ['America/New_York', '2026-06-10T08:01:00Z', []],
+  ])(
+    'works the zone of %s out before what is overdue at a wake (c-cor 190624 F1)',
+    (zone, wokeAt, offered) => {
+      const { clock, scheduler, offers, state } = setup();
+      scheduler.set([daily('a', '08:00')]);
+      clock.advanceTo(at('2026-06-10T06:00:00Z'));
+      clock.sleep(at(wokeAt) - clock.now());
+      state.zone = zone;
+      scheduler.rearm();
+      expect(offers).toEqual(offered);
+    },
+  );
+
   it('offers nothing and does not stop when the zone is not one that is known', () => {
     const { clock, scheduler, offers, state } = setup();
     state.zone = 'Not/AZone';
