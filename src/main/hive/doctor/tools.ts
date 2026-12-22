@@ -38,7 +38,7 @@ import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { ToolFamily } from '../tools/family';
 import { defineTool, type HiveTool } from '../tools/types';
-import { taskScope } from './proposals';
+import { effectKey, taskScope } from './proposals';
 import type { DoctorService } from './service';
 
 export const CHECK_TOOL = 'check_pc';
@@ -299,6 +299,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
           detail: proposal.preview.join(' '),
           // The program as the rules for apps name it: a rule of the user for it ("never touch it") holds for the change of its startup entry as for closing it.
           target: { programs: [guardedProgram(proposal.target)] },
+          // A check that could not read for once gives the same fix a new id: a no to it holds all the same, until the user says something new.
+          same: effectKey(proposal),
         },
       };
     },

@@ -69,6 +69,8 @@ export interface GateRequest {
   /** The highest risk that the step may be decided at (a step of a workflow): see `GateRequestSchema`. */
   ceiling?: Risk;
   target?: ActionTarget;
+  /** What the step is, for remembering a no, whatever its words say now: see `GateRequestSchema`. */
+  same?: string;
 }
 
 export interface ApprovalPrompt {
@@ -284,10 +286,11 @@ function isVerdict(value: unknown): value is ReviewVerdict {
 }
 
 /**
- * What a step does, as one key: two steps that are the same to the user (the same kind, the same words, the same place) have the same key, whichever agent asks for them and
- * in whatever order the fields of their target were made. A no is remembered by it, for every agent of the request.
+ * What a step does, as one key: two steps that are the same to the user (the same kind, the same words, the same place; or the same kind and the key that the tool says is what
+ * the step is) have the same key, whichever agent asks for them and in whatever order the fields of their target were made. A no is remembered by it, for every agent of the request.
  */
 function effectOf(action: ActionRequest): string {
+  if (action.same !== undefined) return canonicalJson([action.kind, 'same', action.same]);
   return canonicalJson([action.kind, action.summary, action.detail ?? null, action.target ?? null]);
 }
 
@@ -618,9 +621,17 @@ class Task implements GuardTask {
       action.ceiling !== undefined &&
       riskRank(decided.risk) > riskRank(action.ceiling);
     const decision = overCeiling ? synthetic('above-the-ceiling', decided.risk) : decided;
-    return decision.verdict === 'ask' && this.tree.declinedByOther(effectOf(action), this.taskId)
+    return decision.verdict === 'ask' && this.saidNo(action)
       ? synthetic('already-declined', decision.risk)
       : decision;
+  }
+
+  /** Whether the user said no to this effect: to another task of the request, or, for a step that says what it is, to any task of it, this one included. */
+  private saidNo(action: ActionRequest): boolean {
+    const effect = effectOf(action);
+    return action.same === undefined
+      ? this.tree.declinedByOther(effect, this.taskId)
+      : this.tree.isDeclined(effect);
   }
 
   /**
@@ -820,7 +831,7 @@ class Task implements GuardTask {
         const refusal =
           current.verdict === 'deny'
             ? current
-            : this.tree.declinedByOther(effectOf(action), this.taskId)
+            : this.saidNo(action)
               ? synthetic('already-declined', current.risk)
               : null;
         if (refusal !== null) return this.refusedAndWritten(action, refusal);
