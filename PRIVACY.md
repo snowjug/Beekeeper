@@ -123,8 +123,9 @@ restarted or shut down by itself, shows a blue screen or keeps crashing, or ask 
 of a short list of known events happened, such as a shutdown without warning, a blue screen and its stop code, a drive that reports errors, a hardware error, a reset of the graphics
 driver, a shortage of memory or a failed update, and when the last was, but never the text of a record, a path or the name of a program, and not the Application log or the Security log)
 and, when you say that the PC takes long to start or ask what starts with Windows, which programs start when you sign in (the entries of the startup lists of the registry, of your account and
-of all accounts, and the files of the two Startup folders: the name of each, the program that its command starts when that is certain, as a file name, and whether Windows has it on or off,
-but never the command itself, a path or an argument, and not the scheduled tasks, the services, the apps of the Microsoft Store or the entries of other accounts; to tell whether an entry is
+of all accounts, the files of the two Startup folders and the startup switches of the apps from the Microsoft Store: the name of each (for such an app, that of its package), the program that
+its command starts when that is certain, as a file name, and whether Windows has it on or off,
+but never the command itself, a path or an argument, and not the scheduled tasks, the services or the entries of other accounts; to tell whether an entry is
 still the one that was looked at, when you agree to turn it off, it also keeps for that one entry, in memory and until the offer ends, a hash of its command, the name of its value and how it was
 approved, none of which is shown, said or sent anywhere, and the command itself is never kept)
 and, when you say that something that runs in the background does not work (Windows Update, the sound, a printer, Bluetooth) or ask which services failed, whether each of a closed list of
