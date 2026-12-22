@@ -1413,6 +1413,10 @@ architecture is built around "renderers cannot do anything the main process has 
   summary is shown with links that cannot be opened (a document may tell a model to write one that carries its words out), is never what "copy that" or "repeat that" take, and is not kept. **What it does not cover:** the masking finds
   what has a known shape and no more; a model may still write what a document tells it to, so the summary of a file that holds orders to an AI says so and is to be checked. A model that answers at an address of this PC but runs in the
   cloud (an Ollama model with a `-cloud` name) is treated as a cloud model. Never run on Windows.
+- **Everyday tools (HiveTools): searching everything.** Each place that it looks in has its own switch (Settings > Tools > Search everything, all off), and the places of a feature that has a switch (files, workspaces,
+  the clipboard history) need that too; the policy is in one service (`src/main/hive/tools/search/`), so nothing that asks it can look further. It reads what is there at the moment and keeps nothing. The clipboard history is
+  never read by it (only offered as a button), a store that cannot be read is named and not reported as empty, and the history gives no request that was about notes or reminders while those places are off. Every name,
+  note and request is shown as text that cannot be opened by a click, a button is made only when the command of its words would take it as meant, and the card is never what "copy that" takes. No tool of a task reaches it.
 - **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
   is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked
   **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,

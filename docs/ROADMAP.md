@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **118** built, **9** with a foundation, **11** planned.
+**179 requirements** in 11 pillars: **41** shipped, **119** built, **9** with a foundation, **10** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -42,12 +42,12 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveMemory                   |          0 |       14 |             0 |          0 |      14 |
 | HiveLearn                    |          0 |        7 |             2 |          7 |      16 |
 | HiveDoctor                   |          0 |       15 |             2 |          0 |      17 |
-| HiveTools                    |          4 |       10 |             2 |          3 |      19 |
+| HiveTools                    |          4 |       11 |             2 |          2 |      19 |
 | The Hive                     |          0 |       14 |             2 |          1 |      17 |
 | HiveGuardian                 |          6 |       12 |             0 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |       10 |             0 |          0 |      25 |
-| **All pillars**              |     **41** |  **118** |         **9** |     **11** | **179** |
+| **All pillars**              |     **41** |  **119** |         **9** |     **10** | **179** |
 
 <!-- snapshot:end -->
 
@@ -198,7 +198,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | TO-16 | Focus mode                                         |   🧪   | Switch on Settings > Tools > "Focus mode", then say "focus for 25 minutes" (a minute to 8 hours; "end focus" ends it): Beekeeper's own notices that arrive by themselves (an update that is ready) are held back, and the windows of the programs you name in Settings > Tools > Focus are kept minimized (needs "Arrange my windows"; one you bring back is left alone). The bar, the tray and Settings show the time left. It never switches on Windows' Do Not Disturb. A task of the Queen can start it (Guardian asks) and say how long is left. Unit-tested with simulated windows and notices, never run on Windows ([check](WINDOWS-VERIFICATION.md#to-16-focus-mode)). |
 | TO-17 | Meeting and daily routine assistance               |   🟡   | The daily briefing ships (date, weather, reminders and timers, notes); meeting support is new.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | TO-18 | Cross-application content transfer                 |   🔜   | Move data between apps through the agent.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| TO-19 | Universal search across connected applications     |   🔜   | Depends on connectors.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| TO-19 | Universal search across connected applications     |   🧪   | Say "search everything for budget" (or "find budget everywhere"): the bar looks, in the places you switched on, at file names, notes, reminders and timers, what you asked before, apps and workspaces, and offers a search of the clipboard history. "open 2" opens a file from the list; apps and workspaces get buttons. No index, nothing sent, not copied or kept. Off by default (Settings > Tools > Search everything). Not built: browser bookmarks and other apps’ data (they lie in protected places), recent files, Hindi phrasings, a tool for tasks. Unit-tested against fakes; never run on Windows.                                                              |
 
 ### 8. The Hive: specialized AI agents
 
