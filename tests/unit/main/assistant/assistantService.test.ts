@@ -1465,6 +1465,23 @@ describe('a request for the Queen', () => {
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();
   });
 
+  // c-cor 181304 F1 (P0): "do a search" says what to do, and asks nothing; also after "can you", which is politeness.
+  it.each([
+    'do a search on my computer for the lease',
+    'can you do a search on my pc for payroll',
+    'do search my pc for payroll',
+    'do a search of my computer for the lease',
+  ])('keeps "%s" from the web, the models and the Queen', async (text) => {
+    const { port, start } = queen();
+    const { stream, streamer } = modelOnThisPc();
+    const built = setup({ queen: port, streamer });
+    const result = await built.service.submit(text, 'text');
+    expect(result.cards[0]).toMatchObject({ title: 'Choose where I may search' });
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(stream).not.toHaveBeenCalled();
+  });
+
   // c-sec 175539 F1, F2: a question or "show me" after other words is still a lookup of the user's own things.
   it.each([
     'where can i find the lease in my documents',
@@ -1486,6 +1503,8 @@ describe('a request for the Queen', () => {
     'look through my notes for "copy and send"',
     'look through my documents for "then and now"',
     'look through my documents for the then and now report',
+    // c-cor 181304 F2
+    'look through my documents for copy and paste',
   ])('keeps the single lookup "%s" from the Queen', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });

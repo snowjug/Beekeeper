@@ -105,15 +105,15 @@ const MY_OWN_IN_HINDI =
 /** A question of how or why that comes before the verb of looking ("tell me how to search my pc"): a "show me how" is one too. */
 const HOW_OR_WHY = String.raw`^(?:(?!\b(?:search|serach|look|lookup|find|locate)\b|\b(?:show|get)(?:\s+me)?\b(?!\s+(?:how|why|the\s+(?:best\s+)?way)\b)).)*\b(?:how|why|ways?)\b`;
 const ASKS_HOW = new RegExp(HOW_OR_WHY);
-/** A question ("where can i find drivers on my computer", "tell me how to search my pc") is the web's. */
+/** A question ("where can i find drivers on my computer", "tell me how to search my pc") is the web's. "do" asks one only before who it asks about ("do i have"), else it says what to do ("do a search"). */
 const ASKING = new RegExp(
-  String.raw`^(?:how|why|what|when|where|who|which|whether|is|are|does|do|did|should)\b|${HOW_OR_WHY}`,
+  String.raw`^(?:how|why|what|when|where|who|which|whether|is|are|does|did|should|do(?=\s+(?:i|we|you|they)\b))\b|${HOW_OR_WHY}`,
 );
 /** The verbs of looking; "show" and "get" count with "me" or before "the", "my", "this" ("can i get netflix on my laptop" asks for no lookup). */
 const VERBS_WITHIN = String.raw`\b(?:search(?:\s+for)?|serach|look(?:\s+(?:for|up))?|lookup|find|locate|show\s+me|get\s+me|(?:show|get)(?=\s+(?:the|my|that|this|all)\b))\b`;
 /** The same, unless a question of how follows ("search for how to ..."). */
 const VERB_WITHIN = String.raw`${VERBS_WITHIN}(?!\s+(?:for\s+)?${GENERAL})`;
-const LOOK_WITHIN = String.raw`\b(?:search|serach|look)\s+(?:through\s+|in\s+|on\s+)?`;
+const LOOK_WITHIN = String.raw`\b(?:search|serach|look)\s+(?:through\s+|in\s+|on\s+|of\s+)?`;
 /** "... search my pc ...", or "... find the lease on my computer". */
 const lookingIn = (verb: string, places: string): RegExp =>
   new RegExp(String.raw`(?:${LOOK_WITHIN}${places}|${verb}.*?${PLACE}${places})(?=[\s,;.]|$)`);
