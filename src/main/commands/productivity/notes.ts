@@ -411,7 +411,7 @@ function notesInUse(ctx: RunContext, title: string): CommandResult {
         detail: 'The file of your notes is in use by another program. Try again in a moment.',
       }),
     ],
-    speech: `${title}.`,
+    speech: `${title}: the file of your notes is in use by another program.`,
     autoCloseMs: 4000,
     failed: true,
   };

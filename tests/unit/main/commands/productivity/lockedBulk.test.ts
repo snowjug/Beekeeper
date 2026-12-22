@@ -157,6 +157,10 @@ describe('deleting notes, while a program has the file of the notes open', () =>
     const last = await say(kept, notesCommand, 'delete my last note');
     expect(statusOf(last)).toMatchObject({ tone: 'error', title: 'Your note was not deleted' });
     expect(last.failed).toBe(true);
+    // Heard, not only shown: the card goes after a few seconds (c-cor 042546 F2).
+    expect(last.speech).toBe(
+      'Your note was not deleted: the file of your notes is in use by another program.',
+    );
 
     unlock();
     expect(kept.notes.list().notes.map((note) => note.text)).toEqual(['call mum', 'buy milk']);
