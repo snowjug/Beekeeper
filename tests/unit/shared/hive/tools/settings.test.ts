@@ -31,6 +31,8 @@ describe('the switches of the everyday tools', () => {
         'fileChanges',
         'files',
         'focus',
+        'palette',
+        'paletteFiles',
         'routines',
         'searchApps',
         'searchClipboard',

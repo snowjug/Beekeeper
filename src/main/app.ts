@@ -1312,6 +1312,18 @@ export function bootstrap(mainDir: string): AppContext {
         logger,
       }),
     },
+    // The palette of the bar (Settings > Tools, off until the user turns it on): it offers what the commands, the pages of Settings and the apps of the PC are called, and reads nothing that the other tools do not.
+    palette: {
+      commands: () => allCommands,
+      routes: (text) => assistantService.routesTo(text),
+      apps: system,
+      newId: randomUUID,
+      isPrivate: () => privateSession.isOn(),
+    },
+  });
+  // What the palette looked for and listed is forgotten with the bar.
+  assistant.onVisibility((visible) => {
+    if (!visible) hiveTools.barHidden();
   });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();

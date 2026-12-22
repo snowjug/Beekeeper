@@ -2849,10 +2849,7 @@ of the search for files against the real file system of Windows (the hidden attr
 Explorer) and eight of the engine that sorts files (a sort and its undo, a move that never puts a file over another, a name that is free when the
 folder has one in other letters, what Windows keeps out of sight, a file that a program has open, a junction in the place of a folder, putting back
 through a junction, and the rules of the user with a folder that is there in other letters), each in a folder of its own in the temporary folder of the
-PC, which it removes, and lists the manual checks of TO-02, TO-06 and TO-09 under "Manual checks".
-Explorer) and six of the engine that sorts files (a sort and its undo, a move that never puts a file over another, what Windows keeps out of sight, a
-file that a program has open, a junction in the place of a folder), each in a folder of its own in the temporary folder of the PC, which it removes,
-and lists the manual checks of TO-02 and TO-06 under "Manual checks". It also runs three checks of what the clipboard history asks Windows about the clipboard (the number that counts its changes, its
+PC, which it removes, and lists the manual checks of TO-02, TO-06 and TO-09 under "Manual checks". It also runs three checks of what the clipboard history asks Windows about the clipboard (the number that counts its changes, its
 owner, and the formats that say that a copy is not to be recorded: `tests/windows/tools2/clipboardHistory.windows.test.ts`, which set the clipboard from Windows PowerShell 5.1 in a process of their
 own and put back nothing, so the clipboard holds a line of the check when they end) and three of the files of the history (`clipboardFiles.windows.test.ts`: the files are written and removed, a file that another program holds open
 is not removed and is said to be still there, and a new file is put in place over one that is held for a moment, in a folder of their own in the temporary folder, which they remove), and lists the manual checks of TO-04.
@@ -3064,6 +3061,17 @@ Set-up: in Settings > Tools > **Search everything** every place switched on, **L
 2. Say `open 1`: the file opens. `find budget everywhere` gives the same list. `search everything for notepad` offers **Open Notepad**.
 3. `copy that` after a search does not copy the results; the history holds your words and "Searched your things".
 4. Switch a place off: its results are gone and the card says it was not chosen. In a private session the clipboard history says "private session". With every place off the card says where to choose.
+
+### TO-01: Command palette
+
+`tests/e2e/palette.spec.ts` checks on Windows that with the switch on, typing lists matches and a page of Settings picked with the arrow keys opens, and that nothing is listed while it is off. By hand, with **Suggest matches as you type**, **Also suggest file names** and **Look for files and folders** on, **Start workspaces** on with a workspace called `writing`, and `budget.xlsx` in Documents:
+
+1. Type `bud`: within a second the list shows `budget.xlsx` (Open · Documents), with no full path. Press the Down arrow until it is picked, then Enter: the file opens and the field is empty.
+2. Type `notep`: **Open Notepad** is listed; click it: Notepad opens. Type `writ`: **Start writing** is listed; pick it: the workspace asks as usual.
+3. Type `note` and click the row **Notes**: the field holds its example; Enter once says that it is the example, Enter again runs it.
+4. Type `what is the weather like tomorrow?`: no files or apps are listed, and Enter sends it as before. With no row picked, the Up arrow brings back the request before.
+5. With **Read-only mode** on, picking a file says that nothing was opened. In a private session no file and no workspace is listed.
+6. With Narrator on, the field is read as a combo box, the number of matches is said, and each row is read as the arrows pick it.
 
 ### TO-04: Smart clipboard history
 

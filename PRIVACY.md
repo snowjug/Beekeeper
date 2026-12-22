@@ -269,6 +269,10 @@ Search everything (Settings > Tools > Search everything, one switch for each pla
 a button searches it in its own way. Nothing is indexed or kept, nothing leaves the PC, the results are not copied by "copy that", and the history holds what you asked and "Searched your things". Tasks cannot use it,
 and a request that names this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") is never sent to a search engine or a website, whatever else it says.
 
+The palette of the bar (Settings > Tools, **Suggest matches as you type**, off until you turn it on) looks, while you type there, at the names of commands, of pages of Settings, of your installed apps and workspaces and, with
+**Also suggest file names** (and **Look for files and folders**) on, of the files and folders in your Documents, Desktop, Downloads and Pictures folders. What you type is not kept, logged or sent by it; a private session
+lists no files or workspaces.
+
 A task (tasks with several steps, when you have switched them on) can sort and rename files too, with the same switch and only after you say yes. **Planning it tells the model that plans the task what the plan comes to, before you are
 asked:** the name of the folder, how many files would go into how many folders or get other names, the names of those folders (the ones of your rules for Downloads among them), the first names of the files (up to four of each folder,
 or the old and the new names of the first twelve), how many files are left where they are and why, and, for renaming, the steps with their words. That goes, as the result of any other step does, to a model on this PC or to the one in

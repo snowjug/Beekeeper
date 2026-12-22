@@ -16,6 +16,7 @@ import { HISTORY_EVENTS, HISTORY_INVOKE } from './areas/history.channels';
 import { LEARNED_EVENTS, LEARNED_INVOKE } from './areas/learned.channels';
 import { LIVE_EVENTS, LIVE_INVOKE } from './areas/live.channels';
 import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
+import { PALETTE_INVOKE } from './areas/palette.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
 import { SUGGESTIONS_INVOKE } from './areas/suggestions.channels';
@@ -56,6 +57,7 @@ export const INVOKE_CHANNELS = {
   ...CLIPBOARD_INVOKE,
   ...WORKSPACES_INVOKE,
   ...FOCUS_INVOKE,
+  ...PALETTE_INVOKE,
   ...DOCTOR_INVOKE,
   ...DEVELOPER_INVOKE,
   ...LIVE_INVOKE,

@@ -1427,6 +1427,11 @@ architecture is built around "renderers cannot do anything the main process has 
   note and request is shown as text that cannot be opened by a click, a button is made only when the command of its words would take it as meant, and the card is never what "copy that" takes. No tool of a task reaches it.
   Words that name this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") are never taken by a command that sends words to the internet (the web and video searches, the dictionary,
   the weather, websites) nor by the answer that opens the browser, whatever else they hold, and such a search is not handed to a task, whose tools could search the web for them.
+- **Everyday tools (HiveTools): the palette of the bar.** Off by default (Settings > Tools > Suggest matches as you type; file names need their own switch and the one of looking for files). The bar asks over two closed
+  channels (`palette:query`, `palette:open`: the bar only, strict inputs, failures told in one sentence). A file is named to the bar by a random ref and its path stays in the main process: it is opened, or shown in File
+  Explorer, only through the file tools, which look at the switch, Guardian's permission and read-only mode again, and the refs are forgotten when the bar goes away, the settings change or a private session ends. A row of
+  an app or a workspace is offered only when the rules that run a request would read its words as that app or workspace; a row of a command only puts its example in the field. The bar runs a row only while it is of the
+  words in the field, and the mouse never moves the pick of the keys. Names of files and apps are shown as text.
 - **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
   is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked
   **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,

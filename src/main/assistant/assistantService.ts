@@ -391,6 +391,18 @@ export class AssistantService {
     );
   }
 
+  /**
+   * What `submit` would run for these words: the command of them and what it understood, or null when it would run none of its own (a request to the memory or to the Queen, or words
+   * that no command takes). The palette asks it, so that a row does what it says. It runs nothing and keeps nothing.
+   */
+  routesTo(text: string): { commandId: string; slots: unknown } | null {
+    if (parseMemoryRequest(text) !== null) return null;
+    const now = (this.deps.now ?? (() => new Date()))();
+    const intent = this.matchOf(text, normalizeUtterance(text), now);
+    if (intent === null || this.isForTheQueen(intent.score, intent.command.id, text)) return null;
+    return { commandId: intent.command.id, slots: intent.slots };
+  }
+
   async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<SubmitResult> {
     const now = (this.deps.now ?? (() => new Date()))();
     const settings = this.deps.getSettings();
