@@ -20,9 +20,14 @@ const DND = String.raw`(?:do not disturb|don'?t disturb(?: me)?|do not disturb m
 const START_VERBS = String.raw`(?:start|begin|turn on|switch on|enable|activate|go into|enter|set)`;
 const END_VERBS = String.raw`(?:end|stop|finish|exit|leave|cancel|quit|turn off|switch off|disable|deactivate)`;
 
-/** The time that a text says, or null when it is none. A hyphen is a space ("25-minute"). */
+/**
+ * The time that a text says, or null when it is none. A hyphen between a number and its unit is a space ("25-minute"); a hyphen that is a sign in front of a number ("-25 minutes") is no time that can be asked for, and
+ * is not read as the number without it. (Another dash in front of a number is no time to `parseDuration` either.)
+ */
 function timeOf(text: string | undefined): number | null {
-  return text === undefined ? null : parseDuration(text.replace(/-/g, ' '));
+  if (text === undefined) return null;
+  if (/(?:^|\s)-\s*\d/.test(text)) return null;
+  return parseDuration(text.replace(/-/g, ' '));
 }
 
 const START_BARE = new RegExp(
