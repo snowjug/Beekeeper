@@ -279,6 +279,94 @@ describe('SuggestService.shown: the bar drew the card', () => {
   });
 });
 
+describe('SuggestService: the switch of the user, which voids what was offered (c-cor F2)', () => {
+  it('records nothing for an offer whose switch was turned off before the bar said that it drew the card, and lets it go', async () => {
+    const { service, store, world, files } = await setup();
+    const offer = service.next();
+    world.switchOn = false;
+    expect(await service.shown(offer?.id ?? '')).toEqual({ ok: false, reason: 'off' });
+    expect(replaced(files)).toBe(0);
+    expect(kept(store).shown).toEqual([]);
+    world.switchOn = true;
+    expect(await service.shown(offer?.id ?? '')).toEqual({ ok: false, reason: 'not-found' });
+  });
+
+  it('lets an offer go when the switch is turned off and on again: the one before is not the one that the user turned on', async () => {
+    const { service, world } = await setup();
+    const offer = service.next();
+    world.switchOn = false;
+    service.switched();
+    world.switchOn = true;
+    service.switched();
+    expect(await service.shown(offer?.id ?? '')).toEqual({ ok: false, reason: 'not-found' });
+    const again = service.next();
+    expect(again?.id).not.toBe(offer?.id);
+  });
+
+  it('keeps nothing when the switch is turned off while the time is being kept', async () => {
+    const { service, store, world, files } = await setup();
+    const offer = service.next();
+    const hold = gate();
+    files.plan('memory.bin', { wait: hold.promise });
+    const showing = service.shown(offer?.id ?? '');
+    await flush();
+    world.switchOn = false;
+    hold.open();
+    expect(await showing).toEqual({ ok: false, reason: 'stale' });
+    expect(kept(store).shown).toEqual([]);
+    expect(replaced(files)).toBe(0);
+  });
+
+  it('keeps nothing when the switch is turned off and on again while the time is being kept: the offer that was being kept is not the one that is held', async () => {
+    const { service, store, world, files } = await setup();
+    const offer = service.next();
+    const hold = gate();
+    files.plan('memory.bin', { wait: hold.promise });
+    const showing = service.shown(offer?.id ?? '');
+    await flush();
+    world.switchOn = false;
+    service.switched();
+    world.switchOn = true;
+    service.switched();
+    hold.open();
+    expect(await showing).toEqual({ ok: false, reason: 'stale' });
+    expect(kept(store).shown).toEqual([]);
+    expect(replaced(files)).toBe(0);
+  });
+
+  it('keeps nothing of an answer that comes after the switch was turned off, and opens nothing', async () => {
+    const { service, store, world } = await setup();
+    const offer = service.next();
+    await service.shown(offer?.id ?? '');
+    world.switchOn = false;
+    expect(await service.answer(offer?.id ?? '', 'accept')).toEqual({ ok: false, reason: 'off' });
+    expect(world.opened).toBe(0);
+    expect(kept(store)).toMatchObject({ nots: 0, quietUntil: null, never: false });
+  });
+
+  it('keeps nothing of an answer when the switch is turned off while it is being kept', async () => {
+    const { service, store, world, files } = await setup();
+    const offer = service.next();
+    await service.shown(offer?.id ?? '');
+    const hold = gate();
+    files.plan('memory.bin', { wait: hold.promise });
+    const answering = service.answer(offer?.id ?? '', 'never');
+    await flush();
+    world.switchOn = false;
+    hold.open();
+    expect(await answering).toEqual({ ok: false, reason: 'stale' });
+    expect(kept(store).never).toBe(false);
+  });
+
+  it('is told Guardian read-only mode as it is told the switch: nothing is kept after it began', async () => {
+    const { service, store, world } = await setup();
+    const offer = service.next();
+    world.readOnly = true;
+    expect(await service.shown(offer?.id ?? '')).toEqual({ ok: false, reason: 'off' });
+    expect(kept(store).shown).toEqual([]);
+  });
+});
+
 describe('SuggestService.answer: what the three buttons do', () => {
   async function shownOffer() {
     const world = await setup();
