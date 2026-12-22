@@ -20,7 +20,8 @@ export function pasteRules(deps: PasteRulesDeps): (window: ProbedWindow) => Past
         kind: 'clipboard.paste',
         target: {
           ...(window.app === null ? {} : { app: window.app }),
-          title: window.title.slice(0, 300),
+          // An empty caption is also what one that cannot be read gives: it is not known, so a rule for a title holds.
+          ...(window.title === '' ? {} : { title: window.title.slice(0, 300) }),
           ...(window.titleCut === true || window.title.length > 300 ? { titleCut: true } : {}),
           own: window.own,
         },
