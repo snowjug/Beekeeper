@@ -211,19 +211,54 @@ describe('the folder of the reports', () => {
         },
       });
       expect(asked).toBe(0);
-      reports.look?.();
-      await new Promise(setImmediate);
+      await reports.look?.();
       expect(await reports.save('r.md', 'x', open())).toBe(
         join(moved, 'Beekeeper', 'Reports', 'r.md'),
       );
       // A look that learns nothing keeps what was found.
       answer = null;
-      reports.look?.();
-      await new Promise(setImmediate);
+      await reports.look?.();
       expect(reports.folder()).toBe(join(moved, 'Beekeeper', 'Reports'));
     } finally {
       await rm(moved, { recursive: true, force: true });
     }
+  });
+
+  // Phase gate security review: a link at Documents or above it that leads to a share makes it a network folder, though its drive is a disk of this PC.
+  it.each([
+    ['Documents itself', 'C:\\Users\\me\\Documents', '\\\\server\\share\\me', true],
+    ['a folder above it', 'C:\\Users', '\\??\\UNC\\server\\share', true],
+    ['another disk of this PC', 'C:\\Users\\me\\Documents', 'D:\\Documents', false],
+  ])('knows where a link at %s leads', async (_, link, target, network) => {
+    const read: string[] = [];
+    const reports = createReportStore({
+      documents: () => 'C:\\Users\\me\\Documents',
+      drives: { kindOf: () => Promise.resolve('local') },
+      readLink: (path) => {
+        read.push(path);
+        return path === link
+          ? Promise.resolve(target)
+          : Promise.reject(Object.assign(new Error('not a link'), { code: 'EINVAL' }));
+      },
+    });
+    await new Promise(setImmediate);
+    expect(reports.remote?.()).toBe(network);
+    // Nothing on the share is read: where a link leads is followed from what was read.
+    expect(read.filter((path) => path.startsWith('\\\\'))).toEqual([]);
+  });
+
+  // c-cor 215416 F2: a stop ends the look for Documents, and a look that was ended moves nothing.
+  it('gives up looking for Documents when the step is stopped', async () => {
+    const stop = new AbortController();
+    const reports = createReportStore({
+      documents: () => documents,
+      current: (signal) =>
+        new Promise((resolve) => signal?.addEventListener('abort', () => resolve(null))),
+    });
+    const looking = reports.look?.(stop.signal);
+    stop.abort();
+    await looking;
+    expect(reports.folder()).toBe(join(documents, 'Beekeeper', 'Reports'));
   });
 
   it('knows a mapped network drive by its kind', async () => {
@@ -252,9 +287,10 @@ describe('the folder of the reports', () => {
       drives: { kindOf: (root) => new Promise((resolve) => answers.set(root, resolve)) },
     });
     folder = 'Z:\\Documents';
-    reports.look?.();
+    const looking = reports.look?.();
     answers.get('Z:\\')?.('remote');
     answers.get('C:\\')?.('local');
+    await looking;
     await new Promise(setImmediate);
     expect(reports.remote?.()).toBe(true);
   });

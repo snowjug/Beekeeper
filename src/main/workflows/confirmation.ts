@@ -475,7 +475,7 @@ export function recordConfirmation(
       ...leftOutLines(cannot, 'cannot be in a workflow', 'recording'),
       ...(unresolved > 0
         ? [
-            `${programs} left out, for no installed app could be found just now. Cancel and review the recording again to try once more.`,
+            `${programs} left out: no installed app was found for ${unresolved === 1 ? 'it' : 'them'}, and only installed apps can be in a workflow. To try again, Cancel and review the recording again.`,
           ]
         : []),
     ],

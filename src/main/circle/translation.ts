@@ -83,64 +83,97 @@ export function secretsOfReading(reading: readonly OcrLineDto[]): string[] {
 const INSIDE_LENGTH = 3;
 /** The quotes, brackets, punctuation and line-end hyphen that stand around a value. */
 const AROUND = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
-/** A line-end hyphen, also with quotes or brackets after it. */
-const BROKEN_VALUE = /-[^\p{L}\p{N}]*$/u;
+/** A line-end hyphen, also with quotes or brackets after it. Hyphens are any dashes here: the OCR reads one for another. */
+const BROKEN_VALUE = /\p{Pd}[^\p{L}\p{N}]*$/u;
+/** A hyphen that begins the rest of a value, also after quotes or brackets. */
+const CONTINUES_VALUE = /^[^\p{L}\p{N}]*\p{Pd}/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
+/** The blank before a hyphen that stands apart, as the OCR reads "a - b". */
+const SPACED_HYPHEN = /\s+(?=\p{Pd})/gu;
+/** A piece that is only a hyphen. */
+const LONE_HYPHEN = /^\s*\p{Pd}+\s*$/u;
 /** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
-const unbroken = (text: string): string => text.replace(/[\s-]+/gu, '');
+const unbroken = (text: string): string => text.replace(/[\s\p{Pd}]+/gu, '');
+
+/** The most words that are tried in making up one value; past it every word of the pieces is held. */
+const CHAIN_NODES = 10_000;
 
 /**
- * The pieces that hold a value when they are read without spaces and hyphens: each with all of it, and those that break
- * it between them in whatever order, as columns are read one between the other: one ends with its start, whole ones go
- * on with it, and one begins with its end. `texts` are the pieces without spaces and hyphens.
+ * The words (without spaces and hyphens) that make up a value between them in whatever order they are read, as columns are
+ * read one between the other and a line of a column shares its piece with the next column: one that ends with the start of
+ * the value, whole words that go on with it, and one that begins with its end, each used no more often than it is there.
  */
-function piecesWith(texts: readonly string[], value: string): number[] {
-  const found = texts.flatMap((text, index) => (text.includes(value) ? [index] : []));
-  // The pieces that make up the first `end` characters of the value.
-  const chains = Array.from(
-    { length: value.length },
-    (_, end) =>
-      new Set(
-        texts.flatMap((text, index) =>
-          end > 0 && text.endsWith(value.slice(0, end)) ? [index] : [],
-        ),
-      ),
+function chainWords(counts: ReadonlyMap<string, number>, value: string): Iterable<string> {
+  const words = [...counts.keys()];
+  // The words that complete a value from the character at each index.
+  const completing = Array.from({ length: value.length }, (_, at) =>
+    at === 0 ? [] : words.filter((word) => word.startsWith(value.slice(at))),
   );
-  for (let end = 1; end < value.length; end += 1) {
-    const chain = chains[end]!;
-    if (chain.size === 0) continue;
-    const rest = value.slice(end);
-    texts.forEach((text, index) => {
-      if (text.startsWith(rest)) {
-        // A piece that ends a chain only with itself holds no more than a half of the value.
-        if ([...chain].some((at) => at !== index)) found.push(index, ...chain);
-      } else if (text !== '' && rest.startsWith(text)) {
-        const next = chains[end + text.length]!;
-        for (const at of [...chain, index]) next.add(at);
-      }
-    });
+  const left = new Map(counts);
+  const path: string[] = [];
+  const used = new Set<string>();
+  let nodes = 0;
+  /** Takes `word` for the part of the value that ends before `end`, and goes on from there. */
+  const take = (word: string, end: number): void => {
+    nodes += 1;
+    if (nodes > CHAIN_NODES) return;
+    left.set(word, left.get(word)! - 1);
+    path.push(word);
+    for (const last of completing[end]!) {
+      if (left.get(last)! > 0) for (const part of [...path, last]) used.add(part);
+    }
+    for (let next = end + 1; next < value.length; next += 1) {
+      const middle = value.slice(end, next);
+      if ((left.get(middle) ?? 0) > 0) take(middle, next);
+    }
+    path.pop();
+    left.set(word, left.get(word)! + 1);
+  };
+  for (const word of words) {
+    for (let end = 1; end < value.length; end += 1) {
+      if (word.endsWith(value.slice(0, end))) take(word, end);
+    }
   }
-  return found;
+  // A screen that would take too long to search is held back whole.
+  return nodes > CHAIN_NODES ? words : used;
 }
 
-/** A word of a piece: whether a line broke after it, and its parts between marks, without hyphens. */
+/** A word of a piece: whether a hyphen ends it or begins it, and its parts between marks, without hyphens. */
 interface Word {
   index: number;
   broken: boolean;
+  continues: boolean;
   parts: string[];
 }
 
+const shortWords = (pieces: readonly string[]): Word[] =>
+  pieces.flatMap((piece, index) =>
+    wordsOf(piece).map((word) => ({
+      index,
+      broken: BROKEN_VALUE.test(word),
+      continues: CONTINUES_VALUE.test(word),
+      parts: unbroken(word).split(BETWEEN),
+    })),
+  );
+
 /**
  * The pieces that hold a value that is short without its hyphens, too short to look for inside words: as a whole part of
- * a word, or as the two parts that a line broke it in, in whatever order.
+ * a word, or as the two parts that a line broke it in, in whatever order. A hyphen shows the break: one that ends the
+ * first part or begins the rest, or one that was read `apart`, as a piece of its own.
  */
-function piecesWithShort(words: readonly Word[], value: string): number[] {
+function piecesWithShort(words: readonly Word[], value: string, apart: boolean): number[] {
   const holding = (part: string) => words.filter((word) => word.parts.includes(part));
   const found = holding(value);
   for (let at = 1; at < value.length; at += 1) {
-    const starts = holding(value.slice(0, at)).filter((word) => word.broken);
+    const starts = holding(value.slice(0, at));
     const ends = holding(value.slice(at));
-    if (starts.length > 0 && ends.length > 0) found.push(...starts, ...ends);
+    // One word cannot be both halves.
+    const halves = (start: Word, end: Word) =>
+      start !== end && (start.broken || end.continues || apart);
+    found.push(
+      ...starts.filter((start) => ends.some((end) => halves(start, end))),
+      ...ends.filter((end) => starts.some((start) => halves(start, end))),
+    );
   }
   return found.map((word) => word.index);
 }
@@ -149,7 +182,7 @@ function piecesWithShort(words: readonly Word[], value: string): number[] {
  * Which pieces hold a word that looks like a password, a key or a card number, or a part of one: by their own words, or
  * by those that were found so in a reading of the screen (`secretsOfReading`). A value that is hidden in one place is
  * held back wherever it is repeated: with other marks around it, inside a longer word (the overlay joins a word broken
- * over two lines), across lines and pieces that broke it, and a shorter one between marks, or at the start of a part
+ * over two lines), across words and pieces that broke it, and a shorter one between marks, or at the start of a part
  * between marks when its line broke after it.
  */
 export function sensitivePieces(
@@ -172,22 +205,33 @@ export function sensitivePieces(
             ),
     );
   const plain = values.map(({ value }) => unbroken(value));
-  const long = plain.filter((value) => value.length >= INSIDE_LENGTH);
+  const long = new Set(plain.filter((value) => value.length >= INSIDE_LENGTH));
   const short = new Set(plain.filter((value) => value.length < INSIDE_LENGTH));
-  const texts = pieces.map(unbroken);
-  const found = new Set(long.flatMap((value) => piecesWith(texts, value)));
-  pieces.forEach((text, index) => {
-    if (wordsOf(text).some(isHidden)) found.add(index);
-  });
-  const words = pieces.flatMap((piece, index) =>
-    wordsOf(piece).map((word) => ({
-      index,
-      broken: BROKEN_VALUE.test(word),
-      parts: unbroken(word).split(BETWEEN),
-    })),
+  const joined = pieces.map((piece) =>
+    wordsOf(piece)
+      .map(unbroken)
+      .filter((word) => word !== ''),
   );
-  for (const value of short) {
-    for (const index of piecesWithShort(words, value)) found.add(index);
+  const counts = new Map<string, number>();
+  for (const word of joined.flat()) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const holding = new Set(
+    [...long].flatMap((value) => [
+      ...[...counts.keys()].filter((word) => word.includes(value)),
+      ...chainWords(counts, value),
+    ]),
+  );
+  const found = new Set<number>();
+  pieces.forEach((text, index) => {
+    if (wordsOf(text).some(isHidden) || joined[index]!.some((word) => holding.has(word)))
+      found.add(index);
+  });
+  const apart = pieces.some((piece) => LONE_HYPHEN.test(piece));
+  // The words as they are, and with a hyphen that stands apart joined to the word before it: each on its own.
+  for (const read of [pieces, pieces.map((piece) => piece.replace(SPACED_HYPHEN, ''))]) {
+    const words = shortWords(read);
+    for (const value of short) {
+      for (const index of piecesWithShort(words, value, apart)) found.add(index);
+    }
   }
   return found;
 }

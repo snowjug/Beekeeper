@@ -22,7 +22,7 @@ import { sizeText } from '@shared/hive/tools/fileQuery';
 import { statusCard } from '../../commands/lib/status';
 import { maskQuotes } from '../../commands/lib/thisPc';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
-import { hasHiddenLabel, hideLines, hideSensitive, MOST_LINES } from '../../guardian/mask';
+import { hasHiddenLabel, hideLines, hideSensitive } from '../../guardian/mask';
 import { previewWidth, WRITE_PREVIEW_LINES } from '../../workflows/confirmation';
 import type { ToolFamily } from '../tools/family';
 import { hiddenModule } from '../tools/hidden';
@@ -74,10 +74,10 @@ const SHOWN_LINES = 500;
 
 /** The end of what a command wrote, as it is told: with what is hidden from tasks hidden while the user asked for that, also where a number runs over lines. */
 function shownOutput(output: string, hiding: boolean): { text: string; cut: boolean } {
-  const lines = readable(output).split('\n');
-  const recent = lines.slice(-(SHOWN_LINES + MOST_LINES)).map(stripHidden);
-  const told = hiding ? hideLines(recent) : recent;
-  const tail = tailOf(told.slice(-SHOWN_LINES).join('\n'), RUN_SHOWN_CHARS);
+  const lines = readable(output).split('\n').map(stripHidden);
+  const from = Math.max(0, lines.length - SHOWN_LINES);
+  const recent = hiding ? hideLines(lines, from) : lines.slice(from);
+  const tail = tailOf(recent.join('\n'), RUN_SHOWN_CHARS);
   return { text: tail.text, cut: tail.cut || lines.length > SHOWN_LINES };
 }
 

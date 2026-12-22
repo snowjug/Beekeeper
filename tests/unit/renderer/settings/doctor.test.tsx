@@ -2,7 +2,10 @@ import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider } from '@shared/ai/settings';
+import { registerDoctorHandlers } from '@main/doctor/handlers';
+import type { DiagnoseResult } from '@main/hive/doctor/service';
 import { DoctorSection } from '@renderer/settings/sections/DoctorSection';
+import { createFakeLogger } from '../../main/commands/helpers';
 import {
   asPatch,
   clearToasts,
@@ -47,11 +50,62 @@ async function mount(configure: (view: View) => void = () => undefined, extra: S
       'doctor:live': () => LIVE,
       'doctor:memory': () => ({ state: 'off', problems: [], helped: [] }),
       'doctor:history': () => ({ left: false }),
+      'doctor:checkUnderWay': () => false,
+      'doctor:pendingCheck': () => null,
       ...extra.handlers,
     },
   });
   const ui = renderWithController(<DoctorSection />, h.controller);
   return { h, ...ui };
+}
+
+/** The channels of the check as the main process answers them (its real handlers), with a PC that is read when the test says so. */
+function mainCheck() {
+  const handlers = new Map<string, () => unknown>();
+  const looks: Array<(result: DiagnoseResult) => void> = [];
+  const page = registerDoctorHandlers({
+    router: {
+      handle: (channel, handler) => {
+        handlers.set(channel, handler as () => unknown);
+      },
+    },
+    enabled: () => true,
+    allowed: () => true,
+    look: () => new Promise((resolve) => looks.push(resolve)),
+    sample: () => Promise.reject(new Error('not asked')),
+    logger: createFakeLogger(),
+  });
+  const ask = (channel: string) => () => Promise.resolve(handlers.get(channel)?.());
+  const finding = (summary: string) => ({
+    id: 'memory-full',
+    rule: 'memory-full' as const,
+    severity: 'warning' as const,
+    title: 'Memory',
+    summary,
+    spoken: summary,
+    evidence: [],
+    fixes: [],
+  });
+  return {
+    page,
+    finish: (summary: string) =>
+      looks.shift()?.({
+        ok: true,
+        diagnosis: {
+          id: 'd1',
+          takenAt: Date.now(),
+          findings: [finding(summary)],
+          evidence: [],
+          proposals: [],
+          gaps: [],
+        },
+      }),
+    handlers: {
+      'doctor:check': ask('doctor:check'),
+      'doctor:checkUnderWay': ask('doctor:checkUnderWay'),
+      'doctor:pendingCheck': ask('doctor:pendingCheck'),
+    } as StartOptions['handlers'],
+  };
 }
 
 const toggle = () => screen.getByRole('switch', { name: 'Let tasks check this PC' });
@@ -538,48 +592,41 @@ describe('PC doctor page', () => {
 
     // c-cor 192159 F1: switching the history off and on again does not bring back what a check found with it.
     it('lets go of what a check found when the history is switched off and on again', async () => {
-      const answers: Array<(value: unknown) => void> = [];
+      const main = mainCheck();
       const { h } = await mount(
         (view) => {
           view.doctor.enabled = true;
           view.doctor.history = true;
         },
-        {
-          handlers: {
-            'doctor:check': () => new Promise((resolve) => answers.push(resolve as never)),
-          },
-        },
+        { handlers: main.handlers },
       );
-      const found = {
-        ok: true,
-        takenAt: Date.now(),
-        headline: '1 warning or note',
-        findings: [{ severity: 'warning', title: 'Memory', summary: 'Often full, watched.' }],
-        figures: [],
-        unread: [],
-      };
       const user = userEvent.setup();
-      const toggle = () =>
-        screen.getByRole('switch', { name: 'Keep a history of how busy this PC is' });
+      // A switch turns, and the main process lets go of what a check under way holds, as app.ts tells it to.
+      const turn = async () => {
+        await user.click(
+          screen.getByRole('switch', { name: 'Keep a history of how busy this PC is' }),
+        );
+        main.page.letGo();
+      };
       const check = () => screen.getByRole('button', { name: /Check now|Checking/ });
 
       await user.click(check());
-      answers.shift()?.(found);
+      main.finish('Often full, watched.');
       expect(await screen.findByText(/Often full, watched/)).toBeInTheDocument();
-      await user.click(toggle());
-      await user.click(toggle());
+      await turn();
+      await turn();
       expect(screen.queryByText(/Often full, watched/)).toBeNull();
 
       // Also an answer that was on its way while the switch turned.
       await user.click(check());
-      await user.click(toggle());
-      await user.click(toggle());
+      await turn();
+      await turn();
       // The main process runs one check at a time: the button stays busy until that one ends, and asks for no second one (c-cor 200833 F1).
-      expect(check()).toBeDisabled();
+      await waitFor(() => expect(check()).toBeDisabled());
       expect(check()).toHaveTextContent('Checking…');
       await user.click(check());
       expect(h.inputsOf('doctor:check')).toHaveLength(2);
-      answers.shift()?.(found);
+      main.finish('Often full, watched.');
       await waitFor(() => expect(check()).toHaveTextContent('Check now'));
       expect(check()).toBeEnabled();
       expect(screen.queryByText(/Often full, watched/)).toBeNull();
@@ -653,27 +700,56 @@ describe('PC doctor page', () => {
       },
     );
 
-    // c-wire 211304 F2: leaving the page does not end the check in the main process, so the button is still busy when the page is back.
-    it('stays busy with a check under way when the page is left and opened again', async () => {
-      const answers: Array<(value: unknown) => void> = [];
-      const { h, unmount } = await mount(on, {
-        handlers: {
-          'doctor:check': () => new Promise((resolve) => answers.push(resolve as never)),
-        },
-      });
+    // c-wire 211304 F2, c-cor 215416 F1: leaving the page does not end the check in the main process, so the page that comes back waits for it and shows what it found.
+    it('stays busy with a check under way when the page is left and opened again, and shows what it found', async () => {
+      const main = mainCheck();
+      const { h, unmount } = await mount(on, { handlers: main.handlers });
       const user = userEvent.setup();
       const check = () => screen.getByRole('button', { name: /Check now|Checking/ });
       await user.click(check());
       unmount();
       renderWithController(<DoctorSection />, h.controller);
 
+      await waitFor(() => expect(check()).toBeDisabled());
       expect(check()).toHaveTextContent('Checking…');
-      expect(check()).toBeDisabled();
       expect(h.inputsOf('doctor:check')).toHaveLength(1);
-      answers.shift()?.({ ok: false, reason: 'failed' });
-      await waitFor(() => expect(check()).toBeEnabled());
-      expect(check()).toHaveTextContent('Check now');
+      main.finish('Still full after all.');
+      expect(await screen.findByText(/Still full after all/)).toBeInTheDocument();
+      expect(check()).toBeEnabled();
       h.stop();
+    });
+
+    // c-cor 225536 F1: a check that ends while its page is closed is still shown when the page comes back.
+    it('shows what a check found when the page comes back after it ended', async () => {
+      const main = mainCheck();
+      const { h, unmount } = await mount(on, { handlers: main.handlers });
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
+      unmount();
+      await act(async () => {
+        main.finish('Found while away.');
+        await new Promise(setImmediate);
+      });
+      renderWithController(<DoctorSection />, h.controller);
+      expect(await screen.findByText(/Found while away/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Check now' })).toBeEnabled();
+      h.stop();
+    });
+
+    // c-adv 221155 F2: a closed window forgets everything, so the one that is opened later asks the main process.
+    it('stays busy with a check that a window which was closed asked for, and shows what it found', async () => {
+      const main = mainCheck();
+      const first = await mount(on, { handlers: main.handlers });
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
+      first.unmount();
+      first.h.stop();
+
+      const second = await mount(on, { handlers: main.handlers });
+      const check = () => screen.getByRole('button', { name: /Check now|Checking/ });
+      await waitFor(() => expect(check()).toBeDisabled());
+      main.finish('Found for the next window.');
+      expect(await screen.findByText(/Found for the next window/)).toBeInTheDocument();
+      expect(check()).toBeEnabled();
+      second.h.stop();
     });
 
     it('announces what came of a check, also when it failed', async () => {

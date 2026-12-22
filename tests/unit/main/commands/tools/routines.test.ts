@@ -200,6 +200,17 @@ describe('a meeting', () => {
     expect(restarted.spies.schedule).not.toHaveBeenCalled();
   });
 
+  // c-adv 221155 F1: nor is a button that names its meeting as builds before the numbers did.
+  it.each(['3:00 PM', 'Dec 22 3:00:05 PM', 'Dec 22 3:00:05.250 PM'])(
+    'takes the button of a meeting named "%s" for a meeting that is gone',
+    async (ref) => {
+      const w = world();
+      const result = await w.say(`remind me about action item 1 of the ${ref} meeting`);
+      expect(status(result.cards[0]).title).toBe('I no longer have that action item');
+      expect(w.spies.schedule).not.toHaveBeenCalled();
+    },
+  );
+
   it('keeps the words of an action item that a reminder sentence would lose, such as "daily"', async () => {
     const w = world();
     await w.say('start a meeting');

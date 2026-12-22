@@ -89,13 +89,15 @@ export class ReportStays extends Error {
 export interface ReportStore {
   /** The folder of the reports, as a full path. */
   folder(): string;
-  /** The folder is on a network drive (a letter that is mapped to a share), as far as is known. */
-  remote?(): boolean;
+  /** The folder is on a network drive (a letter that is mapped to a share) or a link leads it to one, as far as is known; 'unknown' when Windows cannot say what drive it is on. */
+  remote?(): boolean | 'unknown';
+  /** A link leads the folder into OneDrive, as far as is known. */
+  synced?(): boolean;
   /**
    * Finds out where Documents is now and what kind of drive that is, for the question about a report: it is made at once, with no time to find out then, so a check
-   * waits for this. Never rejects.
+   * waits for this. `signal` gives it up. Never rejects.
    */
-  look?(): Promise<void>;
+  look?(signal?: AbortSignal): Promise<void>;
   /**
    * Writes a new report with this name into `folder`, the one that the question about it named (or `folder()`), or with a number after it when there is one of that name already:
    * it never replaces a file. Returns the full path of what it wrote, or null when it was not allowed to write (the guard said no, or the step was stopped): nothing is left then.

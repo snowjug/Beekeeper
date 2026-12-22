@@ -1838,7 +1838,8 @@ Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a t
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
 
 `tests/e2e/bees.spec.ts` checks in the built app, with a scripted model, that the Queen hands parts to the Scout and Worker Bees and passes the Scout Bee's answer on by its name, that two parts that only look
-things up run at the same time, that the Memory Bee is given what was asked to be remembered, and that a bee is refused a tool that is not of its job. The steps below are the rest.
+things up run at the same time, that the Memory Bee is given what was asked to be remembered, that a bee is refused a tool that is not of its job, and that after **Cancel** nothing more is asked of any model. The
+steps below are the rest.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, then **Let bees help** on. Settings > Memory on, with one memory saved
 (`remember that I like tea for breakfast`). Guardian on its default level "Ask every time". Ask the requests as they are written: the words "first ..., then ..." make a request of
@@ -2511,7 +2512,7 @@ the same request found: ask for the checks and the report in one request. With e
    (the words of the answer, no ids such as `f1`). Say in the same way `save a diagnostic report` alone: write down whether the model checks first or says that nothing was checked.
 2. In one request: ask to check, accept the close of a program that it offers, and ask for a report. The report ends with "Fixes that were carried out", with what was closed and whether it was seen to help.
 3. Refuse the question: no file. Turn on **Read-only mode** (or "Suggest only"): refused, no file. In a private session: refused ("In a private session nothing is saved, so no report was written."), no file.
-4. **Your Documents folder.** When OneDrive backs up Documents, the question says that the report goes to OneDrive too, and it does. When Documents is on a network share, the question says that.
+4. **Your Documents folder.** When OneDrive backs up Documents, the question says that the report goes to OneDrive too, and it does. When Documents is on a network share, or a symbolic link leads it to one (`mklink /D`), the question says that.
    While Beekeeper runs, move Documents (its **Properties > Location** in File Explorer, or turn OneDrive's backup of it on), then ask to check and save a report: it is saved in the folder that Documents is now.
 5. **A junction.** Delete `Documents\Beekeeper\Reports` and make a junction there (`mklink /J "%USERPROFILE%\Documents\Beekeeper\Reports" C:\Temp\elsewhere`): the report is refused and nothing is written to the other folder.
    Remove the junction after (`rmdir`, which removes the junction and not what it points at).

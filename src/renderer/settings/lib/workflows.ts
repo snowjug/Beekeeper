@@ -231,7 +231,7 @@ export const RECORD_REFUSAL_WORDS: Readonly<Record<WorkflowRecordRefusal, string
   nothing:
     'Nothing that a workflow can do was noticed: open a program, or change the volume, the brightness or dark mode, while you record.',
   unresolved:
-    'No installed app could be found just now for the programs that you opened, so nothing was kept. The recording waits: review it again in a moment, or discard it.',
+    'No installed app was found for the programs that you opened, so nothing was kept: only installed apps can be in a workflow. If one of them is installed, review the recording again in a moment; if not, discard it.',
   'not-runnable': 'A recorded step cannot run in a workflow, so nothing was kept.',
   'too-long':
     'What was recorded is too long to confirm in the windows of Windows, so nothing was kept.',
