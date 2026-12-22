@@ -751,6 +751,66 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     }
   });
 
+  // DO-11: a file that another program holds cannot be removed by Windows: the history stays closed, and is removed once the file is let go (c-win 175519 F2).
+  it('[DO-11] keeps the history closed while another program holds a file of it, and removes it once it is let go', async () => {
+    const dir = join(tmpdir(), `beekeeper-trends-${randomUUID()}`);
+    const store = createTrendStore({
+      dir,
+      secret: unsealedSecret,
+      enabled: () => true,
+      isPrivate: () => false,
+      days: () => 7,
+      now: Date.now,
+      logger: silentLogger,
+    });
+    let held: ReturnType<typeof spawn> | undefined;
+    let ended: Promise<unknown> = Promise.resolve();
+    try {
+      const sample = createSampler();
+      const { cpuPercent, memory, systemDrive } = await sample();
+      const look = {
+        cpuPercent,
+        memoryPercent: (memory.usedBytes / memory.totalBytes) * 100,
+        drive: systemDrive,
+      };
+      await store.add(withLook(null, look, Date.now()), store.ticket(), () => true);
+
+      // A program that opens the file and lets no one else read, write or remove it.
+      held = spawn(
+        WINDOWS_POWERSHELL,
+        [
+          ...WINDOWS_POWERSHELL_FLAGS,
+          '-Command',
+          `$file = [System.IO.File]::Open('${join(dir, 'memory.bin')}', 'Open', 'Read', 'None'); [Console]::Out.WriteLine('held'); Start-Sleep -Seconds 120`,
+        ],
+        { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
+      );
+      const child = held;
+      ended = new Promise((resolve) => child.once('exit', resolve));
+      await new Promise<void>((resolve, reject) => {
+        child.stdout?.once('data', () => resolve());
+        child.once('error', reject);
+        child.once('exit', () => reject(new Error('the holder ended at once')));
+      });
+
+      expect(await store.forget()).toBe(false);
+      expect(store.failed()).toBe(true);
+      expect(store.read()).toBeNull();
+
+      held.kill();
+      await ended;
+      await store.expire();
+      expect(store.failed()).toBe(false);
+      expect(existsSync(dir)).toBe(false);
+      expect(existsSync(`${dir}.delete`)).toBe(false);
+    } finally {
+      held?.kill();
+      await ended;
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      rmSync(`${dir}.delete`, { force: true });
+    }
+  }, 120_000);
+
   it('[UX-14] reads the figures of the health view from the real PC', async () => {
     const health = await createLiveSampler()();
     expect(health.cpuPercent).toBeGreaterThanOrEqual(0);
