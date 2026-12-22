@@ -128,6 +128,8 @@ export const INVOKE_CHANNELS = {
   'circle:smartAction': ['circle'],
   'circle:askAi': ['circle'],
   'circle:stopAi': ['circle'],
+  'circle:translate': ['circle'],
+  'circle:stopTranslate': ['circle'],
   'circle:close': ['circle'],
 
   // privacy / maintenance / updates / onboarding

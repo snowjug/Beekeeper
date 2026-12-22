@@ -8,6 +8,10 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Translate a selection in place (VI-01).** In the results of Circle to Search, **Translate here** translates the English text that the offline reading found, with your language model (Settings > AI; the results say which, and
+  whether it is on this PC or in the cloud), and draws each translation over its original on the frozen screen. **Show original** puts it aside, and the results list the translations. 18 languages, Hindi to start with; the one
+  picked is remembered (not in a private session). Only the text of the selection is sent, as data: no history, memory or instructions of yours, and pieces that look like a password, key or card number are held back. At
+  most 60 pieces and 4,000 characters at once. A click on the selection that moves nothing no longer reads it again. Unit-tested with fakes, never run against a model nor on Windows.
 - **A live conversation, both ways at once (LV-02, off by default).** Settings > Voice > **Live conversation**: with a service that speaks the OpenAI Realtime protocol (Azure OpenAI with a realtime deployment, or one
   of the models of Settings > AI, or a server on this PC), the speaker button of the bar talks while it listens: your voice streams to the service, its speech streams back, and talking over an answer stops it. While
   an answer plays, silence is sent unless a detector on this PC hears you over it. It has no tools and is given no history or memory; nothing is kept by Beekeeper. It ends after a minute of silence, after ten minutes at

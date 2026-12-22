@@ -1,5 +1,6 @@
 /** Data shapes that travel over IPC. Types only - safe to import from every process. */
 import type { Card, CountdownCard, HistoryEntry } from '../cards';
+import type { TranslateCode, Translator } from '../circle/translate';
 import type { WindowRole } from '../windows';
 
 export type {
@@ -225,6 +226,10 @@ export interface CircleSession {
   display: { id: number; bounds: Rect };
   aiAvailable: boolean;
   defaultAction: 'show' | 'copy' | 'search' | 'translate';
+  /** The model that "Translate here" would use (VI-01), or null when no model can answer. */
+  translator: Translator | null;
+  /** The language picked last for it. */
+  translateTo: TranslateCode;
 }
 
 export interface OcrWordDto {
