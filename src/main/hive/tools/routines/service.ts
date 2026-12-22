@@ -34,24 +34,31 @@ export interface Routines {
    * An action item of the meeting that ended last (counted from 1), so that a button of its summary can set a reminder of its exact words: null when that meeting is gone (another ended since, or
    * Beekeeper was started again). `set` says that the reminder was set already.
    */
-  actionItem(startedLabel: string, number: number): { text: string; set: boolean } | null;
-  markReminded(startedLabel: string, number: number): void;
+  actionItem(ref: string, number: number): { text: string; set: boolean } | null;
+  markReminded(ref: string, number: number): void;
 }
 
-/** When a meeting began, as the words of its buttons say it ("3:00 PM"). */
+/** When a meeting began, as its notes and summary say it ("3:00 PM"). */
 export const meetingLabel = (startedAt: number): string =>
   new Date(startedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
+/** What tells one meeting from every other, for the buttons of its summary ("Dec 22 3:00:05 PM"): the time of day alone comes again (c-cor 161353 F1). */
+export const meetingRef = (startedAt: number): string => {
+  const at = new Date(startedAt);
+  const day = at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return `${day} ${at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`;
+};
+
 export function createRoutines(enabled: () => boolean): Routines {
   let held: (Omit<Meeting, 'lines'> & { lines: MeetingLine[] }) | null = null;
-  let ended: { label: string; actions: string[]; reminded: Set<number> } | null = null;
+  let ended: { ref: string; actions: string[]; reminded: Set<number> } | null = null;
   const current = (now: number) => {
     if (held !== null && now - held.startedAt > MEETING_MAX_MS) held = null;
     return held;
   };
-  const same = (label: string): typeof ended =>
+  const same = (ref: string): typeof ended =>
     ended !== null &&
-    ended.label.replace(/\s+/g, ' ').toLowerCase() === label.replace(/\s+/g, ' ').toLowerCase()
+    ended.ref.replace(/\s+/g, ' ').toLowerCase() === ref.replace(/\s+/g, ' ').toLowerCase()
       ? ended
       : null;
   return {
@@ -72,22 +79,22 @@ export function createRoutines(enabled: () => boolean): Routines {
       held = null;
       if (meeting !== null) {
         ended = {
-          label: meetingLabel(meeting.startedAt),
+          ref: meetingRef(meeting.startedAt),
           actions: meeting.lines.filter((line) => line.kind === 'action').map((line) => line.text),
           reminded: new Set(),
         };
       }
       return meeting;
     },
-    actionItem(label, number) {
-      const meeting = same(label);
+    actionItem(ref, number) {
+      const meeting = same(ref);
       const text = meeting?.actions[number - 1];
       return meeting === null || text === undefined
         ? null
         : { text, set: meeting.reminded.has(number) };
     },
-    markReminded(label, number) {
-      same(label)?.reminded.add(number);
+    markReminded(ref, number) {
+      same(ref)?.reminded.add(number);
     },
   };
 }

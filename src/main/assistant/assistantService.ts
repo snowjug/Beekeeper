@@ -160,6 +160,7 @@ export function toCommandSettings(settings: Settings, aiConfigured: boolean): Co
     units: settings.general.units,
     weatherLocation: settings.general.weatherLocation,
     aiConfigured,
+    ...(settings.guardian.readOnly ? { readOnly: true as const } : {}),
   };
 }
 

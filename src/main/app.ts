@@ -1136,11 +1136,13 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     days: () => settings.get().doctor.historyDays,
     now: Date.now,
+    changed: () => windows.send('settings', 'doctor:memoryChanged', {}),
     logger,
   });
   privateSession.onChange(() => doctorTrends.modeChanged());
   if (!doctorSwitches(settings.get().doctor).history) void doctorTrends.forget();
-  // What is older than it is kept is taken out of the file at the start, every hour and when a private session ends, also while no look is made (Guardian's Never, a lock, sleep).
+  // What is older than it is kept is taken out of the file at the start, every hour (in a private session too) and when a private session ends, also while no look is made
+  // (Guardian's Never, a lock, sleep). A removal that did not finish is tried again with it.
   void doctorTrends.expire();
   setInterval(() => void doctorTrends.expire(), 60 * 60_000).unref();
   privateSession.onChange((on) => {
@@ -1179,6 +1181,7 @@ export function bootstrap(mainDir: string): AppContext {
     sample: createLiveSampler(),
     look: (signal) => doctor.service.look(signal),
     history: doctorHistory,
+    trends: doctorTrends,
     logger,
   });
   // The notices of the doctor (DO-17), off until "Tell me when something needs attention" is on: the figures are looked at once a minute, with no helper and no program named, and only the
@@ -1792,6 +1795,7 @@ export function bootstrap(mainDir: string): AppContext {
     const trendsAre = doctorSwitches(next.doctor).history;
     // Turned off, the history is removed; turned on, it begins with nothing.
     if (trendsWere !== trendsAre) void doctorTrends.forget();
+    else if (previous.doctor.historyDays !== next.doctor.historyDays) void doctorTrends.expire();
     if (
       doctorSwitches(previous.doctor).notify !== doctorSwitches(next.doctor).notify ||
       trendsWere !== trendsAre ||

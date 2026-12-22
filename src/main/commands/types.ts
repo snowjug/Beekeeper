@@ -48,6 +48,8 @@ export interface CommandSettings {
   weatherLocation: { mode: 'auto' | 'manual'; city: string };
   /** True when Azure OpenAI is configured and usable. */
   aiConfigured: boolean;
+  /** Set when Guardian's read-only mode is on: a command that goes on in it leaves out what would change something. */
+  readOnly?: true;
 }
 
 export interface RunContext {

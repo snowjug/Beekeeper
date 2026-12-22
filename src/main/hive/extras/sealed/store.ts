@@ -240,6 +240,22 @@ export class SealedStore<T> {
   }
 
   /**
+   * The program's own removal of what is over its time: made in a private session and while the switch is off, as a purge is. `trim` only takes things out of the document, and gives
+   * null when there is nothing to take out; what was begun before is not made stale by it.
+   */
+  trim(trim: (current: T) => T | null): Promise<SealedResult<void>> {
+    return this.locked(async () => {
+      const load = this.known();
+      if (load.state === 'absent') return { ok: true, result: undefined };
+      if (load.state !== 'ready') return refused(load.state);
+      const next = trim(load.value);
+      return next === null
+        ? { ok: true, result: undefined }
+        : this.put(next, undefined, () => true);
+    });
+  }
+
+  /**
    * Removes the files of the document, for what must not be left when writing an empty one might fail: `remove` deletes them, the key first, so that what stays cannot
    * be opened. Made in a private session and while the switch is off, as a purge is; the next look reads the files anew.
    */
