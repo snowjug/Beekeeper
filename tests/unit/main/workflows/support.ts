@@ -276,15 +276,16 @@ export function fakeTriggers() {
 /** The folders and the windows that the triggers are watched on: no folder has a file and no window is there, unless the test says so. */
 export function fakeWatched() {
   const held = {
-    folders: new Map<string, { happened: () => void; files: string[] }>(),
+    folders: new Map<string, { happened: () => void; failed: () => void; files: string[] }>(),
     /** The folders that are watched now. */
     watched: new Set<string>(),
     windows: [] as SeenWindow[],
     looks: 0,
   };
   const ports: Pick<TriggerWatchDeps, 'watchFolder' | 'filesIn' | 'windows'> = {
-    watchFolder: (folder, happened) => {
-      held.folders.set(folder, { happened, files: held.folders.get(folder)?.files ?? [] });
+    watchFolder: (folder, happened, failed) => {
+      const files = held.folders.get(folder)?.files ?? [];
+      held.folders.set(folder, { happened, failed, files });
       held.watched.add(folder);
       return () => void held.watched.delete(folder);
     },

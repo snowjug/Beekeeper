@@ -1137,6 +1137,17 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     w.workflows.dispose();
     expect(w.clock.timers).toHaveLength(0);
   });
+
+  it('says on the page that a folder of a trigger whose watch failed cannot be watched (c-wire 183321 F4)', async () => {
+    const w = make();
+    w.triggers.file = { version: 1, triggers: { 'wf-000001': { kind: 'folder', folder: FOLDER } } };
+    await w.workflows.store.save(workflowOf(1));
+    attached(w);
+    expect(w.views.at(-1)?.workflows[0]?.trigger?.unwatched).toBeUndefined();
+    w.watched.folders.get(FOLDER)?.failed();
+    expect(w.views.at(-1)?.workflows[0]?.trigger?.unwatched).toBe(true);
+    w.workflows.dispose();
+  });
 });
 
 describe('learning a workflow by watching (LE-01, LE-02)', () => {
