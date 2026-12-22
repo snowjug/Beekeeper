@@ -110,8 +110,12 @@ function unescape(text: string): string {
 /** What is taken out of an OpenDocument's text before its markup: what was deleted while changes were tracked, and the comments. */
 const NOT_TEXT = ['text:tracked-changes', 'office:annotation'] as const;
 
+/** A start tag as XML writes it: a ">" may stand in the value of an attribute. */
+const START_TAG = /<(?:[^<>"']|"[^"]*"|'[^']*')*>/y;
+
 /** The XML without the whole of each element of exactly this name (they do not hold one another), an empty one as its tag alone, in one pass. */
 function without(xml: string, name: string): string {
+  const closing = new RegExp(`</${name}\\s*>`, 'g');
   let out = '';
   let at = 0;
   while (at < xml.length) {
@@ -124,13 +128,14 @@ function without(xml: string, name: string): string {
       continue;
     }
     out += xml.slice(at, open);
-    const end = xml.indexOf('>', open);
-    if (end !== -1 && xml[end - 1] === '/') {
-      at = end + 1;
+    START_TAG.lastIndex = open;
+    const tag = START_TAG.exec(xml)?.[0];
+    if (tag?.endsWith('/>') === true) {
+      at = open + tag.length;
       continue;
     }
-    const close = xml.indexOf(`</${name}>`, open);
-    at = close === -1 ? xml.length : close + name.length + 3;
+    closing.lastIndex = open;
+    at = closing.exec(xml) === null ? xml.length : closing.lastIndex;
   }
   return out + xml.slice(at);
 }
