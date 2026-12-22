@@ -851,8 +851,8 @@ architecture is built around "renderers cannot do anything the main process has 
   what is found is told to the AI model that plans the task) and is
   asked of the gate like any other look. The plain figures of "system info" and "battery" (`system.info`) need none. A change of the
   permission is written to the audit log with the others.
-- **The PC doctor reads numbers, and closes only what it measured.** Its helper scripts (`resources/scripts/doctor-*.ps1`) are ASCII, read the processors and the
-  processes from WMI classes (which are called the same in every language of Windows), and print numbers and, for what they could not read, one word of a closed
+- **The PC doctor reads numbers, and closes only what it measured.** Its helper scripts (`resources/scripts/doctor-*.ps1`) are ASCII, read the processors, the processes, the drives and the engines of the graphics
+  processor from WMI classes (which are called the same in every language of Windows), and print numbers and, for what they could not read, one word of a closed
   list (denied, unavailable, timeout, ...), never the text of an error, which can hold a path or a name. Each reply is held to a strict shape before anything is made
   of it (a field that is not named is refused), and the name of a program is used only when it is a plain name (letters, digits, blanks and a few marks, on one
   line, at most 60 characters, nothing that cannot be seen or that turns the text round). The doctor may do one thing to a program: ask it to close, or, as a second

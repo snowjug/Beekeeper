@@ -35,6 +35,7 @@ import {
   type VerifyResult,
 } from '@shared/hive/doctor/verify';
 import type { Logger } from '@shared/logger';
+import { activityRules } from './activity';
 import { analyze, type RuleOutput } from './analyze';
 import { analyzeEvents } from './eventlog';
 import { analyzeNetwork } from './network';
@@ -363,9 +364,11 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     const activity = begin(signal);
     try {
       const { signal: own } = activity.controller;
-      // One after the other: what is measured is the PC, and not the two readers that are measuring it at the same time.
+      // One after the other: what is measured is the PC, and not the readers that are measuring it at the same time.
       const health = await read('health', (s) => deps.collectors.health(s), own);
       const programs = await read('programs', (s) => deps.collectors.programs(s), own);
+      // How busy the drives and the graphics processor are (DO-02), in a helper of its own: what it cannot read costs nothing else.
+      const moment = await read('activity', (s) => deps.collectors.activity(s), own);
       if (over(activity) || !deps.enabled()) {
         return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
       }
@@ -374,14 +377,19 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       else gaps.push(...health.data.gaps);
       if (programs.status === 'gap') gaps.push(programs.gap);
       else gaps.push(...programs.data.gaps);
+      if (moment.status === 'gap') gaps.push(moment.gap);
+      else gaps.push(...moment.data.gaps);
 
       const evidence = new EvidenceBook();
-      const outputs = analyze({
-        health: health.status === 'ok' ? health.data : null,
-        programs: programs.status === 'ok' ? programs.data : null,
-        policy: deps.policy,
-        book: evidence,
-      });
+      const outputs = [
+        ...analyze({
+          health: health.status === 'ok' ? health.data : null,
+          programs: programs.status === 'ok' ? programs.data : null,
+          policy: deps.policy,
+          book: evidence,
+        }),
+        ...activityRules(moment.status === 'ok' ? moment.data : null, evidence),
+      ];
       const { findings, offers } = judged(outputs);
 
       const at = Math.max(

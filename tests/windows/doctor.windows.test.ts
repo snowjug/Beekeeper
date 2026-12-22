@@ -172,7 +172,12 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     expect(probes?.lookup?.ms).toBeGreaterThanOrEqual(0);
     expect(probes?.fetch?.result, 'the page was not the one that was expected').toBe('ok');
     expect(probes?.fetch?.ms).toBeGreaterThanOrEqual(0);
-    // A router that is asked four times (one that does not answer a ping says so, and is no fault); none when the PC has no way out to ask through.
+    // A router that is asked four times (one that does not answer a ping says so, and is no fault). It is the router of the way that Windows uses (GetBestInterface): a PC with a real
+    // adapter that is up, has an address from a network and a way out has one.
+    const wayOut = reading.data.adapters.some(
+      (one) => one.up && one.gateway && one.address === 'assigned',
+    );
+    if (wayOut) expect(probes?.router?.sent, 'no router was found for the way out').toBe(4);
     if (probes?.router !== null && probes?.router !== undefined) {
       expect(probes.router.sent).toBe(4);
       expect(probes.router.lost).toBeLessThanOrEqual(4);
@@ -721,6 +726,27 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       },
     };
   }
+
+  // DO-02: the drives are measured from their own counters; a virtual PC often has no counters of a graphics processor, which is said and is not a failure.
+  it('[DO-02] measures over a moment how busy the drives of this PC were, with their letters, and the graphics processor, or says that it could not', async () => {
+    const reading = await collectors.activity(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { windowMs, disks, gpu, gaps } = reading.data;
+    expect(windowMs).toBeGreaterThan(500);
+    const system = (process.env['SystemDrive'] ?? 'C:').toUpperCase();
+    expect(disks?.flatMap((disk) => disk.drives)).toContain(system);
+    for (const { busyPercent } of disks ?? []) {
+      expect(busyPercent).toBeGreaterThanOrEqual(0);
+      expect(busyPercent).toBeLessThanOrEqual(100);
+    }
+    if (gpu === null) {
+      expect(gaps).toEqual([{ part: 'gpu', code: 'unavailable' }]);
+    } else {
+      expect(gaps).toEqual([]);
+      expect(gpu.percent).toBeGreaterThanOrEqual(0);
+      expect(gpu.percent).toBeLessThanOrEqual(100);
+    }
+  }, 120_000);
 
   it('[DO-06] names a program that holds a lot of memory, with what it holds, and that it has no window', async () => {
     const held = await holder(GIB);

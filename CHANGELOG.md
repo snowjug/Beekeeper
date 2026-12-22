@@ -517,6 +517,9 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   processor is, the memory in use and the room on the drive of Windows, and shows a silent notice when one of them has been at the level of a problem for a few minutes: at most one a day and one of each kind a week,
   never in a private session, under Guardian's Never, on a locked screen or during a focus session. No helper, no program name, no model, nothing sent; only when the notices were shown is kept, sealed. See DO-17 in
   `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor looks at the drives and the graphics processor too (DO-02).** A check now says when a drive was busy 90% of the time or more, and when the graphics processor was, with the programs that used it
+  (numbers from the counters of Windows over about a second, so a note and not a verdict). A virtual PC without them says that it could not look. See DO-02 in `docs/WINDOWS-VERIFICATION.md`; built and tested
+  against fakes and a real PowerShell 7 that is not Windows.
 - **The PC doctor can say what kept happening (DO-11).** With **Keep a history of how busy this PC is** (Settings > Doctor, off until you turn it on), Beekeeper keeps ten minutes at a time of how busy the processor
   and the memory were and how much room the drive of Windows had, numbers only and sealed, for seven days. A check of your PC then says when the memory was often almost full or the processor often busy over the last
   day, and when the drive is filling up at a rate that would fill it within weeks. Turning it off deletes it; nothing of a private session. See DO-11 in `docs/WINDOWS-VERIFICATION.md`; built and tested against

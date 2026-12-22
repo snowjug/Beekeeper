@@ -26,6 +26,9 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   startup: 'the programs that start with Windows',
   services: 'the services of Windows',
   background: 'where the programs in the background run from',
+  activity: 'how busy the drives and the graphics processor are',
+  'drive-activity': 'how busy the drives are',
+  gpu: 'the graphics processor',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {

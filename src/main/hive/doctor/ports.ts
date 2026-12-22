@@ -3,6 +3,7 @@
  * `src/main/doctor`). Nothing in `src/main/hive` imports an adapter. Every call takes the signal of the work that asked: a stop ends it wherever it is.
  */
 import type {
+  ActivityReading,
   BackgroundReading,
   CrashesReading,
   EventsReading,
@@ -54,6 +55,11 @@ export interface DoctorCollectors {
    * revocation or network); never a path. The processes whose file Windows does not name are counted. The same promise as above.
    */
   background(signal: AbortSignal): Promise<Reading<BackgroundReading>>;
+  /**
+   * How busy the physical drives and the graphics processor were over a moment (DO-02): the drives by their letters and the busiest engine of the graphics processor with the
+   * programs that used it. The same promise as above.
+   */
+  activity(signal: AbortSignal): Promise<Reading<ActivityReading>>;
 }
 
 /** The history of how busy this PC is (DO-11), or null when nothing of it may be read now. */

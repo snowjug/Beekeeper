@@ -168,6 +168,8 @@ export const RULE_LABELS: Record<RuleId, string> = {
   'trend-memory': 'Memory often almost full',
   'trend-cpu': 'The processor often busy',
   'trend-disk': 'The drive of Windows filling up',
+  'disk-busy': 'A drive very busy',
+  'gpu-busy': 'The graphics processor very busy',
 };
 
 export interface RememberedProblem {
