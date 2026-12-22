@@ -337,8 +337,17 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => UsageFileSchema.parse(raw),
     logger,
   });
+  // What was counted while a program held `usage.json`, and could not be written to it, is kept here as well, so that the end of the program does not lose it and the next start counts it. Nothing is made
+  // on the disk until a count could not be written.
+  const usageLeftover = new JsonStore<UsageFile>({
+    filePath: join(paths.userData, 'usage.unsaved.json'),
+    defaults: emptyUsageFile,
+    parse: (raw) => UsageFileSchema.parse(raw),
+    logger,
+  });
   const usageMeter = new UsageMeter({
     store: usageStore,
+    leftover: usageLeftover,
     limitUsd: () => settings.get().ai.monthlyLimitUsd,
     logger,
   });
@@ -1016,6 +1025,7 @@ export function bootstrap(mainDir: string): AppContext {
     notesStore.flushSync();
     timersStore.flushSync();
     usageStore.flushSync();
+    usageLeftover.flushSync();
   };
   flushWhenTheSessionEnds({
     windows: () => BrowserWindow.getAllWindows(),

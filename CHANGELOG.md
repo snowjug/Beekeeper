@@ -502,6 +502,11 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   that cannot be saved says "That note was not saved" and no longer "Note saved". The file is read
   again whenever the document is asked for, at most four times a second: when it can be read the document is the file's, the settings are applied again (and the windows told), and the
   timers that it holds are armed. The choice "Start with Windows" in the menu of the tray, when the settings cannot be written, is written down and the box goes back to what is kept.
+- **What was spent while the file of the count was held is not forgotten when Beekeeper ends.** A request that could not be counted because another program held `usage.json` was kept only in memory (and written as
+  soon as the file could be), so that ending Beekeeper while the file was still held lost it, and the next start spent what was spent again, which a limit on spending did not see. What is owed is now kept in a
+  file of its own as well, `%APPDATA%\Beekeeper\usage.unsaved.json` (numbers only: months, model ids and counts, as in `usage.json`): it is made only when something is owed, counted again at the next start (it counts
+  at once in the total and in the limit, and is written to `usage.json` when that can be written), and emptied when it has been written or when you clear the usage. A file of its own that is held as well leaves
+  it in memory only, as before.
 - **The text that is written with the gradient of the brand can be read on the light theme.** The result of the calculator (`= 360`), the title in Settings > About and the headings of the first-run tour
   are painted with the gradient of the brand (honey, coral, violet, cyan), which was the same in both themes, and its bright stops hold 1.8:1 (honey) and 2.3:1 (cyan) on a light surface: the result was
   2.16:1 at its worst, below the 3:1 of large text. The text of the brand is painted with tokens of its own now: the brand colours on the dark theme, and on the light theme the same hues darkened until the whole run

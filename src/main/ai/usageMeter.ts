@@ -41,6 +41,12 @@ export interface UsageStore {
 
 export interface UsageMeterDeps {
   store: UsageStore;
+  /**
+   * A file of its own for what could not be written to the file of the count (see `UsageMeter.record`), kept as the file of the count is kept: it holds what is owed, and nothing else. The end of the program cannot
+   * write to a file that a program holds, so what is kept only in memory is lost with it, and the next start would spend what was spent again; what is in this file is counted again at the next start (it is written to the
+   * file of the count then, and taken away). A meter that is not given one loses it at the end, as it did.
+   */
+  leftover?: UsageStore;
   now?: () => number;
   /** Monthly limit in US dollars, or null for none. Read each time, so a change counts at once. */
   limitUsd: () => number | null;
@@ -122,6 +128,22 @@ interface Unsaved {
   readonly counts: UsageCounts;
 }
 
+/** What could not be kept, as a file of the count: the months, and in each of them what each provider is owed. An id is the user's own word, and `__proto__` is one: it is made a key of its own. */
+function fileOf(entries: Iterable<Unsaved>): UsageFile {
+  const months = new Map<string, Array<[string, UsageCounts]>>();
+  for (const { month, id, counts } of entries) {
+    const providers = months.get(month) ?? [];
+    providers.push([id, counts]);
+    months.set(month, providers);
+  }
+  return {
+    version: 1,
+    months: Object.fromEntries(
+      [...months].map(([month, providers]) => [month, Object.fromEntries(providers)]),
+    ),
+  };
+}
+
 export class UsageMeter {
   private readonly now: () => number;
   private readonly logger: Logger;
@@ -131,6 +153,8 @@ export class UsageMeter {
   private readonly unsaved = new Map<string, Unsaved>();
   /** Looks again, by itself, at whether what could not be kept can be written now. */
   private readonly retry: Backoff;
+  /** What an earlier run left in the file of its own has been taken into `unsaved`: it is taken once, when that file can be read. */
+  private absorbed = false;
 
   constructor(private readonly deps: UsageMeterDeps) {
     this.now = deps.now ?? Date.now;
@@ -140,10 +164,13 @@ export class UsageMeter {
       setTimer: deps.setTimer,
       clearTimer: deps.clearTimer,
     });
+    this.absorb();
+    if (this.unsaved.size > 0) this.retry.arm();
   }
 
   /**
-   * Adds one request to this month's counts for a provider. A count that cannot be kept because the file is held by a program (`StoreLockedError`) is not lost: it is kept here, it counts at once in
+   * Adds one request to this month's counts for a provider. A count that cannot be kept because the file is held by a program (`StoreLockedError`) is not lost: it is kept here (and in a file of its own, `leftover`, so that
+   * the end of the program, which cannot write to the file that is held, does not lose it: the next start counts it), it counts at once in
    * what the summary says and in the limit, and it is written as soon as the file can be written (by the next use of the meter, or by a look of its own: after a second, then as late again each time,
    * to half a minute), and written once. The reservation of the request that is counted is let go as usual: this count stands in its place, and keeping both would count the request twice (c-sec 5551e57 F3).
    * A model in the cloud is not let in meanwhile when a limit is set (`assertRoom`). A failure of the store that is not the lock is not kept, and is told.
@@ -168,6 +195,7 @@ export class UsageMeter {
     } catch (error) {
       if (!(error instanceof StoreLockedError)) throw error;
       this.keep(entry);
+      this.mirror();
       this.logger.warn(
         'A request could not be counted yet: the file of the count is in use, so it is kept and written when it can be',
       );
@@ -175,6 +203,7 @@ export class UsageMeter {
       return;
     }
     this.unsaved.clear();
+    this.mirror();
     this.retry.cancel();
   }
 
@@ -281,6 +310,7 @@ export class UsageMeter {
   clear(): void {
     this.deps.store.update(() => emptyUsageFile());
     this.unsaved.clear();
+    this.mirror();
     this.retry.cancel();
   }
 
@@ -352,6 +382,7 @@ export class UsageMeter {
 
   /** Writes what could not be written before, if the file can be written now. Says whether none is left. */
   private settle(): boolean {
+    this.absorb();
     if (this.unsaved.size === 0) return true;
     if (this.deps.store.isReady?.() === false) return false;
     try {
@@ -361,8 +392,42 @@ export class UsageMeter {
       throw error;
     }
     this.unsaved.clear();
+    this.mirror();
     this.retry.cancel();
     return true;
+  }
+
+  /**
+   * Takes what an earlier run left in the file of its own into what could not be written yet, as if it had been kept now: it counts at once, and is written to the file of the count, once, as soon as that can be
+   * written. It is taken once, when the file of its own can be read.
+   */
+  private absorb(): void {
+    const { leftover } = this.deps;
+    if (leftover === undefined || this.absorbed || leftover.isReady?.() === false) return;
+    this.absorbed = true;
+    for (const [month, providers] of Object.entries(leftover.get().months)) {
+      for (const [id, counts] of Object.entries(providers)) this.keep({ month, id, counts });
+    }
+  }
+
+  /**
+   * What could not be written is kept in the file of its own as well, as it is now (and the file is emptied when it is written to the file of the count): the end of the program cannot write to a file that a
+   * program holds, and what is only in memory goes with it. A file that was never made is not made for nothing. When it is the file of its own that cannot be written, the count is in memory only, as it was.
+   * The file of its own is emptied after the file of the count was written, so that a program that ends between the two counts the same request twice at the next start: the limit holds the more.
+   */
+  private mirror(): void {
+    const { leftover } = this.deps;
+    if (leftover === undefined) return;
+    try {
+      if (this.unsaved.size === 0 && !hasStoredUsage(leftover.get())) return;
+      leftover.update(() => fileOf(this.unsaved.values()));
+    } catch (error) {
+      if (error instanceof StoreLockedError) return;
+      this.logger.warn(
+        'What could not be counted yet could not be kept in a file of its own either',
+        failureForLog(error),
+      );
+    }
   }
 
   /** `settle`, for a caller that is not to be made to fail by it: what cannot be written yet is looked at again, and a failure that is not the lock is told. */

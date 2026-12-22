@@ -14,6 +14,7 @@ import {
   addUsage,
   emptyUsage,
   emptyUsageFile,
+  hasStoredUsage,
   monthKeyOf,
   UsageFileSchema,
   type UsageCounts,
@@ -545,6 +546,244 @@ describe('the count of what was spent, on the store of the program, held at the 
     const onDisk = UsageFileSchema.parse(JSON.parse(readFileSync(filePath, 'utf8')));
     expect(onDisk.months[MONTH]?.['cloud']).toMatchObject({ requests: 4, costUsd: 4 });
     expect(meter.summary().total).toMatchObject({ requests: 4, costUsd: 4 });
+  });
+
+  // c-sec 192847 F2 [P1]: the end of the program does not write to a file that a program holds, and what was counted meanwhile was only in memory.
+  it('is counted again at the next start when the program ended while a program held the file of the count: what could not be written is left in a file of its own, and the new meter holds the limit with it', () => {
+    const filePath = join(dir, 'usage.json');
+    const leftPath = join(dir, 'usage.unsaved.json');
+    const kept: UsageFile = {
+      version: 1,
+      months: {
+        [MONTH]: {
+          cloud: {
+            requests: 3,
+            inputTokens: 10,
+            outputTokens: 10,
+            costUsd: 2,
+            unpricedRequests: 0,
+          },
+        },
+      },
+    };
+    writeFileSync(filePath, JSON.stringify(kept));
+    locks.hold('usage.json', ['read']);
+    const clock = new FakeClock(NOW);
+    const store = open(filePath);
+    const leftover = open(leftPath);
+    const meter = new UsageMeter({
+      store,
+      leftover,
+      now: () => NOW,
+      limitUsd: () => null,
+      logger: quiet(),
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+
+    // The end of the program writes what the stores hold back: the file of the count is held, and is left as it is; the file of its own takes what is owed.
+    store.flushSync();
+    leftover.flushSync();
+    locks.release();
+    const owed = UsageFileSchema.parse(JSON.parse(readFileSync(leftPath, 'utf8')));
+    expect(owed.months[MONTH]?.['cloud']).toMatchObject({ requests: 1, costUsd: 2 });
+    const counted = UsageFileSchema.parse(JSON.parse(readFileSync(filePath, 'utf8')));
+    expect(counted.months[MONTH]?.['cloud']).toMatchObject({ requests: 3, costUsd: 2 });
+
+    // The next start: the program has let go of the file, and the limit is held with the request that could not be written.
+    const nextStore = open(filePath);
+    const nextLeftover = open(leftPath);
+    const next = new UsageMeter({
+      store: nextStore,
+      leftover: nextLeftover,
+      now: () => NOW,
+      limitUsd: () => 4,
+      logger: quiet(),
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    expect(next.summary().total).toMatchObject({ requests: 4, costUsd: 4 });
+    expect(failure(() => next.assertAllowed(CLOUD))).toMatchObject({ kind: 'budget' });
+    expect(hasStoredUsage(nextLeftover.get())).toBe(false);
+    nextStore.flushSync();
+    nextLeftover.flushSync();
+    const written = UsageFileSchema.parse(JSON.parse(readFileSync(filePath, 'utf8')));
+    expect(written.months[MONTH]?.['cloud']).toMatchObject({ requests: 4, costUsd: 4 });
+  });
+});
+
+// c-sec 192847 F2 [P1]: what could not be written because a program held the file was kept in memory only, so the end of the program lost it, and the next start spent what had been spent again.
+describe('the count that could not be written, when the program ends before it can be', () => {
+  const OWED: UsageFile = {
+    version: 1,
+    months: {
+      [MONTH]: {
+        cloud: {
+          requests: 1,
+          inputTokens: 1_000_000,
+          outputTokens: 0,
+          costUsd: 2,
+          unpricedRequests: 0,
+        },
+      },
+    },
+  };
+
+  /** A meter over a file of the count and a file of its own, either of which a program may hold; `left` is what an earlier run left in the file of its own. */
+  function withLeftover(
+    options: { limit?: number; left?: UsageFile; held?: boolean; leftHeld?: boolean } = {},
+  ) {
+    const clock = new FakeClock(NOW);
+    const store = new HeldStore(() => clock.time);
+    const leftover = new HeldStore(() => clock.time);
+    if (options.left !== undefined) leftover.file = options.left;
+    store.held = options.held ?? false;
+    leftover.held = options.leftHeld ?? false;
+    const logger = createFakeLogger();
+    const meter = new UsageMeter({
+      store,
+      leftover,
+      now: clock.now,
+      limitUsd: () => options.limit ?? null,
+      logger,
+      setTimer: clock.setTimer,
+      clearTimer: clock.clearTimer,
+    });
+    return { clock, store, leftover, logger, meter };
+  }
+
+  it('keeps it in the file of its own as well, for each month and provider, as it is kept in memory', () => {
+    const { meter, store, leftover } = withLeftover({ held: true });
+
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+    meter.record(OTHER, { inputTokens: 500_000, outputTokens: 0 });
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+
+    expect(leftover.file.months[MONTH]?.['cloud']).toMatchObject({ requests: 2, costUsd: 4 });
+    expect(leftover.file.months[MONTH]?.['other']).toMatchObject({ requests: 1, costUsd: 1 });
+    expect(Object.keys(store.file.months)).toEqual([]);
+  });
+
+  it('takes it out of the file of its own when the file of the count has it: nothing is owed twice', () => {
+    const { meter, store, leftover } = withLeftover({ held: true });
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+    store.held = false;
+
+    meter.summary();
+
+    expect(store.file.months[MONTH]?.['cloud']).toMatchObject({ requests: 1, costUsd: 2 });
+    expect(hasStoredUsage(leftover.file)).toBe(false);
+  });
+
+  it('takes it out of the file of its own when the next request is counted with it: the write of the file of the count has what was kept in it, and it is not owed any more', () => {
+    const { meter, store, leftover } = withLeftover({ held: true });
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+    expect(hasStoredUsage(leftover.file)).toBe(true);
+    store.held = false;
+
+    meter.record(OTHER, { inputTokens: 500_000, outputTokens: 0 });
+
+    expect(store.file.months[MONTH]?.['cloud']).toMatchObject({ requests: 1, costUsd: 2 });
+    expect(store.file.months[MONTH]?.['other']).toMatchObject({ requests: 1, costUsd: 1 });
+    expect(hasStoredUsage(leftover.file)).toBe(false);
+  });
+
+  it('counts what an earlier run left, at once, in the total and in the limit, and writes it to the file of the count once', () => {
+    const { meter, store, leftover } = withLeftover({ left: OWED, limit: 2 });
+
+    expect(failure(() => meter.assertAllowed(CLOUD))?.kind).toBe('budget');
+    expect(meter.summary().total).toMatchObject({ requests: 1, costUsd: 2 });
+    expect(meter.summary().total).toMatchObject({ requests: 1, costUsd: 2 });
+
+    expect(store.file.months[MONTH]?.['cloud']).toMatchObject({ requests: 1, costUsd: 2 });
+    expect(hasStoredUsage(leftover.file)).toBe(false);
+  });
+
+  it('counts it while the file of the count is held, and writes it by a look of the meter itself when that can be written, though nothing is asked of the meter', () => {
+    const { meter, store, leftover, clock } = withLeftover({ left: OWED, held: true });
+
+    expect(meter.summary().total).toMatchObject({ requests: 1, costUsd: 2 });
+    expect(Object.keys(store.file.months)).toEqual([]);
+    store.held = false;
+    clock.advance(1_100);
+
+    expect(store.file.months[MONTH]?.['cloud']).toMatchObject({ requests: 1, costUsd: 2 });
+    expect(hasStoredUsage(leftover.file)).toBe(false);
+    expect(clock.pending).toBe(0);
+  });
+
+  it('takes what an earlier run left once the file of its own can be read, when a program held that one at the start', () => {
+    const { meter, leftover } = withLeftover({ left: OWED, leftHeld: true });
+    expect(meter.summary().total.requests).toBe(0);
+
+    leftover.held = false;
+
+    expect(meter.summary().total).toMatchObject({ requests: 1, costUsd: 2 });
+  });
+
+  it('does not make a file of its own for nothing: no change goes to it while the file of the count takes every count, nor for a clear', () => {
+    const { meter, leftover } = withLeftover();
+
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+    meter.record(OTHER, { inputTokens: 500_000, outputTokens: 0 });
+    meter.summary();
+    meter.clear();
+
+    expect(leftover.updates).toBe(0);
+  });
+
+  it('forgets it in the file of its own as well, when the file of the count takes a clear', () => {
+    const { meter, store, leftover } = withLeftover({ held: true });
+    meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 });
+    store.held = false;
+
+    meter.clear();
+
+    expect(hasStoredUsage(leftover.file)).toBe(false);
+    expect(meter.summary().stored).toBe(false);
+  });
+
+  it('goes on with the count in memory, as it did, when the file of its own is held as well', () => {
+    const { meter, store, leftover, logger } = withLeftover({ held: true, leftHeld: true });
+
+    expect(() => meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 })).not.toThrow();
+
+    // The file of the count being held is told, and the file of its own being held is not told again: it is the same count.
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(meter.summary().total).toMatchObject({ requests: 1, costUsd: 2 });
+    expect(leftover.updates).toBe(0);
+    store.held = false;
+    expect(meter.summary().total).toMatchObject({ requests: 1, costUsd: 2 });
+    expect(store.file.months[MONTH]?.['cloud']).toMatchObject({ requests: 1, costUsd: 2 });
+  });
+
+  it('tells it, and goes on, when the file of its own fails for another reason than the lock', () => {
+    const { meter, leftover, logger } = withLeftover({ held: true });
+    leftover.update = () => {
+      throw new Error('the disk is full');
+    };
+
+    expect(() => meter.record(CLOUD, { inputTokens: 1_000_000, outputTokens: 0 })).not.toThrow();
+
+    expect(meter.summary().total).toMatchObject({ requests: 1, costUsd: 2 });
+    expect(logger.warn).toHaveBeenCalledWith(
+      'What could not be counted yet could not be kept in a file of its own either',
+      expect.anything(),
+    );
+  });
+
+  it('keeps a provider whose id is "__proto__" or "constructor" in the file of its own, as the file of the count keeps it', () => {
+    const { meter, leftover } = withLeftover({ held: true });
+
+    meter.record(info('__proto__'), { inputTokens: 1_000_000, outputTokens: 0 });
+    meter.record(info('constructor'), { inputTokens: 1_000_000, outputTokens: 0 });
+
+    const providers = leftover.file.months[MONTH] ?? {};
+    expect(Object.keys(providers).sort()).toEqual(['__proto__', 'constructor']);
+    expect(Object.getOwnPropertyDescriptor(providers, '__proto__')?.value).toMatchObject({
+      requests: 1,
+    });
   });
 });
 
