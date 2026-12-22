@@ -1148,6 +1148,52 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     expect(w.views.at(-1)?.workflows[0]?.trigger?.unwatched).toBe(true);
     w.workflows.dispose();
   });
+  it('watches for the triggers when the file of the workflows is held only for the first look at the start (c-cor 201503 F2)', async () => {
+    const before = make();
+    attached(before);
+    await before.workflows.store.save(workflowOf(1));
+    before.workflows.dispose();
+
+    const files = before.files;
+    const read = files.read.bind(files);
+    // The first look makes five tries; the program lets go right after it.
+    let held = 5;
+    files.read = (name) => {
+      if (name === 'workflows.json' && held > 0) {
+        held -= 1;
+        throw Object.assign(new Error('busy'), { code: 'EBUSY' });
+      }
+      return read(name);
+    };
+    const w = make({ files });
+    w.triggers.file = { version: 1, triggers: { 'wf-000001': { kind: 'folder', folder: FOLDER } } };
+    attached(w);
+    expect(held).toBe(0);
+    for (const timer of w.clock.timers.splice(0)) timer.run();
+    expect([...w.watched.watched]).toEqual([FOLDER]);
+    w.workflows.dispose();
+  });
+
+  it.each([false, true])(
+    'watches nothing while the file that keeps a hold cannot be read, and then only without one (held: %s, c-sec 201447 F2)',
+    async (held) => {
+      const w = make();
+      w.schedules.locked = true;
+      w.schedules.file = { version: 1, schedules: {}, ...(held ? { held } : {}) };
+      w.triggers.file = {
+        version: 1,
+        triggers: { 'wf-000001': { kind: 'folder', folder: FOLDER } },
+      };
+      await w.workflows.store.save(workflowOf(1));
+      attached(w);
+      expect(w.watched.watched.size).toBe(0);
+      w.schedules.locked = false;
+      for (const timer of w.clock.timers.splice(0)) timer.run();
+      expect(w.watched.watched.size).toBe(held ? 0 : 1);
+      w.workflows.dispose();
+    },
+  );
+
   it('cancels an export that writes when the switch goes off, though it comes back on (c-win 203320 F2)', async () => {
     const w = make();
     attached(w);

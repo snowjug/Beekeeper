@@ -352,14 +352,25 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       armTriggers = () => {
         const all = triggers.all();
         offers?.setTriggers(all);
+        // While the file that keeps the hold of a stop cannot be read, a hold may be in it: nothing is watched. It is asked before paused(), for reading it may bring the hold back.
         const active =
-          deps.enabled() && deps.offersEnabled() && !deps.isPrivate() && offers?.paused() === false;
+          deps.enabled() &&
+          deps.offersEnabled() &&
+          !deps.isPrivate() &&
+          deps.schedules.isReady?.() !== false &&
+          offers?.paused() === false;
         // A workflow that may not be offered is not watched for.
         watch?.set(
           all.filter(([id]) => nameOf(id) !== null),
           active,
         );
       };
+      // The file of the workflows too: the triggers are armed by the names that it gives, and no one else looks again when it could not be read. Whether it could is noted before they are armed.
+      const readable = (): boolean => {
+        const { state } = store.view();
+        return state !== 'locked' && state !== 'unavailable';
+      };
+      let named = readable();
       armTriggers();
       // What was kept for a workflow that is not there any more (a deletion could not take it off the disk) is taken away once its file and that of the workflows can be read: at the start, and when one of those files can be.
       const prune = (): void => {
@@ -390,12 +401,6 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         armTriggers();
         publish();
       });
-      // The file of the workflows as well: the triggers are armed by the names that it gives, and no one else looks again when it could not be read.
-      const readable = (): boolean => {
-        const { state } = store.view();
-        return state !== 'locked' && state !== 'unavailable';
-      };
-      let named = readable();
       looks = new Backoff({
         look: () => {
           const workflows = readable();
