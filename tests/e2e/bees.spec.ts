@@ -2,7 +2,7 @@
  * The Hive and Guardian in the built app, with a model of this test: the Queen hands a part to the Scout Bee and passes its
  * answer to the Worker Bee by its name, and Settings > Hive shows who did what (AG-01, AG-09, AG-10, AG-12, AG-15, AG-16,
  * UX-11); parts run at the same time (AG-11), the Memory Bee is given what was remembered (AG-05), a bee is refused what is
- * not of its job (AG-13), and a bee of the user's does its part (AG-14); the Guardian Bee's no holds (AG-08), orders that
+ * not of its job (AG-13), and a bee of the user's does its part (AG-14); the Doctor Bee checks the PC (AG-06); the Guardian Bee's no holds (AG-08), orders that
  * were read make a step ask (GU-09) and a change can be undone (GU-18); the test command of a project runs on Windows
  * (AG-07); a plug-in is approved in a window and asked about at each request (AG-17), and so is a page of the web, with its whole address (AG-03); the model that plans follows Thinking (AI-05); a card number in a
  * note never reaches the model (GU-07); and no page is given the microphone once it is switched off (GU-01).
@@ -371,6 +371,42 @@ test.describe('What Guardian holds a task to', () => {
       const changes = settings.getByRole('list', { name: 'Changes that can be put back' });
       await changes.getByRole('button', { name: /^Undo:/ }).click();
       await expect.poll(() => notesKept(launched.app)).toBe(0);
+    } finally {
+      await launched.close();
+      model.close();
+    }
+  });
+});
+
+test.describe('The Doctor Bee', () => {
+  // The check starts PowerShell several times on Windows, which takes a while the first time.
+  test.setTimeout(300_000);
+
+  test('[AG-06] finds out what is wrong with the PC, after a yes to the question that carries its name', async () => {
+    const model = await startModel((asked) => {
+      if (textOf(asked.messages[0]?.content).includes('You are the Doctor Bee')) {
+        return resultsOf(asked) === 0 ? { tool: 'check_pc' } : 'The PC was looked at.';
+      }
+      return resultsOf(asked) === 0
+        ? { tool: 'delegate', args: { bee: 'doctor', note: 'Find out why the PC is slow.' } }
+        : 'The Doctor Bee looked.';
+    });
+    const launched = await launchApp({
+      settings: { doctor: { enabled: true }, ai: { ...tasks(model.url), agentTeamEnabled: true } },
+    });
+    try {
+      const page = await ask(launched.app, 'why is my pc slow');
+      await expect(page.getByText(/^Doctor Bee: /).first()).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Allow', exact: true }).click();
+      await expect(page.getByText('The Doctor Bee looked.').first()).toBeVisible({
+        timeout: 180_000,
+      });
+      // The result of the check reached the Doctor Bee. Elsewhere than on Windows the PC offers no figures.
+      const checked = model.asked.find(
+        (body) => body.includes('You are the Doctor Bee') && body.includes('PC check:'),
+      );
+      expect(checked).toBeDefined();
+      if (process.platform === 'win32') expect(checked).toContain('Memory in use');
     } finally {
       await launched.close();
       model.close();
