@@ -18,7 +18,7 @@ import {
   type WeatherCue,
 } from '@shared/hive/extras/context';
 import type { Logger } from '@shared/logger';
-import type { SealedStore } from '../sealed/store';
+import type { SealedResult, SealedStore, SealedView } from '../sealed/store';
 
 /** The commands whose follow-up means the same after a restart without what they kept in their context (the weather is kept with what it was asked about). Not the window arrangements: what would be put back is gone with the program. */
 const CUES: ReadonlySet<string> = new Set(['organize-files', 'rename-files', 'undo-file-changes']);
@@ -109,9 +109,11 @@ export function restoredFrom(
 
 /** What outlives the program of an erase that is owed: a mark beside the folder of the document, for one that cannot be changed now. */
 export interface OwedMark {
-  set(): void;
+  /** Owes the erase of the document that holds these turns (none named when they cannot be read). */
+  set(ids: readonly string[]): void;
   clear(): void;
-  isSet(): boolean;
+  /** The turns that the mark names, or null when no erase is owed. */
+  read(): readonly string[] | null;
 }
 
 export interface ContextKeeperDeps {
@@ -135,6 +137,8 @@ export class ContextKeeper {
   private mayExist = true;
   /** Both ways of erasing failed: it is tried again at the next change, and at the end of the program. */
   private owed = false;
+  /** What was to be kept was not: the last write did not happen. */
+  private missed = false;
 
   constructor(private readonly deps: ContextKeeperDeps) {}
 
@@ -145,21 +149,38 @@ export class ContextKeeper {
 
   /** The turns to begin with, at the start of the program, from the saved requests (newest first). */
   restore(rows: readonly HistoryEntry[], now: number): ConversationTurn[] {
-    // An erase that was owed when the program ended is done first: nothing of the document is brought back.
-    if (this.deps.enabled() && !this.deps.mark.isSet()) {
+    if (this.deps.enabled()) {
       const view = this.deps.store.view();
-      if (view.state === 'absent') {
-        this.mayExist = false;
-        return [];
+      // An erase that was owed when the program ended is done first: nothing of its document is brought back.
+      if (!this.owedFor(view)) {
+        if (view.state === 'absent') {
+          this.mayExist = false;
+          return [];
+        }
+        // A document that cannot be read now is left as it is: it may be readable later, and nothing of it is used now.
+        if (view.state === 'unavailable') return [];
+        const turns = view.state === 'ready' ? restoredFrom(view.value, rows, now) : null;
+        if (turns !== null) return turns;
       }
-      // A document that cannot be read now is left as it is: it may be readable later, and nothing of it is used now.
-      if (view.state === 'unavailable') return [];
-      const turns = view.state === 'ready' ? restoredFrom(view.value, rows, now) : null;
-      if (turns !== null) return turns;
     }
     // Nothing is in memory yet, so this erases.
     void this.sync();
     return [];
+  }
+
+  /**
+   * Whether the erase that a mark owes is of this document. A document that holds none of the turns that the mark names was
+   * written after it: the mark could not be taken away when the older one was erased or written anew, and is taken away now.
+   */
+  private owedFor(view: SealedView<ContextFile>): boolean {
+    const owed = this.deps.mark.read();
+    if (owed === null) return false;
+    const newer =
+      view.state === 'ready' &&
+      owed.length > 0 &&
+      !view.value.turns.some((turn) => owed.includes(turn.id));
+    if (newer) this.forgetOwed();
+    return !newer;
   }
 
   /** At the end of the program: an erase that failed, or that fails while the program waits for it, is tried once more. */
@@ -179,6 +200,11 @@ export class ContextKeeper {
     return this.last;
   }
 
+  /** Whether the last conversation could not be kept, once the changes that were asked for are over. */
+  unkept(): Promise<boolean> {
+    return this.last.then(() => this.missed);
+  }
+
   private queue(change: () => Promise<void>): Promise<void> {
     this.pending += 1;
     this.last = this.last
@@ -194,18 +220,31 @@ export class ContextKeeper {
 
   private async apply(): Promise<void> {
     if (!this.deps.enabled() || this.deps.isPrivate() || keptOf(this.deps.turns()).length === 0) {
+      this.missed = false;
       await this.erase();
       return;
     }
     this.mayExist = true;
-    const written = await this.deps.store.record(() => ({
+    let written = await this.write();
+    if (!written.ok && (written.reason === 'locked' || written.reason === 'damaged')) {
+      // Left by an erase that went half way, or damaged: it goes, and the conversation is kept in its place.
+      await this.erase();
+      this.mayExist = true;
+      written = await this.write();
+    }
+    // A switch or a private session that came while it was written is no failure.
+    this.missed = !written.ok && !['off', 'private', 'stale'].includes(written.reason);
+    // A write that did not happen leaves an older conversation, which may hold what was forgotten since: it goes.
+    if (!written.ok) await this.erase();
+    else this.forgetOwed();
+  }
+
+  private write(): Promise<SealedResult<undefined>> {
+    return this.deps.store.record(() => ({
       kind: 'write',
       next: { version: CONTEXT_FILE_VERSION, turns: keptOf(this.deps.turns()) },
       result: undefined,
     }));
-    // A write that did not happen leaves an older conversation, which may hold what was forgotten since: it goes.
-    if (!written.ok) await this.erase();
-    else this.forgetOwed();
   }
 
   private forgetOwed(): void {
@@ -228,7 +267,11 @@ export class ContextKeeper {
   private async erase(): Promise<void> {
     if (!this.mayExist) return;
     // Said before it is tried: the program may end while it is, or before an erase that failed is tried again.
-    if (this.deps.store.view().state !== 'absent') this.marking(() => this.deps.mark.set());
+    const view = this.deps.store.view();
+    if (view.state !== 'absent') {
+      const ids = view.state === 'ready' ? view.value.turns.map((turn) => turn.id) : [];
+      this.marking(() => this.deps.mark.set(ids));
+    }
     const removed = await this.deps.store.destroy(this.deps.remove);
     if (removed.ok) {
       this.mayExist = false;
