@@ -82,6 +82,18 @@ describe('the confirmation card of an agent step', () => {
     expect(controller.confirm).toHaveBeenCalledWith('confirm-1');
   });
 
+  it('shows every line that a change of a file would write, as it is, in a field that cannot be typed in and can be scrolled with the keyboard', () => {
+    show(
+      card({
+        title: 'Change price.ts in your project shop',
+        preview: ['- const price = 1;', '+ const price = 2;', '+ \tconst <b>tag</b> = 3;'],
+      }),
+    );
+    const block = screen.getByRole('textbox', { name: 'What will be changed' });
+    expect(block).toHaveValue('- const price = 1;\n+ const price = 2;\n+ \tconst <b>tag</b> = 3;');
+    expect(block).toHaveAttribute('readonly');
+  });
+
   it('breaks a file name and a path that have no space to break at, so that the bar does not cut off the end the user has to read before allowing', () => {
     const name = `${'AnnualReportFinal2026'.repeat(6)}.docx`;
     const path = `C:\\Users\\priya\\Documents\\${name}`;

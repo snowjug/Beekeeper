@@ -1,5 +1,7 @@
 import type { CommandResult, SearchCard, StatusCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
+import { asksThisPc } from './lib/thisPc';
+import { normalizeInput } from './text';
 import type { RunContext } from './types';
 
 const SEARCH_URL = 'https://www.bing.com/search?q=';
@@ -33,6 +35,15 @@ export async function webSearchFallback(query: string, ctx: RunContext): Promise
   const text = query.trim().replace(/\s+/g, ' ').slice(0, MAX_QUERY_LENGTH);
   if (text.length === 0) {
     return statusResult(ctx, 'warning', "I didn't catch that", 'Try saying or typing it again.');
+  }
+  // A search of the user's own things on this PC is never the web's, whatever no command took of it.
+  if (asksThisPc(normalizeInput(query).text)) {
+    return statusResult(
+      ctx,
+      'warning',
+      'That asks about your own PC',
+      'I did not send it to the web. Say “search everything for …” to look on this PC.',
+    );
   }
 
   const url = `${SEARCH_URL}${encodeURIComponent(text)}`;

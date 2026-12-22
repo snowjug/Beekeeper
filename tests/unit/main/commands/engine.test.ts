@@ -451,6 +451,15 @@ describe('webSearchFallback', () => {
     expect(result.autoCloseMs).toBe(3000);
   });
 
+  it('never opens a search of the user’s own things on this PC, with a verb typed wrong either', async () => {
+    const services = createFakeServices();
+    for (const text of ['Search my PC for the payroll file', 'serach my computer about taxes']) {
+      const result = await webSearchFallback(text, runContext({ services }));
+      expect(result.cards[0]).toMatchObject({ title: 'That asks about your own PC' });
+    }
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
   it('encodes the query and tidies whitespace', async () => {
     const services = createFakeServices();
     await webSearchFallback('  c# & f#:   what\tis it?  ', runContext({ services }));

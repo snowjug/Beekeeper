@@ -31,6 +31,7 @@ export const openWebsiteCommand = defineCommand<OpenWebsiteSlots>({
   group: 'apps-web',
   title: 'Open a website',
   icon: 'web',
+  sendsWords: true,
   examples: [
     'Open github.com',
     'Go to example.org',
