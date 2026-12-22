@@ -751,6 +751,28 @@ describe('giving the keys to a window', () => {
   });
 });
 
+describe('the window in front, read at once', () => {
+  it('is the top-level window of the one that has the keys, with no wait: the answer is there when the question is over', () => {
+    const control: FakeWindow = { handle: 11, pid: 100, parent: 10 };
+    const { probe } = probeOf({ stack: [NOTEPAD], others: [control], images: IMAGES, front: 11 });
+    expect(probe.foregroundNow?.()).toMatchObject({ id: '10', app: 'notepad.exe', own: false });
+  });
+
+  it('is nothing when none has the keys, or when it cannot be told, and never throws', () => {
+    expect(
+      probeOf({ stack: [NOTEPAD], images: IMAGES, front: 0 }).probe.foregroundNow?.(),
+    ).toBeNull();
+    expect(
+      probeOf({ stack: [NOTEPAD], images: IMAGES, throws: true }).probe.foregroundNow?.(),
+    ).toBeNull();
+  });
+
+  it('is the same window that the question that waits tells', async () => {
+    const { probe } = probeOf({ stack: [NOTEPAD, MAIL], images: IMAGES, front: 20 });
+    expect(probe.foregroundNow?.()).toEqual(await probe.foreground(signal));
+  });
+});
+
 describe('the probe of this PC', () => {
   it('tells nothing off Windows, and loads nothing', async () => {
     const load = vi.fn();
@@ -763,9 +785,41 @@ describe('the probe of this PC', () => {
     expect(await probe.at({ x: 1, y: 1 }, signal)).toBeNull();
     expect(await probe.visible(signal)).toBeNull();
     expect(await probe.foreground(signal)).toBeNull();
+    expect(probe.foregroundNow?.()).toBeNull();
     expect(await probe.activate(SOME_WINDOW, signal)).toBe(false);
     expect(await probe.program?.(100, signal)).toBeNull();
     expect(load).not.toHaveBeenCalled();
+  });
+
+  it('reads the window in front at once only after the native module was loaded: the first read starts the load and tells nothing, and the ones after it tell', async () => {
+    const { win32 } = fake({ stack: [NOTEPAD], images: IMAGES, front: 10 });
+    const load = vi.fn(() => Promise.resolve(koffiOf(win32)));
+    const probe = createLazyWindowProbe({
+      platform: 'win32',
+      load,
+      selfPid: SELF_PID,
+      ownImages: () => [],
+    });
+    expect(probe.foregroundNow?.()).toBeNull();
+    expect(load).toHaveBeenCalledTimes(1);
+    // The load is over a moment later; any question that waits is after it.
+    await probe.foreground(signal);
+    expect(probe.foregroundNow?.()).toMatchObject({ id: '10', app: 'notepad.exe' });
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('reads nothing at once when the native module cannot be loaded, and does not try again for each read', async () => {
+    const load = vi.fn(() => Promise.reject(new Error('no binary')));
+    const probe = createLazyWindowProbe({
+      platform: 'win32',
+      load,
+      selfPid: SELF_PID,
+      ownImages: () => [],
+    });
+    expect(probe.foregroundNow?.()).toBeNull();
+    await probe.visible(signal);
+    expect(probe.foregroundNow?.()).toBeNull();
+    expect(load).toHaveBeenCalledTimes(1);
   });
 
   it('tells the program that a process runs once the native module is loaded, and nothing when it cannot be loaded', async () => {

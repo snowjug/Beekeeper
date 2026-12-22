@@ -51,6 +51,11 @@ export interface WindowProbe {
   /** The window in front, the one that gets the keys; null when that cannot be told. Never throws. */
   foreground(signal: AbortSignal): Promise<ProbedWindow | null>;
   /**
+   * The window in front, read at once and not asked for: what a key that shows a window of Beekeeper's own has to see before that window takes the keys (a question that is waited for is answered after the window was shown). Null when
+   * it cannot be told, or while the native library of the probe is not loaded (the first read starts the load). Absent: there is no such read. Never throws.
+   */
+  foregroundNow?(): ProbedWindow | null;
+  /**
    * Gives the keys to a window that was listed, as the user does by clicking it, and says whether it is the window in
    * front afterwards. A handle that does not belong to the window that was listed any more (another process or another
    * program has it now) is left alone, and so is every window once the signal is aborted: nothing is asked of Windows
