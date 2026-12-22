@@ -239,10 +239,21 @@ describe('searchWords: the words of a search, as the history looks for them', ()
     expect(searchWords('   ')).toEqual([]);
   });
 
-  it('takes no more words than it marks, and keeps the first', () => {
+  it('keeps every word, however many there are: a request must have all of them (c-cor 013234 F2)', () => {
     const many = Array.from({ length: 40 }, (_, n) => `w${n}`).join(' ');
-    expect(searchWords(many)).toHaveLength(TIMELINE.words);
-    expect(searchWords(many)[0]).toBe('w0');
+    expect(searchWords(many)).toHaveLength(40);
+    expect(searchWords(many)[39]).toBe('w39');
+    const thirteen = `${Array.from({ length: 12 }, (_, n) => `a${n}`).join(' ')} zzz`;
+    const text = Array.from({ length: 12 }, (_, n) => `a${n}`).join(' ');
+    expect(hasWords(searchWords(thirteen), text)).toBe(false);
+    expect(hasWords(searchWords(thirteen), `${text} zzz`)).toBe(true);
+  });
+
+  it('reads the two sigmas of Greek as one letter, as the marks do (c-adv 005826 F4, c-cor)', () => {
+    // A capital sigma is lower case `σ`, and `ς` at the end of a word when the whole text is lowered: a search for either finds both.
+    expect(searchWords('οδος')).toEqual(['οδοσ']);
+    expect(searchWords('ΟΔΟΣ')).toEqual(['οδοσ']);
+    expect(searchWords('οδοσ')).toEqual(['οδοσ']);
   });
 });
 
@@ -266,6 +277,14 @@ describe('hasWords: what the search of the history finds', () => {
   it('does not find a word across the end of one text and the beginning of the next', () => {
     expect(hasWords(['ab'], 'a', 'b')).toBe(false);
     expect(hasWords(['a'], 'a', 'b')).toBe(true);
+  });
+
+  it('finds a Greek word whichever way its sigma is written, in capitals or in lower case, as the search and the marks both read it', () => {
+    const words = searchWords('οδος');
+    expect(hasWords(words, 'ΟΔΟΣ')).toBe(true);
+    expect(hasWords(words, 'ο δρόμος οδός')).toBe(false);
+    expect(hasWords(words, 'οδοσ')).toBe(true);
+    expect(hasWords(searchWords('ΟΔΟΣ'), 'οδος')).toBe(true);
   });
 });
 
@@ -360,6 +379,32 @@ describe('markWords: the part of a text that matched, as text and never as marku
       { text: 'Say ', match: false },
       { text: 'Hello', match: true },
     ]);
+  });
+
+  it('marks what a search for the other sigma finds: the two letters of Greek are one (c-adv 005826 F4)', () => {
+    const text = 'ΟΔΟΣ';
+    const words = searchWords('οδος');
+    expect(hasWords(words, text)).toBe(true);
+    expect(markWords(text, words)).toEqual([{ text, match: true }]);
+    expect(markWords('δρόμος οδοσ', searchWords('ΟΔΟΣ'))).toEqual([
+      { text: 'δρόμος ', match: false },
+      { text: 'οδοσ', match: true },
+    ]);
+  });
+
+  it('marks a word whichever sigma it is written with and whichever the text has: the marks read the text and the word as letters themselves, whoever made the words', () => {
+    expect(markWords('οδός', ['οδόσ'])).toEqual([{ text: 'οδός', match: true }]);
+    expect(markWords('ΟΔΟΣ', ['οδος'])).toEqual([{ text: 'ΟΔΟΣ', match: true }]);
+  });
+
+  it('marks no more words than TIMELINE.words, and the words after them are only looked for: the first twelve are marked, the thirteenth is not', () => {
+    const words = Array.from({ length: 13 }, (_, n) => `w${String.fromCharCode(97 + n)}`);
+    const text = words.join(' ');
+    const marked = markWords(text, words)
+      .filter((part) => part.match)
+      .map((part) => part.text);
+    expect(marked).toEqual(words.slice(0, TIMELINE.words));
+    expect(marked).not.toContain(words[12]);
   });
 
   property(

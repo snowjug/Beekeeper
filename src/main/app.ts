@@ -423,6 +423,7 @@ export function bootstrap(mainDir: string): AppContext {
     suggestions: {
       enabled: () => settings.get().memory.suggestions,
       readOnly: () => settings.get().guardian.readOnly,
+      isPrivate: () => privateSession.isOn(),
       busy: () => queen?.port.active() ?? false,
       openSettings: () => openers.openSettings('memory'),
       newId: randomUUID,
@@ -438,7 +439,11 @@ export function bootstrap(mainDir: string): AppContext {
       }),
     logger,
   });
-  privateSession.onChange(() => learned.modeChanged());
+  privateSession.onChange(() => {
+    learned.modeChanged();
+    // A card that was drawn in the bar before a private session began is not the user's to answer in it, and one that was drawn in it is gone when it ends.
+    learned.suggest.switched();
+  });
 
   // The workflows (steps that the user kept from a task, which run only when they confirm every step in a window of Windows): off until the user turns them on, kept in a folder of their own. They are made in
   // stages, because the service needs the Queen: what she is given is made here, the service is made over her below, and the channels are answered last. A private session begins and ends, and a switch turns,
@@ -1141,8 +1146,11 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
-    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch.
-    if (next.memory.learn !== previous.memory.learn) learned.modeChanged();
+    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch. The pointing out in the bar needs it: a card that was drawn before it was turned off is not the user's to answer.
+    if (next.memory.learn !== previous.memory.learn) {
+      learned.modeChanged();
+      learned.suggest.switched();
+    }
     // A bee that the user made is not changed while it works (AG-14): a task that has one of the bees that were changed, or taken away, at work is stopped (the settings do not reach a bee that has begun).
     if (JSON.stringify(next.ai.customBees) !== JSON.stringify(previous.ai.customBees)) {
       queen?.manager.revokeBees(changedBees(previous.ai.customBees, next.ai.customBees));
@@ -1151,6 +1159,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.privacy.saveHistory !== previous.privacy.saveHistory) {
       hiveActivity.modeChanged();
       hiveMonitor?.changed();
+      // A request that is under way is not saved to the history across a switch that was turned off and on again (c-sec 024705 F1).
+      assistantService.historySwitched();
     }
     // The switch of the pointing out in the bar (ME-14): what was offered is not what the user turned on, or off.
     if (next.memory.suggestions !== previous.memory.suggestions) learned.suggest.switched();

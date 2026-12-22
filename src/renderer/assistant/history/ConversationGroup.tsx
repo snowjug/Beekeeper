@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useId, useRef } from 'react';
 import type { HistoryEntry } from '@shared/cards';
 import type { ShownConversation } from '@shared/hive/extras/timeline';
 import { Button, IconButton } from '@renderer/components/Button';
@@ -28,17 +28,21 @@ export function ConversationGroup({
 }) {
   const all = conversation.items.length;
   const shown = conversation.shown.length;
+  const questionId = useId();
   const deleteRef = useRef<HTMLButtonElement>(null);
   const keepRef = useRef<HTMLButtonElement>(null);
-  const asked = useRef(false);
+  // Set by an answer to the question that was given in it: only then did the focus leave with the button that was pressed, and it goes back to the button that opened the question. A question that closes for
+  // another reason (a request of the conversation was deleted with its own button, another question was opened, a search hid the conversation) leaves the focus to whoever took it.
+  const answered = useRef(false);
 
-  // The question puts the focus on the safe answer, and when it is closed without a delete the focus is back on the button that opened it.
+  // The question puts the focus on the safe answer.
   useEffect(() => {
     if (confirming) {
-      asked.current = true;
       keepRef.current?.focus();
-    } else if (asked.current) {
-      asked.current = false;
+      return;
+    }
+    if (answered.current) {
+      answered.current = false;
       deleteRef.current?.focus();
     }
   }, [confirming]);
@@ -52,15 +56,36 @@ export function ConversationGroup({
           <span>{conversationWords(shown, all)}</span>
           <span className="flex-1" />
           {confirming ? (
-            <>
-              <span className="text-fg-muted">{confirmWords(all, all - shown)}</span>
-              <Button size="sm" variant="danger" onClick={onDeleteAll}>
+            <div
+              role="group"
+              aria-labelledby={questionId}
+              className="flex flex-wrap items-center gap-2"
+            >
+              <span id={questionId} className="text-fg-muted">
+                {confirmWords(all, all - shown)}
+              </span>
+              <Button
+                size="sm"
+                variant="danger"
+                onClick={() => {
+                  answered.current = true;
+                  onDeleteAll();
+                }}
+              >
                 Delete
               </Button>
-              <Button ref={keepRef} size="sm" variant="ghost" onClick={onKeep}>
+              <Button
+                ref={keepRef}
+                size="sm"
+                variant="ghost"
+                onClick={() => {
+                  answered.current = true;
+                  onKeep();
+                }}
+              >
                 Keep
               </Button>
-            </>
+            </div>
           ) : (
             <IconButton
               ref={deleteRef}

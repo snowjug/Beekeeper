@@ -279,6 +279,21 @@ describe('LearnedService.forget: what is forgotten leaves nothing that says how 
     expect(await service.forget('all')).toEqual({ ok: true });
     expect(store.view().value).toEqual(emptyLearned());
   });
+
+  it('follows the checklist of the Windows check: the list is cleared right after a tidying that wrote it, before its source data is forgotten, and forgetting the counters and the tasks after that leaves what was decided (c-docs 001230 F2)', async () => {
+    const { service, store } = await tidied();
+    expect(store.view().value.log.length).toBeGreaterThan(0);
+    expect(await service.forget('log')).toEqual({ ok: true });
+    expect(store.view().value.log).toEqual([]);
+    expect(await service.forget('usage')).toEqual({ ok: true });
+    expect(await service.forget('outcomes')).toEqual({ ok: true });
+    const kept = store.view().value;
+    expect(kept.log).toEqual([]);
+    expect(kept.rollups).toEqual([]);
+    expect(kept.outcomes).toEqual([]);
+    expect(kept.apps).toEqual([]);
+    expect(kept.prefs).toHaveLength(1);
+  });
 });
 
 describe('what the tidying reads: never the memory that the user asked Beekeeper to keep', () => {

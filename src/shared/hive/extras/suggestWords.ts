@@ -11,4 +11,13 @@ export const SUGGESTION_WORDS = {
     'Beekeeper noticed something about how you open apps. You can look at it, say not now, or say not again.',
   region: 'Something that Beekeeper noticed',
   buttons: { accept: 'Look at it', later: 'Not now', never: 'Not again' },
+  /** What the bar says when an answer of the user could not be kept: the card may come back, and Settings > Memory is where the suggestions are switched off for good. */
+  notKept: {
+    title: 'Your answer was not saved',
+    unsaved:
+      'Beekeeper could not keep that, so the card may come back. To stop it for good, turn off the suggestions in Settings > Memory.',
+    unknown:
+      'Beekeeper could not tell whether that was kept, so the card may come back. To stop it for good, turn off the suggestions in Settings > Memory.',
+    action: 'Open Settings',
+  },
 } as const;

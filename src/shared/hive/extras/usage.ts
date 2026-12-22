@@ -227,18 +227,24 @@ function inKeyWords(words: string): string {
     .trim();
 }
 
-/** The counters with this choice made once more, or null when the words or the app are not ones that may be kept, or the words are not words of the name of the app. */
+/**
+ * The counters with this choice made once more, or null when the words or the app are not ones that may be kept, or the words are not words of the name of the app. When the user answered a question,
+ * the apps that it offered (`offered`, their keys) count too: the words that were said are public words if they are words of the name of any app that was offered with the one that was picked, and the
+ * answer is counted for the words with the app that was picked, so that the answers for an app whose own name has not the words (the user said "code" and picked "Visual Studio" of "Visual Studio Code"
+ * and "Visual Studio") are in the total that the evidence is told of.
+ */
 export function withChoice(
   parts: UsageParts,
   said: string,
   app: { key: string; kind: string },
   now: number,
+  offered: readonly string[] = [],
 ): UsageParts | null {
   const words = cleanQuery(said);
   const key = cleanName(app.key, USAGE_LIMITS.name);
   const kind = APP_KINDS.find((one) => one === app.kind);
   if (words === null || key === null || kind === undefined || !Number.isFinite(now)) return null;
-  if (!wordsOfName(words, key)) return null;
+  if (!wordsOfName(words, key) && !offered.some((one) => wordsOfName(words, one))) return null;
   const id = choiceIdOf({ query: words, kind, key });
   return {
     ...parts,
