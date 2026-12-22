@@ -13,7 +13,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createNodeProjectDisk } from '@main/hive/developer/disk';
@@ -31,7 +31,7 @@ describe.skipIf(!enabled)(
     const reader = createProjectReader({
       disk,
       drives: createLazyDrivePort(),
-      // The temporary folder is under the profile's AppData, which the app keeps agents out of: it is not what is checked here.
+      // The places that the app keeps agents out of are not what is checked here.
       protectedRoots: () => [],
       profile: () => undefined,
     });
@@ -40,8 +40,11 @@ describe.skipIf(!enabled)(
     let outside = '';
 
     beforeAll(() => {
-      // The long form of the temporary folder: a short name (`RUNNER~1`) is not taken for a project folder.
-      const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'beekeeper-verify-project-')));
+      // In the profile, as a project is: the temporary folder is in AppData, which Windows hides, so a project in it is refused. The long form, as a short name (`RUNNER~1`) is not taken for a
+      // project folder.
+      const scratch = realpathSync.native(
+        mkdtempSync(join(homedir(), 'beekeeper-verify-project-')),
+      );
       root = join(scratch, 'shop');
       outside = join(scratch, 'outside');
       mkdirSync(join(root, 'src'), { recursive: true });
@@ -98,6 +101,16 @@ describe.skipIf(!enabled)(
         reason: 'link',
       });
       expect(await reader.check(root, signal)).toEqual({ ok: true });
+    });
+
+    it('[AG-07] refuses a folder that is in a folder that Windows hides', async () => {
+      const kept = join(root, '..', 'kept');
+      mkdirSync(join(kept, 'app'), { recursive: true });
+      execFileSync('attrib', ['+h', kept]);
+      expect(await reader.check(join(kept, 'app'), signal)).toEqual({
+        ok: false,
+        reason: 'hidden',
+      });
     });
 
     manualCheck('[AG-07] a file that is only in the cloud is not fetched by a search', {
