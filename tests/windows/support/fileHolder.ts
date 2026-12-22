@@ -17,10 +17,10 @@ import { WINDOWS_POWERSHELL, WINDOWS_POWERSHELL_FLAGS } from './powershell';
  * file is open and nobody else can open it, `released` once it is closed again.
  */
 export const HOLDER_SCRIPT = [
-  'param([string]$Path, [int]$HoldMs)',
+  "param([string]$Path, [int]$HoldMs, [string]$Share = 'None')",
   "$ErrorActionPreference = 'Stop'",
   'try {',
-  "  $stream = [System.IO.File]::Open($Path, 'Open', 'Read', 'None')",
+  "  $stream = [System.IO.File]::Open($Path, 'Open', 'Read', $Share)",
   '} catch {',
   "  [Console]::Error.WriteLine('The file could not be held: ' + $_.Exception.Message)",
   '  exit 3',
@@ -52,6 +52,8 @@ export interface HoldOptions {
   tempRoot?: string;
   /** Cold PowerShell takes a few seconds to load on a PC that has not run it lately. */
   startTimeoutMs?: number;
+  /** What others may still do with the file: nothing by default; 'ReadWrite' lets them read and write it, and not delete it. */
+  share?: 'None' | 'ReadWrite';
 }
 
 const START_TIMEOUT_MS = 60_000;
@@ -76,7 +78,17 @@ export async function holdFile(
   writeFileSync(script, HOLDER_SCRIPT, 'utf8');
   const child = spawn(
     shell.executable,
-    [...shell.flags, '-File', script, '-Path', path, '-HoldMs', String(Math.round(holdMs))],
+    [
+      ...shell.flags,
+      '-File',
+      script,
+      '-Path',
+      path,
+      '-HoldMs',
+      String(Math.round(holdMs)),
+      '-Share',
+      options.share ?? 'None',
+    ],
     {
       stdio: ['ignore', 'pipe', 'pipe'],
       windowsHide: true,
