@@ -174,7 +174,7 @@ import { WakeWordController } from './wake/controller';
 import { AssistantController, displayUnderCursor } from './windows/assistantController';
 import { EdgeGlowController } from './windows/edgeGlow';
 import { WindowManager } from './windows/manager';
-import { MicrophoneGrants, revokeMicrophone } from './windows/microphone';
+import { MicrophoneGrants, recordsSound, revokeMicrophone } from './windows/microphone';
 import { createWorkflows } from './workflows/compose';
 import { createElectronConfirm } from './workflows/electronConfirm';
 import { createElectronTransferPorts } from './workflows/electronFiles';
@@ -298,16 +298,17 @@ export function bootstrap(mainDir: string): AppContext {
     captures,
     logger,
   });
-  // Who was given the microphone, so that it can be taken back from them (GU-01).
+  const windows = new WindowManager({ paths, logger, dev, devOrigin });
+  // The permissions of every page, before any window is made. Who was given the microphone is kept, so that it can be taken back from them (GU-01).
   const microphoneGrants = new MicrophoneGrants();
   installSecurity({
     dev,
     devOrigin,
     logger,
     microphoneAllowed: () => settings.get().voice.microphoneAllowed,
+    mayRecord: (contents) => recordsSound(windows.roleOf(contents)),
     microphoneGranted: (contentsId) => microphoneGrants.add(contentsId),
   });
-  const windows = new WindowManager({ paths, logger, dev, devOrigin });
   // How the interface looks (the scheme and the accent): told to the windows that are open when it changes, and to the ones that start by `app:info` (UX-17).
   const appearance = wireAppearance({ settings, theme: nativeTheme, windows });
   // A window opened after the worker reported must still learn the wake-word status.

@@ -7,6 +7,18 @@
  */
 import type { WindowRole } from '@shared/windows';
 
+/** The windows whose pages record: the only ones that are given the microphone, and so the ones that a revocation looks at. */
+const MICROPHONE_ROLES: ReadonlySet<WindowRole> = new Set<WindowRole>([
+  'assistant',
+  'worker',
+  'dictation',
+  'settings',
+  'onboarding',
+]);
+
+export const recordsSound = (role: WindowRole | null): boolean =>
+  role !== null && MICROPHONE_ROLES.has(role);
+
 /** The pages that were given the microphone, by the id of their contents (an id is never used again). */
 export class MicrophoneGrants {
   private readonly ids = new Set<number>();

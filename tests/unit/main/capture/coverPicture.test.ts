@@ -84,6 +84,7 @@ describe('app.ts', () => {
   // GU-01: the switch of the microphone reaches the permissions, and what holds the microphone lets go of it or is destroyed.
   it('denies the microphone to every page while it is switched off, and takes it from whatever holds it', () => {
     expect(app).toContain('microphoneAllowed: () => settings.get().voice.microphoneAllowed,');
+    expect(app).toContain('mayRecord: (contents) => recordsSound(windows.roleOf(contents)),');
     expect(app).toContain('microphoneGranted: (contentsId) => microphoneGrants.add(contentsId),');
     expect(app).toContain(
       "if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) { features?.dictation.cancel('mic-off'); revokeMicrophone({ windows, grants: microphoneGrants, assistant, openers }); }",
