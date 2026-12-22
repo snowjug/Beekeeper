@@ -927,13 +927,14 @@ describe('putting back what the last run of a workflow changed', () => {
       changeOf(4, 'task-1', 'undone'),
       changeOf(5, 'task-1', 'stale'),
       changeOf(6, 'task-1', 'expired'),
-      changeOf(7, 'task-1', 'undoing'),
       changeOf(8, 'task-10'),
       changeOf(9, null),
       changeOf(10, 'task-2'),
     ];
     expect(undoables(w)).toEqual({ [first]: 0, [second]: 0 });
     await ran(w, first);
+    // One that is being put back now is not one that can be put back; it is not there while the run is asked for, which would be refused.
+    w.undo.entries = [...w.undo.entries, changeOf(7, 'task-1', 'undoing')];
     expect(undoables(w)).toEqual({ [first]: 3, [second]: 0 });
   });
 
@@ -945,6 +946,23 @@ describe('putting back what the last run of a workflow changed', () => {
     expect(undoables(w)[id]).toBe(1);
     await ran(w, id, 'task-2');
     expect(undoables(w)[id]).toBe(2);
+  });
+
+  it('does not run a workflow while a change is being put back from Settings > Guardian, though no window of the workflows is open, nor when that began while its window was open (c-cor 072806 F1)', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-7', 'undoing')];
+    await expect(w.service.run(id, {}, 'settings')).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.windows.opened).toHaveLength(0);
+
+    w.undo.entries = [];
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    w.undo.entries = [changeOf(1, 'task-7', 'undoing')];
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    expect(w.service.puttingBack()).toBe(true);
   });
 
   it('does not remember a run that did not start', async () => {

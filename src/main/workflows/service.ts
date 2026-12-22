@@ -264,12 +264,8 @@ export class WorkflowService {
     try {
       if (!this.deps.enabled()) return { ok: false, reason: 'off' };
       if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
-      // A putting back that is under way is busy too: it would go over what a new run changes.
-      if (
-        this.deps.confirmer.busy ||
-        this.deps.manager.current() !== null ||
-        this.undoing !== null
-      ) {
+      // A putting back that is under way is busy too, of a run or of a single change from Settings > Guardian: it would go over what a new run changes.
+      if (this.deps.confirmer.busy || this.deps.manager.current() !== null || this.puttingBack()) {
         return { ok: false, reason: 'busy' };
       }
       const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
@@ -292,8 +288,9 @@ export class WorkflowService {
       if (!same || again === null || again.digest !== record.digest) {
         return { ok: false, reason: 'changed' };
       }
-      // A stop that came between the yes and here stops the run that the yes asked for.
+      // A stop that came between the yes and here stops the run that the yes asked for, and a putting back that began meanwhile goes first.
       if (this.stops !== stops) return { ok: false, reason: 'declined' };
+      if (this.puttingBack()) return { ok: false, reason: 'busy' };
       return this.start(id, again, resolved.values, review);
     } catch (error) {
       this.deps.logger.error('A workflow could not be run', failureForLog(error));
@@ -505,11 +502,7 @@ export class WorkflowService {
   async undoRun(id: string, owner: ConfirmOwner): Promise<WorkflowUndoAnswer> {
     try {
       if (this.deps.isPrivate()) return undoRefused('private');
-      if (
-        this.deps.confirmer.busy ||
-        this.deps.manager.current() !== null ||
-        this.undoing !== null
-      ) {
+      if (this.deps.confirmer.busy || this.deps.manager.current() !== null || this.puttingBack()) {
         return undoRefused('busy');
       }
       const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
@@ -530,7 +523,7 @@ export class WorkflowService {
       if (!same) return undoRefused('changed');
       // A stop that came between the yes and here is a no: nothing is put back.
       if (this.stops !== stops) return undoRefused('declined');
-      if (this.deps.manager.current() !== null) return undoRefused('busy');
+      if (this.deps.manager.current() !== null || this.puttingBack()) return undoRefused('busy');
 
       // A stop ends the whole series in the register, which begins no change after the one that was stopped. A private session that begins does not stop the register: the signal does, and the change that
       // it ended is answered as stopped.
@@ -650,9 +643,9 @@ export class WorkflowService {
     this.deps.store.modeChanged();
   }
 
-  /** Whether what a run changed is being put back now, which a stop ends. */
+  /** Whether what was changed is being put back now, of a run or of a single change (the register says), which a stop ends. */
   puttingBack(): boolean {
-    return this.undoing !== null;
+    return this.undoing !== null || this.deps.undo.list().some((one) => one.state === 'undoing');
   }
 
   /**
