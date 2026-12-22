@@ -187,9 +187,17 @@ export async function scanForCopies(
       count('placeholder');
       continue;
     }
-    if (depth > 0 && here?.hidden === true) {
-      count('hidden');
-      continue;
+    if (depth > 0) {
+      // One that is no plain folder any more (a link put in its place since it was checked) is not listed: that would list where it leads.
+      if (here?.kind !== 'folder') {
+        count(here === null ? 'unreadable' : 'link');
+        complete = false;
+        continue;
+      }
+      if (here.hidden) {
+        count('hidden');
+        continue;
+      }
     }
     const names = await env.ops.names(path);
     if (names === null) {

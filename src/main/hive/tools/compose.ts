@@ -130,6 +130,8 @@ interface Changes {
   service: FileChangesService;
   /** Finding and removing copies; absent where the PC gives no hashes and no Recycle Bin. */
   duplicates?: DuplicatesService;
+  /** A switch or a permission turned: what is under way and may not go on is ended. */
+  refresh(): void;
   endPrivateSession(): void;
   dispose(): void;
 }
@@ -200,6 +202,9 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     ...(copies === undefined
       ? {}
       : { duplicates: { ...copies, unavailable: holdCopies, folders } }),
+    refresh() {
+      copies?.recheck();
+    },
     endPrivateSession() {
       journal.endPrivateSession();
       plans.clear();
@@ -315,6 +320,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       windows?.noteForeground();
     },
     refresh() {
+      changes?.refresh();
       clipboard?.refresh();
       windows?.refresh();
       workspaces?.refresh();

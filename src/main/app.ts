@@ -1272,11 +1272,13 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
-    // A switch of the everyday tools turned, or read-only mode did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, and the windows that are being arranged
-    // or put back are ended (the service looks at the switch and at the mode again at every window, and this is what tells it at once).
+    // A switch of the everyday tools turned, or read-only mode or the permission to use files did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, a
+    // search for copies that may not go on stops reading, and the windows that are being arranged or put back are ended (the service looks at the switch and at the mode again at every window,
+    // and this is what tells it at once).
     if (
       JSON.stringify(next.tools) !== JSON.stringify(previous.tools) ||
-      next.guardian.readOnly !== previous.guardian.readOnly
+      next.guardian.readOnly !== previous.guardian.readOnly ||
+      next.guardian.fileAccess !== previous.guardian.fileAccess
     ) {
       hiveTools.refresh();
     }
