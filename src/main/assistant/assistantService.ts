@@ -595,8 +595,10 @@ export class AssistantService {
    * said in several steps, and matched at less than a sure score, it is a request for the Queen when she takes it.
    * A command that is sure of what was said (a note with a "then" in it) keeps it, unless a family of her tools says that the request is
    * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it.
+   * A search of this PC is never hers: a task has tools that could look for the same words on the web.
    */
   private isForTheQueen(score: number, commandId: string, text: string): boolean {
+    if (commandId === 'search-everything') return false;
     const queen = this.deps.queen;
     if (score < SURE_MATCH) return inSeveralSteps(text) && (queen?.takes(text) ?? false);
     return queen?.claims?.(text, commandId) ?? false;
