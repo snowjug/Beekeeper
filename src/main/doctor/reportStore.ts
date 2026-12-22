@@ -3,10 +3,11 @@
  * a link (a junction, which could lead anywhere); and nothing stays of a report that could not be written whole, or that was no longer to be written: the one who asked is asked again
  * right before the file is made and once it is written (c-sec 075047 F1), since the folder is looked at first and a stop or read-only mode can come meanwhile.
  */
-import { lstat, mkdir, open, rm } from 'node:fs/promises';
+import { lstat, mkdir, open, readlink, rm } from 'node:fs/promises';
 import { basename, dirname, join, win32 } from 'node:path';
 import { ReportStays, type ReportStore } from '../hive/doctor/ports';
-import type { DriveKind, DrivePort } from '../system/drives';
+import { leadsAway } from '../hive/files/disk';
+import type { DrivePort } from '../system/drives';
 
 /** How many reports of one name may be there: more is a mistake of something else. */
 const MAX_SAME_NAME = 20;
@@ -48,10 +49,12 @@ export interface ReportStoreDeps {
    * The same folder as Windows has it now, or null when it cannot be told: Electron asks Windows once and keeps the answer while it runs, so a folder moved since (to OneDrive, to
    * another drive) is learnt from here, at each check of the doctor. A report goes to the folder that the question about it named.
    */
-  current?: () => Promise<string | null>;
+  current?: (signal?: AbortSignal) => Promise<string | null>;
   files?: ReportFiles;
   /** What kind of drive a root is, so that a mapped network drive is said to be one (c-win 085514 F2). */
   drives?: DrivePort;
+  /** Where a link leads, to see whether Documents is reached through one that goes to a share. */
+  readLink?: (path: string) => Promise<unknown>;
   sleep?: (milliseconds: number) => Promise<void>;
 }
 
@@ -66,15 +69,20 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   const files = deps.files ?? DISK_REPORT_FILES;
   const sleep =
     deps.sleep ?? ((milliseconds) => new Promise<void>((done) => setTimeout(done, milliseconds)));
-  // What kind of drive each root that Documents has been on is: looked at the start and at each check, since the question about a report is asked at once. Never rejects: what
-  // Windows cannot say now is left as it was known.
-  const kinds = new Map<string, DriveKind>();
+  // Whether each folder that reports have had is on a network drive, or is reached by a link that leads to one (or to somewhere that cannot be told): looked at the start and
+  // at each check, since the question about a report is asked at once. Never rejects: what Windows cannot say now is left as it was known.
+  const network = new Map<string, boolean>();
   const learnDrive = async (documents?: string): Promise<void> => {
+    const { drives } = deps;
+    if (drives === undefined) return;
     try {
-      const base = documents ?? moved ?? deps.documents();
-      const root = win32.parse(join(base, 'Beekeeper', 'Reports')).root;
-      const kind = await deps.drives?.kindOf(root);
-      if (kind !== undefined) kinds.set(root, kind);
+      const reports = join(documents ?? moved ?? deps.documents(), 'Beekeeper', 'Reports');
+      const kind = await drives.kindOf(win32.parse(reports).root);
+      // Links are followed only from a disk of this PC, and only by what is read of each: nothing on a share is asked (the security review of the phase gate).
+      const remote =
+        kind === 'remote' ||
+        (kind === 'local' && (await leadsAway(reports, deps.readLink ?? readlink, drives)));
+      network.set(reports, remote);
     } catch {
       // Windows cannot say where Documents is, or what its drive is: nothing is learnt, and a check goes on.
     }
@@ -82,9 +90,9 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   void learnDrive();
   // Numbered, so that a look that answers late does not put back a folder that a later one saw moved.
   let looks = 0;
-  const look = async (): Promise<void> => {
+  const look = async (signal?: AbortSignal): Promise<void> => {
     const number = (looks += 1);
-    const now = deps.current === undefined ? null : await deps.current().catch(() => null);
+    const now = deps.current === undefined ? null : await deps.current(signal).catch(() => null);
     // The drive of a folder that moved is known before the folder is taken, so that no question names a folder whose drive is not known.
     await learnDrive(now ?? undefined);
     if (now !== null && number === looks) moved = now;
@@ -125,7 +133,7 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   return {
     folder,
     look,
-    remote: () => kinds.get(win32.parse(folder()).root) === 'remote',
+    remote: () => network.get(folder()) === true,
     async save(name, text, guard, planned) {
       const mayWrite = async (): Promise<boolean> =>
         !guard.signal.aborted && (await guard.mayWrite()) && !guard.signal.aborted;

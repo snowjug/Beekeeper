@@ -109,7 +109,17 @@ export interface AssistantServiceDeps {
   newId: () => string;
 }
 
+/** A question whether the words of a request may be a task. */
+interface TaskOffer {
+  /** The row of the request once it is saved to the history: the task is written beside it, and deleting it takes the question back. */
+  row?: TaskRow;
+  /** No yes starts it any more. */
+  withdrawn: boolean;
+}
+
 const MAX_TURNS = 5;
+/** The most questions about a task that are kept until they are answered. */
+const MAX_OFFERS = 20;
 const SUMMARY_LENGTH = 120;
 /** A text between double quotes, straight or curly: what a person means to be used as it is written. */
 const QUOTED_TEXT = /["\u201c\u201d][^"\u201c\u201d]+["\u201c\u201d]/;
@@ -125,14 +135,23 @@ function readings(text: string): string[] {
 }
 
 /**
- * Words that are not the Queen's: a search of this PC (her tools could look for the same words on the web), and, unless they go on to hand on what is found ("… and send it to sam"), words
- * about the user's own things, since she plans with a model that is given the words.
+ * Words about the user's own things, and a search of this PC: the Queen is given none of them by herself, since she plans with a model that is given the words (and her tools could search the web
+ * for them).
  */
 function keptFromTheQueen(text: string): boolean {
-  return readings(text).some(
-    (read) => asksThisPc(read) || (keepsWords(read) && !handsOnWhatIsFound(read)),
-  );
+  return readings(text).some((read) => asksThisPc(read) || keepsWords(read));
 }
+
+/**
+ * Words about the user's own things that do something with what is found ("… and send it to sam"): the user is asked whether they are a task, unless they search this PC.
+ */
+function mayBeATask(text: string): boolean {
+  const read = readings(text);
+  return !read.some(asksThisPc) && read.some(handsOnWhatIsFound);
+}
+
+/** The most of a request that the question about a task shows. */
+const SHOWN_WORDS = 500;
 
 /** Text of the card the user most likely means by "copy that". An answer that has a `sensitive` card has none: what the user keeps private is not copied or said again by a word. */
 export function answerTextOf(cards: readonly Card[]): string | null {
@@ -206,6 +225,8 @@ export class AssistantService {
     generation: number;
     row: string | null;
   } | null = null;
+  /** The rows of the requests whose task waits for the user's yes, by the question (`offerTask`): the yes may come after other requests. */
+  private readonly offers = new Map<string, TaskOffer>();
   /** The answers that are being written, by their cards: the row of the request is known only when its turn is made, after the answer has begun. */
   private readonly writing = new Map<string, AnswerOwner>();
   /** Grows each time what was said so far is forgotten: a request that began before that is not part of what follows. */
@@ -260,6 +281,10 @@ export class AssistantService {
    * the newest request: nothing is taken once another request has begun, also one that is not over yet, nor for a request that was forgotten or deleted from the history since.
    */
   noteSettled(confirmId: string, card: Card): void {
+    // A task that a yes started is written beside its request, as one that starts at once is, also when other requests came between.
+    const row = this.offers.get(confirmId)?.row;
+    this.offers.delete(confirmId);
+    if (row !== undefined && card.kind === 'task') this.taskRows.started(card.task.id, row);
     const asked = this.asked;
     if (asked === null || !asked.confirmIds.has(confirmId)) return;
     if (this.abort !== asked.run || this.generation !== asked.generation) return;
@@ -355,7 +380,16 @@ export class AssistantService {
     this.generation += 1;
     this.turns = [];
     this.last = null;
+    this.withdrawTaskOffers();
     this.deps.conversationChanged?.();
+  }
+
+  /**
+   * No yes to a question about a task starts it any more: the conversation was forgotten, or an AI setting changed (tasks switched off, or planned by another model), also when it is switched back.
+   */
+  withdrawTaskOffers(): void {
+    for (const offer of this.offers.values()) offer.withdrawn = true;
+    this.offers.clear();
   }
 
   /**
@@ -374,6 +408,12 @@ export class AssistantService {
     }
     if (this.asked !== null && this.asked.row !== null && going.has(this.asked.row)) {
       this.asked = null;
+    }
+    // The words of a deleted request are not sent by a yes to its question.
+    for (const [confirmId, offer] of this.offers) {
+      if (offer.row === undefined || !going.has(offer.row.id)) continue;
+      offer.withdrawn = true;
+      this.offers.delete(confirmId);
     }
     const kept = this.turns.filter(
       (turn) => turn.historyId === undefined || !going.has(turn.historyId),
@@ -591,6 +631,12 @@ export class AssistantService {
     if (saved !== null && task !== undefined) {
       this.taskRows.started(task.id, { id: saved.id, generation, epoch: historyEpoch });
     }
+    for (const card of result.cards) {
+      const offer = card.kind === 'confirm' ? this.offers.get(card.confirmId) : undefined;
+      if (offer !== undefined && saved !== null) {
+        offer.row = { id: saved.id, generation, epoch: historyEpoch };
+      }
+    }
     // Kept for after a restart only when the switch was on when the request was made, is on now and was not switched off in between.
     const keep =
       saved !== null &&
@@ -706,7 +752,7 @@ export class AssistantService {
     const { score, command, input } = intent;
     // A search of this PC is never hers, whichever command takes it (the file search can, and a family of hers claims it): her tools could look for the same words on the web.
     if (command.id === 'search-everything' || asksThisPc(input.text)) return false;
-    if (keptFromTheQueen(text)) return false;
+    if (keptFromTheQueen(text) && !mayBeATask(text)) return false;
     const queen = this.deps.queen;
     const claimed = queen?.claims?.(text, command.id) ?? false;
     if (score < SURE_MATCH)
@@ -795,6 +841,68 @@ export class AssistantService {
       : refused.message;
   }
 
+  /** The card of a task that was asked for: the task, or why it was not started. */
+  private startedCard(started: StartResult, context: RunContext): Card {
+    if (started.ok) return taskCardOf(started.view);
+    return {
+      kind: 'status',
+      id: this.deps.newId(),
+      createdAt: context.now.getTime(),
+      tone: 'warning',
+      icon: 'info',
+      title: this.refusalOf(started, context.services),
+    };
+  }
+
+  /**
+   * Words about the user's own things are a task only once the user says so: the question says that the model that plans the task is given them, and shows them, and nothing is sent before the
+   * yes. What it comes to takes the place of the question.
+   */
+  private offerTask(queen: QueenPort, text: string, context: RunContext): CommandResult {
+    const words = text.trim().replace(/\s+/g, ' ');
+    const shown = words.length > SHOWN_WORDS ? `${words.slice(0, SHOWN_WORDS)}…` : words;
+    const offer: TaskOffer = { withdrawn: false };
+    let started: StartResult | undefined;
+    const question = context.services.confirm.request({
+      action: 'start-task',
+      title: 'Start a task about your own files?',
+      detail: `A task gives your words to the AI model that plans it (Settings > AI): “${shown}”. Until you say yes, they stay on this PC.`,
+      confirmLabel: 'Start the task',
+      danger: false,
+      run: () => {
+        // A late yes sends nothing once the offer was taken back (`withdrawTaskOffers`, the request deleted) or the Queen no longer takes the words.
+        if (!offer.withdrawn && queen.takes(text)) started = queen.start(text);
+        return Promise.resolve();
+      },
+      outcome: () =>
+        started === undefined
+          ? {
+              kind: 'status',
+              id: this.deps.newId(),
+              createdAt: context.now.getTime(),
+              tone: 'neutral',
+              icon: 'info',
+              title: 'No task was started',
+              detail: 'Nothing was sent. Ask again if you still want it.',
+            }
+          : this.startedCard(started, context),
+    });
+    if (question.kind === 'confirm') {
+      this.offers.set(question.confirmId, offer);
+      // A question that is never answered is taken back once there are many.
+      for (const [confirmId, oldest] of this.offers) {
+        if (this.offers.size <= MAX_OFFERS) break;
+        oldest.withdrawn = true;
+        this.offers.delete(confirmId);
+      }
+    }
+    return {
+      cards: [question],
+      speech: 'That is about your own files. Start a task for it? Please confirm on the screen.',
+      pin: true,
+    };
+  }
+
   private async fallback(
     text: string,
     context: RunContext,
@@ -803,24 +911,15 @@ export class AssistantService {
   ): Promise<CommandResult> {
     // A request to get something done that no command knows is the Queen's, when she is on.
     const queen = this.deps.queen;
-    if (queen?.takes(text) && !keptFromTheQueen(text)) {
-      const started = queen.start(text);
-      if (started.ok) return { cards: [taskCardOf(started.view)], speech: 'On it.', pin: true };
-      // A request that is refused is said aloud as well as shown: the user may not be looking at the bar.
-      const words = this.refusalOf(started, context.services);
-      return {
-        cards: [
-          {
-            kind: 'status',
-            id: this.deps.newId(),
-            createdAt: context.now.getTime(),
-            tone: 'warning',
-            icon: 'info',
-            title: words,
-          },
-        ],
-        speech: words,
-      };
+    if (queen?.takes(text)) {
+      if (!keptFromTheQueen(text)) {
+        const started = queen.start(text);
+        const card = this.startedCard(started, context);
+        if (started.ok) return { cards: [card], speech: 'On it.', pin: true };
+        // A request that is refused is said aloud as well as shown: the user may not be looking at the bar.
+        return { cards: [card], speech: this.refusalOf(started, context.services) };
+      }
+      if (mayBeATask(text)) return this.offerTask(queen, text, context);
     }
     // The user's own things: no model and no browser is given the words, and the answer says so.
     const own = readings(text).find((read) => keepsWords(read));

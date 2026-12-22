@@ -34,6 +34,7 @@ jobs:
           npx playwright test --reporter=list
           tests/e2e/app.spec.ts
           tests/e2e/assistant.spec.ts
+          tests/e2e/bees.spec.ts
           tests/e2e/circle.spec.ts
           tests/e2e/context.spec.ts
           tests/e2e/edge-glow.spec.ts

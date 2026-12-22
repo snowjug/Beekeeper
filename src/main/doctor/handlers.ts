@@ -33,9 +33,20 @@ export interface DoctorHandlerDeps {
   logger: Logger;
 }
 
-export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
+export interface DoctorHandlers {
+  /**
+   * What a check under way may hold has been deleted, or may no longer be shown (a switch of the doctor turned, a private session began): a page that asks for it later is
+   * given nothing of it. A check goes on when its page is left or its window closed.
+   */
+  letGo(): void;
+}
+
+export function registerDoctorHandlers(deps: DoctorHandlerDeps): DoctorHandlers {
   const { router, enabled, allowed, sample, look, logger } = deps;
-  let checking = false;
+  let running: { result: Promise<HealthCheck>; letGo: boolean } | null = null;
+  const letGo = (): void => {
+    if (running !== null) running.letGo = true;
+  };
 
   const refusal = (): HealthRefusal | null => {
     if (!enabled()) return 'off';
@@ -56,11 +67,7 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
     }
   });
 
-  router.handle('doctor:check', async (): Promise<HealthCheck> => {
-    const reason = refusal();
-    if (reason !== null) return { ok: false, reason };
-    if (checking) return { ok: false, reason: 'busy' };
-    checking = true;
+  const check = async (): Promise<HealthCheck> => {
     try {
       const result = await look(new AbortController().signal);
       // The PC check never answers "internet-off": it asks nothing of the internet.
@@ -73,9 +80,30 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
     } catch (error) {
       logger.warn('The health check failed', failureForLog(error));
       return { ok: false, reason: 'failed' };
-    } finally {
-      checking = false;
     }
+  };
+
+  router.handle('doctor:check', async (): Promise<HealthCheck> => {
+    const reason = refusal();
+    if (reason !== null) return { ok: false, reason };
+    if (running !== null) return { ok: false, reason: 'busy' };
+    const mine = { result: check(), letGo: false };
+    running = mine;
+    try {
+      return await mine.result;
+    } finally {
+      running = null;
+    }
+  });
+
+  router.handle('doctor:checkUnderWay', () => running !== null);
+
+  router.handle('doctor:pendingCheck', async () => {
+    const mine = running;
+    if (mine === null) return null;
+    const result = await mine.result;
+    // c-cor 192159 F1: what was found with something that is deleted or hidden now is not told to one who asks later.
+    return mine.letGo || refusal() !== null ? null : result;
   });
 
   router.handle('doctor:memory', async () => {
@@ -88,6 +116,7 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
   router.handle('doctor:forgetMemory', async () => {
     const history = deps.history;
     if (history === undefined) return { ok: true };
+    letGo();
     // A file that cannot be opened is removed (createDoctorFiles puts no copy aside); anything else is emptied.
     const { state } = history.view();
     const done =
@@ -103,6 +132,8 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
     if (trends === undefined || !trends.failed()) return { ok: true };
     return { ok: await trends.forget() };
   });
+
+  return { letGo };
 }
 
 function memoryView(history: DoctorHandlerDeps['history'], now: number): DoctorMemoryView {

@@ -285,6 +285,10 @@ Search everything (Settings > Tools > Search everything, one switch for each pla
 a button searches it in its own way. Nothing is indexed or kept, nothing leaves the PC, the results are not copied by "copy that", and the history holds what you asked and "Searched your things". Tasks cannot use it,
 and a request that names this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") is never sent to a search engine or a website, whatever else it says.
 
+A request about your own files, notes or history ("... in my documents", "what did I write in my notes about ...") is not given to a search engine, a website, the chat model or, by itself, to a task. When it goes on to do
+something with what is found ("... and send it to Sam") and tasks with several steps are on, the bar asks whether to start a task, shows your words and says that they go to the AI model that plans tasks, and gives them to
+it only after your yes.
+
 The palette of the bar (Settings > Tools, **Suggest matches as you type**, off until you turn it on) looks, while you type there, at the names of commands, of pages of Settings, of your installed apps and workspaces and, with
 **Also suggest file names** (and **Look for files and folders**) on, of the files and folders in your Documents, Desktop, Downloads and Pictures folders. What you type is not kept, logged or sent by it; a private session
 lists no files or workspaces.
@@ -513,7 +517,8 @@ either. E-mail addresses and phone numbers stay as they are. The audit log says 
   When another program holds `usage.json` (an antivirus, a backup), what is spent meanwhile is kept in memory and in
   `%APPDATA%\Beekeeper\usage.unsaved.json` next to it, so that quitting does not forget it and a limit still holds at the next
   start: the same counts and nothing else. A count is in that file as well until `usage.json` has it on the disk, and it is
-  emptied then, or when you clear the usage.
+  emptied then, or when you clear the usage. While either file cannot be read, what was spent is not known: with a monthly
+  limit set, no model in the cloud is used until it can be (a model on this PC still works), and clearing the usage is refused.
 - Private session (the lock button in the assistant bar, or Settings > Guardian): until you end it or quit Beekeeper,
   nothing you ask is added to the history, and when it ends the conversation so far is forgotten, a request that is
   still being worked on at that moment included. It lives in memory

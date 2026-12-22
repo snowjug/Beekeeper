@@ -94,6 +94,18 @@ describe('app.ts puts the PC doctor in', () => {
     expect(givenTo('createDoctor')[0]?.['notify']).toContain("kind: 'essential'");
   });
 
+  it('lets go of what a check of the Doctor page holds when a private session begins, or a switch that deletes turns (c-cor 192159 F1)', () => {
+    expect(app.text).toContain('if (on) doctorPage.letGo();');
+    const [change] = callbacksOf('settings.onChange');
+    if (change === undefined) throw new Error('nothing is told of a change of the settings');
+    const found = conditions(change).filter(([, statement]) =>
+      statement.includes('doctorPage.letGo()'),
+    );
+    expect(found.map(([condition]) => condition.replace(/\s+/g, ' '))).toEqual([
+      'previous.doctor.enabled !== next.doctor.enabled || previous.doctor.remember !== next.doctor.remember || trendsWere !== trendsAre',
+    ]);
+  });
+
   it('tells the doctor of a private session that begins, so that what it is doing stays private after it ends', () => {
     expect(app.text).toContain('if (on) doctor.service.privateBegan();');
   });

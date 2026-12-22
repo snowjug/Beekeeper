@@ -273,6 +273,8 @@ export type ConfirmAction =
   | 'workspace-delete'
   /** What was copied is pasted into an app that the user named; the card says which window and how much. */
   | 'content-transfer'
+  /** A task about the user's own things is started: the card says that the words go to the model that plans tasks. */
+  | 'start-task'
   /** A step that an agent wants to take; Guardian asks before it runs. */
   | 'agent-action';
 

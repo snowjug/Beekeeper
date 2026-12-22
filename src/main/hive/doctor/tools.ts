@@ -398,7 +398,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
             // Where it goes is said when it is not only this PC: a folder on a network drive, or one that OneDrive syncs.
             const elsewhere =
               folder.startsWith('\\\\') || reports.remote?.() === true
-                ? ' Your Documents folder is on a network drive, so the report goes there.'
+                ? ' Your Documents folder is on a network drive, or a link leads it to one, so the report goes there.'
                 : /onedrive/i.test(folder)
                   ? ' Your Documents folder is synced with OneDrive, so the report goes there too.'
                   : '';
@@ -503,10 +503,14 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     run: AnyCommandModule['run'],
   ): AnyCommandModule =>
     hidden(id, number, title, async (slots, ctx) => {
-      const looking = reports?.look?.();
+      // Asked before anything is waited for: when the permission to look goes, or the doctor is switched off, before the result is told, it is told to no one (c-sec 215840 F1).
+      const over = service.forgetting();
+      const looking = reports?.look?.(ctx.signal);
       const result = await run(slots, ctx);
       await looking;
-      return result;
+      // A refusal holds nothing that was read, and says why itself.
+      if (result.failed === true || !over()) return result;
+      return notDone(ctx, describeNoCheck(enabled() ? 'stopped' : 'off'));
     });
 
   const modules: AnyCommandModule[] = [

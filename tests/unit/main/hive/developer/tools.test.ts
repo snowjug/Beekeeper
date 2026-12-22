@@ -821,6 +821,19 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
     expect(outcome.observation).toContain('after');
   });
 
+  // c-wire 222109 F1: the first line of a key that comes before the end that is shown was cut off before the key was looked for.
+  it('hides a private key whose first line comes before the end of the output that is shown', async () => {
+    const header = (end: string) => `-----${end} ${'PRIVATE'} KEY-----`;
+    const key = [header('BEGIN'), ...Array<string>(510).fill('Abcd'), header('END')];
+    const w = testing(
+      { guardian: { hideSecrets: true } },
+      { ok: true, code: 0, output: [...key, 'done'].join('\n'), cut: false, timedOut: false },
+    );
+    const outcome = await runTests(w);
+    expect(outcome.observation).not.toContain('Abcd');
+    expect(outcome.observation).toContain('done');
+  });
+
   it('lists the files that the task changed, which the command may run', async () => {
     const w = testing({ editable: true });
     await w.run(w.call('project_create', { path: 'src\\util.test.ts', content: 'x' }), w.task);

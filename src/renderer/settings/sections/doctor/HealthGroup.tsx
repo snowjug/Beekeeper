@@ -13,7 +13,7 @@ import type {
 import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
 import { formatBytes, formatUptime } from '@renderer/lib/format';
-import { useController, useSettingsStore } from '../../context';
+import { useController } from '../../context';
 import { InlineNotice } from '../../ui/InlineNotice';
 
 export const LIVE_EVERY_MS = 2000;
@@ -126,14 +126,14 @@ function CheckResult({ check }: { check: HealthCheck }) {
 
 /**
  * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only until a private session begins (c-sec 141535 F2, c-adv 144934 F3); the page
- * begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1). Whether a check is under way is kept with the window: the main process runs one at a time,
- * whatever is begun anew or left meanwhile (c-cor 200833 F1, c-wire 211304 F2).
+ * begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1). The main process runs one check at a time, and goes on when the page is left or the
+ * window closed: one under way is waited for, and what it finds is shown (c-cor 200833 F1, c-wire 211304 F2, c-cor 215416 F1, c-adv 221155 F2).
  */
 function useCheck() {
   const controller = useController();
-  const checking = useSettingsStore((state) => state.healthCheckUnderWay);
   const [sessions, setSessions] = useState(0);
   const [check, setCheck] = useState<{ under: number; result: HealthCheck } | null>(null);
+  const [checking, setChecking] = useState(false);
 
   useEffect(
     () =>
@@ -143,8 +143,22 @@ function useCheck() {
     [controller],
   );
 
+  useEffect(() => {
+    const waitForOneUnderWay = async (): Promise<void> => {
+      if (!(await controller.bridge.invoke('doctor:checkUnderWay'))) return;
+      setChecking(true);
+      try {
+        const result = await controller.bridge.invoke('doctor:pendingCheck');
+        if (result !== null) setCheck({ under: 0, result });
+      } finally {
+        setChecking(false);
+      }
+    };
+    waitForOneUnderWay().catch((error: unknown) => controller.report('doctor:pendingCheck', error));
+  }, [controller]);
+
   const run = async (): Promise<void> => {
-    controller.store.setState({ healthCheckUnderWay: true });
+    setChecking(true);
     let result: HealthCheck;
     try {
       result = await controller.bridge.invoke('doctor:check');
@@ -153,7 +167,7 @@ function useCheck() {
       result = { ok: false, reason: 'failed' };
     }
     setCheck({ under: sessions, result });
-    controller.store.setState({ healthCheckUnderWay: false });
+    setChecking(false);
   };
 
   return { check: check?.under === sessions ? check.result : null, checking, run };

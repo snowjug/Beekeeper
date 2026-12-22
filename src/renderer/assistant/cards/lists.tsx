@@ -111,7 +111,7 @@ export function ConfirmCardView({ card, index }: { card: ConfirmCard; index: num
                       ? 'app'
                       : card.action === 'workspace-delete'
                         ? 'trash'
-                        : card.action === 'agent-action'
+                        : card.action === 'agent-action' || card.action === 'start-task'
                           ? 'sparkle'
                           : 'power';
 

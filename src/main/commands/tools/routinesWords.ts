@@ -37,9 +37,10 @@ const END =
   /^(?:(?:end|finish|stop|wrap\s+up)\s+(?:(?:the|my|this|our)\s+)?meeting(?:\s+(?:mode|notes))?|(?:the\s+)?meeting(?:'s|\s+is)?\s+(?:over|done|finished|ended))$/;
 const WRAP =
   /^(?:(?:wrap\s+up|sum\s+up|summari[sz]e)\s+(?:my\s+|the\s+)?day|(?:(?:give|show)\s+me\s+)?(?:(?:an?|my|the)\s+)?(?:end[\s-]of[\s-](?:the[\s-])?day|day[\s-]end)(?:\s+(?:summary|wrap[\s-]?up|review))?|(?:my\s+)?day\s+wrap[\s-]?up)$/;
-// The token is optional: a button kept from before it names no meeting of this run, and must still not be read as a reminder at the time it names.
+// A button kept from an earlier build names its meeting by its time, perhaps with its day and seconds, with or without a number and a token. It names no meeting of this run, and must still
+// not be read as a reminder at the time it names.
 const REMIND =
-  /^remind me about (?:the )?action item (\d{1,3}) of the ([a-z]{3} \d{1,2} \d{1,2}:\d{2} ?[ap]\.?m\.? #\d{1,6}(?:-[0-9a-f]{6})?) meeting$/;
+  /^remind me about (?:the )?action item (\d{1,3}) of the ((?:[a-z]{3} \d{1,2} )?\d{1,2}:\d{2}(?::\d{2}(?:\.\d{1,3})?)? ?[ap]\.?m\.?(?: #\d{1,6}(?:-[0-9a-f]{6})?)?) meeting$/;
 
 export function parseRoutine(text: string): { slots: ParsedRoutine; score: number } | null {
   const remind = REMIND.exec(text);

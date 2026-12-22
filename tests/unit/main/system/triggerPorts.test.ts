@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -43,7 +44,8 @@ describe('the folder of a trigger', () => {
   });
 
   it('watches a folder that is given by a short name of Windows by its long one, for libuv aborts on a change under the short one (libuv 5010)', async () => {
-    const long = await tempFolder();
+    // A runner of CI gives the temporary folder by a short name itself; its long one is what stands for the resolved folder.
+    const long = realpathSync.native(await tempFolder());
     const short = join(tmpdir(), 'BEEKEE~1');
     const asked: string[] = [];
     const resolving = createTriggerPorts(
