@@ -1,0 +1,95 @@
+/**
+ * The figures of this PC that are read every few seconds while the health view is open (DO-01, UX-14): how busy the processors are, the memory, the room on the drive that Windows is on
+ * and the time since the PC started. They come from the runtime of Beekeeper itself, so that no helper is started for them, and nothing is kept but the times of the processors of the last
+ * look, to say how busy they were since.
+ */
+import { statfs } from 'node:fs/promises';
+import { cpus, freemem, totalmem, uptime } from 'node:os';
+import type { LiveHealth } from '@shared/hive/doctor/health';
+
+/** A look that is older than this says nothing about now: two looks are taken again. */
+const STALE_MS = 5000;
+/** How long between the two looks of a first answer. */
+const FIRST_GAP_MS = 250;
+
+export interface CpuTimes {
+  times: { user: number; nice: number; sys: number; idle: number; irq: number };
+}
+
+export interface LiveSamplerDeps {
+  cpus?: () => readonly CpuTimes[];
+  totalmem?: () => number;
+  freemem?: () => number;
+  uptime?: () => number;
+  statfs?: (path: string) => Promise<{ bsize: number; blocks: number; bavail: number }>;
+  env?: NodeJS.ProcessEnv;
+  now?: () => number;
+  sleep?: (milliseconds: number) => Promise<void>;
+}
+
+interface Totals {
+  busy: number;
+  all: number;
+  at: number;
+}
+
+export function createLiveSampler(deps: LiveSamplerDeps = {}): () => Promise<LiveHealth> {
+  const readCpus = deps.cpus ?? cpus;
+  const readTotal = deps.totalmem ?? totalmem;
+  const readFree = deps.freemem ?? freemem;
+  const readUptime = deps.uptime ?? uptime;
+  const readDrive = deps.statfs ?? ((path: string) => statfs(path));
+  const env = deps.env ?? process.env;
+  const now = deps.now ?? Date.now;
+  const sleep =
+    deps.sleep ??
+    ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
+  let last: Totals | undefined;
+
+  const totals = (): Totals => {
+    let busy = 0;
+    let all = 0;
+    for (const { times } of readCpus()) {
+      const sum = times.user + times.nice + times.sys + times.idle + times.irq;
+      all += sum;
+      busy += sum - times.idle;
+    }
+    return { busy, all, at: now() };
+  };
+
+  async function processors(): Promise<number | null> {
+    if (last === undefined || now() - last.at > STALE_MS) {
+      last = totals();
+      await sleep(FIRST_GAP_MS);
+    }
+    const before = last;
+    const after = totals();
+    last = after;
+    const all = after.all - before.all;
+    if (all <= 0) return null;
+    return Math.round(Math.min(100, Math.max(0, ((after.busy - before.busy) / all) * 100)));
+  }
+
+  async function drive(): Promise<LiveHealth['systemDrive']> {
+    const name = /^[A-Za-z]:$/.test(env['SystemDrive'] ?? '') ? (env['SystemDrive'] ?? '') : 'C:';
+    try {
+      const found = await readDrive(`${name}\\`);
+      const totalBytes = found.blocks * found.bsize;
+      if (totalBytes <= 0) return null;
+      return { name: name.toUpperCase(), freeBytes: found.bavail * found.bsize, totalBytes };
+    } catch {
+      return null;
+    }
+  }
+
+  return async () => {
+    const [cpuPercent, systemDrive] = await Promise.all([processors(), drive()]);
+    const totalBytes = readTotal();
+    return {
+      cpuPercent,
+      memory: { usedBytes: Math.max(0, totalBytes - readFree()), totalBytes },
+      systemDrive,
+      uptimeSeconds: Math.floor(readUptime()),
+    };
+  };
+}

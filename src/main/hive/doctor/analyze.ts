@@ -224,8 +224,11 @@ function cpuRule(input: AnalysisInput, cpuId: string): RuleOutput | null {
     sentences.push(`${lead.name} uses the most: ${formatPercent(lead.cpuPercent ?? 0)} of it.`);
     if (input.policy.protectedName(lead.name))
       sentences.push('It is a program that I leave alone.');
-  } else {
+  } else if (lead !== undefined && finite(lead.cpuPercent)) {
     sentences.push('No single program stands out.');
+  } else {
+    // Nothing of the programs was read: that none stands out is not known.
+    sentences.push('Which programs use it could not be read.');
   }
 
   const drafts: ProposalDraft[] = [];

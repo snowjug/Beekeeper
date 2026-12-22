@@ -83,6 +83,18 @@ describe('a slow PC: evidence, an approved fix and a verified result', () => {
     expect(s.service.offered(TASK).map((view) => view.id)).toEqual(['f1']);
   });
 
+  it('offers nothing to a look of the health view, and leaves what a task was offered as it is', async () => {
+    const s = setup();
+    await diagnosed(s);
+    const looked = await s.service.look(signal());
+    expect(looked).toMatchObject({ ok: true, diagnosis: { proposals: [] } });
+    expect(looked.ok && looked.diagnosis.findings.flatMap((finding) => finding.fixes)).toEqual([]);
+    expect(looked.ok && looked.diagnosis.findings.map((finding) => finding.id)).toContain(
+      'memory-full',
+    );
+    expect(s.service.offered(TASK).map((view) => view.id)).toEqual(['f1']);
+  });
+
   it('closes what was offered, as it was measured, waits, measures again and says what the figures did', async () => {
     const s = setup();
     await diagnosed(s);

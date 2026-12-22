@@ -1,0 +1,178 @@
+/**
+ * The health of this PC on the Doctor page (UX-14, DO-01): figures that are read every few seconds while the page is open and shown, and one check when the user asks for it.
+ * Nothing is kept or sent, and nothing is offered: to do something about what it says, the user asks in the bar.
+ */
+import { useEffect, useState } from 'react';
+import { SEVERITY_WORDS } from '@shared/hive/doctor/describe';
+import type {
+  HealthCheck,
+  HealthRefusal,
+  LiveAnswer,
+  LiveHealth,
+} from '@shared/hive/doctor/health';
+import { Button } from '@renderer/components/Button';
+import { SettingRow, SettingsGroup } from '@renderer/components/forms';
+import { formatBytes, formatUptime } from '@renderer/lib/format';
+import { useController } from '../../context';
+import { InlineNotice } from '../../ui/InlineNotice';
+
+export const LIVE_EVERY_MS = 2000;
+
+const REFUSALS: Record<HealthRefusal, string> = {
+  off: 'The PC doctor is off.',
+  'not-allowed': 'Guardian is set to Never for “What runs on this PC”, so nothing is read.',
+  busy: 'A check is already running.',
+  stopped: 'The check was stopped.',
+  failed: 'Your PC could not be read just now.',
+};
+
+function tilesOf(health: LiveHealth): Array<{ label: string; value: string }> {
+  const { memory, systemDrive } = health;
+  const percent = memory.totalBytes > 0 ? (memory.usedBytes / memory.totalBytes) * 100 : 0;
+  return [
+    {
+      label: 'Processor',
+      value: health.cpuPercent === null ? '–' : `${health.cpuPercent.toString()}%`,
+    },
+    {
+      label: 'Memory',
+      value: `${Math.round(percent).toString()}% (${formatBytes(memory.usedBytes)} of ${formatBytes(memory.totalBytes)})`,
+    },
+    ...(systemDrive === null
+      ? []
+      : [
+          {
+            label: `Drive ${systemDrive.name}`,
+            value: `${formatBytes(systemDrive.freeBytes)} free of ${formatBytes(systemDrive.totalBytes)}`,
+          },
+        ]),
+    { label: 'Since start', value: formatUptime(health.uptimeSeconds) },
+  ];
+}
+
+/** The figures, read again every few seconds while the page is shown; one question at a time. */
+function useLiveHealth(): LiveAnswer | null {
+  const controller = useController();
+  const [live, setLive] = useState<LiveAnswer | null>(null);
+  useEffect(() => {
+    let over = false;
+    let waiting = false;
+    let failing = false;
+    const read = async (): Promise<void> => {
+      if (waiting || document.visibilityState === 'hidden') return;
+      waiting = true;
+      try {
+        const answer = await controller.bridge.invoke('doctor:live');
+        failing = false;
+        if (!over) setLive(answer);
+      } catch (error) {
+        if (!failing) controller.report('doctor:live', error);
+        failing = true;
+        if (!over) setLive({ ok: false, reason: 'failed' });
+      } finally {
+        waiting = false;
+      }
+    };
+    void read();
+    const timer = window.setInterval(() => void read(), LIVE_EVERY_MS);
+    return () => {
+      over = true;
+      window.clearInterval(timer);
+    };
+  }, [controller]);
+  return live;
+}
+
+function CheckResult({ check }: { check: HealthCheck }) {
+  if (!check.ok) {
+    return <InlineNotice tone="warning">{REFUSALS[check.reason]}</InlineNotice>;
+  }
+  return (
+    <div className="px-4 py-3 text-[13px] leading-5 text-fg" aria-live="polite">
+      <p className="font-semibold">
+        {check.headline}. Checked at {new Date(check.takenAt).toLocaleTimeString()}.
+      </p>
+      {check.findings.length > 0 ? (
+        <ul className="mt-2 space-y-1.5">
+          {check.findings.map((finding) => (
+            <li key={finding.title}>
+              <span className="font-medium">
+                {SEVERITY_WORDS[finding.severity]}: {finding.title}.
+              </span>{' '}
+              <span className="text-fg-muted">{finding.summary}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {check.figures.length > 0 ? (
+        <dl className="mt-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)] gap-x-4 gap-y-1">
+          {check.figures.map((figure) => (
+            <div key={figure.label} className="contents">
+              <dt className="text-fg-muted [overflow-wrap:anywhere]">{figure.label}</dt>
+              <dd className="[overflow-wrap:anywhere]">{figure.value}</dd>
+            </div>
+          ))}
+        </dl>
+      ) : null}
+      {check.unread.length > 0 ? (
+        <p className="mt-2 text-fg-muted">Could not read: {check.unread.join('; ')}.</p>
+      ) : null}
+      <p className="mt-2 text-fg-muted">
+        To do something about it, ask Beekeeper in the bar, for example “my PC is slow”.
+      </p>
+    </div>
+  );
+}
+
+export function HealthGroup() {
+  const controller = useController();
+  const live = useLiveHealth();
+  const [check, setCheck] = useState<HealthCheck | null>(null);
+  const [checking, setChecking] = useState(false);
+  // Once nothing may be shown (the doctor off, Guardian set to Never), what was found before is not shown either.
+  const refused =
+    live !== null && !live.ok && (live.reason === 'off' || live.reason === 'not-allowed');
+
+  const run = async (): Promise<void> => {
+    setChecking(true);
+    try {
+      setCheck(await controller.bridge.invoke('doctor:check'));
+    } catch (error) {
+      controller.report('doctor:check', error);
+      setCheck({ ok: false, reason: 'failed' });
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  return (
+    <SettingsGroup
+      title="Health now"
+      footer="The figures are read from this PC while this page is open and are not kept or sent anywhere. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
+    >
+      {live === null || live.ok ? (
+        <dl className="grid grid-cols-2 gap-3 px-4 py-3">
+          {(live === null ? [] : tilesOf(live.health)).map((tile) => (
+            <div key={tile.label}>
+              <dt className="text-[12px] text-fg-muted">{tile.label}</dt>
+              <dd className="text-[14px] font-medium text-fg [overflow-wrap:anywhere]">
+                {tile.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <InlineNotice tone="warning">{REFUSALS[live.reason]}</InlineNotice>
+      )}
+      <SettingRow
+        label="Check this PC"
+        description="Reads the processors, the memory, the drives and the programs that use the most, and says what looks wrong."
+      >
+        <Button size="sm" disabled={checking} onClick={() => void run()}>
+          {checking ? 'Checking…' : 'Check now'}
+        </Button>
+      </SettingRow>
+      {check === null || refused ? null : <CheckResult check={check} />}
+    </SettingsGroup>
+  );
+}

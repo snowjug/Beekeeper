@@ -44,7 +44,7 @@ export function describeGap(gap: Gap): string {
   return `${GAP_PART_WORDS[gap.part]} (${GAP_CODE_WORDS[gap.code]})`;
 }
 
-const SEVERITY_WORDS = { problem: 'Problem', warning: 'Warning', info: 'Note' } as const;
+export const SEVERITY_WORDS = { problem: 'Problem', warning: 'Warning', info: 'Note' } as const;
 
 const count = (n: number, one: string, many: string): string =>
   `${n.toString()} ${n === 1 ? one : many}`;
@@ -282,6 +282,24 @@ export function describeNotTested(internetChecksOn: boolean): string {
   return internetChecksOn
     ? 'Not tested by this check: the internet itself. The tool test_internet tests it, when what the user says is about the connection.'
     : 'Not tested: the internet itself. The internet checks are switched off; the user can switch them on in Settings > Doctor, and then a check asks the router to answer, looks up the name of a Microsoft test address and fetches a small page of it. Nothing of the user is sent.';
+}
+
+/** Why no report was written, in words that say that nothing was saved. */
+export function describeNoReport(
+  why: 'off' | 'private' | 'empty' | 'forgotten' | 'failed',
+): string {
+  switch (why) {
+    case 'off':
+      return 'The PC doctor is switched off, so no report was written.';
+    case 'private':
+      return 'In a private session nothing is saved, so no report was written.';
+    case 'empty':
+      return 'Nothing has been checked for this request yet, so there is nothing to save. Make the checks first.';
+    case 'forgotten':
+      return 'What was found is forgotten now (it is kept for half an hour), so no report was written. Check again and save it then.';
+    case 'failed':
+      return 'The report could not be written, so nothing was saved.';
+  }
 }
 
 /** Why a fix was not carried out, in words that say that nothing was changed. */
