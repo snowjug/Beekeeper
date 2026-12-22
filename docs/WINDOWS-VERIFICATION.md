@@ -1454,7 +1454,7 @@ workflow, and was left out.`
 6. Turn the switch off while the window is open (from the Settings window, which the window of Windows blocks: use `stop` by voice, or the tray, instead, and write down which of them closes it): the window closes by itself
    and nothing is kept.
 
-### LE-05: Run a workflow, and what a long one looks like
+### LE-03: Running a workflow, and what a long one looks like
 
 1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
    that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
@@ -1546,6 +1546,16 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
 8. Begin a private session: **Import** is off and **Export** is on, and the file is written. Press Export, and say `stop` while the save window is open (Windows keeps a window of this kind on the screen: write down whether it stays):
    whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
    confirmation opens, and nothing is kept.
+
+### LE-13: A workflow with values
+
+A workflow gets its parameters from a file only: **Keep as a workflow** makes none. Save the example of [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md) (it opens Notepad, sets the volume to the value of a parameter and writes a note) as `start.workflow.json`.
+
+1. Press **Import a workflow…**, choose it, and press **Keep workflow** (the window shows the steps with the value of the parameter's default, 30): the row of **Start my day** has **Run…**.
+2. Press **Run…**: a field **Volume** opens with 30 in it. Type 55 and press **Run**: the window of Windows shows the step that sets the volume with 55. Press **Run workflow**: the volume of Windows is 55%.
+3. Press **Run…** again, type 101 and press **Run**: the page says that one of the values is not what the workflow asks for, and no window opens.
+4. In a copy of the file take the `"default"` out of the parameter and give the workflow another name, and import it: the window that keeps it says that a value which is asked for at a run is shown as a stand-in, and the row asks for it before it runs.
+5. None of this has been seen on Windows.
 
 ### LE-15: Put back what the last run of a workflow changed
 
