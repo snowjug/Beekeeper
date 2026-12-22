@@ -1826,6 +1826,7 @@ export function bootstrap(mainDir: string): AppContext {
       next.guardian.diagnosticsAccess === 'deny'
     ) {
       doctor.service.revoke();
+      doctorPage.letGo();
     }
     // The notices or the history of the doctor turned, or the permission for what runs on this PC did: what is under way is worthless, and it begins again or stops.
     const trendsWere = doctorSwitches(previous.doctor).history;

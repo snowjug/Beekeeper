@@ -127,7 +127,7 @@ function CheckResult({ check }: { check: HealthCheck }) {
 /**
  * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only until a private session begins (c-sec 141535 F2, c-adv 144934 F3); the page
  * begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1). The main process runs one check at a time, and goes on when the page is left or the
- * window closed: one under way is waited for, and what it finds is shown (c-cor 200833 F1, c-wire 211304 F2, c-cor 215416 F1, c-adv 221155 F2).
+ * window closed: one under way is waited for, and the last one is shown to the page that comes back (c-cor 200833 F1, c-wire 211304 F2, c-cor 215416 F1, c-adv 221155 F2).
  */
 function useCheck() {
   const controller = useController();
@@ -144,17 +144,19 @@ function useCheck() {
   );
 
   useEffect(() => {
-    const waitForOneUnderWay = async (): Promise<void> => {
-      if (!(await controller.bridge.invoke('doctor:checkUnderWay'))) return;
-      setChecking(true);
+    const showWhatWasChecked = async (): Promise<void> => {
+      // Under way: the button is busy until it ends. What ended while the page was away is shown too (c-cor 225536 F1).
+      const underWay = await controller.bridge.invoke('doctor:checkUnderWay');
+      if (underWay) setChecking(true);
       try {
         const result = await controller.bridge.invoke('doctor:pendingCheck');
-        if (result !== null) setCheck({ under: 0, result });
+        // One that was asked for on this page meanwhile is newer.
+        if (result !== null) setCheck((current) => current ?? { under: 0, result });
       } finally {
-        setChecking(false);
+        if (underWay) setChecking(false);
       }
     };
-    waitForOneUnderWay().catch((error: unknown) => controller.report('doctor:pendingCheck', error));
+    showWhatWasChecked().catch((error: unknown) => controller.report('doctor:pendingCheck', error));
   }, [controller]);
 
   const run = async (): Promise<void> => {
