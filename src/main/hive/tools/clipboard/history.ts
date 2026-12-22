@@ -101,7 +101,7 @@ export type Failure =
   HistoryRefusal | 'stale' | 'not-found' | 'too-many-pinned' | 'failed' | 'stopped';
 export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: Failure };
 
-/** What deleting one item came to: `onDisk` is false when the file on the disk could not be written without it (or has not been read, so that nothing is written over it), so that it may be there again at the next start. */
+/** What deleting one item came to: `onDisk` is false when the disk still holds it (the file could not be written without it, or could not be removed while nothing is to be kept there, or has not been read, so that nothing is written over it). */
 export type Removal =
   { ok: true; value: ClipboardEntry; onDisk: boolean } | { ok: false; reason: Failure };
 
@@ -173,14 +173,6 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     if (mayWrite()) deps.storage?.save(items);
   };
 
-  /** Writes what is kept and says whether the disk holds that and no more: it does when nothing is to be kept there, and cannot be said to while what is there has not been read (nothing is written over it). */
-  const persisted = (): Promise<boolean> => {
-    if (!persisting() || deps.storage === undefined) return Promise.resolve(true);
-    if (!loaded) return Promise.resolve(false);
-    deps.storage.save(items);
-    return deps.storage.flush();
-  };
-
   /** What the file holds, as the user has left it since: without what they deleted, and not pinned where they unpinned it. */
   const asLeft = (onFile: readonly ClipboardItem[]): ClipboardItem[] =>
     onFile
@@ -202,6 +194,18 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       diskProblem = !done;
       return done;
     });
+  };
+
+  /**
+   * Writes what is kept and says whether the disk holds that and no more: it cannot be said to while what is there has not been read (nothing is written over it). When nothing is to be kept there, the files
+   * are removed again and are not said to be gone until they are: a removal that failed (a program had the file open) is not made good by the setting that asked for it.
+   */
+  const persisted = (): Promise<boolean> => {
+    if (deps.storage === undefined) return Promise.resolve(true);
+    if (!persisting()) return erase();
+    if (!loaded) return Promise.resolve(false);
+    deps.storage.save(items);
+    return deps.storage.flush();
   };
 
   const load = async (ticket: number): Promise<void> => {

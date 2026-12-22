@@ -523,6 +523,8 @@ export interface WalkNode {
   /** The id that the program gives it: `[42, its place in the list]` when left out, none when null. */
   runtimeId?: readonly number[] | null;
   automationId?: string;
+  /** The class of the window that the node is: empty when left out. */
+  className?: string;
   help?: string;
   labeledBy?: string;
   password?: boolean;
@@ -1784,6 +1786,32 @@ export const WALK_CASES: readonly WalkCase[] = [
     facts: { listed: [...names('n', 12), ''], failed: true, withheld: true },
   },
   {
+    key: 'a pane that is a classic edit box without its provider gives no name, no id and nothing under it: its name may be what a password box holds',
+    nodes: [
+      { id: 'Pass', parent: 'root', name: `${SECRET_MARK}TYPED`, className: 'Edit' },
+      { id: 'Rich', parent: 'root', name: `${SECRET_MARK}NOTE`, className: 'RICHEDIT50W' },
+      {
+        id: 'Forms',
+        parent: 'root',
+        name: `${SECRET_MARK}BOX`,
+        className: 'WindowsForms10.EDIT.app.0.1',
+      },
+      { id: 'Under', parent: 'Pass', name: `${SECRET_MARK}UNDER`, kind: 'Text' },
+      { id: 'Panel', parent: 'root', className: 'WindowsForms10.Window.8.app.0.1' },
+    ],
+    facts: { listed: ['', '', '', 'Panel'], failed: true, withheld: true },
+    reads: { without: [SECRET_MARK], with: ['Panel'] },
+  },
+  {
+    key: 'a pane whose class cannot be read cannot be told from an edit box, and is left alone',
+    nodes: [
+      { id: 'Odd', parent: 'root', name: `${SECRET_MARK}ODD`, fails: ['ClassName'] },
+      { id: 'Next', parent: 'root' },
+    ],
+    facts: { listed: ['', 'Next'], failed: true },
+    reads: { without: [SECRET_MARK], with: ['Next'] },
+  },
+  {
     key: 'a box that holds a secret and has nothing under it is no step that failed and nothing that was left out',
     nodes: [
       { id: 'Pass', parent: 'root', kind: 'Edit', password: true, ranges: ['SECRET-VALUE'] },
@@ -2487,6 +2515,7 @@ namespace Fixture
         public bool NameNull;
         public string AutomationIdText;
         public bool AutomationIdNull;
+        public string ClassNameText;
         public string HelpTextText;
         public bool HelpTextNull;
         public bool Offscreen;
@@ -2506,6 +2535,7 @@ namespace Fixture
         // null is kept in a flag: PowerShell turns a null that is assigned to a text of these classes into the empty text.)
         public string Name { get { Check("Name"); if (NameNull) { return null; } return NameText; } }
         public string AutomationId { get { Check("AutomationId"); if (AutomationIdNull) { return null; } return AutomationIdText ?? ""; } }
+        public string ClassName { get { Check("ClassName"); return ClassNameText ?? ""; } }
         public string HelpText { get { Check("HelpText"); if (HelpTextNull) { return null; } return HelpTextText ?? ""; } }
         public Node LabeledBy { get { Check("LabeledBy"); return Label; } }
         public bool IsOffscreen { get { Check("IsOffscreen"); return Offscreen; } }
@@ -2638,6 +2668,7 @@ function New-StandInTree {
     $info.Focused = [bool]$one.focused
     $info.Password = [bool]$one.password
     $info.AutomationIdText = $one.automationId
+    $info.ClassNameText = $one.className
     $info.HelpTextText = $one.help
     $info.Place = New-StandInRect $one.rect
     $info.Fails = Get-FailList $one.fails

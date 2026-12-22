@@ -27,6 +27,7 @@ import {
 } from '@shared/hive/doctor/readings';
 import type { ServiceTopic } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
+import { trendsOf } from '@shared/hive/doctor/trends';
 import {
   judge,
   type AppliedFix,
@@ -44,6 +45,7 @@ import type {
   ProgramPolicy,
   StartupOffRequest,
   StartupOutcome,
+  TrendReader,
 } from './ports';
 import { ProposalBook, viewOf, type OfferGroup, type Proposal, type Scope } from './proposals';
 import type { CheckRecord, FixRecord, ReportContent } from './report';
@@ -53,6 +55,7 @@ import { analyzeServices, withCutLog } from './services';
 import { analyzeBackground } from './background';
 import { analyzeCrashes, withCutCrashes } from './crashes';
 import { analyzeStartup } from './startup';
+import { trendRules } from './trends';
 
 export interface DoctorServiceDeps {
   collectors: DoctorCollectors;
@@ -75,6 +78,8 @@ export interface DoctorServiceDeps {
   logger: Logger;
   /** Where what the doctor remembers of the tasks is kept (DO-16); without it nothing is remembered. Its own switch and the private session are asked by it. */
   history?: HistoryStore;
+  /** The history of how busy this PC is (DO-11), read when a check of the PC is told; without it no trend is told. */
+  trends?: TrendReader;
 }
 
 /** Why a check was not made or was not done: the doctor is off, the internet checks are off, or something stopped it. */
@@ -167,6 +172,8 @@ export interface DoctorService {
   noteFix(scope: Scope, record: FixRecord): void;
   /** What is kept of the request for a report: nothing when the doctor is off. */
   reportOf(scope: Scope): ReportContent;
+  /** The diagnosis of a check of the PC with what kept happening over time (DO-11), read only when the request is not private. */
+  withTrends(diagnosis: Diagnosis, secret: boolean): Diagnosis;
   /** The diagnosis with what earlier checks found said in it (DO-16): as it is in private, or while nothing is remembered. */
   recall(diagnosis: Diagnosis, secret: boolean): Diagnosis;
   /** What a check of the request found, for what is remembered when the request is over. */
@@ -302,12 +309,29 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const diagnose = (scope: Scope, signal: AbortSignal): Promise<DiagnoseResult> =>
     checkPc(signal, (outputs) => withOffers(scope, 'pc', outputs));
 
-  /** A look for the health view: nothing is offered, and what earlier checks found is said as it is to a task (the store says nothing in a private session). */
+  /** A look for the health view: nothing is offered, and what kept happening and what earlier checks found is said as it is to a task (the stores say nothing in a private session). */
   async function look(signal: AbortSignal): Promise<DiagnoseResult> {
     const found = await checkPc(signal, withoutOffers);
-    return found.ok && recurrence !== undefined
-      ? { ...found, diagnosis: recurrence.recall(found.diagnosis, false) }
-      : found;
+    if (!found.ok) return found;
+    const diagnosis = withTrends(found.diagnosis, false);
+    return {
+      ...found,
+      diagnosis: recurrence === undefined ? diagnosis : recurrence.recall(diagnosis, false),
+    };
+  }
+
+  /** The diagnosis of a check of the PC with what kept happening over time (DO-11), or as it is when nothing of the history may be read. */
+  function withTrends(diagnosis: Diagnosis, secret: boolean): Diagnosis {
+    // The privacy of the request is asked before the history is read at all.
+    if (secret || !deps.enabled()) return diagnosis;
+    const history = deps.trends?.read() ?? null;
+    if (history === null) return diagnosis;
+    const book = new EvidenceBook();
+    const outputs = trendRules(trendsOf(history, deps.now()), deps.now(), book);
+    if (outputs.length === 0) return diagnosis;
+    const findings = [...diagnosis.findings, ...withoutOffers(outputs).findings];
+    findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+    return { ...diagnosis, findings, evidence: [...diagnosis.evidence, ...book.records()] };
   }
 
   async function checkPc(
@@ -877,6 +901,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       scheduleSweep();
     },
     reportOf: (scope) => (deps.enabled() ? report.read(scope) : { checks: [], fixes: [] }),
+    withTrends,
     recall: (diagnosis, secret) =>
       deps.enabled() && recurrence !== undefined ? recurrence.recall(diagnosis, secret) : diagnosis,
     noteSeen: (scope, diagnosis, isPrivate) => {

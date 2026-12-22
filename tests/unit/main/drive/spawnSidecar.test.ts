@@ -160,7 +160,10 @@ describe('ending a program and what it started', () => {
     });
     await until(() => text().trim() !== '');
     void proc.kill();
-    expect(await exit).toBe('ended by SIGKILL');
+    // Windows has no signals: a process that is ended by its id says that it exited with 1, where one that is ended through the handle that its parent holds says which signal it was given.
+    expect(await exit).toBe(
+      process.platform === 'win32' ? 'exited with code 1' : 'ended by SIGKILL',
+    );
     expect(ended).toEqual([Number(text().trim())]);
   });
 

@@ -147,11 +147,25 @@ describe('app.ts puts the workflows in', () => {
     expect(other.thenStatement.getText(app)).not.toContain('modeChanged');
   });
 
-  it('registers them with the emergency stop, so that Esc and "stop" close the window in which a workflow is being confirmed', () => {
+  it('registers them with the emergency stop, so that Esc and "stop" close the window in which a workflow is being confirmed, and tells them which stop it was', () => {
     expect(givenTo('stop.register')).toContainEqual({
       id: 'STOP_OPERATIONS.workflows',
-      cancel: '() => workflows.stopped()',
+      cancel: '(source, context) => workflows.stopped(source, context)',
     });
+  });
+
+  it('gives them the file of the times of their offers and its switch (LE-07), tells them when that changes and when the PC wakes, and ends them with the program', () => {
+    const [deps] = givenTo('createWorkflows');
+    expect(deps?.schedules).toBe('schedulesStore');
+    expect(deps?.offersEnabled).toBe('() => settings.get().workflows.offers');
+    expect(deps?.notify).toContain('notifier.notify(notice)');
+    expect(givenTo('JsonStore').map((store) => store.filePath)).toContain(
+      "join(paths.userData, 'workflow-schedules.json')",
+    );
+    expect(callsOf('powerMonitor.on')).toContainEqual(["'resume'", '() => workflows.woke()']);
+    expect(callsOf('workflows.offersChanged')).toEqual([[]]);
+    expect(callsOf('workflows.dispose')).toEqual([[]]);
+    expect(callsOf('schedulesStore.flushSync')).toEqual([[]]);
   });
 
   it('gives them the file of the phrases in the folder of the user data, asks the assistant whether words are its own, and asks them, from the assistant, whether words are a phrase', () => {

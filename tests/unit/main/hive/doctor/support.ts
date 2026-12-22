@@ -39,6 +39,7 @@ import type {
 } from '@main/hive/doctor/ports';
 import type { HistoryStore } from '@main/hive/doctor/recurrence';
 import { createDoctorService, type DoctorService } from '@main/hive/doctor/service';
+import type { TrendReader } from '@main/hive/doctor/ports';
 import { createFakeLogger } from '../../commands/helpers';
 
 export const GIB = 1024 ** 3;
@@ -574,6 +575,8 @@ export function setup(
     timers?: boolean;
     /** Where the doctor remembers its checks; none is given unless a test is about that. */
     history?: HistoryStore;
+    /** The history of how busy the PC is (DO-11); none is given unless a test is about that. */
+    trends?: TrendReader;
   } = {},
 ): Setup {
   const clock = new FakeClock();
@@ -600,6 +603,7 @@ export function setup(
       }),
     ...(timers === undefined ? {} : { later: timers.later }),
     ...(options.history === undefined ? {} : { history: options.history }),
+    ...(options.trends === undefined ? {} : { trends: options.trends }),
     newId: () => `d${(counter += 1).toString()}`,
     logger,
   });

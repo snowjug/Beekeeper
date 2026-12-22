@@ -159,6 +159,9 @@ export const RULE_LABELS: Record<RuleId, string> = {
   'bg-unusual': 'A program running from a Temp or Downloads folder',
   'bg-heavy': 'A program in the background using a lot',
   'bg-running': 'Programs running in the background',
+  'trend-memory': 'Memory often almost full',
+  'trend-cpu': 'The processor often busy',
+  'trend-disk': 'The drive of Windows filling up',
 };
 
 export interface RememberedProblem {

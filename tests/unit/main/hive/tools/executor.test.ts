@@ -1556,7 +1556,7 @@ describe('where a shortcut leads, which is looked at before the user is asked', 
       now: () => 0,
       sleep: () => Promise.resolve(),
       selfPid: 9999,
-      readShortcut: () => leadsTo,
+      readShortcut: () => ({ target: leadsTo, args: '' }),
       ...(more.program === undefined
         ? {}
         : { programForFile: () => Promise.resolve(more.program ?? null) }),

@@ -4,6 +4,7 @@ import { SectionPage } from '@renderer/settings/ui/SectionPage';
 import { ClipboardGroup } from './ClipboardGroup';
 import { DownloadRulesGroup } from './DownloadRulesGroup';
 import { FocusGroup } from './FocusGroup';
+import { SearchGroup } from './SearchGroup';
 import { useToolsSwitch } from './useToolsSwitch';
 import { WindowsGroup } from './WindowsGroup';
 import { WorkspacesGroup } from './WorkspacesGroup';
@@ -14,6 +15,8 @@ export function ToolsSection() {
   const files = useToolsSwitch('files');
   const fileChanges = useToolsSwitch('fileChanges');
   const duplicates = useToolsSwitch('duplicates');
+  const summaries = useToolsSwitch('summaries');
+  const cloudText = useToolsSwitch('cloudText');
 
   return (
     <SectionPage section="tools">
@@ -55,6 +58,30 @@ export function ToolsSection() {
           below={duplicates.notice}
         />
       </SettingsGroup>
+      <SettingsGroup title="Documents">
+        <ToggleRow
+          label="Summarize documents"
+          description={
+            'Ask for a summary of one document in the bar ("summarize budget.docx", "give me a summary of the report in my downloads"). ' +
+            'It reads Word, PowerPoint, OpenDocument, web page and text files in your Documents, Desktop, Downloads and Pictures folders, and hides the passwords, card numbers, keys and ID numbers that it can tell before a model reads them. ' +
+            'The summary is shown to you and is not kept in the history. Tasks cannot use it.'
+          }
+          checked={tools.summaries}
+          onChange={summaries.change}
+          below={summaries.notice}
+        />
+        <ToggleRow
+          label="Let a cloud model read what you ask about"
+          description={
+            'When the model for a summary is in the cloud, Beekeeper asks you first, and says which document, which model and how much of it. ' +
+            'With this off, or with "Keep questions on this PC" on under AI, your documents are read only by a model on this PC.'
+          }
+          checked={tools.cloudText}
+          onChange={cloudText.change}
+          below={cloudText.notice}
+        />
+      </SettingsGroup>
+      <SearchGroup />
       <DownloadRulesGroup />
       <ClipboardGroup />
       <WindowsGroup />

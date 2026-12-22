@@ -4,7 +4,7 @@ import type { WindowRole } from '../../windows';
 type Roles = readonly WindowRole[];
 
 export const WORKFLOWS_INVOKE = {
-  /** What the workflows hold and where they stand: the summaries and what each parameter asks for, never a step. Only the settings window lists them. */
+  /** What the workflows hold and where they stand: the summaries and what each parameter asks for (its default and its choices included), never a step. Only the settings window lists them. */
   'workflows:view': ['settings'],
   /** Runs a workflow, for the values given, when the user confirms it in a native window of the operating system: the page does not confirm anything itself. */
   'workflows:run': ['settings'],
@@ -18,6 +18,8 @@ export const WORKFLOWS_INVOKE = {
   'workflows:import': ['settings'],
   /** Puts back what the last run of a workflow changed in this session (the volume, the brightness, a note, a timer), the last change first, when the user confirms it in a native window. Only what Guardian recorded is put back, and only once; the page sends the id of a workflow and nothing else. Only the settings window. */
   'workflows:undoRun': ['settings'],
+  /** Gives a workflow the time at which it is offered (LE-07), or takes its time away (`null`). It runs nothing: an offer is a notice whose click opens the window that shows the steps. Only the settings window. */
+  'workflows:setSchedule': ['settings'],
   /** Gives a workflow a phrase, a custom voice command (LE-06), or takes its phrase away (`null`). It runs nothing: saying the phrase only opens the window that shows the steps of the workflow. Only the settings window. */
   'workflows:setPhrase': ['settings'],
   /** Deletes one workflow, from the list that the page saw (its id and the revision of its view), when the user confirms it in a native window. A page that asks changes nothing by itself. Only the settings window. */

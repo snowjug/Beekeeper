@@ -323,6 +323,19 @@ describe('the history in the bar', () => {
     expect(history.status().count).toBe(2);
   });
 
+  it('says that a file that is no longer to be kept is still there when it cannot be removed, and not that the item may come back', async () => {
+    const { ctx, storage } = await world({ storage: true });
+    if (storage === undefined) throw new Error('A storage was asked for.');
+    await clipboardHistoryCommand.run({ action: 'list', query: '' }, ctx);
+    storage.eraseResult = false;
+    const deleted = await clipboardHistoryCommand.run({ action: 'delete', number: 2 }, ctx);
+    const card = status(deleted.cards[0]);
+    expect(card.title).toBe('Deleted from the list, but not from the disk');
+    expect(card.detail).toContain('could not be removed');
+    expect(card.detail).not.toContain('may be there again');
+    expect(deleted.autoCloseMs).toBeUndefined();
+  });
+
   it('says that a deleted item may come back when the file on the disk could not be written, and does not close by itself', async () => {
     const { ctx, storage } = await world({ storage: true, policy: { keepOnDisk: true } });
     if (storage === undefined) throw new Error('A storage was asked for.');

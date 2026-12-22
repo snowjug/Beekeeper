@@ -1,12 +1,25 @@
 import { failureForLog } from '@shared/failure';
 import { programNameOfFile } from '@shared/hive/tools/windows/program';
 import type { Logger } from '@shared/logger';
-import { aliasesRunningAs, displayNameFor, type AppAlias } from './appAliases';
+import {
+  aliasesRunningAs,
+  displayNameFor,
+  isNameOfApp,
+  programsOfKnownApp,
+  queryVariants,
+  type AppAlias,
+} from './appAliases';
 import { AppIndex } from './appIndex';
 import { MIN_APP_SCORE, compareMatches, rankApps, scoreForProgram } from './appRanking';
 import { hidesWhatItRuns, programOfShortcutTarget } from './appPrograms';
 import { isUriTarget, locateBuiltin } from './builtinApps';
-import { toSystemError, type ExecFileFn, type SpawnDetachedFn, type SystemPaths } from './exec';
+import {
+  toSystemError,
+  userFolder,
+  type ExecFileFn,
+  type SpawnDetachedFn,
+  type SystemPaths,
+} from './exec';
 import { isRecord } from './guards';
 import { plainKind } from './localPlace';
 import type { PowerShellRunner } from './powershell';
@@ -31,6 +44,12 @@ export type AppsApi = Pick<
   refreshApps(): Promise<number>;
 };
 
+/** A shortcut as Windows reads it: the path that it leads to and the arguments that it gives the program. */
+export interface ShortcutLink {
+  target: string;
+  args: string;
+}
+
 export interface AppsApiOptions {
   runner: PowerShellRunner;
   exec: ExecFileFn;
@@ -47,10 +66,10 @@ export interface AppsApiOptions {
   /** How long a weak first match waits for the packaged apps to finish loading. Default 6 s. */
   uwpWaitMs?: number;
   /**
-   * Where a shortcut leads, as Windows says it: the path of its target, or null when it cannot be told. Without it the
-   * programs that shortcuts start are not looked into (an app is then given no `program`).
+   * What a shortcut says, as Windows reads it, or null when it cannot be told. Without it the programs that shortcuts start
+   * are not looked into (an app is then given no `program`).
    */
-  readShortcut?: (path: string) => string | null;
+  readShortcut?: (path: string) => ShortcutLink | null;
   /**
    * The program that Windows opens a file in, as the user set it for that kind of file (named as the rules for apps name
    * programs), or null when that cannot be told. A shortcut that leads to a file that is not a program is held to that
@@ -106,15 +125,40 @@ const identityOf = (process: ProcessIdentity): string =>
 /** "WINWORD.EXE", " Winword " and "winword" name one program: the name of its file in lower case, without ".exe" (see `programNameOfFile`). */
 const programKey = (text: string): string => programNameOfFile(text.trim().toLowerCase());
 
+/** The switches by which a shortcut opens a web app in a browser of Chromium (Chrome, Edge, Brave and others). */
+const WEB_APP_SWITCH = /(?:^|[\s"])(?:--|-|\/)app(?:-id)?=/i;
+
 /** What a shortcut starts, as `leadOfShortcut` tells it. */
 interface Lead {
   program: string | null;
   opaque: boolean;
-  /** Whether the shortcut leads to the file of the program, and not to something that the program opens (a document, a folder). */
+  /**
+   * Whether the shortcut opens the program itself, and not something that the program opens (a document, a folder, a web
+   * app of a browser).
+   */
   own: boolean;
 }
 
 const UNTOLD: Lead = { program: null, opaque: false, own: false };
+
+const opensContent = (lead: Lead): boolean => lead.program !== null && !lead.own;
+
+/**
+ * Whether a shortcut that a name found starts a program that the name stands for and is not that app: a web app of a
+ * browser, a document that the program opens, and, where the app of the program is known by name, a shortcut that is
+ * called something else ("Chrome Remote Desktop" for "chrome"). A shortcut that is asked for by its own name is it.
+ */
+function isSubstitute(query: string, app: InstalledApp): boolean {
+  if (app.kind !== 'shortcut' || typeof app.program !== 'string') return false;
+  // Chrome and Edge start their web apps through a helper of theirs ("chrome_proxy").
+  const program = app.program.replace(/_proxy$/, '');
+  if (program !== programKey(query) && !programsOfKnownApp(query).includes(program)) return false;
+  if (app.opensContent === true) return true;
+  const aliases = aliasesRunningAs(program);
+  return (
+    aliases.length > 0 && !queryVariants(query).includes(app.key) && !isNameOfApp(app, aliases)
+  );
+}
 
 export function createAppsApi(options: AppsApiOptions): AppsApi {
   const { runner, exec, spawnDetached, fs, paths, logger, selfPid, readShortcut, programForFile } =
@@ -151,37 +195,45 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
    * share, a link, which may lead to a share, a path that leads nowhere, an address: nothing is looked at through them
    * before anyone was asked) or to something that Windows cannot say a program for. A program that is not known is asked
    * about, never allowed on the word of a name. A shortcut that does not tell what it runs (see `hidesWhatItRuns`: Explorer
-   * itself, a script host, a shell, a batch file) is the program that it is, and is told apart as `opaque`: the arguments
-   * of a shortcut are not read, so what it starts is not known either.
+   * itself, a script host, a shell, a batch file) is the program that it is, and is told apart as `opaque`: what its
+   * arguments make it do is not worked out.
    */
   async function leadOfShortcut(path: string): Promise<Lead> {
     if (readShortcut === undefined) return UNTOLD;
-    let target: string | null;
+    let link: ShortcutLink | null;
     try {
-      target = readShortcut(path);
+      link = readShortcut(path);
     } catch {
       return UNTOLD;
     }
-    if (target === null) return UNTOLD;
+    if (link === null) return UNTOLD;
+    const { target, args } = link;
     const kind = await plainKind(fs, target);
     if (kind === 'folder') return { program: 'explorer', opaque: false, own: false };
     if (kind !== 'file') return UNTOLD;
     const program = programOfShortcutTarget(target);
     if (program !== null) {
-      return { program, opaque: hidesWhatItRuns(program, target), own: true };
+      const opaque = hidesWhatItRuns(program, target, args);
+      return { program, opaque, own: !WEB_APP_SWITCH.test(args) };
     }
     // A file that opens in a script host or a shell is started by it, which does what the file says, as it does for a shortcut to the host
     // itself: the program that Windows names is held to the same.
     const opens = await programOfFile(target);
-    const opaque = opens !== null && hidesWhatItRuns(opens, target);
+    const opaque = opens !== null && hidesWhatItRuns(opens, target, args);
     return { program: opens, opaque, own: false };
   }
 
   /** What `findApps` gives for a match: a shortcut is given the program that it starts. */
   async function withProgram(match: AppMatch): Promise<AppMatch> {
     if (readShortcut === undefined || match.app.kind !== 'shortcut') return match;
-    const { program, opaque } = await leadOfShortcut(match.app.target);
-    return { ...match, app: { ...match.app, program, ...(opaque ? { opaque: true } : {}) } };
+    const lead = await leadOfShortcut(match.app.target);
+    const app: InstalledApp = {
+      ...match.app,
+      program: lead.program,
+      ...(lead.opaque ? { opaque: true } : {}),
+      ...(opensContent(lead) ? { opensContent: true } : {}),
+    };
+    return { ...match, app };
   }
 
   /**
@@ -208,7 +260,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
   /**
    * Whether an app of the list starts this program, told by what it starts and never by what it is called: a shortcut by where it leads, a built-in app by the program that its entry says shows its windows, and a
    * packaged app, whose program is not read, by the programs that its name stands for (`aliases` are the ones whose apps show their windows as the program). A shortcut that does not tell what it runs is left out, and
-   * one that leads to a document or a folder that the program opens, and, where Beekeeper knows what the app of the program is called, one that is not called so (a web app of a browser is not the browser).
+   * one that opens a document, a folder or a web app in the program, and, where Beekeeper knows what the app of the program is called, one that is not called exactly so ("Chrome Remote Desktop" is not Chrome).
    */
   async function starts(
     app: InstalledApp,
@@ -222,7 +274,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
           lead.program === program &&
           lead.own &&
           !lead.opaque &&
-          (aliases.length === 0 || scoreForProgram(program, app) > 0)
+          (aliases.length === 0 || isNameOfApp(app, aliases))
         );
       }
       case 'builtin':
@@ -269,11 +321,15 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
           throw new SystemError('not-found', `The shortcut for ${app.name} no longer exists.`);
         }
         // What was checked is what is started: a shortcut that leads to another program than it did when it was looked
-        // at (it was changed meanwhile, or so was the program that Windows opens its file with), or that starts what it
-        // is told when it did not, is not opened.
+        // at (it was changed meanwhile, or so was the program that Windows opens its file with), that starts what it
+        // is told when it did not, or that opens something in the program when it did not, is not opened.
         if (readShortcut !== undefined && app.program !== undefined) {
           const lead = await leadOfShortcut(app.target);
-          if (lead.program !== app.program || lead.opaque !== (app.opaque === true)) {
+          if (
+            lead.program !== app.program ||
+            lead.opaque !== (app.opaque === true) ||
+            opensContent(lead) !== (app.opensContent === true)
+          ) {
             throw new SystemError(
               'failed',
               `The shortcut for ${app.name} leads somewhere else than it did, so it was not opened.`,
@@ -308,6 +364,10 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
             await start(signal, lastLook, paths.explorer, [program]);
             return;
           }
+          // `start` gives the program the current folder of cmd, which would be Beekeeper's: a shell starts in the folder of
+          // the user, as its shortcut in the Start menu does.
+          const home = userFolder(options.env);
+          const cwd = home !== undefined && (await fs.exists(home)) ? { cwd: home } : {};
           // The command is written out whole, for `cmd /s`, with the path in quotes: the arguments of a program are quoted
           // only when they have a space in them, and a path with `&` in it and no space would be left for cmd to read as
           // the end of the command, and the start of another.
@@ -315,6 +375,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
             hidden: true,
             verbatimArguments: true,
             launcherWaitMs: LAUNCHER_WAIT_MS,
+            ...cwd,
             // A stop ends the launcher while it is waited for: what it was still to start is then not started.
             ...(signal === undefined ? {} : { signal }),
           });
@@ -424,7 +485,10 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         await index.waitForUwp(uwpWaitMs);
         matches = rankApps(text, await index.snapshot(), limit);
       }
-      return Promise.all(matches.map(withProgram));
+      const told = await Promise.all(matches.map(withProgram));
+      return told.map((match) =>
+        isSubstitute(text, match.app) ? { ...match, substitute: true } : match,
+      );
     },
 
     async findAppsByProgram(program, limit = 5): Promise<AppMatch[]> {
@@ -437,10 +501,13 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         await index.waitForUwp(uwpWaitMs);
         matches = await appsStarting(wanted, most);
       }
-      // As `findApps` does, each shortcut is read again as it is handed out: one that leads somewhere else by now is left out.
+      // As `findApps` does, each shortcut is read again as it is handed out: one that leads somewhere else by now (to another
+      // program, or to a document that the program opens) is left out.
       const handed = await Promise.all(matches.map(withProgram));
       return handed.filter(
-        ({ app }) => app.kind !== 'shortcut' || (app.program === wanted && app.opaque !== true),
+        ({ app }) =>
+          app.kind !== 'shortcut' ||
+          (app.program === wanted && app.opaque !== true && app.opensContent !== true),
       );
     },
 

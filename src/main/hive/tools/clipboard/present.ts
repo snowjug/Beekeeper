@@ -203,13 +203,22 @@ export function changeCard(ctx: RunContext, change: EntryChange, entry: Clipboar
   });
 }
 
-/** An item that is gone from the list while the file on the disk could not be written without it: it may be there again when Beekeeper starts. */
-export function deletedNotFromDiskCard(ctx: RunContext, entry: ClipboardEntry): Card {
+/**
+ * An item that is gone from the list while the file on the disk still holds it: it could not be written without it (`keeping`, so that it may be there again when Beekeeper starts), or, when nothing is to be
+ * kept there, could not be removed.
+ */
+export function deletedNotFromDiskCard(
+  ctx: RunContext,
+  entry: ClipboardEntry,
+  keeping: boolean,
+): Card {
   return statusCard(ctx, {
     tone: 'warning',
     icon: 'warning',
     title: 'Deleted from the list, but not from the disk',
-    detail: `${aboutEntry(entry)} The file that Beekeeper keeps on the disk could not be written, so the item may be there again when Beekeeper starts. Clearing the history removes the file.`,
+    detail: keeping
+      ? `${aboutEntry(entry)} The file that Beekeeper keeps on the disk could not be written, so the item may be there again when Beekeeper starts. Clearing the history removes the file.`
+      : `${aboutEntry(entry)} The file that Beekeeper kept on the disk could not be removed (a program may have it open), so the item is still in it, sealed. Clearing the history tries again to remove it.`,
   });
 }
 
