@@ -83,6 +83,14 @@ export const ACTION_CATALOG = {
     network: true,
     changesNothing: true,
   },
+  // A plug-in that the user approved asks a site for an answer (AG-17): the address carries what a model wrote, so it is rated and asked as a page that is read is.
+  'plugin.call': {
+    risk: 'medium',
+    label: 'Ask a plug-in',
+    scope: 'system',
+    network: true,
+    changesNothing: true,
+  },
   'clipboard.read': {
     risk: 'observe',
     capability: 'clipboard',

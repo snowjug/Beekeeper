@@ -117,6 +117,9 @@ import { createNodeProjectDisk } from './hive/developer/disk';
 import { registerDeveloperHandlers } from './hive/developer/handlers';
 import { createProjectReader } from './hive/developer/project';
 import { createDeveloperTools } from './hive/developer/tools';
+import { createPluginFiles } from './hive/plugins/files';
+import { createPluginStore, emptyPins, parsePinsFile, type PinsFile } from './hive/plugins/store';
+import { createPluginTools } from './hive/plugins/tools';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { NOT_SAVED, registerCoreHandlers } from './ipc/handlers';
@@ -994,6 +997,32 @@ export function bootstrap(mainDir: string): AppContext {
     enabled: () => settings.get().ai.agentReadPages,
     hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
   });
+  // The plug-ins (AG-17): manifests in the plugins folder of Beekeeper's data, used as far as the user approved them, and only while Settings > AI has them on. What was approved is a file of its own,
+  // which only the main process writes. No code of a plug-in runs: the program asks the site itself, with the same checks as for a page that is read.
+  const pluginPins = new JsonStore<PinsFile>({
+    filePath: join(paths.userData, 'plugin-pins.json'),
+    defaults: emptyPins,
+    parse: parsePinsFile,
+    logger,
+  });
+  const pluginStore = createPluginStore({
+    files: createPluginFiles(join(paths.userData, 'plugins')),
+    pins: pluginPins,
+    logger,
+  });
+  const lookForPlugins = (): void => {
+    if (!settings.get().ai.agentPlugins) return;
+    pluginStore.scan().catch((error: unknown) => {
+      logger.warn('The plug-ins could not be read', failureForLog(error));
+    });
+  };
+  lookForPlugins();
+  const pluginTools = createPluginTools({
+    store: pluginStore,
+    fetcher: createPageFetcher(),
+    enabled: () => settings.get().ai.agentPlugins,
+    hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
+  });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
   const userFolders = (): string[] =>
@@ -1219,7 +1248,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
     // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
-    families: [hiveTools.family, doctor.family, pageReader, projectFiles],
+    families: [hiveTools.family, doctor.family, pageReader, projectFiles, pluginTools],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
@@ -1394,6 +1423,11 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
+    // Plug-ins were switched on (their folder is read) or off (what is under way stops).
+    if (next.ai.agentPlugins !== previous.ai.agentPlugins) {
+      if (next.ai.agentPlugins) lookForPlugins();
+      else pluginStore.stopAll();
+    }
     // "Remember what the doctor finds" turned, or the doctor did: told to the store, so that what was begun before is not written after.
     if (
       previous.doctor.enabled !== next.doctor.enabled ||
@@ -1496,6 +1530,7 @@ export function bootstrap(mainDir: string): AppContext {
     usageStore.flushSync();
     usageLeftover.flushSync();
     workspacesFile.flushSync();
+    pluginPins.flushSync();
   };
   flushWhenTheSessionEnds({
     windows: () => BrowserWindow.getAllWindows(),

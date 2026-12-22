@@ -21,6 +21,8 @@ import { createHiveTools } from '@main/hive/tools/compose';
 import type { FileSearchPort } from '@main/hive/tools/ports';
 import type { PageFetcher } from '@main/hive/web/ports';
 import { createWebTools } from '@main/hive/web/tools';
+import { createPluginTools } from '@main/hive/plugins/tools';
+import type { PluginStore } from '@main/hive/plugins/store';
 
 // Deny by default: a bee is given a tool only when a kit has it. A tool that the Queen has and that nobody put in a kit (or in the planner's own, or the Queen's alone) fails here, so
 // that whoever adds a tool says which bees may use it.
@@ -56,6 +58,11 @@ function everyTool(): string[] {
     files: {} as FileSearchPort,
     settings: () => SettingsSchema.parse({}),
   });
+  const plugins = createPluginTools({
+    store: { approved: () => [] } as unknown as PluginStore,
+    fetcher: {} as PageFetcher,
+    enabled: () => true,
+  });
   return [
     ...COMMAND_TOOLS,
     ...files.tools,
@@ -65,6 +72,7 @@ function everyTool(): string[] {
     ...web.tools,
     ...developer.tools,
     ...tools.family.tools,
+    ...plugins.tools,
   ].map((tool) => tool.name);
 }
 
