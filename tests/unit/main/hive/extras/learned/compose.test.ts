@@ -17,6 +17,8 @@ import type { BrowserMemory } from '@main/hive/extras/learned/service';
 import { withFolderCounting } from '@main/hive/extras/usage/files';
 import type { FileSearchPort } from '@main/hive/tools/ports';
 import type { AppMatch } from '@main/system/types';
+import type { PageFetcher } from '@main/hive/web/ports';
+import { createWebTools } from '@main/hive/web/tools';
 import { SettingsSchema } from '@shared/settings';
 import type { SecretCipher } from '@main/services/secureKeys';
 import {
@@ -25,7 +27,13 @@ import {
   createFakeSystem,
   NOW,
 } from '../../../commands/helpers';
-import { buildQueen, call, done, text } from '../../tools/support/queenHarness';
+import {
+  buildQueen,
+  call,
+  done,
+  text,
+  type QueenHarnessOptions,
+} from '../../tools/support/queenHarness';
 import { FakeFiles } from '../support/fakes';
 import { FakeTimers } from '../support/timers';
 
@@ -72,6 +80,10 @@ function world(
     autoAnswer?: 'approved' | 'declined' | null;
     /** The memory's browser, for the preference of a browser. */
     browser?: BrowserMemory;
+    /** Parts of the settings, as the harness takes them (the bees help with `ai: { agentTeamEnabled: true }`). */
+    settings?: Record<string, unknown>;
+    /** The families of tools that the Queen is given besides her own. */
+    families?: QueenHarnessOptions['families'];
   } = {},
 ) {
   electron.handlers.clear();
@@ -89,6 +101,8 @@ function world(
   const built = buildQueen({
     turns,
     ...(over.autoAnswer === undefined ? {} : { autoAnswer: over.autoAnswer }),
+    ...(over.settings === undefined ? {} : { settings: over.settings }),
+    ...(over.families === undefined ? {} : { families: over.families }),
   });
   const learned: Learned = createLearned({
     dir: 'learned',
@@ -96,12 +110,14 @@ function world(
     enabled: () => mode.enabled,
     isPrivate: () => mode.isPrivate,
     changed: (...args: unknown[]) => told.push(args.length === 0 ? 'changed' : 'with something'),
-    toolNames: () => built.queen.toolbox.names(),
+    // As app.ts gives it: every tool that the Queen's box has, offered to her or not.
+    toolNames: () => built.queen.toolbox.registered(),
     places: () => [{ root: 'documents', path: 'C:\\Users\\Me\\Documents' }],
     ...(over.browser === undefined ? {} : { browser: over.browser }),
     suggestions: {
       enabled: () => bars.switchOn,
       readOnly: () => bars.readOnly,
+      isPrivate: () => mode.isPrivate,
       busy: () => built.queen.port.active(),
       openSettings: () => bars.opened.push('memory'),
       newId: () => `offer-${(offers += 1)}`,
@@ -208,6 +224,53 @@ describe('what Beekeeper learns, put together', () => {
       expect(bin.includes(Buffer.from(word))).toBe(false);
     }
     expect(JSON.stringify(seen)).not.toContain('secret laptop');
+  });
+
+  // c-wire F3: while the bees help, the Queen's box does not offer `fetch_page` (the Scout reads pages), and the recorder found the step of the Scout among what the box offers: it did not find it.
+  it('keeps a page that the Scout Bee read, and that it was work on the web, though the Queen is not offered the tool while the bees help', async () => {
+    const address = 'https://example.com/guide/bees';
+    const fetcher: PageFetcher = {
+      fetch: () =>
+        Promise.resolve({
+          ok: true,
+          url: address,
+          status: 200,
+          contentType: 'text/html',
+          body: '<p>Bees make honey.</p>',
+          truncated: false,
+        }),
+    };
+    const { mode, runTask, view, built } = world(
+      [
+        [
+          call('delegate', { bee: 'scout', note: 'Read the page and say what it says.' }, 'a'),
+          done,
+        ],
+        [call('fetch_page', { url: address }, 'b'), done],
+        [text('Bees make honey.'), done],
+        [text('Bees make honey.'), done],
+      ],
+      {
+        settings: { ai: { agentTeamEnabled: true } },
+        families: [createWebTools({ fetcher, enabled: () => true })],
+      },
+    );
+    mode.enabled = true;
+    // The Queen is not offered it, so no step of hers could be found by what she is offered.
+    expect(built.queen.toolbox.names()).not.toContain('fetch_page');
+    expect(built.queen.toolbox.registered()).toContain('fetch_page');
+
+    await runTask('read the page about bees');
+
+    expect(built.queen.manager.list()[0]?.state).toBe('succeeded');
+    const { outcomes } = await view();
+    const [latest] = outcomes.recent;
+    expect(latest?.result).toBe('succeeded');
+    expect(latest?.kinds).toContain('web');
+    expect(latest?.tools).toContain('fetch_page');
+    expect(latest?.bees).toBe(1);
+    // Nothing of the page, nor of its address, is in what was kept.
+    expect(JSON.stringify(await view())).not.toContain('example.com');
   });
 
   it('counts a step whose arguments were refused as a problem, and not as a tool that was done', async () => {

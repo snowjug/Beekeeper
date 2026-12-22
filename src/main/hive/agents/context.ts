@@ -28,6 +28,8 @@ export interface ContextResult {
   readonly text: string;
   /** The bee could use the internet: what it found may go to another bee that can. */
   readonly network: boolean;
+  /** What it says is not kept for long (see `Forget`): once it is due, it is not handed on. */
+  readonly forget?: () => boolean;
 }
 
 export class TaskContext {

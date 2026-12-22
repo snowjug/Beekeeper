@@ -3,11 +3,22 @@ import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
+import { isTaskFinished } from '@shared/hive/task';
 import { useController, useSetter, useView } from '../context';
 import { pluralize } from '../lib/format';
 import { ConfirmButton } from '../ui/ConfirmButton';
 import { SectionPage } from '../ui/SectionPage';
 import { NetworkList } from './privacy/NetworkList';
+
+/**
+ * What "Clear history" forgets of the Hive besides the conversations, in words: how the tasks went when there are records of them, and otherwise the tasks that ended and are still listed (with the history
+ * off there is no record, and the page still shows their requests and steps). Nothing when there is none of either.
+ */
+function hiveWords(records: number, held: number): string {
+  if (records > 0) return `, and how ${pluralize(records, 'task')} went (Settings > Hive)`;
+  if (held > 0) return `, and ${pluralize(held, 'ended task')} that Settings > Hive lists`;
+  return '';
+}
 
 export function PrivacySection() {
   const controller = useController();
@@ -16,9 +27,20 @@ export function PrivacySection() {
   const [historyCount, setHistoryCount] = useState<number | null>(null);
   // How many records of how the tasks went are kept (Settings > Hive): they are history too, and go with the clear.
   const [recordsKept, setRecordsKept] = useState<number | null>(null);
+  // How many tasks that ended are still listed there, with their requests and steps, whether a record of them was made or not (with the history off none is): they go with the clear as well.
+  const [tasksHeld, setTasksHeld] = useState<number | null>(null);
 
   useEffect(() => {
     let alive = true;
+    // The newest snapshot of the Hive that was told while this page is open: a task that ends now is held at once, and is not left for the page to be opened again. The answer of the first question is
+    // taken only while no snapshot has been told (it is older than any that was).
+    let newest = 0;
+    const off = controller.bridge.on('hive:activityChanged', (snapshot) => {
+      if (!alive || snapshot.revision <= newest) return;
+      newest = snapshot.revision;
+      setRecordsKept(snapshot.kept);
+      setTasksHeld(snapshot.tasks.filter((task) => isTaskFinished(task.state)).length);
+    });
     controller.bridge
       .invoke('assistant:history', { limit: 1 })
       .then((list) => {
@@ -27,22 +49,26 @@ export function PrivacySection() {
       .catch((error: unknown) => controller.report('assistant:history', error));
     controller.bridge
       .invoke('hive:kept')
-      .then((records) => {
-        if (alive) setRecordsKept(records.kept);
+      .then((counts) => {
+        if (!alive || newest > 0) return;
+        setRecordsKept(counts.kept);
+        setTasksHeld(counts.held);
       })
       .catch((error: unknown) => controller.report('hive:kept', error));
     return () => {
       alive = false;
+      off();
     };
   }, [controller]);
 
   const clearHistory = async (): Promise<void> => {
-    const cleared = await controller.run('Could not clear the history', (bridge) =>
+    const cleared = await controller.run('Could not finish clearing the history', (bridge) =>
       bridge.invoke('assistant:clearHistory'),
     );
     if (cleared === undefined) return;
     setHistoryCount(0);
     setRecordsKept(0);
+    setTasksHeld(0);
     showToast({ title: `Cleared ${pluralize(cleared, 'item')}`, tone: 'success' });
   };
 
@@ -83,18 +109,17 @@ export function PrivacySection() {
           description={
             historyCount === null
               ? 'Deletes every saved conversation on this PC.'
-              : `Deletes ${pluralize(historyCount, 'saved conversation')} from this PC${
-                  recordsKept === null || recordsKept === 0
-                    ? ''
-                    : `, and how ${pluralize(recordsKept, 'task')} went (Settings > Hive)`
-                }.`
+              : `Deletes ${pluralize(historyCount, 'saved conversation')} from this PC${hiveWords(
+                  recordsKept ?? 0,
+                  tasksHeld ?? 0,
+                )}.`
           }
         >
           <ConfirmButton
             label="Clear history"
             confirmLabel="Yes, clear it"
             icon="trash-can"
-            disabled={historyCount === 0 && (recordsKept ?? 0) === 0}
+            disabled={historyCount === 0 && (recordsKept ?? 0) === 0 && (tasksHeld ?? 0) === 0}
             onConfirm={clearHistory}
           />
         </SettingRow>

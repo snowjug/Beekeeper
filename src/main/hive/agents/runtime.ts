@@ -38,6 +38,7 @@ import {
   type PlanInput,
   type PlanResult,
 } from '../queen/planner';
+import { anyForget } from '../queen/forgetting';
 import { watchForOrders } from '../queen/watch';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
 import type { Toolbox } from '../tools/toolbox';
@@ -227,6 +228,7 @@ function together(outcomes: readonly StepOutcome[]): StepOutcome {
   const finished = outcomes.filter((one) => one.status === 'done').length;
   const stoppedAll = outcomes.some((one) => one.status === 'stopped');
   const allDone = finished === outcomes.length;
+  const forget = anyForget(...outcomes.map((one) => one.forget));
   return {
     tool: DELEGATE_MANY,
     status: stoppedAll ? 'stopped' : allDone ? 'done' : 'failed',
@@ -240,6 +242,7 @@ function together(outcomes: readonly StepOutcome[]): StepOutcome {
       : outcomes.map((one) => one.observation).join('\n\n'),
     cards: [],
     ...(outcomes.some((one) => one.mayHaveActed === true) ? { mayHaveActed: true } : {}),
+    ...(forget === undefined ? {} : { forget }),
   };
 }
 
@@ -527,6 +530,11 @@ export class AgentRuntime {
           `There is no answer called ${name}. Answers are named after the bee that gave them, such as scout-1, and only those of this task can be passed on.`,
         );
       }
+      if (found.forget?.() === true) {
+        return refused(
+          `What ${name} found is forgotten now and is not passed on. Do the part without it, or look again.`,
+        );
+      }
       if (!mayRead(role, found)) {
         return refused(
           `The ${role.name} works with the internet, so what another bee found on this PC cannot be passed to it by name. Hand that part to a bee that stays on this PC, or do it yourself.`,
@@ -580,7 +588,11 @@ export class AgentRuntime {
     const child = this.deps.gate.beginTask({
       taskId: childTaskId(run.task.taskId, id),
       actor: role.id,
-      instruction: `A part of the task, handed to the ${role.name}`,
+      // The audit log is on the disk and knows a bee of the user by its id alone (the actor): the name is the user's own word and stays in the settings.
+      instruction:
+        role.custom === true
+          ? 'A part of the task, handed to a bee that the user made'
+          : `A part of the task, handed to the ${role.name}`,
       // The Guardian Bee holds a bee's steps against what the user asked, as the Queen's are, and never against the note that the Queen wrote. It is given all of it, the later words of the user included.
       request: () => run.request(),
       tree: run.task.tree,
@@ -628,6 +640,8 @@ export class AgentRuntime {
 
     run.emit({ type: 'agent-started', id, role: role.id, name: role.name });
     let result: PlanResult;
+    // What an earlier bee said that is not kept for long is cleared from this bee's conversation when it is due, and from its own answer.
+    const handed = anyForget(...part.inputs.map((found) => found.forget));
     try {
       result = await runPlan(
         {
@@ -661,6 +675,9 @@ export class AgentRuntime {
           ),
           budget: part.budget,
           options,
+          ...(handed === undefined
+            ? {}
+            : { handedOn: { forget: handed, instead: briefingOf(part.note, []) } }),
           ...(part.escalates ? { escalates: true } : {}),
           ...(part.memory === undefined ? {} : { memory: part.memory }),
         },
@@ -676,6 +693,8 @@ export class AgentRuntime {
       child.cancel('ui');
     }
     counted.childCalls += result.toolCalls;
+    // Its answer is not kept for longer than what it was made from, whether it was handed to it or found by it.
+    const forget = anyForget(handed, result.forget);
     // What it said is kept for the Queen to pass on by name: what a bee that was stopped had not finished saying is not.
     if (result.state !== 'cancelled') {
       counted.context.put({
@@ -685,6 +704,7 @@ export class AgentRuntime {
         ok: result.state === 'succeeded',
         text: cleanAnswer(result.answer),
         network: role.network,
+        ...(forget === undefined ? {} : { forget }),
       });
     }
     try {
@@ -698,7 +718,8 @@ export class AgentRuntime {
       );
     }
     run.emit({ type: 'agent-finished', id, state: stateOf(result) });
-    return this.answerOf(run, role, id, result, steps, acted);
+    const answered = this.answerOf(run, role, id, result, steps, acted);
+    return forget === undefined ? answered : { ...answered, forget };
   }
 
   /** What the Queen is told of a bee's part: its answer as data, in an untrusted block that is scanned (a finding taints the request), and how it went in fixed words. */

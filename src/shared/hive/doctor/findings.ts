@@ -36,6 +36,12 @@ export const RULES = [
   'ev-update-failing',
   'startup-many',
   'startup-optional',
+  'sv-core',
+  'sv-stopped',
+  'sv-disabled',
+  'sv-dependency',
+  'sv-failures',
+  'sv-failures-other',
 ] as const;
 export type RuleId = (typeof RULES)[number];
 

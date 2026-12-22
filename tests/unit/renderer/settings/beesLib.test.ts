@@ -34,6 +34,9 @@ const draft = (extra: Partial<Draft> = {}): Draft => ({ ...draftOf(bee()), ...ex
 
 /** A key, made here so that no literal that looks like a secret is committed. */
 const KEY = ['sk', 'proj', 'abcdefghij'.repeat(4)].join('-');
+/** Keys that fit in a name (at most 24 letters, digits, blanks and hyphens): the id of an access key, and a token of the shape that OpenAI gives. */
+const ACCESS_KEY_ID = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+const TOKEN_NAME = ['sk', 'abcdefghijklmnop'].join('-');
 
 describe('the tools that a bee of the user may be given, in words', () => {
   it('are told for every kit that may be given, with a title and what it does, and for no other', () => {
@@ -135,6 +138,8 @@ describe('what is wrong with a bee that is being written', () => {
     ['an accent in the name', { name: 'Caf\u00e9' }, 'name', /letters/i],
     ['a name of one letter', { name: 'A' }, 'name', /2 to 24/],
     ['a name that is too long', { name: 'A'.repeat(25) }, 'name', /2 to 24/],
+    ['a key in the name', { name: ACCESS_KEY_ID }, 'name', /looks like a password or a key/i],
+    ['a token in the name', { name: TOKEN_NAME }, 'name', /looks like a password or a key/i],
     ['no purpose', { purpose: '' }, 'purpose', /one line|what the bee is for/i],
     ['a purpose that is too long', { purpose: 'x'.repeat(201) }, 'purpose', /200/],
     ['a purpose of two lines', { purpose: 'one\ntwo' }, 'purpose', /one line/i],

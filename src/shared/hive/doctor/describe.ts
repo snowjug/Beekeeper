@@ -6,6 +6,7 @@ import type { EvidenceRecord } from './evidence';
 import type { Diagnosis, Finding } from './findings';
 import type { ApplyRefusal, ProposalStatus, ProposalView } from './fixes';
 import type { Gap, GapCode, GapPart } from './readings';
+import { SERVICES, type ServiceTopic } from './services';
 import { THRESHOLDS } from './thresholds';
 import { describeVerify, type AppliedFix } from './verify';
 
@@ -22,6 +23,7 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   probes: 'the internet checks',
   'system-log': 'the system log',
   startup: 'the programs that start with Windows',
+  services: 'the services of Windows',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
@@ -127,6 +129,15 @@ const SUBJECTS = {
     quiet:
       'I found nothing among what starts with Windows that I would suggest turning off. I read only the startup lists and the Startup folders.',
   },
+  // The states of the services that were asked about are in the evidence, each once, and what could not be read comes first: an answer that stands on part of the services must say so before it says anything else.
+  services: {
+    heading: 'Services check',
+    figures: [],
+    whole: 'the services of Windows',
+    clear: 'nothing wrong with the services that I look at',
+    quiet: `I found nothing wrong with the services that I look at, now or in the last ${THRESHOLDS.services.windowDays.toString()} days. I look at only a short list of services of Windows.`,
+    gapsFirst: true,
+  },
 } as const satisfies Record<
   string,
   {
@@ -135,6 +146,7 @@ const SUBJECTS = {
     whole: string;
     clear: string;
     quiet: string;
+    gapsFirst?: boolean;
   }
 >;
 
@@ -156,6 +168,12 @@ export function describeDiagnosis(
   const about = SUBJECTS[subject];
   const fixes = new Map(diagnosis.proposals.map((fix) => [fix.id, fix] as const));
   const lines: string[] = [`${about.heading}: ${headlineOf(diagnosis, subject)}.`];
+  const unread =
+    diagnosis.gaps.length > 0
+      ? `Could not read: ${diagnosis.gaps.map(describeGap).join('; ')}.`
+      : null;
+  const gapsFirst = 'gapsFirst' in about && about.gapsFirst;
+  if (unread !== null && gapsFirst) lines.push('', unread);
   if (diagnosis.findings.length > 0) {
     lines.push('');
     diagnosis.findings.forEach((finding, index) => {
@@ -176,9 +194,7 @@ export function describeDiagnosis(
       ...diagnosis.proposals.map(fixLine),
     );
   }
-  if (diagnosis.gaps.length > 0) {
-    lines.push('', `Could not read: ${diagnosis.gaps.map(describeGap).join('; ')}.`);
-  }
+  if (unread !== null && !gapsFirst) lines.push('', unread);
   if (diagnosis.evidence.length > 0) {
     lines.push('', 'Evidence:', ...diagnosis.evidence.map(evidenceLine));
   }
@@ -230,12 +246,25 @@ export function describeNotRead(): string {
 }
 
 /**
+ * What a check of the services did not read, for the model that tells the user: every service that is not in its short list (none of those is read, counted or named), what a service
+ * runs and the account that it runs as, and the Application log. And what a stopped service means: most start when they are needed. Said at the end of the check, so that a model does not
+ * say that a service that is not in the list is fine, or that a service that is stopped is broken, or that nothing failed because the log has nothing in it (it is the past).
+ */
+export function describeNotReadServices(topic: ServiceTopic | 'all'): string {
+  const only =
+    topic === 'all'
+      ? ''
+      : ` Only the services of one part of Windows (${topic}) and the parts that should always be running were judged: ask again for another part, or for all of them, to judge the rest.`;
+  return `Not read by this check: any service that is not in its list of ${SERVICES.length.toString()} services of Windows (none of those is read, counted or named), what a service runs and the account that it runs as, and the Application log. Only whether each service of the list runs, how it is set to start, which of the others it needs directly, and how many times in the last ${THRESHOLDS.services.windowDays.toString()} days Windows recorded that a service did not start or ended unexpectedly were read. Most services start when they are needed, so a service that is stopped is no fault by itself, and a record in the log is evidence of what happened in the past, not proof of what is wrong now.${only}`;
+}
+
+/**
  * What a check of the network did not look at, for the model that tells the user: the internet itself. When the user has the internet checks off, the way to have them is said;
  * when they are on, the tool that makes them is. Said at the end of the check, so that a model does not say that the internet works when it was not asked.
  */
 export function describeNotTested(internetChecksOn: boolean): string {
   return internetChecksOn
-    ? 'Not tested by this check: the internet itself. The tool test_internet tests it.'
+    ? 'Not tested by this check: the internet itself. The tool test_internet tests it, when what the user says is about the connection.'
     : 'Not tested: the internet itself. The internet checks are switched off; the user can switch them on in Settings > Doctor, and then a check asks the router to answer, looks up the name of a Microsoft test address and fetches a small page of it. Nothing of the user is sent.';
 }
 

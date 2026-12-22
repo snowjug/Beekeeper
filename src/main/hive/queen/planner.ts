@@ -19,7 +19,9 @@ import type { RunHooks, RunOptions } from '../../ai/chatRunner';
 import type { GuardTask } from '../../guardian/gate';
 import { forTheName } from '../../guardian/record';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
-import type { Toolbox } from '../tools/toolbox';
+import { scopeOf, type Toolbox } from '../tools/toolbox';
+import type { Forget } from '../tools/types';
+import { Forgettable, forgottenWords } from './forgetting';
 import {
   CHECK_REQUEST,
   CHECK_REQUEST_AFTER_UNSEEN_STEP,
@@ -105,6 +107,8 @@ export interface PlanResult {
   answer: string;
   steps: number;
   toolCalls: number;
+  /** The answer was made from what is not kept for long (see `Forget`): when it is due, what is made of the answer is to be forgotten too. */
+  forget?: Forget;
 }
 
 export interface PlannerDeps {
@@ -131,6 +135,8 @@ export interface PlanInput {
    * request itself, which is the user's own words and governs.
    */
   briefing?: string;
+  /** What the briefing hands a bee of what another bee found that is not kept for long (see `Forget`): when it is due, the briefing is replaced by `instead`, which holds none of it. */
+  handedOn?: { forget: Forget; instead: string };
   budget?: PlanBudget;
   /** Which kind of model to ask. Default: one made for careful thinking. */
   options?: RunOptions;
@@ -329,6 +335,11 @@ export async function runPlan(
     { role: 'user', content: input.instruction },
     ...(input.briefing === undefined ? [] : [{ role: 'user' as const, content: input.briefing }]),
   ];
+  // What the conversation holds that is not kept for long (see `Forgettable`), with what a bee was handed of it.
+  const forgettable = new Forgettable();
+  if (input.briefing !== undefined && input.handedOn !== undefined) {
+    forgettable.add(2, input.handedOn.forget, input.handedOn.instead);
+  }
   const seenIds = new Set<string>();
   const failedCalls = new Map<string, { count: number; outcome: StepOutcome }>();
   let steps = 0;
@@ -350,12 +361,10 @@ export async function runPlan(
   // What the model said at its last check was still to do.
   let missing: string | null = null;
 
-  const finish = (state: PlanResult['state'], answer: string): PlanResult => ({
-    state,
-    answer,
-    steps,
-    toolCalls,
-  });
+  const finish = (state: PlanResult['state'], answer: string): PlanResult => {
+    const forget = forgettable.carried();
+    return { state, answer, steps, toolCalls, ...(forget === undefined ? {} : { forget }) };
+  };
   const endCheck = (how: 'done' | 'not done' | 'unchecked' | 'overtaken' | 'moved'): void => {
     if (check === null) return;
     emit({
@@ -462,6 +471,8 @@ export async function runPlan(
     const memories = await memoriesFor(input, deps.logger);
     // What any model of the request was given is behind what every model of it is told from then on (an answer, a note, a result that was handed on).
     const behind = derived ?? task.tree.memoryBlock ?? undefined;
+    // What is not kept for long and is due is taken out before the model is asked, whatever was done in the meantime (a wait for the user, a pause).
+    forgettable.apply(messages);
     let turn: Turn;
     try {
       turn = await collectTurn(
@@ -470,7 +481,7 @@ export async function runPlan(
         // asked for again every turn: what a task may use can change with what it has done.
         {
           messages: [...messages],
-          tools: deps.toolbox.definitions({ taskId: task.taskId }),
+          tools: deps.toolbox.definitions(scopeOf(task)),
           toolChoice: 'auto',
           ...(memories === undefined ? {} : { memory: memories }),
           ...(behind === undefined ? {} : { memoryDerived: behind }),
@@ -478,7 +489,12 @@ export async function runPlan(
         task.signal,
         options,
         emit,
-        memoriesGiven,
+        (info) => {
+          memoriesGiven(info);
+          // At once, as the provider is given them, and not when the turn is over: a provider that fails after it, a fallback that answers without them and a bee that is still being answered
+          // while another asks for a step were all given them, and no page is read for the request then.
+          task.tree.markMemoryGiven();
+        },
       );
     } catch (error) {
       if (task.signal.aborted || (error instanceof AiError && error.kind === 'aborted'))
@@ -714,6 +730,9 @@ export async function runPlan(
       emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
       if (['failed', 'refused', 'denied', 'declined'].includes(outcome.status)) growCareful();
       messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
+      if (outcome.forget !== undefined) {
+        forgettable.add(messages.length - 1, outcome.forget, forgottenWords(outcome.status));
+      }
       shown.push(...(outcome.pictures ?? []));
       // A picture of the screen that a step brings is of the screen as it is after the step.
       const brought = (outcome.pictures?.length ?? 0) > 0;

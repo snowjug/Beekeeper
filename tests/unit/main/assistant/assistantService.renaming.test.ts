@@ -8,7 +8,7 @@ import { fakeChanges } from '../hive/tools/support/fakeChanges';
 /** The words of the bar through the whole of what the application does with them (the rewriting of Hindi included), to the service that plans a renaming. */
 function setup() {
   const fake = fakeChanges();
-  const services = createFakeServices(allCommands, {
+  const base = createFakeServices(allCommands, {
     tools: {
       files: {
         unavailable: () => null,
@@ -20,6 +20,16 @@ function setup() {
       changes: fake.service,
     },
   });
+  const startTimer = vi.fn((request: { durationMs: number; label?: string }) => ({
+    id: 'timer-1',
+    type: 'timer' as const,
+    label: request.label ?? 'Timer',
+    durationMs: request.durationMs,
+    startedAt: NOW.getTime(),
+    endsAt: NOW.getTime() + request.durationMs,
+    state: 'running' as const,
+  }));
+  const services = { ...base, timers: { ...base.timers, startTimer } };
   const logger = createFakeLogger();
   let counter = 0;
   const service = new AssistantService({
@@ -32,7 +42,7 @@ function setup() {
     now: () => NOW,
     newId: () => `id-${(counter += 1)}`,
   });
-  return { service, planRename: fake.planRename };
+  return { service, startTimer, planRename: fake.planRename };
 }
 
 describe('the text in quotes of a request to rename files, through the application', () => {
@@ -66,5 +76,11 @@ describe('the text in quotes of a request to rename files, through the applicati
     const { service } = setup();
     const result = await service.submit('"5 मिनट" का टाइमर लगाओ', 'voice');
     expect(result.cards[0]?.kind).toBe('timer');
+  });
+
+  it('does not let a word in quotes keep a Hindi time from being read, in a request that is about something else', async () => {
+    const { service, startTimer } = setup();
+    await service.submit('set a "tea" timer for पाँच मिनट', 'text');
+    expect(startTimer).toHaveBeenCalledWith(expect.objectContaining({ durationMs: 300_000 }));
   });
 });

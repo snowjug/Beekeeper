@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type https from 'node:https';
+import { PassThrough } from 'node:stream';
 import zlib from 'node:zlib';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPageFetcher, ownNetworks, type PageFetchDeps } from '@main/net/pageFetch';
@@ -209,7 +210,7 @@ describe('the addresses that a name has', () => {
         ok: false,
         reason: 'connect',
       });
-      expect(requests).toHaveLength(1);
+      expect(requests).toHaveLength(addresses.length);
     },
   );
 
@@ -267,6 +268,237 @@ describe('the addresses that a name has', () => {
     });
     expect(await slow.page.fetch(URL_OF(), never)).toEqual({ ok: false, reason: 'dns' });
     expect(served.seen).toHaveLength(0);
+  });
+
+  describe('when an address leads nowhere', () => {
+    const V6 = (n: number) => ({ address: `2606:2800:220:${n}::1`, family: 6 });
+    const V4 = (n: number) => ({ address: `93.184.216.${n}`, family: 4 });
+
+    /** A request that fails or stalls for the addresses that it is told of, and goes to the server on this PC for the others. A `late` one answers after the time that it is told, whatever became of it. */
+    function routed(
+      broken: Record<string, 'refused' | 'stalled' | NodeJS.ErrnoException | { lateMs: number }>,
+    ) {
+      const made: http.RequestOptions[] = [];
+      const request = ((
+        options: http.RequestOptions,
+        listener: (res: http.IncomingMessage) => void,
+      ) => {
+        made.push(options);
+        const how = broken[String(options.host)];
+        if (how === undefined) return http.request({ ...options, host: '127.0.0.1' }, listener);
+        const fake = Object.assign(new EventEmitter(), {
+          end: () => {
+            if (how === 'stalled') return;
+            if (typeof how === 'object' && 'lateMs' in how) {
+              setTimeout(() => {
+                const res = Object.assign(new PassThrough(), {
+                  statusCode: 200,
+                  headers: { 'content-type': 'text/plain' },
+                });
+                listener(res as unknown as http.IncomingMessage);
+                res.end('from the first, late');
+              }, how.lateMs);
+              return;
+            }
+            const error =
+              how === 'refused'
+                ? Object.assign(new Error('ENETUNREACH'), { code: 'ENETUNREACH' })
+                : how;
+            setImmediate(() => fake.emit('error', error));
+          },
+          destroy: vi.fn(),
+        });
+        return fake;
+      }) as unknown as typeof https.request;
+      return { request, made };
+    }
+
+    const fetcher = (
+      port: number,
+      addresses: Array<{ address: string; family: number }>,
+      broken: Parameters<typeof routed>[0],
+      limits: PageFetchDeps['limits'] = {},
+    ) => {
+      const { request, made } = routed(broken);
+      const page = createPageFetcher({
+        resolve: () => Promise.resolve(addresses),
+        request,
+        port,
+        isPublic: () => true,
+        limits,
+      });
+      return { page, made };
+    };
+
+    it('reads the page from the next address that was checked, with the name kept for the certificate and the Host line, and keeps the certificate to be checked', async () => {
+      const served = await serve((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/plain' });
+        res.end('from the second');
+      });
+      const { page, made } = fetcher(served.port, [V6(1), V4(7)], {
+        [V6(1).address]: 'refused',
+      });
+
+      expect(await page.fetch(URL_OF(), never)).toMatchObject({
+        ok: true,
+        body: 'from the second',
+      });
+
+      expect(made.map((options) => options.host)).toEqual([V6(1).address, V4(7).address]);
+      for (const options of made) {
+        expect(options).toMatchObject({
+          servername: HOST,
+          rejectUnauthorized: true,
+          minVersion: 'TLSv1.2',
+          headers: { Host: HOST },
+        });
+      }
+    });
+
+    it('goes on to the next address when the first does not answer in the time that it has, and not before', async () => {
+      const served = await serve((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/plain' });
+        res.end('from the second');
+      });
+      const { page, made } = fetcher(
+        served.port,
+        [V6(1), V4(7)],
+        { [V6(1).address]: 'stalled' },
+        { connectMs: 60, totalMs: 5_000 },
+      );
+      const began = Date.now();
+
+      expect(await page.fetch(URL_OF(), never)).toMatchObject({
+        ok: true,
+        body: 'from the second',
+      });
+
+      expect(Date.now() - began).toBeGreaterThanOrEqual(55);
+      expect(made).toHaveLength(2);
+    });
+
+    it('does not take the answer of an address that was given up, when it comes late: the page is the one that the next address gives', async () => {
+      const served = await serve((_req, res) => {
+        setTimeout(() => {
+          res.writeHead(200, { 'Content-Type': 'text/plain' });
+          res.end('from the second');
+        }, 250);
+      });
+      const { page, made } = fetcher(
+        served.port,
+        [V6(1), V4(7)],
+        { [V6(1).address]: { lateMs: 100 } },
+        { connectMs: 40, totalMs: 5_000 },
+      );
+
+      expect(await page.fetch(URL_OF(), never)).toMatchObject({
+        ok: true,
+        body: 'from the second',
+      });
+      expect(made).toHaveLength(2);
+    });
+
+    it('goes on after a certificate that cannot be checked, since each address is checked on its own', async () => {
+      const served = await serve((_req, res) => {
+        res.writeHead(200, { 'Content-Type': 'text/plain' });
+        res.end('checked');
+      });
+      const expired = Object.assign(new Error('CERT_HAS_EXPIRED'), { code: 'CERT_HAS_EXPIRED' });
+      const { page } = fetcher(served.port, [V6(1), V4(7)], { [V6(1).address]: expired });
+
+      expect(await page.fetch(URL_OF(), never)).toMatchObject({ ok: true, body: 'checked' });
+    });
+
+    it('says why the last one failed when none of them works, each address once and at most four', async () => {
+      const served = await serve((_req, res) => res.end('never'));
+      const addresses = [V6(1), V6(2), V6(3), V6(4), V4(5), V4(6)];
+      const broken = Object.fromEntries(addresses.map((one) => [one.address, 'refused' as const]));
+      const { page, made } = fetcher(served.port, addresses, broken);
+
+      expect(await page.fetch(URL_OF(), never)).toEqual({ ok: false, reason: 'connect' });
+
+      // The two kinds take turns, starting with the kind that the resolver put first.
+      expect(made.map((options) => options.host)).toEqual([
+        V6(1).address,
+        V4(5).address,
+        V6(2).address,
+        V4(6).address,
+      ]);
+      const certificate = Object.assign(new Error('CERT_HAS_EXPIRED'), {
+        code: 'CERT_HAS_EXPIRED',
+      });
+      const last = fetcher(served.port, [V6(1), V4(5)], {
+        [V6(1).address]: 'refused',
+        [V4(5).address]: certificate,
+      });
+      expect(await last.page.fetch(URL_OF(), never)).toEqual({ ok: false, reason: 'tls' });
+    });
+
+    it('tries an address once, even when the resolver gives it twice', async () => {
+      const served = await serve((_req, res) => res.end('never'));
+      const { page, made } = fetcher(served.port, [V4(5), V4(5), V4(5)], {
+        [V4(5).address]: 'refused',
+      });
+
+      expect(await page.fetch(URL_OF(), never)).toEqual({ ok: false, reason: 'connect' });
+      expect(made).toHaveLength(1);
+    });
+
+    it('does not go on to another address once an answer has begun: a page that is not one is told as it is', async () => {
+      const served = await serve((_req, res) => {
+        res.writeHead(404);
+        res.end();
+      });
+      const { page, made } = fetcher(served.port, [V4(5), V4(6)], {});
+
+      expect(await page.fetch(URL_OF(), never)).toEqual({
+        ok: false,
+        reason: 'status',
+        status: 404,
+      });
+      expect(made).toHaveLength(1);
+    });
+
+    it('is stopped by a stop that comes while the next address is tried, and no other request is made', async () => {
+      const served = await serve((_req, res) => res.end('never'));
+      const stop = new AbortController();
+      const { page, made } = fetcher(
+        served.port,
+        [V6(1), V4(7)],
+        { [V6(1).address]: 'stalled', [V4(7).address]: 'stalled' },
+        { connectMs: 40, totalMs: 5_000 },
+      );
+      const reading = page.fetch(URL_OF(), stop.signal);
+      setTimeout(() => stop.abort(), 120);
+
+      expect(await reading).toEqual({ ok: false, reason: 'stopped' });
+      expect(made).toHaveLength(2);
+    });
+  });
+
+  it('does not make the request when the task was stopped as the look-up ended: the stop is not lost between the look-up and the request', async () => {
+    const stop = new AbortController();
+    let answer: (addresses: typeof THIS_PC) => void = () => undefined;
+    const looked = new Promise<typeof THIS_PC>((resolve) => {
+      answer = resolve;
+    });
+    const requested = vi.fn(() => {
+      throw new Error('a request must not be made');
+    });
+    const page = createPageFetcher({
+      resolve: () => looked,
+      request: requested as unknown as typeof https.request,
+      isPublic: () => true,
+    });
+
+    const reading = page.fetch(URL_OF(), stop.signal);
+    answer(THIS_PC);
+    await Promise.resolve();
+    await Promise.resolve();
+    stop.abort();
+
+    expect(await reading).toEqual({ ok: false, reason: 'stopped' });
+    expect(requested).not.toHaveBeenCalled();
   });
 });
 
@@ -368,6 +600,149 @@ describe('what the site answers', () => {
       body: '<meta charset="iso-8859-1">caf\u00e9',
     });
     expect(await page.fetch(URL_OF('/odd'), never)).toMatchObject({ body: 'caf\ufffd' });
+  });
+
+  describe('the letters of a page', () => {
+    // The letters are made here, one byte at a time, as the servers that these tests stand for send them.
+    const utf8 = (text: string) => Buffer.from(text, 'utf8');
+    const utf16le = (text: string, mark = true) =>
+      Buffer.concat([
+        mark ? Buffer.from([0xff, 0xfe]) : Buffer.alloc(0),
+        Buffer.from(text, 'utf16le'),
+      ]);
+    const utf16be = (text: string) =>
+      Buffer.concat([Buffer.from([0xfe, 0xff]), Buffer.from(text, 'utf16le').swap16()]);
+
+    async function bodyOf(type: string, bytes: Buffer): Promise<string | undefined> {
+      const served = await serve((_req, res) => {
+        res.writeHead(200, { 'Content-Type': type });
+        res.end(bytes);
+      });
+      const result = await reader(served.port).page.fetch(URL_OF(), never);
+      return result.ok ? result.body : undefined;
+    }
+
+    it.each([
+      [
+        'JSON that holds an example of a tag',
+        'application/json',
+        '{"example":"<meta charset=windows-1252>","word":"caf\u00e9"}',
+      ],
+      [
+        'plain text that has one',
+        'text/plain',
+        'Write <meta charset=windows-1252> first. caf\u00e9',
+      ],
+      [
+        'HTML with the tag in a comment, and the real one after it',
+        'text/html',
+        '<!-- <meta charset=windows-1252> --><meta charset=utf-8><p>caf\u00e9</p>',
+      ],
+      [
+        'HTML with the tag in a script that stands before the real one',
+        'text/html',
+        '<script>var a = "<meta charset=windows-1252>";</script><meta charset=utf-8><p>caf\u00e9</p>',
+      ],
+      [
+        'HTML with the tag in a title, a style and a box of text',
+        'text/html',
+        '<title><meta charset=windows-1252></title><style>/* <meta charset=windows-1252> */</style><textarea><meta charset=windows-1252></textarea><p>caf\u00e9</p>',
+      ],
+      [
+        'HTML with the tag in the value of an attribute',
+        'text/html',
+        '<p title="<meta charset=windows-1252>">caf\u00e9</p>',
+      ],
+    ])('are not taken from an example of a tag: %s', async (_what, type, text) => {
+      expect(await bodyOf(type, utf8(text))).toBe(text);
+    });
+
+    it('are taken from the first tag of the page that says them, in either way that HTML has', async () => {
+      const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+      const withMeta = (meta: string) => Buffer.concat([Buffer.from(meta), latin]);
+      for (const meta of [
+        '<meta charset="iso-8859-1">',
+        "<META CHARSET='iso-8859-1'/>",
+        '<meta http-equiv="Content-Type" content="text/html; charset=iso-8859-1">',
+        '<meta name="x" content="y"><meta charset=iso-8859-1>',
+      ]) {
+        expect(await bodyOf('text/html', withMeta(meta)), meta).toBe(`${meta}caf\u00e9`);
+      }
+      // The first one that says it is the one: a later tag does not change it.
+      const twice = '<meta charset=iso-8859-1><meta charset=utf-8>';
+      expect(await bodyOf('text/html', withMeta(twice))).toBe(`${twice}caf\u00e9`);
+    });
+
+    it('are taken from the tag only among the first 1024 bytes, and only for HTML', async () => {
+      const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+      const late = Buffer.concat([
+        Buffer.from(`${' '.repeat(1100)}<meta charset="iso-8859-1">`),
+        latin,
+      ]);
+      expect(await bodyOf('text/html', late)).toBe(
+        `${' '.repeat(1100)}<meta charset="iso-8859-1">caf\ufffd`,
+      );
+      const plain = Buffer.concat([Buffer.from('<meta charset="iso-8859-1">'), latin]);
+      expect(await bodyOf('text/plain', plain)).toBe('<meta charset="iso-8859-1">caf\ufffd');
+    });
+
+    it('are taken from the first of the two attributes of one name, as a browser does: the second is ignored', async () => {
+      const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+      const meta = '<meta charset="iso-8859-1" charset="utf-8">';
+      expect(await bodyOf('text/html', Buffer.concat([Buffer.from(meta), latin]))).toBe(
+        `${meta}caf\u00e9`,
+      );
+    });
+
+    it('do not take a tag that stands after a tag that never ends: what is there is the value of an attribute, as a browser reads it', async () => {
+      const latin = Buffer.from([0x63, 0x61, 0x66, 0xe9]);
+      const broken = Buffer.concat([
+        Buffer.from('<p title="never closed><meta charset="iso-8859-1">'),
+        latin,
+      ]);
+      expect(await bodyOf('text/html', broken)).toBe(
+        '<p title="never closed><meta charset="iso-8859-1">caf\ufffd',
+      );
+    });
+
+    it('are UTF-8 when a tag of the page says UTF-16: it is read as ASCII, so that is not what is there', async () => {
+      const text = '<meta charset="utf-16"><p>caf\u00e9</p>';
+      expect(await bodyOf('text/html', utf8(text))).toBe(text);
+    });
+
+    it.each([
+      ['UTF-16 with the low byte first', utf16le],
+      ['UTF-16 with the high byte first', utf16be],
+    ])(
+      'are read from the mark that begins a page of %s, with no letters said',
+      async (_what, make) => {
+        const text = 'caf\u00e9 \u4e2d\u6587 and more';
+        expect(await bodyOf('text/plain', make(text))).toBe(text);
+        const markup = '<p>caf\u00e9 <b>\u4e2d\u6587</b></p>';
+        expect(await bodyOf('text/html', make(markup))).toBe(markup);
+      },
+    );
+
+    it('are read from the mark before what the header says: a page that Windows PowerShell wrote is UTF-16 whatever the server says', async () => {
+      const text = 'caf\u00e9 \u4e2d\u6587';
+      expect(await bodyOf('text/plain; charset=utf-8', utf16le(text))).toBe(text);
+      expect(await bodyOf('text/plain; charset=iso-8859-1', utf16be(text))).toBe(text);
+    });
+
+    it('are UTF-8 without the mark that begins them, when a mark of UTF-8 is there', async () => {
+      const text = 'caf\u00e9';
+      const marked = Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), utf8(text)]);
+      expect(await bodyOf('text/plain', marked)).toBe(text);
+      expect(await bodyOf('text/plain; charset=iso-8859-1', marked)).toBe(text);
+    });
+
+    it('are not UTF-16 for a page that merely has bytes that look like the mark in the middle, nor for one with no mark', async () => {
+      const text = 'caf\u00e9';
+      expect(await bodyOf('text/plain', utf16le(text, false))).not.toBe(text);
+      expect(
+        await bodyOf('text/plain', Buffer.concat([utf8('x'), Buffer.from([0xff, 0xfe])])),
+      ).toBe('x\ufffd\ufffd');
+    });
   });
 });
 

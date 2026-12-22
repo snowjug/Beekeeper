@@ -7,7 +7,7 @@
  * unpacked, and a time for the whole of it.
  */
 import { promises as dns } from 'node:dns';
-import type { IncomingHttpHeaders, IncomingMessage } from 'node:http';
+import type { ClientRequest, IncomingHttpHeaders, IncomingMessage } from 'node:http';
 import https from 'node:https';
 import os from 'node:os';
 import type { Readable } from 'node:stream';
@@ -23,13 +23,19 @@ export interface PageFetchLimits {
   totalMs: number;
   /** The most time for the name to be turned into addresses. */
   resolveMs: number;
+  /** The most time that an address has to answer when there is another one to try after it. */
+  connectMs: number;
 }
 
 export const DEFAULT_PAGE_LIMITS: PageFetchLimits = {
   maxBytes: 1_048_576,
   totalMs: 10_000,
   resolveMs: 4_000,
+  connectMs: 3_000,
 };
+
+/** The most addresses of a name that are tried for one page. */
+const MAX_ATTEMPTS = 4;
 
 export interface PageFetchDeps {
   /** The addresses of a name, in the order that the resolver gave them. Default: the resolver of the PC. */
@@ -76,17 +82,105 @@ function typeOf(header: string | undefined): string {
   return (header ?? '').split(';')[0]?.trim().toLowerCase() ?? '';
 }
 
-/** The words of a page: as its type says (`charset`), or as the first of its text says (`<meta charset>`), or as UTF-8. */
-function decode(bytes: Buffer, header: string | undefined): string {
-  const sniffed = /<meta[^>]+charset\s*=\s*["']?([\w.:-]+)/i.exec(
-    bytes.subarray(0, 2048).toString('latin1'),
-  )?.[1];
-  const label = /charset\s*=\s*["']?([\w.:-]+)/i.exec(header ?? '')?.[1] ?? sniffed ?? 'utf-8';
+/** The encoding that the first bytes of a page announce with a byte order mark: it comes above all that the header or the page itself says, as it does for a browser. */
+function markOf(bytes: Buffer): 'utf-8' | 'utf-16le' | 'utf-16be' | undefined {
+  if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) return 'utf-8';
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) return 'utf-16le';
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) return 'utf-16be';
+  return undefined;
+}
+
+/** The tags that hold text and not markup, and the comments: what is written in them is not a `<meta>` of the page, whatever it looks like. */
+const INERT_MARKUP =
+  /<!--[\s\S]*?(?:-->|$)|<(script|style|title|textarea|xmp|noscript)(?=[\s/>])[\s\S]*?(?:<\/\1\s*>|$)/gi;
+/** A tag read from its `<` to its `>`: a value in quotes may have a `>` in it, or a tag, and is part of the tag. */
+const TAG_AT = /<(\/?)([a-z][^\s/>]*)((?:"[^"]*"|'[^']*'|[^>"'])*)>/iy;
+const ATTRIBUTE = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]*)))?/g;
+
+/**
+ * The letters that a page of HTML says that it is written in, in a `<meta>` among its first 1024 bytes (`charset`, or the type of a `http-equiv`), as the first of them says. The tags are read one
+ * after another, each to its end, so that the tag that is written in the value of another is not one. A comment is passed over, and so is the text of a script, a style, a title or a box: what
+ * an example of a tag in them says is not what the page says. A tag that does not end among the bytes ends what is read. A page that is not HTML says nothing of itself that is read.
+ */
+function charsetOfMeta(bytes: Buffer): string | undefined {
+  const head = bytes.subarray(0, 1024).toString('latin1').replace(INERT_MARKUP, ' ');
+  let at = head.indexOf('<');
+  while (at !== -1) {
+    TAG_AT.lastIndex = at;
+    const found = TAG_AT.exec(head);
+    if (found === null) {
+      if (/^<\/?[a-z]/i.test(head.slice(at, at + 3))) return undefined;
+      at = head.indexOf('<', at + 1);
+      continue;
+    }
+    at = head.indexOf('<', TAG_AT.lastIndex);
+    const [, closing, name = '', body = ''] = found;
+    if (closing === '/' || name.toLowerCase() !== 'meta') continue;
+    const attributes = new Map<string, string>();
+    for (const [, key = '', double, single, bare] of body.matchAll(ATTRIBUTE)) {
+      const word = key.toLowerCase();
+      if (!attributes.has(word)) attributes.set(word, double ?? single ?? bare ?? '');
+    }
+    const direct = attributes.get('charset')?.trim();
+    if (direct !== undefined && direct !== '') return direct;
+    if (attributes.get('http-equiv')?.trim().toLowerCase() === 'content-type') {
+      const named = /charset\s*=\s*["']?\s*([^\s"';]+)/i.exec(attributes.get('content') ?? '')?.[1];
+      if (named !== undefined) return named;
+    }
+  }
+  return undefined;
+}
+
+/** The text of bytes of UTF-16 with the high byte first. */
+function utf16Backwards(bytes: Buffer): string {
+  const even = bytes.subarray(0, bytes.length - (bytes.length % 2));
+  return new TextDecoder('utf-16le').decode(Buffer.from(even).swap16());
+}
+
+/**
+ * The words of a page: as a byte order mark says (a Windows tool writes UTF-16 with one), or as its type says (`charset`), or, for a page of HTML, as the first of its markup says (`<meta charset>`),
+ * or as UTF-8. A page of HTML that says UTF-16 in a tag that is read as ASCII is written in UTF-8, as a browser takes it.
+ */
+function decode(bytes: Buffer, header: string | undefined, html: boolean): string {
+  const mark = markOf(bytes);
+  const fromHeader = /charset\s*=\s*["']?([\w.:-]+)/i.exec(header ?? '')?.[1];
+  const fromPage =
+    mark === undefined && fromHeader === undefined && html ? charsetOfMeta(bytes) : undefined;
+  const label =
+    mark ?? fromHeader ?? (/^utf-?16/i.test(fromPage ?? '') ? 'utf-8' : fromPage) ?? 'utf-8';
   try {
-    return new TextDecoder(label).decode(bytes);
+    return label === 'utf-16be' ? utf16Backwards(bytes) : new TextDecoder(label).decode(bytes);
   } catch {
     return new TextDecoder('utf-8').decode(bytes);
   }
+}
+
+/** The addresses that a name has, in the order that they are tried: as the resolver gave them, but the two kinds (IPv4 and IPv6) take turns, so that an address of one kind that leads nowhere is not followed by every other of its kind before the first of the other kind is tried, and no more than `MAX_ATTEMPTS`, each once. */
+function attemptsOf(
+  addresses: ReadonlyArray<{ address: string; family: number }>,
+): Array<{ address: string; family: number }> {
+  const first = addresses[0];
+  if (first === undefined) return [];
+  const seen = new Set<string>();
+  const distinct = addresses.filter((entry) => {
+    if (seen.has(entry.address)) return false;
+    seen.add(entry.address);
+    return true;
+  });
+  const same = distinct.filter((entry) => entry.family === first.family);
+  const other = distinct.filter((entry) => entry.family !== first.family);
+  const order: Array<{ address: string; family: number }> = [];
+  for (
+    let at = 0;
+    order.length < MAX_ATTEMPTS && (at < same.length || at < other.length);
+    at += 1
+  ) {
+    const one = same[at];
+    if (one !== undefined) order.push(one);
+    const another = other[at];
+    if (another !== undefined && order.length < MAX_ATTEMPTS) order.push(another);
+  }
+  return order;
 }
 
 /** Where a page that moved is, as an address that may be read in its turn, or undefined when it is not one. */
@@ -154,8 +248,10 @@ export function createPageFetcher(deps: PageFetchDeps = {}): PageFetcher {
     const mayConnect =
       deps.isPublic ?? ((address: string) => isPublicAddress(address) && !isOnLink(address, mine));
     if (!addresses.every((entry) => mayConnect(entry.address))) return fail('private-address');
-    const target = addresses[0];
-    if (target === undefined) return fail('dns');
+    // A stop that came as the look-up ended is not lost: the listener of the look-up was taken off when it ended, and the request would put its own on a signal that has already said it.
+    if (signal.aborted) return fail('stopped');
+    const targets = attemptsOf(addresses);
+    if (targets.length === 0) return fail('dns');
     // What the look-up took is spent: a page is asked for only with the time that is left of the whole.
     const timeLeft = left();
     if (timeLeft <= 0) return fail('timeout');
@@ -163,48 +259,90 @@ export function createPageFetcher(deps: PageFetchDeps = {}): PageFetcher {
 
     return await new Promise<PageFetchResult>((settle) => {
       let over = false;
+      let current: ClientRequest | null = null;
+      let connecting: ReturnType<typeof setTimeout> | undefined;
       const finish = (result: PageFetchResult): void => {
         if (over) return;
         over = true;
         clearTimeout(timer);
+        clearTimeout(connecting);
         signal.removeEventListener('abort', onAbort);
         settle(result);
       };
-      const req = request(
-        {
-          host: target.address,
-          port,
-          path: `${parsed.pathname}${parsed.search}`,
-          method: 'GET',
-          // The name is kept for the certificate and for the Host line; the connection is made to the address that was checked. Nothing else is sent: no cookie, no sign-in, no Referer.
-          servername: host,
-          headers: {
-            Host: host,
-            'User-Agent': USER_AGENT,
-            Accept:
-              'text/html,application/xhtml+xml,text/plain;q=0.9,application/json;q=0.8,*/*;q=0.1',
-            'Accept-Encoding': 'identity',
-            Connection: 'close',
-          },
-          agent: false,
-          rejectUnauthorized: true,
-          minVersion: 'TLSv1.2',
-        },
-        (res) => handle(res, parsed.href, finish),
-      );
-      req.on('error', (error: NodeJS.ErrnoException) => {
-        finish(fail(TLS_FAILURE.test(error.code ?? '') ? 'tls' : 'connect'));
-      });
       const timer = setTimeout(() => {
-        req.destroy();
+        current?.destroy();
         finish(fail('timeout'));
       }, timeLeft);
       const onAbort = (): void => {
-        req.destroy();
+        current?.destroy();
         finish(fail('stopped'));
       };
       signal.addEventListener('abort', onAbort, { once: true });
-      req.end();
+
+      // The addresses are tried one after another, each of them one that was checked: a name that has an address of a kind that this PC cannot reach (a route of IPv6 that leads nowhere) is read
+      // by another one. An address is given up for the next when its connection fails or does not answer in the time that it has; once an answer has begun the page is read from it, or not at all.
+      const attempt = (index: number): void => {
+        const target = targets[index];
+        if (over || target === undefined) return;
+        const lastOne = index + 1 >= targets.length;
+        let answered = false;
+        let given = false;
+        let made: ClientRequest | undefined;
+        const giveUp = (reason: PageFailure): void => {
+          if (over || given) return;
+          given = true;
+          clearTimeout(connecting);
+          made?.destroy();
+          if (lastOne || left() <= 0) finish(fail(reason));
+          else attempt(index + 1);
+        };
+        try {
+          made = request(
+            {
+              host: target.address,
+              port,
+              path: `${parsed.pathname}${parsed.search}`,
+              method: 'GET',
+              // The name is kept for the certificate and for the Host line; the connection is made to the address that was checked. Nothing else is sent: no cookie, no sign-in, no Referer.
+              servername: host,
+              headers: {
+                Host: host,
+                'User-Agent': USER_AGENT,
+                Accept:
+                  'text/html,application/xhtml+xml,text/plain;q=0.9,application/json;q=0.8,*/*;q=0.1',
+                'Accept-Encoding': 'identity',
+                Connection: 'close',
+              },
+              agent: false,
+              rejectUnauthorized: true,
+              minVersion: 'TLSv1.2',
+            },
+            (res) => {
+              if (over || given) {
+                res.destroy();
+                return;
+              }
+              answered = true;
+              clearTimeout(connecting);
+              handle(res, parsed.href, finish);
+            },
+          );
+        } catch {
+          giveUp('connect');
+          return;
+        }
+        current = made;
+        made.on('error', (error: NodeJS.ErrnoException) => {
+          const reason: PageFailure = TLS_FAILURE.test(error.code ?? '') ? 'tls' : 'connect';
+          if (answered) finish(fail(reason));
+          else giveUp(reason);
+        });
+        if (!lastOne) {
+          connecting = setTimeout(() => giveUp('connect'), Math.min(left(), limits.connectMs));
+        }
+        made.end();
+      };
+      attempt(0);
     });
   }
 
@@ -254,7 +392,11 @@ export function createPageFetcher(deps: PageFetchDeps = {}): PageFetcher {
         url,
         status,
         contentType,
-        body: decode(Buffer.concat(chunks), firstOf(res.headers['content-type'])),
+        body: decode(
+          Buffer.concat(chunks),
+          firstOf(res.headers['content-type']),
+          contentType === 'text/html',
+        ),
         truncated,
       });
     };

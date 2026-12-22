@@ -137,6 +137,8 @@ function core() {
   };
   // What the program holds in memory of the conversation: a clear and a delete of the history make it forget (ME-03).
   const assistantService = { forgetConversation: vi.fn(), forgetHistory: vi.fn() };
+  // The windows are told that the saved requests changed, so that the bar does not go on showing what was cleared or deleted.
+  const windows = { send: vi.fn() };
   const forgotten = vi.fn();
   const hiveActivity = new HiveActivity({
     enabled: () => true,
@@ -151,6 +153,7 @@ function core() {
     timers,
     assistantService,
     hiveActivity,
+    windows,
   } as unknown as AppContext;
   registerCoreHandlers(router as unknown as IpcRouter, ctx);
   const call = (channel: string, input?: unknown): Promise<unknown> => {
@@ -158,7 +161,7 @@ function core() {
     if (!handler) return Promise.reject(new Error(`no handler for ${channel}`));
     return Promise.resolve().then(() => handler(input, { role: 'settings', sender: {} }));
   };
-  return { call, notes, history, timers, assistantService, hiveActivity, forgotten };
+  return { call, notes, history, timers, assistantService, hiveActivity, forgotten, windows };
 }
 
 /** A task of the Queen that is over, as the history of the tasks is handed it. */
@@ -320,8 +323,78 @@ describe('Clear history and delete requests from it, in the bar: what the progra
     expect(assistantService.forgetConversation).toHaveBeenCalledTimes(1);
   });
 
-  it('a failure of another kind is not hidden, and forgets nothing', async () => {
+  it('says that a clear is made but not saved when the disk did not take it, forgets the conversation, and says that it is kept when it is tried again: a clear is told as done only when the file holds it', async () => {
+    keep('history.json', HISTORY);
     const { call, history, assistantService } = core();
+    // The next write is refused once, with a failure that no try again is made for.
+    locks.hold('history.json', ['rename'], 1, 'EIO');
+
+    const error = await call('assistant:clearHistory').catch((failure: unknown) => failure);
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(
+      /was cleared, but the file on this PC has not been updated yet/,
+    );
+    expect((error as Error).message.length).toBeLessThan(260);
+    expect(history.list()).toEqual([]);
+    expect(assistantService.forgetConversation).toHaveBeenCalledTimes(1);
+    expect(readFileSync(join(dir, 'history.json'), 'utf8')).toContain('open notepad');
+
+    await expect(call('assistant:clearHistory')).resolves.toBe(0);
+    expect(readFileSync(join(dir, 'history.json'), 'utf8')).not.toContain('open notepad');
+  });
+
+  it('tells the bar that the saved requests changed, when they were cleared or deleted, whatever came of the disk afterwards, and not when nothing was changed', async () => {
+    keep('history.json', HISTORY);
+    locks.hold('history.json', ['read']);
+    const refused = core();
+    await expect(refused.call('assistant:clearHistory')).rejects.toThrow(/nothing was deleted/);
+    await expect(refused.call('assistant:deleteHistory', { ids: ['h1'] })).rejects.toThrow(
+      /nothing was deleted/,
+    );
+    expect(refused.windows.send).not.toHaveBeenCalled();
+    unlock();
+
+    const world = core();
+    await world.call('assistant:deleteHistory', { ids: ['h1'] });
+    expect(world.windows.send).toHaveBeenCalledWith('assistant', 'assistant:historyChanged', null);
+    world.windows.send.mockClear();
+    await world.call('assistant:clearHistory');
+    expect(world.windows.send).toHaveBeenCalledWith('assistant', 'assistant:historyChanged', null);
+
+    // A clear or a delete that says that a copy of the file is left was made, and the bar is told.
+    keep('history.json', HISTORY);
+    writeFileSync(join(dir, 'history.json.exit.tmp'), 'the plaintext of what was kept');
+    locks.hold('history.json.exit.tmp', ['remove']);
+    const left = core();
+    await expect(left.call('assistant:deleteHistory', { ids: ['h1'] })).rejects.toThrow(/are gone/);
+    expect(left.windows.send).toHaveBeenCalledTimes(1);
+    await expect(left.call('assistant:clearHistory')).rejects.toThrow(/still on your disk/);
+    expect(left.windows.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('a clear that says that a copy is left was made, and forgets how the tasks went and the tasks that ended as well: the rows are gone, and so are the words of the tasks', async () => {
+    keep('history.json', HISTORY);
+    writeFileSync(join(dir, 'history.json.exit.tmp'), 'the plaintext of what was kept');
+    locks.hold('history.json.exit.tmp', ['remove']);
+    const { call, hiveActivity, forgotten } = core();
+    hiveActivity.recording()?.(OVER);
+    expect(hiveActivity.kept()).toBe(1);
+
+    await expect(call('assistant:clearHistory')).rejects.toThrow(/still on your disk/);
+
+    expect(hiveActivity.kept()).toBe(0);
+    expect(forgotten).toHaveBeenCalledTimes(1);
+    // Tried again while the copy is still there, it is told again and nothing of the tasks is left to forget.
+    hiveActivity.recording()?.(OVER);
+    await expect(call('assistant:clearHistory')).rejects.toThrow(/still on your disk/);
+    expect(hiveActivity.kept()).toBe(0);
+    expect(forgotten).toHaveBeenCalledTimes(2);
+  });
+
+  it('a failure of another kind is not hidden, and forgets nothing', async () => {
+    const { call, history, assistantService, hiveActivity, forgotten } = core();
+    hiveActivity.recording()?.(OVER);
     vi.spyOn(history, 'clear').mockImplementation(() => {
       throw new Error('the disk is full');
     });
@@ -329,6 +402,8 @@ describe('Clear history and delete requests from it, in the bar: what the progra
     await expect(call('assistant:clearHistory')).rejects.toThrow('the disk is full');
 
     expect(assistantService.forgetConversation).not.toHaveBeenCalled();
+    expect(hiveActivity.kept()).toBe(1);
+    expect(forgotten).not.toHaveBeenCalled();
   });
 
   it('a delete takes the requests out, makes the program forget the turns of them, and says whether the file holds it', async () => {

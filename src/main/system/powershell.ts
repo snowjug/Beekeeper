@@ -17,6 +17,7 @@ export type PowerShellScript =
   | 'doctor-health'
   | 'doctor-network'
   | 'doctor-programs'
+  | 'doctor-services'
   | 'doctor-startup'
   | 'doctor-startup-off'
   | 'recycle-bin'

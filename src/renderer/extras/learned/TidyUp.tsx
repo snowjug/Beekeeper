@@ -1,4 +1,4 @@
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@renderer/components/Button';
 import type { LearnedView } from '@shared/hive/extras/learned';
 import { howLongAgo, isoOf } from '@renderer/settings/lib/memory';
@@ -35,10 +35,18 @@ export function TidyUp({ tidy, now, off, disabled, onTidy, onClear }: TidyUpProp
   const headingId = useId();
   const [said, setSaid] = useState<Said | null>(null);
   const [all, setAll] = useState(false);
+  const statusRef = useRef<HTMLParagraphElement>(null);
+  // Goes up when the list was cleared: the button that was pressed goes with the list (it is there only while the list has lines), so the focus is put on the words that say that it was done.
+  const [cleared, setCleared] = useState(0);
   const shown = all ? tidy.log : tidy.log.slice(0, SHOWN);
-  const say = async (request: () => Promise<Said>): Promise<void> => {
-    setSaid(await request());
+  const say = async (request: () => Promise<Said>): Promise<Said> => {
+    const result = await request();
+    setSaid(result);
+    return result;
   };
+  useEffect(() => {
+    if (cleared > 0) statusRef.current?.focus();
+  }, [cleared]);
   return (
     <section aria-labelledby={headingId} className="flex flex-col gap-2">
       <h3 id={headingId} className="text-[12px] font-semibold text-fg-muted">
@@ -46,9 +54,10 @@ export function TidyUp({ tidy, now, off, disabled, onTidy, onClear }: TidyUpProp
       </h3>
       <p className="text-[12px] leading-[18px] text-fg-muted">
         Once a day, while learning is on, Beekeeper folds the tasks that ended more than {FOLD_DAYS}{' '}
-        days before your latest one into totals for their month, and forgets the apps, folders and
-        picks that you used more than {EXPIRE_DAYS} days before the latest thing that it counted. It
-        uses no model, and it never changes a memory that you asked it to keep.
+        days before the newest thing that it kept (a task, an app, a folder or a pick) into totals
+        for their month, and forgets the apps, folders and picks that you used more than{' '}
+        {EXPIRE_DAYS} days before it. It uses no model, and it never changes a memory that you asked
+        it to keep.
       </p>
       {off ? (
         <p className="text-[13px] leading-5 text-fg-muted">
@@ -68,10 +77,12 @@ export function TidyUp({ tidy, now, off, disabled, onTidy, onClear }: TidyUpProp
         <InlineConfirm
           label="Tidy up now"
           icon="refresh"
-          question={`Tidy up now? Tasks that ended more than ${FOLD_DAYS} days before your latest one are folded into totals, and apps, folders and picks that you used more than ${EXPIRE_DAYS} days before the latest thing that Beekeeper counted are forgotten. This cannot be undone.`}
+          question={`Tidy up now? Tasks that ended more than ${FOLD_DAYS} days before the newest thing that Beekeeper kept (a task, an app, a folder or a pick) are folded into totals, and apps, folders and picks that you used more than ${EXPIRE_DAYS} days before it are forgotten. This cannot be undone.`}
           confirmLabel="Tidy up"
           disabled={disabled || off}
-          onConfirm={() => say(onTidy)}
+          onConfirm={async () => {
+            await say(onTidy);
+          }}
         />
         {tidy.log.length === 0 ? null : (
           <InlineConfirm
@@ -80,15 +91,24 @@ export function TidyUp({ tidy, now, off, disabled, onTidy, onClear }: TidyUpProp
             question="Clear the list of what was tidied? This cannot be undone."
             confirmLabel="Clear"
             disabled={disabled}
-            onConfirm={() => say(onClear)}
+            onConfirm={async () => {
+              const result = await say(onClear);
+              if (result.tone === 'success') setCleared((count) => count + 1);
+            }}
           />
         )}
       </div>
       <p
+        ref={statusRef}
+        tabIndex={-1}
         role="status"
         aria-label="What tidying did"
         aria-live="polite"
-        className={said === null ? 'sr-only' : 'text-[13px] leading-5 text-fg'}
+        className={
+          said === null
+            ? 'sr-only'
+            : 'rounded-control text-[13px] leading-5 text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[color:var(--bk-focus)]'
+        }
       >
         {said?.text ?? ''}
       </p>

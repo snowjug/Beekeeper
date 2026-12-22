@@ -317,6 +317,30 @@ describe('reviewWorkflow', () => {
     expect(review.schedulable).toBe(false);
   });
 
+  it('keeps what a reader sees by its effect in what a review shows, and leaves out what no reader sees beside it: the text that is shown is the text that the step is given', () => {
+    const persian = 'می\u200cخواهم';
+    const family = '👨\u200d👩\u200d👧';
+    const review = reviewWorkflow(workflow([open('a')]), NO_VALUES, () => ({
+      said: `Open ${persian}`,
+      detail: `${persian} ${family}\u200b`,
+      risk: 'low',
+    }));
+    expect(only(review)).toMatchObject({
+      said: `Open ${persian}`,
+      detail: `${persian} ${family}`,
+    });
+
+    const made = workflow([
+      { id: 'a', tool: 'add_note', args: { text: 'x' }, maxRisk: 'low', derived: ['/text'] },
+    ]);
+    const first = made.steps[0];
+    if (first === undefined) throw new Error('No step');
+    const forged: Workflow = { ...made, steps: [{ ...first, args: { text: `${persian}\u200b` } }] };
+    expect(reviewWorkflow(forged, NO_VALUES, says).steps[0]?.copied).toEqual([
+      { place: '/text', shown: persian },
+    ]);
+  });
+
   it('shows a literal that a model copied with nothing hidden in it, even in a workflow that was not read by parseWorkflow', () => {
     const made = workflow([
       { id: 'a', tool: 'add_note', args: { text: 'Call Leo' }, maxRisk: 'low', derived: ['/text'] },

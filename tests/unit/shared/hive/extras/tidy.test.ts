@@ -156,6 +156,25 @@ function rollupIsValid(one: Rollup): boolean {
 }
 
 describe('consolidate: the tidying of what was learned', () => {
+  it('measures the age of a task from the newest thing that is kept, a task or an app or a pick or a folder, and not from the newest task: a task of 40 days ago is folded when an app was used today (c-docs 001230 F1)', () => {
+    const file: LearnedFile = {
+      ...emptyLearned(),
+      outcomes: [outcome(1, { at: NOW - 40 * DAY })],
+      apps: [app('notes', NOW - HOUR)],
+    };
+    const run = consolidate(file, NOW);
+    expect(run.did.folded).toBe(1);
+    expect(run.file.outcomes).toEqual([]);
+
+    // With nothing newer than the task it is its own newest: it is not folded.
+    const alone = consolidate(
+      { ...emptyLearned(), outcomes: [outcome(1, { at: NOW - 40 * DAY })] },
+      NOW,
+    );
+    expect(alone.did.folded).toBe(0);
+    expect(alone.file.outcomes).toHaveLength(1);
+  });
+
   it('folds the old task, forgets the stale app with its picks, the old pick and the stale folder, and says so, and keeps what the user decided', () => {
     const before = mixed();
     const copy = structuredClone(before);

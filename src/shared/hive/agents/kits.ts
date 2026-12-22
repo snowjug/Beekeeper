@@ -176,7 +176,8 @@ export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate', 'delega
  * at the PC, and the Queen at the network). The check of the System log (DO-05) is the Queen's too, for now: it reads what the PC recorded of itself, which is more of the PC than the Doctor
  * Bee was given a look at. So is the check of what starts with Windows (DO-08): it reads the startup lists of the registry and the Startup folders, and the fix that goes with it (a later
  * slice) changes a setting that Guardian rates high. And so is the explanation of an error code (DO-10): it reads nothing and changes nothing, a look-up in a table of the program, but the
- * Doctor Bee keeps to the one look at the PC that it was given.
+ * Doctor Bee keeps to the one look at the PC that it was given. The check of the services of Windows (DO-09) is the Queen's as well: it reads the state of a closed table of services and what
+ * the Service Control Manager wrote of them in the System log, which is more of the PC than the Doctor Bee was given a look at.
  */
 export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'apply_fix',
@@ -184,7 +185,12 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'test_internet',
   'check_events',
   'check_startup',
+  'check_services',
   'explain_error',
+  // The tools that change the files of the user (sorting a folder, giving many files other names): a plan, and the doing of it after the user was asked.
+  'plan_organize_files',
+  'plan_rename_files',
+  'apply_file_plan',
 ];
 
 /**

@@ -118,7 +118,10 @@ architecture is built around "renderers cannot do anything the main process has 
   switch or the private session changes and the moment that a forget (of all of it, of a part of it or of one thing in it) or an erase is asked for (and not when it gets its turn), so that a private session that began and ended while the task
   ran, a switch that was turned off and on, or a forget, makes the record stale and it is not made (the task's own mark of being private is taint, and says nothing of a session that
   overlapped it); the ticket is asked again at the turn of the change and right before each file, the key included, is put in place, as the private session and the switch are. The program's own
-  changes (`record`) are refused while the switch is off or a private session is on; the page's (`edit`: forget) are refused in a private session and not when the switch is off. The
+  changes (`record`) are refused while the switch is off or a private session is on; the page's (`edit`: forget) are refused in a private session and not when the switch is off. A request of the page belongs to the
+  moment that it is asked for: one that is made in a private session is refused as it is made (a write that holds the queue may end after the session has, and the request does not wait for it), and one that was made outside it
+  is refused as stale when a private session began or ended before it was put in place, so that nothing that was asked for in a private session is kept after it (a forget of all and a fresh start that are asked for in a private
+  session are refused as they are asked for, too). The
   channels (`learned:view`, `learned:forget`, `learned:forgetItem`, `learned:startFresh`, and later `learned:prefer` and `learned:tidy`) are answered for the Settings window only, with the payload checked by the router and a refused payload or a
   failure answered with one fixed sentence, and only the Settings window is told that something changed (`learned:changed`, which carries nothing: the page asks `learned:view` again); the page shows the kinds of work in the words of the kits and
   everything else as numbers, and a name that is not a kit is shown as "something else". The end of the program waits at most a second and a half for a change that was asked for, and for
@@ -131,7 +134,7 @@ architecture is built around "renderers cannot do anything the main process has 
   (ME-05, the same switch `memory.learn`.) The document also holds the apps that were opened (150 at most), the words said when one of a few apps was picked (60) and the folders that hold the files that were
   opened or shown (100), each with a count that stops at a million and the times of its first and last use. A name is text that a program, a shortcut or a folder chose, so it is not trusted: it is made as it is
   shown (`asShown`), put on one line, and refused when it holds a control or hidden character, is longer than its bound (a name is never cut: a cut name is another name, and a cut that happens to leave an innocent
-  name would hide what was cut off from the test for a secret) or is flagged by `holdsSecret`; the words that the user said are kept only when they are letters, digits, blanks and `+ . # -`, 30 at most, and only when each of them begins a word of the name of the app that was chosen (`wordsOfName`: a word of the request that the name does not have, such as "therapy" in "open visual studio code therapy", is never kept). A
+  name would hide what was cut off from the test for a secret) or is flagged by `holdsSecret`; the words that the user said are kept only when they are letters, digits, blanks and `+ . # -`, 30 at most, and only when each of them begins a word of the name of the app that was chosen, or of the key of another app that the question offered (`wordsOfName`: a word that none of those names has, such as "therapy" in "open visual studio code therapy", is never kept; the other apps of the question count so that the answers for an app whose own name has not the words, "code" for "Visual Studio" next to "Visual Studio Code", are in the total that the evidence is told of). A
   folder is kept as the name of one of four places (Documents, Desktop, Downloads, Pictures, where `app.getPath` says they are: the same four that the file port is held to) and the names below it (six at most; a
   deeper folder is counted as its ancestor; the same folder in another case is one folder, as Windows has it; the names are kept as Windows has them, their spaces included, for two folders may differ by them, and a name that making it as it is shown would change is refused and not mended), and never as a path: the profile of the user, a drive and the name of a file are not in the document, and
   a folder is never opened again from what is kept. An app is counted for the user's own request only, under the ticket that was taken when the request was admitted, before the apps were looked for (a private session that ended, a switch that was turned or a forget during the lookup makes it stale): a step of a task (the executor gives it a
@@ -151,7 +154,9 @@ architecture is built around "renderers cannot do anything the main process has 
   list of browsers and no browser held), so nothing stale is stored. `learned:prefer` is answered for the Settings window only, with a payload that the router checks; the main process checks it again: an app is one that the
   words were picked for (or the one that is kept), a browser is the one that the rule finds now, and the words are in their cleaned form, so a window cannot make anything else kept. Nothing is applied by being noticed: `open-app`
   opens the app that is kept for the words of the user's own request instead of asking which one is meant, only when learning is on and no private session is on (`arrange` and `preferred` read nothing in one), only among the choices of that question, and never for a step of a task (it has a last
-  word to say, `beforeHandoff`, and a model must not have a thing done for it by what the user kept, nor learn it from what comes back); the card says why, and what is spoken and what the history list says (the card's `summary`) is what they say for any app. A browser
+  word to say, `beforeHandoff`, and a model must not have a thing done for it by what the user kept, nor learn it from what comes back); what was kept is asked again as the last thing before the program is handed to Windows
+  (`preferred` with the ticket that the request was given, asked from the `lastLook` of `launchApp`, which the guard of read-only mode chains after its own look), so that a preference that is forgotten, refused or switched off, or a
+  private session, a switch or a forget that came after the request was admitted, while the shortcut is looked at, starts nothing and the question is asked as it always was; the card says why, and what is spoken and what the history list says (the card's `summary`) is what they say for any app. A browser
   is applied by nothing: the button makes the memory keep "my browser is X" through `MemoryStore.remember` with the typed key that the memory's grammar reads from those words, so that it is refused as the memory refuses
   (it is off, a private session, read-only mode, full, a browser held), and what is kept is a memory that the user lists and forgets there. What is limited: a kept app is opened by its kind and key, which a program that
   can add a shortcut of the same name can also make (the same as for any request by name: the Guardian rules for programs hold before it is started); and the words that were kept (30 letters of a closed set at most)
@@ -179,21 +184,32 @@ architecture is built around "renderers cannot do anything the main process has 
   store, so what the user decided meanwhile is not pointed out), and answered once (taken before anything waits, only after `shown`). The bar draws the card only after `shown` said ok, so a card on the screen has its time
   kept; if the time cannot be kept (the disk, a forget, a private session) nothing is drawn and the offer is let go. There is no timer: a late click of the user is theirs. Look at it opens Settings > Memory through the
   main process and changes nothing; Not now, Not again and Look at it write only the bookkeeping (`suggestions` of the document: at most three times, a count of 0 to 3, a date, a flag: no word) as a `record` of the sealed
-  store. Turning `memory.suggestions` off or on (`SuggestService.switched`, from `settings.onChange`) lets the offer go, and `shown` and `answer` look at the switch and at read-only mode, and the store asks the same word
-  again right before the file is put in place (`record(change, ticket, also)`), so that a write that waits for the disk across the switch is refused (c-cor F2). The page lists what was noticed and offers **Show suggestions
+  store. Turning `memory.suggestions` off or on (`SuggestService.switched`, from `settings.onChange`), and the start and the end of a private session (from `privateSession.onChange`), let the offer go and count a turn
+  (`turned`); `shown` and `answer` look at the switch, at read-only mode and at the private session, and the store asks the same word again right before the file is put in place (`record(change, ticket, also)`),
+  where `also` is that the turn is the one that the answer was taken at and the word is still yes, so that a write that waits for the disk across the switch, or across a private session, or across a switch that was turned
+  off and on again, is refused (c-cor F2, c-adv 005826 F2, c-sec 010246 F2). The bar draws no card in a private session and takes one that was drawn away when it begins, and asks again when it ends. Not now and Not again
+  that could not be kept (the disk refused, what came of it is not known, or the main process could not be asked) are told to the user in a notice that has **Open Settings** (the card may come back; Settings > Memory
+  switches the suggestions off for good), and a refusal that only says that the offer or the switch had gone is not (c-adv 005826 F3). The page lists what was noticed and offers **Show suggestions
   again** (`learned:forget` with `suggestions`), which, as every forget of a part, voids what was begun before it. What is limited: it says that something was noticed about apps, which is a little (a shoulder-surfer learns that
   Beekeeper learns how apps are opened); and it is not run on Windows (see ME-14 in `docs/WINDOWS-VERIFICATION.md`).
 - **Deleting a request from the history reaches what the program holds in memory, is told as done only when the file holds it, and the grouping and the search are the page's own.** (ME-03, ME-09.)
   `assistant:deleteHistory` is a channel for the `assistant` window only (Settings has the clear of all of them), with a strict schema: 1 to 200 names of 1 to 200 characters, and nothing else in the message. The handler
   takes the names out of the history (`HistoryServiceImpl.remove`: it needs a file that can be read, as a clear does, and it takes away the copy that the end of the program could not put in place, also when none of the
   names matched, so that a retry after a copy was left is not "0 deleted" while the copy is on the disk, and the error then says that the requests are gone and when the copy goes), makes
-  `AssistantService.forgetHistory` drop the turns that were made for those rows (a turn carries `historyId`; the text of the earlier turns is what a model is given as the earlier requests) and the last answer, and answers
+  `AssistantService.forgetHistory` drop the turns that were made for those rows (a turn carries `historyId`; the text of the earlier turns is what a model is given as the earlier requests) and the last answer when it is
+  the answer of one of those rows (`lastOwner` names the row of the request that an answer was of, so that it is forgotten whether or not its turn is still among the five that are kept), and withdraw the answer of
+  one that is still being written, which then writes no more of itself into what "copy that" copies (`AnswerOwner.withdrawn`), and answers
   `{ removed, saved }`, where `saved` is what `JsonStore.flush()` says; the page says "Deleted" only when it is true. A clear of the history forgets the conversation as well (the turns, the last answer, the generation),
-  also when it says that a copy is left (the history was cleared then) and not when the file could not be read (nothing was). `submit` takes its generation before its first await, and the save to the history is
-  guarded by it, so that a request that began before a clear or the end of a private session is not saved or remembered after it. The conversations are worked out in the page from the whole list (200) and only
+  also when it says that a copy is left (the history was cleared then) and not when the file could not be read (nothing was), and it is told as made only after `JsonStore.flush()` says that the file holds it (the page is
+  told when it does not, and asks again for what the history holds). The bar is told of every clear and delete, from the bar or from Settings (`assistant:historyChanged`: an event for the assistant window,
+  with no payload), so that a History that is open asks again and a bar that has it closed holds none of the words. `submit` takes its generation before its first await, and the save to the history is
+  guarded by it and by the switch **Save conversation history** as it was when the request began and as it is when it ends, and by a count of the turns of the switch (`historySwitched`, told by `settings.onChange`: off and on
+  again while the request ran is not the same choice; the settings are replaced, not changed, so they are read again), so that a request that began
+  before a clear or the end of a private session is not saved or remembered after it, and one that began while the switch was off, or that ran while it was turned off, is not saved (the five exchanges that Beekeeper keeps in
+  memory for follow-ups hold it all the same: they are no history, and are forgotten when Beekeeper quits). The conversations are worked out in the page from the whole list (200) and only
   then searched and filtered, and a delete of a conversation sends the names of all of its requests as they were drawn (the id of a conversation is a name for the page, and is never sent); what the main process is
   sent are names and never words, and the words of a search are never sent at all. The words that matched are marked as pieces of the text that React puts in as text (`markWords`: no `innerHTML`, no pattern made of the
-  words of the user; a test puts `<img onerror>` in a request). What is limited: an answer that is still being written when the row of its request is deleted sets the last answer when it ends; and what a backup or a
+  words of the user; a test puts `<img onerror>` in a request). What is limited: what a backup or a
   synchronisation already copied of `history.json` is not reached. Not run on Windows (see ME-03 and ME-09 in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
@@ -207,8 +223,8 @@ architecture is built around "renderers cannot do anything the main process has 
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
   the window closes it). The text of the window is made in the main process from a review of the one frozen copy of the workflow (`reviewWorkflow`: what each
   step does is what the plan of its tool says, never what the workflow says of itself, and a summary that does not fit its line is a step that is not run), and
-  everything that a workflow, a page or a model wrote is on lines that begin with `| ` (nothing hidden, no tab, a line break of the writer on a line of its own,
-  lines of at most 64 characters, broken by character), so that a value cannot forge a heading or the line that asks to run. Nothing is cut: a review is shown over
+  everything that a workflow, a page or a model wrote is on lines that begin with `| ` (nothing that no reader sees, as the gate says it, so that what it keeps by its effect, such as the half-space of Persian, stays; no tab; a line break of the writer on a line of its own,
+  lines of at most 64 characters, broken by character; and a text that its lines show as another, because it has a tab or a line that begins or ends with a blank, is written out once more after them, between quotes), so that a value cannot forge a heading or the line that asks to run, and two texts that the step is given as two are two windows. Nothing is cut: a review is shown over
   as many pages as it takes (16 lines each), and one that would take more than twelve is not confirmed, and so is not run or kept. After the last page, in the
   same turn and with nothing to wait for, the mode, the generation of the store and the digest of the workflow are compared with what was shown, and the
   approval is issued, redeemed and handed to the manager, which holds the one slot (`WorkflowService.run`): a workflow that was deleted or cleared, a private
@@ -217,7 +233,8 @@ architecture is built around "renderers cannot do anything the main process has 
   main process from what the store holds now (the name of the workflow on a line of data, the number of workflows or of records), nothing is asked for a list that is not the one that the page saw or
   when there is nothing to do, and the store makes the change only if that revision is still its own when its turn comes, so that a list that changed while the window was open is not changed (the
   answer is `changed`). A repair, and a delete of all of a file that has records that could not be read, keep a copy of the file as it is first (`<name>.<time>-<n>.bak`, never over another), a damaged
-  file is put aside (`.old`) and never deleted, and a delete of one workflow is refused while records could not be read (`needs-repair`: it would lose them). They are made with the switch off as
+  file is put aside (`.old`) and never deleted: it is moved in one step under a name that no file has, and nothing is removed by the name that it had, so that a file that came in its place meanwhile is not lost (it keeps its
+  place, or is given it back, or stays under the `.old` name when a third file has taken it). A delete of one workflow is refused while records could not be read (`needs-repair`: it would lose them). They are made with the switch off as
   well, for what the user kept is theirs to delete, and never in a private session. Every step passes the same gate as any task's step, under the
   ceiling of its workflow; the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
@@ -668,7 +685,9 @@ architecture is built around "renderers cannot do anything the main process has 
   memories that a planner is given) has a private key, a key of a known
   shape (AWS, GitHub, Slack, Stripe, OpenAI, Google, a JWT), a bearer token, a password in an address, a value after the
   name of a password or a key ("password: ...", "api_key=...", "the password is hunter2", whatever its length, to the closing
-  quote when it is in quotes, and to the end of the line for the words of a recovery phrase), the number of a card that
+  quote when it is in quotes, and to the end of the line for the words of a recovery phrase; a bracket that opens a value is part of
+  it, and only a value that is a label of what was hidden, or a word that says that none is there such as `[REDACTED]` or `required`, is left as it is), the credential of
+  an `Authorization` header (in quotes too, as a member of a JSON text is), the number of a card that
   passes its check and begins as a card's does, an IBAN that passes its check, a Social Security number and an Aadhaar
   number replaced by a label such as `[card number hidden]`. The scan for orders reads the text as it was, so a value that
   is part of an order is still found; the hiding comes before the text is cut, so a number that stands across the cut is
@@ -688,8 +707,13 @@ architecture is built around "renderers cannot do anything the main process has 
   once, EVERY address that it has must be one of the public internet (the blocks of IPv4 that are not, and of IPv6 only 2000::/3
   less the blocks for documentation, protocols and tests, an IPv4 address inside a mapped, NAT64 or 6to4 one being held to the
   rules of IPv4) and lie on none of the networks that the adapters of this PC are on (the printer of a home network has a number
-  of the same /64 as the PC, though it looks public), and the connection goes to the address that was checked, with the name
+  of the same /64 as the PC, though it looks public), and the connection goes to an address that was checked, with the name
   kept for the certificate and the Host line, so that a name that changes its answer in between (DNS rebinding) leads nowhere.
+  The addresses of a name are tried one after another when one of them leads nowhere (a route of IPv6 that is broken is no reason for a
+  site that has an address of IPv4 not to be read): the two kinds take turns, at most four are tried, each of them is one of those that were
+  checked, every connection verifies the certificate for the name of the site, an address that is not the last one has 3 seconds to
+  answer, all of it is inside the 10 seconds, and once an answer has begun the page is read from it or not at all. A stop that comes as the
+  look-up ends is not lost: no connection is made for it.
   What Beekeeper cannot know is how Windows routes a number that looks public and is on none of those networks (a service of a
   company that is reached over a VPN, on numbers of the public internet, with a certificate for its name): it is read when the
   user approved the address, which the question shows whole, and that approval is the last line (c-sec review of AG-03, alert 1). It sends no cookie, no sign-in, no
@@ -699,14 +723,23 @@ architecture is built around "renderers cannot do anything the main process has 
   question waits ends it; read-only mode and suggest-only mode are held again after the answer (by the gate), and not in the few
   seconds of the look-up and the connection that follow, as for every step that is under way (a stop ends them). Once what the user
   asked Beekeeper to remember was given to a model of the request, no step that sends an address is done (`memory-given`): the
-  address could carry it. The mark is made when the turn of a model that was given the memories is over: a bee that runs beside the
+  address could carry it. The mark is made at the moment that a model is given the memories (the `memory` event of the run, `TaskTree.markMemoryGiven`),
+  and not when its turn is over: a model that failed after it, a fallback that answers without them and a bee that is still being answered
+  while another asks for a step were all given them. A bee that runs beside the
   Memory Bee has no way to get what it says (a part is given the answers of earlier bees only), and every step that begins after it
   is dropped. The words are what a reader would see (`htmlToText`: scripts, styles, frames, drawings, objects, canvases and
   templates are dropped, with the templates, drawings, objects and canvases that are in one inside it as a browser has them, and a
   slash before the `>` means nothing but in a drawing or a formula, so that `<script src="a.js" />` has the rest of the page in it
   and `<div hidden/>` hides what follows; comments, hidden elements and tooltips are not given to the model and are only checked for
-  orders; the markup is read once, forwards, and the markup that ends inside a tag is not words, so that no page costs more than its
-  length), they come in a block of the web, and a finding taints the request. A style sheet is not read: what it hides is shown. A page is
+  orders, and so is what a browser does not show though nothing hides it: a dialog that is not open, the body of a details that is not
+  open (its summary is shown), the suggestions of a field, the brackets of a ruby, the fallback of a video or a sound and the words for a
+  browser with no frames; an element stays hidden until its own end tag, whatever is opened in it, though only 512 open elements are kept: the end tags of those that were not
+  kept are counted by name and end them first; a box of text is read to its own end tag as text, with its character references and none of its tags; the markup is read once, forwards,
+  and the markup that ends inside a tag is not words, so that no page costs more than its
+  length), the title and the words of a picture are cut to 200 characters after what they hold was hidden (the switch of Guardian, `guardian.hideSecrets`, is asked as the page is read), so that a number that stands across the
+  cut is not left as a piece that no longer looks like one, they come in a block of the web, and a finding taints the request. The letters of a page are read from a byte
+  order mark first (a PowerShell that writes UTF-16 puts one), then from the header, then, for a page of HTML only, from a `<meta>` among its first 1024 bytes that is not in a comment, a script, a style, a title,
+  a box of text or the value of an attribute; a page of JSON or of text is never read for a tag, and UTF-8 is the last. A style sheet is not read: what it hides is shown. A page is
   never run, saved or shown as it is. This does not keep a page from telling the model what to do: the gate does, as for any text
   that is read.
 - **What runs on this PC has a permission of its own.** The look of a task at the programs that run, the startup items, the
@@ -732,7 +765,10 @@ architecture is built around "renderers cannot do anything the main process has 
   are refused again before the script is started, whoever asks; the desktop shell (File Explorer) is among them, though a command may be told to close it: a program that
   the doctor picked by a figure is not a program that you named. The audit log says what kind of step
   it was in fixed words and never names the program. What was found is kept in memory for the task and forgotten when it ends, when the doctor is switched off and
-  when Beekeeper ends.
+  when Beekeeper ends. **A task that goes on does not give it to a model again** (c-sec 211358 F1): what a check or a fix told the planner is not kept for longer than its offers (half an hour, and until the
+  doctor is switched off), and before every request to a model the conversation is cleared of what is over, with what the model said or asked after it and the arguments of the calls it made after it (the words
+  of the user, and how each step ended, stay, so that a "no" is still a "no" and nothing is done twice). A bee's report that was made from it carries the same limit: it is cleared where it was given, and is
+  not passed to another bee after it. What this does not reach: what the model of a cloud provider was already sent is with that provider, and the answer and the cards of the task stay with the finished task as above.
 - **The check of the network says words and numbers, and sends nothing.** `resources/scripts/doctor-network.ps1` reads what Windows already knows (the network interfaces of
   .NET, the answer of the network list manager that Windows keeps for its own icon, and the proxy values of the user in the registry) and, told `-Probe 0` (what it is told, unless the
   user switched the internet checks on), sends no packet and no request. It takes no argument but that one (a number that is 0 or 1; anything else is refused), and what it prints is a
@@ -745,7 +781,7 @@ architecture is built around "renderers cannot do anything the main process has 
   are under way); the check of the network never makes them, whatever the switch says, and the service judges a reading by none of what it says of the internet when it was not asked for
   it (a reply that has the findings of the checks when `-Probe 0` was given is no reading). `test_internet` is a look at this PC for Guardian (`system.inspect`, the same kind and the same
   permission as the check of the network, whose findings it includes: "Never" refuses it and "Ask" asks, once for the task; c-adv F1, which found it under `info.lookup`, a gate with no permission to look at the PC), has no argument, and is the Queen's
-  alone: the Doctor Bee, which may not use the internet, is not given it. Nothing of the task goes to the internet (the words that are asked are fixed, and are said in the question), so the internet itself is the user's switch and not a second question. The helper asks the router of this PC (a ping, four times: it never leaves the network of the user), the name of
+  alone: the Doctor Bee, which may not use the internet, is not given it. **And only for a request about the connection** (c-sec 170311 F1): the tool is there only while what the user said to the request (the request, a change of it or an answer, never a note that a model wrote) is about the internet, the Wi-Fi or the network, or while the user runs a saved workflow, which they approved as a whole; a model that is asked about anything else cannot call it, whatever it read, and whether the permission was given before does not matter. Nothing of the task goes to the internet (the words that are asked are fixed, and are said in the question when one is asked: a task that was allowed to look at the PC already, or Guardian set to Always, is not asked again), so the internet itself is the user's switch and not a second question. The helper asks the router of this PC (a ping, four times: it never leaves the network of the user), the name of
   `www.msftconnecttest.com` through the resolver of the PC, and, only when the name was found, `GET http://www.msftconnecttest.com/connecttest.txt`: the address is written in the
   script and is no parameter (the functions that make the checks take it as a parameter of their own so that the tests can ask a server of the machine, and only the script calls them,
   with its constants, which a test holds to the one address). The request follows no redirect, sends no credentials, no cookie and no referrer, announces itself as "Beekeeper PC doctor
@@ -812,6 +848,24 @@ architecture is built around "renderers cannot do anything the main process has 
   in the table it says only what kind of code it is and that anything more is from general knowledge and a guess for this PC. It opens no file, key, process, log or connection, runs no helper and starts nothing; it is a step of
   the plan of kind `info.query` (risk observe, no capability, so nothing is asked) with fixed words for the audit log ("Explain a Windows error code") that say nothing of the code, and it is the Queen's alone
   (`explain_error` is in `QUEEN_ONLY_TOOLS`, so no bee has it). What it says to try first is advice in words: nothing is run for it, and a check or a fix that it names is a step of its own, which is asked as any step is.
+- **The check of the services asks a closed table of services by name and no other, never uses WMI, and tells no service that is not in the table.** `resources/scripts/doctor-services.ps1` asks about the
+  thirty-two services of Windows that are in `src/shared/hive/doctor/services.ts` (held equal to the table that the script has by a test), each by its short name with `Get-Service -Name`, which asks the Service
+  Control Manager about that one service: nothing is enumerated, so a service of another maker is not read, counted or named, and a name that is not in the table is told as no service. **WMI is not used**, because
+  asking WMI starts the WMI service when it is stopped and enabled, and a diagnosis must not change what it looks at; a test holds the helper free of every WMI and CIM call, of everything that starts, stops or changes a
+  service, and of every write. How a service is set to start (automatic, delayed, manual or Disabled) and which services it needs directly (`DependOnService`; a group of services is not judged) are read from the key of
+  the service in the registry (`HKLM\SYSTEM\CurrentControlSet\Services\<name>`, opened for reading only; a value that is not as expected is `unknown` and never one of the others). It never reads the command of a
+  service (`ImagePath`), the account that it runs as (`ObjectName`) or its description, and prints no name that Windows gave: what it prints is a name of the table, a word of a closed list for each state and start,
+  numbers, and days as numbers. The schema that holds the reply has no field that could carry anything else, and a reply that no script that is right could write (a name that is not in the table, a service twice, a state
+  or an id that is not in the closed lists, a day that is not a day, more days than records, records of an id that are more than the log gave, or a reply that does not account for every service of the table and every id
+  of the log without saying that it was not read in full) is no reading. For the log it makes one `Get-WinEvent` query for each of eight ids that the Service Control Manager writes (7000, 7001, 7009, 7011, 7023, 7024, 7031,
+  7034), at the levels critical, error and warning, for the last 7 days, the newest 1000 of each id, with the deadline and the partial results of the check of the system log (an id that is not reached is named as one, never
+  taken for nothing, and what was read of the others stands). **A record names its service by a value that is only matched**, to the short names and the display names of the table (read from this PC, never printed); a
+  record that matches none of them, or a name that two of them have, is counted as a record of no service and never as the service of another maker, and what the user is told is "Windows recorded N reports ...": the
+  log is evidence of what was recorded and never proof of what is failing now. The tool `check_services` takes one optional word of a closed list (all, updates, network, sound, printing, security, system, devices), so
+  nothing that a model writes names a service, a key or a log. It is the same step kind (`system.inspect`) and permission as the other looks of the doctor, with fixed words for the audit log, and the Queen's alone
+  (`check_services` is in `QUEEN_ONLY_TOOLS`); nothing is offered, because the doctor starts, stops and changes no service, and nothing is sent. **What this does not promise:** the deadline cannot interrupt a
+  `Get-WinEvent` that blocks (the time limit of the runner is the last wall); a record that anyone who may write to the System log wrote under the name of a service of the table would be told as a record of that service;
+  which value of each record holds the name has been taken from the public descriptions of the records and has not been checked on Windows; and a service is told as it was at the look.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -1111,7 +1165,7 @@ architecture is built around "renderers cannot do anything the main process has 
   holds it back: the port asks the last word of the service as it asks the one of the Queen's `open_file`. Nothing here has been run on Windows.
 - **Everyday tools (HiveTools): sorting the files of a folder.** It is off until you turn on its own switch (Settings > Tools > Organize files and folders; the switch of the search
   does not turn it on). One engine (`src/main/hive/tools/files/changes/engine.ts`) makes the plan, applies it and undoes it, and everything that moves a file goes through it
-  (the bar's "organize my downloads" today; the tools of a task will), so that no way in can leave a rule out. Only the folders that you keep your documents in, never a place that
+  (the bar's "organize my downloads", and the tools of a task, below), so that no way in can leave a rule out. Only the folders that you keep your documents in, never a place that
   Guardian protects (looked at by its name and by where it really is, so that a link cannot give it a second name) and never a drive that is not of this PC. Only the files that are
   directly in the folder (what is in a folder was put there on purpose); never a link, a file that Windows keeps out of sight (the hidden or system attribute, a dot or `~$` at the
   start), a file that is only in the cloud (reading it would download it), one with more than one name, one that is still being downloaded or changed in the last minute, or one
@@ -1148,7 +1202,20 @@ architecture is built around "renderers cannot do anything the main process has 
   and it does not read the contents of a file; nor can it make the look at a folder and the move into it one act (a folder that is replaced in the few milliseconds between the two is not caught: the
   move is by its path). **The rules for Downloads** are at most twenty, each a folder and the extensions or the words that send a file to it; they are settings that only the page
   of settings writes (a patch is checked by the same schema as the page, and the IPC contract has no new channel), a model has no tool to read or change them, they are used only for the Downloads folder and
-  only for "organize my downloads" (by the rules, or when you say nothing about how and have written some), and a stored rule that is not valid resets the Tools section and no other. Nothing here has been run on Windows.
+  only for "organize my downloads" and the task tool's strategy "rules" (by the rules, or, for the bar, when you say nothing about how and have written some; a plan by rules for another folder, or with no rule, is refused), and a stored rule that is not valid resets the Tools section and no other. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): a task that sorts or renames files.** The Queen has three tools over the engine of sorting and renaming (`src/main/hive/tools/files/changeTools.ts`): `plan_organize_files` (a folder of the four and one of the
+  four ways of sorting), `plan_rename_files` (a folder, which files, and the closed set of steps) and `apply_file_plan` (a plan id and nothing else). They are not a second way to change files: each is a hidden command module that calls
+  the one service that the bar ends in, so the switch, Guardian's permission, read-only mode, the stop, the plan that is kept ten minutes and used once, the record and the audit line are the same ones, and
+  their arguments are strict schemas (an unknown key is refused; the folder is one of four words, never a path; the steps are the ones of `RenameRequestSchema`, which the engine checks again). The two that plan change nothing: Guardian is asked
+  for `file.list` (the permission to read files), with a question and an audit line that are fixed words (the audit log has "Plan the sorting of a folder", never a name), and what a model is given of the plan is the number of files, the
+  folders, the first names in code spans, what is left, and the plan id, at most 3,000 characters. **`apply_file_plan` is the step that asks the user** (`file.move`, a step of high risk, which Guardian asks about at every level
+  and for every rule of a program, and refuses in read-only mode and at the level "suggest only"): its question is written from the plan that was kept (`taskQuestionWords`: the folder, how many files into how many folders with the names of the first eight,
+  or how many files are renamed and the first eight old and new names, every name whole, with what cannot be seen shown as its code), and from nothing that the model said, so the model cannot ask for one
+  thing and have another done. A plan belongs to the task that made it (the id and the task together; another task, or a plan that was used or is older than ten minutes, is "no such plan" and is not told apart),
+  and it is claimed once: the plan is looked at when the question is made (`peek`, which takes nothing out) and used when the answer comes, so that a no leaves it, to be answered again or to lapse. Only the Queen has them: they are in no kit of
+  a bee (`QUEEN_ONLY_TOOLS` in `src/shared/hive/agents/kits.ts`, which the kit tests hold), and the family's `visible()` is asked at every look-up of a tool, so that the switch turned off takes them from a task that is running at its next call
+  (and the service asks the switch again when the plan is made and right before each file). **What it does not do:** it has no tool for the undo (it is only for the user: "undo the sorting"), no way to choose a path, an extension or a program, no way to change a plan, and
+  nothing that sorts as it goes; and what the plan says in words is trusted to the same degree as the bar's own preview: a task is told the names of the files of a folder that it was allowed to look at, as for the search. Nothing here has been run on Windows.
 - **Everyday tools (HiveTools): renaming many files.** It is the same engine and the same switch as sorting (Settings > Tools > Organize files and folders), so everything that holds for the files of a sorting holds
   here: the folder is one of the user's four, never a place that Guardian protects, on a drive of this PC, looked at again (where it really is, and that it is not protected) right before each file is renamed; a file is
   renamed only if it is still the file that was looked at; the record that lets it be undone and the line of the audit log (numbers and the name of the folder, never a file name) are written before the first rename and
@@ -1162,11 +1229,13 @@ architecture is built around "renderers cannot do anything the main process has 
   program or a script of a document. **Nothing is replaced and nothing is taken**: a name that another thing of the folder has, in any case, is not given, even when that thing is renamed as well (which of them came first would
   matter, so there are no swaps and no chains and no temporary names, but for one case below), and of two files that come to one name the first in the order of the names keeps it; the call that moves is the one that never replaces. A file that is
   only given the letters of its name in another case is its own new place (found under both names, which the engine knows by its identity), and the undo of it asks the folder how the name is spelled before it renames it back,
-  since finding the file cannot say whether it was renamed. That is the one case where a file goes by a name that is not its own: when Windows answers the call that never replaces (no flag at all) as a name that is
-  taken (183, 80) or with no access (5), which is how a rename onto the same name in other letters is said to be answered on a path in its long form, the file goes to a name of its own in its folder (`.beekeeper-case-`
-  and eight random hex digits: a dot, so that nothing of this engine takes it up) and from there to the new letters, each call with no flag, so that nothing is replaced or copied; the last word (read-only mode, the stop) is
-  asked before each call that takes the file on, and when the second call is not made, for whatever reason, the file is put back under the name that it had, which no last word holds back, so that it is left under the
-  name of the wait only if the PC fails between the two calls (the record is written after the move, and the undo does not look for that name). The undo of a renaming does not follow a record that says something else than the engine wrote: both names must be names of the changed folder, a name that
+  or takes a file that was changed since for one that is back already, since finding the file cannot say whether it was renamed. That is the one case where a file goes by a name that is not its own: when Windows answers the call that never replaces (no flag at all) as a name that is
+  taken (183, 80) or with no access (5), which is how a rename onto the same name in other letters is said to be answered on a path in its long form, the file goes to a name of its own in its folder (`.beekeeper-case-`,
+  eight hex digits made from where the file is, and its ending: a dot, so that nothing of this engine takes it up) and from there to the new letters, each call with no flag, so that nothing is replaced or copied; the last word
+  (read-only mode, the stop) is asked before each call that takes the file on, and when the second call is not made, for whatever reason, the file is put back under the name that it had, which no last word holds back, and which is tried
+  again after a moment when a program has the file. When the way back cannot be made either, the file is left under the name of the wait and the engine says so: the move stays in the record as one that may have been made, the card says
+  where the file is, and "undo" puts it back. Because the name comes from the file's place and not from chance, the undo finds it there after a failure of the PC between the two calls as well, and takes only the very file (by its
+  identity), only to a place that is free. The undo of a renaming does not follow a record that says something else than the engine wrote: both names must be names of the changed folder, a name that
   Windows would refuse is not followed, and no folder is taken away for it. What the bar shows is the steps (the user's words in code spans), and the old and the new name of the first twelve files, whole and in code
   spans, with what cannot be seen written as its code; the first card has no name of a file, which is what the history keeps. A request that begins with "rename", is about many files and cannot be read is answered by the
   bar itself with what was not understood, so that its words are not given to a model. **What it does not do** is what sorting does not (no watching, no other drive, no contents), and it makes no check that a program is
@@ -1373,7 +1442,7 @@ architecture is built around "renderers cannot do anything the main process has 
   session ends). A task that is not private is what its card in the bar shows: the request cut to 300 characters, the newest 100 steps with the line that each wrote (which can hold words of the
   request or of what a tool touched, such as a file name or a search), the bees and what they used; not what a model said with its tool calls, the question that the task asked (a step that asked one is told
   as "Asked you a question", for its line holds the question), the answer or the detail of a step. The projection is explicit because the schemas of the router (`out<T>()`) only type what is returned and do not
-  check it. `hive:activity`, `hive:clearActivity`, `hive:kept` (a number, for the words of "Clear history" in Settings > Privacy, which is not sent the tasks) and the event `hive:activityChanged` are for the
+  check it. `hive:activity`, `hive:clearActivity`, `hive:kept` (two numbers, how many tasks are in the record and how many ended tasks the page lists, for the words and the button of "Clear history" in Settings > Privacy, which is not sent the tasks) and the event `hive:activityChanged` are for the
   Settings window alone (the bar, which steers a task, is not given them, and Settings is not given `hive:control`, `hive:amend`, `hive:answer` or `hive:tasks`). The monitor
   (`src/main/hive/monitor/monitor.ts`) sends only while the Settings window is loaded, at most four times a second and always the newest snapshot, each with a number that grows so that the page drops one
   that comes late; the preload does not keep what comes before the page of the Hive listens (`keepsBacklog`), since the page asks for the picture when it opens and an older one may hold what has been made
@@ -1384,7 +1453,8 @@ architecture is built around "renderers cannot do anything the main process has 
   `WorkflowHistory` does for its runs; a change that was told and cannot be said to be either is counted as one). The manager does not offer a private task for a record, and a run of a workflow is never
   recorded. Turning the switch off stops new records and does not erase those that are kept. "Clear the record" and "Clear history" (Settings > Privacy and the history of the bar) erase them, let go of the
   tasks that ended that the bar and the page list (`TaskManager.forgetFinished`, with what was kept of them for the draft of a workflow), and are never refused (the conversation history is cleared first, and
-  when it cannot be, nothing of the Hive is). What the counts are: the meter's own count of each attempt, by the Queen's planner and by each bee, added to a picodollar as the meter adds (so they equal what
+  when it cannot be, nothing of the Hive is, but for one case: when the rows were deleted and only the copy that the end of the program leaves could not be, the tasks are let go of too, as the rows are, and the
+  error is told). Both buttons stay on as long as a task that ended is listed, even when nothing was recorded (the switch was off), as that is the text of a request that a button must be able to erase. What the counts are: the meter's own count of each attempt, by the Queen's planner and by each bee, added to a picodollar as the meter adds (so they equal what
   Settings > AI says); the checks of Guardian Bee are not attributed to a task, and a cost is an estimate at the prices that the user entered. What it does not do: the times are how long a task or a part took and
   not how long it was busy, a page that is left open shows what it was told last, and the Settings window holds the live view in memory for as long as its page is open.
 - **A bee that the user makes is a record, and what it may do is made from its tools in code, never from its words (AG-14).** `src/shared/hive/agents/custom.ts` holds the whole of it. A bee is one entry of
@@ -1393,7 +1463,7 @@ architecture is built around "renderers cannot do anything the main process has 
   control character), kits from a closed list of nine (`CUSTOM_KITS`: not the kits that close, erase or switch the PC off, not the screen, the memory, the doctor or the developer) and at most eight steps.
   There is no field for a ceiling, a permission, a network, a mode or a budget, and the schema is strict, so there is none to forge: `compileCustomBee` makes the role from the record alone, the ceiling is the
   highest risk of the kinds of step that its kits may ask, its permissions are the ones that those kinds need, it goes on the internet when a kit can carry words out, its mode is the quick one and its budget is
-  made from its steps (two tool calls and 45 seconds for each, three minutes at most). The words of the user can therefore only narrow what the bee does: the rules that every bee has come first in its prompt (`agentPrompt`),
+  made from its steps (one tool call and 45 seconds for each, three minutes at most: a model may ask for several tools in one turn, so the calls are what is counted). The words of the user can therefore only narrow what the bee does: the rules that every bee has come first in its prompt (`agentPrompt`),
   its toolbox is the tools of its kits and nothing else, and the gate holds it to the limits of its kits for every step whatever those words say (`AgentLimits`, as for the built-in bees). **The wall of
   the built-in bees holds on the kits:** a bee that reads what is on this PC (`READER_KITS`: `local-info`, which reads the system, the battery and the names of files, and the notes and the timers, whose
   tools tell the bee the note that it deleted and the label of the timer that it cancelled) never has a kit that can carry words out of it (`EGRESS_KITS`): the weather and the dictionary, a page of the web,

@@ -237,6 +237,70 @@ describe('the task that runs, right now', () => {
     h.stop();
   });
 
+  // c-ui F1, F3, F4: a name of 24 letters, a model of 100 characters and the focus of the keyboard. No layout is drawn here, so the classes that keep them in their cells, and the colour that has the contrast, are what is held.
+  describe('long words and the focus of the keyboard', () => {
+    const LONG_NAME = `Zq7${'x'.repeat(21)}`;
+    const LONG_MODEL = `gpt-${'x'.repeat(96)}`;
+    const longTask = () =>
+      live('task-1', {
+        model: LONG_MODEL,
+        agents: [
+          {
+            id: 'bk3j9x-1',
+            role: 'bk3j9x',
+            name: `${LONG_NAME} (custom bee)`,
+            state: 'working',
+            startedAt: 1_060_000,
+            steps: 1,
+          },
+        ],
+        steps: [],
+        stepCount: 0,
+      });
+
+    it('keeps the name of a bee in its cell: it breaks where it must, and the mark and the next cell stay where they are', async () => {
+      const h = await open(snap({ tasks: [longTask()] }));
+      const cell = await screen.findByRole('button', { name: new RegExp(`^${LONG_NAME}`) });
+      const name = within(cell).getByText(`${LONG_NAME} (custom bee)`);
+      expect(name.className).toContain('min-w-0');
+      expect(name.className).toContain('[overflow-wrap:anywhere]');
+      // The row of the name may be narrower than the name, the cell and its place in the grid too.
+      expect(name.parentElement?.className).toContain('min-w-0');
+      expect(cell.className).toContain('min-w-0');
+      expect(cell.parentElement?.className).toContain('min-w-0');
+      // The mark is not made smaller by a name that is long.
+      expect(name.previousElementSibling?.className).toContain('shrink-0');
+      h.stop();
+    });
+
+    it('keeps the model of the task in the card: an identifier with no break in it is broken where it must', async () => {
+      const h = await open(snap({ tasks: [longTask()] }));
+      const model = await screen.findByText(`Model: ${LONG_MODEL}`);
+      expect(model.className).toContain('min-w-0');
+      expect(model.className).toContain('[overflow-wrap:anywhere]');
+      h.stop();
+    });
+
+    it('breaks the name of a role in the table of the history as well', async () => {
+      const recent = records();
+      const h = await open(snap({ recent, roles: statsOf(recent), kept: recent.length }));
+      const rows = await screen.findAllByRole('rowheader');
+      expect(rows.length).toBeGreaterThan(0);
+      for (const row of rows) expect(row.className).toContain('[overflow-wrap:anywhere]');
+      h.stop();
+    });
+
+    it('draws the focus of a cell in the colour that is made for it, which has contrast in both themes, and not in the accent colour', async () => {
+      const h = await open(snap({ tasks: [longTask()] }));
+      const hive = await screen.findByRole('list', { name: 'Agents of this task' });
+      for (const cell of within(hive).getAllByRole('button')) {
+        expect(cell.className).toContain('focus-visible:outline-[color:var(--bk-focus)]');
+        expect(cell.className).not.toContain('outline-accent');
+      }
+      h.stop();
+    });
+  });
+
   it('shows what the task asked of its models, and how long it has gone on, in words that need no clock', async () => {
     const h = await open(snap({ tasks: [live('task-1')] }));
     expect(
@@ -606,7 +670,7 @@ describe('the notices about what is kept', () => {
   it('says that the record is off while the history is, and that tasks still show while they run', async () => {
     const h = await open(snap({ recording: false }));
     expect(await screen.findByText(/The record of how tasks went is off/)).toBeInTheDocument();
-    expect(screen.getByText(/Save conversation history/)).toBeInTheDocument();
+    expect(screen.getByText(/off while “Save conversation history” is off/)).toBeInTheDocument();
     h.stop();
   });
 
@@ -627,6 +691,18 @@ describe('the notices about what is kept', () => {
 });
 
 describe('how the tasks of this session went', () => {
+  // c-ui F5: the footer said that saving the history turns the record off, and it is turning it off that stops it.
+  it('says in the right direction what the switch of Privacy does to the record', async () => {
+    const h = await open(snap({ recent: records() }));
+    expect(
+      await screen.findByText(
+        /Turning off “Save conversation history” in Privacy stops new records, and a private session keeps none/,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/Saving conversation history in Privacy turns it off/)).toBeNull();
+    h.stop();
+  });
+
   it('says what each role did: how many, how well, how long, how much it took and cost', async () => {
     const h = await open(snap({ recent: records() }));
     const table = await screen.findByRole('table', {
@@ -785,6 +861,30 @@ describe('how the tasks of this session went', () => {
     const h = await open(snap());
     await screen.findByText('Nothing recorded yet');
     expect(screen.getByRole('button', { name: 'Clear the record' })).toBeDisabled();
+    h.stop();
+  });
+
+  it('has nothing to clear when only the task that runs is listed and nothing is kept: a task that runs is not forgotten by a clear', async () => {
+    const h = await open(snap({ tasks: [live('task-1')] }));
+    await screen.findByText('Nothing recorded yet');
+    expect(screen.getByRole('button', { name: 'Clear the record' })).toBeDisabled();
+    h.stop();
+  });
+
+  it('can forget the tasks that ended when no record was made of them (the history is off): the button is not disabled for that, and the clear is asked', async () => {
+    const user = userEvent.setup();
+    const ended = live('task-z', { state: 'succeeded', endedAt: 1_100_000 });
+    const h = await open(snap({ tasks: [ended], recording: false, kept: 0 }), {
+      'hive:clearActivity': () => snap(),
+    });
+    await screen.findByText('Nothing recorded yet');
+    const button = screen.getByRole('button', { name: 'Clear the record' });
+    expect(button).toBeEnabled();
+
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+
+    await waitFor(() => expect(h.inputsOf('hive:clearActivity')).toHaveLength(1));
     h.stop();
   });
 });

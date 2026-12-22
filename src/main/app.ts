@@ -61,6 +61,7 @@ import { registerGuardianHandlers } from './guardian/handlers';
 import { createApprovalPresenter, declineWhenBarHides } from './guardian/approvalPresenter';
 import { createConfirmationApprovals } from './guardian/approvals';
 import { Guardian } from './guardian/gate';
+import { hideSensitive } from './guardian/mask';
 import { wirePrivateSession } from './guardian/privateEffects';
 import { PrivateSession } from './guardian/privateSession';
 import { protectedPaths } from './guardian/protectedPaths';
@@ -380,8 +381,17 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => UsageFileSchema.parse(raw),
     logger,
   });
+  // What was counted while a program held `usage.json`, and could not be written to it, is kept here as well, so that the end of the program does not lose it and the next start counts it. Nothing is made
+  // on the disk until a count could not be written.
+  const usageLeftover = new JsonStore<UsageFile>({
+    filePath: join(paths.userData, 'usage.unsaved.json'),
+    defaults: emptyUsageFile,
+    parse: (raw) => UsageFileSchema.parse(raw),
+    logger,
+  });
   const usageMeter = new UsageMeter({
     store: usageStore,
+    leftover: usageLeftover,
     limitUsd: () => settings.get().ai.monthlyLimitUsd,
     logger,
   });
@@ -414,7 +424,7 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     changed: () => windows.send('settings', 'learned:changed', null),
     // The Queen is made below: what her toolbox knows is asked when a task ends.
-    toolNames: () => queen?.toolbox.names() ?? [],
+    toolNames: () => queen?.toolbox.registered() ?? [],
     // The browser that the user opens most is suggested as a memory, which the memory keeps under its own rules when the user presses the button (ME-07).
     browser: browserMemoryOf({ memory, readOnly: () => settings.get().guardian.readOnly }),
     // The pointing out in the bar that something was noticed about how apps are opened (ME-14): its own switch, off until the user turns it on; never in read-only mode nor while a task runs; and
@@ -422,6 +432,7 @@ export function bootstrap(mainDir: string): AppContext {
     suggestions: {
       enabled: () => settings.get().memory.suggestions,
       readOnly: () => settings.get().guardian.readOnly,
+      isPrivate: () => privateSession.isOn(),
       busy: () => queen?.port.active() ?? false,
       openSettings: () => openers.openSettings('memory'),
       newId: randomUUID,
@@ -437,7 +448,11 @@ export function bootstrap(mainDir: string): AppContext {
       }),
     logger,
   });
-  privateSession.onChange(() => learned.modeChanged());
+  privateSession.onChange(() => {
+    learned.modeChanged();
+    // A card that was drawn in the bar before a private session began is not the user's to answer in it, and one that was drawn in it is gone when it ends.
+    learned.suggest.switched();
+  });
 
   // The workflows (steps that the user kept from a task, which run only when they confirm every step in a window of Windows): off until the user turns them on, kept in a folder of their own. They are made in
   // stages, because the service needs the Queen: what she is given is made here, the service is made over her below, and the channels are answered last. A private session begins and ends, and a switch turns,
@@ -844,6 +859,7 @@ export function bootstrap(mainDir: string): AppContext {
   const pageReader = createWebTools({
     fetcher: createPageFetcher(),
     enabled: () => settings.get().ai.agentReadPages,
+    hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
   });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
@@ -1139,8 +1155,11 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
-    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch.
-    if (next.memory.learn !== previous.memory.learn) learned.modeChanged();
+    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch. The pointing out in the bar needs it: a card that was drawn before it was turned off is not the user's to answer.
+    if (next.memory.learn !== previous.memory.learn) {
+      learned.modeChanged();
+      learned.suggest.switched();
+    }
     // A bee that the user made is not changed while it works (AG-14): a task that has one of the bees that were changed, or taken away, at work is stopped (the settings do not reach a bee that has begun).
     if (JSON.stringify(next.ai.customBees) !== JSON.stringify(previous.ai.customBees)) {
       queen?.manager.revokeBees(changedBees(previous.ai.customBees, next.ai.customBees));
@@ -1149,6 +1168,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.privacy.saveHistory !== previous.privacy.saveHistory) {
       hiveActivity.modeChanged();
       hiveMonitor?.changed();
+      // A request that is under way is not saved to the history across a switch that was turned off and on again (c-sec 024705 F1).
+      assistantService.historySwitched();
     }
     // The switch of the pointing out in the bar (ME-14): what was offered is not what the user turned on, or off.
     if (next.memory.suggestions !== previous.memory.suggestions) learned.suggest.switched();
@@ -1256,6 +1277,7 @@ export function bootstrap(mainDir: string): AppContext {
     notesStore.flushSync();
     timersStore.flushSync();
     usageStore.flushSync();
+    usageLeftover.flushSync();
     workspacesFile.flushSync();
   };
   flushWhenTheSessionEnds({

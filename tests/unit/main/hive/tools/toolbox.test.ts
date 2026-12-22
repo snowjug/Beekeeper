@@ -38,6 +38,15 @@ describe('which tools are offered', () => {
     expect(box.get('click')).toBeUndefined();
   });
 
+  it('knows every tool that it has, offered or not, by `registered`: what a step that was taken is found among, and not what a model may call', () => {
+    const box = new Toolbox([make('open_app'), make('click')], {
+      visible: (tool) => tool.name !== 'click',
+    });
+    expect(box.names()).toEqual(['open_app']);
+    expect(box.registered()).toEqual(['open_app', 'click']);
+    expect(box.get('click')).toBeUndefined();
+  });
+
   it('knows which task is asking, so that what one task unlocked is not offered to the next', () => {
     const unlocked = new Set(['task-1']);
     const box = new Toolbox([make('open_app'), make('click')], {

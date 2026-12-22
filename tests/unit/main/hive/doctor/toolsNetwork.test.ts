@@ -222,8 +222,72 @@ describe('the check of the internet', () => {
     const s = setup();
     s.state.internetChecks = true;
     const enabled = queenFor(s, [[text('Done.'), done]], on);
-    await run(enabled, 'tidy up');
+    await run(enabled, 'no internet');
     expect(toolNames(enabled, 0)).toContain('test_internet');
+  });
+
+  // c-sec 170311 F1: the switch is for when the user says that the internet does not work, so no other request has the tool, however the diagnostics were allowed.
+  it('is not among the tools of a request that is not about the connection, and nothing is asked of the internet, though the switch is on', async () => {
+    for (const request of [
+      'why is the fan loud',
+      'tidy up',
+      'my pc is slow',
+      'i got a blue screen',
+    ]) {
+      const s = setup();
+      s.state.internetChecks = true;
+      const built = queenFor(
+        s,
+        [
+          [call('check_network', {}, 'a'), done],
+          [call('test_internet', {}, 'b'), done],
+          [text('Done.'), done],
+        ],
+        on,
+      );
+      await run(built, request);
+      expect(toolNames(built, 0), request).toContain('check_network');
+      expect(toolNames(built, 0), request).not.toContain('test_internet');
+      expect(toldAfter(built, 2), request).toContain('There is no tool called "test_internet"');
+      expect(s.world.networkCalls, request).toEqual([{ probes: false }]);
+    }
+  });
+
+  // c-cor 041003 F2: a detailed complaint is longer than the router takes, and still asks for the check.
+  it('is among the tools of a detailed request that asks to check the connection', async () => {
+    const s = setup();
+    s.state.internetChecks = true;
+    const built = queenFor(s, [[text('Done.'), done]], on);
+    await run(
+      built,
+      'check my internet connection because it has been dropping repeatedly since this morning and I have already restarted the router twice without seeing any improvement at all',
+    );
+    expect(toolNames(built, 0)).toContain('test_internet');
+  });
+
+  it('is there once the user says, while the request runs, that the internet does not work', async () => {
+    const s = setup();
+    s.state.internetChecks = true;
+    const built = queenFor(
+      s,
+      [
+        [call('check_network', {}, 'a'), done],
+        [call('test_internet', {}, 'b'), done],
+        [text('Done.'), done],
+      ],
+      on,
+    );
+    built.approvals.onAsk = (asked) => {
+      built.queen.manager.amend(
+        built.queen.manager.list()[0]?.id ?? '',
+        'my internet is not working',
+      );
+      asked.answer('approved');
+    };
+    await run(built, 'why is the fan loud');
+    expect(toolNames(built, 0)).not.toContain('test_internet');
+    expect(toolNames(built, 1)).toContain('test_internet');
+    expect(s.world.networkCalls).toEqual([{ probes: false }, { probes: true }]);
   });
 
   it('is not among the tools when the doctor is off, whatever the switch of the internet checks says', async () => {
@@ -254,7 +318,7 @@ describe('the check of the internet', () => {
     const first = toldAfter(built, 1);
     expect(first).toContain('Network check: nothing looks wrong.');
     expect(first).toContain(
-      'Not tested by this check: the internet itself. The tool test_internet tests it.',
+      'Not tested by this check: the internet itself. The tool test_internet tests it, when what the user says is about the connection.',
     );
     expect(first).not.toContain('net.lookup');
     const second = toldAfter(built, 2);

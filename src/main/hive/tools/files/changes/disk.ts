@@ -17,13 +17,13 @@ export interface DiskFlags {
   flags(path: string): Promise<{ hidden: boolean; placeholder: boolean } | null>;
 }
 
-/** The move that never replaces and never copies. `not-found` is that the old place is gone or a folder on the way is; `held` is that the last word (`proceed`) said no and nothing was done. Never rejects. */
+/** The move that never replaces and never copies. `not-found` is that the old place is gone or a folder on the way is; `held` is that the last word (`proceed`) said no and nothing was done; `stranded` is that the file is left under the name that it waits under. Never rejects. */
 export interface DiskMove {
   move(
     from: string,
     to: string,
     proceed?: () => boolean,
-  ): Promise<'moved' | 'exists' | 'not-found' | 'busy' | 'held' | 'failed'>;
+  ): Promise<'moved' | 'exists' | 'not-found' | 'busy' | 'held' | 'failed' | 'stranded'>;
 }
 
 /** The calls of Node's file system that the engine makes, so that a test can say what they answer. */

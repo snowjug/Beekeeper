@@ -396,6 +396,37 @@ function listNotes(query: string | undefined, ctx: RunContext): CommandResult {
   return { cards: [notesCard(ctx, notes, total, query)], speech, pin: true };
 }
 
+/**
+ * What is said when another program has the file of the notes: nothing was deleted, and it is not said that there is
+ * nothing to delete. A file that cannot be read shows no notes, and "you don't have any notes" made from that is false:
+ * the notes are on the disk and come back when the program lets go (c-cor 191447 F2, c-wire 202037 F1).
+ */
+function notesInUse(ctx: RunContext, title: string): CommandResult {
+  return {
+    cards: [
+      statusCard(ctx, {
+        tone: 'error',
+        icon: 'trash',
+        title,
+        detail: 'The file of your notes is in use by another program. Try again in a moment.',
+      }),
+    ],
+    speech: `${title}.`,
+    autoCloseMs: 4000,
+    failed: true,
+  };
+}
+
+/** Runs what deletes notes, and says that the file is in use when another program has it. */
+function whileReadable(ctx: RunContext, title: string, run: () => CommandResult): CommandResult {
+  try {
+    return run();
+  } catch (error) {
+    if (error instanceof StoreLockedError) return notesInUse(ctx, title);
+    throw error;
+  }
+}
+
 function deleteLast(ctx: RunContext): CommandResult {
   const removed = ctx.services.notes.deleteLast();
   if (removed === null) {
@@ -430,6 +461,9 @@ function deleteLast(ctx: RunContext): CommandResult {
 }
 
 function clearNotes(confirmed: boolean, ctx: RunContext): CommandResult {
+  // Before anything is said of what is there: a file that cannot be read shows no notes, so it is asked and not taken
+  // from `list`.
+  ctx.services.notes.assertReadable?.();
   const { total } = ctx.services.notes.list(undefined, 0);
   if (total === 0) {
     return {
@@ -497,9 +531,11 @@ export const notesCommand = defineCommand<NotesSlots>({
       case 'list':
         return listNotes(slots.query, ctx);
       case 'delete-last':
-        return deleteLast(ctx);
+        return whileReadable(ctx, 'Your note was not deleted', () => deleteLast(ctx));
       case 'clear':
-        return clearNotes(slots.confirmed, ctx);
+        return whileReadable(ctx, 'Your notes were not deleted', () =>
+          clearNotes(slots.confirmed, ctx),
+        );
     }
   },
 });

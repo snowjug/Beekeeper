@@ -3,6 +3,7 @@ import { Button } from '@renderer/components/Button';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
 import type { AppPrefView, PrefView } from '@shared/hive/extras/prefs';
 import type { AppKind } from '@shared/hive/extras/usage';
+import { around } from './places';
 
 /** What the page asks to do with a preference, as the channel takes it. */
 export type PreferInput =
@@ -18,18 +19,32 @@ export interface PrefSaid {
   tone: 'success' | 'warning';
 }
 
-/** The id of the line that a request is about. */
+/** The id of the line that a request is about, as the line is called after the request has been made (a browser that is said no to is the line of the browser that was said no to). */
 export function rowOfRequest(request: PreferInput): string {
   switch (request.op) {
     case 'use':
     case 'decline':
       return `app:${request.subject}`;
     case 'forget':
-      return request.id;
+      return request.id === 'browser' ? 'browser:off' : request.id;
     case 'rememberBrowser':
+      return 'browser:suggested';
     case 'declineBrowser':
-      return 'browser';
+      return 'browser:off';
   }
+}
+
+/**
+ * The name of a line, for what is said in it and for the place that the focus is put back on: the id of an app preference, and for a browser the state of the line, since there are two such lines at most (one that
+ * the user said no to, and one that is suggested) and each has its own words, its own buttons and its own place.
+ */
+export function rowOf(pref: PrefView): string {
+  return pref.kind === 'browser' ? `browser:${pref.state}` : pref.id;
+}
+
+/** The names of the lines that are next to a line, the one after it first, as the list has them now: where the focus goes when the line that was acted on is gone. */
+export function neighborsOf(prefs: readonly PrefView[], row: string): string[] {
+  return around(prefs.map(rowOf), row);
 }
 
 /**
@@ -210,8 +225,8 @@ export function PrefsList({
 }: PrefsListProps) {
   const decided = prefs.filter((pref) => pref.state !== 'suggested').length;
   // What was done with a line that is gone (it was forgotten) is said under the heading, where the focus is.
-  const lineKnown = said !== null && prefs.some((pref) => pref.id === said.row);
-  const saidOf = (id: string): PrefSaid | null => (said?.row === id ? said : null);
+  const lineKnown = said !== null && prefs.some((pref) => rowOf(pref) === said.row);
+  const saidOf = (row: string): PrefSaid | null => (said?.row === row ? said : null);
   return (
     <div>
       <h3
@@ -250,8 +265,8 @@ export function PrefsList({
               />
             ) : (
               <li
-                key="browser"
-                data-focus-id="pref:browser"
+                key={rowOf(pref)}
+                data-focus-id={`pref:${rowOf(pref)}`}
                 tabIndex={-1}
                 className="flex flex-col gap-1.5 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]"
               >
@@ -308,7 +323,7 @@ export function PrefsList({
                     </Button>
                   )}
                 </span>
-                <Said said={saidOf(pref.id)} />
+                <Said said={saidOf(rowOf(pref))} />
               </li>
             ),
           )}

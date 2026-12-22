@@ -25,6 +25,7 @@ import {
   type Reading,
   type StartupReading,
 } from '@shared/hive/doctor/readings';
+import type { ServiceTopic } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import {
   judge,
@@ -45,6 +46,7 @@ import type {
   StartupOutcome,
 } from './ports';
 import { ProposalBook, viewOf, type OfferGroup, type Proposal, type Scope } from './proposals';
+import { analyzeServices, withCutLog } from './services';
 import { analyzeStartup } from './startup';
 
 export interface DoctorServiceDeps {
@@ -118,6 +120,12 @@ export interface DoctorService {
    */
   diagnoseEvents(signal: AbortSignal): Promise<DiagnoseResult>;
   /**
+   * Reads the services of Windows that the doctor knows (a closed table: running or not, how each is set to start, which of the others it needs, and what the Service Control Manager wrote of
+   * them in the System log for the last days) and judges that, for one part of Windows or all of them. The log is the past, and evidence and no proof. Nothing is offered, because the doctor
+   * starts, stops and changes no service, and the offers of any scope are left as they are. Nothing is sent to anyone, and a service that is not in the table is not read.
+   */
+  diagnoseServices(topic: ServiceTopic | 'all', signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
    * Reads what starts when the user signs in (the startup lists and the Startup folders) and judges that. For an entry of the user's own list that is on and starts a program of the
    * closed table of programs that are optional, an offer is made to turn it off (the one fix of this kind, for the identity that the reading made of the entry), in a group of its own:
    * a newer check of this kind takes back what the earlier one offered and does not offer again (an entry that is the same keeps its offer and its id), and the offers that a check of the PC
@@ -141,6 +149,11 @@ export interface DoctorService {
   disable(): void;
   /** A fix is under way. */
   busy(): boolean;
+  /**
+   * For what a check found, made when it has found it: what it gives says, when asked, whether that is to be forgotten now (half an hour after it was found, and when the doctor is switched
+   * off), so that whoever was told of it and still holds it, a task that goes on, does not give it to a model again.
+   */
+  readonly forgetting: () => () => boolean;
 }
 
 interface Activity {
@@ -409,6 +422,34 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     }
   }
 
+  async function diagnoseServices(
+    topic: ServiceTopic | 'all',
+    signal: AbortSignal,
+  ): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const reading = await read(
+        'services',
+        (s) => deps.collectors.services(s),
+        activity.controller.signal,
+      );
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      // A reading that could not be made is a gap, and never a quiet list of services.
+      return {
+        ok: true,
+        diagnosis: adviceDiagnosis(
+          reading.status === 'ok' ? { ...reading, data: withCutLog(reading.data) } : reading,
+          (services, book) => analyzeServices({ services, topic, book }),
+        ),
+      };
+    } finally {
+      activity.release();
+    }
+  }
+
   /** What a reading of the startup entries comes to: a list that could not be read in full is a gap, and never a list with nothing to suggest. The offers are the scope's, in a group of their own. */
   const startupDiagnosis = (scope: Scope, reading: Reading<StartupReading>): Diagnosis =>
     adviceDiagnosis(reading, (startup, book) => analyzeStartup({ startup, book }), {
@@ -668,6 +709,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     diagnoseNetwork,
     diagnoseInternet,
     diagnoseEvents,
+    diagnoseServices,
     diagnoseStartup,
     stopInternet: () => {
       const running = [...activities].filter((activity) => activity.kind === 'internet');
@@ -701,5 +743,10 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
         activity.controller.abort(new Error('The doctor was switched off.'));
     },
     busy: () => book.applying,
+    forgetting: () => {
+      const since = generation;
+      const until = deps.now() + THRESHOLDS.offerMs;
+      return () => !deps.enabled() || generation !== since || deps.now() >= until;
+    },
   };
 }

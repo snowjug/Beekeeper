@@ -346,10 +346,15 @@ async function openNamed(
   // The answer to a question is the app that its button names, as the question offered it, and no other. It is not looked for again: the words that its key comes to may rank other apps
   // before it (a key that begins with an article loses it), and it is not replaced by one that is found when it is gone, or when two apps have the key and nothing tells which was pressed.
   if (pick !== undefined) {
-    const named = offeredApps(ctx).filter((app) => app.key === pick);
+    const offered = offeredApps(ctx);
+    const named = offered.filter((app) => app.key === pick);
     const [only] = named;
     if (only === undefined || named.length > 1) return choiceGone(ctx, named.length > 1);
-    return launch(ctx, { app: only, score: 1 }, { remembered, from, counted });
+    return launch(
+      ctx,
+      { app: only, score: 1 },
+      { remembered, from, offered: offered.map((app) => app.key), counted },
+    );
   }
   let matches: AppMatch[] = [];
   let lookupError: unknown;
@@ -388,16 +393,32 @@ async function openNamed(
       // The user's own request is given what they decided: the app that they said to open for these words, without being asked, and else the app that they open most often first. A step of a
       // task is given neither (a model must not learn what the user prefers from what comes back, nor have it done for it).
       const own = ctx.beforeHandoff === undefined;
-      const kept = own ? (ctx.services.usage?.preferred(query, decision.choices) ?? null) : null;
-      if (kept !== null) return launch(ctx, kept, { remembered, keptFor: query, counted });
-      return askWhich(
-        ctx,
-        query,
-        own
-          ? (ctx.services.usage?.arrange(decision.choices) ?? decision.choices)
-          : decision.choices,
-        remembered,
-      );
+      const kept =
+        counted === undefined
+          ? null
+          : counted.usage.preferred(query, decision.choices, counted.ticket);
+      const ask = (): CommandResult =>
+        askWhich(
+          ctx,
+          query,
+          own
+            ? (ctx.services.usage?.arrange(decision.choices) ?? decision.choices)
+            : decision.choices,
+          remembered,
+        );
+      if (kept !== null && counted !== undefined) {
+        // The app is looked for and its shortcut is read while the preference can be forgotten, said no to, or switched off (and a private session can begin): it is asked again as the last thing
+        // before the app is started, and an app that is not kept any more is not started: the question is asked as it always was. The choice that is given is one of the choices that it was given.
+        const still = (): boolean =>
+          counted.usage.preferred(query, decision.choices, counted.ticket) === kept;
+        return launch(ctx, kept, {
+          remembered,
+          keptFor: query,
+          kept: { still, otherwise: ask },
+          counted,
+        });
+      }
+      return ask();
     }
     case 'none':
       if (lookupError !== undefined) {
@@ -460,26 +481,48 @@ interface LaunchOptions {
   remembered?: boolean;
   /** What the user had said when they chose this app from a question: it is counted with the app. */
   from?: string;
+  /** The keys of the apps that the question offered, when the user chose this app from it: the words are kept if they are words of the name of any of them. */
+  offered?: readonly string[];
   /** The words that this app was kept for: the card says why the question was not asked. */
   keptFor?: string;
+  /**
+   * Set for an app that is started because the user kept it for the words: `still` is asked as the last thing before the app is started (what was kept may be forgotten, said no to or switched
+   * off while the app is looked for), and when it says no nothing is started and `otherwise` is the answer.
+   */
+  kept?: { still: () => boolean; otherwise: () => CommandResult };
   /** What counts the app, with the ticket of the request: none for a step of a task. */
   counted?: Counted | undefined;
+}
+
+/** What the last look of an app that was kept says when it is kept no more: it is thrown to the call that starts the app, and is no failure of the app. */
+class NotKeptAnyMore extends Error {
+  constructor() {
+    super('The app is not kept for these words any more, so it was not started.');
+    this.name = 'NotKeptAnyMore';
+  }
 }
 
 async function launch(
   ctx: RunContext,
   match: AppMatch,
-  { remembered = false, from, keptFor, counted }: LaunchOptions = {},
+  { remembered = false, from, offered, keptFor, kept, counted }: LaunchOptions = {},
 ): Promise<CommandResult> {
   const { name } = match.app;
   try {
-    await ctx.services.system.launchApp(match.app, ctx.signal);
+    if (kept === undefined) {
+      await ctx.services.system.launchApp(match.app, ctx.signal);
+    } else {
+      await ctx.services.system.launchApp(match.app, ctx.signal, () => {
+        if (!kept.still()) throw new NotKeptAnyMore();
+      });
+    }
   } catch (error) {
+    if (kept !== undefined && error instanceof NotKeptAnyMore) return kept.otherwise();
     const failed = failureResult(ctx, `open ${name}`, error);
     // The card is for the user and names the program; what is spoken may go to a voice in the cloud, and says "your browser" when the app is the browser that the memory says.
     return remembered ? { ...failed, speech: "Sorry, I couldn't open your browser." } : failed;
   }
-  counted?.usage.appOpened(counted.ticket, match.app, from);
+  counted?.usage.appOpened(counted.ticket, match.app, from, offered);
   return {
     cards: [
       statusCard(ctx, {

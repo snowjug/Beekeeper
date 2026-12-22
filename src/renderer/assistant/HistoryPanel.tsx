@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { HistoryEntry } from '@shared/cards';
 import { hasWords, searchWords, timelineOf } from '@shared/hive/extras/timeline';
 import { Button, IconButton } from '@renderer/components/Button';
@@ -46,11 +46,24 @@ export function HistoryPanel() {
     0,
   );
   const count = shownWords(requests, conversations);
+  // A question is for a conversation that is drawn: when a search or a filter hides the conversation, the question is let go, and is not there when the conversation comes back.
+  const drawn =
+    confirming !== null &&
+    days.some((one) => one.conversations.some((each) => each.id === confirming));
+  useEffect(() => {
+    if (confirming !== null && !drawn) setConfirming(null);
+  }, [confirming, drawn]);
 
-  /** Takes the requests that were drawn out of the history. The button that was pressed is gone with them, so the focus is put on the list. */
+  /**
+   * Takes the requests that were drawn out of the history. The button that was pressed is gone with them (also when the delete says that a copy of the file is left: the requests are gone then), and the focus
+   * is put on the list; when nothing was deleted the button is there still, and it keeps the focus.
+   */
   const remove = async (ids: readonly string[]): Promise<void> => {
     setConfirming(null);
-    if (await controller.deleteHistory(ids)) listRef.current?.focus({ preventScroll: true });
+    await controller.deleteHistory(ids);
+    const active = document.activeElement;
+    if (active === null || active === document.body)
+      listRef.current?.focus({ preventScroll: true });
   };
 
   return (
@@ -97,6 +110,7 @@ export function HistoryPanel() {
         <input
           value={query}
           onChange={(event) => controller.setHistoryQuery(event.target.value)}
+          maxLength={200}
           placeholder="Search history"
           className="h-9 w-full bg-transparent text-[14px] placeholder:text-fg-faint focus:outline-none"
         />
@@ -150,7 +164,7 @@ export function HistoryPanel() {
                     key={conversation.id}
                     conversation={conversation}
                     words={words}
-                    confirming={confirming === conversation.id}
+                    confirming={drawn && confirming === conversation.id}
                     onAsk={() => setConfirming(conversation.id)}
                     onKeep={() => setConfirming(null)}
                     onDeleteAll={() =>

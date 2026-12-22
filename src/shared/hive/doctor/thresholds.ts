@@ -76,4 +76,10 @@ export const THRESHOLDS = {
    * programs of the user), and every one that is on makes signing in take a little longer and keeps some memory; a PC with a score of them is worth a look, and says nothing of which.
    */
   startup: { note: 12, warn: 20 },
+  /**
+   * The services of the table (`services.ts`) and what the Service Control Manager wrote of them. The log is read for `windowDays` days, `maxPerId` records of each id. A service that
+   * should be running and is not is a warning. Records of one service: a warning on any day, a problem on this many different days (the days of every id put together: one failed start can
+   * write two records).
+   */
+  services: { windowDays: 7, maxPerId: 1000, problemDays: 3 },
 } as const;

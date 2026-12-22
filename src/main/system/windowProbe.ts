@@ -329,6 +329,16 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     return true;
   };
 
+  /** The window in front, as the keys have it now: null when none has them or when it cannot be told. The calls of Windows are made at once, with nothing awaited. */
+  const frontNow = (): ProbedWindow | null => {
+    try {
+      const handle = win32.getForegroundWindow();
+      return handle === 0 ? null : describe(topLevel(handle), new Map());
+    } catch {
+      return null;
+    }
+  };
+
   return {
     at(pixel) {
       try {
@@ -384,13 +394,10 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     },
 
     foreground() {
-      try {
-        const handle = win32.getForegroundWindow();
-        return Promise.resolve(handle === 0 ? null : describe(topLevel(handle), new Map()));
-      } catch {
-        return Promise.resolve(null);
-      }
+      return Promise.resolve(frontNow());
     },
+
+    foregroundNow: frontNow,
 
     activate(window, signal) {
       try {
@@ -453,15 +460,22 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
     visible: () => Promise.resolve(null),
     notShown: () => Promise.resolve(null),
     foreground: () => Promise.resolve(null),
+    foregroundNow: () => null,
     activate: () => Promise.resolve(false),
     program: () => Promise.resolve(null),
   };
   if ((options.platform ?? process.platform) !== 'win32') return none;
   let loading: Promise<WindowProbe> | null = null;
+  // The probe once it is loaded: what is asked for at once (`foregroundNow`) cannot wait for the load.
+  let loaded: WindowProbe | null = null;
   const probe = (): Promise<WindowProbe> => {
     loading ??= (options.load ?? loadKoffi)()
       .then((koffi) => createWindowProbe(bindWin32Probe(koffi), options))
-      .catch(() => none);
+      .catch(() => none)
+      .then((made) => {
+        loaded = made;
+        return made;
+      });
     return loading;
   };
   return {
@@ -469,6 +483,14 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
     visible: async (signal) => (await probe()).visible(signal),
     notShown: async (signal, wanted) => (await probe()).notShown?.(signal, wanted) ?? null,
     foreground: async (signal) => (await probe()).foreground(signal),
+    foregroundNow: () => {
+      if (loaded === null) {
+        // The first read starts the load and tells nothing: the ones after it tell.
+        void probe();
+        return null;
+      }
+      return loaded.foregroundNow?.() ?? null;
+    },
     activate: async (window, signal) => (await probe()).activate(window, signal),
     program: async (pid, signal, since) => (await probe()).program?.(pid, signal, since) ?? null,
   };

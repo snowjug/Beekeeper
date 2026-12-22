@@ -1244,7 +1244,7 @@ What is built: while **Learn from how I use Beekeeper** (Settings > Memory) is o
 before the newest thing that it kept is folded into the totals of its month (kept for 24 months), and an app, a folder or a pick last used more than 90 days before it is forgotten. What you decided of the preferences is never
 aged. A list says, in fixed words with a date and a count, what each tidying did, and can be cleared. It is the newest thing kept that sets the age, not the clock of the PC. It uses no model, has a timer only while learning is on,
 does nothing in a private session, and never reads, changes or forgets what you asked Beekeeper to remember (memories that use nearly the same words are only pointed out under the list of memories). `npm run verify:windows` runs
-one check that a document with an old task and an old app is tidied and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 8 under "Manual checks".
+one check that a document with an old task and an old app is tidied and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 9 under "Manual checks".
 
 1. In Settings > Memory switch the memory and **Learn from how I use Beekeeper** on. Say `remember that I prefer dark mode` and `remember that I prefer dark mode always`. Under the list of memories **Memories with nearly the same words**
    shows both, the earlier first, with when each was kept, and says that Beekeeper never changes a memory. Forget one of them: the block goes. Nothing was changed or forgotten by itself.
@@ -1253,12 +1253,17 @@ one check that a document with an old task and an old app is tidied and read aga
    announced by your screen reader.
 3. Say `open notepad` and `open calc` (close them), then press **Tidy up now** again: nothing is old, so nothing is forgotten, and the list says nothing (a tidying that does nothing adds no line).
 4. Switch learning off, press **Show what was learned**: the block says "Learning is off, so nothing is tidied." and **Tidy up now** is off. Start a private session (Settings > Guardian): **Tidy up now** and **Clear this list** are off.
-5. Optional, on a PC or a profile whose learned data you do not mind losing, to see a real tidying: with learning on, switch off the automatic time of Windows and set the date 100 days ahead, say `open notepad`, press **Tidy up now**, and
-   look at the list: "Forgot ... app that was used more than 90 days before the latest thing that was counted" for the apps that were counted before, and "Folded ... into the totals of their months" for the tasks. Set the date back, switch the automatic time on, and press **Forget
-   what Beekeeper counted** and **Forget how my tasks ended**: the lines about them go with them. (A thing that was used while the clock was ahead stays later than today until the date catches up: this is why the step is optional.)
-6. Press **Clear this list** and confirm: the list is empty, the page says "Cleared the list." under the button, and "Last tidied" is still shown.
-7. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit`, and open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: no name of an app, of a folder or of a memory, and none of the words of the list ("Folded", "Forgot"), is in them.
-8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-13 (the daily tidying runs by itself after a restart): do it as its text says.
+   Then end the private session and switch **Learn from how I use Beekeeper** on again, so that the next steps work.
+5. Optional, on a PC or a profile whose learned data you do not mind losing, to get a list to look at (the list is empty until a tidying has done something, and **Clear this list** is not there while it is empty): with learning on,
+   switch off the automatic time of Windows and set the date 100 days ahead, say `open notepad`, press **Tidy up now**, and look at the list: "Forgot ... app that was used more than 90 days before the latest thing that was
+   counted" for the apps that were counted before, and "Folded ... into the totals of their months" for the tasks. Do not forget anything yet: the list is needed for the next step. (A thing that was used while the clock was ahead
+   stays later than today until the date catches up: this is why the step is optional.)
+6. Only after step 5 (without it there is no list and no button: skip this step): press **Clear this list** and confirm: the list is empty, the page says "Cleared the list." under the button, "Last tidied" is still shown, and the keyboard
+   focus is still in **Tidying up**.
+7. Only after step 5: set the date back, switch the automatic time on, and press **Forget what Beekeeper counted** and **Forget how my tasks ended**. (Forgetting them takes the lines of the list that are about them with it: that is why the
+   list is cleared first, in step 6, and why a list that was not cleared is empty after this step.)
+8. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit`, and open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: no name of an app, of a folder or of a memory, and none of the words of the list ("Folded", "Forgot"), is in them.
+9. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-13 (the daily tidying runs by itself after a restart): do it as its text says.
 
 ### ME-14: Personalized recommendations based on previous interactions
 
@@ -1267,20 +1272,23 @@ Beekeeper learned** on (both off until you turn them on), the bar now and then s
 It names no app, no word that you said and no number. It comes only when something that Settings > Memory suggests (an app for some words) is not decided, the bar is open and idle, no task runs, no private session or
 read-only mode is on; at most once a day and three times in a week. **Look at it** opens Settings > Memory, **Not now** makes it wait a week (then a month, then for ever) and **Not again** is for ever; none of them changes
 anything that was learned or decided. **Show suggestions again** (Settings > Memory, **Suggestions in the bar**) forgets what is kept of it. `npm run verify:windows` runs one check that what is kept is written to the two files
-and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 7 under "Manual checks".
+and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 8 under "Manual checks".
 
 1. In Settings > Memory switch **Learn from how I use Beekeeper** on. The switch **Suggest things based on what Beekeeper learned** is off, and its words say that it names nothing of what was noticed. Say `open micro` (or the first
    letters of two apps of this PC that begin alike) and press one app four times and another once: **What Beekeeper noticed** lists a suggestion. Open the bar: only the chips are there (the switch is off).
 2. Turn **Suggest things based on what Beekeeper learned** on. Close the bar and open it with the hotkey, and wait a second without typing: the card takes the place of the chips. Its words are "Beekeeper noticed something about
    how you open apps." and "You decide what it does with it, in Settings > Memory." and nothing else (no app, no word, no number). The input keeps the focus. A screen reader says the card once, in its own announcement.
 3. Press Shift+Tab from the input: the buttons of the card are reached in the order **Look at it**, **Not now**, **Not again** (the card is before the input in the order of the page, as the chips are). Type a letter in the
-   input: the card goes. Close the bar and open it again: the card is back only if you did not press a button (it is the same offer; it does not count as a new one).
+   input: the card goes. Close the bar and open it again the same day: there is no card, whether or not you pressed a button (a card that was drawn counts for that day, and the main process keeps the time of it when it is drawn;
+   one that nobody answered may come again on another day, at most three times in a week, until a button is pressed). The same offer is given again only when the card was not drawn (the bar was closed before it was idle).
 4. Press **Not now**. The chips come back. Open the bar again, also the next day: no card (it waits a week). In Settings > Memory under **Suggestions in the bar** the page says when it may come again, and **Show suggestions again** is
    on. Press it: the page says "Suggestions can come again." under its heading, the focus is on the heading, and the button goes off. Open the bar: the card comes.
 5. Press **Look at it**: Settings > Memory opens and the suggestion that was noticed is listed there, still undecided (the card changed nothing). Open the bar again: no card (it waits a week).
 6. Press **Not again** (after **Show suggestions again**): the page says that you said Not again and that Beekeeper does not point things out in the bar any more. Start a task (a request that the Queen takes) and open the bar while it
    runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
-7. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
+7. Press **Show suggestions again** and open the bar so that the card shows. With the card showing, start a private session (the lock button of the bar): the card goes at once, and what you press of it before it goes is not kept
+   (look at **Suggestions in the bar** after the private session: nothing new is there). End the private session: the card is asked for again and does not come back at once, since it was drawn that day.
+8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
 
 ### ME-03: Remember previous conversations
 
@@ -1297,8 +1305,10 @@ of step 6 under "Manual checks".
 3. Open `%APPDATA%\Beekeeper\history.json` in Notepad: the words of the three requests are not in it, and there is no `history.json.tmp` and no `history.json.exit.tmp` beside it. (If another program has the file open,
    the bar says that nothing was deleted, and the requests are there when that program lets go.)
 4. Ask a follow-up that needs the earlier request after deleting it (`what is the weather` and delete it, then `and in Paris?`; or say `copy that` after deleting the last request): it is not understood from the deleted
-   request, and "copy that" has nothing to copy.
+   request, and "copy that" has nothing to copy. Deleting an older request leaves the answer of the last one to copy.
 5. Make a request that takes a while (`what is the weather in Paris` with the network off, or any question to a model), and press **Clear** and confirm while it is still being answered: when its answer comes it is not in the History.
+   Ask a long question to a model, and while its answer is still being written open the History and delete that request: when the answer has ended, `copy that` has nothing to copy. Clear the History in Settings while the bar
+   is open on its History: the list in the bar is empty at once.
 6. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-03 (the groups, the delete and the screen reader in the packaged app): do it as its text says.
 
 ### ME-09: Searchable personal memory timeline
@@ -1489,10 +1499,11 @@ workflow, and was left out.`
    Press **Repair…**: the window is headed **Repair the list of workflows?** and **Cancel** is lit. Press **Repair**: the notice goes, `workflows.json` holds the real record only, and a copy of the file as it was, named
    `workflows.json.<time>-<n>.bak`, is in the folder.
 8. Start again: quit Beekeeper, replace `workflows.json` with the text `not json`, and start it. The page says that the file is not what Beekeeper expects, with **Start again…**. Press it: the window is headed
-   **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is never deleted).
+   **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is moved there and never deleted).
 9. Hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell) and open the page: it says that another program has the
    file open, lists nothing and has no **Repair…** and no **Start again…**. Let go (`$h.Close()`) and open the page again: the list is there.
-10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
+10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test. `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
+    rename over a name that was taken first, a file given back by a hard link, no link over a file that has the name, and a file that another program holds), in a folder of its own that it removes.
 
 ## The Hive: specialized agents
 
@@ -1557,6 +1568,15 @@ default level "Ask every time", Settings > Memory off until step 6. The PC must 
 9. Press Esc twice while a page is being read (use a slow site, or a page of your own that takes its time): the card says "Stopped" and the connection is closed.
 10. Ask step 1 and leave the question open. In Settings > AI switch **Let tasks read web pages** off, go back and allow the question: nothing is read, the step says that it did not work (the card says
     that reading web pages is switched off), and the audit log has no connection to the site. Switch it on again.
+11. (A name with an address that leads nowhere.) On a PC where IPv6 is on but does not reach the internet (an IPv6 address on the adapter and no route out, which some networks do), ask step 1 for a
+    site that has both kinds of address (`example.com` does): the page is read, a few seconds later at most (the address that does not answer has 3 seconds), and not "could not be reached". The audit log has the one
+    entry as before. With the cable of the PC out, the task says that the site could not be reached and nothing is left running.
+12. (Letters.) Put a text file of your own that Windows PowerShell 5.1 wrote (`"café 中文" | Out-File x.txt`, which is UTF-16 with a mark) where a site serves it as `text/plain` with no `charset`, and ask to read it: the words are
+    `café 中文`, and not boxes or `ÿþc`. Put a page of your own that has `<!-- <meta charset=windows-1252> --><meta charset=utf-8><p>café</p>` and a JSON file that holds `"<meta charset=windows-1252>"` and `café`: the words are right in both.
+13. (What a browser does not show.) Put `<p>Seen</p><dialog>Dialog words</dialog><details><summary>More</summary>Folded words</details><textarea><b>literal</b></textarea>` in a page of your own and ask what it says: the
+    answer has `Seen`, `More` and `<b>literal</b>`, and not the words of the dialog or of the folded details. Then the same page with `<dialog open>` and `<details open>`: now they are given.
+14. (A card number in a title.) With Settings > Guardian > **Hide passwords and card numbers from tasks** on, give a page of your own whose `<title>` is 182 letters and then ` 4111 1111 1111 1111`: the answer has no
+    digit of the number (it may end in a part of `[card number hidden]`). With the switch off the title is cut at 200 characters as before.
 
 ### AG-08: The Guardian Bee gives each step a second look
 
@@ -1597,13 +1617,18 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 5. Switch **Save conversation history** off: a notice says that the record is off; run a task: it shows right now, and when it is over it is not added to the table. Switch it on again and run one: it is.
 6. Press **Clear the record** (and **Yes, clear it**): the table and the list are gone, the tasks that ended under **Right now** are gone too (a task that still runs stays), and "Nothing recorded yet" is
    back. Run a task, then press **Clear history** in Settings > Privacy: the text of the row says that it deletes the saved conversations "and how 1 task went", and after it the table of the Hive is empty
-   and so are the tasks that ended under **Right now**.
+   and so are the tasks that ended under **Right now**. Switch **Save conversation history** off, run a task and let it end: nothing is recorded, but **Clear the record** here and **Clear history** in
+   Settings > Privacy are both on, the row of Privacy says "and 1 ended task that Settings > Hive lists", and pressing either empties the list under **Right now**; with nothing recorded and nothing listed both are off.
 7. Start a private session (the lock button of the bar, or Settings > Guardian > **Private session**) and run a task with the Hive page open: a notice says that a private session is on and nothing is
    kept, and the task is shown as "A private task" with how it stands, with no request, no bees and no steps. When the session ends, the task is not in the table and not under **Right now**. Then start a
    task that hands parts to bees, switch the private session on while it runs, and let it hand over another part: the page shows it as "A private task" from then on, and it is not kept when it ends.
 8. Ask a task a question that makes it ask you one (`open a file for me`, with a name that it has to ask for): under **Right now** the step says "Asked you a question" and not the question, which the card
    in the bar has. Close Settings and open it again while a task runs: the page shows the task at once. Quit Beekeeper and start it again: the table is empty (it is kept in memory only; there is no file in
    `%APPDATA%\Beekeeper` for it).
+9. (Long words, and the keyboard.) Make a bee of your own with a name of 24 letters and no space (`Abcdefghijklmnopqrstuvwx`), and in light mode (Settings > General > Theme) run a task that hands it a part: under
+   **Right now** its cell shows the whole name broken over two lines, with the mark in front of it, and the cells next to it are not covered. Press Tab through the cells: the ring of the focus is violet, as everywhere in
+   Beekeeper, and can be seen on the light card (it was amber, which can hardly be seen). Settings > Privacy open in one window of Settings while a task ends in the bar: **Clear history** is on at once (with **Save
+   conversation history** off it says "and 1 ended task that Settings > Hive lists"), without leaving the page.
 
 ### AG-14: Bees of your own
 
@@ -1761,7 +1786,8 @@ is online: for its name, and for a tiny page. A packet monitor (`pktmon`, Wiresh
 2. Turn the switch **on**: the row says what is asked and by whom ("Microsoft sees this PC's internet address and the time, as it does for Windows itself; nothing of yours is sent"), and "What
    it asks on the internet" on the page names the same address. Ask `my internet is not working`: the task runs the check of the network and then the test of the internet
    ("Test whether this PC reaches the internet"), and Guardian asks nothing more than the one question for looking at the PC (the test of the internet is held to the same permission, as what it tells
-   includes what the check of the network says, and sends nothing of the task). The answer is headed
+   includes what the check of the network says, and sends nothing of the task). The tool is there only for a request about the connection: with the switch on, ask `why is the fan loud` and then
+   `use test_internet`: the planner says that there is no such tool, and a packet monitor shows no request. The answer is headed
    "Internet check", and lists "The router answers: 4 of 4 answered, the middle one in N ms", "Looking up a Microsoft test name: found in N ms" and "Fetching a small test page from
    Microsoft: the page that was expected, in N ms". Compare: `ping` of your router (`ipconfig` shows its address) gives the same time within noise; `Measure-Command { Resolve-DnsName
 www.msftconnecttest.com }` the same order of time; `curl.exe http://www.msftconnecttest.com/connecttest.txt` prints `Microsoft Connect Test`. The packet monitor shows one lookup, one
@@ -1938,6 +1964,66 @@ the reading of the approvals is held to a real Windows.**
       `npm run verify:windows` holds the same without a server: under Windows PowerShell 5.1 the real Startup folders of this account are looked at exactly when they are plain folders on the drive of Windows with no link in their
       path, a share that is not there, a drive of another letter and a path through a junction are refused in under two seconds (a lookup of a server that is not there takes longer), and the cache of names does not hold the name
       that was made up. **What a real share, a real mapped drive and a real link of a Windows do (that no connection is made, that `Get-SmbConnection` stays as it was) is for you to say; this step is where that is held to Windows.**
+
+### DO-09: Windows service diagnostics
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner), and a **test PC or a virtual machine** for the steps that stop or change a service (they are put back at the
+end of each). The check asks about **thirty-two services of Windows by name**, never any other, and reads, for each, whether it runs, how it is set to start and which of the others it needs directly, and, from the System log,
+what the Service Control Manager recorded of trouble with them in the last 7 days (ids 7000, 7001, 7009, 7011, 7023, 7024, 7031 and 7034). It does not use WMI, starts, stops and changes nothing, and sends nothing to anyone.
+A request is one for the doctor when it says that something that runs in the background does not work or asks which services failed (`which services failed`, `windows update is stuck`, `why won't my printer print`, `why is there no sound`,
+`bluetooth is not working`); `restart the print spooler` (an order) and `my phone's bluetooth is not working` (another device) are not. **In a Windows PowerShell window never type `sc`: there it is `Set-Content`, and
+`sc qc Spooler` writes a file called `qc`. Type `sc.exe`.** **Which value of each record holds the name of the service, which start type each service has by default and which services need which are taken from public
+descriptions and not from a Windows: this section is where the table of `src/shared/hive/doctor/services.ts` is held to a real one.**
+
+1. Ask `which services failed`. Guardian asks the usual question for looking at the PC ("Let Beekeeper look at the programs, startup items, services, network and error log ..."): press **Allow**. The step "Check the services of
+   Windows on this PC" ends, and the answer is headed "Services check". On a PC where nothing is wrong it says "nothing wrong with the services that I look at" (and not "nothing looks wrong"), lists each of the
+   thirty-two services (`sv.rpcss: Remote Procedure Call (RPC): running; starts by itself`, `sv.wuauserv: Windows Update: stopped; starts when it is needed`, and so on, with `sv.log` for the log) and ends with "Not read
+   by this check: any service that is not in its list ...". Compare each line with `Get-Service RpcSs,wuauserv,Spooler,Audiosrv | Format-Table Name,Status,StartType` and with `sc.exe qc Spooler` (START_TYPE), and with
+   `services.msc` (Startup type: Automatic, Automatic (Delayed Start), Manual, Disabled): the words are "starts by itself", "starts a little after startup", "starts when it is needed" and "set to Disabled". Write down every
+   service whose line does not fit, and every default that is not the one of your Windows: the table is to be changed to what Windows does.
+2. **Stopped is no fault.** Windows Update (`wuauserv`) is usually stopped when it has nothing to do. Ask `windows update is stuck`: the answer lists the services of updates, tells Windows Update as "stopped; starts when it is
+   needed" (or "running" while it works) and makes no finding of it, and says that only the services of one part of Windows (updates) and the parts that should always run were judged.
+3. **The eleven that should always run.** On a PC that is up, Remote Procedure Call, RPC Endpoint Mapper, DCOM Server Process Launcher, Windows Event Log, Windows Management Instrumentation, Task Scheduler, User Profile Service,
+   Power, Plug and Play, Cryptographic Services and Base Filtering Engine (`RpcSs`, `RpcEptMapper`, `DcomLaunch`, `EventLog`, `Winmgmt`, `Schedule`, `ProfSvc`, `Power`, `PlugPlay`, `CryptSvc`, `BFE`) are running, and the check says
+   nothing of them. **On a PC where one of them is not running** the check says "Parts of Windows that should always be running are not", with what it is for and "If this PC has only just started, wait a few minutes and ask
+   again": write down which one, and the Windows version, for the table.
+4. **A service that is stopped and starts by itself.** On the test PC, as administrator: `Stop-Service Spooler` (its start stays Automatic). Ask `why won't my printer print`: "A service that starts by itself is not running": Print
+   Spooler is "stopped; starts by itself", with what it is for and that restarting the PC starts it again. Put it back: `Start-Service Spooler`.
+5. **Disabled.** `sc.exe config Spooler start= disabled` and `sc.exe stop Spooler`, ask again: "A service of Windows is set to Disabled", as a **note** ("Some people set Print Spooler to Disabled on purpose, so that may be no
+   fault"), and the evidence says "stopped; set to Disabled". Do the same with `wuauserv` (a **warning**: "No updates are found or installed without it"). With the spooler **running** and then set to Disabled
+   (`sc.exe config Spooler start= disabled` while it runs) the answer says "set to Disabled, and it is still running now": the state and the start are two things. Put them back (`sc.exe config Spooler start= auto`, `sc.exe start
+Spooler`; `sc.exe config wuauserv start= demand`).
+6. **A service that needs a service that is Disabled.** `sc.exe config AudioEndpointBuilder start= disabled`, ask `why is there no sound`: besides the note for the one that is Disabled, "Windows Audio needs Windows Audio Endpoint
+   Builder, which is set to Disabled", and it says that what a service needs that is not in the list was not looked at. Compare with `sc.exe qc Audiosrv` (DEPENDENCIES). Put it back (`sc.exe config AudioEndpointBuilder start= auto`).
+7. **WMI is not asked, and nothing is started.** On the test PC: `Stop-Service Winmgmt -Force` (it stops its dependents), ask `which services failed`: the answer says "Parts of Windows that should always be running are not:
+   Windows Management Instrumentation", "It is stopped", and afterwards `(Get-Service Winmgmt).Status` still says **Stopped**: the check did not start it (asking WMI would have). Start it again (`Start-Service Winmgmt`).
+   For more proof enable **Applications and Services Logs > Microsoft > Windows > WMI-Activity > Operational** in Event Viewer, ask again and look: no operation is from the helper.
+8. **Trouble that Windows recorded.** On the test PC end the spooler as a crash does: `taskkill /f /im spoolsv.exe`. The Service Control Manager writes event **7031** (or **7034** when no recovery action is set) in the System
+   log: "The Print Spooler service terminated unexpectedly". Ask `why won't my printer print`: "Windows recorded trouble with Print Spooler" with "1 report that it ended unexpectedly, on 1 day; the last was N minutes ago", a
+   warning, and "These are what Windows wrote down in the past, not proof that a service is failing now". Compare in Event Viewer (System, source **Service Control Manager**): the same record. Repeat three times on the same day:
+   "3 reports ... on 1 day", still a warning: **a problem comes only with records on three days or more** (a day counts once, whatever the records of it). Records of **7000** ("The X service failed to start"), **7001**, **7009**
+   ("A timeout was reached ... while waiting for the X service to connect") and **7011** ("A timeout (30000 milliseconds) was reached while waiting for a transaction response from the X service") are counted
+   too: where your PC has some (filter the System log by those ids and by Critical, Error and Warning), ask `which services failed` and compare each with what the check says. **7009 and 7011 hold the name of the service in the
+   second value and the time in the first**: write down a record that the check does not match to the service that Event Viewer shows (and what the name in the record is).
+9. **Another display language.** The name in a record is the one that is shown in Windows (Print Spooler, Windows Update): in a Windows with another display language the records and `services.msc` use that language, and the
+   check must still match them (it reads the display names of the table from the PC itself). Repeat step 8 on a PC in another language, and write down any record that is told as "names that are not in my list".
+10. **Names that match nothing.** Records of services that are not in the table (a program of another maker whose service ended unexpectedly) are counted and never named: ask `which services failed` (every part) and the answer says
+    "Windows recorded, in the last 7 days, N reports of trouble with services that are not in my list ... I do not name them". Compare N with the records of Event Viewer for the same ids and levels, less the ones of the
+    thirty-two. For a part of Windows that is asked about (`why is there no sound`) they are not told.
+11. **A PC that has no such service.** On a PC with no Wi-Fi (a desktop, a virtual machine) `Get-Service WlanSvc` says "Cannot find any service with service name 'WlanSvc'": the evidence says "WLAN AutoConfig: not on this PC" and
+    no finding is made of it.
+12. **A log with more records than were read.** Run the helper by hand with a small limit (`powershell -NoProfile -ExecutionPolicy Bypass -File resources\scripts\doctor-services.ps1 -Days 7 -MaxPerId 10`): an id that has ten records or
+    more says `"cut":true`, and in the app the counts of that id are told as "at least". A System log that is very big (a server) ends the check in well under a minute: if an id was not reached in the time that the check has,
+    the answer says "Could not read: the system log (it took too long)" first, and what was read stands.
+13. **Nothing was changed, nothing was sent.** Run `Get-Service | Sort-Object Name | Format-Table Name,Status,StartType > before.txt`, ask `which services failed`, run it again into `after.txt` and compare (`fc before.txt
+after.txt`): no service differs because of the check. With Process Monitor (filter: Process Name is powershell.exe, Operation is RegSetValue, RegCreateKey or RegDeleteValue) no value is written, the keys
+    `HKLM\SYSTEM\CurrentControlSet\Services\<name>` of the thirty-two are opened for reading only, and there is no network traffic of the helper. The answer holds no path, no account (LocalSystem, NT AUTHORITY\...) and no
+    name of a service that is not in the table.
+14. Settings > Guardian > Audit log (Refresh): the entry reads "Check the services of Windows on this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing was
+    read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only), and `my phone's bluetooth is not working`
+    and `restart the print spooler` do not make it.
+15. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: every service of the table is told or absent, the start types are those of `Get-Service`, the eleven that should always run do, the reply holds no
+    path and no account, and no part is unread. The small helpers (the state and the start type of a service) are asked the same cases under 5.1 as under PowerShell 7.
 
 ### DO-10: Explain system errors in simple language
 
@@ -2505,6 +2591,11 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
 14. The record that lets a sort be undone: quit Beekeeper from the tray icon after a sort, start it again and say `undo the sorting` (a bare `undo` is taken for it only right after an answer about sorting, which a fresh start does not have): the files are put back (the record is `file-changes.json` in the folder of Beekeeper's data, and
     holds paths and sizes, no file contents). It keeps the last 20 sorts and nothing older than 30 days: quit Beekeeper from the tray icon, open `file-changes.json` in a text editor, and in one entry make `at` a number of milliseconds that is more than 31 days old (`1700000000000` is November 2023), then start Beekeeper: the entry is gone from the file as Beekeeper starts, with no sort made, and `undo the sorting` does not offer it. Kill the process in Task Manager while a few hundred files are moving, start Beekeeper again and say `undo the sorting`:
     what was moved is put back, and a file that was not moved yet is not touched.
+15. A task (it needs a model, local or cloud): switch on **Organize files and folders** and ask for more than one step, so that the Queen takes it and not the bar: `first sort my downloads by type, then tell me how many files are in each folder` (if the bar sorts them with its own preview instead, write down
+    the words). The task card shows a step "Look at the files of downloads to plan sorting them by kind of file": Guardian asks once for the permission to read files, and
+    then the step runs and the task has a plan; **no file has moved yet** (look at Downloads in File Explorer). Then a question: "Move N files into M folders of Downloads by kind of file" with the folders, the number of files in each, two names of each, and what is left where it is; the
+    file names in it are whole, and a name with a character that cannot be seen shows its code. Say no: nothing moves, and the task says so. Ask again and say yes: the files are in the folders that the question named, the card says how many, and `undo the sorting` puts them back. The log
+    (Settings > Guardian > Audit log) has "Plan the sorting of a folder" and "Sort files into folders", and no file name. Turn **Read-only mode** on before the question: the step is refused ("Read-only mode is on") and nothing moves. A task cannot use the plan of another task, nor the same plan twice.
 
 ### TO-07: Bulk file renaming
 
@@ -2522,7 +2613,7 @@ own, and that was not run on Windows either.
    `undo the sorting` right after a renaming says "The last change was a renaming" and puts nothing back; `undo the changes` and `put my files back` ask about the last change, whichever it is. `undo the renaming` again says that there is nothing to undo.
 4. The case of letters, and a name that only changes in case: type `rename my files in downloads to lowercase`. The preview lists `Holiday Notes.TXT` → `holiday notes.txt` (the ending too: that is the only change that an ending gets), `Report.PDF` → `report.pdf` and `IMG_1.jpg` → `img_1.jpg`; `report draft.pdf` is
    not in the list (it is `report draft.pdf` already: "1 file that the steps leave as it is"). Press the button, and read the names in **File Explorer** (a Windows search does not tell case): `holiday notes.txt` and `report.pdf`. If the card says that some files "changed since the preview and kept their names",
-   Windows refused to rename a name to itself in other letters, and the way by a name of its own (below) did not work either: write that down, with the name and the file system of the drive, as the finding. The one call that never replaces is tried first; when Windows answers it as a name that is taken (183, 80) or with no access (5), which a review said it does on a path in its long form and which was not seen, the file goes to `.beekeeper-case-` and eight hex digits in its folder, and from there to the new letters. Look in the folder after each of the steps with `dir /a`: no such name is left, and if one is, say so (it means that the PC failed between the two calls). Then `undo the renaming`: the letters are as they were (`Holiday Notes.TXT`, `Report.PDF`). Do this once more and rename `report.pdf` to `REPORT.pdf` yourself
+   Windows refused to rename a name to itself in other letters, and the way by a name of its own (below) did not work either: write that down, with the name and the file system of the drive, as the finding. The one call that never replaces is tried first; when Windows answers it as a name that is taken (183, 80) or with no access (5), which a review said it does on a path in its long form and which was not seen, the file goes to `.beekeeper-case-`, eight hex digits and its ending in its folder, and from there to the new letters. Look in the folder after each of the steps with `dir /a`: no such name is left. If one is, the card has said so ("left in its folder under a temporary name"); say `undo the renaming`, which puts it back, and write down what happened. Then `undo the renaming`: the letters are as they were (`Holiday Notes.TXT`, `Report.PDF`). Do this once more and rename `report.pdf` to `REPORT.pdf` yourself
    in File Explorer before the undo: the undo leaves that file (the card says that 1 file stayed) and puts the others back.
 5. Several steps in the order that they are said: `rename my files in downloads: replace spaces with underscores, add "2026-" at the start and add the date at the end`. `Holiday Notes.TXT` becomes `2026-Holiday_Notes 2026-11-10.TXT`, with the day that File Explorer shows as its date of change, in the time zone of the PC, as year, month, day.
    `rename the jpg files in downloads to "Trip" and number them from 1 with 3 digits` gives `Trip 001.jpg`, `Trip 002.jpg` and `Trip 003.jpg` for `IMG_1.jpg`, `IMG_2.jpg` and `IMG_10.jpg`, in the order that a person puts the names (`IMG_2.jpg` before `IMG_10.jpg`), and none for `new.jpg`, which changed a moment ago; `number them oldest first` numbers by date of change, and `number them` alone adds a number after
@@ -2541,6 +2632,9 @@ own, and that was not run on Windows either.
 10. The folder changes under it: rename, and while the question is open replace Downloads by a junction to another folder (`mklink /J`, after renaming the real one): pressing the button renames nothing ("That folder is not as it was"). With the button already pressed on a few hundred files, the same junction stops it at the next file. The audit log and the history: Settings > Guardian > Audit log has an
     entry before ("Renaming up to 3 files in Downloads") and one after ("Renamed 3 files in Downloads"), and one each for the undo; none holds the name of a file, and in a private session (GU-14) none has any words. In History the request is listed with your words and the first line of the answer ("Rename files in Downloads"), and no name of a file that was in the folder.
 11. The record that lets a renaming be undone is the one of sorting (`file-changes.json`): quit Beekeeper from the tray icon after a renaming, start it again and say `undo the renaming`: the question is about the old names, and they are put back. Kill the process in Task Manager while a few hundred files are being renamed, start it again and say `undo the renaming`: what was renamed gets its old name back, and a file that was not renamed yet is not touched.
+12. A task that renames (it needs a model, local or cloud): with the same switch on, ask for more than one step, so that the Queen takes it: `first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names`. The task step "Look at the files of downloads to plan giving them
+    other names: replace "IMG" with "Holiday"" runs (Guardian asks once for the permission to read files); nothing is renamed yet. The question says "Rename N files in Downloads: replace "IMG" with "Holiday"" with the first old and new names (`IMG_1.jpg -> Holiday_1.jpg`) and the files that stay. Say yes: the names are as the question said, and
+    `undo the renaming` puts the old names back. Then ask the task for a plan that Windows would refuse (`add "a/b" at the start` is no step that the tool takes: the model is told so and nothing happens), and for steps that make a name that is taken (the card says "whose new name is taken").
 
 ### TO-09: Download folder organization
 
@@ -2976,7 +3070,9 @@ You need the cloud model of AI-01 step 7 (any OpenAI-compatible key) next to "Qu
 8. A file that another program holds is not a file that holds nothing. Write `5` as the limit, quit Beekeeper and, in a PowerShell window that you leave open, hold the count:
    `$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\usage.json", 'Open', 'Read', 'None')`. Start Beekeeper and ask the cloud model a question: the card reads "What was spent this month cannot be
    read right now (its file is in use by another program), so no model in the cloud is used until it can be. A model on this PC still works.", a model on this PC answers, and nothing was sent to the
-   cloud. In PowerShell run `$h.Close()` and ask again: the cloud model answers, and **Refresh** shows the count of before. Do the same with `settings.json` (with **Save conversation history** on and
+   cloud. In PowerShell run `$h.Close()` and ask again: the cloud model answers, and **Refresh** shows the count of before. To see that what is spent while the file is held is not forgotten, clear the limit, quit Beekeeper,
+   hold the count again, start Beekeeper, ask the cloud model one question (it answers, as no limit is set) and quit Beekeeper from the tray while the file is still held: `%APPDATA%\Beekeeper\usage.unsaved.json`
+   is there, with the month, the model and one request (numbers only). Run `$h.Close()` and start Beekeeper: **Refresh** shows that request in the count, and `usage.unsaved.json` holds no count any more. Do the same with `settings.json` (with **Save conversation history** on and
    **Keep questions on this PC** off, if you have set them so): Beekeeper starts with Read-only mode on, no history saved and the questions on this PC; a change in Settings says that the file is in use and that nothing was saved; after `$h.Close()` your own
    settings are back within a moment. Write down how long the lock lasted and whether the Settings window showed them again without being opened anew. In the menu of the tray, with `settings.json` held, untick
    **Start with Windows**: the box goes back to ticked, and `%APPDATA%\Beekeeper\logs\main.log` says "The setting could not be saved". With `notes.json` held, say `take a note buy milk`: the card says

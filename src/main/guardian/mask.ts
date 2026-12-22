@@ -35,12 +35,28 @@ const NAMES: Readonly<Record<HiddenKind, readonly [string, string]>> = {
   id: ['ID number', 'ID numbers'],
 };
 
+const LABEL_TEXTS: readonly string[] = Object.values(LABELS);
+
+/** What a label is in a pattern: one unit, though it holds a space, so that a value that was hidden in part is read to its end and not cut inside the label. */
+const LABEL_UNIT = LABEL_TEXTS.map((label) => label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(
+  '|',
+);
+
+/**
+ * Whether the value is a label and nothing else: a value that stands for one that was hidden already, and is left as it is. A value that only begins like one, or that holds a label and more (a key
+ * inside a password was hidden before the rest of it), is not: it is hidden to its end.
+ */
+const isALabel = (value: string): boolean => LABEL_TEXTS.includes(value.trim());
+
 interface Range {
   start: number;
   end: number;
 }
 
-type Hide = (kind: HiddenKind) => string;
+type Hide = ((kind: HiddenKind) => string) & {
+  /** A value that spans lines is replaced by its label and the line breaks that it had, so that what follows stays on the line that it was on. */
+  keepLines: boolean;
+};
 
 /** One pass over the text: the text with one sort of value replaced, calling `hide` for each value that was found. */
 type Pass = (text: string, hide: Hide) => string;
@@ -83,6 +99,7 @@ function hidePrivateKeys(text: string, hide: Hide): string {
         ? last + footer.length
         : from + (KEY_BODY.exec(text.slice(from, limit))?.[0].trimEnd().length ?? 0);
     out += `${text.slice(kept, begin.index)}${hide('key')}`;
+    if (hide.keepLines) out += text.slice(begin.index, stop).replace(/[^\n]/g, '');
     kept = stop;
   }
   return kept === 0 ? text : `${out}${text.slice(kept)}`;
@@ -109,9 +126,9 @@ const IN_QUOTES = (quote: number): string => `(?:\\\\[^\\n]|(?!\\${quote})[^\\n\
 /** The kinds of credential that a header of authorization names before the credential. */
 const SCHEME = /^(?:bearer|basic|token|digest|negotiate)$/i;
 
-/** A header of authorization, whatever its credential: a short one is a credential all the same. */
+/** A header of authorization, whatever its credential: a short one is a credential all the same. The value may be in quotes (JSON, a header in a string), and a label in it is one unit. */
 const AUTH_HEADER = new RegExp(
-  `\\b(proxy-authorization|authorization)(["']?${BLANK}*[:=]${BLANK}*)(?:(bearer|basic|token|digest|negotiate)${BLANK}+)?(?!\\[)([^\\s"',;<>]+)`,
+  `\\b(proxy-authorization|authorization)(["']?${BLANK}*[:=]${BLANK}*)(["']?)(?:(bearer|basic|token|digest|negotiate)${BLANK}+)?((?:${LABEL_UNIT}|[^\\s"',;<>])+)`,
   'gi',
 );
 
@@ -131,11 +148,11 @@ const IS_A_PASSWORD = new RegExp(`^(?:${PASSWORD_NAME})$`, 'i');
 
 /**
  * A name and what follows it after a colon or an equals sign, on the same line: the value is in quotes (and may hold spaces, and runs to the closing quote, or to the end of the line when
- * there is none) or is a word that stops at a space, a quote, a sign of punctuation or the end of a tag, however long it is. A name stands in a longer one ("DB_PASSWORD", "dbPassword",
- * "X-API-Key"), though not in a word ("spin", "secretary").
+ * there is none) or is a word that stops at a space, a quote, a sign of punctuation or the end of a tag, however long it is (a bracket that opens it, and a label that was put in it, are part of
+ * it). A name stands in a longer one ("DB_PASSWORD", "dbPassword", "X-API-Key"), though not in a word ("spin", "secretary").
  */
 const AFTER_A_NAME = new RegExp(
-  `(${PASSWORD_NAME}|${KEY_NAME})(["']?${BLANK}*[:=]${BLANK}*)(?:(["'])(${IN_QUOTES(3)}+)(\\3)?|([^\\s"',;)}\\]<>]{3,}))`,
+  `(${PASSWORD_NAME}|${KEY_NAME})(["']?${BLANK}*[:=]${BLANK}*)(?:(["'])(${IN_QUOTES(3)}+)(\\3)?|((?=[^\\s"',;)}\\]<>]{3}|\\[[^\\]\\s]*\\][^\\s"',;)}\\]<>])(?:\\[[^\\]\\s]*\\])?(?:${LABEL_UNIT}|[^\\s"',;)}\\]<>])*))`,
   'gi',
 );
 
@@ -152,6 +169,9 @@ const NOT_A_VALUE = new Set([
   'incorrect',
   'invalid',
   'hidden',
+  'redacted',
+  'removed',
+  'filtered',
   'empty',
   'none',
   'null',
@@ -166,9 +186,15 @@ const NOT_A_VALUE = new Set([
   'unknown',
 ]);
 
+/** Whether the value is one of those words, bare or in brackets ("[required]", "[REDACTED]"): a mark where a value is, and not one. */
+function isNotAValue(value: string): boolean {
+  const inner = /^\[([^\]\s]*)\]$/.exec(value)?.[1] ?? value;
+  return NOT_A_VALUE.has(inner.toLowerCase());
+}
+
 /** "the password is hunter2", "the pin is \"4821\"": a value that holds a digit, so that "the password is incorrect" is left as it is. */
 const SAID_PASSWORD = new RegExp(
-  `\\b(${PASSWORD_NAME})((?:${BLANK}+is|'s)${BLANK}+)(?:"((?:\\\\[^\\n]|[^"\\n\\\\])+)"|\u201c([^\u201d\\n]+)\u201d|([^\\s"',;<>\u201c]{3,}))`,
+  `\\b(${PASSWORD_NAME})((?:${BLANK}+is|'s)${BLANK}+)(?:"((?:\\\\[^\\n]|[^"\\n\\\\])+)"|\u201c([^\u201d\\n]+)\u201d|((?=[^\\s"',;<>\u201c]{3})(?:${LABEL_UNIT}|[^\\s"',;<>\u201c])+))`,
   'gi',
 );
 
@@ -185,13 +211,7 @@ function hideAfterNamesOf(pattern: RegExp, text: string, hide: Hide): string {
     const [, name = '', sign = '', opener = '', quoted, closer = '', bare] = found;
     if (!startsAName(text, found.index, name)) return null;
     const value = quoted ?? bare ?? '';
-    if (
-      !/[A-Za-z0-9]/.test(value) ||
-      value.startsWith('[') ||
-      NOT_A_VALUE.has(value.toLowerCase())
-    ) {
-      return null;
-    }
+    if (!/[A-Za-z0-9]/.test(value) || isALabel(value) || isNotAValue(value)) return null;
     return `${name}${sign}${opener}${hide(IS_A_PASSWORD.test(name) ? 'password' : 'key')}${closer}`;
   });
 }
@@ -204,7 +224,7 @@ function hideSaidPasswords(text: string, hide: Hide): string {
   return rewrite(text, SAID_PASSWORD, (found) => {
     const [, name = '', said = '', double, curly, bare] = found;
     const value = double ?? curly ?? bare ?? '';
-    if (!/\d/.test(value) || value.startsWith('[')) return null;
+    if (!/\d/.test(value) || isALabel(value)) return null;
     if (double !== undefined) return `${name}${said}"${hide('password')}"`;
     if (curly !== undefined) return `${name}${said}\u201c${hide('password')}\u201d`;
     const tail = /[.!?)]+$/.exec(value)?.[0] ?? '';
@@ -214,10 +234,11 @@ function hideSaidPasswords(text: string, hide: Hide): string {
 
 function hideAuthorization(text: string, hide: Hide): string {
   return rewrite(text, AUTH_HEADER, (found) => {
-    const [, name = '', sign = '', scheme, credential = ''] = found;
+    const [, name = '', sign = '', quote = '', scheme, credential = ''] = found;
     // A kind of credential on its own is a word and not a credential: what is there already hidden is left as it is.
     if (scheme === undefined && SCHEME.test(credential)) return null;
-    return `${name}${sign}${scheme === undefined ? '' : `${scheme} `}${hide('key')}`;
+    if (isALabel(credential)) return null;
+    return `${name}${sign}${quote}${scheme === undefined ? '' : `${scheme} `}${hide('key')}`;
   });
 }
 
@@ -432,14 +453,17 @@ const PASSES: ReadonlyArray<Pass> = [
 ];
 
 /** The text with its passwords, card numbers, keys and ID numbers replaced by labels, and how many of each there were. */
-export function hideSensitive(text: string): Hidden {
+export function hideSensitive(text: string, options: { keepLines?: boolean } = {}): Hidden {
   const hidden: Partial<Record<HiddenKind, number>> = {};
   let count = 0;
-  const hide: Hide = (kind) => {
-    hidden[kind] = (hidden[kind] ?? 0) + 1;
-    count += 1;
-    return LABELS[kind];
-  };
+  const hide: Hide = Object.assign(
+    (kind: HiddenKind) => {
+      hidden[kind] = (hidden[kind] ?? 0) + 1;
+      count += 1;
+      return LABELS[kind];
+    },
+    { keepLines: options.keepLines === true },
+  );
   let now = text;
   for (const pass of PASSES) now = pass(now, hide);
   return { text: now, hidden, count };
