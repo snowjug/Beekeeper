@@ -56,6 +56,8 @@ export async function readDocument(
   path: string,
   limits: ReadLimits,
   signal: AbortSignal,
+  /** Whether the reading may still go on: a permission that is taken back ends it. */
+  allowed: () => boolean = () => true,
 ): Promise<ReadDocument> {
   const name = win32.basename(path);
   if (isSecretName(name)) return refused('secret');
@@ -95,7 +97,7 @@ export async function readDocument(
       const bytes = Buffer.alloc(size);
       let read = 0;
       while (read < size) {
-        if (signal.aborted) return refused('stopped');
+        if (signal.aborted || !allowed()) return refused('stopped');
         const got = await file.read(bytes.subarray(read, Math.min(size, read + CHUNK)), read);
         if (got === 0) break;
         read += got;
