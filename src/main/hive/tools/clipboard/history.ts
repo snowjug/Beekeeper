@@ -224,7 +224,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     loaded = true;
     // A file that cannot be opened is of no use, and holds what the user once copied: it goes.
     if (found.state === 'damaged') void erase();
-    // What was copied or pinned while the file could not be read is written now: the page says that the list is sealed on the disk.
+    // What is not as the file holds it (what was copied, pinned or deleted while it could not be read, and what has expired) is written now: the page says that the list is sealed on the disk.
     if (items.length !== onFile.length || items.some((item, index) => item !== onFile[index]))
       persist();
   };

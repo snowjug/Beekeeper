@@ -142,13 +142,7 @@ describe('mergeKept', () => {
     const memory = pins('memory', NOW);
     const disk = pins('disk', NOW - HOUR).slice(2);
     const merged = mergeKept(memory, disk, NOW);
-    expect(pinnedTexts(merged)).toEqual([
-      'memory 0',
-      'memory 1',
-      'disk 2',
-      'disk 3',
-      'disk 4',
-    ]);
+    expect(pinnedTexts(merged)).toEqual(['memory 0', 'memory 1', 'disk 2', 'disk 3', 'disk 4']);
     expect(texts(merged)).toEqual([...texts(memory), ...texts(disk)]);
     // A copy that lost its pin and has time left is not made new.
     expect(merged[2]).toEqual({ ...make('memory 2', NOW - 2), pinned: false });
