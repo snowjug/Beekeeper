@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Param } from '@shared/hive/workflow';
@@ -49,6 +49,7 @@ import {
   makeView,
   renderWithController,
   startController,
+  toastTitles,
   type Handlers,
 } from './support';
 
@@ -421,9 +422,10 @@ describe('Workflows page: Run', () => {
     h.stop();
   });
 
-  it('brings the words of a refusal into view, for the row can be at the foot of the window, and leaves the focus where it is (c-ui 055353 F1)', async () => {
+  it('brings the words of a refusal into view, for the row can be at the foot of the window, and leaves the focus where it is, without scrolling away from them (c-ui 055353 F1)', async () => {
     const user = userEvent.setup();
     const shown: string[] = [];
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     Element.prototype.scrollIntoView = function (this: Element): void {
       shown.push(this.textContent ?? '');
     };
@@ -436,7 +438,9 @@ describe('Workflows page: Run', () => {
       await user.click(runButton('Workflow 1'));
       await screen.findByText(RUN_REFUSAL_WORDS.busy as string);
       expect(shown).toContain(RUN_REFUSAL_WORDS.busy);
-      await waitFor(() => expect(runButton('Workflow 1')).toHaveFocus());
+      await waitFor(() => expect(focus.mock.lastCall).toEqual([{ preventScroll: true }]));
+      expect(focus.mock.contexts.at(-1)).toBe(runButton('Workflow 1'));
+      expect(runButton('Workflow 1')).toHaveFocus();
       h.stop();
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
@@ -803,7 +807,7 @@ describe('Workflows page: Delete all', () => {
   });
 
   it.each(WORKFLOW_CHANGE_REFUSALS.filter((reason) => reason !== 'declined'))(
-    'says in words, above the list and under none of the workflows, why nothing was deleted when the answer is %s',
+    'says in words, above the button that asked and under none of the workflows, why nothing was deleted when the answer is %s',
     async (reason) => {
       const user = userEvent.setup();
       const h = await mount({
@@ -814,7 +818,12 @@ describe('Workflows page: Delete all', () => {
       await user.click(screen.getByRole('button', { name: DELETE_ALL }));
       const found = await screen.findByText(changeRefusalWords('clear', reason) as string);
       expect(found.closest('li')).toBeNull();
-      expect(screen.getByRole('button', { name: DELETE_ALL })).toBeEnabled();
+      // After the list, which may be long, and before the button (c-ui c9ccbd2 F2).
+      const list = screen.getByRole('list', { name: 'Your workflows' });
+      const button = screen.getByRole('button', { name: DELETE_ALL });
+      expect(list.compareDocumentPosition(found) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(found.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(button).toBeEnabled();
       h.stop();
     },
   );
@@ -1919,6 +1928,58 @@ describe('Workflows page: Undo', () => {
     h.stop();
   });
 
+  it('keeps Esc ending what is being put back after the page was left for another one, and takes no Esc for a stop once it has ended', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { undoable: 1 })] }),
+      handlers: {
+        ...undoing(async () => {
+          await held.promise;
+          return { ok: true, undone: 0, left: 1, stopped: true };
+        }),
+        'guardian:stop': () => ({ cancelled: 1, incomplete: false, durationMs: 1 }),
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(undoButton('Workflow 1'));
+    await screen.findByRole('button', { name: 'Stop' });
+    cleanup();
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(1);
+    await act(async () => {
+      held.open();
+      await held.promise;
+    });
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('says that not everything could be stopped when a stop from this page says so', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { undoable: 1 })] }),
+      handlers: {
+        ...undoing(async () => {
+          await held.promise;
+          return { ok: true, undone: 0, left: 1, stopped: true };
+        }),
+        'guardian:stop': () => ({ cancelled: 0, incomplete: true, durationMs: 1 }),
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(undoButton('Workflow 1'));
+    await user.click(await screen.findByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(toastTitles()).toContain('Not everything could be stopped'));
+    await act(async () => {
+      held.open();
+      await held.promise;
+    });
+    h.stop();
+  });
+
   it('asks the main process with the id of the workflow that was pressed and nothing else, says that a window of Windows is waiting, keeps every control off meanwhile, says nothing when the user closed it, and puts the focus back', async () => {
     const user = userEvent.setup();
     const held = gate();
@@ -2303,6 +2364,27 @@ describe('Workflows page: a new workflow from words (LE-05)', () => {
     expect(await screen.findByText(IMPORT_KEPT_WORDS.saved)).toBeVisible();
     expect(field()).toHaveValue('');
     await waitFor(() => expect(field()).toHaveFocus());
+    h.stop();
+  });
+
+  it('keeps what was typed while a draft was being kept: only what was sent is taken out of the field', async () => {
+    const user = userEvent.setup();
+    let answer: (value: WorkflowDraftAnswer) => void = () => undefined;
+    const h = await mount({
+      handlers: drafting(() => new Promise<WorkflowDraftAnswer>((resolve) => (answer = resolve))),
+    });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.type(field(), 'open notepad');
+    await user.click(draftButton());
+    // The model has answered, and the window and the disk are waited for: the field can be typed in again.
+    await user.type(field(), ' and mail');
+    await act(async () => {
+      answer({ ok: true, id: 'wf-000001', kept: 'saved' });
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText(IMPORT_KEPT_WORDS.saved)).toBeInTheDocument();
+    expect(field()).toHaveValue('open notepad and mail');
     h.stop();
   });
 

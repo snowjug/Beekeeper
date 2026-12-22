@@ -794,6 +794,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   another program holds or for its turn. A transfer no longer goes on after a stop.
 - **Deleting a workflow says when its voice command could not be taken off the disk,** and takes it away once it can, at the latest when Beekeeper next starts; **Remove** no longer says a voice command is gone while
   a copy of it is on the disk.
+- **Esc on the Settings window stops what is put back or drafted after you move to another page,** and a stop from there that could not end everything says so. The draft field keeps what you typed while a draft
+  was being saved, a refusal of **Delete all** is said at the button that asked, and the focus that returns to **Run** no longer scrolls a refusal out of view.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had
