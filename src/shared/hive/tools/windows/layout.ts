@@ -253,7 +253,7 @@ function byPosition(a: Monitor, b: Monitor): number {
 /**
  * Each window goes to the monitor that is told from the one that it is on, in the order of `byPosition`: the one after it ("next") or before it ("previous"), round again at the end; the one at its side
  * ("left", "right"), and none when it is on the last one that way, which is no plan (`no-monitor-that-way`), never a round to the other end; the second or the last of all, whichever monitor it is on (a
- * window that is on that monitor is carried over to the same work area, which leaves it where it is). It keeps its place and its size there.
+ * window that is on that monitor already stays: it is left as it is, as giving a maximized window a place would restore it). It keeps its place and its size there.
  */
 function planMonitorMove(
   windows: readonly ArrangeableWindow[],
@@ -268,7 +268,8 @@ function planMonitorMove(
     const from = locate(window.frame, monitors);
     const destination = destinationOf(to, order, from);
     if (destination === undefined) return fail('no-monitor-that-way');
-    moves.push({ window, target: { rect: carryOver(window, from.work, destination.work) } });
+    const target = { rect: carryOver(window, from.work, destination.work) };
+    moves.push(destination === from ? { window, target, stays: true } : { window, target });
   }
   return { ok: true, moves };
 }

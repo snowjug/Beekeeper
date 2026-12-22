@@ -468,7 +468,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         results.push({ app, result: 'stopped' });
         continue;
       }
-      if (isAlreadyThere(before, move.target)) {
+      if (move.stays === true || isAlreadyThere(before, move.target)) {
         results.push({ app, result: 'unchanged' });
         continue;
       }

@@ -101,6 +101,8 @@ export interface ArrangeRequest {
 export interface Move {
   window: ArrangeableWindow;
   target: Target;
+  /** The window is where it was asked to be already (on the monitor that it was asked to go to): nothing is asked of Windows for it, so that its state and its place stay as they are. */
+  stays?: true;
 }
 
 export type LayoutFailure =

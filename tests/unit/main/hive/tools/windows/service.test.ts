@@ -788,6 +788,26 @@ describe('what is made of the layout', () => {
     expect(world.placer.placed).toHaveLength(1);
   });
 
+  // c-win F1 (044022): a place asked of a maximized window restores it first, so that "move this window to my second monitor" unmaximized one that was on it already.
+  it.each(['second', 'last'] as const)(
+    'asks nothing of Windows for a maximized window that is asked to go to the %s monitor and is on it',
+    async (to) => {
+      const world = windowsWorld([listed('1', 'chrome', RIGHT.work)], {
+        monitors: [FULL, RIGHT],
+      });
+      world.placer.add('1', RIGHT.work, { state: 'maximized' });
+      world.placer.foreground = { id: '1', pid: 1001 };
+      world.arranger.noteForeground();
+      expect(
+        await world.arranger.arrange(
+          { operation: { kind: 'monitor', to }, subject: { kind: 'this' } },
+          world.signal,
+        ),
+      ).toMatchObject({ ok: true, windows: [{ app: 'chrome', result: 'unchanged' }] });
+      expect(world.placer.placeCalls).toBe(0);
+    },
+  );
+
   it('cannot place a window when the monitors cannot be told', async () => {
     const world = threeWindows();
     world.monitors.list = [];
