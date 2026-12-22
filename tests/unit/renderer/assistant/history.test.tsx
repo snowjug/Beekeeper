@@ -792,6 +792,32 @@ describe('Clear', () => {
     ).toBeInTheDocument();
   });
 
+  // c-wire F3: the words of a copy that is left say "clear again", and by then nothing is listed.
+  it('keeps Clear on when nothing is listed, so that a clear that left a copy of the file behind can be made again', async () => {
+    const options: Options = {
+      clearFails:
+        'Your saved conversations were cleared, but a copy of them is still on your disk.',
+      failsAfter: true,
+    };
+    const { fake, user } = await open(options);
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(shownIds()).toEqual([]));
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeEnabled();
+
+    // The other program lets go of the copy.
+    delete options.clearFails;
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+
+    await waitFor(() => expect(fake.inputsOf('assistant:clearHistory')).toHaveLength(2));
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.map((toast) => toast.title)).toContain(
+        'History cleared',
+      ),
+    );
+  });
+
   it('says Cleared, and not what a delete before it said, with nothing left', async () => {
     const { user } = await open();
     await user.click(screen.getByRole('button', { name: 'Delete "weather in Paris"' }));

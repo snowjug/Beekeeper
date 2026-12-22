@@ -115,11 +115,11 @@ export function PrivacySection() {
                 )}.`
           }
         >
+          {/* On when nothing is counted too: a clear also takes away a copy of the file that an earlier one had to leave. */}
           <ConfirmButton
             label="Clear history"
             confirmLabel="Yes, clear it"
             icon="trash-can"
-            disabled={historyCount === 0 && (recordsKept ?? 0) === 0 && (tasksHeld ?? 0) === 0}
             onConfirm={clearHistory}
           />
         </SettingRow>
