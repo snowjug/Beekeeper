@@ -177,17 +177,22 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
   let quietUntil = 0;
   /** The copies that are not recorded when they come (`disown`). */
   let owed: OwedCopy[] = [];
+  /** The change that was last taken for an owed copy: it stands for that one only. */
+  let paid: number | null = null;
 
   const recording = (): boolean => deps.policy().enabled && !deps.isPrivate();
 
   /**
    * Whether the clipboard holds one of the copies that are owed: made since its keys by its program, which is told once, or by a program that cannot be told (it is left out too, and the copy is still
-   * awaited).
+   * awaited). Null when it changed while its maker was asked: it is weighed again at the next look.
    */
-  function isOwed(sequence: number): boolean {
+  function isOwed(sequence: number): boolean | null {
+    if (sequence === paid) return true;
     owed = owed.filter((copy) => deps.now() < copy.until);
     if (owed.length === 0) return false;
     const owner = deps.probe.owner();
+    // The owner is of this change only when no other came meanwhile.
+    if (deps.probe.sequence() !== sequence) return null;
     const index = owed.findIndex(
       (copy) =>
         sequence !== copy.before &&
@@ -196,7 +201,10 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
           (copy.app !== null && sameProgram(copy.app, owner.app))),
     );
     if (index < 0) return false;
-    if (owner !== null) owed.splice(index, 1);
+    if (owner !== null) {
+      owed.splice(index, 1);
+      paid = sequence;
+    }
     return true;
   }
 
@@ -363,16 +371,16 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     const sequence = deps.probe.sequence();
     // Windows saying nothing is a clipboard that cannot be told from one that did not change.
     if (sequence === null || sequence === 0) return;
+    if (!baseline && sequence === lastSequence) return;
+    const disowned = isOwed(sequence);
+    if (disowned === null) return;
     if (baseline) {
       // While it is hushed, and at the first look after that, the clipboard as it stands is the new beginning.
       baseline = deps.now() < quietUntil;
       lastSequence = sequence;
-      // A copy that was owed and is part of the new beginning has come.
-      isOwed(sequence);
       return;
     }
-    if (sequence === lastSequence) return;
-    if (isOwed(sequence)) {
+    if (disowned) {
       lastSequence = sequence;
       logger.debug(
         'The clipboard history did not keep a copy that was asked for in a private session',
