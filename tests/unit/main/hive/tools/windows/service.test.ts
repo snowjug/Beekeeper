@@ -476,10 +476,11 @@ describe('programs that are named by a program, as a workspace names those that 
     expect(world.placer.placeCalls).toBe(0);
   });
 
-  it('takes letters that are written whole and letters that are written with a mark after them for the same letters', async () => {
-    const world = windowsWorld([listed('1', 'caf\u00e9.exe')]);
+  it('takes a letter written whole and the same letter written with a mark after it for two files, as Windows does, when a machine names them', async () => {
+    const world = windowsWorld([listed('1', 'caf\u00e9.exe'), listed('2', 'cafe\u0301.exe')]);
     const outcome = await world.arranger.arrange(snapProgram('cafe\u0301'), world.signal);
     expect(outcome).toMatchObject({ ok: true, windows: [{ result: 'moved' }] });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['2']);
   });
 
   it('keeps what a person says looser: "foo", said in the bar, is the program on top whose name begins with it', async () => {

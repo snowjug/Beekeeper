@@ -3,6 +3,7 @@
  * decides which windows may be touched (the same rules as for arranging them), looks at the switch and at read-only mode again before each window, and never writes anything down to put back.
  */
 import { describe, expect, it } from 'vitest';
+import { pickablePrograms } from '@shared/hive/tools/focus/model';
 import { listed, SELF_PID, windowsWorld, type WindowsWorld } from './support';
 
 const SMALL = { x: 0, y: 0, width: 40, height: 20 };
@@ -100,11 +101,22 @@ describe('which windows focus minimizes', () => {
     expect(world.placer.standings.get('2')?.state).toBe('normal');
   });
 
-  it('takes letters that are written whole and letters that are written with a mark after them for the same program', async () => {
-    const world = windowsWorld([listed('1', 'caf\u00e9.exe')], { hideMinimized: true });
+  it('takes a letter written whole and the same letter written with a mark after it for two programs, as Windows does for their files', async () => {
+    const world = windowsWorld([listed('1', 'caf\u00e9.exe'), listed('2', 'cafe\u0301.exe')], {
+      hideMinimized: true,
+    });
     const keeper = world.arranger.keeper(['cafe\u0301']);
     expect(await keeper.tick(world.signal)).toEqual({ ok: true, minimized: 1, letGo: 0 });
-    expect(minimizedIds(world)).toEqual(['1']);
+    expect(minimizedIds(world)).toEqual(['2']);
+  });
+
+  it('minimizes the program that was picked in Settings, though the name of its file ends in ".exe.exe", and not the one without one ".exe"', async () => {
+    const world = windowsWorld([listed('1', 'tool.exe'), listed('2', 'tool.exe.exe')], {
+      hideMinimized: true,
+    });
+    const keeper = world.arranger.keeper(pickablePrograms(['tool.exe.exe']));
+    expect(await keeper.tick(world.signal)).toEqual({ ok: true, minimized: 1, letGo: 0 });
+    expect(minimizedIds(world)).toEqual(['2']);
   });
 
   it('does not minimize a window that has no button in the taskbar, such as a dialog that its program owns: nobody could bring it back, and its owner is blocked while it is there', async () => {

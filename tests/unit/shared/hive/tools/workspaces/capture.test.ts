@@ -7,7 +7,7 @@ import {
   slotOf,
   SLOT_TOLERANCE,
 } from '@shared/hive/tools/workspaces/capture';
-import { MAX_ITEMS } from '@shared/hive/tools/workspaces/model';
+import { MAX_ITEMS, shownApp } from '@shared/hive/tools/workspaces/model';
 import { property, type Random } from '../../../../support/property';
 
 const rect = (x: number, y: number, width: number, height: number): Rect => ({
@@ -197,6 +197,26 @@ describe('the workspace that the windows on the screen make', () => {
     expect(items).toEqual([
       { kind: 'app', app: 'winword' },
       { kind: 'app', app: 'calc' },
+    ]);
+  });
+
+  it('keeps the whole name of a file that a shorter one would take for another program, and leaves out one that would be kept without the spaces in front of it', () => {
+    const items = captureItems(
+      [
+        window('tool.exe.exe', rect(0, 0, 900, 700)),
+        window('tool.exe', rect(10, 10, 900, 700)),
+        window(' word.exe', rect(20, 20, 900, 700)),
+      ],
+      [MAIN],
+    );
+    expect(items).toEqual([
+      { kind: 'app', app: 'tool.exe.exe' },
+      { kind: 'app', app: 'tool' },
+    ]);
+    // What is shown, and what the windows of a started program are found by, is still that file.
+    expect(items.map((item) => (item.kind === 'app' ? shownApp(item.app) : ''))).toEqual([
+      'tool.exe.exe',
+      'tool',
     ]);
   });
 });
