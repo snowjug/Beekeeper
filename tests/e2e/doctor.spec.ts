@@ -205,7 +205,7 @@ test.describe('the PC doctor page', () => {
       const documents = await launched.app.evaluate(({ app }) => app.getPath('documents'));
       const page = await openAssistant(launched.app);
       const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
-      await input.fill('why is my pc slow, and save a diagnostic report');
+      await input.fill('why is my pc slow, and save a report of what you found');
       await input.press('Enter');
 
       const allow = page.getByRole('button', { name: 'Allow', exact: true });
