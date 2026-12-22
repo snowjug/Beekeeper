@@ -3125,7 +3125,7 @@ Set-up: the packaged app on a Windows 11 PC, with two monitors if you have them.
 
 1. Say `open my dashboard`, or `डैशबोर्ड खोलो`: Settings opens on **Dashboard** in full screen, on the monitor where the pointer is, and the card in the bar says that it is opening your dashboard. No program called "dashboard" or Discord is opened.
 2. Full screen. The taskbar is covered. Press **Exit full screen** at the top: the window is as it was, with its caption buttons. Press **Full screen**, then **Esc**: it leaves. Press **F11** twice: it enters and leaves, and the button at the top says which it is each time.
-3. The cards. With the PC doctor on (Settings > Doctor), **PC health** shows the processor, the memory and the system drive and changes as you use the PC; with it off, the card says that it is off. With the memory on, **Memory** says how many things are remembered and shows none of them. Each **Open …** button opens its page, and the focus is on that page's tab (Tab and Shift+Tab from there).
+3. The cards. With the PC doctor on (Settings > Doctor), **PC health** shows the processor, the memory and the system drive and changes as you use the PC; with it off, the card says that it is off. With the memory on, **Memory** says how many things are remembered and shows none of them. Each card's button (**Open Hive**, **Open Memory** and so on) opens its page, and the focus is on that page's tab (Tab and Shift+Tab from there).
 4. Esc elsewhere. In full screen, open Settings > Workflows, run a workflow that changes something, press **Undo…** on it, confirm in the window of Windows and press Esc while it puts back: the put-back stops and the window stays in full screen.
 5. Narrator reads each card's title and each button's name; the window is usable at 200% text size in full screen and in a normal window.
 
@@ -3136,7 +3136,7 @@ written. There is nothing for `npm run verify:windows` to check: it is what is o
 
 1. Ask a request of several steps, for example `first tell me the time, then set the volume to 30`, and let it finish. Open the History of the bar: the row of the request says "Task done in 2 steps" (or the number of steps that the task
    card showed), not "Started a task". Search `done`: the row is found and the word is marked.
-2. Ask another request of several steps and press **Stop** on the task card while it works: the row says "Task stopped" with the steps that it took. A task that fails says "Task failed".
+2. Ask another request of several steps and press **Cancel** on the task card while it works: the row says "Task stopped" with the steps that it took. A task that fails says "Task failed".
 3. With tasks and other requests in the list, choose the **Tasks** filter: only the requests that started a task are shown. Choose **All** again.
 4. Open `%APPDATA%\Beekeeper\history.json`: the row of the task has `"task": {"state": "done", "steps": 2}` and no word of the answer or of the steps.
 5. Start a task, and while it works turn **Save conversation history** off and on again: when it ends, the row says "Started a task" and no more. The same with a private session started and ended while it works.
