@@ -71,11 +71,24 @@ export class WorkflowTriggers {
   /** Takes the trigger of the workflow `id` away, if it has one, and says whether that is on the disk. Throws `StoreLockedError` while the file cannot be read, for what it holds is not known. */
   async remove(id: string): Promise<boolean> {
     if (this.document.isReady?.() === false) throw new StoreLockedError();
-    if (this.of(id) === null) return true;
+    // Nothing to take away: an earlier removal that could not be written may still not be on the disk, so it is written again.
+    if (this.of(id) === null) return this.written();
     this.document.update((file) => ({
       version: 1,
       triggers: Object.fromEntries(Object.entries(file.triggers).filter(([other]) => other !== id)),
     }));
+    return this.written();
+  }
+
+  /** Takes away the triggers of the workflows that `kept` says are not kept, and says whether that is on the disk; nothing while the file cannot be read. */
+  async prune(kept: (id: string) => boolean): Promise<boolean> {
+    if (this.document.isReady?.() === false) return false;
+    if (!Object.keys(this.document.get().triggers).every((id) => kept(id))) {
+      this.document.update((file) => ({
+        version: 1,
+        triggers: Object.fromEntries(Object.entries(file.triggers).filter(([id]) => kept(id))),
+      }));
+    }
     return this.written();
   }
 

@@ -74,6 +74,11 @@ export interface WindowReaderDeps {
    */
   run: (args: UiReadArgs, signal: AbortSignal) => Promise<unknown>;
   logger: Logger;
+  /**
+   * Passwords and card numbers as they are hidden from what tasks read (GU-07), applied to a text before it is cut to what is kept of it, so that no half of one is left at the cut. Default:
+   * as it is.
+   */
+  hide?: (text: string) => string;
 }
 
 export interface WindowReader {
@@ -316,6 +321,7 @@ function controlsOf(
   reply: Reply,
   hidden: Concealed,
   places: readonly UiRect[],
+  hide: (text: string) => string,
 ): { controls: UiControl[]; truncated: boolean } {
   const controls: UiControl[] = [];
   for (const entry of reply.controls) {
@@ -342,9 +348,10 @@ function controlsOf(
     }
     // What lies inside such a box is left out too: the helper walked on under it.
     if (places.some((place) => within(rect, place))) continue;
-    const name = oneLine(entry.name, MAX_UI_NAME_CHARS, hidden);
+    const said = hide(entry.name);
+    const name = oneLine(said, MAX_UI_NAME_CHARS, hidden);
     // What is shown of a name is cut short; the whole of it (as far as the helper kept it) is what two controls are told apart by.
-    const whole = singleLine(entry.name, MAX_NAME_KEPT);
+    const whole = singleLine(said, MAX_NAME_KEPT);
     // A button without a name is still a button; a pane or a picture without one says nothing.
     if (name === '' && !INTERACTIVE_KINDS.includes(kind)) continue;
     const state = stateOf(entry.state);
@@ -373,6 +380,7 @@ function textsOf(
   reply: Reply,
   hidden: Concealed,
   places: readonly UiRect[],
+  hide: (text: string) => string,
 ): { texts: UiText[]; cut: boolean } {
   const texts: UiText[] = [];
   let left = reply.textCut;
@@ -389,7 +397,8 @@ function textsOf(
       left = true;
       continue;
     }
-    const text = cut(stripHidden(entry.text).trim(), MAX_UI_TEXT_CHARS);
+    const said = hide(entry.text);
+    const text = cut(stripHidden(said).trim(), MAX_UI_TEXT_CHARS);
     if (text === '') continue;
     // Where the box is tells whether another window lies over it: words of a box that is nowhere that can be told are not kept.
     const where = rectOf(entry);
@@ -401,10 +410,10 @@ function textsOf(
       left = true;
       break;
     }
-    if (Array.from(entry.text).length > MAX_UI_TEXT_CHARS) left = true;
+    if (Array.from(said).length > MAX_UI_TEXT_CHARS) left = true;
     hidden.note(entry.text, MAX_UI_TEXT_CHARS);
     texts.push({
-      control: oneLine(entry.control, MAX_UI_NAME_CHARS, hidden),
+      control: oneLine(hide(entry.control), MAX_UI_NAME_CHARS, hidden),
       text,
       rect: where,
       ...foreignPids(entry.pids, reply.window.pid),
@@ -429,6 +438,7 @@ function failureOf(error: unknown): UiReadFailure {
 }
 
 export function createWindowReader(deps: WindowReaderDeps): WindowReader {
+  const hide = deps.hide ?? ((text: string): string => text);
   return {
     read: async (target, signal) => {
       if (!HANDLE.test(target.id) || !Number.isSafeInteger(target.pid) || target.pid <= 0) {
@@ -464,7 +474,12 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
         throw new UiReadError('changed');
       }
       const hidden = new Concealed();
-      const title = oneLine(window.title, MAX_UI_TITLE_CHARS, hidden);
+      // A title that is cut is taken by the rules for apps as one of which a part is not known, so hiding in it takes nothing from them.
+      const title = oneLine(
+        Array.from(window.title).length > MAX_UI_TITLE_CHARS ? hide(window.title) : window.title,
+        MAX_UI_TITLE_CHARS,
+        hidden,
+      );
       // The whole of it is kept beside what is shown when what is shown is cut: it is what two reads are told apart by (never shown).
       const fullTitle = wholeLine(window.title);
       // What was read while the window showed one thing, and ended as another, may be of both: a tab that was switched to
@@ -484,8 +499,8 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
         throw new UiReadError('changed');
       }
       const secret = secretPlaces(parsed.data);
-      const { controls, truncated } = controlsOf(parsed.data, hidden, secret.places);
-      const { texts, cut: textCut } = textsOf(parsed.data, hidden, secret.places);
+      const { controls, truncated } = controlsOf(parsed.data, hidden, secret.places, hide);
+      const { texts, cut: textCut } = textsOf(parsed.data, hidden, secret.places, hide);
       const app = window.app == null ? '' : singleLine(window.app, MAX_APP_CHARS);
       // A box that this reader judges to hold a secret and the helper did not is something that was left out on purpose, as the
       // helper says of one that it judges: the read is not one that a wait can say that nothing changed on.

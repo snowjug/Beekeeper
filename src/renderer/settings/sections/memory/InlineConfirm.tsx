@@ -21,6 +21,8 @@ export interface InlineConfirmProps {
   onConfirm: (about: string) => Promise<void>;
   /** Said when the question was withdrawn because what it was about changed (not when it was given up, or answered). */
   onWithdrawn?: () => void;
+  /** The question was taken back because it cannot be answered any more while the focus was in it: the caller gives the focus a place. */
+  onDisabled?: () => void;
 }
 
 /**
@@ -38,6 +40,7 @@ export function InlineConfirm({
   about = '',
   onConfirm,
   onWithdrawn,
+  onDisabled,
 }: InlineConfirmProps) {
   // What the question was asked about: null while it is not asked.
   const [asked, setAsked] = useState<string | null>(null);
@@ -45,6 +48,7 @@ export function InlineConfirm({
   const questionId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
+  const group = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(false);
   const mounted = useRef(true);
   // A request that is on its way was asked, and is answered, about what it was asked about: the change that it makes is not a reason to take it away.
@@ -68,8 +72,11 @@ export function InlineConfirm({
   }, [asking]);
 
   useEffect(() => {
-    if (disabled && asking && !busy) setAsked(null);
-  }, [disabled, asking, busy]);
+    if (!disabled || !asking || busy) return;
+    const held = group.current?.contains(document.activeElement) === true;
+    setAsked(null);
+    if (held) onDisabled?.();
+  }, [disabled, asking, busy, onDisabled]);
 
   useEffect(() => {
     if (!withdrawn) return;
@@ -122,6 +129,7 @@ export function InlineConfirm({
 
   return (
     <div
+      ref={group}
       role="group"
       aria-labelledby={questionId}
       className="flex flex-wrap items-center gap-x-3 gap-y-2"

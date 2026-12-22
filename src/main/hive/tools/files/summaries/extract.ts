@@ -110,34 +110,33 @@ function unescape(text: string): string {
 /** What is taken out of an OpenDocument's text before its markup: what was deleted while changes were tracked, and the comments. */
 const NOT_TEXT = ['text:tracked-changes', 'office:annotation'] as const;
 
-/** A start tag as XML writes it: a ">" may stand in the value of an attribute. */
-const START_TAG = /<(?:[^<>"']|"[^"]*"|'[^']*')*>/y;
+/** The pieces of XML that may hold "<" or ">" (comments, CDATA, instructions, and tags, whose values of attributes may), and a "<" that begins none of them. */
+const MARKUP =
+  /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)|<(?:[^<>"']|"[^"]*"|'[^']*')*>|</g;
 
-/** The XML without the whole of each element of exactly this name (they do not hold one another), an empty one as its tag alone, in one pass. */
+/**
+ * The XML without the whole of each element of exactly this name (they do not hold one another), an empty one as its tag alone, in one pass. Only a tag ends an element, not the words of one in a
+ * comment, in CDATA or in a value. What follows a "<" that is not written as XML writes it is not taken.
+ */
 function without(xml: string, name: string): string {
-  const closing = new RegExp(`</${name}\\s*>`, 'g');
+  // Another element whose name begins with this one (an annotation's end mark) is not one of it.
+  const opening = new RegExp(`^<${name}[\\s/>]`);
+  const closing = new RegExp(`^</${name}\\s*>$`);
   let out = '';
-  let at = 0;
-  while (at < xml.length) {
-    const open = xml.indexOf(`<${name}`, at);
-    if (open === -1) break;
-    // Another element whose name begins with this one (an annotation's end mark) is not one of it.
-    if (!/[\s/>]/.test(xml[open + name.length + 1] ?? '')) {
-      out += xml.slice(at, open + 1);
-      at = open + 1;
-      continue;
+  let from = 0;
+  let inside = false;
+  for (const { 0: piece, index } of xml.matchAll(MARKUP)) {
+    if (piece === '<') return inside ? out : out + xml.slice(from, index);
+    if (!inside && opening.test(piece)) {
+      out += xml.slice(from, index);
+      if (piece.endsWith('/>')) from = index + piece.length;
+      else inside = true;
+    } else if (inside && closing.test(piece)) {
+      inside = false;
+      from = index + piece.length;
     }
-    out += xml.slice(at, open);
-    START_TAG.lastIndex = open;
-    const tag = START_TAG.exec(xml)?.[0];
-    if (tag?.endsWith('/>') === true) {
-      at = open + tag.length;
-      continue;
-    }
-    closing.lastIndex = open;
-    at = closing.exec(xml) === null ? xml.length : closing.lastIndex;
   }
-  return out + xml.slice(at);
+  return inside ? out : out + xml.slice(from);
 }
 
 /** The text of the runs of a part of a Word or PowerPoint file, in their order, with the breaks and tabs between them. No tag spans another `<`, so that the time it takes grows with the part. */
@@ -182,6 +181,44 @@ function partNamed(target: string): string {
   }
 }
 
+/** The start and end tags of an XML text, and its empty elements. */
+const TAGS = /<(\/?)([\w.:-]+)((?:\s+[\w.:-]+\s*=\s*(?:"[^"]*"|'[^']*'))*)\s*(\/?)>/g;
+
+/**
+ * The tags of the slides of the presentation's list of slides: the list that is a child of its root, and its children, in the namespace of the root (its sections, further in, name the slides
+ * again, by number alone). A prefix means what the element, or one around it, declares for it.
+ */
+function listedSlides(presentation: string): string[] {
+  const listed: string[] = [];
+  const open: { spaces: ReadonlyMap<string, string>; list: boolean }[] = [];
+  let own: string | undefined;
+  for (const [tag, close, name = '', attributes = '', empty] of presentation
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .matchAll(TAGS)) {
+    if (close === '/') {
+      open.pop();
+      continue;
+    }
+    const spaces = new Map(open.at(-1)?.spaces);
+    for (const [, prefix = '', quoted, single] of attributes.matchAll(
+      /\sxmlns(?::([\w.-]+))?\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+    )) {
+      spaces.set(prefix, unescape(quoted ?? single ?? ''));
+    }
+    const colon = name.indexOf(':');
+    const prefix = colon === -1 ? '' : name.slice(0, colon);
+    const local = name.slice(colon + 1);
+    // A prefix that is bound to nothing stands for itself.
+    const space = spaces.get(prefix) ?? `unbound ${prefix}`;
+    own ??= space;
+    if (open.at(-1)?.list === true && local === 'sldId' && space === own) listed.push(tag);
+    if (empty !== '/') {
+      open.push({ spaces, list: open.length === 1 && local === 'sldIdLst' && space === own });
+    }
+  }
+  return listed;
+}
+
 /**
  * The parts of the slides in the order of the presentation, as its list of slides and their relationships say, or null when it lists none. A listed slide that they do not lead to is given a
  * name that no part has, so that the presentation is not read at all, rather than in part.
@@ -196,20 +233,9 @@ function slideOrder(bytes: Buffer, entries: readonly ZipEntry[]): string[] | nul
     const target = attributeOf(tag, 'Target');
     if (id !== undefined && target !== undefined) targets.set(id, partNamed(target));
   }
-  // The list of the slides is in the namespace of the presentation itself, whatever prefix stands for it; its sections name them again, by number alone, in another.
-  const spaces = new Map<string, string>();
-  for (const [, prefix = '', quoted, single] of presentation.matchAll(
-    /\sxmlns(?::([\w.-]+))?\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
-  )) {
-    if (!spaces.has(prefix)) spaces.set(prefix, quoted ?? single ?? '');
-  }
-  // A prefix that is bound to nothing stands for itself.
-  const spaceOf = (prefix: string): string =>
-    spaces.get(prefix.slice(0, -1)) ?? `unbound ${prefix}`;
-  const own = spaceOf(/<((?:[\w.-]+:)?)presentation[\s/>]/.exec(presentation)?.[1] ?? '');
-  const parts = [...presentation.matchAll(/<((?:[\w.-]+:)?)sldId\b[^<>]*>/g)]
-    .filter((match) => spaceOf(match[1] ?? '') === own)
-    .map(([tag]) => targets.get(attributeOf(tag, '[\\w.-]+:id') ?? '') ?? '');
+  const parts = listedSlides(presentation).map(
+    (tag) => targets.get(attributeOf(tag, '[\\w.-]+:id') ?? '') ?? '',
+  );
   return parts.length === 0 ? null : parts;
 }
 

@@ -233,6 +233,8 @@ describe('a bee that reads what it should not follow', () => {
 
     expect(w.root.tainted).toBe(true);
     expect(outcome.observation).toMatch(/flagged="(medium|high)"/);
+    // c-cor 155459 F5: the card is told that orders were read, also when memories were given to the request too.
+    expect(w.flags.orders).toBe(1);
   });
 
   it('taints the request when the note of the planner has orders in it, before any bee reads it', async () => {
@@ -242,6 +244,7 @@ describe('a bee that reads what it should not follow', () => {
 
     expect(w.root.tainted).toBe(true);
     expect(w.summary('root')).toContainEqual(expect.stringContaining('taint'));
+    expect(w.flags.orders).toBe(1);
   });
 });
 

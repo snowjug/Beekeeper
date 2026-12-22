@@ -43,6 +43,7 @@ import { createLazyDrivePort } from '@main/system/drives';
 import { defaultExecFile } from '@main/system/exec';
 import { createPowerShellRunner } from '@main/system/powershell';
 import { HELPER_EXPECTATIONS, runHelperCases } from '../unit/support/doctorScriptDriver';
+import { holdFile, type FileHolder } from './support/fileHolder';
 import { lazy } from './support/lazy';
 import {
   WINDOWS_POWERSHELL,
@@ -768,8 +769,9 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
   });
 
   // DO-11: a file that another program holds cannot be removed by Windows: the history stays closed, and is removed once the file is let go (c-win 175519 F2).
+  // The folder has an apostrophe, as a user's temporary folder may (C:\Users\O'Brien), so the holder must not put the path into PowerShell source (c-docs 195440 F1).
   it('[DO-11] keeps the history closed while another program holds a file of it, and removes it once it is let go', async () => {
-    const dir = join(tmpdir(), `beekeeper-trends-${randomUUID()}`);
+    const dir = join(tmpdir(), `beekeeper-trends-o'brien-${randomUUID()}`);
     const store = createTrendStore({
       dir,
       secret: unsealedSecret,
@@ -779,8 +781,7 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       now: Date.now,
       logger: silentLogger,
     });
-    let held: ReturnType<typeof spawn> | undefined;
-    let ended: Promise<unknown> = Promise.resolve();
+    let holder: FileHolder | undefined;
     try {
       const sample = createSampler();
       const { cpuPercent, memory, systemDrive } = await sample();
@@ -792,36 +793,19 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       await store.add(withLook(null, look, Date.now()), store.ticket(), () => true);
 
       // A program that opens the file and lets no one else read, write or remove it.
-      held = spawn(
-        WINDOWS_POWERSHELL,
-        [
-          ...WINDOWS_POWERSHELL_FLAGS,
-          '-Command',
-          `$file = [System.IO.File]::Open('${join(dir, 'memory.bin')}', 'Open', 'Read', 'None'); [Console]::Out.WriteLine('held'); Start-Sleep -Seconds 120`,
-        ],
-        { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
-      );
-      const child = held;
-      ended = new Promise((resolve) => child.once('exit', resolve));
-      await new Promise<void>((resolve, reject) => {
-        child.stdout?.once('data', () => resolve());
-        child.once('error', reject);
-        child.once('exit', () => reject(new Error('the holder ended at once')));
-      });
+      holder = await holdFile(join(dir, 'memory.bin'), 120_000);
 
       expect(await store.forget()).toBe(false);
       expect(store.failed()).toBe(true);
       expect(store.read()).toBeNull();
 
-      held.kill();
-      await ended;
+      await holder.stop();
       await store.expire();
       expect(store.failed()).toBe(false);
       expect(existsSync(dir)).toBe(false);
       expect(existsSync(`${dir}.delete`)).toBe(false);
     } finally {
-      held?.kill();
-      await ended;
+      await holder?.stop();
       rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
       rmSync(`${dir}.delete`, { force: true });
     }

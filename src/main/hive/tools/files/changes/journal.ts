@@ -6,11 +6,13 @@
 import { win32 } from 'node:path';
 import { z } from 'zod';
 import { samePath } from './guard';
-import type { JournalFile, RecordedMove, UndoBatch } from './types';
+import type { CarriedPart, JournalFile, RecordedMove, UndoBatch } from './types';
 
 /** The most that is kept, and for how long. */
 export const MAX_BATCHES = 20;
 export const KEEP_MS = 30 * 24 * 60 * 60 * 1000;
+/** The most files of records that were pushed out whose new names are kept. */
+export const MAX_CARRIED_FILES = 50_000;
 
 const identity = z.object({
   id: z.string().max(200),
@@ -33,12 +35,26 @@ const batch = z.object({
         to: z.string().max(1000),
         was: identity,
         state: z.enum(['planned', 'moved', 'skipped', 'failed', 'undone']),
+        after: z.number().optional(),
       }),
     )
     .max(5000),
   state: z.enum(['applying', 'done', 'undone', 'partly-undone']),
 });
-const journalFile = z.object({ version: z.literal(1), batches: z.array(batch).max(200) });
+const carriedPart = z.object({
+  at: z.number(),
+  rootReal: z.string().max(1000),
+  request: z.string().max(100),
+  next: z.number(),
+  files: z
+    .array(z.tuple([z.string().max(1000), z.string().max(200), z.number().nullable()]))
+    .max(5000),
+});
+const journalFile = z.object({
+  version: z.literal(1),
+  batches: z.array(batch).max(200),
+  carried: z.array(carriedPart).max(MAX_CARRIED_FILES).optional(),
+});
 
 export function emptyJournal(): JournalFile {
   return { version: 1, batches: [] };
@@ -73,9 +89,13 @@ export interface JournalOrigin {
 
 /** What the earlier parts of a renaming did, which a later one goes on after. */
 export interface DoneBefore {
-  /** The files that they renamed, by identity and by the name that each was given. */
+  /** The files that they renamed, by identity. */
   ids: ReadonlySet<string>;
-  names: ReadonlySet<string>;
+  /**
+   * The names that they gave, each with its file. One whose move was only planned may not have been made: it was when the file of that name is that file, and then its numbering goes on from
+   * `pending`.
+   */
+  names: ReadonlyMap<string, { id: string; pending: number | null }>;
   /** The number that their numbering got to. */
   next: number;
 }
@@ -121,6 +141,51 @@ const undoable = (candidate: UndoBatch): boolean =>
   (candidate.moves.some(standing) ||
     (candidate.state === 'partly-undone' && candidate.madeFolders.length > 0));
 
+/** The record of a renaming that left some file renamed. */
+type Renaming = UndoBatch & { asked: NonNullable<UndoBatch['asked']> };
+const isRenaming = (candidate: UndoBatch): candidate is Renaming =>
+  candidate.asked !== undefined && candidate.moves.some(standing);
+
+/** Whether a renaming did all that was left, and none of it was taken back: asking for the same again after it goes on after nothing that came before it. */
+const finished = (part: Renaming): boolean =>
+  !part.asked.more && !part.moves.some((move) => move.state === 'undone');
+
+/** The new names that a renaming gave, and the number that its numbering got to with the moves that were made (not with those that were stopped before). */
+function renamedBy(part: Renaming): { next: number; files: CarriedPart['files'] } {
+  let next = 0;
+  const files: CarriedPart['files'] = [];
+  for (const move of part.moves.filter(standing)) {
+    const after = move.after ?? part.asked.next;
+    const made = move.state === 'moved';
+    if (made) next = Math.max(next, after);
+    files.push([win32.basename(move.to), move.was.id, made ? null : after]);
+  }
+  return { next, files };
+}
+
+/**
+ * The records that the most that is kept pushed out are still what asking again goes on after: of a renaming, the new names and their files are carried on (and nothing else of it), for as long
+ * as a record is kept. One that did all that was left ends what came before it.
+ */
+function carry(carried: readonly CarriedPart[], pushedOut: readonly UndoBatch[]): CarriedPart[] {
+  let kept = [...carried];
+  for (const part of pushedOut.filter(isRenaming)) {
+    const { rootReal, at } = part;
+    const { request } = part.asked;
+    if (finished(part)) {
+      kept = kept.filter(
+        (old) => !(old.request === request && samePath(old.rootReal, rootReal) && old.at <= at),
+      );
+    } else {
+      kept.push({ at, rootReal, request, ...renamedBy(part) });
+    }
+  }
+  // The oldest go first when there are too many.
+  let count = kept.reduce((sum, part) => sum + part.files.length, 0);
+  while (count > MAX_CARRIED_FILES) count -= kept.shift()?.files.length ?? count;
+  return kept;
+}
+
 export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   const inMemory = new Map<string, UndoBatch>();
   /** The batches that were begun in a private session, whatever came after. */
@@ -159,8 +224,20 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
     ]);
     return fresh.filter((entry) => keep.has(entry));
   };
+  /** What was carried on of records that were pushed out, and is not older than the time that a record is kept. */
+  const carriedOn = (carried: readonly CarriedPart[] | undefined): CarriedPart[] => {
+    const limit = deps.now() - KEEP_MS;
+    return (carried ?? []).filter((part) => part.at >= limit);
+  };
   const prune = (file: JournalFile): void => {
-    file.batches = keeping(file.batches);
+    const limit = deps.now() - KEEP_MS;
+    const kept = keeping(file.batches);
+    const stay = new Set(kept);
+    const pushedOut = file.batches.filter((entry) => entry.at >= limit && !stay.has(entry));
+    const carried = carry(carriedOn(file.carried), pushedOut);
+    file.batches = kept;
+    if (carried.length === 0) delete file.carried;
+    else file.carried = carried;
   };
 
   const write = async (value: UndoBatch): Promise<boolean> => {
@@ -235,26 +312,32 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
 
     doneBefore(rootReal, request) {
       const ids = new Set<string>();
-      const names = new Set<string>();
+      const names = new Map<string, { id: string; pending: number | null }>();
       let next = 0;
+      let carried: CarriedPart[] = [];
+      try {
+        carried = carriedOn(deps.storage.get().carried);
+      } catch {
+        carried = [];
+      }
+      const same = (part: { request: string; rootReal: string }): boolean =>
+        part.request === request && samePath(part.rootReal, rootReal);
       // The newest first (reversed first, so that of two of the same time the later one comes first). One whose every file was put back says nothing of the files.
-      const parts = records()
-        .filter(
-          (part) =>
-            part.asked?.request === request &&
-            samePath(part.rootReal, rootReal) &&
-            part.moves.some(standing),
-        )
+      const parts = [
+        ...carried.filter(same).map((part) => ({ ...part, last: false })),
+        ...records()
+          .filter(isRenaming)
+          .filter((part) => same({ request: part.asked.request, rootReal: part.rootReal }))
+          .map((part) => ({ at: part.at, last: finished(part), ...renamedBy(part) })),
+      ]
         .reverse()
         .sort((a, b) => b.at - a.at);
-      for (const { asked, moves } of parts) {
-        if (asked === undefined) continue;
-        if (!asked.more && !moves.some((move) => move.state === 'undone')) break;
-        next = Math.max(next, asked.next);
-        for (const move of moves.filter(standing)) {
-          // A move that was only planned may not have been made: its file is known only by the name that it would have been given.
-          if (move.state === 'moved') ids.add(move.was.id);
-          names.add(win32.basename(move.to));
+      for (const part of parts) {
+        if (part.last) break;
+        next = Math.max(next, part.next);
+        for (const [name, id, pending] of part.files) {
+          if (pending === null) ids.add(id);
+          if (!names.has(name)) names.set(name, { id, pending });
         }
       }
       return { ids, names, next };
@@ -265,8 +348,10 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
     async expire() {
       try {
         // Looked at before anything is given to the store, which writes whatever it is given, though nothing has changed: a record that is not there (the switch has never been on) is not made by it.
-        const stored = deps.storage.get().batches;
-        const forgets = keeping(stored).length !== stored.length;
+        const { batches, carried } = deps.storage.get();
+        const forgets =
+          keeping(batches).length !== batches.length ||
+          carriedOn(carried).length !== (carried?.length ?? 0);
         if (!forgets && !unsaved) return true;
         if (forgets) deps.storage.update(prune);
         unsaved = !(await deps.storage.flush());

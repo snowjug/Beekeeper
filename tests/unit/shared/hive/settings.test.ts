@@ -121,6 +121,18 @@ describe('the project folder of agents, in the settings', () => {
       });
     }
   });
+
+  // c-wire 195326 F2: a change of the test command that was too long was taken for none, which switched the tests off.
+  it('keeps the saved test command against a change that is too long, which is refused', () => {
+    const long = `npm test -- ${'x'.repeat(200)}`;
+    expect(SettingsPatchSchema.safeParse({ ai: { developerTestCommand: long } }).success).toBe(
+      false,
+    );
+    expect(SettingsPatchSchema.safeParse({ ai: { developerTestCommand: '' } }).success).toBe(true);
+    expect(parseStoredSettings({ ai: { developerTestCommand: long } }).ai).toMatchObject({
+      developerTestCommand: '',
+    });
+  });
 });
 
 // AG-14: the bees that the user made are in the AI section, and are read one by one: a bee that is not well formed is dropped, and what else the section holds stays.
