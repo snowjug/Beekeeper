@@ -6,7 +6,7 @@ export type NoticeTone = 'info' | 'success' | 'warning' | 'danger';
 const TONES: Record<NoticeTone, { text: string; icon: IconName }> = {
   info: { text: 'text-accent-text', icon: 'info' },
   success: { text: 'text-success', icon: 'check' },
-  warning: { text: 'text-accent-text', icon: 'warning' },
+  warning: { text: 'text-warning-text', icon: 'warning' },
   danger: { text: 'text-danger', icon: 'error' },
 };
 

@@ -52,8 +52,8 @@ const STEP_MARKS: Readonly<
   Record<Exclude<StepState, 'running'>, { icon: IconName; tone: string }>
 > = {
   done: { icon: 'check', tone: 'text-success' },
-  refused: { icon: 'shield', tone: 'text-accent-text' },
-  denied: { icon: 'shield', tone: 'text-accent-text' },
+  refused: { icon: 'shield', tone: 'text-warning-text' },
+  denied: { icon: 'shield', tone: 'text-warning-text' },
   declined: { icon: 'close', tone: 'text-fg-muted' },
   stopped: { icon: 'stop', tone: 'text-fg-muted' },
   failed: { icon: 'warning', tone: 'text-danger' },

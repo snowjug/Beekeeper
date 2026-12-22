@@ -1,4 +1,11 @@
 import { z } from 'zod';
+import {
+  ACCENT_CHOICES,
+  DEFAULT_ACCENT,
+  DEFAULT_CUSTOM_ACCENT,
+  HEX_COLOUR,
+  normalizeHex,
+} from './appearance/accent';
 import { aiModelsShape } from './ai/settings';
 import { safeBaseUrl } from './ai/providers';
 import { aiStyleShape } from './ai/style';
@@ -31,6 +38,10 @@ const httpsUrlOrEmpty = z
 export const GeneralSchema = z.object({
   startWithWindows: z.boolean().default(false),
   theme: z.enum(['system', 'light', 'dark']).default('system'),
+  /** The accent colour of the interface (UX-17): a colour of the palette, or `custom` for the one that is in `accentCustom`. */
+  accent: z.enum(ACCENT_CHOICES).default(DEFAULT_ACCENT),
+  /** The colour that the user typed, as six lower-case hex digits after a number sign. It is the accent only when `accent` is `custom`. */
+  accentCustom: z.string().regex(HEX_COLOUR).default(DEFAULT_CUSTOM_ACCENT),
   language: z.literal('en-US').default('en-US'),
   units: z.enum(['metric', 'imperial']).default('metric'),
   weatherLocation: z
@@ -301,7 +312,9 @@ export function applySettingsPatch(settings: Settings, patch: SettingsPatch): Se
  */
 export function parseStoredSettings(raw: unknown): Settings {
   if (typeof raw !== 'object' || raw === null) return structuredClone(DEFAULT_SETTINGS);
-  const record = withRecoveredBees(withoutUnusableEndpoint(raw as Record<string, unknown>));
+  const record = withRecoveredAccent(
+    withRecoveredBees(withoutUnusableEndpoint(raw as Record<string, unknown>)),
+  );
   const whole = SettingsSchema.safeParse(record);
   if (whole.success) return whole.data;
 
@@ -312,6 +325,24 @@ export function parseStoredSettings(raw: unknown): Settings {
     merged[section] = result.success ? result.data : DEFAULT_SETTINGS[section];
   }
   return SettingsSchema.parse(merged);
+}
+
+/**
+ * The colour of the accent that a file holds is looked at before the section is: a colour of another version or one that was edited by hand is not worth losing the theme, the units and the place of the weather for, and
+ * the interface has a colour that it begins with. What cannot be read is dropped (the default takes its place), a typed colour that can be written in the form that is kept is repaired. What a change from the settings
+ * window carries is not repaired: it is checked as it is, and refused.
+ */
+function withRecoveredAccent(record: Record<string, unknown>): Record<string, unknown> {
+  const general = record['general'];
+  if (typeof general !== 'object' || general === null || Array.isArray(general)) return record;
+  const { accent, accentCustom, ...rest } = general as Record<string, unknown>;
+  const kept: Record<string, unknown> = { ...rest };
+  if (typeof accent === 'string' && (ACCENT_CHOICES as readonly string[]).includes(accent)) {
+    kept['accent'] = accent;
+  }
+  const typed = typeof accentCustom === 'string' ? normalizeHex(accentCustom) : null;
+  if (typed !== null) kept['accentCustom'] = typed;
+  return { ...record, general: kept };
 }
 
 /**

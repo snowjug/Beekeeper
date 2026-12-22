@@ -20,7 +20,7 @@ const TONE_TEXT: Record<MicStatusTone, string> = {
   neutral: 'text-fg-muted',
   active: 'text-fg',
   good: 'font-semibold text-success',
-  warn: 'text-accent-text',
+  warn: 'text-warning-text',
   bad: 'text-danger',
 };
 
