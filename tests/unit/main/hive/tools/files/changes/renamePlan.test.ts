@@ -338,6 +338,19 @@ describe('the plan that renames files', () => {
     ]);
   });
 
+  // c-cor 203836 F2 (P1): the looks are spent on the files that are asked for, wherever their names sort.
+  it('finds the files that are asked for though more names than it looks at sort before them', async () => {
+    const world = changesWorld({ limits: { looked: 2 } });
+    files(world.ops, 'a.txt', 'b.txt', 'c.txt', 'z.pdf');
+    const made = await plan(world, [{ op: 'prefix', text: 'x-' }], {
+      kinds: [],
+      extensions: ['pdf'],
+      words: [],
+    });
+    expect(names(made.moves)).toEqual([['z.pdf', 'x-z.pdf']]);
+    expect(made).toMatchObject({ capped: false, looked: 4 });
+  });
+
   it('says that there is no more when the folder has exactly what it looks at and what it renames', async () => {
     const world = changesWorld({ limits: { looked: 3, moves: 3 } });
     files(world.ops, 'a.txt', 'b.txt', 'c.txt');

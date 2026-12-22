@@ -1,7 +1,6 @@
 [CmdletBinding()]
 param(
-  [ValidateRange(0, 1)][int]$Probe = 0,
-  [string]$CacheDir = ''
+  [ValidateRange(0, 1)][int]$Probe = 0
 )
 
 . ([System.IO.Path]::Combine($PSScriptRoot, '_common.ps1'))
@@ -100,7 +99,7 @@ function Read-Probes {
   $lookup = Invoke-DnsProbe $script:ProbeHost 5000
   $router = 'null'
   try {
-    $way = Get-RouterOfRoute $lookup.V4 $script:Gateways $CacheDir
+    $way = Get-RouterOfRoute $lookup.V4 $script:Gateways
     if ($null -ne $way) { $router = Invoke-PingProbe $way 4 1000 }
   } catch {
     Add-Gap $Gaps 'probes' (Get-GapCode $_.Exception)

@@ -27,7 +27,7 @@ export function scoreOf<S>(command: CommandModule<S>, text: string): number {
   return match(command, text)?.score ?? 0;
 }
 
-export type SystemMocks = { [K in keyof SystemApi]: Mock<SystemApi[K]> };
+export type SystemMocks = { [K in keyof SystemApi]: Mock<NonNullable<SystemApi[K]>> };
 
 const SYSTEM_METHODS: ReadonlyArray<keyof SystemApi> = [
   'findApps',

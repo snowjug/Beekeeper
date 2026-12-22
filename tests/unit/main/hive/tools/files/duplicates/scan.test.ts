@@ -30,6 +30,34 @@ function disk(...paths: string[]): FakeOps {
   return ops;
 }
 
+const STUFF = 'D:\\Stuff';
+
+/** A Downloads folder that was moved to `STUFF`, which is a folder, only in the cloud, or a link itself. */
+class RedirectedRoot extends Relinked {
+  target: 'folder' | 'cloud' | 'link' = 'folder';
+
+  constructor() {
+    super();
+    this.file(`${DOWNLOADS}\\Sub\\a.pdf`, KB, OLD);
+    this.file(`${DOWNLOADS}\\z.pdf`, KB, OLD);
+    this.junction(DOWNLOADS, STUFF).rebase(DOWNLOADS, STUFF);
+  }
+
+  override async facts(path: string) {
+    if (this.key(path) !== this.key(STUFF)) return super.facts(path);
+    this.onCall?.('facts', path);
+    return {
+      kind: this.target === 'link' ? ('other' as const) : ('folder' as const),
+      id: 'vol1:1',
+      sizeBytes: 0,
+      modifiedAt: 0,
+      links: 1,
+      hidden: false,
+      placeholder: this.target === 'cloud',
+    };
+  }
+}
+
 describe('the files that a search for copies looks at', () => {
   it('are those of the folder and of its folders, level by level', async () => {
     const found = await scan(disk('a.pdf', 'Sub\\b.pdf', 'Sub\\Deeper\\c.pdf', 'z.pdf'));
@@ -317,6 +345,59 @@ describe('the files that a search for copies looks at', () => {
     const found = await scanForCopies(env(moved), DOWNLOADS, 'D:\\Stuff', [], signal);
     expect(found).toMatchObject({ files: [{ path: `${DOWNLOADS}\\a.pdf` }] });
     expect(moved.listed).toEqual(['D:\\Stuff']);
+  });
+
+  // c-adv 141432 F6: the cloud-only exclusion holds for the folder that is listed, also when the folder that was asked for leads there.
+  it('list nothing where the folder that was asked for leads when that is only in the cloud, though it is listed when it is hidden', async () => {
+    for (const flag of ['cloudFolders', 'hiddenFolders'] as const) {
+      const ops = new FakeOps();
+      const real = 'D:\\UserDownloads';
+      ops.file(`${real}\\a.pdf`, KB, OLD);
+      ops.link(DOWNLOADS, real);
+      ops[flag].add(ops.key(real));
+      const listed: string[] = [];
+      ops.onCall = (call, path) => {
+        if (call === 'names') listed.push(path);
+      };
+      const found = await scanForCopies(env(ops), DOWNLOADS, real, [], signal);
+      expect(listed).toEqual(flag === 'cloudFolders' ? [] : [real]);
+      if (flag === 'cloudFolders') {
+        expect(found).toMatchObject({ files: [], left: { placeholder: 1 } });
+      }
+    }
+  });
+
+  it('list no queued folder once the folder that was asked for is only in the cloud, where it really is', async () => {
+    const plain = disk('Sub\\a.pdf', 'z.pdf');
+    const listed: string[] = [];
+    plain.onCall = (call, path) => {
+      if (call === 'names') listed.push(path);
+      if (call === 'facts' && path === `${DOWNLOADS}\\z.pdf`) {
+        plain.cloudFolders.add(plain.key(DOWNLOADS));
+      }
+    };
+    expect(await scan(plain)).toMatchObject({ names: ['z.pdf'], left: { placeholder: 1 } });
+    expect(listed).toEqual([DOWNLOADS]);
+
+    const redirected = new RedirectedRoot();
+    redirected.onCall = (call, path) => {
+      if (call === 'facts' && path === `${DOWNLOADS}\\z.pdf`) redirected.target = 'cloud';
+    };
+    const found = await scanForCopies(env(redirected), DOWNLOADS, STUFF, [], signal);
+    expect(found).toMatchObject({
+      files: [{ path: `${DOWNLOADS}\\z.pdf` }],
+      left: { placeholder: 1 },
+    });
+    expect(redirected.listed).toEqual([STUFF]);
+  });
+
+  it('list nothing where the folder that was asked for leads once that is a link itself', async () => {
+    const ops = new RedirectedRoot();
+    ops.onCall = (call, path) => {
+      if (call === 'realpath' && path === DOWNLOADS) ops.target = 'link';
+    };
+    expect(await scanForCopies(env(ops), DOWNLOADS, STUFF, [], signal)).toBe('unreadable');
+    expect(ops.listed).toEqual([]);
   });
 
   it('list no queued folder under one that was hidden or given up to the cloud meanwhile', async () => {

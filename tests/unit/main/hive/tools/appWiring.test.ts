@@ -132,6 +132,8 @@ describe('app.ts puts the everyday tools in', () => {
       filePath: "join(paths.userData, 'file-changes.json')",
       defaults: 'emptyJournal',
       parse: 'parseJournalFile',
+      // Written ahead of every move, so the move that is on the disk when it returns.
+      durable: '{ move: createDurableMove() }',
     });
   });
 
