@@ -14,6 +14,7 @@ import type {
 } from '@shared/hive/tools/workspaces/ipc';
 import { INVOKE_CHANNELS } from '@shared/ipc/channels';
 import { WORKSPACES_INVOKE } from '@shared/ipc/areas/workspaces.channels';
+import { SAYABLE_NAME_RULE } from '@shared/hive/tools/workspaces/sayable';
 import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
@@ -364,6 +365,18 @@ describe('the channels of the settings window for the workspaces', () => {
       expect(refused, JSON.stringify(items)).toMatchObject({ ok: false, reason: 'invalid' });
     }
     expect(world.store.read().workspaces.map((one) => one.name)).toEqual(['Writing', 'Reading']);
+  });
+
+  it('refuse a name that the words of the bar cannot start, and say which names are allowed, whatever the page did', async () => {
+    const world = composed();
+    for (const name of ['Work (client)', 'Work: Acme', 'Work/Study', 'New']) {
+      const refused = (await world.ask('settings', 'workspaces:save', {
+        name,
+        items: [{ kind: 'app', app: 'word' }],
+      })) as WorkspaceSaveResult;
+      expect(refused, name).toEqual({ ok: false, reason: 'invalid', message: SAYABLE_NAME_RULE });
+    }
+    expect(world.store.read().workspaces.map((one) => one.name)).toEqual(['Writing']);
   });
 
   it('refuse a name that is kept, a workspace that is not there and a call that is not what a call may be', async () => {

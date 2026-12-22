@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
 import {
   describeItem,
   MAX_ITEMS,
@@ -8,9 +8,11 @@ import {
   WORKSPACES_GROUP_TITLE,
   WORKSPACES_SWITCH_LABEL,
   WorkspaceItemSchema,
+  WorkspaceSchema,
   type Workspace,
   type WorkspaceItem,
 } from '@shared/hive/tools/workspaces/model';
+import { SAYABLE_NAME_RULE, isSayable } from '@shared/hive/tools/workspaces/sayable';
 import type { WorkspaceSaveResult, WorkspacesListing } from '@shared/hive/tools/workspaces/ipc';
 import { SNAPS, type Snap } from '@shared/hive/tools/windows/types';
 import { PLACE_WORDS, WINDOWS_SWITCH_LABEL } from '@shared/hive/tools/windows/words';
@@ -25,6 +27,7 @@ import {
 import { showToast } from '@renderer/components/Toast';
 import { useController, useView } from '@renderer/settings/context';
 import { ConfirmButton } from '@renderer/settings/ui/ConfirmButton';
+import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { useToolsSwitch } from './useToolsSwitch';
 
 const INPUT_CLASS =
@@ -45,6 +48,8 @@ interface Draft {
   id?: string;
   name: string;
   items: DraftItem[];
+  /** The name that was asked to be kept and refused: it is what the complaint about the name is about, for as long as the name is still that one. */
+  refused?: string;
 }
 
 const KINDS: readonly { value: Kind; label: string }[] = [
@@ -132,6 +137,8 @@ function itemsOf(
 function Editor({
   draft,
   problem,
+  nameRefused,
+  nameRef,
   busy,
   onChange,
   onSave,
@@ -139,11 +146,15 @@ function Editor({
 }: {
   draft: Draft;
   problem: string | null;
+  /** The name that was typed is one that cannot be kept: the rule that says which names are allowed is then the complaint. */
+  nameRefused: boolean;
+  nameRef: RefObject<HTMLInputElement>;
   busy: boolean;
   onChange: (next: Draft) => void;
   onSave: () => void;
   onCancel: () => void;
 }) {
+  const ruleId = useId();
   const setItem = (key: number, change: Partial<DraftItem>): void => {
     onChange({
       ...draft,
@@ -171,8 +182,11 @@ function Editor({
         }}
       >
         <input
+          ref={nameRef}
           type="text"
           aria-label="Workspace name"
+          aria-describedby={ruleId}
+          aria-invalid={nameRefused}
           placeholder="Name, e.g. Writing"
           value={draft.name}
           maxLength={MAX_NAME}
@@ -181,6 +195,13 @@ function Editor({
           onChange={(event) => onChange({ ...draft, name: event.target.value })}
           className={`${INPUT_CLASS} w-full max-w-[320px]`}
         />
+        <p
+          id={ruleId}
+          role={nameRefused ? 'alert' : undefined}
+          className={`max-w-[520px] text-[12.5px] leading-[18px] ${nameRefused ? 'text-danger' : 'text-fg-muted'}`}
+        >
+          {SAYABLE_NAME_RULE}
+        </p>
         {draft.items.map((one, index) => {
           const number = String(index + 1);
           return (
@@ -253,6 +274,7 @@ export function WorkspacesGroup() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const nameField = useRef<HTMLInputElement>(null);
 
   const reload = useCallback((): void => {
     controller.bridge
@@ -268,6 +290,13 @@ export function WorkspacesGroup() {
     const name = draft.name.trim();
     if (name === '') {
       setProblem('Give the workspace a name.');
+      return;
+    }
+    // A name that cannot be said cannot start the workspace: it is refused here, as main does, before anything is asked of it.
+    if (!WorkspaceSchema.shape.name.safeParse(name).success) {
+      setProblem(null);
+      setDraft({ ...draft, refused: name });
+      nameField.current?.focus();
       return;
     }
     const items = itemsOf(draft);
@@ -367,6 +396,13 @@ export function WorkspacesGroup() {
             key={workspace.id}
             label={workspace.name}
             description={workspace.items.map((item) => describeItem(item)).join('; ')}
+            below={
+              isSayable(workspace.name) ? undefined : (
+                <InlineNotice tone="warning">
+                  {`This name cannot be said to start it, so the bar cannot start this workspace. Give it another name with Change. ${SAYABLE_NAME_RULE}`}
+                </InlineNotice>
+              )
+            }
           >
             <div className="flex items-center gap-2">
               <Button
@@ -409,6 +445,8 @@ export function WorkspacesGroup() {
         <Editor
           draft={draft}
           problem={problem}
+          nameRefused={draft.refused === draft.name.trim()}
+          nameRef={nameField}
           busy={busy}
           onChange={setDraft}
           onSave={() => void save()}

@@ -2,6 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Workspace } from '@shared/hive/tools/workspaces/model';
+import { SAYABLE_NAME_RULE } from '@shared/hive/tools/workspaces/sayable';
 import type {
   WorkspaceDeleteResult,
   WorkspaceSaveResult,
@@ -163,6 +164,67 @@ describe('Settings > Tools > Workspaces', () => {
       expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument(),
     );
     expect(h.inputsOf('workspaces:list').length).toBeGreaterThanOrEqual(3);
+    h.stop();
+  });
+
+  it('says next to the name which names are allowed, and refuses one that cannot be said before it asks main', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({
+      handlers: {
+        'workspaces:save': (input): WorkspaceSaveResult => {
+          const sent = input as { name: string; items: Workspace['items'] };
+          return {
+            ok: true,
+            workspace: { id: ID, name: sent.name, items: sent.items },
+            replaced: false,
+            onDisk: true,
+          };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'New workspace' }));
+    const field = screen.getByRole('textbox', { name: 'Workspace name' });
+    // The rule is read with the field before anything is typed, and is no complaint yet.
+    expect(field).toHaveAccessibleDescription(SAYABLE_NAME_RULE);
+    expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(SAYABLE_NAME_RULE)).not.toHaveAttribute('role', 'alert');
+
+    await user.type(field, 'Work (client A)');
+    await user.type(screen.getByRole('textbox', { name: 'Item 1' }), 'word');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    expect(h.inputsOf('workspaces:save')).toEqual([]);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveFocus();
+    expect(screen.getByText(SAYABLE_NAME_RULE)).toHaveAttribute('role', 'alert');
+
+    // Writing the name again takes the complaint off, and a name that can be said is kept.
+    await user.clear(field);
+    expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(SAYABLE_NAME_RULE)).not.toHaveAttribute('role', 'alert');
+    await user.type(field, 'Work client A');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    expect(h.inputsOf('workspaces:save')).toEqual([
+      { name: 'Work client A', items: [{ kind: 'app', app: 'word' }] },
+    ]);
+    h.stop();
+  });
+
+  it('says that a workspace that was kept under a name that cannot be said cannot be started by it from the bar, and what to do', async () => {
+    const old: Workspace = { ...writing, name: 'Work (client A)' };
+    const reading: Workspace = {
+      ...writing,
+      id: '00000000-0000-4000-8000-000000000002',
+      name: 'Reading',
+    };
+    const { h } = await mount({ handlers: { 'workspaces:list': listing([old, reading]) } });
+    expect(await screen.findByText('Work (client A)')).toBeInTheDocument();
+    const notice = screen.getByText(
+      /cannot be said to start it, so the bar cannot start this workspace/,
+    );
+    expect(notice).toHaveTextContent(SAYABLE_NAME_RULE);
+    // Only that one says it.
+    expect(screen.getAllByText(/cannot be said to start it/)).toHaveLength(1);
+    expect(screen.getByText('Reading')).toBeInTheDocument();
     h.stop();
   });
 

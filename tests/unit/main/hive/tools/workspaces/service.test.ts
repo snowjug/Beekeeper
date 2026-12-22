@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { snapRect } from '@shared/hive/tools/windows/layout';
 import type { WorkspaceItem } from '@shared/hive/tools/workspaces/model';
+import { SAYABLE_NAME_RULE } from '@shared/hive/tools/workspaces/sayable';
 import { builtinApps } from '@main/system/builtinApps';
 import type { InstalledApp } from '@main/system/types';
 import { FULL, listed } from '../windows/support';
@@ -50,6 +51,39 @@ describe('the workspaces that are kept', () => {
       expect(outcome, JSON.stringify(input)).toMatchObject({ ok: false, reason: 'invalid' });
     }
     expect(world.store.writes).toBe(0);
+  });
+
+  it('are not saved under a name that cannot be said to start them: the words that say which names are allowed come back, and nothing is written', () => {
+    const world = workspacesWorld();
+    for (const name of ['Work (client A)', 'Work: Acme', 'Work/Study', 'New', 'workspace 2']) {
+      expect(world.service.save({ name, items: [word] }), name).toEqual({
+        ok: false,
+        reason: 'invalid',
+        message: SAYABLE_NAME_RULE,
+      });
+    }
+    expect(world.store.writes).toBe(0);
+  });
+
+  it('keep, list and take away a workspace that was kept under a name that cannot be said, before there was such a rule, and keep it changed only by a name that can', () => {
+    const old = workspace('Work (client A)', [word], 1);
+    const world = workspacesWorld({ workspaces: [old] });
+    expect(world.service.list().map((one) => one.name)).toEqual(['Work (client A)']);
+    expect(world.service.find('work  (CLIENT a)')?.id).toBe(idOf(1));
+    expect(world.service.save({ id: idOf(1), name: 'Work (client A)', items: [chrome] })).toEqual({
+      ok: false,
+      reason: 'invalid',
+      message: SAYABLE_NAME_RULE,
+    });
+    expect(world.service.save({ id: idOf(1), name: 'Work client A', items: [chrome] })).toEqual({
+      ok: true,
+      workspace: { id: idOf(1), name: 'Work client A', items: [chrome] },
+      replaced: true,
+    });
+
+    const other = workspacesWorld({ workspaces: [old] });
+    expect(other.service.remove(idOf(1))).toMatchObject({ ok: true });
+    expect(other.service.list()).toEqual([]);
   });
 
   it('do not take an id that a person typed: an id is made for a new one, and a workspace that is changed is named by its own', () => {
@@ -1202,12 +1236,15 @@ describe('the workspace that the windows on the screen make', () => {
     expect(world.store.writes).toBe(0);
   });
 
-  it('is refused for a name that is none, and when the arranging of windows is not there', async () => {
+  it('is refused for a name that is none or that cannot be said, and when the arranging of windows is not there', async () => {
     const world = capturing();
-    expect(await world.service.capture('   ', world.open, world.signal)).toMatchObject({
-      ok: false,
-      reason: 'invalid',
-    });
+    for (const name of ['   ', 'Work (client A)', 'New']) {
+      expect(await world.service.capture(name, world.open, world.signal), name).toMatchObject({
+        ok: false,
+        reason: 'invalid',
+      });
+    }
+    expect(world.store.writes).toBe(0);
     const without = workspacesWorld();
     expect(await without.service.capture('Writing', without.open, without.signal)).toEqual({
       ok: false,
@@ -1274,7 +1311,7 @@ describe('the workspace that the windows on the screen make', () => {
       listed(String(index + 1), `app${String(index)}.exe`),
     );
     const world = workspacesWorld({ windows: many });
-    const outcome = await world.service.capture('Everything', world.open, world.signal);
+    const outcome = await world.service.capture('Everything open', world.open, world.signal);
     expect(outcome).toMatchObject({ ok: true, left: 4 });
     expect(outcome.ok ? outcome.workspace.items.length : 0).toBe(8);
   });

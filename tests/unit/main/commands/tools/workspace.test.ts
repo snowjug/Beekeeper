@@ -568,6 +568,27 @@ describe('making a workspace of the windows on the screen', () => {
   });
 });
 
+describe('the names that a workspace is kept under', () => {
+  it('are the names that the words of the bar start it by: every workspace that is kept can be started by its name, and none is kept that cannot', async () => {
+    const w = world({ workspaces: [] });
+    for (const name of ['Work client', 'My Writing', 'c++', 'Café', "Bob's notes", 'Plan B.']) {
+      expect(w.service.save({ name, items: [word] }), name).toMatchObject({ ok: true });
+      const asked = await w.say(`start my ${name} workspace`);
+      expect(confirmation(asked.cards.at(-1)), name).toMatchObject({
+        action: 'workspace',
+        title: `Start the ${name} workspace?`,
+      });
+    }
+    for (const name of ['Work (client)', 'Work: Acme', 'Work/Study', 'New']) {
+      expect(w.service.save({ name, items: [word] }), name).toMatchObject({
+        ok: false,
+        reason: 'invalid',
+      });
+    }
+    expect(w.service.list()).toHaveLength(6);
+  });
+});
+
 describe('deleting a workspace', () => {
   it('asks first, says that what it opened is not touched, and deletes it only after the yes', async () => {
     const w = world();

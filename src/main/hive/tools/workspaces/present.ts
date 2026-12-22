@@ -3,8 +3,6 @@
  * shown as text and never as markup (in a code span, on one line and cut) and the words around it are ours. No title of a window is ever read, kept or shown.
  */
 import type { Card, CardAction, TextCard } from '@shared/cards';
-import { normalizeInput } from '@shared/assistant/normalize';
-import { parseWorkspace } from '@shared/hive/tools/workspaces/grammar';
 import { WINDOWS_SWITCH_LABEL } from '@shared/hive/tools/windows/words';
 import {
   describeItem,
@@ -13,11 +11,11 @@ import {
   MAX_WORKSPACES,
   placeWords,
   shownApp,
-  workspaceKey,
   WORKSPACES_SWITCH_LABEL,
   type Workspace,
   type WorkspaceItem,
 } from '@shared/hive/tools/workspaces/model';
+import { SAYABLE_NAME_RULE, isSayable } from '@shared/hive/tools/workspaces/sayable';
 import { parseSafeExternalUrl } from '@shared/url';
 import { statusCard } from '../../../commands/lib/status';
 import type { RunContext } from '../../../commands/types';
@@ -73,14 +71,8 @@ function itemLine(item: WorkspaceItem): string {
 /** What each item is, as plain words in a sentence: the program, the name of the file, the site of the page. */
 const itemWords = (item: WorkspaceItem): string => describeItem(item);
 
-/** Whether the words "start my <name> workspace" are read back as the start of this workspace: only then is a button or a hint offered that says them. */
-function sayable(name: string): boolean {
-  const parsed = parseWorkspace(normalizeInput(`start my ${name} workspace`).text);
-  return parsed?.action === 'start' && workspaceKey(parsed.name) === workspaceKey(name);
-}
-
 function startAction(workspace: Workspace): CardAction[] {
-  return sayable(workspace.name)
+  return isSayable(workspace.name)
     ? [{ type: 'command', label: 'Start it', text: `start my ${workspace.name} workspace` }]
     : [];
 }
@@ -128,7 +120,7 @@ export function listCards(ctx: Ctx, workspaces: readonly Workspace[]): Card[] {
       }),
     ];
   }
-  const example = workspaces.find((workspace) => sayable(workspace.name));
+  const example = workspaces.find((workspace) => isSayable(workspace.name));
   const rows = workspaces
     .map(
       (workspace, index) =>
@@ -386,7 +378,7 @@ export function savedCard(
       ? ` ${plural(left, 'more program')} did not fit, as a workspace holds up to ${String(MAX_ITEMS)}.`
       : '') +
     ' Minimized windows, and windows on other desktops, are not kept.' +
-    (sayable(workspace.name) ? ` Say "start my ${name} workspace" to open it.` : '');
+    ` Say "start my ${name} workspace" to open it.`;
   if (!onDisk) {
     return statusCard(ctx, {
       tone: 'warning',
@@ -434,7 +426,7 @@ export function captureFailureCard(
         tone: 'warning',
         icon: 'info',
         title: 'I cannot keep it by that name',
-        detail: `A name is one line of up to ${String(MAX_NAME)} characters.`,
+        detail: SAYABLE_NAME_RULE,
       });
     case 'too-many':
       return statusCard(ctx, {

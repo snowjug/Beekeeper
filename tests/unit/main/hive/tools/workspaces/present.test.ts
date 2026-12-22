@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Card, StatusCard, TextCard } from '@shared/cards';
 import type { Snap } from '@shared/hive/tools/windows/types';
 import type { Workspace, WorkspaceItem } from '@shared/hive/tools/workspaces/model';
+import { SAYABLE_NAME_RULE } from '@shared/hive/tools/workspaces/sayable';
 import {
   captureFailureCard,
   deletedCard,
@@ -442,6 +443,12 @@ describe('what is said of a workspace that was kept, replaced or deleted', () =>
     expect(unwritten.title).toBe('Deleted the writing workspace');
     expect(unwritten.tone).toBe('warning');
     expect(unwritten.detail).toContain('could not be written yet');
+  });
+
+  it('says which names are allowed when a workspace cannot be kept by the name that was given', () => {
+    const card = status(captureFailureCard(ctx, 'invalid', 'Work (client A)'));
+    expect(card.title).toBe('I cannot keep it by that name');
+    expect(card.detail).toBe(SAYABLE_NAME_RULE);
   });
 
   it.each([
