@@ -2444,7 +2444,7 @@ Files` to it, put `explorer` on "Never touch" and `notepad` on "Allowed" under A
     GetDriveTypeW saying that a letter is a network drive without contacting the server, none of which has been run on
     Windows: if a shortcut to a program is asked about when it should not be, the editor is not named, or a mapped drive
     is looked at before the question, note which. A shortcut to a program that starts what its arguments say is asked
-    about at every level, though its arguments are not read: make a shortcut `Opener` in the same folder that leads to
+    about at every level, whatever its arguments say: make a shortcut `Opener` in the same folder that leads to
     `C:\Windows\explorer.exe` with the argument `C:\Windows\System32\notepad.exe`, put `explorer` on "Allowed", pick
     "Autonomous inside my allow-list", and say `open opener and then tell me what is open`: the question reads "Beekeeper
     could not tell which app this opens in", and Notepad opens only after **Allow**; with `explorer` on "Never touch" it
@@ -3029,8 +3029,8 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
 ### TO-11: Custom workspace presets
 
 Set-up: the packaged app on a Windows 11 PC, **Start workspaces**, **Arrange my windows** and **Look for files and folders** switched on in Settings > Tools (all off at a fresh install). Notepad, Calculator (a program of the Store) and a
-browser installed; a second monitor for step 12. Nothing of this was run on Windows when it was written. TO-11 asks Windows for nothing of its own: where a window goes is the placer of TO-10 (its five automatic checks are in
-`npm run verify:windows`), a program is started by the same launcher as "open notepad", a file by the files tool and a page by the browser, so this list has no automatic check of its own.
+browser installed; a second monitor for step 12. Nothing of this was run on Windows when it was written. TO-11 asks Windows for little of its own: where a window goes is the placer of TO-10 (its five automatic checks are in
+`npm run verify:windows`), a program is started by the same launcher as "open notepad" (one automatic check: a program that it starts gets the folder that the launcher was given, step 24), a file by the files tool and a page by the browser.
 
 1. Off means off. In a fresh install say `list my workspaces`: the bar says "Workspaces are off" and where to turn it on. With only **Arrange my windows** on it says the same, and `%APPDATA%\Beekeeper\workspaces.json` does not exist until something is kept.
    `start my writing workspace` is answered as opening an app is (it looks for an app called "writing workspace" and says that there is none), and the card "Workspaces are off" comes after it. If an app with "workspace" in its name is installed
@@ -3065,6 +3065,12 @@ browser installed; a second monitor for step 12. Nothing of this was run on Wind
 20. Consoles. Open Event Viewer, keep a workspace with Device Manager placed on the left and start it: Device Manager opens, the Event Viewer window does not move, and the card says that no window of Device Manager was seen.
 21. The page follows the bar. With Settings > Tools open, save and delete a workspace from the bar: the list follows at once, and a workspace that you are editing is left as you typed it. Press **Change** on the last of many workspaces: the editor comes into view with the cursor in the name.
 22. Replacing only what was asked about. Say `save my windows as writing`, and before pressing **Replace it** change that workspace in Settings; press it: nothing is replaced and the card says that it changed.
+23. A web app called after the browser. Install a site whose name begins with the browser's ("Chrome Remote Desktop" in Chrome: Cast, save and share > Install page as app), keep a workspace with the program `chrome` and start it: the
+    browser opens, not the web app. Move the browser's own Start menu shortcut away and start it again: the card says that no installed app comes to that name.
+24. Shells. Keep a workspace with `cmd` placed on the left and `powershell`, and start it: both open with their prompt in your user folder (not the folder of Beekeeper), no window is moved, and the card says that the window of `cmd`
+    could not be put on the left half. With PowerShell 7 installed (MSI), name it `PowerShell 7 (x64)`: it opens too. Copy its Start menu shortcut, add `-File C:\setup.ps1` to the copy's target and keep the program `pwsh`: the copy is never run.
+25. Control Panel is not File Explorer. Open the Control Panel, then start a workspace with `File Explorer` placed on the left: a new File Explorer window lands on the left and the Control Panel does not move. Write down whether File
+    Explorer opened a new window (a Windows that opens it as a tab of an old one leaves nothing to move, and the card says that no window was seen).
 
 ### TO-16: Focus mode
 
