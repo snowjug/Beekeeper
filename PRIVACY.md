@@ -396,8 +396,9 @@ or searched, not which, nor what was searched for, and the card of the task show
 With **Hide passwords and card numbers from tasks** on (Settings > Guardian > What agents read; off until you switch it on),
 what a task reads (the words of a window, a note, a file name, what another bee found), what the planner writes to a bee, and the memories that the planner is given, have their passwords, card numbers,
 keys and ID numbers replaced by a label such as `[card number hidden]` before any model sees it, so that a model in the
-cloud is not given them by the text of a window or a note. It looks only at text: a picture of the screen is not changed,
-and e-mail addresses and phone numbers stay as they are. The audit log says how many values were hidden, never which.
+cloud is not given them by the text of a window or a note. On a picture of the screen that a task takes, the lines in which such a value was read on this PC are painted over before the picture is sent, and a
+picture whose words cannot be read is not sent; a value that the reading misses or misreads stays in the picture, as does one in a picture that you circle yourself and ask about. The Guardian Bee is not told them
+either. E-mail addresses and phone numbers stay as they are. The audit log says how many values were hidden in text, never which.
 
 ## Your control
 

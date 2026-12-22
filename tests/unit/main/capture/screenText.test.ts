@@ -32,8 +32,8 @@ describe('the words of a picture of the screen', () => {
       width: 1280,
       height: 720,
       words: [
-        { text: 'Send', x: 10, y: 20, width: 50, height: 12 },
-        { text: 'Cancel', x: 90, y: 20, width: 50, height: 12 },
+        { text: 'Send', x: 10, y: 20, width: 50, height: 12, line: 0 },
+        { text: 'Cancel', x: 90, y: 20, width: 50, height: 12, line: 0 },
       ],
     });
     expect(recognize).toHaveBeenCalledTimes(1);

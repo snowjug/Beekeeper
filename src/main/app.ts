@@ -42,6 +42,7 @@ import { createUiBridge } from './assistant/uiBridge';
 import { createOcrService } from './capture/ocr';
 import { resolveOcrAssets } from './capture/ocr-assets';
 import { withIdleRelease } from './capture/ocrIdle';
+import { createPictureCover } from './capture/coverPicture';
 import { createScreenText } from './capture/screenText';
 import { CaptureStore } from './capture/store';
 import { captureDisplay, loadScreenGrabber, nativeSize } from './capture/screen';
@@ -827,7 +828,10 @@ export function bootstrap(mainDir: string): AppContext {
     protectedPaths: () => protectedRoots,
     programsOf,
     // The Guardian Bee: a second look at a step before anyone is asked, by a quick language model that can only say no. Off until the user says so (Settings > AI), asked at every step.
-    reviewer: createStepReviewer({ model: chat }),
+    reviewer: createStepReviewer({
+      model: chat,
+      hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
+    }),
     reviewMode: () => settings.get().ai.guardianReview,
     reviewRequired: () => settings.get().ai.guardianReviewRequired,
     logger,
@@ -1109,6 +1113,7 @@ export function bootstrap(mainDir: string): AppContext {
       // The words on a picture of the screen, read on this PC: their text for the model, and where each of them is, by
       // which a step is judged besides what the model says it does.
       screenText: createScreenText(ocr),
+      cover: createPictureCover(),
       // What is in a window (its controls and the words in view), asked of Windows UI Automation by a helper script that is
       // run with the signal of the task, for the tools that read a window and point at one of its controls.
       windowReader: createWindowReader({

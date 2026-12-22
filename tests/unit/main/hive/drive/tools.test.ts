@@ -263,6 +263,9 @@ function setup(
     ui?: DriveToolsDeps['ui'];
     /** Whether the user does the steps themselves: absent, they do not. */
     userDrives?: () => boolean;
+    /** Whether passwords and card numbers are hidden from what tasks read, and what paints over a picture. */
+    hideSecrets?: () => boolean;
+    cover?: DriveToolsDeps['cover'];
   } = {},
 ) {
   const approvals = new FakeApprovals();
@@ -322,6 +325,8 @@ function setup(
       ...(options.canSee === undefined ? {} : { canSee: options.canSee }),
       ...(options.ui === undefined ? {} : { ui: options.ui }),
       ...(options.userDrives === undefined ? {} : { userDrives: options.userDrives }),
+      ...(options.hideSecrets === undefined ? {} : { hideSecrets: options.hideSecrets }),
+      ...(options.cover === undefined ? {} : { cover: options.cover }),
       ...(options.engineAtStart === undefined
         ? {}
         : { engineAtStart: () => Promise.resolve(options.engineAtStart?.() ?? null) }),
@@ -902,6 +907,76 @@ describe('the words on every picture that is handed over', () => {
     expect(clicked.pictures).toBeUndefined();
     expect(clicked.observation).toContain('switched off');
     expect(clicked.observation).toContain('was done');
+  });
+});
+
+describe('passwords and card numbers on the pictures, while the user hides them from tasks (GU-07)', () => {
+  const reading = readingOf(
+    ...['4111', '1111', '1111', '1111'].map((part, at) => wordAt(part, 100 + at * 70, 200)),
+  );
+  const save = { x: 0.3, y: 0.6, what: 'the Save button' };
+  const covering = () =>
+    vi.fn<NonNullable<DriveToolsDeps['cover']>>(() => Promise.resolve('covered'));
+
+  it('are painted over on the picture of a look and of what comes after a step, at the size of the reading', async () => {
+    const cover = covering();
+    const { run, begin } = setup({ hideSecrets: () => true, cover, reading });
+    const task = begin();
+
+    expect(pixels(await run(task, 'look_at_screen'))).toEqual(['covered']);
+    expect(pixels(await run(task, 'click', save))).toEqual(['covered']);
+
+    expect(cover.mock.calls.map(([png]) => png)).toEqual(['one', 'two']);
+    const [, size, boxes] = cover.mock.calls[0] ?? [];
+    expect(size).toMatchObject({ width: 1280, height: 720 });
+    expect(boxes).toHaveLength(4);
+  });
+
+  it('leave the picture as it was taken where there is nothing to hide, and nothing is painted while the switch is off', async () => {
+    const cover = covering();
+    const nothing = setup({ hideSecrets: () => true, cover });
+    expect(pixels(await nothing.run(nothing.begin(), 'look_at_screen'))).toEqual(['one']);
+    const off = setup({ hideSecrets: () => false, cover, reading });
+    expect(pixels(await off.run(off.begin(), 'look_at_screen'))).toEqual(['one']);
+    expect(cover).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['its words cannot be read', { reading: null }],
+    ['it cannot be painted', { reading, cover: () => Promise.resolve(null) }],
+    ['painting fails', { reading, cover: () => Promise.reject(new Error('gpu')) }],
+    ['there is nothing to paint with', { reading }],
+  ])(
+    'send no picture when %s, and nothing is clicked on what the model was not shown',
+    async (_what, options) => {
+      const { run, begin, desktop } = setup({ hideSecrets: () => true, ...options });
+      const task = begin();
+
+      const looked = await run(task, 'look_at_screen');
+
+      expect(looked.status).toBe('done');
+      expect(looked.pictures).toBeUndefined();
+      expect(looked.observation).toContain('could not be checked for passwords');
+      expect(looked.observation).not.toContain('gpu');
+      expect((await run(task, 'click', save)).status).not.toBe('done');
+      expect(desktop.acts).toEqual([]);
+    },
+  );
+
+  it('say that the step was done when only the picture after it cannot be shown, and act on it no more', async () => {
+    let calls = 0;
+    const cover = () => Promise.resolve((calls += 1) === 1 ? 'covered' : null);
+    const { run, begin, desktop } = setup({ hideSecrets: () => true, cover, reading });
+    const task = begin();
+    await run(task, 'look_at_screen');
+
+    const clicked = await run(task, 'click', save);
+
+    expect(clicked.status).toBe('done');
+    expect(clicked.pictures).toBeUndefined();
+    expect(clicked.observation).toContain('could not be checked for passwords');
+    expect((await run(task, 'click', save)).status).not.toBe('done');
+    expect(desktop.acts).toHaveLength(1);
   });
 });
 
