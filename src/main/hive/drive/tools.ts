@@ -201,6 +201,8 @@ const MAX_SHOWN_CHARS = 40;
 const MAX_READ_SHOWN_CHARS = 80;
 /** How much of the title and of the program of a window the user is shown with the question about a step in it. */
 const MAX_WINDOW_SHOWN_CHARS = 80;
+/** What is told of a caption that Windows gave only the beginning of, while secrets are hidden. */
+const UNCHECKED_TITLE = '[a title too long to check for secrets]';
 const MAX_APP_SHOWN_CHARS = 40;
 /** What a task is told when what it typed so far, with a new piece, is a secret: nothing is typed. */
 const SECRET_IN_PIECES =
@@ -783,9 +785,15 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     deps.hideSecrets?.() === true
       ? hideSensitive(stripHidden(text).replace(/\s+/g, ' ')).text
       : text;
-  const screenWindow = <T extends { title: string; app: string | null }>(window: T): T => ({
+  const screenWindow = <T extends { title: string; app: string | null; titleCut?: boolean }>(
+    window: T,
+  ): T => ({
     ...window,
-    title: screenWords(window.title),
+    // What Windows left off a caption may be the rest of a number, whose beginning is then not recognized as one.
+    title:
+      window.titleCut === true && deps.hideSecrets?.() === true
+        ? UNCHECKED_TITLE
+        : screenWords(window.title),
     app: window.app === null ? null : screenWords(window.app),
   });
 
@@ -1807,12 +1815,13 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       }
       // A step is not taken on a picture that the model was not shown.
       if (picture === null) looks.lose(taskId, NOT_COVERED);
+      const front = nameable(view.activeWindow);
       return {
         cards: [
           note(
             ctx,
             [
-              describeView({ ...view, activeWindow: nameable(view.activeWindow) }),
+              describeView({ ...view, activeWindow: front === null ? null : screenWindow(front) }),
               ...wordsLines(written),
               ...(picture === null ? [NOT_COVERED] : []),
             ].join('\n'),
