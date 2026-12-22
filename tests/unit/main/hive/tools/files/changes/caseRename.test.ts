@@ -5,8 +5,6 @@ import { waitingPathOf } from '@shared/hive/tools/waitingName';
 import { appliedCard, undoneCard } from '@main/hive/tools/files/changes/present';
 import type { Applied } from '@main/hive/tools/files/changes/apply';
 import type { UndoBatch } from '@main/hive/tools/files/changes/types';
-import { noReplaceMoveOver } from '@main/system/noReplaceMove';
-import type { Win32Move } from '@main/system/win32Move';
 import { runContext } from '../../../../commands/helpers';
 import {
   changesWorld,
@@ -18,44 +16,19 @@ import {
   type ChangesWorld,
 } from '../../support/changesHarness';
 import { Relinked } from '../../support/relinkedOps';
+import { windowsMoves as windowsMovesOn } from '../../support/windowsMoves';
 
 const FROM = `${DOWNLOADS}\\Report.PDF`;
 const TO = `${DOWNLOADS}\\report.pdf`;
 const WAITING = waitingPathOf(FROM);
 const WAS = (id: string) => ({ id, sizeBytes: KB, modifiedAt: NOW - DAY });
 
-/**
- * The disk is moved through the port of the engine, over a Windows that answers as NTFS is said to: a name that is there under other letters is a name that is taken (183). `refuse` says what else
- * it refuses (a number of Windows), by the paths that the call is about.
- */
-function windowsMoves(
+const windowsMoves = (
   world: ChangesWorld,
-  refuse: (from: string, to: string) => number | null = () => null,
-): void {
-  const raw = world.ops.move.bind(world.ops);
-  const plain = (path: string): string => path.replace(/^\\\\\?\\/, '');
-  let last = 0;
-  const native: Win32Move = {
-    moveFileExW: (source, target) => {
-      const from = plain(source);
-      const to = plain(target);
-      const sameButForLetters = from !== to && world.ops.key(from) === world.ops.key(to);
-      const error =
-        refuse(from, to) ??
-        (!world.ops.has(from) ? 2 : sameButForLetters || world.ops.has(to) ? 183 : null);
-      if (error !== null) {
-        last = error;
-        return 0;
-      }
-      void raw(from, to);
-      return 1;
-    },
-    getLastError: () => last,
-  };
-  const port = noReplaceMoveOver(native);
-  world.ops.move = (from, to, proceed) =>
-    port.move(from, to, proceed).then((result) => (result === 'not-found' ? 'missing' : result));
-}
+  refuse?: (from: string, to: string) => number | null,
+): void => {
+  windowsMovesOn(world.ops, refuse);
+};
 
 async function lowercase(world: ChangesWorld) {
   const planned = await world.changes.planRename(

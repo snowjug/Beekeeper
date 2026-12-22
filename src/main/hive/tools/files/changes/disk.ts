@@ -90,9 +90,14 @@ export function createDiskFileOps(deps: DiskOpsDeps): FileOpsPort {
       if (info.isDirectory()) {
         if (await isLink(node, path))
           return { ...common, kind: 'other', hidden: false, placeholder: false };
-        // A folder that Windows keeps out of sight is one that a search for copies leaves alone; one whose attributes cannot be read is taken for such a one.
+        // What Windows keeps out of sight, or only in the cloud, is what a search for copies leaves alone; a folder whose attributes cannot be read is taken for such a one.
         const flags = await deps.flags.flags(path);
-        return { ...common, kind: 'folder', hidden: flags?.hidden ?? true, placeholder: false };
+        return {
+          ...common,
+          kind: 'folder',
+          hidden: flags?.hidden ?? true,
+          placeholder: flags?.placeholder ?? true,
+        };
       }
       if (!info.isFile()) return { ...common, kind: 'other', hidden: false, placeholder: false };
       const flags = await deps.flags.flags(path);
