@@ -10,6 +10,7 @@ import { emptyWorkspaces } from '@main/hive/tools/workspaces/store';
 import { createHiveTools } from '@main/hive/tools/compose';
 import type { FileSearchPort } from '@main/hive/tools/ports';
 import { createNotifier } from '@main/notifier';
+import { programsOf } from '@main/system/appPrograms';
 import { allCommands } from '@main/commands';
 import type { RunContext } from '@main/commands/types';
 import type { WorkspacesFile } from '@shared/hive/tools/workspaces/model';
@@ -56,7 +57,7 @@ function pc(
       placer,
       monitors: () => [FULL],
       selfPid: 4242,
-      programsOf: (name) => (name === 'chrome' ? ['google chrome'] : []),
+      programsOf,
     },
     workspaces: {
       store: {
@@ -484,6 +485,21 @@ describe('a rule for apps that is added after a task was allowed', () => {
     expect(world.placer.placed).toEqual([]);
     expect(world.placer.readCalls).toBe(0);
     expect(world.told()[0]).toContain('chrome: your rules for apps keep a task from touching it');
+  });
+
+  // c-sec 122618 F1 (P0): a rule may call an app as Windows shows it, and its windows are told by the file of their program.
+  it('holds a rule that names the app as Windows shows it: "Google Chrome" is chrome.exe', async () => {
+    const world = pc({ ...ALL, focusApps: ['chrome'] }, [
+      [call('focus_start', {}, 'a'), done],
+      [text('On.'), done],
+    ]);
+    await world.ask('start focus');
+    await world.clock.advance(2_000);
+    expect(world.placer.placed.map(({ id }) => id)).toEqual(['1']);
+    world.block('Google Chrome');
+    world.open(listed('4', 'chrome.exe'));
+    await world.clock.advance(4_000);
+    expect(world.placer.placed.map(({ id }) => id)).toEqual(['1']);
   });
 
   it('is not held against a focus that the person started: their own command is not a task', async () => {
