@@ -2161,6 +2161,16 @@ computer is slow, find out why`) and no other bee has `explain_error`: only the 
 
 ## HiveGuardian
 
+### GU-01: Explicit microphone and screen capture permissions
+
+1. Open Settings > Guardian: the group **Microphone** has **Allow the microphone**, on. Turn on the wake word (Settings > Voice; the tray shows "armed"), then switch the permission off: the "armed" icon goes
+   within a second or two, Settings > Voice says "The microphone is switched off in Settings > Guardian", and Windows' own microphone indicator in the taskbar goes out. The audit log says "microphone off".
+2. With it off: press the assistant hotkey and hold to talk (push to talk), press the dictation hotkey in Notepad, say the wake phrase, and press **Test microphone** (the button is greyed). Nothing listens;
+   the assistant says that microphone access is turned off and names Settings > Guardian, and the dictation pill says "The microphone is off in Settings > Guardian".
+3. Switch it on again and repeat: everything listens as before, and the audit log says "microphone allowed".
+4. Start dictating, and while the pill listens switch the permission off (the Settings window beside Notepad): the pill says it was cancelled, the indicator goes out. Do the same with **Interrupt by
+   talking** on while an answer is read aloud: the reading goes on, the indicator goes out.
+
 ### GU-02: Visible microphone and screen activity indicators
 
 This covers what a task that works the screen shows. Same set-up as DR-02.

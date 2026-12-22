@@ -4058,6 +4058,41 @@ describe('the voice system: talking over an answer', () => {
     expect(bed.signals).toHaveLength(2);
   });
 
+  // GU-01: Settings > Guardian > Microphone.
+  it('lets go of the microphone that listens over an answer when the microphone is switched off, and the answer goes on', async () => {
+    const bed = await talk();
+    const mic = await listeningOver(bed);
+    hoisted.playerStop.mockClear();
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'natural';
+        view.voice.ttsEnabled = true;
+        view.voice.bargeIn = true;
+        view.voice.microphoneAllowed = false;
+      }),
+    );
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(hoisted.playerStop).not.toHaveBeenCalled();
+  });
+
+  it('gives up the request that is being heard when the microphone is switched off', async () => {
+    const bed = await talk();
+    bed.system.toggleListening();
+    await settle();
+    const mic = bed.open(0);
+    await settle();
+    expect(ui().listening).toBe(true);
+
+    store().setSettings(settingsWith((view) => (view.voice.microphoneAllowed = false)));
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui().listening).toBe(false);
+  });
+
   it('is stopped with the conversation: the microphone is let go of, the answer is cut and the indicator goes out', async () => {
     const bed = await talk();
     const mic = await listeningOver(bed);

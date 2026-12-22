@@ -80,4 +80,12 @@ describe('app.ts', () => {
       app.match(/captureDisplay\(display, screen\.getAllDisplays\(\), logger\)/g),
     ).toHaveLength(3);
   });
+
+  // GU-01: the switch of the microphone reaches the permissions, and what holds the microphone lets go of it.
+  it('denies the microphone to every page while it is switched off, and takes it from the dictation and the assistant', () => {
+    expect(app).toContain('microphoneAllowed: () => settings.get().voice.microphoneAllowed,');
+    expect(app).toContain(
+      "if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) { features?.dictation.cancel('mic-off'); windows.send('assistant', 'assistant:stopListening', { submit: false }); }",
+    );
+  });
 });

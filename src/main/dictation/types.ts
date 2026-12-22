@@ -14,6 +14,8 @@ export type DictationState =
 export interface DictationFeature {
   /** Starts dictation, or finishes it when it is already listening. */
   toggle(source: DictationSource): void;
+  /** The microphone was switched off (GU-01): a dictation that holds it is given up. */
+  cancel(reason: 'mic-off'): void;
   readonly active: boolean;
   /** For diagnostics and automated tests. */
   readonly phase: DictationState;
