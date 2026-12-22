@@ -38,6 +38,7 @@ import {
   STARTUP_STATES,
   UNUSUAL_PLACES,
   type AdapterReading,
+  type ActivityReading,
   type BackgroundReading,
   type CrashGroup,
   type CrashesReading,
@@ -225,6 +226,60 @@ export function parseBackground(data: unknown, now: number): Reading<BackgroundR
       programs,
       unread: reply.unread,
       cut: reply.cut,
+      gaps: reply.gaps,
+    },
+  };
+}
+
+const ActivityReplySchema = z
+  .object({
+    takenAt: epochMs,
+    windowMs: z.number().int().min(0).max(600_000),
+    disks: z
+      .array(
+        z
+          .object({
+            disk: z.number().int().min(0).max(999),
+            drives: z.array(z.string().regex(/^[A-Z]:$/)).max(26),
+            busyPercent: percent,
+          })
+          .strict(),
+      )
+      .max(32)
+      .nullable(),
+    gpu: z
+      .object({
+        percent,
+        programs: z.array(z.object({ name: z.string().min(1).max(260), percent }).strict()).max(3),
+      })
+      .strict()
+      .nullable(),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+/** How busy the drives and the graphics processor were (DO-02); a program by a name that the doctor tells (a name that is not a plain name is left out). */
+export function parseActivity(data: unknown, now: number): Reading<ActivityReading> {
+  const parsed = ActivityReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('activity');
+  const reply = parsed.data;
+  const gpu =
+    reply.gpu === null
+      ? null
+      : {
+          percent: reply.gpu.percent,
+          programs: reply.gpu.programs.flatMap((row) => {
+            const name = programName(row.name);
+            return name === null ? [] : [{ name, percent: row.percent }];
+          }),
+        };
+  return {
+    status: 'ok',
+    data: {
+      at: stamp(reply.takenAt, now),
+      windowMs: reply.windowMs,
+      disks: reply.disks,
+      gpu,
       gaps: reply.gaps,
     },
   };

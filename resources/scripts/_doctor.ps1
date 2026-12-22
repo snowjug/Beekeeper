@@ -114,6 +114,21 @@ function Get-StartMs {
   }
 }
 
+# The name of the program of a process id, or $null when it has ended or began after `$Since` (epoch milliseconds): then it is another one that was given the id.
+function Get-ProgramOf {
+  param([int]$Id, [long]$Since)
+  try { $process = [System.Diagnostics.Process]::GetProcessById($Id) } catch { return $null }
+  try {
+    $began = Get-StartMs $process
+    if ($null -ne $began -and $began -gt $Since) { return $null }
+    return $process.ProcessName
+  } catch {
+    return $null
+  } finally {
+    $process.Dispose()
+  }
+}
+
 # Whether a process began at the moment that it was measured at, in epoch milliseconds. A moment that was read twice may differ by one millisecond (Windows says it to
 # the tenth of a microsecond and it is rounded down: the same moment, written twice, is the same to within one), and a process that began at another moment than that
 # is another process, whatever its id. A moment that is not known (Get-StartMs gave null) is no moment that was measured.

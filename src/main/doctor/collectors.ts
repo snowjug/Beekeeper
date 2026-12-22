@@ -14,6 +14,7 @@ import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import type { PowerShellRunner, PowerShellScript, ScriptArgs } from '../system/powershell';
 import { SystemError } from '../system/types';
 import {
+  parseActivity,
   parseCrashes,
   parseEvents,
   parseHealth,
@@ -40,6 +41,8 @@ const SERVICES_TIMEOUT_MS = 40_000;
 const CRASHES_TIMEOUT_MS = 45_000;
 /** A list of the processes, their windows and their files; PowerShell takes a while to start. */
 const BACKGROUND_TIMEOUT_MS = 30_000;
+/** Two looks at the counters of the drives and of the engines of the graphics processor (hundreds of them on a busy PC); PowerShell takes a while to start. */
+const ACTIVITY_TIMEOUT_MS = 20_000;
 
 /** The registry and two folders are read in well under a second; the helper gives up on the sources that it has not come to after 10 seconds, and PowerShell takes a while to start. */
 const STARTUP_TIMEOUT_MS = 25_000;
@@ -168,6 +171,15 @@ export function createCollectors(options: CollectorOptions): DoctorCollectors {
         { SkipPid: selfPid },
         BACKGROUND_TIMEOUT_MS,
         parseBackground,
+        signal,
+      ),
+    activity: (signal) =>
+      read(
+        'activity',
+        'doctor-activity',
+        { SampleMs: SAMPLE_MS },
+        ACTIVITY_TIMEOUT_MS,
+        parseActivity,
         signal,
       ),
   };

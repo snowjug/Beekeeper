@@ -338,7 +338,7 @@ describe('what a model may not do with the check of the services', () => {
     ]);
     await run(built, 'my pc is slow and the printer does not print');
     expect(built.approvals.asked.map((asked) => asked.prompt.title)).toEqual([ALLOW_LOOK]);
-    expect(s.world.reads).toEqual(['health', 'programs', 'services']);
+    expect(s.world.reads).toEqual(['health', 'programs', 'activity', 'services']);
     const decisions = built.audit.recent().filter((entry) => entry.type === 'decision');
     expect(decisions.map((entry) => entry.kind)).toEqual(['system.inspect', 'system.inspect']);
   });

@@ -1921,6 +1921,16 @@ force, and checks that a window of a process that began at another moment is lef
 is slow`, `why is my pc so slow`, `what is using all my memory`) is no order, so the planner would not take it; while the doctor is on it is taken as a task all the same, and the card of
 the task appears. With the doctor off it is answered in words, as before.
 
+### DO-02: CPU, memory, GPU and disk analysis
+
+`npm run verify:windows` runs the helper of the drives and the graphics processor: the drive of Windows is measured, and the graphics processor is measured or said to be one that could not be (a virtual PC has
+none of its counters). The processors, memory and drive room are checked with DO-06. On a PC with a graphics card:
+
+Set-up: Settings > Doctor on.
+
+1. Start a game, a video or a 3D demo that keeps the graphics processor busy, then ask `my pc is slow`: when Task Manager > Performance shows the GPU at 90% or more, the answer notes it and names the program.
+2. Copy a very large folder (or run a full virus scan) and ask again while the drive is at 100% in Task Manager: a note says which drive was busy. Stop it and ask again: nothing is said of the drive.
+
 ### DO-06: Identify resource-intensive applications
 
 `npm run verify:windows` runs a copy of a runtime under a name of its own that holds 1 GB and checks that the reading names it, with what it holds and that it has no window.

@@ -535,7 +535,7 @@ describe('the network and the PC in one task', () => {
     ]);
     expect(toolNames(built, 2)).toContain('apply_fix');
     expect(toldAfter(built, 3)).toContain('Memory in use went from 93% to 32%.');
-    expect(s.world.reads).toEqual(['health', 'programs', 'network', 'health']);
+    expect(s.world.reads).toEqual(['health', 'programs', 'activity', 'network', 'health']);
     expect(s.world.closes).toHaveLength(1);
   });
 });

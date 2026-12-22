@@ -181,7 +181,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   const checkPc = defineTool({
     name: CHECK_TOOL,
     description:
-      'Check why this PC runs slowly or badly. It reads how busy the processor and the memory are and which programs use the most, and tells what looks wrong, with the evidence under each finding (ids such as mem.used) and the fixes that may be applied (ids such as f1). Use it first when the user says the PC is slow, laggy or short of memory, instead of guessing. The user is asked before it looks. It changes nothing.',
+      'Check why this PC runs slowly or badly. It reads how busy the processor, the memory, the drives and the graphics processor are and which programs use the most, and tells what looks wrong, with the evidence under each finding (ids such as mem.used) and the fixes that may be applied (ids such as f1). Use it first when the user says the PC is slow, laggy or short of memory, instead of guessing. The user is asked before it looks. It changes nothing.',
     args: z.object({}).strict(),
     plan: (_args, ctx) => {
       if (ctx.taskId === undefined) {

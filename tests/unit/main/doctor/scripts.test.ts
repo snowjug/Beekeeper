@@ -33,6 +33,7 @@ import { KNOWN_STARTUP } from '@shared/hive/doctor/startup';
 import { programName } from '@shared/hive/doctor/text';
 import { analyzeEvents } from '@main/hive/doctor/eventlog';
 import {
+  parseActivity,
   parseBackground,
   parseCrashes,
   parseEvents,
@@ -62,6 +63,7 @@ const DOCTOR_SCRIPTS = [
   'doctor-startup.ps1',
   'doctor-startup-off.ps1',
   'doctor-background.ps1',
+  'doctor-activity.ps1',
 ];
 
 describe('the scripts of the doctor, as text', () => {
@@ -97,6 +99,7 @@ describe('the scripts of the doctor, as text', () => {
       'doctor-startup.ps1',
       'doctor-startup-off.ps1',
       'doctor-background.ps1',
+      'doctor-activity.ps1',
     ]) {
       const code = readFileSync(join(SCRIPTS, file), 'utf8');
       expect(code, file).not.toMatch(/\$_\.Exception\.Message|\$_\.ToString\(\)|\$Error\[/);
@@ -116,6 +119,7 @@ describe('the scripts of the doctor, as text', () => {
     expect(paramsOf('doctor-programs.ps1')).toEqual(['SampleMs', 'SkipPid']);
     // What runs in the background is told only which process to leave out: the folders and the signature are its own business.
     expect(paramsOf('doctor-background.ps1')).toEqual(['SkipPid']);
+    expect(paramsOf('doctor-activity.ps1')).toEqual(['SampleMs']);
     // The runner adds the folder of what is compiled by itself, to the scripts that compile a helper.
     expect(paramsOf('doctor-close.ps1')).toEqual(['CacheDir', 'Mode', 'Targets', 'WaitMs']);
     // What the network helper reads is its own business: it is handed nothing to look at, so that no word of a model or of a task can name what it reads. It is told one thing, whether to
@@ -939,6 +943,81 @@ function Get-Rows {
         expect(parseHealth(data, Date.now()).status).toBe('ok');
       }
     }, 240_000);
+  });
+
+  describe('doctor-activity.ps1, over rows that a case says', () => {
+    const rows = (gpu = 'rows'): string => `
+$script:disk = 0
+$script:gpu = 0
+function Get-Rows {
+  param([string]$Query, [string]$Scope = 'root\\cimv2')
+  if ($Query -like '*Win32_PerfRawData_PerfDisk_PhysicalDisk*') {
+    $more = [uint64]$script:disk
+    $script:disk++
+    return , @(
+      @{ Name = '0 C: D:'; PercentIdleTime = [uint64](1000 + 100 * $more); PercentIdleTime_Base = [uint64](5000 + 10000 * $more) },
+      @{ Name = '1'; PercentIdleTime = [uint64](1000 + 9000 * $more); PercentIdleTime_Base = [uint64](5000 + 10000 * $more) }
+    )
+  }
+  if ($Query -like '*Win32_PerfRawData_GPUPerformanceCounters_GPUEngine*') {
+    if ('${gpu}' -eq 'denied') { throw [System.UnauthorizedAccessException]::new('C:\\Users\\ana\\secret') }
+    if ('${gpu}' -eq 'none') { return , @() }
+    $more = [uint64]$script:gpu
+    $script:gpu++
+    $at = [uint64](100000000 + 10000000 * $more)
+    $engine = 'luid_0x00000000_0x0000C50E_phys_0_eng_'
+    return , @(
+      @{ Name = 'pid_1000_' + $engine + '0_engtype_3D'; UtilizationPercentage = [uint64](6000000 * $more); Timestamp_Sys100NS = $at },
+      @{ Name = 'pid_2000_' + $engine + '0_engtype_3D'; UtilizationPercentage = [uint64](3500000 * $more); Timestamp_Sys100NS = $at },
+      @{ Name = 'pid_1000_' + $engine + '1_engtype_3D'; UtilizationPercentage = [uint64](5000000 * $more); Timestamp_Sys100NS = $at },
+      @{ Name = 'pid_3000_' + $engine + '0_engtype_3D'; UtilizationPercentage = [uint64](999999999 - 999999999 * $more); Timestamp_Sys100NS = $at }
+    )
+  }
+  throw 'an unexpected query'
+}
+function Get-ProgramOf { param([int]$Id, [long]$Started) if ($Id -eq 1000) { return 'game' }; return $null }
+`;
+    const run = (gpu?: string): Record<string, unknown> => {
+      const copy = withRows(rows(gpu));
+      const ran = pwsh(['-File', join(copy, 'doctor-activity.ps1'), '-SampleMs', '200']);
+      expect(ran.stdout).not.toContain('secret');
+      return dataOf(ran) as Record<string, unknown>;
+    };
+
+    it('says how busy each physical drive was by its own base, and the busiest engine of the graphics processor with its programs', () => {
+      const data = run();
+
+      expect(data).toMatchObject({
+        windowMs: 1000,
+        disks: [
+          { disk: 0, drives: ['C:', 'D:'], busyPercent: 99 },
+          { disk: 1, drives: [], busyPercent: 10 },
+        ],
+        // Engine 0 has 60% and 35%; engine 1 of the same type has 50% and is not added to it; a counter that went back says nothing.
+        gpu: { percent: 95, programs: [{ name: 'game', percent: 60 }] },
+        gaps: [],
+      });
+      expect(parseActivity(data, Date.now())).toMatchObject({ status: 'ok' });
+    }, 120_000);
+
+    it('says by one word what could not be measured, and nothing of it is a zero', () => {
+      expect(run('denied')).toMatchObject({ gpu: null, gaps: [{ part: 'gpu', code: 'denied' }] });
+      expect(run('none')).toMatchObject({
+        gpu: null,
+        gaps: [{ part: 'gpu', code: 'unavailable' }],
+      });
+    }, 120_000);
+
+    it('names no program that began after the first sample, whose id may be another one that was given again', () => {
+      const shared = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+      const own = ['Get-StartMs', 'Get-ProgramOf']
+        .map((name) => new RegExp(`^function ${name}[\\s\\S]*?^}`, 'm').exec(shared)?.[0] ?? '')
+        .join('\n');
+      const asked = command(
+        `$script:Epoch = [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)\n${own.replace(/\r/g, '')}\n[Console]::Out.Write([string](Get-ProgramOf $PID 0) + '|' + [string](Get-ProgramOf $PID ([long]::MaxValue)))`,
+      );
+      expect(asked.stdout.trim()).toBe('|pwsh');
+    }, 120_000);
   });
 
   describe('doctor-programs.ps1, over rows that a case says', () => {

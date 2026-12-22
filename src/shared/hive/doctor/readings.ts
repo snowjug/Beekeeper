@@ -36,6 +36,9 @@ export const GAP_PARTS = [
   'startup',
   'services',
   'background',
+  'activity',
+  'drive-activity',
+  'gpu',
 ] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
 
@@ -79,6 +82,30 @@ export interface HealthReading {
   memory: MemoryReading | null;
   disks: DiskReading[];
   uptimeSeconds: number | null;
+  gaps: Gap[];
+}
+
+/** A physical drive over a moment: its number, the letters on it and the share of the time that it was not idle, 0 to 100. */
+export interface DriveActivity {
+  disk: number;
+  drives: string[];
+  busyPercent: number;
+}
+
+/** The busiest engine of the graphics processor over a moment, and the programs that used it. */
+export interface GpuActivity {
+  percent: number;
+  programs: Array<{ name: string; percent: number }>;
+}
+
+/** How busy the drives and the graphics processor were over a moment (DO-02). A part that could not be measured is null and said in the gaps. */
+export interface ActivityReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  /** How long the counters were watched. */
+  windowMs: number;
+  disks: DriveActivity[] | null;
+  gpu: GpuActivity | null;
   gaps: Gap[];
 }
 
