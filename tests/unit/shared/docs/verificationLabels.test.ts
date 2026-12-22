@@ -31,6 +31,7 @@ const BUILT: Readonly<Record<string, RegExp>> = {
   'Forget: <text>': /`Forget: \$\{[^}]+\}`/,
   'Edit: <text>': /`Edit: \$\{[^}]+\}`/,
   'Delete: <name>': /`Delete: \$\{[^}]+\}`/,
+  'Run: <name>': /`Run: \$\{[^}]+\}`/,
 };
 
 /** Whether a name that a step of the checks puts in bold is on a screen of the application. */
@@ -86,6 +87,20 @@ describe.each([
       'Read-only mode',
     ],
     5,
+  ],
+  [
+    'the history of the runs',
+    'LE-14',
+    [
+      'Run: <name>',
+      'Delete history…',
+      'Start the history again…',
+      'Start again…',
+      'Steps that did not work',
+      'History of the runs',
+      'Keep a history of the runs',
+    ],
+    12,
   ],
 ] as const)(
   'the checks of %s in docs/WINDOWS-VERIFICATION.md name the controls that the application has',

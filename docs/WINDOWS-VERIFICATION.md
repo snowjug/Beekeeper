@@ -1500,10 +1500,40 @@ workflow, and was left out.`
    `workflows.json.<time>-<n>.bak`, is in the folder.
 8. Start again: quit Beekeeper, replace `workflows.json` with the text `not json`, and start it. The page says that the file is not what Beekeeper expects, with **Start again…**. Press it: the window is headed
    **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is moved there and never deleted).
-9. Hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell) and open the page: it says that another program has the
-   file open, lists nothing and has no **Repair…** and no **Start again…**. Let go (`$h.Close()`) and open the page again: the list is there.
+9. Quit Beekeeper, hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell), start Beekeeper and open the page: it says
+   that another program has the file open, lists nothing and has no **Repair…** and no **Start again…** (a file that was read once is not read again until Beekeeper starts, so the lock is only seen from a start). Let go
+   (`$h.Close()`) and open the page again: the list is there.
 10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test. `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
     rename over a name that was taken first, a file given back by a hard link, no link over a file that has the name, and a file that another program holds), in a folder of its own that it removes.
+
+### LE-14: The history of the runs, and the step that did not work (with LE-16)
+
+Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and **Keep a history of the runs** both on, and two workflows kept (call them A, of three steps, and B).
+
+1. Below the list is **History of the runs**. With no run kept it says `No run is kept yet`, and has no **Delete history…**.
+2. Run A (**Run: <name>** and then **Run workflow**), and then B. When they are over the history lists `B` and `A`, the newest first, each with `Done` and `3 of 3 steps done` (B has its own number of steps), how long it took
+   (`2 seconds`) and `just now`, with `2 runs kept.` and **Delete history…** under them. The page says nothing of what a step said or was given: no address, note or answer.
+3. Run A again and say `stop` while it runs: the new row says `Stopped by you` and `1 of 3 steps done` (the steps after the one that was stopped are not counted as done), and it is above the others.
+4. Make the second step of A fail (put the name of an app that is not installed in it, or take the network away from a step that needs it) and run it three times. A list now sits above the runs (it has no heading of its own;
+   a screen reader says **Steps that did not work**), with `A` and `Step 2 did not work in 3 of its 5 runs.` (the count is of the runs of A that are kept). A step that you said no to, or that you stopped, is not counted.
+5. Delete B (its run is still in the history): its row says `A workflow that is not in the list`, and it is not in the list of steps that did not work.
+6. Turn **Keep a history of the runs** off: the runs that were kept are still listed, and **Delete history…** works; run A again and no row is added. Turn it on again.
+7. Press **Delete history…**. A window of Windows opens over the Settings window and blocks it, headed **Delete the history of the runs?**, says `6 runs will be deleted from this PC, and this cannot be undone` and that
+   your workflows are not deleted. **Cancel** is the lit button: Enter, Esc and the close box each leave the runs where they are, the page says nothing, and the focus is back on **Delete history…**.
+8. Start a run of A that waits for you (a step that Guardian asks about, under "Ask for risky steps", waits for its answer) and, while it waits, press **Delete history…**. Answer Guardian in the bar and let the
+   run end while the window of Windows is still open, then press **Delete history**: the page says that what you were asked about is not what is there any more, nothing is deleted, and the new run is in the list (if
+   the window cannot be left open while the run ends, write down why). Press **Delete history…** again and **Delete history**: the list says `No run is kept yet`, with the focus there, and the workflows are all still there.
+   Then run A once (the history is on), turn **Keep a history of the runs** off, press **Delete history…** and **Delete history**: the run is deleted, the block of the history is gone (with the switch off and no
+   run it has nothing to say), and the focus is on the list of workflows. Turn the switch on again.
+9. Run A once more, so that there is a run, and begin a private session (the lock in the bar): **Delete history…** is off, and a run in the private session keeps nothing. While a window of Windows is open (a **Run**
+   window, say), **Delete history…** is off too.
+10. Start again: quit Beekeeper, replace `%APPDATA%\Beekeeper\workflows\workflow-history.json` with the text `not json`, and start it. The history says that its file is not what Beekeeper expects, with
+    **Start the history again…** (a different button from the **Start again…** of the workflows). Press it: the window is headed **Start the history of the runs again?**, says that the file is put aside and
+    never deleted, and **Cancel** is lit. Press **Start again**: the history is empty, a run is kept again, and the file as it was is in the folder with a name that ends in `.old`.
+11. Quit Beekeeper, hold `workflow-history.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflow-history.json",'Open','Read','None')` in PowerShell), start Beekeeper and
+    open the page: it says that another program has the file of the history open, lists no run, and has no **Delete history…** and no **Start the history again…** (a file that was read once is not read again until
+    Beekeeper starts, so the lock is only seen from a start). Let go (`$h.Close()`) and open the page again: the runs are there.
+12. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
 
 ## The Hive: specialized agents
 

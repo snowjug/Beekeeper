@@ -16,6 +16,7 @@ import {
 } from '../lib/workflows';
 import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
+import { WorkflowHistory } from './workflows/WorkflowHistory';
 import { WorkflowRow } from './workflows/WorkflowRow';
 
 /**
@@ -48,9 +49,10 @@ function useNow(everyMs: number): number {
 }
 
 /**
- * The workflows that are kept, Run, and the changes that cannot be taken back (delete one, delete all, repair the list, start it again): asked for when the page is shown, and not before. What
- * the page presses asks for a change, with the revision of the list that it is showing, and the user confirms it in a window of Windows that this page cannot press; every control is disabled
- * while one is asked about, so that a press is never dropped without a word, and what came of a press is told next to the control that was pressed, where it can be seen.
+ * The workflows that are kept, Run, the changes that cannot be taken back (delete one, delete all, repair the list, start it again), and the history of the runs with its own two (delete it, start it
+ * again): asked for when the page is shown, and not before. What the page presses asks for a change, with the revision of the list (or the stamp of the history) that it is showing, and the user confirms
+ * it in a window of Windows that this page cannot press; every control is disabled while one is asked about, so that a press is never dropped without a word, and what came of a press is told next to
+ * the control that was pressed, where it can be seen.
  */
 function WorkflowsBody() {
   const controller = useController();
@@ -58,12 +60,16 @@ function WorkflowsBody() {
   const now = useNow(60_000);
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<{ key: string; text: string } | null>(null);
-  /** The change of the whole list that is waiting for the user in the window of Windows. */
+  /** The change of the whole list, or of the history, that is waiting for the user in the window of Windows. */
   const [waitingFor, setWaitingFor] = useState<WorkflowChange | null>(null);
   const deletes = useRef(new Map<string, HTMLButtonElement>());
   const deleteAll = useRef<HTMLButtonElement | null>(null);
   const repairButton = useRef<HTMLButtonElement | null>(null);
   const freshButton = useRef<HTMLButtonElement | null>(null);
+  const historyClear = useRef<HTMLButtonElement | null>(null);
+  const historyFresh = useRef<HTMLButtonElement | null>(null);
+  const historyEmpty = useRef<HTMLDivElement | null>(null);
+  const historySection = useRef<HTMLElement | null>(null);
   const list = useRef<HTMLUListElement>(null);
   const empty = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<(() => HTMLElement | null | undefined) | null>(null);
@@ -109,7 +115,7 @@ function WorkflowsBody() {
     ): Promise<void> => {
       setBusy(true);
       setSaid(null);
-      if (key === 'list') setWaitingFor(what);
+      if (key === 'list' || key === 'history') setWaitingFor(what);
       try {
         const answer = await ask();
         if (answer.ok) {
@@ -170,6 +176,32 @@ function WorkflowsBody() {
     );
   };
 
+  // What is left of the history when a change is made: the button that was pressed while it is there, then the notice that there is no run, or the block itself, and, when the history is off and has nothing
+  // to say any more (the whole block is gone), the list of the workflows or the notice that there is none: the focus must not be lost with the button.
+  const afterHistoryChange = (pressed: HTMLElement | null): HTMLElement | null =>
+    pressed ??
+    historyEmpty.current ??
+    historySection.current ??
+    list.current ??
+    empty.current ??
+    freshButton.current;
+
+  const clearHistory = async (): Promise<void> => {
+    if (view === null) return;
+    focusAfter.current = () => afterHistoryChange(historyClear.current);
+    await change('clearHistory', 'history', () =>
+      controller.bridge.invoke('workflows:clearHistory', { stamp: view.history.stamp }),
+    );
+  };
+
+  const startHistoryAgain = async (): Promise<void> => {
+    if (view === null) return;
+    focusAfter.current = () => afterHistoryChange(historyFresh.current);
+    await change('startFreshHistory', 'history', () =>
+      controller.bridge.invoke('workflows:startFreshHistory', { stamp: view.history.stamp }),
+    );
+  };
+
   if (view === null) {
     return failed ? (
       <InlineNotice
@@ -187,6 +219,10 @@ function WorkflowsBody() {
 
   // Nothing is asked while another thing is, and nothing is changed in a private session: the controls are off then, and the page says why where it can.
   const blocked = busy || view.confirming || view.private;
+  // The history is shown when it is on, when it holds runs, and when its file is not what it should be: a history that is off and empty has nothing to say.
+  const { history } = view;
+  const showHistory =
+    history.enabled || history.total > 0 || history.state !== 'ready' || history.dropped > 0;
 
   return (
     <div className="flex flex-col gap-3">
@@ -284,6 +320,20 @@ function WorkflowsBody() {
             </Button>
           </div>
         </>
+      ) : null}
+      {showHistory ? (
+        <WorkflowHistory
+          history={view.history}
+          now={now}
+          blocked={blocked}
+          said={said?.key === 'history' ? said.text : null}
+          onClear={clearHistory}
+          onStartAgain={startHistoryAgain}
+          clearRef={historyClear}
+          freshRef={historyFresh}
+          emptyRef={historyEmpty}
+          sectionRef={historySection}
+        />
       ) : null}
     </div>
   );
