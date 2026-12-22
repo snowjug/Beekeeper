@@ -7,9 +7,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ConversationTurn, HistoryEntry } from '@shared/cards';
-import { createContextKeeper, removeContextFiles } from '@main/hive/extras/context/compose';
+import {
+  createContextKeeper,
+  owedMarkFile,
+  removeContextFiles,
+} from '@main/hive/extras/context/compose';
 import { contextCodec } from '@main/hive/extras/context/codec';
-import { restoredFrom } from '@main/hive/extras/context/keeper';
+import { restoredFrom, type OwedMark } from '@main/hive/extras/context/keeper';
 import type { SecretCipher } from '@main/services/secureKeys';
 import { createFakeLogger } from '../../../commands/helpers';
 import { FakeFiles } from '../support/fakes';
@@ -56,7 +60,21 @@ const WEATHER = turn('a', {
   context: { place: 'London, England', focusDay: 1 },
 });
 
-function setup(files = new FakeFiles()) {
+/** What outlives the program of an erase that is owed, as the disk would keep it. */
+function fakeMark(): OwedMark {
+  let set = false;
+  return {
+    set: () => {
+      set = true;
+    },
+    clear: () => {
+      set = false;
+    },
+    isSet: () => set,
+  };
+}
+
+function setup(files = new FakeFiles(), mark = fakeMark()) {
   const state = {
     turns: [] as ConversationTurn[],
     enabled: true,
@@ -70,6 +88,7 @@ function setup(files = new FakeFiles()) {
     dir: '/nowhere',
     secret: cipher,
     files,
+    mark,
     remove: () => {
       if (state.removeFails) throw new Error('EPERM');
       state.removed += 1;
@@ -80,12 +99,17 @@ function setup(files = new FakeFiles()) {
     turns: () => state.turns,
     logger,
   });
-  return { keeper, files, state, cipher, logger };
+  return { keeper, files, state, cipher, logger, mark };
 }
 
 /** What a program that starts over these files brings back, with these saved requests (newest first). */
-async function restart(files: FakeFiles, rows: HistoryEntry[], now = NOW + MINUTE) {
-  const next = setup(files);
+async function restart(
+  files: FakeFiles,
+  rows: HistoryEntry[],
+  now = NOW + MINUTE,
+  mark = fakeMark(),
+) {
+  const next = setup(files, mark);
   const turns = next.keeper.restore(rows, now);
   await next.keeper.idle();
   return turns;
@@ -260,6 +284,110 @@ describe('the kept conversation', () => {
     expect(w.files.stored.size).toBe(0);
     w.keeper.settle();
     expect(w.keeper.busy()).toBe(false);
+  });
+
+  it('brings back nothing that it could not erase, in a program that starts later either, and erases it then', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.removeFails = true;
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(2);
+    // The program ends here: the private session was in its memory only, and the files are still there for the next one.
+    const locked = setup(w.files, w.mark);
+    locked.state.removeFails = true;
+    locked.files.plan('memory.bin', { fail: new Error('EPERM') });
+    expect(locked.keeper.restore([row('a')], NOW)).toEqual([]);
+    await locked.keeper.idle();
+    expect(w.mark.isSet()).toBe(true);
+
+    const freed = setup(w.files, w.mark);
+    expect(freed.keeper.restore([row('a')], NOW)).toEqual([]);
+    await freed.keeper.idle();
+    expect(w.files.stored.size).toBe(0);
+    expect(w.mark.isSet()).toBe(false);
+    // What is kept after that is brought back as ever.
+    freed.state.turns = [turn('b')];
+    await freed.keeper.sync();
+    expect(await restart(w.files, [row('b')], NOW + MINUTE, w.mark)).toHaveLength(1);
+  });
+
+  it('forgets that an erase was owed once what is kept has been written again in place of it', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.removeFails = true;
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    w.state.isPrivate = false;
+    w.state.turns = [turn('b')];
+    await w.keeper.sync();
+    expect(w.mark.isSet()).toBe(false);
+    expect(await restart(w.files, [row('b'), row('a')], NOW + MINUTE, w.mark)).toHaveLength(1);
+  });
+
+  it('tries once more, at the end of the program, an erase that fails while the program waits for it', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.removeFails = true;
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    w.state.isPrivate = true;
+    const erasing = w.keeper.sync();
+    w.keeper.settle();
+    await erasing;
+    w.state.removeFails = false;
+    expect(w.keeper.busy()).toBe(true);
+    await w.keeper.idle();
+    expect(w.files.stored.size).toBe(0);
+    expect(w.mark.isSet()).toBe(false);
+  });
+
+  it('keeps the calendar day that a weather answer was about (c-cor 144220 F2)', async () => {
+    const w = setup();
+    const context = { place: 'London, England', focusDay: 1, focusDate: '2027-01-16' };
+    w.state.turns = [turn('a', { ...WEATHER, context })];
+    await w.keeper.sync();
+    const [back] = await restart(w.files, [row('a', { commandId: 'weather' })]);
+    expect(back?.context).toEqual(context);
+  });
+
+  it('leaves no mark and writes nothing for who never switched it on', async () => {
+    const w = setup();
+    w.state.enabled = false;
+    expect(w.keeper.restore([row('a')], NOW)).toEqual([]);
+    await w.keeper.idle();
+    expect(w.mark.isSet()).toBe(false);
+    expect(w.files.stored.size).toBe(0);
+  });
+
+  it('erases what it should even when the mark of the erase cannot be written', async () => {
+    const mark = fakeMark();
+    mark.set = () => {
+      throw new Error('ENOSPC');
+    };
+    const w = setup(new FakeFiles(), mark);
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(0);
+  });
+
+  it('keeps the mark of an owed erase in a file beside its folder', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bk-context-'));
+    const mark = owedMarkFile(join(dir, 'context'));
+    expect(mark.isSet()).toBe(false);
+    mark.set();
+    expect(existsSync(join(dir, 'context.erase'))).toBe(true);
+    expect(mark.isSet()).toBe(true);
+    mark.clear();
+    expect(mark.isSet()).toBe(false);
+    expect(() => mark.clear()).not.toThrow();
+    rmSync(dir, { recursive: true, force: true });
   });
 
   it('leaves a document that cannot be read now as it is, and brings nothing back', async () => {
