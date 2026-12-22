@@ -68,6 +68,8 @@ export interface AssistantState {
   focus: FocusView;
   /** Notice shown under the cards (mic problems, model download hints). */
   notice: Notice | null;
+  /** Grows each time that learning or the suggestions are switched off: a card of what was noticed (ME-14) that was asked for before is void. */
+  suggestionVoids: number;
   /** Increments on every TTS word boundary; the orb pulses on change. */
   pulse: number;
   /** Increments whenever the bar is shown; used to refocus the input. */
@@ -120,6 +122,9 @@ export interface AssistantActions {
 
 const MAX_CARDS = 12;
 
+const suggests = (settings: AssistantSettings | null): boolean =>
+  settings?.memory.learn === true && settings.memory.suggestions === true;
+
 /** What the cap must not push out: a task that goes on, and a question that still waits for the user's answer. */
 function mustStay(card: Card): boolean {
   return card.kind === 'confirm' || (card.kind === 'task' && !isTaskFinished(card.task.state));
@@ -165,6 +170,7 @@ const initial: AssistantState = {
   privateSession: false,
   focus: { active: false },
   notice: null,
+  suggestionVoids: 0,
   pulse: 0,
   showCount: 0,
   focusAsked: 0,
@@ -186,7 +192,13 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   setPinned: (pinned) => set({ pinned }),
   setTranscript: (transcript) =>
     set((state) => ({ transcript: { ...state.transcript, ...transcript } })),
-  setSettings: (settings) => set({ settings }),
+  setSettings: (settings) =>
+    // Counted as each event arrives: an effect of a component would not see an off and on that are drawn together.
+    set((state) => ({
+      settings,
+      suggestionVoids:
+        state.suggestionVoids + (suggests(state.settings) && !suggests(settings) ? 1 : 0),
+    })),
   setTheme: (theme) => set({ theme }),
   setPrivateSession: (privateSession) => set({ privateSession }),
   setFocus: (focus) => set({ focus }),
@@ -267,6 +279,8 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       settings: state.settings,
       theme: state.theme,
       privateSession: state.privateSession,
+      // A card that was asked for before a switch-off stays void, also across a new showing of the bar.
+      suggestionVoids: state.suggestionVoids,
       // Where focus mode stands is main's to say, and a new showing of the bar does not end it.
       focus: state.focus,
       // Whether a conversation is on is the voice loop's to say, and a new showing of the bar does not end it.
