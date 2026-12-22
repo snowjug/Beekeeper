@@ -4,7 +4,7 @@
  * told with an error, in the words of what it asked, that nothing was deleted; the notes, the history, the timers and the count of what was spent are as they were when the program lets go.
  * And a clear that is made while a copy of the document that the end of the program left cannot be taken away is an error as well, which names the copy (c-win 43b1c0d F2, P1).
  */
-import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -135,6 +135,8 @@ function core() {
       handlers.set(channel, handler);
     },
   };
+  // What the program holds in memory of the conversation: a clear and a delete of the history make it forget (ME-03).
+  const assistantService = { forgetConversation: vi.fn(), forgetHistory: vi.fn() };
   const forgotten = vi.fn();
   const hiveActivity = new HiveActivity({
     enabled: () => true,
@@ -147,6 +149,7 @@ function core() {
     notes,
     history,
     timers,
+    assistantService,
     hiveActivity,
   } as unknown as AppContext;
   registerCoreHandlers(router as unknown as IpcRouter, ctx);
@@ -155,7 +158,7 @@ function core() {
     if (!handler) return Promise.reject(new Error(`no handler for ${channel}`));
     return Promise.resolve().then(() => handler(input, { role: 'settings', sender: {} }));
   };
-  return { call, notes, history, timers, hiveActivity, forgotten };
+  return { call, notes, history, timers, assistantService, hiveActivity, forgotten };
 }
 
 /** A task of the Queen that is over, as the history of the tasks is handed it. */
@@ -288,6 +291,141 @@ describe('Clear notes and Clear history, while a copy that the end of the progra
       expect(readdirSync(dir)).not.toContain(`${file}.exit.tmp`);
     },
   );
+});
+
+describe('Clear history and delete requests from it, in the bar: what the program holds of the conversation goes with them (ME-03)', () => {
+  it('a clear that was made forgets the conversation, also when nothing was in the history, and a clear that was refused does not', async () => {
+    keep('history.json', HISTORY);
+    locks.hold('history.json', ['read']);
+    const { call, assistantService } = core();
+
+    await expect(call('assistant:clearHistory')).rejects.toThrow(/nothing was deleted/);
+    expect(assistantService.forgetConversation).not.toHaveBeenCalled();
+    unlock();
+
+    await expect(call('assistant:clearHistory')).resolves.toBe(2);
+    expect(assistantService.forgetConversation).toHaveBeenCalledTimes(1);
+    await expect(call('assistant:clearHistory')).resolves.toBe(0);
+    expect(assistantService.forgetConversation).toHaveBeenCalledTimes(2);
+  });
+
+  it('a clear that says that a copy is left was made, and forgets the conversation as well', async () => {
+    keep('history.json', HISTORY);
+    writeFileSync(join(dir, 'history.json.exit.tmp'), 'the plaintext of what was kept');
+    locks.hold('history.json.exit.tmp', ['remove']);
+    const { call, assistantService } = core();
+
+    await expect(call('assistant:clearHistory')).rejects.toThrow(/still on your disk/);
+
+    expect(assistantService.forgetConversation).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failure of another kind is not hidden, and forgets nothing', async () => {
+    const { call, history, assistantService } = core();
+    vi.spyOn(history, 'clear').mockImplementation(() => {
+      throw new Error('the disk is full');
+    });
+
+    await expect(call('assistant:clearHistory')).rejects.toThrow('the disk is full');
+
+    expect(assistantService.forgetConversation).not.toHaveBeenCalled();
+  });
+
+  it('a delete takes the requests out, makes the program forget the turns of them, and says whether the file holds it', async () => {
+    keep('history.json', HISTORY);
+    const { call, history, assistantService } = core();
+
+    await expect(call('assistant:deleteHistory', { ids: ['h1', 'h1', 'nobody'] })).resolves.toEqual(
+      {
+        removed: 1,
+        saved: true,
+      },
+    );
+
+    expect(history.list().map((entry) => entry.id)).toEqual(['h2']);
+    expect(assistantService.forgetHistory).toHaveBeenCalledWith(['h1', 'h1', 'nobody']);
+    expect(readFileSync(join(dir, 'history.json'), 'utf8')).not.toContain('open notepad');
+    expect(assistantService.forgetConversation).not.toHaveBeenCalled();
+  });
+
+  it('a delete of names that are not there says none, and still makes the program forget the turns that carry them (a retry after a copy was left)', async () => {
+    keep('history.json', HISTORY);
+    const { call, history, assistantService } = core();
+
+    await expect(call('assistant:deleteHistory', { ids: ['gone'] })).resolves.toEqual({
+      removed: 0,
+      saved: true,
+    });
+
+    expect(history.list()).toHaveLength(2);
+    expect(assistantService.forgetHistory).toHaveBeenCalledWith(['gone']);
+  });
+
+  it('a delete from a file that cannot be read is an error that says that nothing was deleted, forgets nothing, and every request is there when the program lets go', async () => {
+    keep('history.json', HISTORY);
+    locks.hold('history.json', ['read']);
+    const { call, history, assistantService } = core();
+
+    await expect(call('assistant:deleteHistory', { ids: ['h1'] })).rejects.toThrow(
+      /nothing was deleted/,
+    );
+    expect(assistantService.forgetHistory).not.toHaveBeenCalled();
+    unlock();
+
+    expect(history.list().map((entry) => entry.id)).toEqual(['h2', 'h1']);
+    await expect(call('assistant:deleteHistory', { ids: ['h1'] })).resolves.toMatchObject({
+      removed: 1,
+    });
+  });
+
+  it('a delete while a copy is left is an error that says that the requests are gone and names the copy, and the turns of them are forgotten', async () => {
+    keep('history.json', HISTORY);
+    writeFileSync(join(dir, 'history.json.exit.tmp'), 'the plaintext of what was kept');
+    locks.hold('history.json.exit.tmp', ['remove']);
+    const { call, history, assistantService } = core();
+
+    const error = await call('assistant:deleteHistory', { ids: ['h1'] }).catch(
+      (failure: unknown) => failure,
+    );
+
+    expect(error).toBeInstanceOf(Error);
+    expect((error as Error).message).toMatch(/^The requests that you deleted are gone/);
+    expect((error as Error).message).toContain('history.json.exit.tmp');
+    expect((error as Error).message.length).toBeLessThan(240);
+    expect(history.list().map((entry) => entry.id)).toEqual(['h2']);
+    expect(assistantService.forgetHistory).toHaveBeenCalledWith(['h1']);
+  });
+
+  it('a delete that the disk did not take says that it is not saved, and says that it is when it is tried again', async () => {
+    keep('history.json', HISTORY);
+    const { call, history } = core();
+    // The next write is refused once, with a failure that no try again is made for.
+    locks.hold('history.json', ['rename'], 1, 'EIO');
+
+    await expect(call('assistant:deleteHistory', { ids: ['h1'] })).resolves.toEqual({
+      removed: 1,
+      saved: false,
+    });
+    expect(history.list().map((entry) => entry.id)).toEqual(['h2']);
+
+    await expect(call('assistant:deleteHistory', { ids: ['h2'] })).resolves.toEqual({
+      removed: 1,
+      saved: true,
+    });
+    expect(readFileSync(join(dir, 'history.json'), 'utf8')).not.toContain('what time is it');
+  });
+
+  it('does not hide another failure of a delete behind those words', async () => {
+    const { call, history, assistantService } = core();
+    vi.spyOn(history, 'remove').mockImplementation(() => {
+      throw new Error('the disk is full');
+    });
+
+    await expect(call('assistant:deleteHistory', { ids: ['h1'] })).rejects.toThrow(
+      'the disk is full',
+    );
+    expect(assistantService.forgetHistory).not.toHaveBeenCalled();
+  });
 });
 
 describe('Cancelling a timer, from its card, while the file of the timers cannot be read', () => {
