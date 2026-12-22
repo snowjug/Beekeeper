@@ -1,9 +1,14 @@
 /**
  * The Hive and Guardian in the built app, with a model of this test: the Queen hands a part to the Scout Bee and passes its
  * answer to the Worker Bee by its name, and Settings > Hive shows who did what (AG-01, AG-09, AG-10, AG-12, AG-15, AG-16,
- * UX-11); a card number in a note never reaches the model (GU-07); and no page is given the microphone once it is switched
- * off (GU-01).
+ * UX-11); a bee is refused what is not of its job (AG-13), and a bee of the user's does its part (AG-14); the test command of
+ * a project runs on Windows (AG-07); a card number in a note never reaches the model (GU-07); and no page is given the
+ * microphone once it is switched off (GU-01).
  */
+import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import type { ElectronApplication } from '@playwright/test';
 import { expect, launchApp, openAssistant, pageFor, test } from './fixtures';
 import { startModel, type Asked, type Said } from './model';
 
@@ -75,6 +80,136 @@ test.describe('The Hive', () => {
     } finally {
       await launched.close();
       model.close();
+    }
+  });
+});
+
+test.describe('Bees of their own', () => {
+  test.setTimeout(120_000);
+
+  const notesKept = (app: ElectronApplication) =>
+    app.evaluate(() => {
+      const hooks = globalThis as unknown as {
+        __beekeeper: { services: { notes: { list: () => { total: number } } } };
+      };
+      return hooks.__beekeeper.services.notes.list().total;
+    });
+
+  test('[AG-13] a bee that calls a tool that is not of its job is refused, and nothing is done', async () => {
+    const model = await startModel(({ messages }) => {
+      const results = messages.filter((message) => message.role === 'tool').length;
+      if (textOf(messages[0]?.content).includes('You are the Scout Bee')) {
+        return results === 0 ? { tool: 'add_note', args: { text: 'from the scout' } } : 'Done.';
+      }
+      return results === 0
+        ? { tool: 'delegate', args: { bee: 'scout', note: 'Keep a note.' } }
+        : 'The scout could not keep a note.';
+    });
+    const launched = await launchApp({
+      settings: { ai: { ...tasks(model.url), agentTeamEnabled: true } },
+    });
+    try {
+      const page = await openAssistant(launched.app);
+      const box = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await box.fill('look up what a hive is and then keep it');
+      await box.press('Enter');
+      await expect(page.getByText('The scout could not keep a note.').first()).toBeVisible({
+        timeout: 60_000,
+      });
+      expect(await notesKept(launched.app)).toBe(0);
+    } finally {
+      await launched.close();
+      model.close();
+    }
+  });
+
+  test('[AG-14] a bee that the user made does its part with its own tools, asked about as every step is', async () => {
+    const model = await startModel(({ messages }) => {
+      const results = messages.filter((message) => message.role === 'tool').length;
+      if (textOf(messages[0]?.content).includes('You are Tidy Bee')) {
+        return results === 0 ? { tool: 'add_note', args: { text: 'water the plants' } } : 'Kept.';
+      }
+      return results === 0
+        ? { tool: 'delegate', args: { bee: 'btidy1', note: 'Keep the note.' } }
+        : 'Your note is kept.';
+    });
+    const tidy = {
+      id: 'btidy1',
+      name: 'Tidy Bee',
+      purpose: 'Keeps notes that are asked for.',
+      prompt: 'Be brief.',
+      kits: ['notes'],
+      maxSteps: 4,
+      enabled: true,
+    };
+    const launched = await launchApp({
+      settings: { ai: { ...tasks(model.url), agentTeamEnabled: true, customBees: [tidy] } },
+    });
+    try {
+      const page = await openAssistant(launched.app);
+      const box = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      // A request that starts with something to do is a task, which the Queen takes.
+      await box.fill('check on the plants and then tell me how it went');
+      await box.press('Enter');
+      await page.getByRole('button', { name: 'Allow', exact: true }).click();
+      await expect(page.getByText('Your note is kept.').first()).toBeVisible({ timeout: 60_000 });
+      expect(await notesKept(launched.app)).toBe(1);
+    } finally {
+      await launched.close();
+      model.close();
+    }
+  });
+});
+
+test.describe('The test command of a project', () => {
+  test.setTimeout(120_000);
+  test.skip(process.platform !== 'win32', 'A project folder is a folder of a drive of Windows.');
+
+  test('[AG-07] runs once the window of Windows was answered, and the model reads what it wrote', async () => {
+    // In the profile, as a project is (the temporary folder is in AppData, which Windows hides), by its long name.
+    const folder = realpathSync.native(mkdtempSync(join(homedir(), 'beekeeper-e2e-project-')));
+    writeFileSync(join(folder, 'test.js'), "console.log('all 3 tests passed é');\n");
+    const model = await startModel(({ messages }) =>
+      messages.some((message) => message.role === 'tool')
+        ? 'The tests ran.'
+        : { tool: 'project_test' },
+    );
+    const launched = await launchApp({
+      settings: {
+        guardian: { fileAccess: 'allow' },
+        ai: {
+          ...tasks(model.url),
+          agentDeveloper: true,
+          developerFolder: folder,
+          developerTestCommand: 'node test.js',
+        },
+      },
+    });
+    try {
+      // The window of Windows cannot be pressed by a test: it is answered as its second button would be, and what it showed kept.
+      await launched.app.evaluate(({ dialog }) => {
+        const asked: string[] = [];
+        (globalThis as Record<string, unknown>)['__asked'] = asked;
+        dialog.showMessageBox = (...args: unknown[]) => {
+          const options = args.at(-1) as { message: string; detail?: string };
+          asked.push(`${options.message}\n${options.detail ?? ''}`);
+          return Promise.resolve({ response: 1, checkboxChecked: false });
+        };
+      });
+      const page = await openAssistant(launched.app);
+      const box = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await box.fill('check that the project passes its tests and then tell me how they went');
+      await box.press('Enter');
+      await expect(page.getByText('The tests ran.').first()).toBeVisible({ timeout: 60_000 });
+      const asked = await launched.app.evaluate(
+        () => (globalThis as Record<string, unknown>)['__asked'] as string[],
+      );
+      expect(asked.join('\n')).toContain('node test.js');
+      expect(model.asked.at(-1)).toContain('all 3 tests passed é');
+    } finally {
+      await launched.close();
+      model.close();
+      rmSync(folder, { recursive: true, force: true });
     }
   });
 });
