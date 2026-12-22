@@ -17,10 +17,12 @@ type Node =
       kind: 'folder';
       marks: Marks;
       id: string;
+      /** The drive it is on, told only by an opened handle, as Node does on Windows. */
+      volume: string;
       children: Map<string, { name: string; node: Node }>;
     }
-  | { kind: 'file'; marks: Marks; id: string; data: Buffer; links: number }
-  | { kind: 'link'; id: string; target: string };
+  | { kind: 'file'; marks: Marks; id: string; volume: string; data: Buffer; links: number }
+  | { kind: 'link'; id: string; volume: string; target: string };
 
 export class FakeDisk implements ProjectDisk {
   private readonly drives = new Map<string, Extract<Node, { kind: 'folder' }>>();
@@ -39,7 +41,7 @@ export class FakeDisk implements ProjectDisk {
     const key = letter.toUpperCase();
     let root = this.drives.get(key);
     if (root === undefined) {
-      root = { kind: 'folder', marks: {}, id: this.nextId(), children: new Map() };
+      root = { kind: 'folder', marks: {}, id: this.nextId(), volume: key, children: new Map() };
       this.drives.set(key, root);
     }
     return root;
@@ -60,7 +62,13 @@ export class FakeDisk implements ProjectDisk {
       if (entry === undefined) {
         entry = {
           name,
-          node: { kind: 'folder', marks: {}, id: this.nextId(), children: new Map() },
+          node: {
+            kind: 'folder',
+            marks: {},
+            id: this.nextId(),
+            volume: at.volume,
+            children: new Map(),
+          },
         };
         at.children.set(name.toLowerCase(), entry);
       }
@@ -75,17 +83,25 @@ export class FakeDisk implements ProjectDisk {
     const parent = this.follow(win32.dirname(path), true);
     if (parent?.kind !== 'folder') throw new Error(`${path} has no folder`);
     const name = win32.basename(path);
+    node.volume = parent.volume;
     parent.children.set(name.toLowerCase(), { name, node });
   }
 
   file(path: string, data: string | Buffer, marks: Marks = {}): void {
     const buffer = typeof data === 'string' ? Buffer.from(data, 'utf8') : data;
-    this.put(path, { kind: 'file', marks, id: this.nextId(), data: buffer, links: 1 });
+    this.put(path, {
+      kind: 'file',
+      marks,
+      id: this.nextId(),
+      volume: '',
+      data: buffer,
+      links: 1,
+    });
   }
 
   /** A junction or a symbolic link at `path` that leads to `target`. */
   link(path: string, target: string): void {
-    this.put(path, { kind: 'link', id: this.nextId(), target });
+    this.put(path, { kind: 'link', id: this.nextId(), volume: '', target });
   }
 
   /** Another name for the file at `target`: both count two names. */
@@ -127,7 +143,14 @@ export class FakeDisk implements ProjectDisk {
     const name = win32.basename(path);
     parent.children.set(name.toLowerCase(), {
       name,
-      node: { kind: 'file', marks: {}, id: this.nextId(), data: Buffer.alloc(0), links: 1 },
+      node: {
+        kind: 'file',
+        marks: {},
+        id: this.nextId(),
+        volume: parent.volume,
+        data: Buffer.alloc(0),
+        links: 1,
+      },
     });
     return this.open(path);
   }
@@ -230,6 +253,14 @@ export class FakeDisk implements ProjectDisk {
     return Promise.resolve(node === null ? null : this.factsOf(node));
   }
 
+  volumeOf(path: string): Promise<string> {
+    this.trace('volume', path);
+    const node = this.follow(path, true);
+    return node === null
+      ? Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }))
+      : Promise.resolve(node.volume);
+  }
+
   linkTarget(path: string): Promise<string | null | undefined> {
     this.trace('readlink', path);
     const node = this.follow(path, false);
@@ -275,7 +306,7 @@ export class FakeDisk implements ProjectDisk {
       return Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
     const facts = this.factsOf(node);
     return Promise.resolve({
-      facts: () => Promise.resolve(this.factsOf(node)),
+      facts: () => Promise.resolve({ ...this.factsOf(node), volume: node.volume }),
       read: (buffer: Uint8Array, position: number) => {
         this.trace('read', path);
         if (node.kind !== 'file') return Promise.reject(new Error(`${facts.kind} is not a file`));
