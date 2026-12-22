@@ -35,10 +35,15 @@ jobs:
           tests/e2e/app.spec.ts
           tests/e2e/assistant.spec.ts
           tests/e2e/circle.spec.ts
+          tests/e2e/context.spec.ts
           tests/e2e/edge-glow.spec.ts
+          tests/e2e/history.spec.ts
           tests/e2e/hotkeys.spec.ts
+          tests/e2e/learned.spec.ts
+          tests/e2e/live.spec.ts
           tests/e2e/onboarding.spec.ts
           tests/e2e/settings.spec.ts
+          tests/e2e/translate.spec.ts
 
       - name: Keep the traces of a failed run
         if: failure()
