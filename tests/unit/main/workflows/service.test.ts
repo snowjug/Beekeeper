@@ -1204,6 +1204,11 @@ describe('putting back what the last run of a workflow changed', () => {
         ok: false,
         reason: 'busy',
       });
+      // Nor is a workflow run while what a run changed is being put back: the undo would go over what the new run changes.
+      await expect(w.service.run(id, {}, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'busy',
+      });
       expect(w.windows.opened).toHaveLength(windows);
       release();
       await expect(asked).resolves.toEqual({ ok: true, undone: 1, left: 0 });

@@ -257,7 +257,12 @@ export class WorkflowService {
     try {
       if (!this.deps.enabled()) return { ok: false, reason: 'off' };
       if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
-      if (this.deps.confirmer.busy || this.deps.manager.current() !== null) {
+      // A putting back that is under way is busy too: it would go over what a new run changes.
+      if (
+        this.deps.confirmer.busy ||
+        this.deps.manager.current() !== null ||
+        this.undoing !== null
+      ) {
         return { ok: false, reason: 'busy' };
       }
       const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
