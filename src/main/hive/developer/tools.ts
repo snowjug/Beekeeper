@@ -33,6 +33,13 @@ const OBSERVATION_CHARS = 12_000;
 const ABOUT_THE_PROJECT =
   /\b(?:my|the|this|our)\s+(?:project|repo(?:sitory)?|code\s?base|source\s+code)\b/i;
 
+/**
+ * A file search that names the project as the place to look ("find files in my project", "search the repo for TODO", "my project files"). The command that finds files is sure of such words and
+ * searches the folders of the user, so the Queen claims them while the project folder is read. A project that is not code (a "project plan") stays with the command.
+ */
+const SEARCHES_THE_PROJECT =
+  /\b(?:in|inside|within|under|across|through|search|grep)\s+(?:my|the|this|our)\s+(?:project|repo(?:sitory)?|code\s?base|source\s+code)\b(?!\s+(?:management|manager|plan|planning|report|proposal|meeting|budget|timeline|deadline)\b)|\b(?:my|the|this|our)\s+(?:project|repo(?:sitory)?|code\s?base)(?:'s\b|\s+(?:files?|folders?|code|sources?)\b)/i;
+
 export interface DeveloperToolsDeps {
   reader: ProjectReader;
   /** The switch of the settings, asked at every look-up. */
@@ -317,5 +324,7 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
     modules,
     visible: on,
     takes: (text) => on() && ABOUT_THE_PROJECT.test(text),
+    claims: (text, commandId) =>
+      on() && commandId === 'search-files' && SEARCHES_THE_PROJECT.test(text),
   };
 }
