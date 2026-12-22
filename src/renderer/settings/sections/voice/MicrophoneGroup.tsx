@@ -21,7 +21,14 @@ export function MicrophoneGroup() {
   );
 
   const notices: ReactNode[] = [];
-  if (choices.labelsHidden) {
+  if (!voice.microphoneAllowed) {
+    notices.push(
+      <InlineNotice key="off" tone="warning">
+        The microphone is off in Settings &gt; Guardian, so Beekeeper does not open it.
+      </InlineNotice>,
+    );
+  }
+  if (choices.labelsHidden && voice.microphoneAllowed) {
     notices.push(
       <InlineNotice
         key="names"
@@ -86,7 +93,7 @@ export function MicrophoneGroup() {
           onChange={(id) => setVoice('micDeviceId', id)}
         />
       </SettingRow>
-      <MicTestRow deviceId={voice.micDeviceId} />
+      <MicTestRow deviceId={voice.micDeviceId} allowed={voice.microphoneAllowed} />
     </SettingsGroup>
   );
 }

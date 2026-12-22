@@ -391,6 +391,10 @@ architecture is built around "renderers cannot do anything the main process has 
   [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) (Apache-2.0, prebuilt ONNX Runtime), which runs the speech models
   inside worker threads of the main process. They are loaded lazily in the main process, never from a renderer, and
   Beekeeper falls back to Electron's `desktopCapturer` / the Windows voice if they cannot load.
+- **The microphone is a permission (GU-01).** Electron is asked for audio only for Beekeeper's own pages, and never for video; with **Allow the microphone** off in Settings > Guardian (on unless you say) the main
+  process denies every request and every check for it, and ends what already records without relying on the page: the wake-word and dictation windows are destroyed, and so are the bar, Settings and the welcome window
+  if they were given the microphone (they are made again without it; Settings comes back on the Guardian page). A live conversation is ended and takes no more sound, and no recording is transcribed any more. The
+  switch is written to the audit log.
 - **Typing is guarded.** Dictation types only into the window that had the focus when it started: if the focus moved, or
   Windows refuses synthetic input (an elevated app), the text goes to the clipboard instead. Transcripts are never logged.
 - **A stop wins over what was still on its way, by voice too.** In the assistant bar a stop (Esc, a click on the backdrop,
@@ -400,11 +404,34 @@ architecture is built around "renderers cannot do anything the main process has 
   counts, and what comes back from an earlier count (a microphone, a recognised text, an answer, the end of a speech) is
   dropped. The tests that hold this cover the order of the events with fakes; they do not stand in for the microphone or
   the voice of a real PC.
+- **Translating a selection in place sends its words, and nothing else.** Circle's **Translate here** (VI-01) sends the text
+  that the offline OCR read in the selection (at most 60 pieces and 4,000 characters; never the picture) to the model of
+  Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The text is JSON data in a
+  user message beside a fixed instruction; no history, memory or standing instructions go with it. A piece that looks like a
+  password, a key or a card number (each piece alone, with the next one and all together, by Guardian's recognizers) is not
+  sent. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is taken from it, without
+  control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may ask and stop; main
+  checks the capture and the limits again. Nothing is stored and no text is logged.
 - **A conversation is explicit and short.** Only the speaker button of the bar begins a conversation, and the microphone is open
   only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
   any stop, when a request is typed, and when a question of Guardian is open. A question of Guardian is answered only with the
-  mouse or the keyboard: what is said while one is open is not heard.
+  mouse or the keyboard: what is said while one is open is not heard. (A live conversation, below, keeps the microphone open
+  throughout, and is a switch of its own that is off.)
+- **A live conversation is a switch that is off.** Settings > Voice > Live conversation sends the sound of the microphone to a
+  service that the user chooses (Azure OpenAI or one of the providers of Settings > AI, over `wss`, or `ws` to a server on this PC)
+  and plays the speech that comes back, both at once. The main process holds the session: it starts only while the bar is shown and
+  the screen unlocked, and ends when the bar goes, the screen locks, the PC sleeps, the emergency stop runs, a private session starts
+  or ends, the window is lost, the switch, the service, the address or the model changes, questions are kept on this PC or a monthly
+  spending limit is set (for a cloud service), after a minute in which nothing that the user did counts (only the on-device detector
+  hearing the user and the playing of the answer to that; nothing the service sends does), and after ten minutes at the latest.
+  Nothing of the service is obeyed: its words are shown as text, its audio is played, and a request for a tool ends the
+  conversation; it is given a fixed instruction and the voice, never the history, the memory or a task. The key goes in a header of
+  the WebSocket and only to the address it was entered for; an address that moves to another host turns the switch off. The
+  connection does not use the system proxy, and a refusal is not told apart from a network failure. While an answer plays, and
+  for 300 ms after it, silence is sent unless a detector on this PC, given what is played, says that a voice is over it. The
+  checks are against fakes of the service, the microphone, the player and the detector: no real service, room or PC has run it
+  (docs/WINDOWS-VERIFICATION.md, LV-02).
 - **Talking over an answer is a switch that is off.** Settings > Voice > Interrupt by talking, for a conversation and the natural
   voice only, keeps the microphone open while an answer is spoken, with the same glow, tray icon and bar as any listening and
   with no sound. What it hears is judged on this PC against what Beekeeper itself played (a short ring of that sound, kept in
@@ -954,6 +981,18 @@ architecture is built around "renderers cannot do anything the main process has 
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while
   the doctor is off or Guardian's permission for what runs on this PC is Never, asked again when a check is back; with Ask the user's click is the yes. Nothing is stored, audited or sent. The emergency stop ends a
   check as it ends a task's (Esc in the bar, or Settings > Guardian > Stop now).
+- **What the doctor remembers is a sealed list of its own rule names, days and, for a fix that helped, a program's name (DO-16, ME-06).** `doctor.remember` (off) writes `%APPDATA%\Beekeeper\doctor-history` with the sealed store that the memory uses (AES-256-GCM, the key
+  sealed for the Windows user): for each kind of problem that a task's check found with a warning or worse, the rule's name (a closed list, held by the schema) and the day; no figure, path or word of a model can
+  be in it. The one name that can be is that of a program whose closing, approved by the user, was measured to help (the memory or processor figure fell by about what was expected): it is held to the same filter as a
+  name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends, under the store's epoch of the task's
+  first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90
+  days go. A later check says "an earlier check on another day found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
+  running as the same user can read or delete the file as it can the memory's.
+- **The notices of the doctor look only at figures, seldom speak, and keep only when they last did (DO-17).** With "Tell me when something needs attention" on (off by default) the main process reads, once a minute,
+  how busy the processors are, the memory in use and the room on the drive of Windows from its own runtime: no helper, no program, no file, no model, nothing sent. Nothing is read in a private session, while Guardian's
+  permission for what runs on this PC is Never or while the session is locked, and a look that was under way when a switch or the session changed is thrown away. A notice has fixed words, is silent and of the kind that
+  focus mode holds back; it needs a level of a problem in three looks in a row and comes at most once a day and once a week of one kind. Its time is written, sealed (`doctor-notices`, emptied by turning the switch off),
+  before it is shown, and a notice whose time cannot be written is not shown; a damaged file is put aside and counts as a notice just made.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -1270,7 +1309,8 @@ architecture is built around "renderers cannot do anything the main process has 
   Guardian protects (looked at by its name and by where it really is, so that a link cannot give it a second name) and never a drive that is not of this PC. Only the files that are
   directly in the folder (what is in a folder was put there on purpose); never a link, a file that Windows keeps out of sight (the hidden or system attribute, a dot or `~$` at the
   start), a file that is only in the cloud (reading it would download it), one with more than one name, one that is still being downloaded or changed in the last minute, or one
-  whose name Windows would refuse. A folder that files go to is looked at as it is, before it is made and again before each file goes into it (a link, or a file of that name, takes nothing; a folder that is not
+  whose name Windows would refuse. A folder that files go to is looked at as it is, before it is made and again before each file goes into it (a link, or a file of that name, takes nothing, and neither does a folder that is
+  hidden or only in the cloud; a folder that is not
   where it should be at the moment of the move is left alone, and so is one that is in a place that Guardian protects, in which no folder is made either), and its name is a kind of file (from a table), a month (from a date), or the name of one of the rules that you wrote yourself (Settings > Tools > Rules for Downloads): one name,
   checked when it is typed, when it is stored and again when the path is made (no separator, no `..`, no drive, no name of a device, no dot at the start, nothing that Windows would refuse), and never a word of a model or the name of a file. **Nothing is replaced, copied
   or deleted**: a file is moved with Windows' `MoveFileExW` with no flag (Node's `rename` replaces, and is not used), a name that is taken gets " (2)", and a move that would have to
@@ -1346,8 +1386,9 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Everyday tools (HiveTools): finding and removing duplicate files.** It is off until you turn on its own switch (Settings > Tools > Find duplicate files), since it takes files away. It looks through one of the four folders
   (`src/main/hive/tools/files/duplicates/`): a file is a copy only when another of the same size has the same SHA-256, and a search reads at most 4 GiB and ends after 90 seconds, in the middle of a folder or of a file. It leaves links and junctions (never followed),
   protected places, hidden, system and cloud-only files and folders (never read or listed), files with a second name, shortcuts, partial downloads, a name that the shell would read as another (a dot or a space at its end) with all below it, and the folders
-  whose files are used where they lie (a program, also one that is a lone `.exe` beside other files, a project, saved games, saved web pages, PowerShell modules; not the folders that sorting makes, "Installers" and a month). By default it offers only copies that are named as copies or lie next to the file that stays; every removal is listed, at
-  most 100 at once, and nothing happens without a click (read-only mode, the switch and the permission to use files refuse it). A folder is listed, and a file in it looked at, only while it is still a plain folder of the searched
+  whose files are used where they lie (a program, also one that is a lone `.exe` beside other files, a project, saved games, saved web pages, PowerShell modules; of the folders that sorting makes, "Installers" and a month, only one that is under version control). By default it offers only copies that are named as copies or lie next to the file that stays; every removal is listed, at
+  most 100 at once, and nothing happens without a click (read-only mode, the switch and the permission to use files refuse it). A search that loses the switch or the permission while it goes on ends at once, in the middle of a file too,
+  and keeps nothing of what it found, also when they are turned back. A removal that is confirmed in a private session leaves no word of it in the log, whenever the session ends. A folder is listed, and a file in it looked at, only while it is still a plain folder of the searched
   one; a file is read only while that holds and it is still the file that was found, in the search and again before it goes, so that a folder replaced by a link is not read through. Before each file goes, both it and the one that stays are read again and must hold the bytes of the search,
   and must still be the files that were found, in folders that are still plain folders of the folder that was searched; the last word (the stop, read-only mode) is asked right before the call. It runs one at a time with every other
   change of files, so that two removals of opposite choices can never both take one of a pair. Only a fixed drive is looked at, and the file is handed to Electron's `shell.trashItem`, which stops an item that the shell would delete
@@ -1451,7 +1492,7 @@ architecture is built around "renderers cannot do anything the main process has 
   of the windows, never a name of a program or a notice; `focus:programs` carries the names of the programs that have a window (the name of the file, never a title) and answers the settings window alone. Focus does
   not switch on the Do Not Disturb of Windows (there is no supported way to), and the words say so ("do not disturb" begins nothing, so read-only mode lets it be answered). A focus that was on while a private
   session was on makes no notice of Windows and no entry of the audit log. A task can look at focus (`focus_status`: whether it is on and how long is left) and start it (`focus_start`: `window.arrange`, asked with the programs named, which
-  Guardian's rules for apps are held to; refused while focus is on, and refused when the list changed after the question); no task ends focus or cuts it short. Nothing here has been run on Windows.
+  Guardian's rules for apps are held to; that focus keeps those programs and no others (none when arranging windows was off, whatever is switched on later); refused while focus is on, and refused when the list changed after the question); no task ends focus or cuts it short. Nothing here has been run on Windows.
 - **The accent color (UX-17).** Two settings, `general.accent` (one of nine names) and `general.accentCustom` (six lower-case hex digits after a `#`, checked by the schema; a value of another kind that a file
   holds is dropped or repaired when it is read, and a change that a window asks for is refused). The main process sends the windows only a `#rrggbb` that it checked (`src/main/appearance.ts`), a window makes
   the colors itself (`src/shared/appearance/accent.ts`) and sets only those, as the values of five named custom properties of its own page (`src/renderer/lib/appearance.ts`): no text of a setting or of a

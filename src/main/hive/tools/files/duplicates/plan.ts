@@ -54,8 +54,8 @@ export interface DuplicatePlanEnv extends Omit<ScanEnv, 'now' | 'expired'> {
   maxHashedBytes?: number;
   /** The first part of a file that is read before all of it is. */
   partialBytes?: number;
-  /** Aborted when the time of the search is up. Default: a timer of `SEARCH_MS`. */
-  deadline?: AbortSignal;
+  /** The signal that is aborted when the time of a search is up. Default: `AbortSignal.timeout`. */
+  deadline?: (milliseconds: number) => AbortSignal;
 }
 
 /** Whether a file of a set may be offered for removal when only the copies are: its name says so, or it lies in the folder of the file that stays. */
@@ -71,7 +71,11 @@ export async function makeDuplicatePlan(
   signal: AbortSignal,
 ): Promise<DuplicatePlan | 'stopped' | 'unreadable'> {
   const createdAt = env.now();
-  const expired = (): boolean => env.now() - createdAt > SEARCH_MS;
+  // One time for the whole search: the walk and the reading of the files end together.
+  const deadline = (env.deadline ?? ((milliseconds) => AbortSignal.timeout(milliseconds)))(
+    SEARCH_MS,
+  );
+  const expired = (): boolean => deadline.aborted || env.now() - createdAt > SEARCH_MS;
   const scan = await scanForCopies(
     { ...env, now: createdAt, expired },
     root,
@@ -95,7 +99,7 @@ export async function makeDuplicatePlan(
   };
   const grouping = await findSets(scan.files, hashes, signal, {
     expired,
-    deadline: env.deadline ?? AbortSignal.timeout(SEARCH_MS),
+    deadline,
     ...(env.maxHashedBytes === undefined ? {} : { maxHashedBytes: env.maxHashedBytes }),
     ...(env.partialBytes === undefined ? {} : { partialBytes: env.partialBytes }),
   });

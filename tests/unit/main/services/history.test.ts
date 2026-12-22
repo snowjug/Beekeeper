@@ -1,8 +1,9 @@
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { HistoryEntry } from '@shared/cards';
+import { StoreLockedError } from '@shared/storeLocked';
 import {
   MAX_HISTORY_ENTRIES,
   createHistoryService,
@@ -164,6 +165,74 @@ describe('history remove: a request, or the requests of a conversation (ME-03)',
       expect(readFileSync(filePath, 'utf8')).not.toContain('two');
     } finally {
       rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the note of a task (UX-15)', () => {
+  const running = { state: 'running' as const, steps: 0 };
+  const failed = { state: 'failed' as const, steps: 2 };
+
+  it('is kept with the request that started it, written over once the task is over, and taken away when nothing is to be said of it', () => {
+    const history = setup();
+    const first = history.add(entry('sort out my desk', { task: running }));
+    const other = history.add(entry('open notepad'));
+    expect(history.list().map((item) => item.task)).toEqual([undefined, running]);
+
+    expect(history.noteTask(first.id, failed)).toBe(true);
+    expect(history.list().map((item) => item.task)).toEqual([undefined, failed]);
+
+    expect(history.noteTask(first.id, null)).toBe(true);
+    const [, plain] = history.list();
+    expect(plain).toEqual({ ...first, task: undefined });
+    expect(plain).not.toHaveProperty('task');
+    expect(history.list().find((item) => item.id === other.id)).toEqual(other);
+  });
+
+  it('is not written for a request that is not there, nor to a file that cannot be written now', () => {
+    const history = setup();
+    history.add(entry('open notepad'));
+    expect(history.noteTask('h9', failed)).toBe(false);
+    const store = memoryStore(emptyHistoryFile);
+    const locked = createHistoryService({ store, newId: () => 'x' });
+    locked.add(entry('sort out my desk', { task: running }));
+    vi.spyOn(store, 'update').mockImplementation(() => {
+      throw new StoreLockedError();
+    });
+    expect(locked.noteTask('x', failed)).toBe(false);
+  });
+
+  it('cannot be changed by whoever is given the list', () => {
+    const history = setup();
+    const added = history.add(entry('sort out my desk', { task: running }));
+    added.task!.steps = 7;
+    history.list()[0]!.task!.steps = 9;
+    expect(history.list()[0]?.task).toEqual(running);
+  });
+
+  it('is read back from the file, and a task that the file holds as running counts as stopped', () => {
+    const good = { id: 'a', at: 1, text: 'hi', source: 'voice', commandId: null, summary: 's' };
+    const read = (task: unknown) =>
+      parseHistoryFile({ version: 1, entries: [{ ...good, task }] }).entries[0];
+    expect(read({ state: 'done', steps: 3 })?.task).toEqual({ state: 'done', steps: 3 });
+    expect(read({ state: 'running', steps: 1 })?.task).toEqual({ state: 'stopped', steps: 1 });
+    expect(read({ state: 'failed', steps: 1e9 })?.task).toEqual({ state: 'failed', steps: 1000 });
+    for (const damaged of [
+      'done',
+      null,
+      { state: 'won', steps: 1 },
+      { state: 'done', steps: -1 },
+      { state: 'done', steps: 1.5 },
+      { state: 'done' },
+      { state: 'done', steps: 1, answer: 'secret' },
+    ]) {
+      const entry = read(damaged);
+      expect(entry, JSON.stringify(damaged)).toBeDefined();
+      if (typeof damaged === 'object' && damaged !== null && 'answer' in damaged) {
+        expect(entry?.task).toEqual({ state: 'done', steps: 1 });
+      } else {
+        expect(entry).not.toHaveProperty('task');
+      }
     }
   });
 });

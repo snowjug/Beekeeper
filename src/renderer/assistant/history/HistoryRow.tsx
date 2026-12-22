@@ -3,22 +3,23 @@ import { IconButton } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { useController } from '../context';
 import { Marked } from './Marked';
-import { briefly, clockOf, SOURCE_WORDS } from './words';
+import { briefly, clockOf, detailOf, SOURCE_WORDS } from './words';
 
 const ICONS = { voice: 'mic', circle: 'circle', text: 'keyboard' } as const;
 
-/** One saved request: what was asked, the first line of the answer, the time, and what can be done with it. */
+/** One saved request: what was asked, the first line of the answer (or how its task went), the time, and what can be done with it. */
 export function HistoryRow({
   entry,
   words,
   onDelete,
 }: {
   entry: HistoryEntry;
-  /** The words of the search, marked in the text and in the summary. */
+  /** The words of the search, marked in the text and in the line under it. */
   words: readonly string[];
   onDelete: (entry: HistoryEntry) => void;
 }) {
   const controller = useController();
+  const detail = detailOf(entry);
   return (
     <li
       data-request={entry.id}
@@ -31,9 +32,9 @@ export function HistoryRow({
         <p className="truncate text-[15px] font-medium">
           <Marked text={entry.text} words={words} />
         </p>
-        {entry.summary ? (
+        {detail ? (
           <p className="truncate text-[13px] text-fg-muted">
-            <Marked text={entry.summary} words={words} />
+            <Marked text={detail} words={words} />
           </p>
         ) : null}
         <p className="text-[12px] text-fg-faint">

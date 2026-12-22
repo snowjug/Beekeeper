@@ -1,5 +1,10 @@
 /** Helpers of the "Language models" part of Settings > AI: presets, ids, prices and what a field may hold. */
-import { isLoopbackUrl, type ModelPrice, type ReasoningTier } from '@shared/ai/providers';
+import {
+  answersOnThisPc,
+  isLoopbackUrl,
+  type ModelPrice,
+  type ReasoningTier,
+} from '@shared/ai/providers';
 import {
   AZURE_PROVIDER_ID,
   LlmProviderSchema,
@@ -153,9 +158,9 @@ export function formatPrice(price: ModelPrice | null): string {
   return price === null ? '' : `${price.inputPerMillion} / ${price.outputPerMillion}`;
 }
 
-/** Whether a model is on this PC or in the cloud, which is what decides if a question leaves the PC. */
-export function placeOf(provider: Pick<LlmProvider, 'baseUrl'>): 'this-pc' | 'cloud' {
-  return isLoopbackUrl(provider.baseUrl) ? 'this-pc' : 'cloud';
+/** Whether a model is on this PC or in the cloud, which is what decides if a question leaves the PC: one that a server on this PC only passes on to the cloud is in the cloud. */
+export function placeOf(provider: Pick<LlmProvider, 'baseUrl' | 'model'>): 'this-pc' | 'cloud' {
+  return answersOnThisPc(provider.baseUrl, provider.model) ? 'this-pc' : 'cloud';
 }
 
 /** What is still missing before a model can be used, in words; null when nothing is. */
@@ -163,7 +168,8 @@ export function whatIsMissing(
   provider: Pick<LlmProvider, 'baseUrl' | 'enabled'>,
   keyHint: string | null,
 ): { tone: 'warning' | 'info'; text: string } | null {
-  if (placeOf(provider) === 'cloud' && keyHint === null) {
+  // A server on this PC needs no key, also for a model that it only passes on to the cloud.
+  if (!isLoopbackUrl(provider.baseUrl) && keyHint === null) {
     return {
       tone: 'warning',
       text: 'It is in the cloud, so it needs your key before it can be used.',

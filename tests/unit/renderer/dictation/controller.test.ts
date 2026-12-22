@@ -1,8 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TAIL_GRACE_MS, DictationPillController } from '@renderer/dictation/controller';
 import { resetPillStore, usePillStore } from '@renderer/dictation/store';
-import { MicError, type MicSession } from '@renderer/lib/voice/mic';
+import { MicError, openMic, type MicSession } from '@renderer/lib/voice/mic';
 import type { DictationStart } from '@shared/ipc/types';
+import { microphoneWorld } from '../voice/micWorld';
 import { chunk, createFakeBridge, createFakeMic } from './testUtils';
 
 const START: DictationStart = {
@@ -90,7 +91,9 @@ describe('starting', () => {
     const harness = setup();
     await begin(harness, { language: 'hi', hotkey: null });
 
-    expect(harness.openMic).toHaveBeenCalledWith('usb-mic');
+    expect(harness.openMic).toHaveBeenCalledWith('usb-mic', {
+      signal: expect.any(AbortSignal) as AbortSignal,
+    });
     const state = usePillStore.getState();
     expect(state).toMatchObject({
       visible: true,
@@ -176,6 +179,30 @@ describe('starting', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(mic.stop).toHaveBeenCalledTimes(1);
   });
+
+  it.each<[string, (harness: Harness) => void]>([
+    ['the user cancels it', (harness) => harness.controller.cancel()],
+    ['main stops it', (harness) => void harness.fake.emit('dictation:stop', { submit: false })],
+    ['another starts', (harness) => void harness.fake.emit('dictation:start', START)],
+    ['the page goes', (harness) => harness.stop()],
+  ])(
+    'lets go of the stream of a microphone that is still opening at once when %s',
+    async (_name, end) => {
+      const world = microphoneWorld({}, { hold: ['addModule'] });
+      world.install();
+      const harness = setup({ openMic });
+      harness.fake.emit('dictation:start', START);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(world.contexts).toHaveLength(1);
+      for (const track of world.tracks) expect(track.stop).not.toHaveBeenCalled();
+
+      end(harness);
+
+      expect(world.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+      expect(world.contexts[0]?.closes).toBe(1);
+      world.restore();
+    },
+  );
 });
 
 describe('while the microphone is still opening', () => {

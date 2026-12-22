@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { registerDoctorHandlers } from '@main/doctor/handlers';
+import { registerDoctorHandlers, type DoctorHandlerDeps } from '@main/doctor/handlers';
 import type { DiagnoseResult } from '@main/hive/doctor/service';
 import { createFakeLogger } from '../commands/helpers';
 
@@ -34,10 +34,14 @@ const FOUND: DiagnoseResult = {
   },
 };
 
-function world(look: () => Promise<DiagnoseResult> = () => Promise.resolve(FOUND)) {
+function world(
+  look: () => Promise<DiagnoseResult> = () => Promise.resolve(FOUND),
+  extra: Partial<Pick<DoctorHandlerDeps, 'history' | 'now'>> = {},
+) {
   const state = { enabled: true, allowed: true };
   const handlers = new Map<string, () => unknown>();
   registerDoctorHandlers({
+    ...extra,
     router: {
       handle: (channel, handler) => {
         handlers.set(channel, handler as () => unknown);
@@ -105,6 +109,56 @@ describe('the health view of Settings > Doctor', () => {
     state.allowed = false;
     finish(FOUND);
     await expect(first).resolves.toEqual({ ok: false, reason: 'not-allowed' });
+  });
+
+  it('shows what is remembered, forgets all of it, and sets a file that cannot be opened aside', async () => {
+    const calls: string[] = [];
+    const state = { private: false, file: 'ready' as 'ready' | 'locked' };
+    const history = {
+      view: () => ({
+        state: state.file,
+        enabled: true,
+        private: state.private,
+        value: {
+          version: 1 as const,
+          seen: [{ rule: 'memory-full' as const, day: '2026-12-21' }],
+          helped: [
+            {
+              rule: 'memory-full' as const,
+              kind: 'close-app' as const,
+              program: 'chrome',
+              day: '2026-12-20',
+            },
+          ],
+        },
+        problem: null,
+      }),
+      forgetAll: () => {
+        calls.push('forgetAll');
+        return Promise.resolve({ ok: true as const, result: undefined });
+      },
+      startFresh: () => {
+        calls.push('startFresh');
+        return Promise.resolve({ ok: true as const, result: undefined });
+      },
+    };
+    const nothing = { problems: [], helped: [] };
+    const { ask } = world(undefined, { history, now: () => Date.UTC(2026, 11, 22, 12) });
+    await expect(ask('doctor:memory')).resolves.toEqual({
+      state: 'ready',
+      problems: [{ label: 'Memory almost full', days: 1, lastDay: '2026-12-21' }],
+      helped: [
+        { label: 'Memory almost full', program: 'chrome', forced: false, day: '2026-12-20' },
+      ],
+    });
+    state.private = true;
+    await expect(ask('doctor:memory')).resolves.toEqual({ state: 'private', ...nothing });
+    state.private = false;
+    await expect(ask('doctor:forgetMemory')).resolves.toEqual({ ok: true });
+    state.file = 'locked';
+    await expect(ask('doctor:memory')).resolves.toEqual({ state: 'unreadable', ...nothing });
+    await ask('doctor:forgetMemory');
+    expect(calls).toEqual(['forgetAll', 'startFresh']);
   });
 
   it('says that it could not, when the check fails', async () => {

@@ -3,7 +3,7 @@
  * this PC. The key is the one the chat uses, which the key store gives only for the address it was entered for
  * (keyBinding.ts); it is in the headers of the result and nowhere else.
  */
-import { isLoopbackUrl, originOfAddress, safeBaseUrl } from '@shared/ai/providers';
+import { answersOnThisPc, isLoopbackUrl, originOfAddress, safeBaseUrl } from '@shared/ai/providers';
 import { AZURE_PROVIDER_ID, llmKeyName } from '@shared/ai/settings';
 import type { Settings } from '@shared/settings';
 import type { AzureEnv } from '../../env';
@@ -95,15 +95,22 @@ export function liveAddress(
 
   const base = safeBaseUrl(provider.baseUrl);
   if (base === null) return { ok: false, reason: 'bad-address' };
-  return at(base, '/realtime', model, isLoopbackUrl(base), llmKeyName(provider.id), bearer);
+  return at(
+    base,
+    '/realtime',
+    model,
+    answersOnThisPc(base, model),
+    llmKeyName(provider.id),
+    bearer,
+  );
 }
 
-/** Where a live conversation goes, with the key that goes there. A service that is not on this PC needs one. */
+/** Where a live conversation goes, with the key that goes there. A service that is not at an address of this PC needs one. */
 export function liveDestination(choice: LiveChoice, deps: DestinationDeps): LiveDestination {
   const address = liveAddress(choice, deps);
   if (!address.ok) return address;
   const key = deps.keys.get(address.key) ?? '';
-  if (key === '' && !address.local) return { ok: false, reason: 'no-key' };
+  if (key === '' && !isLoopbackUrl(address.url)) return { ok: false, reason: 'no-key' };
   return {
     ok: true,
     url: address.url,

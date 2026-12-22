@@ -5,6 +5,14 @@
 
 const MAX_NAME_CHARS = 255;
 
+/** Windows refuses a path of 260 characters or more in many places; a change of files stays one character under it, whatever the programs of the user do. */
+export const MAX_PATH_CHARS = 259;
+
+/** Whether a whole path is short enough to be used everywhere. */
+export function pathFits(path: string): boolean {
+  return path.length <= MAX_PATH_CHARS;
+}
+
 /** Why a name cannot be used, in a word that a test and a log can hold. */
 export type NameProblem =
   'empty' | 'too-long' | 'illegal-character' | 'ends-with-dot-or-space' | 'reserved';

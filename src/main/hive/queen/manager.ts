@@ -612,6 +612,7 @@ export class TaskManager {
     if (run === null) return false;
     if (run.view.usingScreen !== true) {
       run.view.usingScreen = true;
+      run.view.lookedAtScreen = true;
       this.emit(run);
     }
     return true;

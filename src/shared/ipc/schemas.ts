@@ -7,6 +7,12 @@ import { z } from 'zod';
 import { LLM_KEY_PATTERN } from '../ai/settings';
 import type { UsageSummary } from '../ai/usage';
 import type { Card } from '../cards';
+import {
+  TRANSLATE_CODES,
+  TRANSLATE_LIMITS,
+  withinTranslateLimits,
+  type CircleTranslateResult,
+} from '../circle/translate';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
@@ -19,6 +25,7 @@ import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.co
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
 import { historyEventSchemas, historyInvokeSchemas } from './areas/history.contract';
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
+import { liveEventSchemas, liveInvokeSchemas } from './areas/live.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
@@ -126,6 +133,7 @@ export const invokeSchemas = {
   ...focusInvokeSchemas,
   ...doctorInvokeSchemas,
   ...developerInvokeSchemas,
+  ...liveInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -276,6 +284,23 @@ export const invokeSchemas = {
     output: z.void(),
   },
   'circle:stopAi': { input: z.object({ streamId: identifier.optional() }), output: z.void() },
+  'circle:translate': {
+    input: z
+      .object({
+        sessionId: identifier,
+        segments: z
+          .array(z.string().min(1).max(TRANSLATE_LIMITS.segmentChars))
+          .min(1)
+          .max(TRANSLATE_LIMITS.segments),
+        language: z.enum(TRANSLATE_CODES),
+      })
+      .refine(
+        (input) => withinTranslateLimits(input.segments),
+        'Too much text to translate at once.',
+      ),
+    output: out<CircleTranslateResult>(),
+  },
+  'circle:stopTranslate': { input: z.void(), output: z.void() },
   'circle:close': { input: z.void(), output: z.void() },
 
   'privacy:clearNotes': { input: z.void(), output: out<number>() },
@@ -299,6 +324,7 @@ export const eventSchemas = {
   ...workflowsEventSchemas,
   ...focusEventSchemas,
   ...workspacesEventSchemas,
+  ...liveEventSchemas,
   'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),

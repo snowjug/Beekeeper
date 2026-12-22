@@ -724,6 +724,20 @@ describe('a task that sorts and renames files, through the Queen, the gate and t
     expect(steps.at(-1)?.detail).toContain('No file was renamed');
   });
 
+  it('fails the step of a sorting when one of its folders cannot be made, and says why in it', async () => {
+    const built = queenWith({ fileChanges: true }, [
+      [call('plan_organize_files', SORT, 'a'), done],
+      [call('apply_file_plan', { planId: 'p1' }, 'b'), done],
+      [text('Some of it did not work.'), done],
+    ]);
+    built.ops.noMkdir.add(built.ops.key(`${DOWNLOADS}\\Documents`));
+    built.queen.port.start('sort my downloads');
+    await built.queen.manager.idle();
+    const steps = built.queen.manager.list()[0]?.steps ?? [];
+    expect(steps.at(-1)).toMatchObject({ state: 'failed' });
+    expect(steps.at(-1)?.detail).toContain('its folder could not be made');
+  });
+
   it('keeps in the step what to do about a file that a change of letters left under the name it waited under', async () => {
     const built = queenWith({ fileChanges: true }, [
       [

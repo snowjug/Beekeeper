@@ -20,6 +20,8 @@ export interface RunOptions {
   needs?: readonly ModelCapability[];
   /** Overrides the user's choice of quick or deliberate answers for this task. */
   mode?: ReasoningMode;
+  /** Only a model on this PC, though the settings would let one in the cloud take over. */
+  localOnly?: boolean;
 }
 
 /** What a run may be asked to tell on the way. */
@@ -31,7 +33,9 @@ export interface RunHooks {
 export interface ChatRunner {
   /** True when some model could answer now (a spending limit is only found out when asking). */
   isAvailable(options?: RunOptions): boolean;
-  /** The model that would be asked first, or an empty string when there is none. */
+  /** The model that would be asked first, or null when there is none. */
+  first(options?: RunOptions): ProviderInfo | null;
+  /** The name of that model, or an empty string when there is none. */
   firstModel(options?: RunOptions): string;
   /** Streams the run. Throws an `AiError`; the first of its events names the provider. */
   run(
@@ -71,7 +75,7 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
     return routeModels(deps.registry.list(), {
       mode: options.mode ?? ai.answerMode,
       needs: options.needs ?? [],
-      localOnly: ai.localOnly,
+      localOnly: ai.localOnly || options.localOnly === true,
       preferred: {
         ...(ai.preferredFast === '' ? {} : { fast: ai.preferredFast }),
         ...(ai.preferredDeliberate === '' ? {} : { deliberate: ai.preferredDeliberate }),
@@ -79,13 +83,15 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
     });
   };
 
+  const first = (options?: RunOptions): ProviderInfo | null => {
+    const routed = route(options);
+    return routed.ok ? (routed.providers[0] ?? null) : null;
+  };
+
   return {
     isAvailable: (options) => route(options).ok,
-
-    firstModel(options) {
-      const routed = route(options);
-      return routed.ok ? (routed.providers[0]?.model ?? '') : '';
-    },
+    first,
+    firstModel: (options) => first(options)?.model ?? '',
 
     async *run(request, signal, options, hooks) {
       const routed = route(options);

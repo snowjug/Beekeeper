@@ -9,6 +9,7 @@ import {
 import { aiModelsShape } from './ai/settings';
 import { safeBaseUrl } from './ai/providers';
 import { aiStyleShape } from './ai/style';
+import { TRANSLATE_CODES } from './circle/translate';
 import { recoverBees } from './hive/agents/custom';
 import { aiAgentShape } from './hive/settings';
 import { DoctorSchema } from './hive/doctor/settings';
@@ -56,6 +57,8 @@ export const VOICE_LANGUAGES = ['auto', 'en', 'hi'] as const;
 export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number];
 
 export const VoiceSchema = z.object({
+  /** Whether Beekeeper may open the microphone at all (GU-01): the wake word, push to talk, dictation and the microphone tests. On, as it always was. Switched in Settings > Guardian. */
+  microphoneAllowed: z.boolean().default(true),
   micDeviceId: z.string().max(300).default('default'),
   ttsEnabled: z.boolean().default(true),
   ttsVoiceUri: z.string().max(300).default(''),
@@ -76,6 +79,15 @@ export const VoiceSchema = z.object({
    */
   bargeIn: z.boolean().default(false),
   earcons: z.boolean().default(true),
+  /**
+   * A live conversation (LV-02): the microphone's sound streams to the service that is chosen while its answer streams back.
+   * Off until the user turns it on; Beekeeper keeps none of it.
+   */
+  liveConversation: z.boolean().default(false),
+  /** `azure`, or the id of a language-model provider of Settings > AI. */
+  liveService: z.string().trim().max(40).default(''),
+  /** The realtime model or deployment of that service. */
+  liveModel: z.string().trim().max(128).default(''),
   /** whisper = on-device Whisper (accents + Hindi), offline = Vosk (small), azure = cloud. */
   sttEngine: z.enum(['whisper', 'offline', 'azure']).default('whisper'),
   /** natural = on-device human-like voice, system = Windows voices, elevenlabs/azure = cloud. */
@@ -109,6 +121,8 @@ export const HotkeysSchema = z.object({
 
 export const CircleSchema = z.object({
   defaultAction: z.enum(['show', 'copy', 'search', 'translate']).default('show'),
+  /** The language that "Translate here" draws over a selection (VI-01): the one picked last. */
+  translateTo: z.enum(TRANSLATE_CODES).default('hi'),
 });
 
 /** Capture Studio: the preview that opens after a screenshot (frame, toolbar, pin, share). */

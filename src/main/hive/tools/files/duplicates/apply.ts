@@ -21,6 +21,8 @@ export interface RemoveEnv {
   places: Places;
   /** Why nothing may be changed now, or null: asked right before each file. */
   hold: () => HoldReason | null;
+  /** Aborted when a file that is being read is to be read no more: a stop, or a reason to hold. */
+  reading: AbortSignal;
 }
 
 export interface Removed {
@@ -54,12 +56,15 @@ export async function removeCopies(
    * it may be), and reading a file that is only in the cloud since brings it here.
    */
   const read = async (file: DuplicateCandidate): Promise<string | null> =>
-    (await inFolder(file)) && (await still(file)) ? hashes.hash(file.path, null, signal) : null;
+    (await inFolder(file)) && (await still(file))
+      ? hashes.hash(file.path, null, env.reading)
+      : null;
 
   for (const set of plan.sets) {
     for (const extra of set.remove) {
       if (interrupted()) return done;
       const gone = await read(extra);
+      if (interrupted()) return done;
       const kept = gone === set.hash ? await read(set.keeper) : null;
       if (interrupted()) return done;
       if (gone !== set.hash || kept !== set.hash) {

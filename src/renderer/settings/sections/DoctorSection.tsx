@@ -1,13 +1,14 @@
 import { isGuideOnly } from '@shared/guardian/policy';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
-import { useController, useSetter, useView } from '../context';
+import { useController, useSectionUpdater, useSetter, useView } from '../context';
 import { hasToolModel } from '../lib/agent';
 import { FeatureList, type FeatureItem } from '../ui/FeatureList';
 import { InlineNotice } from '../ui/InlineNotice';
 import { LinkButton } from '../ui/LinkButton';
 import { SectionPage } from '../ui/SectionPage';
 import { HealthGroup } from './doctor/HealthGroup';
+import { RememberedGroup } from './doctor/RememberedGroup';
 
 const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
@@ -47,6 +48,7 @@ export function DoctorSection() {
   const controller = useController();
   const { doctor, ai, guardian } = useView();
   const setDoctor = useSetter('doctor');
+  const updateDoctor = useSectionUpdater('doctor');
 
   return (
     <SectionPage section="doctor">
@@ -116,9 +118,27 @@ export function DoctorSection() {
             onChange={(on) => setDoctor('internetChecks', on)}
           />
         ) : null}
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Remember what the doctor finds"
+            description="On this PC, sealed for your Windows account, Beekeeper notes which kinds of problem your checks found and on what day (never a figure), and, when closing a program was measured to help, that program’s name; it says when a problem comes back, and what helped before. What is said of it goes with the rest of what a check found to the model that plans the task, a model in the cloud too. Nothing is noted or said in a private session."
+            checked={doctor.remember}
+            onChange={(on) => setDoctor('remember', on)}
+          />
+        ) : null}
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Tell me when something needs attention"
+            description="While Beekeeper runs, it looks once a minute at how busy the processor is, how much memory is in use and how much room the drive of Windows has (no program and no file), and shows a silent notice when one of them has been at the level of a problem for a few minutes: at most one a day, and one of each kind a week. No model takes part and nothing is sent. Not in a private session, while what runs on this PC is set to Never, or while focus mode asks for quiet."
+            checked={doctor.monitor && doctor.notify}
+            onChange={(on) => updateDoctor({ monitor: on, notify: on })}
+          />
+        ) : null}
       </SettingsGroup>
 
       {doctor.enabled ? <HealthGroup /> : null}
+
+      <RememberedGroup on={doctor.enabled && doctor.remember} />
 
       <SettingsGroup title="What it does and does not do">
         <FeatureList items={WHAT_IT_DOES} />

@@ -202,6 +202,8 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'focus_start',
   'list_workspaces',
   'arrange_windows',
+  // The plug-ins that the user approved (AG-17) ask sites for answers: no bee has them.
+  'use_plugin',
 ];
 
 /**

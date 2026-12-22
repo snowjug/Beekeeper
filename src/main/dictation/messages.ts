@@ -11,7 +11,8 @@ export const MESSAGES = {
   lost: "Couldn't type or copy that. Try again",
   failed: 'Dictation hit a problem. Try again',
   unresponsive: 'The dictation window did not respond. Try again',
-  micDenied: 'Microphone access is off. Allow it in Windows Settings',
+  micDenied: 'Microphone access is off. See Settings > Guardian and Windows',
+  micOff: 'The microphone is off in Settings > Guardian',
   micMissing: 'No microphone found. Pick one in Settings > Voice',
   micBusy: 'Another app is using the microphone',
 } as const;

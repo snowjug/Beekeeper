@@ -54,6 +54,12 @@ describe('hideSensitive: card numbers', () => {
 });
 
 describe('hideSensitive: keys, tokens and passwords', () => {
+  it('reads a long run of the starts of tokens once, and still finds a token that stands in one', () => {
+    expect(hideSensitive('-eyJ'.repeat(30_000)).count).toBe(0);
+    const jwt = ['eyJ', 'abcdefghij', '.eyJ', 'klmnopqrst', '.signature1'].join('');
+    expect(hideSensitive(`id-${jwt}`).text).toBe('id-[key hidden]');
+  }, 10_000);
+
   it.each([
     ['a private key', `before\n${KEY}\nafter`, 'before\n[key hidden]\nafter'],
     [

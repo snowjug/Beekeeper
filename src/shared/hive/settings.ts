@@ -66,6 +66,11 @@ export const aiAgentShape = {
    */
   agentReadPages: z.boolean().default(false),
   /**
+   * A task may ask the plug-ins that the user approved for answers from sites (AG-17: the tool `use_plugin`). A plug-in is a manifest in the plug-ins folder of Beekeeper, and no code of it runs.
+   * Off until the user says so; each call is asked about with the whole address.
+   */
+  agentPlugins: z.boolean().default(false),
+  /**
    * A task may read the files of one folder of the user's (AG-07: the tools `project_list`, `project_read` and `project_search`; the Developer Bee has them while the bees help, the Queen herself
    * when they do not). Off until the user says so and chooses the folder. Nothing is changed or run; what is read goes to the model that does the task.
    */

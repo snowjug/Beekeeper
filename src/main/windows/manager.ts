@@ -54,9 +54,22 @@ export class WindowManager {
   private readonly queues = new Map<WindowRole, Pending>();
   private readonly roleByContents = new Map<number, WindowRole>();
   private readonly extras = new Map<BrowserWindow, Extra>();
+  private readonly goneListeners = new Set<(role: WindowRole) => void>();
   readonly osBuild = parseWindowsBuild(release());
 
   constructor(private readonly deps: WindowManagerDeps) {}
+
+  /** Calls `listener` when the page of a window is gone (its process died or it closed): what is sent to it goes nowhere. */
+  onGone(listener: (role: WindowRole) => void): () => void {
+    this.goneListeners.add(listener);
+    return () => {
+      this.goneListeners.delete(listener);
+    };
+  }
+
+  private gone(role: WindowRole): void {
+    for (const listener of this.goneListeners) listener(role);
+  }
 
   materialFor(role: WindowRole): BackdropMaterial {
     return backdropFor(role, this.osBuild);
@@ -88,6 +101,8 @@ export class WindowManager {
     const win = new BrowserWindow(this.optionsFor(role));
     this.windows.set(role, win);
     this.roleByContents.set(win.webContents.id, role);
+    // A new window has loaded nothing, also when the one before it was destroyed and its `closed` has not been told yet.
+    this.loaded.delete(role);
     const contentsId = win.webContents.id;
 
     win.webContents.on('did-finish-load', () => {
@@ -102,13 +117,18 @@ export class WindowManager {
         listed(details.reason, RENDERER_GONE_REASONS),
       );
       this.loaded.delete(role);
+      this.gone(role);
     });
     win.on('unresponsive', () => this.deps.logger.warn(`Window ${role} is unresponsive`));
     win.on('closed', () => {
-      this.windows.delete(role);
-      this.loaded.delete(role);
-      this.queues.delete(role);
       this.roleByContents.delete(contentsId);
+      // The window of the role may be a newer one by now: its entries are left as they are.
+      if (this.windows.get(role) === win) {
+        this.windows.delete(role);
+        this.loaded.delete(role);
+        this.queues.delete(role);
+      }
+      this.gone(role);
     });
 
     void win.loadURL(this.urlFor(role, query)).catch((error: unknown) => {

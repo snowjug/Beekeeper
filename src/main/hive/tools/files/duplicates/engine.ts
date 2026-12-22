@@ -76,6 +76,8 @@ export interface Duplicates {
   /** When files were last removed, or null: an "undo" that comes after it is about the Recycle Bin, and not about an older sorting. */
   lastRemoval(): number | null;
   endPrivateSession(): void;
+  /** A switch or a permission turned: a search or a removal under way that may not go on is ended at once, and stays ended when it is turned back. */
+  recheck(): void;
 }
 
 const refused = (reason: DuplicateRefusal): Refused => ({ ok: false, reason });
@@ -86,21 +88,69 @@ const rootRefusal: Readonly<Record<RootRefusal, DuplicateRefusal>> = {
   unreadable: 'unreadable',
 };
 
+/** Whether what is under way may go on: asked before each step of it and again when a switch turns, and once it may not, it stays so. */
+interface Watch {
+  /** Why it may not, or null: asking is what notices. */
+  revocation(): HoldReason | null;
+  /** Aborted when it may not. */
+  signal: AbortSignal;
+}
+
+function watch(holds: () => HoldReason | null): Watch {
+  const revoked = new AbortController();
+  let lost: HoldReason | null = null;
+  return {
+    revocation() {
+      lost ??= holds();
+      if (lost !== null) revoked.abort();
+      return lost;
+    },
+    signal: revoked.signal,
+  };
+}
+
+/** `ops`, with nothing looked at once `allowed` says no. A search changes nothing, so the calls that change a disk pass as they are. */
+function whileAllowed(ops: FileOpsPort, allowed: () => boolean): FileOpsPort {
+  return {
+    facts: (path) => (allowed() ? ops.facts(path) : Promise.resolve(null)),
+    names: (path) => (allowed() ? ops.names(path) : Promise.resolve(null)),
+    realpath: (path) => (allowed() ? ops.realpath(path) : Promise.resolve(null)),
+    isLocal: (path) => ops.isLocal(path),
+    makeFolder: (path) => ops.makeFolder(path),
+    removeFolderIfEmpty: (path, proceed) => ops.removeFolderIfEmpty(path, proceed),
+    move: (from, to, proceed) => ops.move(from, to, proceed),
+  };
+}
+
 export function createDuplicates(deps: DuplicatesDeps): Duplicates {
   const plans = createPlanStore<DuplicatePlan>({ now: deps.now });
   let removedAt: { at: number; private: boolean } | null = null;
   /** Which private session is on, counted by their ends: what began in one that has ended is not part of the next. */
   let session = 0;
+  /** What is under way, each of which looks again at whether it may go on when it is told to. */
+  const underWay = new Set<Watch>();
 
   const held = (reason: HoldReason): Refused => ({ ok: false, reason: 'held', held: reason });
   const rootOf = (folder: string): string | undefined =>
     deps.roots().find((root) => win32.basename(root).toLowerCase() === folder.toLowerCase());
+  const watched = async <T>(look: Watch, work: () => Promise<T>): Promise<T> => {
+    underWay.add(look);
+    try {
+      return await work();
+    } finally {
+      underWay.delete(look);
+    }
+  };
+  /** A look changes nothing, so read-only mode is no reason to refuse or to end it. */
+  const holdsSearch = (): HoldReason | null => {
+    const reason = deps.hold();
+    return reason === 'read-only' ? null : reason;
+  };
 
   return {
     async find(request, owner, signal, asked = {}) {
-      // A look changes nothing, so read-only mode is no reason to refuse it.
-      const reason = deps.hold();
-      if (reason !== null && reason !== 'read-only') return held(reason);
+      const reason = holdsSearch();
+      if (reason !== null) return held(reason);
       const parsed = DuplicateRequestSchema.safeParse(request);
       if (!parsed.success) return refused('bad-request');
       if (asked.privateTask === true && !deps.isPrivate()) return refused('session-ended');
@@ -109,83 +159,106 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
       const ended = (): boolean => privately && (session !== began || !deps.isPrivate());
       const root = rootOf(parsed.data.folder);
       if (root === undefined) return refused('no-such-folder');
-      const checked = await checkRoot(deps.ops, deps, root, null);
-      if (!checked.ok) return refused(rootRefusal[checked.refusal]);
-      if (!(await deps.isFixed(checked.real))) return refused('not-fixed');
-      const plan = await makeDuplicatePlan(
-        {
-          ops: deps.ops,
-          places: deps,
-          hashes: deps.hashes,
-          now: deps.now,
-          newId: deps.newId,
-          ...(deps.limits?.removals === undefined ? {} : { maxRemovals: deps.limits.removals }),
-          ...(deps.limits?.hashedBytes === undefined
-            ? {}
-            : { maxHashedBytes: deps.limits.hashedBytes }),
-          ...(deps.limits?.partialBytes === undefined
-            ? {}
-            : { partialBytes: deps.limits.partialBytes }),
-        },
-        parsed.data,
-        root,
-        checked.real,
-        privately,
-        signal,
-      );
-      if (plan === 'stopped') return refused('stopped');
-      if (plan === 'unreadable') return refused('unreadable');
-      // A session that ended while the folder was read takes what was found with it, and another that began meanwhile gets none of it.
-      if (ended()) return refused('session-ended');
-      if (plan.removals > 0 && asked.keepPlan !== false) plans.put(plan, owner);
-      return { ok: true, plan };
+      // The switch and the permission to use files are asked again before everything that is looked at and read, and when either turns: a search that loses one looks and reads no further,
+      // and what it found is not kept.
+      const look = watch(holdsSearch);
+      const allowed = (): boolean => look.revocation() === null;
+      return watched(look, async () => {
+        const checked = await checkRoot(deps.ops, deps, root, null);
+        if (!checked.ok) return refused(rootRefusal[checked.refusal]);
+        if (!(await deps.isFixed(checked.real))) return refused('not-fixed');
+        const plan = await makeDuplicatePlan(
+          {
+            ops: whileAllowed(deps.ops, allowed),
+            places: deps,
+            hashes: {
+              hash: (path, limit, read) =>
+                allowed() ? deps.hashes.hash(path, limit, read) : Promise.resolve(null),
+            },
+            now: deps.now,
+            newId: deps.newId,
+            ...(deps.limits?.removals === undefined ? {} : { maxRemovals: deps.limits.removals }),
+            ...(deps.limits?.hashedBytes === undefined
+              ? {}
+              : { maxHashedBytes: deps.limits.hashedBytes }),
+            ...(deps.limits?.partialBytes === undefined
+              ? {}
+              : { partialBytes: deps.limits.partialBytes }),
+          },
+          parsed.data,
+          root,
+          checked.real,
+          privately,
+          AbortSignal.any([signal, look.signal]),
+        );
+        const gone = look.revocation();
+        if (gone !== null) return held(gone);
+        if (plan === 'stopped') return refused('stopped');
+        if (plan === 'unreadable') return refused('unreadable');
+        // A session that ended while the folder was read takes what was found with it, and another that began meanwhile gets none of it.
+        if (ended()) return refused('session-ended');
+        if (plan.removals > 0 && asked.keepPlan !== false) plans.put(plan, owner);
+        return { ok: true as const, plan };
+      });
     },
 
     apply(planId, owner, signal) {
+      // Whose removal it is, taken as it is asked for and before anything is waited for: one that is confirmed in a private session stays that session's, whenever it ends.
+      const privately = deps.isPrivate();
+      const began = session;
       return deps.oneAtATime(async () => {
         const reason = deps.hold();
         if (reason !== null) return held(reason);
         const claim = plans.claim(planId, owner);
         if (!claim.ok) return refused(claim.reason);
         const { plan } = claim;
-        if (plan.private && !deps.isPrivate()) return refused('session-ended');
-        const checked = await checkRoot(deps.ops, deps, plan.root, plan.rootReal);
-        if (!checked.ok) return refused(rootRefusal[checked.refusal]);
-        if (!(await deps.isFixed(checked.real))) return refused('not-fixed');
-        if (signal.aborted) return refused('stopped');
-        const note = (phase: AuditNote['phase'], files: number): boolean => {
-          try {
-            return deps.audit({
-              what: 'remove',
-              phase,
-              files,
-              folder: win32.basename(plan.root),
-              by: owner,
-              ...(plan.private ? { private: true } : {}),
-            });
-          } catch {
-            return false;
+        const confidential = privately || plan.private;
+        const ended = (): boolean => confidential && (session !== began || !deps.isPrivate());
+        if (ended()) return refused('session-ended');
+        const look = watch(deps.hold);
+        return watched(look, async () => {
+          const checked = await checkRoot(deps.ops, deps, plan.root, plan.rootReal);
+          if (!checked.ok) return refused(rootRefusal[checked.refusal]);
+          if (!(await deps.isFixed(checked.real))) return refused('not-fixed');
+          if (signal.aborted) return refused('stopped');
+          // A session that ended during those looks takes the removal with it, and so does a switch that turned.
+          if (ended()) return refused('session-ended');
+          const gone = look.revocation();
+          if (gone !== null) return held(gone);
+          const note = (phase: AuditNote['phase'], files: number): boolean => {
+            try {
+              return deps.audit({
+                what: 'remove',
+                phase,
+                files,
+                folder: win32.basename(plan.root),
+                by: owner,
+                ...(confidential ? { private: true } : {}),
+              });
+            } catch {
+              return false;
+            }
+          };
+          if (!note('begin', plan.removals)) return refused('no-record');
+          const done = await removeCopies(
+            {
+              ops: deps.ops,
+              hashes: deps.hashes,
+              trash: deps.trash,
+              places: deps,
+              hold: () => look.revocation(),
+              reading: AbortSignal.any([signal, look.signal]),
+            },
+            plan,
+            signal,
+          );
+          note('end', done.removed);
+          // That copies of a private session were removed is forgotten with it, also when it ended while they were moved.
+          if (done.removed > 0 && !(confidential && session !== began)) {
+            removedAt = { at: deps.now(), private: confidential };
           }
-        };
-        if (!note('begin', plan.removals)) return refused('no-record');
-        const began = session;
-        const done = await removeCopies(
-          {
-            ops: deps.ops,
-            hashes: deps.hashes,
-            trash: deps.trash,
-            places: deps,
-            hold: deps.hold,
-          },
-          plan,
-          signal,
-        );
-        note('end', done.removed);
-        // That copies of a private session were removed is forgotten with it, also when it ended while they were moved.
-        if (done.removed > 0 && !(plan.private && session !== began)) {
-          removedAt = { at: deps.now(), private: plan.private };
-        }
-        return { ok: true as const, ...done };
+          return { ok: true as const, ...done };
+        });
       });
     },
 
@@ -197,6 +270,10 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
       session += 1;
       plans.clear();
       if (removedAt?.private === true) removedAt = null;
+    },
+
+    recheck() {
+      for (const look of underWay) look.revocation();
     },
   };
 }

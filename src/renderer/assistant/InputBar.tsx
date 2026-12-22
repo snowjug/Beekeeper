@@ -25,6 +25,9 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   const pulse = useAssistantStore((state) => state.pulse);
   const listening = useAssistantStore((state) => state.listening);
   const conversation = useAssistantStore((state) => state.conversation);
+  const live = useAssistantStore((state) => state.live);
+  // The microphone of a live conversation is one that is on.
+  const micOpen = listening || live?.state === 'on';
   const pending = useAssistantStore((state) => state.pending);
   const pinned = useAssistantStore((state) => state.pinned);
   const privateSession = useAssistantStore((state) => state.privateSession);
@@ -53,7 +56,7 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   return (
     <div className="border-t border-line/70">
       <AnimatePresence initial={false}>
-        {listening ? (
+        {micOpen || live !== null ? (
           <motion.div
             key="listening"
             initial={{ height: 0, opacity: 0 }}
@@ -62,13 +65,22 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
             transition={spring.soft}
             className="overflow-hidden px-5 pt-3"
           >
-            <Waveform levelRef={levelRef} active={listening} height={44} />
+            <Waveform levelRef={levelRef} active={micOpen} height={44} />
             <div className="min-h-[30px] pt-1 pb-1">
-              <Transcript
-                partial={transcript.partial}
-                final={transcript.final}
-                listening={listening}
-              />
+              {live === null ? (
+                <Transcript
+                  partial={transcript.partial}
+                  final={transcript.final}
+                  listening={listening}
+                />
+              ) : (
+                <p className="text-[14px] break-words whitespace-pre-wrap text-fg-muted">
+                  {live.words ||
+                    (live.state === 'connecting'
+                      ? 'Connecting the live conversation...'
+                      : `Live: talk any time. Your voice goes to ${live.host ?? 'the service'}.`)}
+                </p>
+              )}
             </div>
           </motion.div>
         ) : null}
@@ -78,7 +90,7 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
         <button
           type="button"
           onClick={onToggleListening}
-          aria-label={listening ? 'Stop listening' : 'Start listening'}
+          aria-label={micOpen ? 'Stop listening' : 'Start listening'}
           className="rounded-full p-1 outline-offset-4"
         >
           <Orb state={orb} size={40} levelRef={levelRef} pulseSignal={pulse} decorative />
@@ -90,22 +102,24 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
             ref={field}
             value={input}
             onChange={(event) => {
-              if (listening) onToggleListening();
+              if (listening || live !== null) onToggleListening();
               setInput(event.target.value);
             }}
             onKeyDown={onKeyDown}
             placeholder={
-              listening
-                ? conversation
-                  ? 'Listening - say stop to end, or just type'
-                  : 'Listening - or just type'
-                : pending
-                  ? 'Working on it...'
-                  : conversation
-                    ? 'In a conversation: press Esc, or the speaker button, to end it'
-                    : privateSession
-                      ? 'Private session: nothing you ask is saved'
-                      : 'Ask Beekeeper, or press the orb to talk'
+              live !== null
+                ? 'Live conversation - Esc to end, or just type'
+                : listening
+                  ? conversation
+                    ? 'Listening - say stop to end, or just type'
+                    : 'Listening - or just type'
+                  : pending
+                    ? 'Working on it...'
+                    : conversation
+                      ? 'In a conversation: press Esc, or the speaker button, to end it'
+                      : privateSession
+                        ? 'Private session: nothing you ask is saved'
+                        : 'Ask Beekeeper, or press the orb to talk'
             }
             aria-label="Ask Beekeeper"
             autoComplete="off"
@@ -116,16 +130,22 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
         </label>
 
         <IconButton
-          icon={listening ? 'stop' : 'mic'}
-          label={listening ? 'Stop listening' : 'Start listening'}
-          active={listening}
+          icon={micOpen ? 'stop' : 'mic'}
+          label={micOpen ? 'Stop listening' : 'Start listening'}
+          active={micOpen}
           onClick={onToggleListening}
         />
         <IconButton
           icon="volume"
-          label={conversation ? 'End the voice conversation' : 'Start a voice conversation'}
-          active={conversation}
-          aria-pressed={conversation}
+          label={
+            live !== null
+              ? 'End the live conversation'
+              : conversation
+                ? 'End the voice conversation'
+                : 'Start a voice conversation'
+          }
+          active={conversation || live !== null}
+          aria-pressed={conversation || live !== null}
           onClick={onToggleConversation}
         />
         <IconButton
