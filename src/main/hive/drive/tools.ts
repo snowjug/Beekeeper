@@ -13,7 +13,7 @@ import { z } from 'zod';
 import type { CommandResult, Picture, TextCard } from '@shared/cards';
 import { specOf, type ActionKind } from '@shared/guardian/actions';
 import { RISKY_LABEL, type ActionTarget } from '@shared/guardian/policy';
-import { asMatched, hasUnseen } from '@shared/guardian/text';
+import { asMatched, hasUnseen, stripHidden } from '@shared/guardian/text';
 import {
   chordKind,
   MAX_LABEL_CHARS,
@@ -36,6 +36,7 @@ import { looksSecret } from '@shared/looksSecret';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
+import { hideSensitive } from '../../guardian/mask';
 import { line, literal, UNSEEN_PROBLEM } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
 import {
@@ -774,6 +775,14 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   /** The first ask of the task that has the engine, until the engine is free for it (`onEngaged`). */
   let engagement: { taskId: string; ready: Promise<void> } | null = null;
 
+  /** Words that the screen showed (a title, what was read there) as they are told on while passwords and card numbers are hidden from what tasks read (GU-07): hidden whole, before any of them is cut. */
+  const screenWords = (text: string): string =>
+    deps.hideSecrets?.() === true ? hideSensitive(stripHidden(text)).text : text;
+  const screenTitle = <T extends { title: string }>(window: T): T => ({
+    ...window,
+    title: screenWords(window.title),
+  });
+
   /** The windows that are on the screen and the one in front, as the probe tells it; null for what it cannot tell. */
   async function survey(signal: AbortSignal): Promise<Pick<Look, 'windows' | 'front'>> {
     const probe = deps.windows;
@@ -1301,11 +1310,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         }
         const target = targetOf(window, step.label, window.own, read, untracked);
         const detail = [
-          whereWords(window, look.front),
+          whereWords(screenTitle(window), look.front === null ? null : screenTitle(look.front)),
           step.detail,
           read === undefined || read.seen === ''
             ? undefined
-            : `Read there on this PC: "${shorten(read.seen, MAX_READ_SHOWN_CHARS)}".`,
+            : `Read there on this PC: "${shorten(screenWords(read.seen), MAX_READ_SHOWN_CHARS)}".`,
         ]
           .filter((part): part is string => part !== undefined)
           .join(' ');
@@ -1995,7 +2004,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         if (!sameWindow(after.activeWindow, window)) {
           // A window that is never looked at is not named, even when it is not in the picture.
           const name = (told: WindowInfo | null): string =>
-            neverLooked(told) ? 'a window that Beekeeper never looks at' : windowName(told);
+            neverLooked(told)
+              ? 'a window that Beekeeper never looks at'
+              : windowName(told === null ? null : screenTitle(told));
           said.push(
             `The window in front is now ${name(after.activeWindow)}; it was ${name(window)}.`,
           );
