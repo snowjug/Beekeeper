@@ -490,6 +490,27 @@ describe('a deletion once the list is no longer to be kept on the disk', () => {
   });
 });
 
+describe('a deletion after keeping on the disk was turned off and on while a copy could not be removed (c-adv 125109 F2)', () => {
+  it('is not said to be off the disk while the copy is there, by this run of the program or by a later one', async () => {
+    const { files, cipher, storage } = world();
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(true);
+    // A program holds a copy of the file that a write that was cut off left: the erase cannot remove it.
+    files.leftovers.push('clipboard.bin.0123456789ab.tmp');
+    files.leftoversRemovable = false;
+    expect(await storage.erase()).toBe(false);
+    storage.save([ITEMS[1] as ClipboardItem]);
+    expect(await storage.flush()).toBe(false);
+    const later = createSealedStorage({ files, cipher, random: (bytes) => randomBytes(bytes) });
+    later.save([ITEMS[1] as ClipboardItem]);
+    expect(await later.flush()).toBe(false);
+    files.leftoversRemovable = true;
+    storage.save([ITEMS[1] as ClipboardItem]);
+    expect(await storage.flush()).toBe(true);
+    expect(files.leftovers).toEqual([]);
+  });
+});
+
 describe('the format of the sealed file', () => {
   const key = randomBytes(32);
 

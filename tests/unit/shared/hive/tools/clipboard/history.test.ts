@@ -185,6 +185,21 @@ describe('mergeKept', () => {
     expect(pinnedTexts(merged)).toHaveLength(CLIPBOARD_LIMITS.pinned);
   });
 
+  it('takes no room for fresh copies away for pins that expire in the same merge (c-adv 125109 F3)', () => {
+    // Five pins of memory too old to stay without their pin lose it to the five of the file: they go, and must not have pushed copies out first.
+    const oldPins = Array.from({ length: 5 }, (_, i) =>
+      make(`old ${String(i)}`, NOW - 2 * CLIPBOARD_LIMITS.ttlMs - i, { pinned: true }),
+    );
+    const fresh = Array.from({ length: CLIPBOARD_LIMITS.items - 5 }, (_, i) =>
+      make(`fresh ${String(i)}`, NOW - i - 1),
+    );
+    const disk = Array.from({ length: 5 }, (_, i) =>
+      make(`disk ${String(i)}`, NOW - 3 * CLIPBOARD_LIMITS.ttlMs - i, { pinned: true }),
+    );
+    const merged = mergeKept([...fresh, ...oldPins], disk, NOW);
+    expect(texts(merged)).toEqual([...texts(fresh), ...texts(disk)]);
+  });
+
   it('changes nothing in the lists that it was given, and is the list of memory when the disk holds nothing', () => {
     const memory = Object.freeze([Object.freeze(make('a', NOW))]);
     const disk = Object.freeze([Object.freeze(make('b', NOW - HOUR))]);

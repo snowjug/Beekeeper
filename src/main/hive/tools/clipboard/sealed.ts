@@ -131,6 +131,11 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
   let known: Buffer | null = null;
   let queue: Promise<void> = Promise.resolve();
   let failed = false;
+  /**
+   * A copy of the file under another name may be there that the key in use opens: one that an erase could not remove, or that an earlier run left beside the key that is read from the disk. Until it is
+   * gone, no write is said to leave the disk with what was written and no more. A key made anew opens none of them.
+   */
+  let leftBehind = false;
 
   /** Runs one thing at a time, in the order in which the calls were made. */
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -165,6 +170,7 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
     const bin = await deps.files.remove('clipboard.bin');
     const key = await deps.files.remove('clipboard.key');
     const leftovers = await deps.files.removeLeftovers();
+    leftBehind = !leftovers;
     return bin && key && leftovers;
   }
 
@@ -179,6 +185,7 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
     }
     if (found !== null) {
       known = found;
+      leftBehind = true;
       return found;
     }
     const key = Buffer.from(deps.random(KEY_BYTES));
@@ -206,6 +213,7 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
         sealItems(items, key, Buffer.from(deps.random(NONCE_BYTES))),
       );
       failed = false;
+      if (leftBehind) leftBehind = !(await deps.files.removeLeftovers());
     } catch (error) {
       failed = true;
       logger.warn('The clipboard history could not be written', failureForLog(error));
@@ -222,6 +230,7 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
           if (key === null) return { state: 'damaged' };
           if (key === 'unusable')
             return canSeal() ? { state: 'damaged' } : { state: 'unavailable' };
+          if (known === null) leftBehind = true;
           known = key;
           const opened = openItems(bin, key);
           return opened.ok ? { state: 'ready', items: opened.items } : { state: 'damaged' };
@@ -238,7 +247,7 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
         // A later write will say it better, and an erase that was asked for after this write is not undone by it.
         if (mine !== asked) return null;
         await write(items);
-        return !failed;
+        return !failed && !leftBehind;
       }).then((reached) => reached ?? outcome);
     },
 
