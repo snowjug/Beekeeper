@@ -912,7 +912,8 @@ export function bootstrap(mainDir: string): AppContext {
     selfPid: process.pid,
     ownImages: () => [process.execPath, engines.imagePath()],
   });
-  const windowPlacer = createLazyWindowPlacer();
+  // Maximizing, minimizing or restoring a window (or putting one back) makes Windows give that window the focus, and the bar hides when it loses it: the placer asks the bar to hold its hiding back while it does that.
+  const windowPlacer = createLazyWindowPlacer({ holdBar: () => assistant.holdBlur() });
   void windowPlacer.warm();
   const hiveTools = createHiveTools({
     files: filePort,
