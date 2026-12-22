@@ -5,8 +5,10 @@ import type {
   HoldReason,
   LastChange,
   PlanOutcome,
+  SurveyOutcome,
   UndoOutcome,
 } from '@main/hive/tools/files/changes/engine';
+import type { FolderSurvey } from '@main/hive/tools/files/changes/survey';
 import type { FilePlan } from '@main/hive/tools/files/changes/types';
 import type { FileChangesService } from '@main/hive/tools/services';
 import { DOWNLOADS, NOW } from './changesHarness';
@@ -58,6 +60,8 @@ export interface FakeChangesOptions {
   plan?: PlanOutcome;
   /** What `planRename` answers; a plan that renames files of Downloads when it is not set. */
   planRename?: PlanOutcome;
+  /** What `survey` answers; a look at Downloads with images, documents and an archive when it is not set. */
+  survey?: SurveyOutcome;
   apply?: ApplyOutcome;
   undo?: UndoOutcome;
   last?: LastChange | null | (() => LastChange | null);
@@ -85,6 +89,41 @@ export const RENAME_PLAN: FilePlan = {
   createdAt: NOW,
 };
 
+/** What a look at Downloads found: seven images of one month, five documents and an archive of others. */
+export const SAMPLE_SURVEY: FolderSurvey = {
+  root: DOWNLOADS,
+  files: 13,
+  left: { folder: 1, hidden: 1 },
+  ways: [
+    {
+      strategy: 'kind',
+      folders: [
+        { name: 'Images', count: 7 },
+        { name: 'Documents', count: 5 },
+        { name: 'Archives', count: 1 },
+      ],
+    },
+    {
+      strategy: 'month',
+      folders: [
+        { name: '2026-10', count: 8 },
+        { name: '2026-11', count: 5 },
+      ],
+    },
+    {
+      strategy: 'kind-and-month',
+      folders: [
+        { name: 'Images\\2026-10', count: 7 },
+        { name: 'Documents\\2026-11', count: 5 },
+        { name: 'Archives\\2026-10', count: 1 },
+      ],
+    },
+  ],
+  ruled: 0,
+  capped: false,
+  moveCap: 500,
+};
+
 /** The service that the commands of the bar use for changing files, with spies and the answers that a test sets. */
 export function fakeChanges(options: FakeChangesOptions = {}) {
   const plan = vi.fn(
@@ -94,6 +133,9 @@ export function fakeChanges(options: FakeChangesOptions = {}) {
   const planRename = vi.fn(
     (_request: Parameters<FileChanges['planRename']>[0], _owner: string, _signal: AbortSignal) =>
       Promise.resolve<PlanOutcome>(options.planRename ?? { ok: true, plan: RENAME_PLAN }),
+  );
+  const survey = vi.fn((_folder: string, _signal: AbortSignal) =>
+    Promise.resolve<SurveyOutcome>(options.survey ?? { ok: true, survey: SAMPLE_SURVEY }),
   );
   const apply = vi.fn((_id: string, _owner: string, _signal: AbortSignal) =>
     Promise.resolve<ApplyOutcome>(
@@ -120,6 +162,7 @@ export function fakeChanges(options: FakeChangesOptions = {}) {
     hasRules: () => options.hasRules ?? false,
     plan,
     planRename,
+    survey,
     apply,
     undo,
     peek: () => null,
@@ -131,5 +174,5 @@ export function fakeChanges(options: FakeChangesOptions = {}) {
         : last;
     },
   };
-  return { service, plan, planRename, apply, undo };
+  return { service, plan, planRename, survey, apply, undo };
 }

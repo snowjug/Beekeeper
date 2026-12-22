@@ -19,6 +19,7 @@ import { makeOrganizePlan, type PlanEnv } from './plan';
 import type { FileOpsPort } from './ports';
 import { makeRenamePlan } from './renamePlan';
 import type { PlanStore } from './store';
+import { surveyFolder, type FolderSurvey } from './survey';
 import type { FilePlan, PlanKind, UndoBatch } from './types';
 
 export const MAX_MOVES = 500;
@@ -84,6 +85,7 @@ export type PlanRefusal =
   | 'session-ended'
   | 'stopped';
 export type PlanOutcome = { ok: true; plan: FilePlan } | Refused<PlanRefusal>;
+export type SurveyOutcome = { ok: true; survey: FolderSurvey } | Refused<PlanRefusal>;
 
 export type ApplyRefusal =
   | 'missing'
@@ -136,6 +138,11 @@ export interface FileChanges {
    * it: what is not a request that the schema takes is `bad-request`.
    */
   planRename(request: RenameRequest, owner: string, signal: AbortSignal): Promise<PlanOutcome>;
+  /**
+   * Looks at the folder once and says what each way of sorting would do with it. Changes nothing and keeps nothing, so that read-only mode is no reason to refuse it (the switch and the
+   * permission to use files are).
+   */
+  survey(folder: string, signal: AbortSignal): Promise<SurveyOutcome>;
   /** Does what the plan says, once, if its owner claims it. */
   apply(planId: string, owner: string, signal: AbortSignal): Promise<ApplyOutcome>;
   /**
@@ -268,6 +275,38 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       return planIn(root, owner, rules, origin, (env, real) =>
         makeOrganizePlan(env, root, real, request.strategy, signal),
       );
+    },
+
+    async survey(folder, signal) {
+      // A look changes nothing: read-only mode is no reason to refuse it.
+      const held = deps.hold();
+      if (held !== null && held !== 'read-only') return { ok: false, reason: 'held', held };
+      const root = rootNamed(folder);
+      if (root === undefined) return { ok: false, reason: 'no-such-folder' };
+      try {
+        const checked = await checkRoot(ops, deps, root, null);
+        if (!checked.ok) {
+          return {
+            ok: false,
+            reason: checked.refusal === 'moved' ? 'unreadable' : checked.refusal,
+          };
+        }
+        const survey = await surveyFolder(
+          {
+            ops,
+            now: deps.now,
+            maxMoves: deps.limits?.moves ?? MAX_MOVES,
+            maxLooked: deps.limits?.looked ?? MAX_LOOKED,
+          },
+          root,
+          deps.rules?.() ?? [],
+          signal,
+        );
+        if (survey === 'stopped' || survey === 'unreadable') return { ok: false, reason: survey };
+        return { ok: true, survey };
+      } catch (error) {
+        return { ok: false, reason: 'unreadable', message: message(error) };
+      }
     },
 
     async planRename(request, owner, signal) {

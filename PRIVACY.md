@@ -199,8 +199,9 @@ shown you what it would do and you pressed the button for it. It never replaces,
 leaves the PC (a task that does it is told more: see below). Before the first file is moved it writes down what it is about to do, so that "undo" can put the files back: in the audit log of Guardian
 (the number of files and the name of the folder, never the name of a file, and no words at all in a private session) and in the record in the table above
 (paths, sizes and dates). The history, when you keep it, holds what you asked and the first line of the answer ("Sort Downloads by kind of file"), never the
-name of a file. The rules that you may write for Downloads (a folder name, and the extensions or words of the files that go to it) are kept in `settings.json` with the
-other settings, on this PC; when you sort in the bar they are never sent anywhere.
+name of a file. Asking how to sort a folder ("how should I organize my downloads") reads the same names, sizes and dates, keeps nothing, and is told back as counts and the names that the code gives folders
+(those of your rules among them), never a name of a file; the history holds that answer's first card. The rules that you may write for Downloads (a folder name, and the extensions or words of the files
+that go to it) are kept in `settings.json` with the other settings, on this PC; when you sort in the bar they are never sent anywhere.
 
 Renaming files (the same switch, Settings > Tools > Organize files and folders) gives files of one of those four folders other names by steps that you say in the bar ("rename my files in
 downloads: replace "IMG" with "Holiday""), only after it has shown you the steps and the old and new name of the first files and you pressed the button for it. It never replaces, copies or

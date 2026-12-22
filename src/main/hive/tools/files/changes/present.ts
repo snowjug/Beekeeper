@@ -10,6 +10,9 @@ import { statusCard } from '../../../../commands/lib/status';
 import type { RunContext } from '../../../../commands/types';
 import { codeSpan, shownText } from '../present';
 import type { ApplyOutcome, HoldReason, PlanOutcome, UndoOutcome } from './engine';
+import { STRATEGY_WORDS, type Strategy } from './organize';
+import type { Suggestion } from './suggest';
+import type { FolderSurvey, WaySummary } from './survey';
 import type { FilePlan, PlanKind, SkipReason } from './types';
 
 const plural = (count: number, one: string, many = `${one}s`): string =>
@@ -319,6 +322,113 @@ function renamePreviewCards(ctx: RunContext, plan: FilePlan): Card[] {
     }),
     list,
   ];
+}
+
+/** What the buttons of a suggestion say and type, by the way of sorting: the words are those that the command of sorting reads. */
+const WAY_BUTTONS: Readonly<Record<Strategy, { label: string; say: string }>> = {
+  kind: { label: 'Sort by kind', say: 'by type' },
+  month: { label: 'Sort by month', say: 'by month' },
+  'kind-and-month': { label: 'Sort by kind and month', say: 'by type and month' },
+  rules: { label: 'Sort by my rules', say: 'by my rules' },
+};
+
+/** The folders of a way of sorting that a line of the suggestion names, with how many files go into each. */
+const SUGGESTED_FOLDERS = 4;
+
+function reasonWords(suggestion: Suggestion, files: number): string {
+  switch (suggestion.why) {
+    case 'rules':
+      return `Your rules for Downloads place ${String(suggestion.placed)} of the ${plural(files, 'file')}, and the rest go by their kind.`;
+    case 'one-place':
+      return `The ${plural(files, 'file')} are of one kind and of one month, so every way of sorting would put them into one folder.`;
+    case 'one-kind':
+      return `All ${plural(files, 'file')} are of one kind (${suggestion.folder}), from ${String(suggestion.months)} months: a folder for each month tells them apart.`;
+    case 'mostly-one-kind':
+      return `${String(suggestion.count)} of the ${plural(files, 'file')} are of one kind (${suggestion.folder}), and they span ${String(suggestion.months)} months, so months tell them apart better than kinds.`;
+    case 'many':
+      return `There are ${plural(files, 'file')} of ${String(suggestion.kinds)} kinds from ${String(suggestion.months)} months: a folder for each kind, with one for each month inside it, keeps them easy to find.`;
+    case 'kinds':
+      return `The ${plural(files, 'file')} are of ${String(suggestion.kinds)} kinds, so a folder for each keeps like with like.`;
+  }
+}
+
+/** The ways that there are to sort a folder, as the user reads them: for each, how many folders and the fullest of them. */
+function wayLines(ways: readonly WaySummary[]): string {
+  return ways
+    .map(({ strategy, folders }) => {
+      const shown = folders
+        .slice(0, SUGGESTED_FOLDERS)
+        .map((folder) => `${folderText(folder.name)} ${String(folder.count)}`);
+      const more = folders.length - shown.length;
+      if (more > 0) shown.push(`and ${String(more)} more`);
+      const title = STRATEGY_WORDS[strategy];
+      return `- ${title.charAt(0).toUpperCase()}${title.slice(1)} \u00b7 ${plural(folders.length, 'folder')}: ${shown.join(', ')}`;
+    })
+    .join('\n');
+}
+
+/**
+ * What a look at a folder comes to: the way of sorting that is suggested and why, the ways that there are, and a button for each that asks the bar to sort by it (the preview and the yes of any
+ * sorting come after). `folder` is the word that the user said for it, which the words of the buttons use.
+ */
+export function suggestionCards(
+  ctx: RunContext,
+  survey: FolderSurvey,
+  suggestion: Suggestion,
+  folder: string,
+): Card[] {
+  const rootName = shownText(survey.root.split(/[\\/]/).at(-1) ?? survey.root, 60);
+  const left = leftWords(survey.left);
+  const leftSentence = left === '' ? '' : `Left where they are: ${left}.`;
+  if (survey.files === 0) {
+    return [
+      statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'check',
+        title: 'There is nothing to sort',
+        detail: [`No file in ${rootName} may be moved.`, leftSentence].filter(Boolean).join(' '),
+      }),
+    ];
+  }
+  const detail = [
+    reasonWords(suggestion, survey.files),
+    survey.capped
+      ? `One sorting moves at most ${String(survey.moveCap)} files: sort again for the rest.`
+      : '',
+    leftSentence,
+    'Nothing was changed.',
+  ]
+    .filter(Boolean)
+    .join(' ');
+  // The suggested way first, then the others as the survey has them.
+  const ways = [...survey.ways].sort(
+    (a, b) =>
+      Number(b.strategy === suggestion.strategy) - Number(a.strategy === suggestion.strategy),
+  );
+  const status = statusCard(ctx, {
+    tone: 'neutral',
+    icon: 'app',
+    title:
+      suggestion.strategy === null
+        ? `Sorting would not tell the files of ${rootName} apart`
+        : `Suggested for ${rootName}: sort ${STRATEGY_WORDS[suggestion.strategy]}`,
+    detail,
+    ...(suggestion.strategy === null
+      ? {}
+      : {
+          actions: ways.map(({ strategy }): CardAction => ({
+            type: 'command',
+            label: WAY_BUTTONS[strategy].label,
+            text: `organize my ${folder} ${WAY_BUTTONS[strategy].say}`,
+          })),
+        }),
+  });
+  return suggestion.strategy === null
+    ? [status]
+    : [
+        status,
+        { kind: 'text', id: ctx.newId(), createdAt: ctx.now.getTime(), markdown: wayLines(ways) },
+      ];
 }
 
 /** The title and the words of the question that asks whether to do it. */
