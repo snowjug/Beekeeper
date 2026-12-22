@@ -962,6 +962,11 @@ architecture is built around "renderers cannot do anything the main process has 
   first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90
   days go. A later check says "an earlier check on another day found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
   running as the same user can read or delete the file as it can the memory's.
+- **The notices of the doctor look only at figures, seldom speak, and keep only when they last did (DO-17).** With "Tell me when something needs attention" on (off by default) the main process reads, once a minute,
+  how busy the processors are, the memory in use and the room on the drive of Windows from its own runtime: no helper, no program, no file, no model, nothing sent. Nothing is read in a private session, while Guardian's
+  permission for what runs on this PC is Never or while the session is locked, and a look that was under way when a switch or the session changed is thrown away. A notice has fixed words, is silent and of the kind that
+  focus mode holds back; it needs a level of a problem in three looks in a row and comes at most once a day and once a week of one kind. Its time is written, sealed (`doctor-notices`, emptied by turning the switch off),
+  before it is shown, and a notice whose time cannot be written is not shown; a damaged file is put aside and counts as a notice just made.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
