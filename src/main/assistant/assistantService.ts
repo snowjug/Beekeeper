@@ -179,6 +179,9 @@ export class AssistantService {
   private turns: ConversationTurn[] = [];
   /** The last answer and whose it is: the row of the history of the request that it answers, so that a delete of the row takes the answer out whatever the turns are (they are five). */
   private last: { text: string; owner: AnswerOwner } | null = null;
+  /** The confirm cards of the last request, with its turn and row: what one of them comes to, once it is agreed to, is what "copy that" means (`noteSettled`). */
+  private asked: { confirmIds: ReadonlySet<string>; turnId: string; row: string | null } | null =
+    null;
   /** The answers that are being written, by their cards: the row of the request is known only when its turn is made, after the answer has begun. */
   private readonly writing = new Map<string, AnswerOwner>();
   /** Grows each time what was said so far is forgotten: a request that began before that is not part of what follows. */
@@ -226,6 +229,27 @@ export class AssistantService {
 
   getLastAnswerText(): string | null {
     return this.last?.text ?? null;
+  }
+
+  /**
+   * An action that was agreed to on its confirm card has run and says what it did, such as the text that a model in the cloud wrote once it was agreed to. That is what "copy that" means when the card is one of
+   * the last request. Nothing is taken for a request after which another was said, nor for one that was forgotten or deleted from the history since.
+   */
+  noteSettled(confirmId: string, card: Card): void {
+    const asked = this.asked;
+    if (asked === null || !asked.confirmIds.has(confirmId)) return;
+    if (this.turns.at(-1)?.id !== asked.turnId) return;
+    this.noteAnswer([card], asked.row);
+  }
+
+  private noteAnswer(cards: readonly Card[], row: string | null): void {
+    const answer = answerTextOf(cards);
+    if (answer) {
+      this.last = { text: answer, owner: { row, withdrawn: false } };
+    } else if (cards.some((card) => card.sensitive === true)) {
+      // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
+      this.last = null;
+    }
   }
 
   /**
@@ -565,13 +589,11 @@ export class AssistantService {
     if (current) {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
       this.deps.conversationChanged?.();
-      const answer = answerTextOf(result.cards);
-      if (answer) {
-        this.last = { text: answer, owner: { row, withdrawn: false } };
-      } else if (result.cards.some((card) => card.sensitive === true)) {
-        // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
-        this.last = null;
-      }
+      this.noteAnswer(result.cards, row);
+      const confirmIds = result.cards.flatMap((card) =>
+        card.kind === 'confirm' ? [card.confirmId] : [],
+      );
+      this.asked = { confirmIds: new Set(confirmIds), turnId: turn.id, row };
     }
 
     return {

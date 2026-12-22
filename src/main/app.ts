@@ -373,6 +373,10 @@ export function bootstrap(mainDir: string): AppContext {
     // What was agreed to, with a click or a countdown, is not done once read-only mode is on.
     readOnly: () => settings.get().guardian.readOnly,
     onSettled: (event) => {
+      // What an agreed-to action came to (the text that a model in the cloud wrote, for one) is what "copy that" means.
+      if (event.status === 'executed' && event.card !== undefined) {
+        assistantService.noteSettled(event.confirmId, event.card);
+      }
       const replacement = replacementForSettled(event, statusCard);
       if (replacement === null) return;
       windows.send('assistant', 'assistant:cardUpdate', {
