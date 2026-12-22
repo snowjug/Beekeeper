@@ -93,6 +93,31 @@ describe('the folder that is read', () => {
     }
   });
 
+  // c-sec F1: the profile was compared only as it is written, so where it was a junction (a profile that was moved) the folder that it leads to was taken.
+  it('is refused when it is where the profile really is, or holds it, and a folder in it is taken', async () => {
+    const disk = new FakeDisk();
+    disk.file('D:\\Profiles\\Ana\\code\\a.ts', 'x');
+    disk.link(PROFILE, 'D:\\Profiles\\Ana');
+    const own = reader(disk, { protectedRoots: () => [] });
+    for (const root of ['D:\\Profiles\\Ana', 'D:\\Profiles']) {
+      expect(await own.list(root, [], 1, signal), root).toEqual({
+        ok: false,
+        reason: 'too-broad',
+      });
+    }
+    expect((await own.list('D:\\Profiles\\Ana\\code', [], 1, signal)).ok).toBe(true);
+  });
+
+  it('is refused while it cannot be told where the profile is', async () => {
+    const result = await reader(project(), { profile: () => 'C:\\Users\\Gone' }).list(
+      ROOT,
+      [],
+      1,
+      signal,
+    );
+    expect(result).toEqual({ ok: false, reason: 'unreadable' });
+  });
+
   it('is refused on a drive that is not known to be of this PC, and nothing of that drive is asked', async () => {
     for (const kind of ['remote', 'unknown'] as const) {
       const disk = project();

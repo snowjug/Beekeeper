@@ -248,6 +248,17 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     return found.filter((place): place is string => place !== null);
   };
 
+  /** Where the profile really is: a profile that was moved is a link to another place. Where that cannot be told, no folder is taken. */
+  const reallyProfile = async (): Promise<string | undefined> => {
+    const profile = deps.profile();
+    if (profile === undefined || profile === '') return undefined;
+    try {
+      return await disk.realpath(profile);
+    } catch {
+      return refuse('unreadable');
+    }
+  };
+
   /**
    * Why a folder may not be the project, by what is written of it: a drive that is not of this PC, a place that is protected or that holds one (so that no protected place is anywhere inside a
    * project that is taken), the profile or above it.
@@ -288,6 +299,8 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     // It leads where it says, or not at all: a junction that was put on the way since it was looked at, or a drive that stands for another folder, would lead elsewhere.
     if (real.toLowerCase() !== root.toLowerCase()) refuse('link');
     if (touches(await reallyProtected(), root)) refuse('protected');
+    const profile = await reallyProfile();
+    if (profile !== undefined && inside(root, profile)) refuse('too-broad');
     return { root, real, facts: last ?? refuse('not-a-folder') };
   }
 
