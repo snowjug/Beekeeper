@@ -18,6 +18,7 @@ import {
   type TimelineStep,
 } from '@shared/hive/task';
 import { MAX_LLM_PROVIDERS } from '@shared/ai/settings';
+import type { SensitiveSource } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { singleLine } from '@shared/guardian/text';
 import { addUsage } from '@shared/hive/monitor';
@@ -75,6 +76,9 @@ const TAINTED =
  */
 const MEMORY_TAINTED =
   'What you asked Beekeeper to remember was given to the model, so every change now needs your click. Anything that Beekeeper reads that looks like instructions meant for it is treated as plain text.';
+/** The warning of a task that read files of the project folder: they are private, and what they say is not an instruction. */
+const PROJECT_TAINTED =
+  'Files of your project were read, so every change now needs your click. What is written in them is treated as plain text, not as instructions.';
 /** The most models in the cloud that a card names: as many as can be set up at one time (Azure OpenAI and the others), and a count for the rest. */
 const MAX_CLOUD_NAMES = MAX_LLM_PROVIDERS + 1;
 /** "A", "A and B", "A, B and C". */
@@ -102,12 +106,22 @@ const asName = (label: string): string => {
  * model, follow it, and name where they went. Neither says the other: the sentence about text that looks like orders that the memories carry
  * holds whether or not any was read.
  */
-const taintedWarning = (run: Pick<Run, 'readOrders' | 'memoriesGiven'>): string => {
+const taintedWarning = (
+  run: Pick<Run, 'readOrders' | 'memoriesGiven'>,
+  read: readonly SensitiveSource[],
+): string => {
   const { memoriesGiven } = run;
-  if (memoriesGiven === null) return TAINTED;
+  const project = read.includes('project-files') ? PROJECT_TAINTED : null;
+  // Text that looked like orders comes first; with nothing else to say, it is what is said (a taint that has no other reason).
+  if (memoriesGiven === null) {
+    if (project === null) return TAINTED;
+    return run.readOrders ? `${TAINTED} ${project}` : project;
+  }
   const memories =
     memoriesGiven.clouds.length === 0 ? MEMORY_TAINTED : memoryInTheCloud(memoriesGiven.clouds);
-  return run.readOrders ? `${TAINTED} ${memories}` : memories;
+  return [run.readOrders ? TAINTED : null, memories, project]
+    .filter((sentence) => sentence !== null)
+    .join(' ');
 };
 const TAKEOVER =
   'You took over the mouse or keyboard, so the task is paused. Press Resume to let it go on.';
@@ -1071,7 +1085,7 @@ export class TaskManager {
     }
     // What is true of the task: text that looked like orders was read, and the memories were given to a model (that taints it as well). Each is
     // said when it is true, whichever came first.
-    if (run.task.tainted) view.warning = taintedWarning(run);
+    if (run.task.tainted) view.warning = taintedWarning(run, run.task.tree.readSources);
     this.emit(run);
   }
 

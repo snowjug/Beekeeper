@@ -9,6 +9,8 @@ import type { Forget } from '../tools/types';
 export const FORGOTTEN_RESULT =
   '(What this step found is forgotten now and is not given again. If it is still needed, do the step again.)';
 export const FORGOTTEN_SAID = '(removed: it may repeat what has been forgotten)';
+/** The name that a call of a tool that does not exist is given when it is cleared. */
+export const FORGOTTEN_CALL = 'removed_call';
 
 /** What stands in the conversation in the place of a step that is forgotten: how the step ended stays, so that a "no" is still a "no", and nothing that it said does. */
 export function forgottenWords(status: StepStatus): string {
@@ -40,13 +42,16 @@ export class Forgettable {
     this.items.push({ at, due, instead, gone: false });
   }
 
-  /** What a report made from this conversation carries on: due when anything that the conversation held is. */
+  /** What a report or a note made from this conversation carries on: due when anything that the conversation still holds is (what was taken out is in nothing that is made after it). */
   carried(): Forget | undefined {
-    return anyForget(...this.items.map((item) => item.due));
+    return anyForget(...this.items.filter((item) => !item.gone).map((item) => item.due));
   }
 
-  /** Takes out of the conversation what is due, and what the model said after it until now. */
-  apply(messages: ChatMessage[]): void {
+  /**
+   * Takes out of the conversation what is due, and what the model said after it until now. A call that the model made of a tool that does not exist (`isTool` says no) loses its name as
+   * well: it may be a word of what is forgotten.
+   */
+  apply(messages: ChatMessage[], isTool: (name: string) => boolean = () => true): void {
     let first = Number.POSITIVE_INFINITY;
     for (const item of this.items) {
       const message = messages[item.at];
@@ -65,7 +70,13 @@ export class Forgettable {
         content: message.content === '' ? '' : FORGOTTEN_SAID,
         ...(message.toolCalls === undefined
           ? {}
-          : { toolCalls: message.toolCalls.map((call) => ({ ...call, arguments: '{}' })) }),
+          : {
+              toolCalls: message.toolCalls.map((call) => ({
+                ...call,
+                name: isTool(call.name) ? call.name : FORGOTTEN_CALL,
+                arguments: '{}',
+              })),
+            }),
       };
     }
   }

@@ -15,7 +15,7 @@ import {
   isSecretName,
   isSkippedFolder,
 } from '@shared/hive/developer/paths';
-import type { DrivePort } from '../../system/drives';
+import type { DiskDrives } from '../files/disk';
 import type { Facts, ProjectDisk, ProjectFile } from './disk';
 
 export interface ProjectLimits {
@@ -100,14 +100,22 @@ export type ListResult =
   { ok: true; entries: ProjectEntry[]; left: number; more: boolean } | Refused;
 export type ReadResult =
   { ok: true; path: string; from: number; lines: string[]; total: number; more: boolean } | Refused;
-export type SearchResult = { ok: true; matches: ProjectMatch[]; more: boolean } | Refused;
+export type SearchResult =
+  | {
+      ok: true;
+      matches: ProjectMatch[];
+      more: boolean;
+      /** How many files that might have had the words were not looked in: too large, in use or changed. */
+      unread: number;
+    }
+  | Refused;
 
 /** What is done to the text of a file before it is cut or searched (the passwords and keys in it are hidden); it keeps the line breaks. */
 export type Hide = (text: string) => string;
 
 export interface ProjectDeps {
   disk: ProjectDisk;
-  drives: DrivePort;
+  drives: DiskDrives;
   /** The places that Guardian keeps agents out of (`protectedPaths`). */
   protectedRoots: () => readonly string[];
   /** The profile folder of the user (`%USERPROFILE%`). */
@@ -121,6 +129,8 @@ export interface ProjectDeps {
 }
 
 export interface ProjectReader {
+  /** Whether a folder may be the project: the look that every operation begins with, and nothing of what the folder holds. */
+  check(root: string, signal: AbortSignal): Promise<{ ok: true } | Refused>;
   list(root: string, at: string[], depth: number, signal: AbortSignal): Promise<ListResult>;
   read(
     root: string,
@@ -227,15 +237,24 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     }
   };
 
+  const touches = (places: readonly string[], folder: string): boolean =>
+    places.some((place) => inside(place, folder) || inside(folder, place));
+
+  /** Where the places that agents are kept out of really are: one that is a link leads to a place that is kept out too. A place that is not there has none. */
+  const reallyProtected = async (): Promise<string[]> => {
+    const found = await Promise.all(
+      deps.protectedRoots().map((place) => disk.realpath(place).catch(() => null)),
+    );
+    return found.filter((place): place is string => place !== null);
+  };
+
   /**
-   * Why a folder may not be the project: a drive that is not of this PC, a place that is protected or that holds one (so that no protected place is anywhere inside a project that is taken), the
-   * profile or above it.
+   * Why a folder may not be the project, by what is written of it: a drive that is not of this PC, a place that is protected or that holds one (so that no protected place is anywhere inside a
+   * project that is taken), the profile or above it.
    */
   const allowed = async (folder: string): Promise<void> => {
     if ((await deps.drives.kindOf(paths.parse(folder).root)) !== 'local') refuse('not-local');
-    if (deps.protectedRoots().some((place) => inside(place, folder) || inside(folder, place))) {
-      refuse('protected');
-    }
+    if (touches(deps.protectedRoots(), folder)) refuse('protected');
     const profile = deps.profile();
     if (profile !== undefined && profile !== '' && inside(folder, profile)) refuse('too-broad');
   };
@@ -266,7 +285,9 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     } catch {
       return refuse('unreadable');
     }
-    await allowed(real);
+    // It leads where it says, or not at all: a junction that was put on the way since it was looked at, or a drive that stands for another folder, would lead elsewhere.
+    if (real.toLowerCase() !== root.toLowerCase()) refuse('link');
+    if (touches(await reallyProtected(), root)) refuse('protected');
     return { root, real, facts: last ?? refuse('not-a-folder') };
   }
 
@@ -332,6 +353,8 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     found: { path: string; facts: Facts },
     check: Check,
   ): Promise<Uint8Array> {
+    // Every way to the bytes of a file comes through here: a file of secrets is not read, however it was asked for.
+    if (isSecretName(names[names.length - 1] ?? '')) refuse('secret');
     const no = fileRefusal(found.facts);
     if (no !== null) refuse(no);
     let file: ProjectFile;
@@ -445,7 +468,10 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     return { folders, files, more: listed.more };
   }
 
-  /** Runs one operation: its time, its stop, and a refusal for what it may not do. */
+  /**
+   * Runs one operation: its time, its stop, and a refusal for what it may not do. The disk is not waited for past the time or a stop (a drive that does not answer): what is under way ends at its
+   * next look, and closes what it opened.
+   */
   async function run<T>(
     ms: number,
     signal: AbortSignal,
@@ -456,9 +482,16 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
       if (signal.aborted) refuse('stopped');
       if (now() > deadline) refuse('timeout');
     };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let abandon: () => void = () => undefined;
     try {
       check();
-      const result = await work(check);
+      const given = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Refusal('timeout')), ms);
+        abandon = () => reject(new Refusal('stopped'));
+        signal.addEventListener('abort', abandon, { once: true });
+      });
+      const result = await Promise.race([work(check), given]);
       // What came after a stop is not given.
       check();
       return result;
@@ -466,12 +499,21 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
       if (signal.aborted) return { ok: false, reason: 'stopped' };
       if (error instanceof Refusal) return { ok: false, reason: error.reason };
       return { ok: false, reason: 'unreadable' };
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abandon);
     }
   }
 
   const relative = (names: string[]): string => names.join('\\');
 
   return {
+    check: (root, signal) =>
+      run(limits.listMs, signal, async (stop): Promise<{ ok: true }> => {
+        await open(root, stop);
+        return { ok: true };
+      }),
+
     list: (root, at, depth, signal) =>
       run(limits.listMs, signal, async (check): Promise<ListResult> => {
         const project = await open(root, check);
@@ -483,6 +525,14 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         const entries: ProjectEntry[] = [];
         const budget = { visited: 0, left: 0 };
         let more = false;
+        let shownChars = 0;
+        // Whether another entry can be shown: there are not too many, and the model can be told of it (a path, with its size or a `\`).
+        const room = (path: string): boolean => {
+          shownChars += path.length + 12;
+          if (entries.length < limits.entries && shownChars <= limits.chars) return true;
+          more = true;
+          return false;
+        };
         const add = async (
           names: string[],
           folder: { path: string; facts: Facts },
@@ -491,22 +541,17 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
           const children = await childrenOf(project, names, folder, budget, check);
           more ||= children.more;
           for (const [name, facts_] of children.folders) {
-            if (entries.length >= limits.entries) {
-              more = true;
-              return;
-            }
             const inner = [...names, name];
+            if (!room(relative(inner))) return;
             entries.push({ path: relative(inner), folder: true, size: 0 });
             if (level < Math.min(depth, limits.depth)) {
               await add(inner, { path: paths.join(folder.path, name), facts: facts_ }, level + 1);
             }
           }
           for (const [name, file] of children.files) {
-            if (entries.length >= limits.entries) {
-              more = true;
-              return;
-            }
-            entries.push({ path: relative([...names, name]), folder: false, size: file.size });
+            const path = relative([...names, name]);
+            if (!room(path)) return;
+            entries.push({ path, folder: false, size: file.size });
           }
         };
         await add(at, start, 1);
@@ -529,8 +574,10 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         let size = 0;
         for (const line of all.slice(first - 1, first - 1 + wanted)) {
           const cut = cutLine(line, limits.line);
-          if (shown.length > 0 && size + cut.length + 1 > limits.chars) break;
-          size += cut.length + 1;
+          // As much as the model can be shown: each line is told as "number| text".
+          const told = String(first + shown.length).length + 2 + cut.length + 1;
+          if (shown.length > 0 && size + told > limits.chars) break;
+          size += told;
           shown.push(cut);
         }
         return {
@@ -556,9 +603,20 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         const budget = { visited: 0, left: 0, files: 0, bytes: 0 };
         let more = false;
         let full = false;
+        let shownChars = 0;
+        let unread = 0;
 
-        const look = async (names: string[], path: string, file: Facts): Promise<void> => {
-          if (file.size > limits.fileBytes) return;
+        // `aimed` is the one file that the search is aimed at: why it is not looked in is what the search says.
+        const look = async (
+          names: string[],
+          path: string,
+          file: Facts,
+          aimed = false,
+        ): Promise<void> => {
+          if (file.size > limits.fileBytes) {
+            unread += 1;
+            return;
+          }
           if (budget.files >= limits.files || budget.bytes + file.size > limits.bytes) {
             full = true;
             more = true;
@@ -571,14 +629,19 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
             text = decode(await bytesOf(project, names, { path, facts: file }, check));
           } catch (error) {
             if (
-              error instanceof Refusal &&
-              (error.reason === 'stopped' || error.reason === 'timeout')
+              aimed ||
+              (error instanceof Refusal &&
+                (error.reason === 'stopped' || error.reason === 'timeout'))
             ) {
               throw error;
             }
+            unread += 1;
             return;
           }
-          if (text === null) return;
+          if (text === null) {
+            if (aimed) refuse('binary');
+            return;
+          }
           let here = 0;
           for (const [index, line] of linesOf(hide(text)).entries()) {
             const where = line.toLowerCase().indexOf(needle);
@@ -593,11 +656,15 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
               return;
             }
             here += 1;
-            matches.push({
-              path: relative(names),
-              line: index + 1,
-              text: around(line, where, limits.line),
-            });
+            const found = around(line, where, limits.line);
+            // As much as the model can be shown: each match is told as "path:line: text".
+            shownChars += relative(names).length + String(index + 1).length + found.length + 4;
+            if (shownChars > limits.chars) {
+              full = true;
+              more = true;
+              return;
+            }
+            matches.push({ path: relative(names), line: index + 1, text: found });
           }
         };
 
@@ -628,8 +695,14 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         };
 
         if (start.facts.kind === 'folder') await visit(at, start, 1);
-        else await look(at, start.path, start.facts);
-        return { ok: true, matches, more };
+        else {
+          // A search that is aimed at one file says why that file is not read, as a read of it would.
+          if (isSecretName(at[at.length - 1] ?? '')) refuse('secret');
+          const no = fileRefusal(start.facts);
+          if (no !== null) refuse(no);
+          await look(at, start.path, start.facts, true);
+        }
+        return { ok: true, matches, more, unread };
       }),
   };
 }

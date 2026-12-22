@@ -5,7 +5,14 @@
  */
 import { lstat, open, opendir, readlink, realpath } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
-import type { FileFlagsPort } from '../../system/fileFlags';
+
+/**
+ * What Windows says of a file or a folder that Node does not: whether it is kept out of sight and whether all of its bytes are on this PC. Handed in by `app.ts` from the adapter of the system
+ * layer, which the Hive does not import. Null when Windows cannot say. Never rejects.
+ */
+export interface ProjectFlags {
+  flags(path: string): Promise<{ hidden: boolean; placeholder: boolean } | null>;
+}
 
 export interface Facts {
   kind: 'file' | 'folder' | 'link' | 'other';
@@ -77,7 +84,7 @@ const PLAIN = { hidden: false, placeholder: false };
 const UNKNOWN_MARKS = { hidden: true, placeholder: true };
 
 export function createNodeProjectDisk(
-  flags: FileFlagsPort,
+  flags: ProjectFlags,
   node: NodeProjectFs = NODE,
 ): ProjectDisk {
   /** Whether what Node calls a folder is a link all the same: `readlink` answers for a symbolic link and a junction, and says EINVAL for a folder. What else it says is taken for a link. */

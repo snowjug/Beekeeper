@@ -8,6 +8,13 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The tray shows when a task is working your screen (GU-02).** While a task works the screen, the tray icon carries a red dot, its hover text says "using your screen" and its menu starts with **Stop the task that
+  is using your screen**, beside the line that the card of the task already shows. Never run on Windows.
+- **The Developer Bee reads a project folder (AG-07, read-only, off by default).** A new switch in Settings > AI, **Let tasks read a project folder**, and a folder that you choose with the folder window of Windows: a task
+  may then list, read and search its files, so that you can ask where something is done in your code or what a function does. The Developer Bee does it while the bees help, the Queen herself when they are off; it asks once
+  for a task, as for any look at your files. Nothing is changed or run. Files that hold keys or passwords by their name, installed and built files, version-control folders, links and hidden or online-only files are not
+  read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and nothing that was found is handed to a bee that goes on the internet. Editing files,
+  Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
 - **The program you were in, told to tasks (VI-12, off by default).** A switch in Settings > AI > Using the screen, **Tell tasks which program you were in**: when the bar is opened, Beekeeper notes which program
   had the keys, and the model that plans a task is told its name from a short list of common programs ("Notepad", "Google Chrome", "File Explorer"), never a window's title or anything in it. It needs **Let tasks use
   the screen** on, Guardian's **Your screen** set to Always and no private session; a command line, a password manager, the desktop, the taskbar, a program that Beekeeper does not know and a window that a Guardian
@@ -414,7 +421,7 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   power button, which the record does not tell apart), a blue screen with its stop code and what that code usually comes from, a drive that reports errors or has to retry (back up first), a
   hardware error that was not corrected, hardware errors that the hardware corrected by itself, the graphics driver reset, Windows running short of virtual memory, the processor held back
   by its firmware, and Windows updates that failed. It reads only counts and times: never the text of a record (so no path, no file or program name), never the Security log, and not the
-  Application log (the crashes of programs wait for the service diagnostics). A log with nothing that it knows is told as "nothing that I recognise in the system log of the last 7 days", in the
+  Application log (the crashes of programs are read by a check of their own, `check_crashes`). A log with nothing that it knows is told as "nothing that I recognise in the system log of the last 7 days", in the
   past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing (what the other providers of the same area counted is told as "at least", with the one
   that was not read named). The log is asked once for each id of a closed list, so that a noisy id does not hide an older, rarer one of the same provider. It is the same permission as the other looks at the PC ("What runs on this
   PC"), changes nothing, sends nothing and is the Queen's alone. See DO-05 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which
@@ -452,6 +459,12 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
   check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
   request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
+- **The PC doctor can look at the programs that crashed or froze (DO-05).** When a program keeps crashing, freezing or closing by itself (`chrome keeps crashing`, `why does word keep closing`,
+  `which programs crashed`), a ninth tool, `check_crashes`, reads what Windows recorded in its Application log in the last 7 days: for each program, by the name of its file, how often it crashed or
+  stopped responding, on how many days, and for a crash the code of the exception, which is explained from the table of codes. A program that did it three times or more is told (a problem when it
+  happened on three days or more), and many programs failing are told as such. Only the name and the code of a record are read, never a path, a version or any text; any program can write to that log,
+  so a name is data, nothing is offered, and nothing is changed. Under the same permission as the other looks of the doctor, forgotten as they are, and the Queen's alone. See DO-05 in
+  `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7 that is not Windows, and which value of a record holds what has not been checked on Windows.
 - **The PC doctor can look at the services of Windows (DO-09).** When you say that something that runs in the background does not work (`which services failed`, `windows update is stuck`, `why won't my
 printer print`, `why is there no sound`, `bluetooth is not working`), an eighth tool, `check_services`, reads, for a closed list of thirty-two services of Windows (the ones that updates, the network,
   sound, printing, security, the system and devices depend on) and never any other, whether each runs and how it is set to start (by itself, a little after startup, when it is needed, or Disabled: a
@@ -798,6 +811,12 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   whose file was edited where it was put or is nowhere, is counted as one that stayed (the card said that the files were where they were). Tries at a locked file used up the twenty places of the record and pushed the last
   real change out; they are counted apart. The clearing of old records at the start made `file-changes.json` (and rewrote it every six hours) though there was nothing to clear: it gives the store nothing then. The reasons
   that say why the bar's sorting and renaming are no tool of a task said that a task did them with tools of its own, when none was made yet; they name the three tools that a task has for it now.
+- **The question of a task about sorting or renaming shows all of it.** Guardian's question holds 600 characters and cuts the middle of what is longer, and the task's question was written for 1,900: a renaming
+  padded with steps that change nothing could hide the one that does. The steps of a renaming are all in the question or there is no question and nothing is done, the examples and folders are only as many as fit,
+  and names and words are written so that they cannot add to the question.
+- **A file that waits under its temporary name is taken back only through the folder that was changed.** The recovery of a case-only rename that was cut off moved the file without looking at the folder again, so a
+  folder that had been moved into a protected place, with a link put where it was, had the file renamed there. It is looked at as before every move; when it is not as it was, the file stays where it waits and the move
+  stays in the record for another undo.
 - **A private task's work on files is never written to disk.** A task that began in a private session stays private when the session ends, but its tools asked only whether a private session was on now: a plan and
   a sorting made after the end were written to `file-changes.json`. The tools are told that the task is private now, the engine keeps what such a task changes in memory only, and once no private session is on it may not
   look at or change anything for it.

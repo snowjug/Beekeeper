@@ -742,6 +742,7 @@ function stepRunner(
         'A picture reached the model without its words having been read, so it was not checked.',
       );
     }
+    if (result.sensitive !== undefined) task.taintRead(result.sensitive);
     const data =
       text === '' || text === 'Done.'
         ? ''

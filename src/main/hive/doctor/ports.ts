@@ -3,6 +3,7 @@
  * `src/main/doctor`). Nothing in `src/main/hive` imports an adapter. Every call takes the signal of the work that asked: a stop ends it wherever it is.
  */
 import type {
+  CrashesReading,
   EventsReading,
   HealthReading,
   NetworkReading,
@@ -41,6 +42,11 @@ export interface DoctorCollectors {
    * service of another maker is read. A part that could not be read is named in the reading and is never taken for nothing. The same promise as above.
    */
   services(signal: AbortSignal): Promise<Reading<ServicesReading>>;
+  /**
+   * What the Application log holds of the programs that crashed or stopped responding in the last days (`crashes.ts`): for each program, how often, on how many days, when last and
+   * for a crash the code of the exception; never a path, a version or a word of a record. The same promise as above.
+   */
+  crashes(signal: AbortSignal): Promise<Reading<CrashesReading>>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */

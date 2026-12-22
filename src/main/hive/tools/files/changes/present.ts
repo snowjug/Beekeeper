@@ -268,20 +268,27 @@ const MAX_RENAME_LINES = 12;
 /** What cannot be seen in a name: characters that format text, control it, or are left out of what is drawn. */
 const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu;
 
+/** The code of a character, as a preview writes one that cannot be seen. */
+function codeOf(character: string): string {
+  return `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`;
+}
+
 /**
  * A text as it is, whole: each character that cannot be seen is written as its code (`\u{200B}`) and nothing is cut, so that what is shown is the name that the file has and the name that it
  * is given, and not one that looks like it. (A name that is given is never one that holds such a character: the engine leaves it out.)
  */
 function visibleText(text: string): string {
-  return text.replace(
-    UNSEEN,
-    (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`,
-  );
+  return text.replace(UNSEEN, codeOf);
+}
+
+/** The name of a file, as it is. */
+function baseName(path: string): string {
+  return path.split(/[\\/]/).at(-1) ?? path;
 }
 
 /** The name of a file, as `visibleText` writes it. */
 function fileName(path: string): string {
-  return visibleText(path.split(/[\\/]/).at(-1) ?? path);
+  return visibleText(baseName(path));
 }
 
 /** What would be done, as the user reads it: the steps, then the old name and the new name of the first files. */
@@ -452,8 +459,14 @@ const QUESTION_FOLDERS = 8;
 const QUESTION_RENAMES = 8;
 /** The line of a question is at most 300 characters (as the schema counts them: units of two bytes); a letter that is written in two units is never cut in two. */
 const QUESTION_LINE = 290;
-/** What a question says besides its line is at most 2000 characters; the lines that name something are given room for 1900 of them, which leaves what the newlines and the line that says how many more there are need. */
-const QUESTION_DETAIL = 1900;
+/** How much of its line the title of a question shows: what is longer is cut at its end. */
+const TITLE_ROOM = 140;
+/**
+ * The room that the question of Guardian has for what a tool says of a step, at its smallest: it shows at most 600 characters, its own words first (that this kind of step needs a click and,
+ * for a task that has read orders, that it has), and what does not fit is cut out of the middle. A question about files is asked whole or not at all (`detailIsWhole`): what is put in it is held
+ * to this room, in characters.
+ */
+const QUESTION_ROOM = 440;
 
 function clip(text: string): string {
   let kept = '';
@@ -464,81 +477,90 @@ function clip(text: string): string {
   return kept;
 }
 
-/**
- * The first of the lines that fit in the room that a question has once the lines that are always in it are written: a name of a file can be 255 characters long, and a name is shown whole or
- * not at all, so a question with long names says fewer of them (and how many more there are) and is never one that the gate would refuse for being too long.
- */
-function linesThatFit(lines: readonly string[], always: readonly string[]): string[] {
-  let room = QUESTION_DETAIL - always.join('\n').length;
-  const kept: string[] = [];
-  for (const line of lines) {
-    if (line.length > room) break;
-    kept.push(line);
-    room -= line.length;
-  }
-  return kept;
-}
+/** Blanks other than a space, which a question would write as a space. */
+const OTHER_BLANKS = /[\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]/g;
 
 /**
- * What the question that a task puts to the user about a plan says: a line, and the lines under it. It is written from the plan that is stored and from nothing that a model wrote
- * (the steps are the ones that the plan has, which were held to a schema), in plain words with no markup, and where it names a folder or a file it names it whole.
+ * A word or a name as a question shows it, between quotation marks: what cannot be seen and other blanks as their codes, a run of spaces (which a question writes as one) as a sign for each,
+ * and a quotation mark as its code, so that the word cannot end the quotation and add words of its own to the question.
  */
-export function taskQuestionWords(plan: FilePlan): { summary: string; detail: string } {
+function quoted(text: string): string {
+  const shown = visibleText(text)
+    .replace(OTHER_BLANKS, codeOf)
+    .replace(/["\uff02]/g, codeOf)
+    .replace(/ {2,}/g, (blanks) => '\u2423'.repeat(blanks.length));
+  return `"${shown}"`;
+}
+
+/** How many characters of the room the lines take. */
+const lengthOf = (lines: readonly string[]): number => Array.from(lines.join('\n')).length;
+const fits = (lines: readonly string[]): boolean => lengthOf(lines) <= QUESTION_ROOM;
+
+/**
+ * What the question that a task puts to the user about a plan says: a line, and what is under it. It is written from the plan that is stored and from nothing that a model wrote (the steps are
+ * the ones that the plan has, which were held to a schema), in plain words with no markup, and where it names a folder or a file it names it whole. The steps of a renaming are all in it, or
+ * there is no question (`null`): the names are examples, as many as fit.
+ */
+export function taskQuestionWords(plan: FilePlan): { summary: string; detail: string } | null {
   const root = visibleText(plan.root.split(/[\\/]/).at(-1) ?? plan.root);
   const left = leftWords(plan.skippedCount, plan.kind);
   const leftLine = left === '' ? [] : [`Left where they are: ${left}.`];
   if (plan.kind === 'rename') {
-    const steps = (plan.steps ?? [])
-      .map((step) => stepWords(step, (text) => `"${visibleText(text)}"`))
-      .join('; then ');
+    const steps = (plan.steps ?? []).map((step) => stepWords(step, quoted)).join('; then ');
     const stepsLine = `Steps: ${steps}.`;
-    const hint =
-      'The ends of the names (.pdf) stay as they are, and nothing is replaced or deleted. Saying "undo the renaming" afterwards puts the old names back.';
-    const lines = linesThatFit(
-      plan.moves
-        .slice(0, QUESTION_RENAMES)
-        .map((move) => `${fileName(move.from)} -> ${fileName(move.to)}`),
-      [stepsLine, ...leftLine, hint],
-    );
-    const more = plan.moves.length - lines.length;
+    const hint = 'Nothing is replaced or deleted; "undo the renaming" puts the old names back.';
+    if (!fits([stepsLine, hint])) return null;
+    const kept = fits([stepsLine, ...leftLine, hint]) ? leftLine : [];
+    const names = plan.moves
+      .slice(0, QUESTION_RENAMES)
+      .map((move) => `${quoted(baseName(move.from))} -> ${quoted(baseName(move.to))}`);
+    const examples = (count: number): string => {
+      const more = plan.moves.length - count;
+      return `For example: ${names.slice(0, count).join('; ')}${more > 0 ? ` (and ${plural(more, 'more file')})` : ''}.`;
+    };
+    let count = names.length;
+    while (count > 0 && !fits([stepsLine, examples(count), ...kept, hint])) count -= 1;
+    const title = `Rename ${plural(plan.moves.length, 'file')} in ${root}`;
     return {
-      summary: clip(`Rename ${plural(plan.moves.length, 'file')} in ${root}: ${steps}`),
-      detail: [
-        stepsLine,
-        ...lines,
-        ...(more > 0 ? [`and ${plural(more, 'more file')}`] : []),
-        ...leftLine,
-        hint,
-      ].join('\n'),
+      // The steps are in the title when they fit in it whole: a title that is cut would show some of them as if they were all.
+      summary: clip(lengthOf([`${title}: ${steps}`]) <= TITLE_ROOM ? `${title}: ${steps}` : title),
+      detail: [stepsLine, ...(count > 0 ? [examples(count)] : []), ...kept, hint].join('\n'),
     };
   }
   const byFolder = new Map<string, string[]>();
   for (const move of plan.moves) {
-    byFolder.set(move.folder, [...(byFolder.get(move.folder) ?? []), fileName(move.from)]);
+    byFolder.set(move.folder, [...(byFolder.get(move.folder) ?? []), baseName(move.from)]);
   }
   const ordered = [...plan.folders].sort(
     (a, b) => b.count - a.count || a.name.localeCompare(b.name),
   );
-  const hint =
-    'Nothing is replaced or deleted. Saying "undo the sorting" afterwards puts them back.';
-  const lines = linesThatFit(
-    ordered.slice(0, QUESTION_FOLDERS).map((folder) => {
-      const examples = (byFolder.get(folder.name) ?? []).slice(0, 2).join(', ');
-      return `${visibleText(folder.name)}: ${plural(folder.count, 'file')}${folder.exists ? '' : ' (a new folder)'}, for example ${examples}`;
-    }),
-    [...leftLine, hint],
-  );
-  const hidden = ordered.length - lines.length;
+  const hint = 'Nothing is replaced or deleted; "undo the sorting" puts them back.';
+  const listed = (entries: readonly string[]): string => {
+    const hidden = ordered.length - entries.length;
+    return `${[...entries, ...(hidden > 0 ? [`and ${plural(hidden, 'more folder')}`] : [])].join('; ')}.`;
+  };
+  const kept = fits([listed([]), ...leftLine, hint]) ? leftLine : [];
+  const holds = (entries: readonly string[]): boolean => fits([listed(entries), ...kept, hint]);
+  const bare = ordered.slice(0, QUESTION_FOLDERS).map((folder) => ({
+    name: folder.name,
+    line: `${visibleText(folder.name)}${folder.exists ? '' : ' (new folder)'}: ${plural(folder.count, 'file')}`,
+  }));
+  // As many folders as fit are named first, and then two names of the files of each, the biggest folder first, where they fit as well.
+  let named = bare.length;
+  while (named > 0 && !holds(bare.slice(0, named).map((folder) => folder.line))) named -= 1;
+  const entries = bare.slice(0, named).map((folder) => folder.line);
+  for (const [at, folder] of bare.slice(0, named).entries()) {
+    const examples = (byFolder.get(folder.name) ?? []).slice(0, 2).map(quoted).join(', ');
+    const withNames = entries.map((line, other) => (other === at ? `${line} (${examples})` : line));
+    if (holds(withNames)) entries[at] = `${folder.line} (${examples})`;
+  }
+  const detail = [listed(entries), ...kept, hint];
+  if (!fits(detail)) return null;
   return {
     summary: clip(
       `Move ${plural(plan.moves.length, 'file')} into ${plural(plan.folders.length, 'folder')} of ${root} ${plan.strategy}`,
     ),
-    detail: [
-      ...lines,
-      ...(hidden > 0 ? [`and ${plural(hidden, 'more folder')}`] : []),
-      ...leftLine,
-      hint,
-    ].join('\n'),
+    detail: detail.join('\n'),
   };
 }
 

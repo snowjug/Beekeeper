@@ -1592,6 +1592,24 @@ describe('untrusted content', () => {
     expect(JSON.stringify(entries())).not.toContain('Elm Road');
   });
 
+  it('takes private files that were read as a taint, noted in the log once however often they are read', async () => {
+    const { guardian, approvals, entries } = setup(allowNotepad);
+    approvals.autoAnswer = 'declined';
+    const task = guardian.beginTask({ taskId: 'one', actor: 'queen' });
+
+    task.taintRead('project-files');
+    task.taintRead('project-files');
+
+    expect(task.tainted).toBe(true);
+    expect(task.tree.readSources).toEqual(['project-files']);
+    expect(entries().filter((entry) => entry.type === 'taint')).toHaveLength(1);
+    expect(await task.run(click, () => Promise.resolve('clicked'))).toMatchObject({
+      status: 'declined',
+      decision: { code: 'tainted' },
+    });
+    expect(approvals.asked).toHaveLength(1);
+  });
+
   it('keeps one task from tainting another', async () => {
     const { guardian } = setup(allowNotepad);
     const one = guardian.beginTask({ taskId: 'one', actor: 'queen' });
