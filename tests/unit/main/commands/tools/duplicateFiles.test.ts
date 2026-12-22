@@ -131,14 +131,31 @@ describe('a search for copies from the bar', () => {
     });
   });
 
-  it('asks which folder, with words that ask the same of it', async () => {
+  it('asks which folder, with words that ask the same of it, and says what can be searched', async () => {
     const w = world();
     const result = await run(w, 'remove all duplicate photos, keep the newest');
     const card = status(result.cards[0]);
     expect(card.title).toBe('Which folder should I look for copies in?');
+    expect(card.detail).toBe('I can look in Documents, Downloads, Pictures.');
     const downloads = card.actions?.find((action) => action.label === 'Downloads');
     if (downloads?.type !== 'command') throw new Error('no button');
     expect(matchOf(duplicateFilesCommand, downloads.text)?.slots).toEqual({
+      folder: 'downloads',
+      kinds: ['image'],
+      keep: 'newest',
+      scope: 'all',
+    });
+  });
+
+  it('includes the other folders with the same kinds and the same choice of the file that stays', async () => {
+    const w = world();
+    w.disk.file(at('new.jpg'), 'a picture!', NOW.getTime() - 86_400_000);
+    w.disk.file(at('Trip\\old.jpg'), 'a picture!', NOW.getTime() - 2 * 86_400_000);
+    const result = await run(w, 'find duplicate photos in downloads, keep the newest');
+    const card = status(result.cards[0]);
+    const include = card.actions?.find((action) => action.label === 'Include other folders');
+    if (include?.type !== 'command') throw new Error('no button');
+    expect(matchOf(duplicateFilesCommand, include.text)?.slots).toEqual({
       folder: 'downloads',
       kinds: ['image'],
       keep: 'newest',

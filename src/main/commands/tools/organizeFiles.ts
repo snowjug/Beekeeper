@@ -133,13 +133,14 @@ export function whichFolderCard(
   changes: Pick<FileChangesService, 'folders'>,
   title = 'Which folder should I sort?',
   ask: (name: string) => string = (name) => `organize my ${name}`,
+  detail = `I can sort ${changes.folders().join(', ')}.`,
 ) {
   return {
     ...statusCard(ctx, {
       tone: 'neutral',
       icon: 'app',
       title,
-      detail: `I can sort ${changes.folders().join(', ')}.`,
+      detail,
     }),
     actions: changes.folders().map((name) => ({
       type: 'command' as const,
