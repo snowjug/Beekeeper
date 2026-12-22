@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import {
@@ -124,6 +124,7 @@ import { registerDeveloperHandlers } from './hive/developer/handlers';
 import { createProjectReader } from './hive/developer/project';
 import { createDeveloperTools } from './hive/developer/tools';
 import { createPluginFiles } from './hive/plugins/files';
+import { registerPluginHandlers } from './hive/plugins/handlers';
 import { createPluginStore, emptyPins, parsePinsFile, type PinsFile } from './hive/plugins/store';
 import { createPluginTools } from './hive/plugins/tools';
 import { createWindowReader } from './hive/ui/reader';
@@ -1126,8 +1127,9 @@ export function bootstrap(mainDir: string): AppContext {
     parse: parsePinsFile,
     logger,
   });
+  const pluginsFolder = join(paths.userData, 'plugins');
   const pluginStore = createPluginStore({
-    files: createPluginFiles(join(paths.userData, 'plugins')),
+    files: createPluginFiles(pluginsFolder),
     pins: pluginPins,
     logger,
   });
@@ -1457,6 +1459,19 @@ export function bootstrap(mainDir: string): AppContext {
     reader: projectReader,
     settings,
     pickFolder: createFolderPicker(() => windows.get('settings')),
+    notSaved: NOT_SAVED,
+  });
+  registerPluginHandlers({
+    router,
+    store: pluginStore,
+    folder: pluginsFolder,
+    enabled: () => settings.get().ai.agentPlugins,
+    confirm: workflows.confirmInSettings,
+    saved: () => pluginPins.flush(),
+    openFolder: async () => {
+      await mkdir(pluginsFolder, { recursive: true });
+      return (await shell.openPath(pluginsFolder)) === '';
+    },
     notSaved: NOT_SAVED,
   });
   // The tray shows that a task is working the screen (GU-02), beside what the card of the task says, and has an item that stops it.

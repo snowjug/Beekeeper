@@ -1898,6 +1898,19 @@ checks on the real file system that a junction, a hidden file and a file with tw
    folder**, close Beekeeper and start it again: the folder is gone.
 7. Ask about a large project (tens of thousands of files): the search answers within a few seconds and says that there is more, and Esc stops it.
 
+### AG-17: Plug-ins of agent tools
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Unit tests cover the manifest, the pins, the question and the request with fakes; the window of Windows and the
+request on the internet are what only a person sees.
+
+1. **Let tasks use plug-ins** is off. Switch it on: a **Plug-ins folder** row appears. Press **Open folder**: File Explorer opens it. Make a folder `weather` in it with the `plugin.json` of
+   [docs/PLUGINS.md](PLUGINS.md), its host changed to a real public API that you may ask (`api.open-meteo.com` with a fixed address is enough), and press **Look again**: it says "Not approved yet".
+2. Press **Approve…**: a window of Windows opens over Settings with the whole manifest, page after page, each line of the file marked with `|`; Cancel is the default button and Esc cancels. Cancel: nothing changes.
+   Press **Approve…** again and go on to **Approve**: it says "Approved".
+3. Ask the bar `use the weather plug-in for London`: the question shows the whole address; say no once (nothing is sent), then yes: the answer is shown, and the card says it came from the site.
+4. Change one letter of the description in `plugin.json`, press **Look again**: "Changed since you approved it"; asking again says that there is no such tool. Approve it again.
+5. Ask again, and while the question waits press **Remove approval**: the request is not sent. Switch **Let tasks use plug-ins** off: a task has no plug-in tool.
+
 ## HiveDoctor
 
 The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its
@@ -3275,7 +3288,7 @@ start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask ev
     `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
     they hold with no full path of a file. Say `put my windows back`: both go back. While focus is on, ask `first tell me the time, then start focus for 1 minute`: the task says that focus is on already and the end does not move (`start focus for 1 minute`
     on its own is the bar's command, which starts focus again from now). Turn **Arrange my windows** off and ask for another arrangement: the task says that it cannot.
-20. A rule added while a task's focus is on. With `notepad` in the focus list and no rule for it, ask `first tell me the time, then start focus for 10 minutes` and allow it: Notepad is minimized. Then in Settings > Guardian add a rule
+21. A rule added while a task's focus is on. With `notepad` in the focus list and no rule for it, ask `first tell me the time, then start focus for 10 minutes` and allow it: Notepad is minimized. Then in Settings > Guardian add a rule
     for `notepad` set to Never touch, and open a new Notepad window: it stays where it is, for as long as you wait. Say `start focus for 10 minutes` on its own (your own command, which the rules are not for): Notepad is minimized again.
 
 ### UX-10: The dashboard
