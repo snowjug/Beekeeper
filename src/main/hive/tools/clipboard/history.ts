@@ -395,7 +395,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
         paused,
         count: policy.enabled ? items.length : 0,
         keepOnDisk: keeping,
-        diskProblem,
+        diskProblem: diskProblem || deps.storage?.lingering?.() === true,
         saveProblem: keeping && (loadFailed || deps.storage?.failed() === true),
       };
     },
