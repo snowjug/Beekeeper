@@ -98,6 +98,8 @@ function setup(
     memory?: QueenDeps['memory'];
     /** The workflows, as the app wires them. */
     workflows?: QueenDeps['workflows'];
+    /** The history of the tasks (AG-16), as the app wires it. */
+    activity?: QueenDeps['activity'];
     /** The families of tools that others bring. */
     families?: QueenDeps['families'];
   } = {},
@@ -177,6 +179,7 @@ function setup(
     ...(options.handlers === undefined ? {} : { handlers: options.handlers }),
     ...(options.memory === undefined ? {} : { memory: options.memory }),
     ...(options.workflows === undefined ? {} : { workflows: options.workflows }),
+    ...(options.activity === undefined ? {} : { activity: options.activity }),
     ...(options.families === undefined ? {} : { families: options.families }),
   });
   return {
@@ -3293,5 +3296,43 @@ describe('the workflows, as the Queen is given them', () => {
     if (!started.ok) throw new Error('the task did not start');
     await queen.manager.idle();
     expect(queen.manager.recordOf(started.view.id)).toBeNull();
+  });
+});
+
+// AG-16: the history of the tasks, as `app.ts` wires it into the Queen.
+describe('the history of the tasks, as the Queen is given it', () => {
+  const TASK = [
+    [call('calculate', { expression: '2+2' }, 'a'), done],
+    [text('It is 4.'), done],
+  ] as const;
+
+  it('is handed the last view of a task that is over, and of nothing else, when it is wired', async () => {
+    const recorded: string[] = [];
+    let asked = 0;
+    const { queen } = setup({
+      turns: [...TASK],
+      activity: {
+        recording: () => {
+          asked += 1;
+          return (view) => {
+            recorded.push(`${view.id}:${view.state}`);
+          };
+        },
+      },
+    });
+    const started = queen.port.start('calculate 2+2');
+    if (!started.ok) throw new Error('the task did not start');
+    expect(asked).toBe(1);
+    expect(recorded).toEqual([]);
+    await queen.manager.idle();
+    expect(recorded).toEqual([`${started.view.id}:succeeded`]);
+  });
+
+  it('keeps nothing when it is not wired', async () => {
+    const { queen } = setup({ turns: [...TASK] });
+    const started = queen.port.start('calculate 2+2');
+    if (!started.ok) throw new Error('the task did not start');
+    await queen.manager.idle();
+    expect(queen.manager.list()[0]).toMatchObject({ state: 'succeeded' });
   });
 });

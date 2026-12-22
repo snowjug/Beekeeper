@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **78** built, **25** with a foundation, **35** planned.
+**179 requirements** in 11 pillars: **41** shipped, **81** built, **24** with a foundation, **33** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -43,11 +43,11 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        6 |             6 |          5 |      17 |
 | HiveTools                    |          4 |        6 |             3 |          6 |      19 |
-| The Hive                     |          0 |       11 |             2 |          4 |      17 |
+| The Hive                     |          0 |       13 |             1 |          3 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **78** |        **25** |     **35** | **179** |
+| Desktop experience and UI/UX |         15 |        5 |             2 |          3 |      25 |
+| **All pillars**              |     **41** |   **81** |        **24** |     **33** | **179** |
 
 <!-- snapshot:end -->
 
@@ -218,8 +218,8 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | AG-12 | Shared task context                                                      |   🧪   | One typed context per task: each bee's answer is written to it and the Queen has a later bee read the ones she names. Bounded, in memory, gone with the task. Fakes only, never run on Windows.                      |
 | AG-13 | Agent-specific permissions                                               |   🧪   | Each bee has a role: only the tools of its kits, a risk ceiling, the permissions it needs, the internet or not. Guardian holds it to them for every step and logs refusals. Fakes only, never run on Windows.        |
 | AG-14 | Custom user-created agents                                               |   🔜   | A role, a prompt, a tool list, a permission set.                                                                                                                                                                     |
-| AG-15 | Live agent activity monitoring                                           |   🟡   | The task card lists the bees and tags each step with the bee that took it, as it happens. A view across tasks, with times and costs, is still to come.                                                               |
-| AG-16 | Agent performance and execution history                                  |   🔜   | Success rate, time and cost per agent.                                                                                                                                                                               |
+| AG-15 | Live agent activity monitoring                                           |   🧪   | The Hive page (Settings > Hive) shows the task that runs, live: the Queen and each bee as cells to choose for their steps, how each stands and what it used. Told 4 times a second at most; none of a private task.  |
+| AG-16 | Agent performance and execution history                                  |   🧪   | Per role, over the tasks of this session: how many, how well, how long, steps, tokens and cost (as Settings > AI counts them). Numbers only, in memory, newest 200, follows the history switch; cleared there.       |
 | AG-17 | Extensible plugin ecosystem                                              |   🔜   | Plug-in commands are on the 1.x roadmap; they become agent tools.                                                                                                                                                    |
 
 ### 9. HiveGuardian: privacy and security
@@ -275,7 +275,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | UX-08 | Expandable task progress panel             |   🧪   | The task card is compact (what was asked, what happens now, Pause and Cancel) and "Show steps" expands it into the timeline; the button says whether it is open for screen readers ([check](WINDOWS-VERIFICATION.md#ux-08-expandable-task-progress-panel)). |
 | UX-09 | Minimal, distraction-free assistant mode   |   ✅   | The bar appears on the hotkey and leaves on Esc or when it loses focus; a reduced-motion mode is built in.                                                                                                                                                  |
 | UX-10 | Full-screen dashboard when required        |   🔜   | Settings is a window today; the dashboard hosts the pages below.                                                                                                                                                                                            |
-| UX-11 | Interactive Hive agent visualization       |   🔜   | See AG-15.                                                                                                                                                                                                                                                  |
+| UX-11 | Interactive Hive agent visualization       |   🧪   | Settings > Hive: the Queen and each bee as the cells of a hive (buttons with a mark and words, reached by keyboard); choosing one shows only its steps. A bee at work pulses only when the system allows motion.                                            |
 | UX-12 | Memory management dashboard                |   🧪   | Built: Settings > Memory lists, edits (ME-10) and forgets (ME-11) what is remembered. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#ux-12-memory-management-dashboard)).                                                               |
 | UX-13 | Workflow creation and management interface |   🔜   | See LE-11.                                                                                                                                                                                                                                                  |
 | UX-14 | System health dashboard                    |   🔜   | See DO-01.                                                                                                                                                                                                                                                  |

@@ -206,7 +206,13 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
     const entries: HistoryEntry[] = ctx.history.list(query, limit);
     return { entries, total: ctx.history.list(undefined, 1000).length };
   });
-  router.handle('assistant:clearHistory', () => clearing(() => ctx.history.clear()));
+  // How the tasks went (numbers, no words) is history as well, and goes with it: after the history, which is the one that can be refused, so that a clear that says that nothing was deleted deleted none of it.
+  router.handle('assistant:clearHistory', () =>
+    clearing(() => {
+      const cleared = ctx.history.clear();
+      return cleared + ctx.hiveActivity.clear();
+    }),
+  );
   router.handle('assistant:recall', ({ offset }) => ctx.history.recall(offset));
   router.handle('assistant:timers', () => ctx.timers.list());
   router.handle('assistant:cancelTimer', ({ id }) => ctx.timers.cancel(id));

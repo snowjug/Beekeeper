@@ -8,7 +8,7 @@ import { failureForLog } from '@shared/failure';
 import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import type { EngineState } from '@shared/hive/drive';
 import { wantsAction } from '@shared/hive/intent';
-import { isTaskFinished } from '@shared/hive/task';
+import { isTaskFinished, type TaskView } from '@shared/hive/task';
 import {
   BUILTIN_ROLES,
   mayRunBeside,
@@ -124,6 +124,13 @@ export interface QueenDeps {
     enabled: () => boolean;
     digestOf: (workflow: Workflow) => string;
     recording?: () => ((run: RunInput) => void) | null;
+  };
+  /**
+   * The history of the tasks (AG-16), when it is wired: `recording` is asked when a task is admitted and gives what is handed the last view of the task when it is over, or nothing when the task
+   * is not to be kept (see `TaskManagerDeps.activity`).
+   */
+  activity?: {
+    recording: () => ((view: TaskView) => void) | null;
   };
   isPrivate: () => boolean;
   logger: Logger;
@@ -433,6 +440,7 @@ export function createQueen(deps: QueenDeps): Queen {
     isPrivate: deps.isPrivate,
     ...(deps.memory === undefined ? {} : { memory: deps.memory }),
     ...(agents === undefined ? {} : { agents }),
+    ...(deps.activity === undefined ? {} : { activity: deps.activity }),
     ...(deps.workflows === undefined
       ? {}
       : {

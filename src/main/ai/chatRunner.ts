@@ -13,7 +13,7 @@ import { AiError, describeFailure, failureMessage } from './errors';
 import { streamWithFallback, type RunEvent } from './fallback';
 import type { Registry } from './registry';
 import { routeModels, type ReasoningMode, type RouteResult } from './router';
-import type { UsageMeter } from './usageMeter';
+import type { CountedUsage, UsageMeter } from './usageMeter';
 
 export interface RunOptions {
   /** What the task cannot do without, such as looking at a picture. */
@@ -22,13 +22,24 @@ export interface RunOptions {
   mode?: ReasoningMode;
 }
 
+/** What a run may be asked to tell on the way. */
+export interface RunHooks {
+  /** What each provider that was asked was counted for, as the meter wrote it (tokens and cost): told as it is counted, one call for each provider. */
+  counted?: (counted: CountedUsage) => void;
+}
+
 export interface ChatRunner {
   /** True when some model could answer now (a spending limit is only found out when asking). */
   isAvailable(options?: RunOptions): boolean;
   /** The model that would be asked first, or an empty string when there is none. */
   firstModel(options?: RunOptions): string;
   /** Streams the run. Throws an `AiError`; the first of its events names the provider. */
-  run(request: ChatRequest, signal: AbortSignal, options?: RunOptions): AsyncGenerator<RunEvent>;
+  run(
+    request: ChatRequest,
+    signal: AbortSignal,
+    options?: RunOptions,
+    hooks?: RunHooks,
+  ): AsyncGenerator<RunEvent>;
   /**
    * Asks one provider a tiny question, to see that its address, model and key work. Never throws. It is
    * not counted and not held back by the spending limit: the user asked for it, and it costs a few tokens.
@@ -76,11 +87,11 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
       return routed.ok ? (routed.providers[0]?.model ?? '') : '';
     },
 
-    async *run(request, signal, options) {
+    async *run(request, signal, options, hooks) {
       const routed = route(options);
       if (!routed.ok) throw new AiError('no-provider', routed.message);
       // Every run is let in, provider by provider, against what is spent and what the runs in flight have promised.
-      const tally = deps.meter.tally(request);
+      const tally = deps.meter.tally(request, hooks?.counted);
       yield* tally.observe(
         streamWithFallback(routed.providers, request, signal, {
           open: (info) => deps.registry.open(info),

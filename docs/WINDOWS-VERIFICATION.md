@@ -1543,6 +1543,33 @@ Guardian on its default level "Ask every time". A quick model must be switched o
 5. Open the audit log: a step that the Guardian Bee said no to is written as a refusal with the code `vetoed-injected`, `vetoed-not-asked` or `vetoed-unsafe`, and none of the words
    of its model. Choose "Off" and repeat step 1: no moment is added, and nothing is asked of any model but the planner.
 
+### AG-15, AG-16, UX-11: Settings > Hive shows what the bees are doing, and how the tasks of this session went
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. Settings > Privacy > **Save conversation history** on (it is by default).
+Open Settings > Hive (between Workflows and Privacy) and keep it open beside the assistant bar.
+
+1. The page says "No task is running" and, under **How tasks went**, "Nothing recorded yet". Ask `look up the weather in Paris and the time in Tokyo, and tell me which is warmer`
+   (or any request that the Queen hands to bees). While it runs, the page shows the task: its request, how it stands, the **Queen** and each bee as a cell (a button with a mark, its name, how it stands
+   in words and how many steps it took), and the steps with when each came (+4s) and the name of the bee that took it. Tab reaches **All agents**, the Queen and each bee in turn; Enter or Space on a bee
+   shows only its steps and the cell is marked as pressed; on **All agents** it shows them all again, and the keyboard focus stays on the button that you pressed. A screen reader (Narrator) says each cell
+   with how it stands ("Scout Bee: Working, 1 step"), and says how the whole task stands ("The task is done") when that changes, and nothing for each step.
+2. Settings > Accessibility (Windows) > Visual effects > Animation effects off: the dot of a bee that works no longer pulses (a still dot), and nothing else on the page moves. Switch it on again.
+3. When the task is over, **How tasks went** has a table with a row for the **Queen** ("1 task", how many went well, how long it took, steps, tokens, an estimated cost) and for each kind of bee that took a
+   part ("1 part"), and the task under **Recent tasks**, with how it ended and how long it took. Compare the tokens and the cost with Settings > AI > Spending (for a model that you gave a price): the
+   numbers of the Queen and of the bees together are the ones that the month has gone up by (a check that **Guardian Bee** made of a step is in the month and not in a task).
+4. Ask for two more tasks, and one that you stop (Esc twice, or **Cancel** on the card): the table counts them, the share that went well changes, and the stopped one is not counted as one that went well.
+   Choose another task in the list **Tasks** of **Right now**: its bees and steps are shown. The page keeps the one that you chose when another starts.
+5. Switch **Save conversation history** off: a notice says that the record is off; run a task: it shows right now, and when it is over it is not added to the table. Switch it on again and run one: it is.
+6. Press **Clear the record** (and **Yes, clear it**): the table and the list are gone, the tasks that ended under **Right now** are gone too (a task that still runs stays), and "Nothing recorded yet" is
+   back. Run a task, then press **Clear history** in Settings > Privacy: the text of the row says that it deletes the saved conversations "and how 1 task went", and after it the table of the Hive is empty
+   and so are the tasks that ended under **Right now**.
+7. Start a private session (the lock button of the bar, or Settings > Guardian > **Private session**) and run a task with the Hive page open: a notice says that a private session is on and nothing is
+   kept, and the task is shown as "A private task" with how it stands, with no request, no bees and no steps. When the session ends, the task is not in the table and not under **Right now**. Then start a
+   task that hands parts to bees, switch the private session on while it runs, and let it hand over another part: the page shows it as "A private task" from then on, and it is not kept when it ends.
+8. Ask a task a question that makes it ask you one (`open a file for me`, with a name that it has to ask for): under **Right now** the step says "Asked you a question" and not the question, which the card
+   in the bar has. Close Settings and open it again while a task runs: the page shows the task at once. Quit Beekeeper and start it again: the table is empty (it is kept in memory only; there is no file in
+   `%APPDATA%\Beekeeper` for it).
+
 ## HiveDoctor
 
 The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its

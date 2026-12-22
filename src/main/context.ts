@@ -6,6 +6,7 @@ import type { SpeechActivity } from './assistant/speechActivity';
 import type { CircleWindowController } from './circle/windowController';
 import type { WakeWordController } from './wake/controller';
 import type { AuditLog } from './guardian/audit';
+import type { HiveActivity } from './hive/monitor/activity';
 import type { EmergencyStop } from './guardian/stop';
 import type { ConfirmationServiceImpl } from './services/confirmation';
 import type { HistoryServiceImpl } from './services/history';
@@ -46,6 +47,8 @@ export interface AppContext {
   trayState: TrayStateMachine;
   hotkeys: HotkeyManager;
   history: HistoryServiceImpl;
+  /** How the tasks of the Queen went (AG-16), kept for the session; "Clear history" forgets it with the history. */
+  hiveActivity: Pick<HiveActivity, 'clear' | 'kept'>;
   notes: NotesService;
   timers: TimersServiceImpl;
   confirmations: ConfirmationServiceImpl;
