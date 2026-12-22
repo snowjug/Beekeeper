@@ -51,6 +51,9 @@ import { thinkingFor } from './mode';
 /** Changes of mind one task takes in all; past this the user is better off starting again. */
 const MAX_AMENDMENTS = 20;
 const DEFAULT_KEEP = 10;
+/** What the card says when a bee of the user that was at work in the task was changed or taken away (see `revokeBees`). */
+const BEES_CHANGED =
+  'A bee of your own that was at work in this task was changed or taken away, so the task was stopped.';
 const SHOWN_CHARS = 80;
 /**
  * The most characters of the arguments of a call that are kept for the draft of a workflow. A step of a workflow holds at most twenty texts of 2,000 characters, so a call with more is not one that
@@ -481,6 +484,23 @@ export class TaskManager {
     this.tick(run);
     if (action === 'resume') this.wake(run, true);
     this.emit(run);
+    return true;
+  }
+
+  /**
+   * Stops the task that runs when a bee of the user that is at work in it was changed or taken away (AG-14): a bee is not changed while it works, for what it was given (its tools, its words,
+   * its steps) was taken when it began and a change of the settings does not reach it. The card says why. False when nothing was stopped: no task, or no bee at work that is one of these.
+   */
+  revokeBees(ids: ReadonlySet<string>): boolean {
+    const run = this.active;
+    if (run === null || run.task.signal.aborted) return false;
+    const works = (run.view.agents ?? []).some(
+      (agent) => agent.state === 'working' && ids.has(agent.role),
+    );
+    if (!works) return false;
+    run.view.notice = BEES_CHANGED;
+    this.emit(run);
+    run.task.cancel('ui');
     return true;
   }
 

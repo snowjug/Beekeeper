@@ -45,11 +45,13 @@ function holdingWords(status: ClipboardStatus | null, on: boolean): string {
   if (!on) return 'The history is off. Nothing is being recorded.';
   if (status === null) return 'Looking at the history...';
   if (status.paused) return 'A private session is on, so nothing is being recorded or shown.';
-  return status.count === 0
-    ? 'Nothing is kept yet. What you copy from now on is kept here.'
-    : status.keepOnDisk
-      ? `${pluralize(status.count, 'item')} kept on this PC, sealed on its disk.`
-      : `${pluralize(status.count, 'item')} kept in memory on this PC.`;
+  if (status.count === 0) return 'Nothing is kept yet. What you copy from now on is kept here.';
+  const items = pluralize(status.count, 'item');
+  if (!status.keepOnDisk) return `${items} kept in memory on this PC.`;
+  // A list that could not be written is not on the disk, whatever the switch says.
+  return status.saveProblem
+    ? `${items} kept in memory on this PC, not on its disk yet.`
+    : `${items} kept on this PC, sealed on its disk.`;
 }
 
 /** Settings > Tools > Clipboard history (TO-04): the switch, what it holds, and forgetting all of it. */
@@ -86,7 +88,7 @@ export function ClipboardGroup() {
         label="Remember what I copy"
         description={
           'Keeps the text you copied lately, so you can find it again and put it back on the clipboard with a few words in the bar ("show my clipboard history", "copy number 2 again"). ' +
-          `It keeps up to ${String(CLIPBOARD_LIMITS.items)} items for a day, in memory, and forgets them when you turn this off or close Beekeeper (unless you ask below for them to be kept). ` +
+          `It keeps up to ${String(CLIPBOARD_LIMITS.items)} items for a day (and up to ${String(CLIPBOARD_LIMITS.pinned)} pinned items for a week), in memory, and forgets them when you turn this off or close Beekeeper (unless you ask below for them to be kept). ` +
           'It never keeps what looks like a password, a key or a card number, what a password manager copied, or what comes from a program that your Guardian rules keep it away from. It all stays on this PC.'
         }
         checked={tools.clipboardHistory}

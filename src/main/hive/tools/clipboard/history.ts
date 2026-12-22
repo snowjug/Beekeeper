@@ -96,6 +96,10 @@ export type Failure =
   HistoryRefusal | 'stale' | 'not-found' | 'too-many-pinned' | 'failed' | 'stopped';
 export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: Failure };
 
+/** What deleting one item came to: `onDisk` is false when the file on the disk could not be written without it, so that it would be there again at the next start. */
+export type Removal =
+  { ok: true; value: ClipboardEntry; onDisk: boolean } | { ok: false; reason: Failure };
+
 export interface ClipboardHistory {
   /** Why the history cannot be looked at now, or null. */
   unavailable(): 'off' | 'private' | null;
@@ -105,8 +109,8 @@ export interface ClipboardHistory {
   /** Puts an item on the clipboard again. */
   recopy(ref: ItemRef, signal: AbortSignal): Promise<Outcome<ClipboardEntry>>;
   pin(ref: ItemRef, pinned: boolean): Outcome<ClipboardEntry>;
-  /** What the user kept is theirs to delete: read-only mode does not hold it back (it is a deletion of what Beekeeper kept, not a step on the PC). */
-  remove(ref: ItemRef): Outcome<ClipboardEntry>;
+  /** What the user kept is theirs to delete: read-only mode does not hold it back (it is a deletion of what Beekeeper kept, not a step on the PC). It waits for the file on the disk to be written without the item. */
+  remove(ref: ItemRef): Promise<Removal>;
   clear(): Promise<ClipboardClearResult>;
   /** Looks at the clipboard once: what the timer does. */
   poll(): Promise<void>;
@@ -138,8 +142,21 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
 
   const recording = (): boolean => deps.policy().enabled && !deps.isPrivate();
 
+  const persisting = (): boolean => {
+    const policy = deps.policy();
+    // What is switched off is not kept anywhere, whatever the setting for the disk says.
+    return policy.enabled && policy.keepOnDisk;
+  };
+
   const persist = (): void => {
-    if (deps.policy().keepOnDisk) deps.storage?.save(items);
+    if (persisting()) deps.storage?.save(items);
+  };
+
+  /** Writes what is kept and says whether it reached the disk: it did when there is no disk to reach. */
+  const persisted = (): Promise<boolean> => {
+    if (!persisting() || deps.storage === undefined) return Promise.resolve(true);
+    deps.storage.save(items);
+    return deps.storage.flush();
   };
 
   const prune = (): void => {
@@ -343,11 +360,17 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       const found = resolve(ref);
       if (typeof found === 'string') return fail(found);
       if (signal.aborted) return fail('stopped');
+      const ticket = generation;
       try {
         await deps.text.write(found.item.text);
       } catch (error) {
         logger.warn('The clipboard history could not put an item back', failureForLog(error));
         return fail('failed');
+      }
+      if (signal.aborted) return fail('stopped');
+      // The history may have been cleared, switched off or made private, or the item deleted, while the clipboard was being written: the text is on the clipboard all the same, and nothing is put back into what was forgotten.
+      if (ticket !== generation || !items.some((entry) => entry.id === found.item.id)) {
+        return { ok: true, value: entryOf(found.item, found.number) };
       }
       // The copy of the moment again: it comes to the front.
       const added = addItem(items, {
@@ -374,20 +397,25 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       return { ok: true, value: entryOf(updated, found.number) };
     },
 
-    remove(ref) {
+    async remove(ref) {
       const refusal = refusalToRead();
       if (refusal !== null) return fail(refusal);
       const found = resolve(ref);
       if (typeof found === 'string') return fail(found);
       items = removeItem(items, found.item.id);
-      persist();
-      return { ok: true, value: entryOf(found.item, found.number) };
+      // The person is told when the file could not be written without the item: it would be there again at the next start.
+      const onDisk = await persisted();
+      return { ok: true, value: entryOf(found.item, found.number), onDisk };
     },
 
     async clear() {
       const cleared = items.length;
+      // What is under way (a look that is reading the clipboard, what is being read from the disk) is dropped, and the clipboard as it stands is where the history begins again: what is on it is what was cleared.
+      generation += 1;
       items = [];
       shown = null;
+      baseline = true;
+      loading = null;
       const diskCleared = await erase();
       return { cleared, diskCleared };
     },
@@ -399,6 +427,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       const isPrivate = deps.isPrivate();
       const enabled = policy.enabled;
       const keeping = enabled && policy.keepOnDisk;
+      const first = !started;
       const becameEnabled = enabled && !wasEnabled;
       const becameDisabled = !enabled && (wasEnabled || !started);
       const privateChanged = isPrivate !== wasPrivate;
@@ -442,6 +471,8 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
         loadFailed = false;
         void erase();
       }
+      // A run that was stopped before it could remove the files that it was told to stop keeping (or that could not) left them behind: the first look at the settings removes them, and says so when they stay.
+      if (first && !keeping) void erase();
       if (startedKeeping && !becameEnabled) deps.storage?.save(items);
     },
 

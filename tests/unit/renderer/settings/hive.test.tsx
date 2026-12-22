@@ -652,6 +652,58 @@ describe('how the tasks of this session went', () => {
     h.stop();
   });
 
+  it('names a bee of the user as the cards do, from its settings, and a bee that is gone as one that was removed', async () => {
+    const custom = (id: string): TaskHistoryRecord[] =>
+      [
+        recordOf(
+          finishedView(`task-${id}`, {
+            agents: [
+              {
+                id: `${id}-1`,
+                role: id,
+                name: 'Standup (custom bee)',
+                state: 'done',
+                startedAt: 1_500,
+                endedAt: 4_500,
+                steps: 1,
+                usage: usage({ requests: 1, inputTokens: 100, outputTokens: 20, costUsd: 0.001 }),
+              },
+            ],
+          }),
+        ),
+      ].flatMap((record) => (record === null ? [] : [record]));
+    const h = await startController({
+      section: 'hive',
+      view: makeView((view) => {
+        view.ai.agentEnabled = true;
+        view.ai.customBees = [
+          {
+            id: 'bk3j9x',
+            name: 'Standup',
+            purpose: 'Writes my standup.',
+            prompt: '',
+            kits: ['calc'],
+            maxSteps: 4,
+            enabled: true,
+          },
+        ];
+      }),
+      handlers: {
+        'hive:activity': () => snap({ recent: [...custom('bk3j9x'), ...custom('bk3j9y')] }),
+      },
+    });
+    renderWithController(<HiveSection />, h.controller);
+
+    const table = await screen.findByRole('table', {
+      name: 'How each part did over the tasks of this session',
+    });
+    const names = within(table)
+      .getAllByRole('rowheader')
+      .map((cell) => cell.textContent);
+    expect(names).toEqual(['Queen', 'Standup (custom bee)', 'A bee that was removed']);
+    h.stop();
+  });
+
   it('shows a dash for what cannot be told of a role that took nothing', async () => {
     const none: RoleStats = {
       role: 'scout',

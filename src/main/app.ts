@@ -10,7 +10,6 @@ import {
   ClipboardItem,
   nativeTheme,
   net,
-  Notification,
   powerMonitor,
   safeStorage,
   screen,
@@ -19,6 +18,7 @@ import {
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
+import { changedBees } from '@shared/hive/agents/custom';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
 import { isTaskFinished, isTaskStatusActive } from '@shared/hive/task';
@@ -92,14 +92,18 @@ import {
   workspaceStoreOver,
 } from './hive/tools/workspaces/store';
 import type { WorkspacesFile } from '@shared/hive/tools/workspaces/model';
+import type { FocusView } from '@shared/hive/tools/focus/ipc';
 import { createSealedStorage } from './hive/tools/clipboard/sealed';
 import { createHiveTools } from './hive/tools/compose';
+import { focusView } from './hive/tools/focus/handlers';
+import { focusStop } from './hive/tools/focus/stop';
 import { createWebTools } from './hive/web/tools';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
 import { initLogging } from './logging';
+import { createElectronNotifier } from './notifier.electron';
 import { createMemory } from './memory/compose';
 import { createMemoryCipher } from './memory/cipher';
 import { memoryFilter } from './memory/consent';
@@ -228,6 +232,8 @@ export function bootstrap(mainDir: string): AppContext {
   const { stop } = guardianCore;
   // Off at every start: a private session lives in memory only.
   const privateSession = new PrivateSession();
+  // Every notice of the PC is made through this one (and holds back, while focus mode is on, the ones that arrive by themselves).
+  const notifier = createElectronNotifier(logger);
 
   // ---- configuration --------------------------------------------------------------------------
   const dotenv = loadDotEnvFiles([
@@ -271,6 +277,9 @@ export function bootstrap(mainDir: string): AppContext {
   });
   // The window in front is noted right before the bar is shown, for "this window" (the everyday tools set this once they are made, below).
   let noteForeground: () => void = () => undefined;
+  // Where focus mode stands and the way to end it, for the tray (the everyday tools set these once they are made, below).
+  let focusNow: () => FocusView = () => ({ active: false });
+  let endFocus: () => void = () => undefined;
   const assistant = new AssistantController({
     windows,
     logger,
@@ -530,9 +539,8 @@ export function bootstrap(mainDir: string): AppContext {
       return hadBar || hadGlow;
     },
     notify: ({ title, message }) => {
-      if (Notification.isSupported()) {
-        new Notification({ title, body: message ?? '', silent: true }).show();
-      }
+      // What the person just did with Circle to Search answers itself.
+      notifier.notify({ title, body: message ?? '', kind: 'own' });
     },
     cancelOnBlur: !e2e,
   });
@@ -572,7 +580,7 @@ export function bootstrap(mainDir: string): AppContext {
     memory: memory.assistant,
     // What a stop could not undo (a picture that is still on the disk) is told in a notice when Esc has closed the bar.
     notify: ({ title, body }) => {
-      if (Notification.isSupported()) new Notification({ title, body, silent: true }).show();
+      notifier.notify({ title, body, kind: 'essential' });
     },
     newId: randomUUID,
   });
@@ -630,9 +638,13 @@ export function bootstrap(mainDir: string): AppContext {
       : 'Updates are disabled in development builds.',
     autoUpdate: () => settings.get().updates.autoUpdate,
     logger,
-    onState: (state) => {
+    onState: (state, { requested }) => {
       windows.broadcast('updates:state', state);
-      if (state.status === 'ready') {
+      // The answer to "check for updates" is the person's own and is shown as always. A download that the schedule made arrives by itself, and focus mode holds it back (Settings still says that the update is ready).
+      if (
+        state.status === 'ready' &&
+        notifier.admit(requested ? 'own' : 'informational') === 'shown'
+      ) {
         windows.send('assistant', 'toast:show', {
           title: 'Update ready',
           message: `Beekeeper ${state.version ?? ''} is downloaded.`.replace('  ', ' '),
@@ -660,6 +672,7 @@ export function bootstrap(mainDir: string): AppContext {
     assistantHotkey: () => settings.get().hotkeys.assistant,
     startWithWindows: () => settings.get().general.startWithWindows,
     wakePhrase: () => settings.get().voice.wakePhrase,
+    focus: () => focusNow(),
     actions: {
       toggleAssistant: () => assistant.toggle('tray'),
       openCircle: () => startCircle('tray'),
@@ -669,11 +682,12 @@ export function bootstrap(mainDir: string): AppContext {
       openTimers: () => assistant.show({ listen: false, source: 'tray', view: 'timers' }),
       openSettings: () => openers.openSettings(),
       setStartWithWindows: (enabled) => settings.update({ general: { startWithWindows: enabled } }),
+      endFocus: () => endFocus(),
       checkForUpdates: () => {
         void updates.check(true).then((state) => {
           const message = updateNotification(state);
-          if (message && Notification.isSupported())
-            new Notification({ ...message, silent: true }).show();
+          // The answer to the click of the person.
+          if (message) notifier.notify({ ...message, kind: 'own' });
         });
       },
       quit,
@@ -970,9 +984,24 @@ export function bootstrap(mainDir: string): AppContext {
       newId: randomUUID,
       logger,
     },
+    // Focus mode (Settings > Tools, off until the user turns it on): a time that ends by itself, during which the notices that arrive by themselves are held back by the notifier, and the windows of the programs
+    // that were named are kept minimized (through the arranging of windows above). It keeps nothing on the disk.
+    focus: { notifier, isPrivate: () => privateSession.isOn(), logger },
   });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();
+  const focus = hiveTools.services.focus;
+  if (focus !== undefined) {
+    focusNow = () => focusView(focus.status());
+    endFocus = () => void focus.end('user');
+    // Focus began, was extended, changed what it keeps out of the way or ended: the chip of the bar and the page of Settings are told (a window that is not there fetches it when it is shown), and the tray says when it ends.
+    focus.onChange((status) => {
+      windows.broadcast('focus:changed', focusView(status));
+      tray.refresh();
+    });
+    // A stop ends the keeping of the windows out of the way, and the rest of focus goes on; Esc, which closes the bar, is not a stop of it.
+    stop.register(focusStop(focus));
+  }
   privateSession.onChange((on) => {
     if (!on) hiveTools.endPrivateSession();
   });
@@ -1058,11 +1087,14 @@ export function bootstrap(mainDir: string): AppContext {
     manager: queen.manager,
     send: (view) => windows.send('assistant', 'hive:task', view),
     isBarVisible: () => assistant.isVisible(),
-    notify: ({ title, body }) => {
-      if (!Notification.isSupported()) return;
-      const notification = new Notification({ title, body, silent: true });
-      notification.on('click', () => assistant.show({ listen: false, source: 'api' }));
-      notification.show();
+    // A question that a task waits on is essential. The end of a task is what the person asked for, so it is never held back by focus mode: its answer would be lost.
+    notify: ({ title, body, question }) => {
+      notifier.notify({
+        title,
+        body,
+        kind: question === true ? 'essential' : 'own',
+        onClick: () => assistant.show({ listen: false, source: 'api' }),
+      });
     },
   });
   registerCircleHandlers(router, { service: circleService, controller: circle, windows });
@@ -1083,6 +1115,7 @@ export function bootstrap(mainDir: string): AppContext {
     ocr,
     netFetch,
     captureScreen: captureWithoutOverlays,
+    notifier,
   });
 
   // ---- tray first (spec 7: cold start to tray ready < 2.5 s) -----------------------------------------
@@ -1105,6 +1138,10 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
     // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch.
     if (next.memory.learn !== previous.memory.learn) learned.modeChanged();
+    // A bee that the user made is not changed while it works (AG-14): a task that has one of the bees that were changed, or taken away, at work is stopped (the settings do not reach a bee that has begun).
+    if (JSON.stringify(next.ai.customBees) !== JSON.stringify(previous.ai.customBees)) {
+      queen?.manager.revokeBees(changedBees(previous.ai.customBees, next.ai.customBees));
+    }
     // And for the record of how the tasks went (AG-16), which follows "Save conversation history".
     if (next.privacy.saveHistory !== previous.privacy.saveHistory) {
       hiveActivity.modeChanged();
@@ -1170,11 +1207,13 @@ export function bootstrap(mainDir: string): AppContext {
   timers.onFire((record, info) => {
     const title =
       record.type === 'timer' ? "Time's up" : record.type === 'alarm' ? 'Alarm' : 'Reminder';
-    if (Notification.isSupported()) {
-      const notification = new Notification({ title, body: record.label, silent: true });
-      notification.on('click', () => assistant.show({ listen: false, source: 'api' }));
-      notification.show();
-    }
+    // What the person set to be told: it is never held back.
+    notifier.notify({
+      title,
+      body: record.label,
+      kind: 'own',
+      onClick: () => assistant.show({ listen: false, source: 'api' }),
+    });
     assistant.show({ listen: false, source: 'api' });
     windows.send('assistant', 'assistant:timerFired', { timer: record, missed: info.missed });
   });

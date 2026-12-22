@@ -157,7 +157,11 @@ export function listCards(ctx: RunContext, listing: Listing): Card[] {
     sensitive: true,
     actions,
   };
-  const more = matches > entries.length ? ` Showing the newest ${String(entries.length)}.` : '';
+  const more = matches > entries.length ? ` Showing the first ${String(entries.length)}.` : '';
+  // The list shows the pinned items first, whatever their age: "newest first" is said only of a list that has none.
+  const order = entries.some((entry) => entry.pinned)
+    ? 'pinned first, then the newest'
+    : 'newest first';
   return [
     statusCard(ctx, {
       tone: 'success',
@@ -165,7 +169,7 @@ export function listCards(ctx: RunContext, listing: Listing): Card[] {
       title: searching
         ? `${plural(matches, 'copy holds', 'copies hold')} those words`
         : 'Your clipboard history',
-      detail: `${plural(searching ? matches : total, 'item', 'items')}, newest first.${more}`,
+      detail: `${plural(searching ? matches : total, 'item', 'items')}, ${order}.${more}`,
     }),
     list,
   ];
@@ -191,7 +195,21 @@ export function changeCard(ctx: RunContext, change: EntryChange, entry: Clipboar
     tone: 'success',
     icon: change === 'deleted' ? 'trash' : change === 'copied' ? 'copy' : 'check',
     title: CHANGE_TITLES[change],
-    detail: aboutEntry(entry),
+    // What a pin is for is said where it is made: a pinned item is kept for a week, and the others for a day.
+    detail:
+      change === 'pinned'
+        ? `${aboutEntry(entry)} Pinned items are kept for a week, the others for a day.`
+        : aboutEntry(entry),
+  });
+}
+
+/** An item that is gone from the list while the file on the disk could not be written without it: it may be there again when Beekeeper starts. */
+export function deletedNotFromDiskCard(ctx: RunContext, entry: ClipboardEntry): Card {
+  return statusCard(ctx, {
+    tone: 'warning',
+    icon: 'warning',
+    title: 'Deleted from the list, but not from the disk',
+    detail: `${aboutEntry(entry)} The file that Beekeeper keeps on the disk could not be written, so the item may be there again when Beekeeper starts. Clearing the history removes the file.`,
   });
 }
 

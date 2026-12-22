@@ -59,7 +59,7 @@ function forgettingToo<T>(forget: () => void, take: () => T): T {
 
 /**
  * Whether a change is of what restricts what Beekeeper may keep or do: the memory, the workflows, the doctor (it records and watches the PC), the everyday tools (the clipboard history keeps what the
- * user copies), Guardian, the privacy settings and "keep questions on this PC". A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow, a
+ * user copies), Guardian, the privacy settings, "keep questions on this PC" and the bees that the user made (one that is turned off, or has tools taken away, must not come back with them). A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow, a
  * history or a watch of the PC that comes back on.
  */
 function restricts(patch: SettingsPatch): boolean {
@@ -70,7 +70,8 @@ function restricts(patch: SettingsPatch): boolean {
     patch.tools !== undefined ||
     patch.guardian !== undefined ||
     patch.privacy !== undefined ||
-    patch.ai?.localOnly !== undefined
+    patch.ai?.localOnly !== undefined ||
+    patch.ai?.customBees !== undefined
   );
 }
 

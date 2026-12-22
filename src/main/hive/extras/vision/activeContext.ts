@@ -11,7 +11,6 @@
  * (`Hint.text`), so that a turn after the user took it back carries none; a request that is on its way when that happens is not taken back.
  */
 import type { WindowInfo } from '@shared/hive/drive';
-import { APP_ALIASES } from '../../../system/appAliases';
 import type { WindowProbe } from '../../drive/windows';
 
 export const ACTIVE_CONTEXT = {
@@ -20,18 +19,6 @@ export const ACTIVE_CONTEXT = {
   /** How long Windows is waited for when the window is looked at again. Best effort: a call of Windows that blocks is not ended by a timer. */
   deadlineMs: 1_000,
 } as const;
-
-/** The files of the programs that Beekeeper knows (the name of the process and `.exe`), and what each is called. */
-const NAMES: ReadonlyMap<string, string> = new Map(
-  APP_ALIASES.flatMap((alias) =>
-    (alias.processes ?? []).map((image) => [`${image}.exe`, alias.display] as const),
-  ),
-);
-
-/** The name of the program that a file runs, when it is in the list; null otherwise, whatever the file is called. The whole file has to be one of the list: a name that only holds one is no program of it. */
-export function programName(file: string | null): string | null {
-  return file === null ? null : (NAMES.get(file.toLowerCase()) ?? null);
-}
 
 /** What the planner is given for one task. */
 export interface Hint {
@@ -52,6 +39,11 @@ export interface ActiveContextDeps {
   isPrivate: () => boolean;
   /** Whether a window may be looked at: the programs and titles that the user listed, and the ones that Beekeeper never looks at. */
   mayLookAt: (window: WindowInfo) => boolean;
+  /**
+   * The name of the program that a file runs, from a fixed list, or null (`programName` of `system/programNames`): the only words about a program that are ever told, so that nothing that came from the PC
+   * reaches a model.
+   */
+  programName: (file: string | null) => string | null;
   /** `foregroundNow` is the read that does not wait; a probe without it notes nothing. */
   probe: {
     foregroundNow?: WindowProbe['foregroundNow'];
@@ -134,7 +126,7 @@ export function createActiveContext(deps: ActiveContextDeps): ActiveContext {
         if (signal.aborted || !allowed()) return null;
         const kept = noted;
         if (kept === null || deps.now() - kept.at > ACTIVE_CONTEXT.lifetimeMs) return null;
-        const name = programName(kept.app);
+        const name = deps.programName(kept.app);
         if (name === null) return null;
         const epoch = turned;
         const listed = await within(deps.probe.visible(signal), signal, ACTIVE_CONTEXT.deadlineMs);

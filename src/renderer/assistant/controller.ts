@@ -188,6 +188,8 @@ export class AssistantController {
   private stopEpoch = 0;
   /** Counts the stops that the main process sent to the bar (Esc, "stop", the key that stops the speech): see `submit`. */
   private stopSignals = 0;
+  /** Counts the changes of focus mode that main told: an answer to a question that was asked before one is older than it, and is not put over it. */
+  private focusTold = 0;
   /** Where the voice loop stood once the latest of those stops had been put into it: see `endOlder`. */
   private loopAtStop = 0;
   /** How many requests wait for the main process to answer them: the words of an answer that is made can come before it. */
@@ -235,6 +237,10 @@ export class AssistantController {
       bridge.on('guardian:state', (state) =>
         this.store.getState().setPrivateSession(state.privateSession),
       ),
+      bridge.on('focus:changed', (view) => {
+        this.focusTold += 1;
+        this.store.getState().setFocus(view);
+      }),
       bridge.on('guardian:approval', ({ card }) => this.onApproval(card)),
       bridge.on('theme:changed', ({ theme }) => this.applyTheme(theme)),
       bridge.on('assistant:historyChanged', () => this.onHistoryChanged()),
@@ -262,14 +268,18 @@ export class AssistantController {
       ),
     ];
 
-    const [settings, info, guardian] = await Promise.all([
+    const focusAsked = this.focusTold;
+    const [settings, info, guardian, focus] = await Promise.all([
       bridge.invoke('settings:get'),
       bridge.invoke('app:info'),
       // The bar works without it: a private session just shows as off.
       bridge.invoke('guardian:status').catch(() => null),
+      // And without this: the chip of focus mode is just not there.
+      bridge.invoke('focus:status').catch(() => null),
     ]);
     this.store.getState().setSettings(settings);
     if (guardian !== null) this.store.getState().setPrivateSession(guardian.privateSession);
+    if (focus !== null && focusAsked === this.focusTold) this.store.getState().setFocus(focus);
     this.applyTheme(info.theme);
     // The main process counts what a stop interrupts: it is told when the bar starts speaking and when it ends.
     const offSpeaking = this.store.subscribe((state, previous) => {
@@ -304,6 +314,8 @@ export class AssistantController {
     const epoch = this.hideEpoch;
     // This showing's own: a newer showing, or the bar going away, takes the page of the saved requests from it (`resetStore`), and what it was to open is not for what shows then.
     const showing = this.historyLetGo;
+    // A change of focus mode may have been told while the window was away and lost: the chip is right when the bar is shown.
+    void this.refreshFocus();
 
     // The bar was away while a task went on: it comes back to the task, not to an empty bar.
     await this.restoreTask(epoch);
@@ -1062,6 +1074,29 @@ export class AssistantController {
   /** Whether a task ended after the bar last went away: an end that the user has not seen. */
   private endedAfterBarLeft(task: TaskView): boolean {
     return task.endedAt !== undefined && task.endedAt >= this.hiddenAt;
+  }
+
+  /** Where focus mode stands, asked of main: a change may have been told while the window was away and lost. The bar goes on without it. */
+  private async refreshFocus(): Promise<void> {
+    const asked = this.focusTold;
+    try {
+      const view = await this.bridge.invoke('focus:status');
+      // A change that main told while the question was on its way is newer than the answer.
+      if (asked === this.focusTold) this.store.getState().setFocus(view);
+    } catch {
+      // The chip keeps what it showed.
+    }
+  }
+
+  /** The person pressed the button of the chip: main ends focus mode (whatever the switch and read-only mode say) and tells where it stands. */
+  async endFocus(): Promise<void> {
+    const asked = this.focusTold;
+    try {
+      const view = await this.bridge.invoke('focus:end');
+      if (asked === this.focusTold) this.store.getState().setFocus(view);
+    } catch {
+      this.store.getState().setNotice({ text: 'Could not end focus mode.', tone: 'error' });
+    }
   }
 
   /** A task that still goes on, or that ended while the bar was away, is shown again, and keeps the bar open. */

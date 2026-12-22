@@ -74,6 +74,19 @@ describe.each([
     ['Delete: <name>', 'Delete all…', 'Repair…', 'Start again…'],
     8,
   ],
+  [
+    'focus mode',
+    'TO-16',
+    [
+      'Focus mode',
+      'Arrange my windows',
+      'Add program',
+      'End focus',
+      'Choose from open programs',
+      'Read-only mode',
+    ],
+    5,
+  ],
 ] as const)(
   'the checks of %s in docs/WINDOWS-VERIFICATION.md name the controls that the application has',
   (_what, prefix, expected, least) => {

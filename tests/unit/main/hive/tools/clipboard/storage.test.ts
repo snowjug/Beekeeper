@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ClipboardItem } from '@shared/hive/tools/clipboard/item';
 import { historyWorld, HOUR, NOW, notepad } from './support';
 
@@ -38,8 +38,49 @@ describe('keeping the history over a restart', () => {
     world.history.list();
     world.history.pin({ number: 1 }, true);
     expect(world.storage?.saved.at(-1)?.[0]?.pinned).toBe(true);
-    world.history.remove({ number: 1 });
+    await world.history.remove({ number: 1 });
     expect(world.storage?.saved.at(-1)).toEqual([]);
+  });
+
+  it('says that a removed item is not off the disk when the file could not be written, and that it is when it could', async () => {
+    const world = historyWorld({ storage: true, policy: { keepOnDisk: true } });
+    if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
+    await world.baseline();
+    await world.copyAndPoll('one');
+    await world.copyAndPoll('two');
+    world.history.list();
+    world.storage.writeFailed = true;
+    const failed = await world.history.remove({ number: 1 });
+    expect(failed).toMatchObject({ ok: true, onDisk: false });
+    // It is gone from the list all the same: what is shown is what is in memory.
+    expect(world.texts()).toEqual(['one']);
+    world.storage.writeFailed = false;
+    world.history.list();
+    expect(await world.history.remove({ number: 1 })).toMatchObject({ ok: true, onDisk: true });
+  });
+
+  it('asks the storage to finish its writes before it says that a removed item is off the disk', async () => {
+    const world = historyWorld({ storage: true, policy: { keepOnDisk: true } });
+    if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
+    await world.baseline();
+    await world.copyAndPoll('one');
+    world.history.list();
+    const flushes = world.storage.flushes;
+    await world.history.remove({ number: 1 });
+    expect(world.storage.flushes).toBe(flushes + 1);
+    // What is written is the list without the item, before the flush.
+    expect(world.storage.saved.at(-1)).toEqual([]);
+  });
+
+  it('has nothing to say of the disk for a removed item when nothing is kept there', async () => {
+    const world = historyWorld({ storage: true });
+    if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
+    await world.baseline();
+    await world.copyAndPoll('one');
+    world.history.list();
+    world.storage.writeFailed = true;
+    expect(await world.history.remove({ number: 1 })).toMatchObject({ ok: true, onDisk: true });
+    expect(world.storage.flushes).toBe(0);
   });
 
   it('reads what was kept when it is switched on, under what was copied since, and drops what is too old', async () => {
@@ -146,6 +187,33 @@ describe('deleting what was kept', () => {
     const world = historyWorld({ storage: true, policy: { enabled: false }, start: false });
     world.history.refresh();
     expect(world.storage?.erased).toBe(1);
+  });
+
+  it('removes what an earlier run left on the disk when it starts with the history on and nothing to be kept there: that run may have stopped before it could remove it', () => {
+    const world = historyWorld({ storage: true, policy: { keepOnDisk: false } });
+    expect(world.storage?.erased).toBe(1);
+    // A later change of the settings does not do it again.
+    world.history.refresh();
+    world.policy.enabled = true;
+    world.history.refresh();
+    expect(world.storage?.erased).toBe(1);
+  });
+
+  it('does not remove what is kept when it starts with the history on and the files asked for', () => {
+    const world = historyWorld({ storage: true, policy: { keepOnDisk: true } });
+    expect(world.storage?.erased).toBe(0);
+  });
+
+  it('says so, and lets the history be cleared, when the files that an earlier run left could not be removed at the start', async () => {
+    const world = historyWorld({ storage: true, policy: { keepOnDisk: false }, start: false });
+    if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
+    world.storage.eraseResult = false;
+    world.history.refresh();
+    await vi.waitFor(() => expect(world.history.status().diskProblem).toBe(true));
+    expect(world.history.status().count).toBe(0);
+    world.storage.eraseResult = true;
+    expect(await world.history.clear()).toEqual({ cleared: 0, diskCleared: true });
+    expect(world.history.status().diskProblem).toBe(false);
   });
 
   it('says so when the files could not be removed, and says nothing when they could', async () => {

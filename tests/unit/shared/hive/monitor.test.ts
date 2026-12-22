@@ -315,6 +315,49 @@ describe('what a record is allowed to hold', () => {
   });
 });
 
+// AG-14: a bee that the user made has an id of its own (a b and five letters or digits, no word), and its parts are counted as any bee's: never left out of the figures, never with another's.
+describe('the bees that the user made, in the history', () => {
+  const custom = (id: string, extra: Partial<AgentView> = {}): AgentView =>
+    bee({ id: `${id}-1`, role: id, name: 'Zq7custom (custom bee)', ...extra });
+
+  it('are in a record under their id, and nothing of their name', () => {
+    const record = recordOf(finished({ agents: [custom('bk3j9x')] }));
+    expect(record?.agents.map((agent) => agent.role)).toEqual(['bk3j9x']);
+    expect(JSON.stringify(record)).not.toContain('Zq7custom');
+  });
+
+  it.each([
+    ['queen', false],
+    ['Worker', false],
+    ['bk3j9', false],
+    ['bk3j9xx', false],
+    ['standup', false],
+    ['ck3j9x', false],
+    ['worker', true],
+    ['doctor', true],
+    ['bk3j9x', true],
+    ['b00000', true],
+  ])('are told apart in a record: the role %s is taken: %s', (role, taken) => {
+    const made = recordOf(finished({ agents: [bee({ role })] }));
+    expect(made !== null, role).toBe(taken);
+  });
+
+  it('are counted after the built-in ones, each by its id in order, and are given the same words, which are not the words of the user', () => {
+    const records = [
+      recordOf(finished({ id: 'a', agents: [custom('bk3j9z'), bee({ role: 'worker' })] })),
+      recordOf(finished({ id: 'b', agents: [custom('bk3j9a')] })),
+      recordOf(finished({ id: 'c', agents: [custom('bk3j9z'), bee({ role: 'scout' })] })),
+    ].flatMap((record) => (record === null ? [] : [record]));
+
+    const stats = statsOf(records);
+
+    expect(stats.map((row) => row.role)).toEqual(['queen', 'worker', 'scout', 'bk3j9a', 'bk3j9z']);
+    const last = stats.find((row) => row.role === 'bk3j9z');
+    expect(last).toMatchObject({ tasks: 2, name: 'A bee of your own' });
+    expect(stats.find((row) => row.role === 'bk3j9a')?.tasks).toBe(1);
+  });
+});
+
 describe('what many small costs come to', () => {
   it('is what the meter counts of the same attempts, to a picodollar: Settings > AI and this page do not drift apart', () => {
     // A request of 1,001 tokens in and 23 out at ten and forty cents a million costs a little above a ten-thousandth of a dollar.

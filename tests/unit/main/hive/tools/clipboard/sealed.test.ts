@@ -203,6 +203,49 @@ describe('the sealed file of the clipboard history', () => {
     expect(await storage.load()).toMatchObject({ state: 'ready' });
   });
 
+  it('answers a flush once the writes that were asked for are made, and says whether the last one reached the disk', async () => {
+    const { files, storage } = world();
+    let release: () => void = () => undefined;
+    files.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    storage.save(ITEMS);
+    let answered = false;
+    const flushed = storage.flush().then((reached) => {
+      answered = true;
+      return reached;
+    });
+    await flush();
+    expect(answered).toBe(false);
+    release();
+    expect(await flushed).toBe(true);
+    expect(files.bytes.has('clipboard.bin')).toBe(true);
+  });
+
+  it('says in a flush that the last write did not reach the disk, as long as that is so, and that nothing was written when there was nothing to write', async () => {
+    const { files, cipher, storage } = world();
+    expect(await storage.flush()).toBe(true);
+    files.failWrite = new Error('The disk is full.');
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(false);
+    files.failWrite = null;
+    cipher.canSeal = false;
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(false);
+    cipher.canSeal = true;
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(true);
+  });
+
+  it('does not say in a flush that a write that an erase made unnecessary was lost', async () => {
+    const { files, storage } = world();
+    files.failWrite = new Error('The disk is full.');
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(false);
+    expect(await storage.erase()).toBe(true);
+    expect(await storage.flush()).toBe(true);
+  });
+
   it('makes a new key when the one in place cannot be opened, after removing what it sealed', async () => {
     const { files, cipher, storage, settle } = world();
     storage.save(ITEMS);

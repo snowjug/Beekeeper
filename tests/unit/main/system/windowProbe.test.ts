@@ -515,6 +515,90 @@ describe('the windows that can be seen', () => {
   });
 });
 
+describe('the windows that exist and are not on the screen', () => {
+  it.each([
+    ['hidden', { visible: false }],
+    ['minimised', { minimised: true }],
+    ['on another desktop (cloaked)', { cloaked: true }],
+  ] as const)(
+    'are the ones that are %s, and the windows that can be seen are the others',
+    async (_what, change) => {
+      const away: FakeWindow = { handle: 50, pid: 100, title: 'Away', ...change };
+      const { probe } = probeOf({ stack: [NOTEPAD, away, MAIL], images: IMAGES });
+      expect((await probe.notShown?.(signal))?.map((window) => window.id)).toEqual(['50']);
+      expect((await probe.visible(signal))?.map((window) => window.id)).toEqual(['10', '20']);
+    },
+  );
+
+  it("tell what is known of each, and say which is Beekeeper's own", async () => {
+    const away: FakeWindow = { handle: 50, pid: 100, title: 'Untitled - Notepad', minimised: true };
+    const mine: FakeWindow = { handle: 40, pid: SELF_PID, title: 'Beekeeper', visible: false };
+    const windows = await probeOf({ stack: [mine, away], images: IMAGES }).probe.notShown?.(signal);
+    expect(windows?.map((window) => [window.id, window.pid, window.app, window.own])).toEqual([
+      ['40', SELF_PID, 'beekeeper.exe', true],
+      ['50', 100, 'notepad.exe', false],
+    ]);
+  });
+
+  it('look into the windows of the programs that are wanted only: the caption of another is not read', async () => {
+    const mail: FakeWindow = { handle: 51, pid: 200, title: 'Inbox - Mail', visible: false };
+    const notepad: FakeWindow = { handle: 50, pid: 100, title: 'Untitled', minimised: true };
+    const world = probeOf({ stack: [mail, notepad], images: IMAGES });
+    const read: number[] = [];
+    const probe = createWindowProbe(
+      {
+        ...world.win32,
+        getWindowTextW: (handle, text, max) => {
+          read.push(handle);
+          return world.win32.getWindowTextW(handle, text, max);
+        },
+      },
+      { selfPid: SELF_PID, ownImages: () => [SELF_IMAGE] },
+    );
+    const asked: string[] = [];
+    const windows = await probe.notShown?.(signal, (app) => {
+      asked.push(app);
+      return app === 'notepad.exe';
+    });
+    expect(windows?.map((window) => window.id)).toEqual(['50']);
+    // The name of the file is told in lower case, whatever case the file has.
+    expect(asked).toEqual(['mail.exe', 'notepad.exe']);
+    expect(read).toEqual([50]);
+  });
+
+  it('leave out a window that cannot be measured, or whose owner cannot be told, and go on to the next', async () => {
+    const unmeasurable: FakeWindow = { handle: 52, pid: 100, visible: false, unmeasurable: true };
+    const noOwner: FakeWindow = { handle: 53, pid: 0, visible: false };
+    const flat: FakeWindow = { handle: 54, pid: 100, visible: false, rect: { ...RECT, right: 0 } };
+    const away: FakeWindow = { handle: 50, pid: 100, title: 'Away', visible: false };
+    const stack = [unmeasurable, noOwner, flat, away];
+    const windows = await probeOf({ stack, images: IMAGES }).probe.notShown?.(signal);
+    expect(windows?.map((window) => window.id)).toEqual(['50']);
+  });
+
+  it('leave out the window of a program that cannot be told when only some programs are wanted, and keep it, without a name, when all are', async () => {
+    const unknown: FakeWindow = { handle: 55, pid: 300, title: 'Who', visible: false };
+    const world = probeOf({ stack: [unknown], images: IMAGES });
+    const all = await world.probe.notShown?.(signal);
+    expect(all?.map((window) => [window.id, window.app])).toEqual([['55', null]]);
+    expect(await world.probe.notShown?.(signal, () => true)).toEqual([]);
+  });
+
+  it('are not told at all when the stack has no end or the calls fail: a walk that may be short is not one to trust', async () => {
+    const away: FakeWindow = { handle: 50, pid: 100, visible: false };
+    const endless = probeOf({ stack: [away, MAIL], images: IMAGES, stackNeverEnds: true });
+    expect(await endless.probe.notShown?.(signal)).toBeNull();
+    const failing = probeOf({ stack: [away], images: IMAGES, throws: true });
+    expect(await failing.probe.notShown?.(signal)).toBeNull();
+  });
+
+  it('are an empty list, not "unknown", when every window is on the screen', async () => {
+    expect(
+      await probeOf({ stack: [NOTEPAD, MAIL], images: IMAGES }).probe.notShown?.(signal),
+    ).toEqual([]);
+  });
+});
+
 describe('the window in front', () => {
   it('is the top-level window of the one that has the keys', async () => {
     const control: FakeWindow = { handle: 11, pid: 100, parent: 10 };
@@ -784,6 +868,7 @@ describe('the probe of this PC', () => {
     });
     expect(await probe.at({ x: 1, y: 1 }, signal)).toBeNull();
     expect(await probe.visible(signal)).toBeNull();
+    expect(await probe.notShown?.(signal)).toBeNull();
     expect(await probe.foreground(signal)).toBeNull();
     expect(probe.foregroundNow?.()).toBeNull();
     expect(await probe.activate(SOME_WINDOW, signal)).toBe(false);
@@ -820,6 +905,19 @@ describe('the probe of this PC', () => {
     await probe.visible(signal);
     expect(probe.foregroundNow?.()).toBeNull();
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells which windows are put away once the native module is loaded, and passes on the programs that are wanted', async () => {
+    const away: FakeWindow = { handle: 50, pid: 100, title: 'Away', minimised: true };
+    const { win32 } = fake({ stack: [away, MAIL], images: IMAGES });
+    const probe = createLazyWindowProbe({
+      platform: 'win32',
+      load: () => Promise.resolve(koffiOf(win32)),
+      selfPid: SELF_PID,
+      ownImages: () => [],
+    });
+    expect((await probe.notShown?.(signal))?.map((window) => window.id)).toEqual(['50']);
+    expect(await probe.notShown?.(signal, (app) => app === 'mail.exe')).toEqual([]);
   });
 
   it('tells the program that a process runs once the native module is loaded, and nothing when it cannot be loaded', async () => {

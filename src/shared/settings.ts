@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { aiModelsShape } from './ai/settings';
 import { safeBaseUrl } from './ai/providers';
 import { aiStyleShape } from './ai/style';
+import { recoverBees } from './hive/agents/custom';
 import { aiAgentShape } from './hive/settings';
 import { DoctorSchema } from './hive/doctor/settings';
 import { ToolsSchema } from './hive/tools/settings';
@@ -300,7 +301,7 @@ export function applySettingsPatch(settings: Settings, patch: SettingsPatch): Se
  */
 export function parseStoredSettings(raw: unknown): Settings {
   if (typeof raw !== 'object' || raw === null) return structuredClone(DEFAULT_SETTINGS);
-  const record = withoutUnusableEndpoint(raw as Record<string, unknown>);
+  const record = withRecoveredBees(withoutUnusableEndpoint(raw as Record<string, unknown>));
   const whole = SettingsSchema.safeParse(record);
   if (whole.success) return whole.data;
 
@@ -311,6 +312,26 @@ export function parseStoredSettings(raw: unknown): Settings {
     merged[section] = result.success ? result.data : DEFAULT_SETTINGS[section];
   }
   return SettingsSchema.parse(merged);
+}
+
+/**
+ * The bees that the user made are read one by one (`recoverBees`): one that is not well formed is dropped, and the whole AI section would otherwise be reset for it (the providers, the spending limit and
+ * the settings of the Queen with it). What a change from the settings window carries is not repaired: it is checked as it is, and refused.
+ */
+function withRecoveredBees(record: Record<string, unknown>): Record<string, unknown> {
+  const ai = record['ai'];
+  if (typeof ai !== 'object' || ai === null || Array.isArray(ai)) return record;
+  const bees = (ai as Record<string, unknown>)['customBees'];
+  if (bees === undefined) return record;
+  return { ...record, ai: { ...ai, customBees: recoverBees(bees).bees } };
+}
+
+/** How many of the bees in what was read from the file of the settings were left out (see `withRecoveredBees`), for the log. */
+export function beesLeftOut(raw: unknown): number {
+  if (typeof raw !== 'object' || raw === null) return 0;
+  const ai = (raw as Record<string, unknown>)['ai'];
+  if (typeof ai !== 'object' || ai === null || Array.isArray(ai)) return 0;
+  return recoverBees((ai as Record<string, unknown>)['customBees']).dropped;
 }
 
 /**

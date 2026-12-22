@@ -16,6 +16,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -272,6 +273,37 @@ describe('the scripts of the doctor, as text', () => {
     expect(script).toMatch(/New-StartupPin \$raw \(\[string\]\$entry\.Command\)/);
     const printed = script.slice(script.indexOf('Write-Result'));
     expect(printed).not.toMatch(/Command|\$raw|\$entry/);
+  });
+
+  // c-docs F1 (P0): the doctor uses the network for the internet checks and for nothing else, so where it looks for a file is decided before it looks, and the only folders that are looked into are
+  // those of the two Startup places.
+  it('ask a Startup folder what it holds in one place, behind the check that it is on this PC, and never let Windows look for a folder that it was not asked about', () => {
+    const doctor = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+    const section = doctor.slice(
+      doctor.indexOf('# ---- What starts with Windows (doctor-startup)'),
+      doctor.indexOf('# ---- Turning off an entry'),
+    );
+    const code = [section, readFileSync(join(SCRIPTS, 'doctor-startup.ps1'), 'utf8')]
+      .join('\n')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    // The text of a folder is asked for without verifying it: the default is to look for the folder, which for one on a share is a call to the server.
+    const asks = code.match(/GetFolderPath\([^)]*\)/g) ?? [];
+    expect(asks).toHaveLength(1);
+    for (const ask of asks) expect(ask).toMatch(/SpecialFolderOption\]::DoNotVerify\)$/);
+    // The folder is listed in one place and the parts of its path are asked about in one place; no other way of asking a path what it is or what it holds is used.
+    expect(code.match(/EnumerateFiles\(/g)).toHaveLength(1);
+    expect(code.match(/GetAttributes\(/g)).toHaveLength(1);
+    expect(code).not.toMatch(
+      /Test-Path|Get-Item\b|Get-ChildItem|Get-PSDrive|DriveInfo|Get-CimInstance|Get-WmiObject|Resolve-Path|Convert-Path|\[System\.IO\.(?:Directory|File)\]::(?!EnumerateFiles|GetAttributes)|\[System\.IO\.(?:DirectoryInfo|FileInfo)\]/,
+    );
+    // The listing is behind the check.
+    const listing = code.slice(code.indexOf('function Get-StartupFolderFiles'));
+    expect(listing).toMatch(/Test-LocalFolder/);
+    expect(listing.indexOf('Test-LocalFolder')).toBeLessThan(
+      listing.indexOf('Get-FolderFilePaths'),
+    );
   });
 
   // DO-08 (the fix): the one change that the doctor makes to what starts with Windows is one write, of the approval of one entry, in the one key of approvals of this account.
@@ -1097,7 +1129,9 @@ function Get-WinEvent {
       );
     }, 120_000);
 
-    it('does not tell of a half of a provider: when the time is spent between two ids, the provider and every one after it are unread (told as a time out), and what was read before stands', () => {
+    // c-cor F1 (P1): the time ran out between two ids, and the reader threw away the records of the ids that it had read (a confirmed bad block, disk 7, was lost because id 11 could not be asked): what
+    // was read stands, and the provider is told as one that was not read in full, so that what it counted is a lower bound ("at least") and the ids that were not reached are not taken for nothing.
+    it('keeps what was read of the ids that were reached when the time is spent between two ids: the provider is told as unread with a time out, and the failing drive is told as at least what was counted', () => {
       const copy = withRows(`${RECORDS}
 function Test-WindowsHere { return $true }
 function Get-WinEvent {
@@ -1112,13 +1146,43 @@ function Get-WinEvent {
       const reading = readingOf(eventsRun(copy));
       expect(reading.status).toBe('ok');
       if (reading.status !== 'ok') return;
-      // The record of disk 7 that was read is not told: its provider is one that was not read.
+      // The record of disk 7 that was read is told, and the provider that it comes from is one that was not read in full, as is every provider after it.
       expect(reading.data.groups.map((group) => [group.provider, group.id])).toEqual([
         ['Microsoft-Windows-Kernel-Power', 41],
+        ['disk', 7],
       ]);
       const names = WATCHED_PROVIDERS.map((watched) => watched.provider);
       expect(reading.data.unread).toEqual(names.slice(names.indexOf('disk')));
       expect(reading.data.gaps).toEqual([{ part: 'system-log', code: 'timeout' }]);
+      const failing = analyzeEvents({ events: reading.data, book: new EvidenceBook() }).find(
+        (output) => output.finding.rule === 'ev-disk-failing',
+      )?.finding;
+      expect(failing?.severity).toBe('problem');
+      expect(failing?.summary).toMatch(/Windows wrote at least 1 report/);
+    }, 120_000);
+
+    // c-cor F1 (P1): one id whose query fails is the only id that is lost; the others are asked.
+    it('goes on with the ids that are left when the query of one id fails, keeps what they gave, and tells the provider as unread with the reason of the first failure', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Get-WinEvent {
+  [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 11) { throw [System.UnauthorizedAccessException]::new('SECRET-WORDS C:\\Users\\ana') }
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 7) { return @((Rec 7 2 5 $null)) }
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 52) { return @((Rec 52 2 3 $null)) }
+  throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('none'), 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+}`);
+      const ran = eventsRun(copy);
+      expect(ran.stdout).not.toContain('SECRET');
+      const reading = readingOf(ran);
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      expect(reading.data.groups.map((group) => [group.provider, group.id])).toEqual([
+        ['disk', 7],
+        ['disk', 52],
+      ]);
+      expect(reading.data.unread).toEqual(['disk']);
+      expect(reading.data.gaps).toEqual([{ part: 'system-log', code: 'denied' }]);
     }, 120_000);
 
     // c-adv F6 (P2): the groups over the cap of 32 were dropped and told as nothing, so 40 blue screens of 40 different codes were told as 32, as if that were all of them.
@@ -1265,6 +1329,129 @@ function Test-WindowsHere { return $true }`;
       expect(unread).toEqual([...STARTUP_SOURCES]);
     }, 120_000);
 
+    // c-docs F1 (P0): the doctor uses the network for the internet checks and for nothing else. A Startup folder that Windows redirects to a share, to a drive that is a share or through a
+    // link is not asked what it holds (that would make this PC contact the other computer, and sign in to it): the source is told as one that was not looked at, and nothing is asked of it.
+    describe('a Startup folder that is not a plain folder on the drive of Windows', () => {
+      const PLAIN_USER =
+        'C:\\Users\\ana\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup';
+      const COMMON = 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\StartUp';
+
+      /** Windows as the cases say it: no registry, the user's Startup folder where the case puts it, and what is asked of a path written down (to a file, as the collector prints nothing of it). */
+      const where = (userStartup: string): string => `${ENTRIES}
+$script:UserStartup = '${userStartup}'
+function Open-StartupKey { param($Hive, $Path) return $null }
+function Get-StartupFolderPath {
+  param([string]$Special)
+  if ($Special -eq 'Startup') { return $script:UserStartup }
+  return '${COMMON}'
+}
+function Get-WindowsDriveLetter { return 'C' }
+function Get-PathAttributes {
+  param([string]$Path)
+  [System.IO.File]::AppendAllText($env:BK_TOUCH_LOG, 'ATTR ' + $Path + [char]10)
+  if ($Path -like '*Link*') { return ([System.IO.FileAttributes]::Directory -bor [System.IO.FileAttributes]::ReparsePoint) }
+  return [System.IO.FileAttributes]::Directory
+}
+function Get-FolderFilePaths {
+  param([string]$Path)
+  [System.IO.File]::AppendAllText($env:BK_TOUCH_LOG, 'LIST ' + $Path + [char]10)
+  $names = [System.Collections.Generic.List[string]]::new()
+  # A slash: the PowerShell that runs this is on Linux, which takes only that for the end of a folder name (Windows takes both).
+  $names.Add($Path + '/Welcome.lnk')
+  $names.Add($Path + '/desktop.ini')
+  return , $names
+}`;
+
+      const readOf = (userStartup: string) => {
+        const log = join(mkdtempSync(join(home, 'touch-')), 'touched.txt');
+        writeFileSync(log, '');
+        const ran = startupRun(withRows(where(userStartup)), [], { BK_TOUCH_LOG: log });
+        const reading = readingOf(ran);
+        if (reading.status !== 'ok') throw new Error(`not read: ${ran.stdout}`);
+        const touched = readFileSync(log, 'utf8').split('\n').filter(Boolean);
+        return { ran, reading, touched };
+      };
+
+      it('lists a plain folder of the drive of Windows, as it is, after asking about each part of its path', () => {
+        const { reading, touched } = readOf(PLAIN_USER);
+        expect(reading.data).toMatchObject({ cut: [], unread: [], gaps: [] });
+        expect(reading.data.items.map((item) => [item.source, item.name])).toEqual([
+          ['folder-user', 'Welcome.lnk'],
+          ['folder-common', 'Welcome.lnk'],
+        ]);
+        expect(touched).toContain(`ATTR ${PLAIN_USER}`);
+        expect(touched).toContain(`LIST ${PLAIN_USER}`);
+      }, 120_000);
+
+      const NOT_HERE: ReadonlyArray<readonly [string, string, RegExp]> = [
+        ['a share', '\\\\files\\home\\ana\\Startup', /files|home/i],
+        [
+          'a share written as a device path',
+          '\\\\?\\UNC\\files\\home\\ana\\Startup',
+          /files|home/i,
+        ],
+        ['a drive of another letter (a mapped drive is one)', 'Z:\\Startup', /Z:/],
+        [
+          'a path through a link (a link may lead to a share)',
+          'C:\\Users\\ana\\Link\\Start Menu\\Startup',
+          /Start Menu\\Startup/,
+        ],
+      ];
+
+      it.each(NOT_HERE)(
+        'does not ask %s what it holds, names the source as one that was not looked at and keeps the other folder',
+        (_name, userStartup, secret) => {
+          const { ran, reading, touched } = readOf(userStartup);
+          expect(reading.data.unread).toEqual(['folder-user']);
+          expect(reading.data.gaps).toEqual([{ part: 'startup', code: 'declined' }]);
+          // What is on this PC is told as it is, and the folder that was not looked at is no empty one.
+          expect(reading.data.items.map((item) => [item.source, item.name])).toEqual([
+            ['folder-common', 'Welcome.lnk'],
+          ]);
+          expect(touched.filter((line) => secret.test(line))).toEqual([]);
+          expect(ran.stdout).not.toMatch(secret);
+        },
+        120_000,
+      );
+
+      it('stops at the link: the parts above it are asked about, and no part below it', () => {
+        const { touched } = readOf('C:\\Users\\ana\\Link\\Start Menu\\Startup');
+        const mine = touched.filter((line) => line.includes('Users'));
+        expect(mine).toEqual([
+          'ATTR C:\\Users',
+          'ATTR C:\\Users\\ana',
+          'ATTR C:\\Users\\ana\\Link',
+        ]);
+      }, 120_000);
+
+      // The cases above say what a Windows would of a drive and of a link; these two helpers are the ones that really ask, so they are asked here of a real folder and a real link (a symbolic link is
+      // a link on Linux as a junction or a symbolic link is on Windows), and what they answer is what the check goes by.
+      it.skipIf(process.platform === 'win32')(
+        'asks the real file system through its two helpers: a link is told as one, a folder gives the files that it holds, and a part that is not there is not found',
+        () => {
+          const base = mkdtempSync(join(home, 'real-'));
+          const target = join(base, 'target');
+          mkdirSync(target);
+          writeFileSync(join(target, 'A.lnk'), 'x');
+          symlinkSync(target, join(base, 'link'));
+          const ran = command(`
+$says = [ordered]@{}
+$says.plain = [string](Get-PathAttributes '${target}')
+$says.link = [string](Get-PathAttributes '${join(base, 'link')}')
+$list = Get-FolderFilePaths '${target}'
+$says.files = @($list)
+try { [void](Get-PathAttributes '${join(base, 'nowhere')}'); $says.missing = 'no error' } catch [System.IO.FileNotFoundException] { $says.missing = 'not found' }
+[Console]::Out.Write(($says | ConvertTo-Json -Compress))`);
+          const said = JSON.parse(ran.stdout) as Record<string, unknown>;
+          expect(said['plain']).toBe('Directory');
+          expect(String(said['link'])).toMatch(/ReparsePoint/);
+          expect(said['files']).toEqual([join(target, 'A.lnk')]);
+          expect(said['missing']).toBe('not found');
+        },
+        120_000,
+      );
+    });
+
     // c-adv F5 (P1): `Directory.Exists` is false for a folder that this account may not look into, and the reader told it as empty: the entries of an unreadable Startup folder vanished
     // from the list and from the notice of what was not read. Only a folder that is not there is empty; any other failure is the collector's, which names the source as unread.
     it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
@@ -1278,6 +1465,7 @@ function Test-WindowsHere { return $true }`;
         chmodSync(parent, 0);
         try {
           const ran = command(`
+function Test-LocalFolder { param([string]$Path) return $true }
 $says = [ordered]@{}
 try { $list = Get-StartupFolderFiles '${startup}' 40; $says.locked = @($list).Count } catch { $says.locked = Get-GapCode $_.Exception }
 try { $list = Get-StartupFolderFiles '${join(elsewhere, 'nowhere')}' 40; $says.missing = @($list).Count } catch { $says.missing = Get-GapCode $_.Exception }
