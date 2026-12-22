@@ -263,10 +263,10 @@ export class WorkflowScheduler {
     if (generation !== this.generation) return;
     this.armed = false;
     this.handle = undefined;
-    this.settle();
-    // The zone was changed while it waited: the times are worked out again, and one that the new zone made due within the grace is offered at once.
+    // The zone was changed while it waited: the times are worked out again before what the old zone made due is offered, and one that the new zone made due within the grace is offered at once.
     const now = this.zone();
     if (now !== null && now !== zone) this.recompute(SCHEDULER_GRACE_MS);
+    this.settle();
     this.arm();
   }
 

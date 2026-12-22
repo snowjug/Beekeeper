@@ -728,6 +728,18 @@ describe('a change of the zone', () => {
     expect(offers).toEqual([due('a', '2026-06-10T07:00:00Z')]);
   });
 
+  it('offers nothing at the old time when the zone changed just before it was due (c-adv 182814 F5)', () => {
+    const { clock, scheduler, offers, state } = setup({ deps: { maxWaitMs: MINUTE } });
+    scheduler.set([daily('a', '08:00')]);
+    clock.advanceTo(at('2026-06-10T07:59:30Z'));
+    // Four hours behind UTC in June: eight there is noon here.
+    state.zone = 'America/New_York';
+    clock.advanceTo(at('2026-06-10T11:59:00Z'));
+    expect(offers).toEqual([]);
+    clock.advanceTo(at('2026-06-10T12:00:00Z'));
+    expect(offers).toEqual([due('a', '2026-06-10T12:00:00Z')]);
+  });
+
   it('offers nothing and does not stop when the zone is not one that is known', () => {
     const { clock, scheduler, offers, state } = setup();
     state.zone = 'Not/AZone';
