@@ -717,6 +717,11 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had
+  just ended.
+- **Clear stays on when nothing is listed** (Settings > Privacy, and the History of the bar), so that a clear that could not take away a copy of the history file can be made again once the other program lets go of it.
+- **A spoken answer to a question that was closed meanwhile is dropped.** A question answered by typing, or cleared from the bar, while the stop words of the spoken answer were being checked still got those words, as
+  its answer or as a new request.
 - **The PC doctor's answers and limits, after review (DO-01 to DO-10).** A System log that was cut off at the limit of an event is no longer an all-clear; a part of Windows that is set to Disabled and still runs
   is said to be set to Disabled, not to be "not running"; a log query that fails part way keeps the records it gave; the internet check is offered for a long complaint and only when what you say is about this
   PC's own internet connection (a phone that works no longer hides it, and a database or Bluetooth "connection" no longer offers it); a fix you said no to is not asked about again when a check that could not

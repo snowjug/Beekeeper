@@ -205,6 +205,8 @@ friend`, which makes it ask who), and hide the bar at once with `Ctrl+Shift+Spac
    stopped", or "Beekeeper couldn't finish the task") with the first words of the answer. Click it: the bar shows the
    finished task, and stays open when you click on another window. The bar did not steal the keyboard while you typed in
    another app.
+5. With workflows on, run a task that can be kept (its card has **Keep as a workflow**) with the bar open, let it end, hide the bar and turn **Keep tasks as workflows** off in Settings: no notification says that the
+   task ended (it was seen already).
 
 ### UX-07: Real-time execution timeline
 
@@ -1732,7 +1734,8 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 6. Press **Clear the record** (and **Yes, clear it**): the table and the list are gone, the tasks that ended under **Right now** are gone too (a task that still runs stays), and "Nothing recorded yet" is
    back. Run a task, then press **Clear history** in Settings > Privacy: the text of the row says that it deletes the saved conversations "and how 1 task went", and after it the table of the Hive is empty
    and so are the tasks that ended under **Right now**. Switch **Save conversation history** off, run a task and let it end: nothing is recorded, but **Clear the record** here and **Clear history** in
-   Settings > Privacy are both on, the row of Privacy says "and 1 ended task that Settings > Hive lists", and pressing either empties the list under **Right now**; with nothing recorded and nothing listed both are off.
+   Settings > Privacy are both on, the row of Privacy says "and 1 ended task that Settings > Hive lists", and pressing either empties the list under **Right now**; with nothing recorded and nothing listed,
+   **Clear the record** is off and **Clear history** stays on (a clear also takes away a copy of the file that an earlier one had to leave).
 7. Start a private session (the lock button of the bar, or Settings > Guardian > **Private session**) and run a task with the Hive page open: a notice says that a private session is on and nothing is
    kept, and the task is shown as "A private task" with how it stands, with no request, no bees and no steps. When the session ends, the task is not in the table and not under **Right now**. Then start a
    task that hands parts to bees, switch the private session on while it runs, and let it hand over another part: the page shows it as "A private task" from then on, and it is not kept when it ends.
