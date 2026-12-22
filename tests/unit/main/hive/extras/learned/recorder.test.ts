@@ -184,14 +184,21 @@ describe('OutcomeRecorder: how a task ended, and nothing that it was about', () 
           step('apply fix'),
           step('look at screen', 'done', 2),
           step('read window', 'done', 3),
+          step('click', 'done', 4),
         ],
       }),
       PUBLIC,
     );
     expect(recorded[0]?.outcome).toMatchObject({
-      kinds: ['doctor', 'screen', 'window'],
+      kinds: ['doctor', 'look', 'window', 'screen'],
       screen: true,
     });
+  });
+
+  it('counts a look at the screen alone as work of the screen', () => {
+    const { recorder, recorded } = setup();
+    recorder.onTask(view({ steps: [step('look at screen')] }), PUBLIC);
+    expect(recorded[0]?.outcome).toMatchObject({ kinds: ['look'], screen: true });
   });
 
   it('is told by the planner that it asked and that it handed over, and those are no kind of work', () => {

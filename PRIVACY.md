@@ -339,9 +339,9 @@ a task is doing ("what are you doing") works in a private session too and is not
 from where the task stands, never from what it is about.
 
 Bees (Settings > AI > Tasks with several steps > Let bees help, off until you switch it on) let the Queen hand one part of a task at a time to the Worker Bee, the Scout
-Bee, the Memory Bee, the Doctor Bee or the Developer Bee. Each bee is asked of a language model as the Queen is, the same ones that you set up under Language models, and "Keep questions on this PC" keeps
+Bee, the Memory Bee, the Doctor Bee, the Developer Bee or the Vision Bee. Each bee is asked of a language model as the Queen is, the same ones that you set up under Language models, and "Keep questions on this PC" keeps
 all of it on this PC: the model of a bee is told your request as you said it (and what you changed in it), a note of at most 600 characters that the planning model wrote
-for it, and what its own steps return; it is not told the rest of what the Queen has seen. What a bee answers goes back to the Queen as data, cut to 1,500 characters (4,000 for the Developer Bee, which reports files and lines); it is kept in
+for it, and what its own steps return; it is not told the rest of what the Queen has seen. What a bee answers goes back to the Queen as data, cut to 1,500 characters (4,000 for the Developer Bee, which reports files and lines, and the Vision Bee, which quotes what is on the screen); it is kept in
 memory while the task runs, so that the Queen can hand it as it was said to a later bee (which goes to that bee's model under the same rules), and is gone with the task. A bee that
 goes on the internet (the Scout Bee) is never handed, by name, what another bee found on this PC. What the planning model puts in its own note is its own words: it holds those answers and can use the same tools on the internet itself, so a note is
 not checked against what the bees found, and is scanned for orders like any text that a model writes. The
@@ -349,8 +349,13 @@ Memory Bee is the only bee that is given your memories, on the same terms as the
 memories when a task is planned in the cloud"), and it is not asked at all when none of them fits your request. Once a model of a task was given them, every model of the
 task, those of the other bees too, is treated as holding what they said, so that what was made from them goes only to a model that may have them, and every step of every
 bee that changes something asks you. The audit log has, for a bee, that a task of the bee began and ended and each step as it writes every step, under the name of its job
-(`scout`, `worker`, `memory`, `doctor`, `developer`): never the note, what the bee asked or what it found, and nothing at all of the words in a private session. The card says which bee took each step
+(`scout`, `worker`, `memory`, `doctor`, `developer`, `vision`): never the note, what the bee asked or what it found, and nothing at all of the words in a private session. The card says which bee took each step
 and how many steps each took, in fixed words, and no word of what a bee was asked or said; the card of a finished task is kept in memory only, as that of any task.
+
+The Vision Bee is there only while tasks may use the screen and a model can be shown a picture. It asks for the screen in its own name, unless the task was already given it, and
+then what it sees goes to its model: the picture of the screen (or of one monitor), with passwords and card numbers painted over while "Hide passwords and card numbers" is on, the
+words read from it, and what it reads of a window, under the rules above for screen use and for the bees ("Keep questions on this PC" keeps it on this PC). The Queen is given
+what it says, not the picture. It cannot click or type.
 
 The Doctor Bee, which the Queen may hand a slow PC to while the PC doctor is on too, reads what the PC doctor reads (the programs that run and how much of the PC they use,
 the startup items, the services, the error log), under the same question (Settings > Guardian > What runs on this PC), which names the bee. What it reads goes to the model

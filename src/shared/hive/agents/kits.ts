@@ -24,6 +24,7 @@ export const TOOL_KITS = [
   'power',
   'mail',
   'screen',
+  'look',
   'window',
   'web',
   'memory',
@@ -115,8 +116,6 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
   },
   screen: {
     tools: [
-      'use_screen',
-      'look_at_screen',
       'click',
       'move_pointer',
       'scroll',
@@ -144,7 +143,12 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
       'message.send',
       'app.close',
     ],
-    words: 'looking at the screen and working it',
+    words: 'working the screen',
+  },
+  look: {
+    tools: ['use_screen', 'look_at_screen'],
+    kinds: ['task.screen', 'screen.capture', 'screen.read', 'window.list'],
+    words: 'looking at the screen',
   },
   window: {
     tools: ['read_window', 'highlight_control', 'wait_for_change'],

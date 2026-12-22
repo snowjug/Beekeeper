@@ -1915,6 +1915,18 @@ checks on the real file system that a junction, a hidden file and a file with tw
    folder**, close Beekeeper and start it again: the folder is gone.
 7. Ask about a large project (tens of thousands of files): the search answers within a few seconds and says that there is more, and Esc stops it.
 
+### AG-04: The Vision Bee looks at the screen
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on, **Let bees help** on and **Let tasks use the screen** on (with the screen engine installed), with a model that can use tools and
+can be shown pictures. Nothing here can be run without Windows and the screen engine.
+
+1. Open a dialog that says something (for example Notepad with unsaved text, then close it, so that it asks whether to save) and ask `what does this dialog say`. The card shows **delegate** and then
+   steps of the **Vision Bee** (use screen, and read window or look at screen); the question "Vision Bee: Let Beekeeper look at your screen for this task?" comes once; the answer quotes the dialog. No
+   pointer moves and nothing is typed.
+2. Put a picture or a chart on the screen and ask `what does the chart on my screen show`: the answer is about what is drawn, not only the words.
+3. While the bee looks, move the mouse: the task is held and says that you took over, and goes on only when you press Resume.
+4. With **Let tasks use the screen** off, or with only a model that cannot be shown pictures, ask again: no Vision Bee is handed the part.
+
 ## HiveDoctor
 
 The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its

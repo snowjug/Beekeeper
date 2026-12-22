@@ -167,7 +167,17 @@ describe('what a bee that the user made may be', () => {
 describe('the kits that are not offered', () => {
   it('are every kit that is not one that a bee of the user may have: a kit that is added is not offered until it is allowed here', () => {
     expect([...KITS_NOT_OFFERED].sort()).toEqual(
-      ['close', 'developer', 'doctor', 'erase', 'memory', 'power', 'screen', 'window'].sort(),
+      [
+        'close',
+        'developer',
+        'doctor',
+        'erase',
+        'look',
+        'memory',
+        'power',
+        'screen',
+        'window',
+      ].sort(),
     );
     expect([...CUSTOM_KITS, ...KITS_NOT_OFFERED].sort()).toEqual([...TOOL_KITS].sort());
   });
