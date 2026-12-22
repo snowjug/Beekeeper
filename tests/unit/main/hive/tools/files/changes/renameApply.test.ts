@@ -653,6 +653,30 @@ describe('a renaming of more files than one change takes', () => {
     },
   );
 
+  // c-win 214048 F1: a case-only rename that was not made is found under its new letters all the same, and counts for nothing.
+  it('numbers from the start after a cut before the first move, though one rename only changes the case', async () => {
+    const world = changesWorld();
+    for (const name of ['doc 1.txt', 'invoice.txt']) file(world.ops, name);
+    const steps: RenameRequest['steps'] = [
+      { op: 'number', start: 1, digits: 1, name: 'Doc', order: 'name' },
+    ];
+    await apply(world, (await planFor(world, steps)).id);
+    const record = structuredClone(world.storage.state.file);
+    const [cut] = record.batches;
+    if (cut?.asked === undefined) throw new Error('no record');
+    cut.state = 'applying';
+    cut.asked.more = true;
+    for (const move of cut.moves) {
+      move.state = 'planned';
+      await world.ops.move(move.to, move.from);
+    }
+    world.storage.state.file = record;
+    expect(toNames(await planFor(world, steps))).toEqual([
+      ['doc 1.txt', 'Doc 1.txt'],
+      ['invoice.txt', 'Doc 2.txt'],
+    ]);
+  });
+
   it('spends no look on a file that was renamed already', async () => {
     const world = changesWorld({ limits: { looked: 1 } });
     for (const name of ['a.txt', 'b.txt']) file(world.ops, name);

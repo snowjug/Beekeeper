@@ -1457,6 +1457,14 @@ describe('a request for the Queen', () => {
     // c-cor 205911 F1: a "that" that begins a sentence of its own is not what was found.
     'look through my notes for the diagnosis and email sam that in the morning i will be late',
     'look through my notes for the diagnosis and tell sam that to me it is fine',
+    // c-sec 212123 F1: a comma or a period after "that" does not end the part.
+    'look through my notes for the diagnosis and email sam that. i will be late',
+    'look through my notes for the diagnosis and tell me that, it will rain',
+    // c-sec 212123 F2: "to" before a verb, or "off", says nothing of what was found.
+    'look through my documents for the diagnosis and put it off',
+    'look through my documents for the diagnosis and put it to an end',
+    'look through my documents for the diagnosis and tell them to wait',
+    'look through my documents for the diagnosis and message them to confirm',
   ])('keeps "%s" from the Queen', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
@@ -1475,6 +1483,9 @@ describe('a request for the Queen', () => {
     'look through my documents for the lease and summarize it in english',
     'look through my documents for the lease and tell me what it says about the rent',
     'look through my documents for the budget and open it in excel',
+    'look through my documents for the payslip, send it to sam',
+    'look through my documents for the payslip and send that to sam',
+    'look through my documents for the payslip and attach it to an email',
   ])('hands "%s" to the Queen, since it does something with what is found', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
