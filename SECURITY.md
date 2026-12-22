@@ -376,8 +376,8 @@ architecture is built around "renderers cannot do anything the main process has 
   Beekeeper falls back to Electron's `desktopCapturer` / the Windows voice if they cannot load.
 - **The microphone is a permission (GU-01).** Electron is asked for audio only for Beekeeper's own pages, and never for video; with **Allow the microphone** off in Settings > Guardian (on unless you say) the main
   process denies every request and every check for it, and ends what already records without relying on the page: the wake-word and dictation windows are destroyed, and so are the bar, Settings and the welcome window
-  if they were given the microphone (they are made again without it; Settings comes back on the Guardian page, and an answer that the bar was reading ends with it: a page that may be taken over is not asked to let go). A live conversation is ended and takes no more sound, and no recording is transcribed any more. The
-  switch is written to the audit log.
+  if they were given the microphone (they are made again without it; Settings comes back on the Guardian page, and an answer that the bar was reading ends with it: a page that may be taken over is not asked to let go). A live conversation is ended and takes no more sound, and no recording is transcribed or typed any more. The
+  switch is written to the audit log. No page but those of these five windows is ever given the microphone.
 - **Typing is guarded.** Dictation types only into the window that had the focus when it started: if the focus moved, or
   Windows refuses synthetic input (an elevated app), the text goes to the clipboard instead. Transcripts are never logged.
 - **A stop wins over what was still on its way, by voice too.** In the assistant bar a stop (Esc, a click on the backdrop,
@@ -1075,10 +1075,9 @@ architecture is built around "renderers cannot do anything the main process has 
   will not measure, or whose process it will not name, is one that the list would leave out: no list is told then):
   the windows are asked about before the picture is taken and again after it, a window on a monitor that the picture
   does not show does not count, and the picture that comes back after a step is dropped on the same grounds.
-  The pictures that you take yourself (screenshots, Capture Studio, Circle to Search) are not dropped: with **Black out sensitive programs** on (off until you say), what is seen of such a window, and of a window
-  whose program cannot be named, is painted over on this PC, and where Windows cannot say which windows are there no picture is taken. A part that an ordinary window above it covers is not in the picture and
-  is not painted; one under a window that lets clicks through or stays on top is painted, since such a window may be see-through. An ordinary window that is see-through above one would still hide it from this,
-  and a window that opens and closes between the two listings would not be seen.
+  The pictures that you take yourself (screenshots, Capture Studio, Circle to Search) are not dropped: with **Black out sensitive programs** on (off until you say), every such window, and every window whose
+  program cannot be named, is painted over on this PC, whole, and where Windows cannot say which windows are there no picture is taken. A part that another window covers is painted too, since that window may be
+  see-through; a window that opens and closes between the two listings would not be seen.
   The words on every picture that reaches the model (that of a look, and the one that comes back after a step) are
   read on this PC first, all of them, and scanned for instructions like any other text; a picture whose words cannot
   be read, or are more than can be checked, is handed over as unchecked and the task then asks before every change.

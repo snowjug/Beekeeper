@@ -372,7 +372,7 @@ title may be about: where you wrote such a rule as "never", it is treated as the
 A window on a monitor that the picture does not show does not count. The same holds for the picture that comes back
 after a step. The pictures that you take yourself (screenshots, Capture Studio, Circle to Search) are another matter:
 with **Black out sensitive programs** in Settings > Guardian (off until you switch it on) Beekeeper paints over, on this
-PC, what is seen of the windows of those programs before the picture is shown, saved or sent, and takes no picture where
+PC, the windows of those programs, whole, before the picture is shown, saved or sent, and takes no picture where
 Windows cannot say which windows are open. The screen engine itself (DeskDive) runs on this PC only while a task needs it, and ends
 a minute after the last one, is given no key or token of Beekeeper's, and is never connected to a model or to the network
 by Beekeeper: it only takes the pictures and moves the pointer and the keyboard when it is told to. Text that looks like

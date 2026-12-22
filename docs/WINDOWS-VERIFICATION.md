@@ -2323,7 +2323,8 @@ Set-up: Settings > Doctor on and **Tell me when something needs attention** on; 
 2. With it off: press the assistant hotkey and hold to talk (push to talk), press the dictation hotkey in Notepad, say the wake phrase, and press **Test microphone** (the button is greyed). Nothing listens;
    the assistant says that microphone access is turned off and names Settings > Guardian, and the dictation pill says "The microphone is off in Settings > Guardian".
 3. Switch it on again and repeat: everything listens as before, and the audit log says "microphone allowed".
-4. Start dictating, and while the pill listens switch the permission off (the Settings window beside Notepad): the pill goes away, the indicator goes out. Do the same with **Interrupt by
+4. Start dictating, and while the pill listens switch the permission off (the Settings window beside Notepad): the pill goes away, the indicator goes out. Do the same while the pill says it is
+   transcribing (a long sentence on a slow PC): nothing is typed. Do the same with **Interrupt by
    talking** on while an answer is read aloud: the bar closes, the indicator goes out.
 5. Run **Test microphone** (Settings > Voice), then switch the permission off in Settings > Guardian: the Settings window closes and opens again on the Guardian page (it had been given the microphone), and the
    assistant bar, when you used voice in it, is made again (the next hotkey shows it at once, without the earlier conversation). With a live conversation on (Settings > Voice > Live conversation), switching it
@@ -2544,10 +2545,10 @@ you take yourself.
    program.
 8. In Settings > Guardian, group **Pictures you take**, switch **Black out sensitive programs** on. Open the password
    manager beside Notepad and type `take a screenshot`: in the saved picture the password manager is black and Notepad
-   is not. Move Notepad over half of the password manager: only the other half is black. Cover it completely: nothing is
-   black. Capture with the Capture Studio hotkey and with Circle to Search: the same. On a display at 150 % scaling the
-   black area lines up with the window (note any pixels of the window that show at its edges or corners), and on a
-   second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the screen is.
+   is not. Move Notepad over half of the password manager, or over all of it: the whole of the password manager's place is black, what Notepad shows of it too (a window above may be see-through). Capture with
+   the Capture Studio hotkey and with Circle to Search: the same. Set a rule "never" for `beekeeper.exe` and take a screenshot with Settings open: it is black too. On a display at 150 % scaling the black area
+   lines up with the window (note any pixels of the window that show at its edges or corners), and on a second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the
+   screen is.
 
 ### GU-07: Password and sensitive information protection
 
