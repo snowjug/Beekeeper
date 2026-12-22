@@ -117,6 +117,7 @@ function workflowsWorld(logger: ReturnType<typeof createFakeLogger>, newId: () =
       read: () => Promise.resolve({ ok: false, reason: 'unreadable' }),
       write: () => Promise.resolve(false),
     },
+    undo: () => ({ list: () => [], undoTask: () => Promise.resolve([]) }),
     newId,
     newToken: () => `token-${newId()}-${'x'.repeat(40)}`,
     now: () => NOW.getTime(),

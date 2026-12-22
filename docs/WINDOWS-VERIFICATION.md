@@ -1547,6 +1547,37 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
    whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
    confirmation opens, and nothing is kept.
 
+### LE-15: Put back what the last run of a workflow changed
+
+Set-up: **Keep tasks as workflows, and run them** on, Guardian's read-only mode off (Settings > Guardian), the volume of Windows at 65%, and one workflow kept from a task that changes two things that can be put back
+(`set the volume to 20 and start a timer for 10 minutes`; call it A). The register that it asks is the one of GU-18, which is kept in memory only.
+
+1. Before A has been run since Beekeeper started, its row has **Run: <name>** and no **Undo…**. Run it (**Run: <name>**, then **Run workflow**, and the usual question for the volume): when it is over, its row says
+   `2 changes of its last run can be put back` and has **Undo: <name>** (it reads **Undo…**). The volume is 20% and the timer is counting (`list my timers`).
+2. Press **Undo…**. A window of Windows opens over the Settings window and blocks it, headed **Put back what this run changed?**, says `2 changes that the last run of this workflow made can be put back, the last one first.
+A change that was changed again since is left as it is.` and names the workflow after `Workflow:` on a line that begins with `| `. **Cancel** is the lit button; Enter, Esc and the close box each put nothing back, the page
+   says nothing, the focus is back on **Undo…**, the volume is still 20% and the timer goes on. While the window is open the row says that it is waiting for you in the window of Windows, and every control of the list
+   (**Run: <name>**, **Export: <name>**, **Delete: <name>** and **Import a workflow…**) is off.
+3. Press **Undo…** and then **Put back**: the page says `Put back 2 changes.` under A, the volume of Windows is 65% again (look at the flyout), the timer is gone (`list my timers`), the row has no **Undo…** any more and the
+   focus is on **Run: <name>**. In Settings > Guardian the audit log has a line `You asked to undo: ...` for each, with the actor `undo`, and none of them has a word of what the workflow was called.
+4. Run A again, then change the volume yourself to 50 and press **Undo…** and **Put back**: the page says `Put back 1 of 2 changes. 1 was left as it is (changed again since, too old, or not possible).`, the volume stays at 50
+   and the timer is gone. Run it once more and cancel the timer yourself (`cancel my timer`) before you press **Undo…**: the timer is left as it is, and the volume is put back.
+5. Run A (read-only mode off), then turn on **Read-only mode** (Settings > Guardian) and press **Undo…**: the window asks, and after **Put back** the page says
+   `Read-only mode is on (Settings > Guardian), so nothing was put back.` and nothing moved. Turn it off: the same button works. (A run in read-only mode changes nothing, so a run made then has no **Undo…**.)
+   Press **Undo…** while a run of A is still under way (a step that Guardian asks about holds it): the page says that Beekeeper is busy with a task or with a window, and no window opens; begin a task from the bar
+   while the window of **Undo…** is open and press **Put back**: the same words, and nothing was put back.
+6. Press **Undo…**, and while the window is open say `stop` (or press Esc in the bar): the window closes, nothing is put back, and the page says nothing. Again, and begin a private session (the lock in the bar): the
+   window closes, nothing is put back, the page says `What you were asked about is not what is there any more (the workflow was changed or deleted, or a private session or the switch came while the window was open), so
+nothing was put back.`, and **Undo…** is off while the private session lasts. With **Keep tasks as workflows, and run them** turned off the page does not list the workflows at all, so there is no **Undo…** to press; turn
+   it on again and the row has it again (the service itself does not look at that switch).
+   Stop it while it is put back: make a workflow of several changes of the volume (`set the volume to 20, then 30, then 40, then 50`), run it, press **Undo…** and **Put back**, and say `stop` or press Esc in the same
+   moment. It is quick, so it may take a few tries, and what you write down is whether the stop ever came between two changes: when it does, the page says `Put back 1 of 4 changes, and then it was stopped. 3 were left as they are.`
+   (or `Nothing was put back: it was stopped first.`), and the volume is where the last change that was put back left it, never further.
+7. Run A twice and press **Undo…**: it puts back what the second run changed, and the row has no **Undo…** afterwards (the first run is not asked about). Delete A, keep it again and look at the row: no **Undo…**, since
+   that is another workflow.
+8. Run A, quit Beekeeper from the tray and start it again: the row of A has no **Undo…** and says nothing of it (the register is kept in memory only: what a restart forgets is not offered, and no word of it is on the page).
+9. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test, fake changes that the register is told of, and, for the stop, the real register and the real stop with changes that do nothing.
+
 ## The Hive: specialized agents
 
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)

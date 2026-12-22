@@ -6,6 +6,7 @@ import type {
   WorkflowChangeAnswer,
   WorkflowRunAnswer,
   WorkflowSaveTaskAnswer,
+  WorkflowUndoAnswer,
   WorkflowsView,
 } from '../../hive/workflowPage';
 import type { WorkflowExportAnswer, WorkflowImportAnswer } from '../../hive/workflowTransfer';
@@ -58,6 +59,10 @@ export const workflowsInvokeSchemas = {
     output: out<WorkflowExportAnswer>(),
   },
   'workflows:import': { input: z.void(), output: out<WorkflowImportAnswer>() },
+  'workflows:undoRun': {
+    input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
+    output: out<WorkflowUndoAnswer>(),
+  },
   'workflows:delete': {
     input: z
       .object({

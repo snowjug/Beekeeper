@@ -432,6 +432,30 @@ describe('the windows that ask before a change that cannot be taken back', () =>
         'touched.',
       ],
     ],
+    [
+      { kind: 'undoRun', name: 'Start my day', count: 1 } as const,
+      'Put back what this run changed?',
+      'Put back',
+      [
+        '1 change that the last run of this workflow made can be put',
+        'back, the last one first. A change that was changed again since',
+        'is left as it is.',
+        'Workflow:',
+        '| Start my day',
+      ],
+    ],
+    [
+      { kind: 'undoRun', name: 'Start my day', count: 3 } as const,
+      'Put back what this run changed?',
+      'Put back',
+      [
+        '3 changes that the last run of this workflow made can be put',
+        'back, the last one first. A change that was changed again since',
+        'is left as it is.',
+        'Workflow:',
+        '| Start my day',
+      ],
+    ],
   ])('say what each does, in fixed words (%j)', (change, message, ok, lines) => {
     const page = destructiveConfirmation(change);
     expect(page).toMatchObject({ message, ok });

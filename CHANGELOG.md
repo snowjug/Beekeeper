@@ -610,6 +610,14 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   workflow can be, and a workflow that has a step that a workflow may not have, are refused in words of their own. A workflow
   that comes from a file runs only when you press **Run** and confirm it again, like any other. Nothing is sent anywhere. The format is described in
   `docs/WORKFLOW-FORMAT.md`; the windows themselves are for Windows to show: see LE-12 in `docs/WINDOWS-VERIFICATION.md`.
+- **What the last run of a workflow changed can be put back (Settings > Workflows: Undo…, LE-15).** When the last run of a workflow (since Beekeeper started) changed the volume,
+  the brightness, a note or a timer, and Guardian's register of changes that can be undone still holds them, its row says `2 changes of its last run can be put back` and has **Undo…**. A window of
+  Windows (Cancel is the lit button) says how many and names the workflow, and on **Put back** the register puts them back, the last one first, as it does for a single change in Settings > Guardian: a
+  change that was changed again since, or is too old, is left as it is, and the page says how many were put back and how many were left. Read-only mode, the places that Guardian protects and the audit
+  log hold it as they hold any change, and the emergency stop ends all of it, not only the change that is in flight (a stop, or a private session that begins, ends what is being put back, and the page says
+  how many were put back before it). It is not done in a private session or while a task is under way (the changes of a run that goes on are not all there yet), and the row is on the page while the switch
+  of the workflows is on. The page names the workflow and nothing else, and a restart forgets the register, so the button is gone then and the page says nothing of it. Unit-tested with a fake window, a fake
+  register and the real one with the real stop, never run on Windows: see LE-15 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 

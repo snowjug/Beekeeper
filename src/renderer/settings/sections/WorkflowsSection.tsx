@@ -14,6 +14,8 @@ import {
   IMPORT_REFUSAL_WORDS,
   RUN_REFUSAL_WORDS,
   STORE_STATE_WORDS,
+  UNDO_REFUSAL_WORDS,
+  undoneWords,
   type valuesOf,
   type WorkflowChange,
 } from '../lib/workflows';
@@ -138,6 +140,36 @@ function WorkflowsBody() {
       }
     },
     [controller],
+  );
+
+  /** Puts back what the last run of a workflow changed, when the user confirms it in a window of Windows: the page names the workflow and nothing else, and is told how many changes were put back. */
+  const undoOne = useCallback(
+    async (item: WorkflowItem): Promise<void> => {
+      setBusy(true);
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:undoRun', { id: item.id });
+        if (answer.ok) {
+          setSaid({
+            key: item.id,
+            text: undoneWords(answer.undone, answer.left, answer.stopped === true),
+            tone: answer.undone > 0 && answer.stopped !== true ? 'success' : 'warning',
+          });
+        } else {
+          const words = UNDO_REFUSAL_WORDS[answer.reason];
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+          // What was asked about is not what is there: the list is asked for again, with how many changes can be put back now.
+          if (answer.reason === 'changed' || answer.reason === 'not-needed') await refresh();
+        }
+      } catch (error) {
+        controller.report('workflows:undoRun', error);
+        setSaid({ key: item.id, text: UNDO_REFUSAL_WORDS.unavailable ?? '', tone: 'warning' });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [controller, refresh],
   );
 
   /** Brings in a file that the user names in a window of Windows, and keeps it as a workflow when the user confirms every step in another: the page sends and learns nothing of the file. */
@@ -388,6 +420,7 @@ function WorkflowsBody() {
                 said={said?.key === item.id ? said : null}
                 onRun={run}
                 onExport={exportOne}
+                onUndo={undoOne}
                 onDelete={deleteOne}
                 deleteRef={(node) => {
                   if (node === null) deletes.current.delete(item.id);

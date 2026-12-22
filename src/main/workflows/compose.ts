@@ -10,6 +10,7 @@
  * that switch is on.
  */
 import { createHash } from 'node:crypto';
+import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { workflowDigest, type Sha256 } from '@shared/hive/workflow';
 import type { WorkflowsView } from '@shared/hive/workflowPage';
 import type { Logger } from '@shared/logger';
@@ -43,6 +44,11 @@ export interface WorkflowsDeps {
   confirm: ConfirmPort;
   /** The windows of Windows in which the user names a file to export to or to import, and the file itself (`createElectronTransferPorts`, or a fake). */
   transfer: TransferPorts;
+  /** What Guardian recorded that can be put back (GU-18), asked for at every use: in the application the register is made after the workflows. */
+  undo: () => {
+    list(): readonly RollbackView[];
+    undoTask(taskId: string, options?: { signal?: AbortSignal }): Promise<UndoResult[]>;
+  };
   /** An id for a workflow and for a run: random, of letters, digits, `-` and `_`, 8 to 40 of them. */
   newId: () => string;
   /** The token of an approval: random, and long. */
@@ -74,6 +80,11 @@ export interface Workflows {
    * Whether a workflow may be run or kept did not change, so what waits, the window that is open, the records of the tasks that finished and the task that runs are as they were.
    */
   historyChanged: () => void;
+  /**
+   * What Guardian can put back changed (a run made a change, one was put back or forgotten, a private session ended): the page is told, for how many changes of the last run of a workflow can be put back
+   * is in what it shows. It needs no `attach`.
+   */
+  undoChanged: () => void;
   /** A stop was made: the window is closed. How many windows that was, for the report of the stop. */
   stopped: () => number;
   /** Whether a window of the workflows is open now, which a stop would close: the assistant does not give "forget that" to the memory while one is. It needs no `attach`. */
@@ -146,9 +157,14 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         history,
         approvals,
         manager: queen.manager,
+        undo: {
+          list: () => deps.undo().list(),
+          undoTask: (taskId, options) => deps.undo().undoTask(taskId, options),
+        },
         describe,
         schemaOf: (tool) => queen.toolbox.get(tool)?.args,
         confirmer,
+        changed: publish,
         enabled: deps.enabled,
         isPrivate: deps.isPrivate,
         logger: deps.logger,
@@ -180,6 +196,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       history.modeChanged();
       publish();
     },
+    undoChanged: publish,
     stopped: () => service?.stopped() ?? 0,
     confirming: () => confirmer.busy,
   };

@@ -76,6 +76,18 @@ describe('app.ts puts the workflows in', () => {
     expect(deps?.changed).toBe("(view) => windows.send('settings', 'workflows:changed', view)");
   });
 
+  it('hands them the register of what can be put back, asked for when it is used (it is made after them), and tells them, in the listener of that register, whenever it changes', () => {
+    const [deps] = givenTo('createWorkflows');
+    expect(deps?.undo).toBe('() => rollback');
+    expect(callsOf('workflows.undoChanged')).toEqual([[]]);
+    const told = everyNode(app).find(
+      (node): node is ts.CallExpression =>
+        ts.isCallExpression(node) && node.expression.getText(app) === 'workflows.undoChanged',
+    );
+    expect(told).toBeDefined();
+    expect(told !== undefined && within(told, 'rollback.onChange')).toBe(true);
+  });
+
   it('asks the user in a window of Windows over the window that asks, lets them name the files of an export and an import in windows of Windows over the settings, and makes ids and tokens that cannot be guessed', () => {
     const [deps] = givenTo('createWorkflows');
     expect(deps?.confirm).toBe('createElectronConfirm((owner) => windows.get(owner))');

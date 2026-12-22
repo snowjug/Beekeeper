@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { workflowDigest, workflowFileText } from '@shared/hive/workflow';
 import type { WorkflowsView } from '@shared/hive/workflowPage';
 import { commandToolbox } from '@main/hive/tools/toolbox';
@@ -67,6 +68,11 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
   const views: WorkflowsView[] = [];
   const windows = fakeWindows();
   const transfers = fakeTransfer();
+  const registered: {
+    entries: RollbackView[];
+    asked: string[];
+    signals: Array<AbortSignal | undefined>;
+  } = { entries: [], asked: [], signals: [] };
   const told = { throws: false };
   let ids = 0;
   let tokens = 0;
@@ -81,6 +87,18 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     },
     confirm: windows.port,
     transfer: transfers.ports,
+    undo: () => ({
+      list: () => registered.entries,
+      undoTask: (taskId, options) => {
+        registered.asked.push(taskId);
+        registered.signals.push(options?.signal);
+        const done = registered.entries.filter((one) => one.taskId === taskId);
+        registered.entries = registered.entries.filter((one) => one.taskId !== taskId);
+        return Promise.resolve(
+          done.map((entry): UndoResult => ({ ok: true, entry, said: 'Put back.' })),
+        );
+      },
+    }),
     newId: () => `wf-${String((ids += 1)).padStart(6, '0')}`,
     newToken: () => `token-${(tokens += 1)}-${'x'.repeat(40)}`,
     now: () => NOW,
@@ -126,6 +144,7 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     handlers,
     call,
     started,
+    registered,
   };
 }
 
@@ -170,7 +189,7 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the eleven of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the twelve of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
@@ -186,6 +205,7 @@ describe('the stages', () => {
       'workflows:saveTask',
       'workflows:startFresh',
       'workflows:startFreshHistory',
+      'workflows:undoRun',
       'workflows:view',
     ]);
   });
@@ -390,6 +410,77 @@ describe('the transfer to and from files, over the real store and window', () =>
     w.transfers.opens[0]?.choose('C:\\in.workflow.json');
     await expect(imported).resolves.toEqual({ ok: false, reason: 'changed' });
     expect(w.workflows.store.list()).toHaveLength(0);
+  });
+});
+
+describe('putting back what a run changed, over the real service and window', () => {
+  it('counts the changes of the last run that the register holds, puts them back on the yes of the user through the channel, and tells the page when the register changes', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: true, taskId: 'task-1' });
+
+    const change = (id: string): RollbackView => ({
+      id,
+      kind: 'volume',
+      label: 'Volume',
+      taskId: 'task-1',
+      at: NOW,
+      expiresAt: NOW + 3_600_000,
+      state: 'ready',
+    });
+    expect((w.call('workflows:view') as WorkflowsView).workflows[0]?.undoable).toBe(0);
+    w.registered.entries = [change('a'), change('b')];
+    const told = w.views.length;
+    w.workflows.undoChanged();
+    expect(w.views.length).toBe(told + 1);
+    expect(w.views.at(-1)?.workflows[0]?.undoable).toBe(2);
+
+    const undone = w.call('workflows:undoRun', { id: saved.id }) as Promise<unknown>;
+    await flush();
+    expect(w.windows.opened).toHaveLength(2);
+    expect(w.windows.opened[1]?.page).toMatchObject({ message: 'Put back what this run changed?' });
+    expect(w.windows.opened[1]?.page.detail).toContain('2 changes');
+    expect(w.registered.asked).toEqual([]);
+    w.windows.press(1, true);
+    await expect(undone).resolves.toEqual({ ok: true, undone: 2, left: 0 });
+    expect(w.registered.asked).toEqual(['task-1']);
+    expect(w.registered.signals).toHaveLength(1);
+    expect(w.registered.signals[0]).toBeInstanceOf(AbortSignal);
+    expect((w.call('workflows:view') as WorkflowsView).workflows[0]?.undoable).toBe(0);
+  });
+
+  it('is told to the page by `undoChanged` before the Queen is made as well, with nothing to tell', () => {
+    const w = make();
+    expect(() => w.workflows.undoChanged()).not.toThrow();
+    expect(w.views).toEqual([]);
+  });
+
+  it('tells the page, when a run has begun, how many changes of it can be put back, though the register held them before the page was told of the run', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    w.registered.entries = [
+      {
+        id: 'a',
+        kind: 'volume',
+        label: 'Volume',
+        taskId: 'task-1',
+        at: NOW,
+        expiresAt: NOW + 3_600_000,
+        state: 'ready',
+      },
+    ];
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: true, taskId: 'task-1' });
+    expect(w.views.at(-1)?.workflows[0]?.undoable).toBe(1);
   });
 });
 

@@ -21,12 +21,14 @@ export interface WorkflowRowProps {
   busy: boolean;
   /** A private session is on: nothing is run or deleted in it (a file may still be written, which keeps nothing). */
   private: boolean;
-  /** What the last press of Run, Export or Delete on this workflow came to, in words, or nothing. */
+  /** What the last press of Run, Export, Undo or Delete on this workflow came to, in words, or nothing. */
   said: Said | null;
   /** Asks for a run with these values; resolves when the user has decided in the window of Windows. */
   onRun: (item: WorkflowItem, values: ReturnType<typeof valuesOf>) => Promise<void>;
   /** Takes the workflow out to a file that the user names in a window of Windows; resolves when that window is closed. */
   onExport: (item: WorkflowItem) => Promise<void>;
+  /** Asks for what the last run of this workflow changed to be put back; resolves when the user has decided in the window of Windows. */
+  onUndo: (item: WorkflowItem) => Promise<void>;
   /** Asks for this workflow to be deleted; resolves when the user has decided in the window of Windows. */
   onDelete: (item: WorkflowItem) => Promise<void>;
   /** Gives the page the button that deletes this workflow, and takes it back when the row goes: the focus is put there. */
@@ -49,25 +51,34 @@ export function WorkflowRow({
   said,
   onRun,
   onExport,
+  onUndo,
   onDelete,
   deleteRef,
 }: WorkflowRowProps) {
   const [asking, setAsking] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [back, setBack] = useState<'run' | 'export' | null>(null);
+  const [back, setBack] = useState<'run' | 'export' | 'undo' | null>(null);
   const [fields, setFields] = useState<Record<string, FieldState>>(() =>
     Object.fromEntries(item.params.map((param) => [param.name, initialField(param)])),
   );
   const runButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
   const formId = useId();
 
-  // The window of Windows had the focus while it was open: it goes back to the button that asked, once the page has drawn that button enabled again (a disabled button cannot take it).
+  // The window of Windows had the focus while it was open: it goes back to the button that asked, once the page has drawn that button enabled again (a disabled button cannot take it). The button that
+  // puts back what a run changed is gone when all of it was put back, and the focus goes to Run then.
   useEffect(() => {
     if (back === null) return;
-    const button = back === 'run' ? runButton.current : exportButton.current;
+    const button =
+      back === 'run'
+        ? runButton.current
+        : back === 'export'
+          ? exportButton.current
+          : (undoButton.current ?? runButton.current);
     if (button !== null && !button.disabled) button.focus();
     setBack(null);
   }, [back]);
@@ -89,6 +100,16 @@ export function WorkflowRow({
     } finally {
       setExporting(false);
       setBack('export');
+    }
+  };
+
+  const undoIt = async (): Promise<void> => {
+    setUndoing(true);
+    try {
+      await onUndo(item);
+    } finally {
+      setUndoing(false);
+      setBack('undo');
     }
   };
 
@@ -130,16 +151,32 @@ export function WorkflowRow({
           <p className="mt-0.5 text-[12px] leading-[18px] text-fg-muted">
             {pluralize(item.stepCount, 'step')} · {SOURCE_WORDS[item.source]} ·{' '}
             <time dateTime={isoOf(item.createdAt)}>{howLongAgo(item.createdAt, now)}</time>
+            {item.undoable > 0
+              ? ` · ${pluralize(item.undoable, 'change')} of its last run can be put back`
+              : ''}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {item.undoable > 0 ? (
+            <Button
+              ref={undoButton}
+              size="sm"
+              icon="undo"
+              aria-label={`Undo: ${item.name}`}
+              aria-describedby={undoing ? formId : undefined}
+              disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+              onClick={() => void undoIt()}
+            >
+              Undo…
+            </Button>
+          ) : null}
           <Button
             ref={exportButton}
             size="sm"
             icon="download"
             aria-label={`Export: ${item.name}`}
             aria-describedby={exporting ? formId : undefined}
-            disabled={busy || waiting || exporting || deleting}
+            disabled={busy || waiting || exporting || undoing || deleting}
             onClick={() => void exportIt()}
           >
             Export…
@@ -151,7 +188,7 @@ export function WorkflowRow({
             icon="play"
             aria-label={`Run: ${item.name}`}
             aria-describedby={waiting ? formId : undefined}
-            disabled={busy || inPrivate || waiting || exporting || deleting}
+            disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
             onClick={press}
           >
             {item.params.length > 0 && !asking ? 'Run…' : 'Run'}
@@ -162,7 +199,7 @@ export function WorkflowRow({
             icon="trash"
             aria-label={`Delete: ${item.name}`}
             aria-describedby={deleting ? formId : undefined}
-            disabled={busy || inPrivate || waiting || exporting || deleting}
+            disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
             onClick={() => void remove()}
           >
             Delete
@@ -236,6 +273,11 @@ export function WorkflowRow({
       ) : exporting ? (
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
           Waiting for you in the window of Windows in which you name the file.
+        </p>
+      ) : undoing ? (
+        <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
+          Waiting for you in the window of Windows that asks whether to put back what the run
+          changed.
         </p>
       ) : deleting ? (
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">

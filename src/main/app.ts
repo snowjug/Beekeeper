@@ -458,6 +458,8 @@ export function bootstrap(mainDir: string): AppContext {
     changed: (view) => windows.send('settings', 'workflows:changed', view),
     confirm: createElectronConfirm((owner) => windows.get(owner)),
     transfer: createElectronTransferPorts(() => windows.get('settings')),
+    // The register of what can be put back is made further down, after the Queen that the workflows wait for: it is asked for when it is used.
+    undo: () => rollback,
     newId: randomUUID,
     newToken: () => randomBytes(32).toString('base64url'),
     now: Date.now,
@@ -822,7 +824,11 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
     logger,
   });
-  rollback.onChange((list) => windows.send('settings', 'guardian:rollbacksChanged', list));
+  rollback.onChange((list) => {
+    windows.send('settings', 'guardian:rollbacksChanged', list);
+    // How many changes of the last run of a workflow can be put back is on the page of the workflows.
+    workflows.undoChanged();
+  });
   privateSession.onChange((on) => {
     if (!on) rollback.forgetPrivate();
   });

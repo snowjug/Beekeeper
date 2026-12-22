@@ -287,7 +287,8 @@ export type DestructiveChange =
   | { readonly kind: 'repair'; readonly dropped: number }
   | { readonly kind: 'startFresh' }
   | { readonly kind: 'clearHistory'; readonly count: number }
-  | { readonly kind: 'startFreshHistory' };
+  | { readonly kind: 'startFreshHistory' }
+  | { readonly kind: 'undoRun'; readonly name: string; readonly count: number };
 
 /** Fixed words, and the name of one workflow as data. */
 export function destructiveConfirmation(change: DestructiveChange): ConfirmPage {
@@ -343,6 +344,18 @@ export function destructiveConfirmation(change: DestructiveChange): ConfirmPage 
           'The file of the history cannot be read. It is put aside, never deleted, and the history begins empty. Your workflows are not touched.',
         ).join('\n'),
         ok: 'Start again',
+      };
+    case 'undoRun':
+      return {
+        message: 'Put back what this run changed?',
+        detail: [
+          ...said(
+            `${plural(change.count, 'change', 'changes')} that the last run of this workflow made can be put back, the last one first. A change that was changed again since is left as it is.`,
+          ),
+          'Workflow:',
+          ...dataLines(change.name),
+        ].join('\n'),
+        ok: 'Put back',
       };
   }
 }

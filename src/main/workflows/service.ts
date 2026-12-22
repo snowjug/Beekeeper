@@ -17,6 +17,12 @@
  *   the store makes only if the revision is still its own when its turn comes (the history, which has no revision, is compared with its stamp again when the window is answered). Nothing is asked when
  *   there is nothing to do or the list is not the one that the page saw; the page is told by the answer, and the list that
  *   it asks for next is the new one. These are for the settings window, and are made with the switch off as well: what the user kept is theirs to delete.
+ * - UNDOING A RUN (`undoRun`): the page names a workflow and nothing else. The service remembers, in memory only and for at most `MAX_LAST_RUNS` workflows, the id of the task of the last run that it started
+ *   of each, and counts what Guardian's register holds of that task that can still be put back (`view` tells the page the number, never what the changes were). Nothing is asked when that is none; otherwise
+ *   the window says how many and names the workflow, and a yes puts them back through the register (`undoTask`), which holds each to read-only mode, to the protected places, to the audit log and to the stop (which
+ *   ends the whole series). A private session that begins does not stop the register: the signal that the service gives the series does, and what it did not put back is answered as stopped. The store is compared with
+ *   how it was before the window, as for the changes above, so that a mode that changed meanwhile is `changed`; a task that is under way, before or after the window, is `busy`, and so is a second putting back while
+ *   one is. What is told as left is what was there to put back as the series began, less what was put back. It is made with the switch off as well, and never in a private session.
  *
  * Every answer is of a closed list (`workflowPage.ts`) and none of them repeats a word that a workflow, a page or a failure wrote. A failure is logged by its kind and answers `unavailable`.
  */
@@ -32,9 +38,12 @@ import {
   type WorkflowItem,
   type WorkflowRunAnswer,
   type WorkflowSaveTaskAnswer,
+  type WorkflowUndoAnswer,
+  type WorkflowUndoRefusal,
   type WorkflowsView,
 } from '@shared/hive/workflowPage';
 import type { ClearHistoryOutcome, HistoryView } from '@shared/hive/workflowHistory';
+import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { reportOf, type Report } from '@shared/hive/workflowReport';
 import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
 import {
@@ -53,6 +62,7 @@ import type { TaskRecord } from '../hive/workflows/collect';
 import { collectWorkflow } from '../hive/workflows/collect';
 import type { ApprovedRun, ReviewedRun } from '../hive/workflows/approvals';
 import type { WorkflowStartResult } from '../hive/queen/manager';
+import { isWithinTask } from '../guardian/tree';
 import {
   destructiveConfirmation,
   runConfirmation,
@@ -92,11 +102,18 @@ export interface WorkflowServiceDeps {
     captureChanged(): void;
     current(): TaskView | null;
   };
+  /** What Guardian recorded that can be put back (GU-18): the list of it, and the putting back of what one task changed, which a signal ends. The workflows keep none of it. */
+  undo: {
+    list(): readonly RollbackView[];
+    undoTask(taskId: string, options?: { signal?: AbortSignal }): Promise<UndoResult[]>;
+  };
   /** What a step would do, as the tool's own plan says it (`toolboxDescriber`). */
   describe: DescribeStep;
   /** The schema of the arguments of a tool, for the draft of a task (`collectWorkflow`). */
   schemaOf: (tool: string) => z.ZodType | undefined;
   confirmer: Confirmer;
+  /** The page is told again: something that its view holds changed, and nothing else says so (the last run of a workflow is another, and with it what can be put back). */
+  changed: () => void;
   /** The switch of the settings. */
   enabled: () => boolean;
   /** A private session is on. */
@@ -105,6 +122,11 @@ export interface WorkflowServiceDeps {
 }
 
 const refused = (reason: WorkflowChangeRefusal): WorkflowChangeAnswer => ({ ok: false, reason });
+
+const undoRefused = (reason: WorkflowUndoRefusal): WorkflowUndoAnswer => ({ ok: false, reason });
+
+/** How many workflows' last runs are remembered: as many as the workflows that may be kept. */
+const MAX_LAST_RUNS = 100;
 
 /**
  * What the history was, as a text: its state, how many records of the file were left out, how many runs it holds and which is the newest. A run is only ever put at the head and a clear leaves none,
@@ -153,6 +175,11 @@ function answerOf(
 }
 
 export class WorkflowService {
+  /** The task of the last run of each workflow that this session started, by the id of the workflow: an id and no more, in memory, for what Guardian recorded of that task to be put back. */
+  private readonly lastRuns = new Map<string, string>();
+  /** The putting back that is under way: a private session that begins ends the rest of it through this (a stop is ended by the register as well), and a second one is not begun beside it. */
+  private undoing: AbortController | null = null;
+
   constructor(private readonly deps: WorkflowServiceDeps) {}
 
   /** Whether workflows may be run or kept now: the switch is on and no private session is. */
@@ -160,13 +187,29 @@ export class WorkflowService {
     return this.deps.enabled() && !this.deps.isPrivate();
   }
 
+  /** How many changes of this task (and of the bees that it handed parts to) can still be put back: those that are ready, and those whose putting back failed and may be tried again. */
+  private undoable(taskId: string): number {
+    return this.deps.undo
+      .list()
+      .filter(
+        (entry) =>
+          entry.taskId !== null &&
+          isWithinTask(entry.taskId, taskId) &&
+          (entry.state === 'ready' || entry.state === 'failed'),
+      ).length;
+  }
+
   /** Where the workflows stand and what is kept, for the page: summaries and the parameters of each, never a step; and the history of the runs, with the name that each workflow has now. */
   view(): WorkflowsView {
     const base = this.deps.store.view();
-    const workflows: WorkflowItem[] = base.workflows.map((summary) => ({
-      ...summary,
-      params: this.deps.store.get(summary.id)?.workflow.params ?? [],
-    }));
+    const workflows: WorkflowItem[] = base.workflows.map((summary) => {
+      const taskId = this.lastRuns.get(summary.id);
+      return {
+        ...summary,
+        params: this.deps.store.get(summary.id)?.workflow.params ?? [],
+        undoable: taskId === undefined ? 0 : this.undoable(taskId),
+      };
+    });
     const names = new Map(base.workflows.map((one) => [one.id, one.name]));
     return {
       ...base,
@@ -259,9 +302,20 @@ export class WorkflowService {
     const approved = token === null ? null : this.deps.approvals.redeem(token);
     if (approved === null) return { ok: false, reason: 'changed' };
     const started = this.deps.manager.startWorkflow(approved);
-    return started.ok
-      ? { ok: true, taskId: started.view.id }
-      : { ok: false, reason: started.reason };
+    if (!started.ok) return { ok: false, reason: started.reason };
+    this.remember(id, started.view.id);
+    this.deps.changed();
+    return { ok: true, taskId: started.view.id };
+  }
+
+  /** The run that has begun is the last of its workflow: what Guardian records of its task is what a click on Undo puts back. The oldest of more than `MAX_LAST_RUNS` is forgotten. */
+  private remember(workflowId: string, taskId: string): void {
+    this.lastRuns.delete(workflowId);
+    this.lastRuns.set(workflowId, taskId);
+    for (const oldest of this.lastRuns.keys()) {
+      if (this.lastRuns.size <= MAX_LAST_RUNS) break;
+      this.lastRuns.delete(oldest);
+    }
   }
 
   /**
@@ -409,6 +463,66 @@ export class WorkflowService {
   }
 
   /**
+   * Puts back what the last run of the workflow `id` changed in this session (the volume, the brightness, a note, a timer), the last change first, when the user confirms it in a native window. Only what
+   * Guardian recorded of the task of that run is put back, and the register checks that each thing is as the step left it, holds the undo to read-only mode, to the protected places, to the audit log and to the stop,
+   * and puts a change back once; nothing is asked when there is nothing to put back, or while a task is under way (one that is, or that begins while the window is open, is `busy`: the changes of a run
+   * that goes on are not all there yet). The answer is how many were put back and how many were left as they are. It is made with the switch off as well: what a run changed is the user's to put back.
+   */
+  async undoRun(id: string, owner: ConfirmOwner): Promise<WorkflowUndoAnswer> {
+    try {
+      if (this.deps.isPrivate()) return undoRefused('private');
+      if (
+        this.deps.confirmer.busy ||
+        this.deps.manager.current() !== null ||
+        this.undoing !== null
+      ) {
+        return undoRefused('busy');
+      }
+      const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+      const taskId = this.lastRuns.get(id);
+      if (record === null || taskId === undefined) return undoRefused('missing');
+      const count = this.undoable(taskId);
+      if (count === 0) return undoRefused('not-needed');
+
+      const generation = this.deps.store.generation;
+      const answer = await this.deps.confirmer.ask(
+        [destructiveConfirmation({ kind: 'undoRun', name: record.workflow.name, count })],
+        owner,
+      );
+      if (answer === 'busy') return undoRefused('busy');
+      const same = !this.deps.isPrivate() && this.deps.store.generation === generation;
+      if (answer === 'no') return undoRefused(same ? 'declined' : 'changed');
+      if (!same) return undoRefused('changed');
+      if (this.deps.manager.current() !== null) return undoRefused('busy');
+
+      // A stop ends the whole series in the register, which begins no change after the one that was stopped. A private session that begins does not stop the register: the signal does, and the change that
+      // it ended is answered as stopped.
+      const stopping = new AbortController();
+      this.undoing = stopping;
+      // What was asked about may be another number by now (another window's putting back, a change that was forgotten): what is left is counted against what is there as the series begins.
+      const asked = this.undoable(taskId);
+      let results: UndoResult[];
+      try {
+        results = await this.deps.undo.undoTask(taskId, { signal: stopping.signal });
+      } finally {
+        this.undoing = null;
+      }
+      if (results.length === 0) return undoRefused('not-needed');
+      const undone = results.filter((one) => one.ok).length;
+      const stopped = results.some((one) => !one.ok && one.reason === 'stopped');
+      if (undone === 0 && results.every((one) => !one.ok && one.reason === 'read-only')) {
+        return undoRefused('read-only');
+      }
+      // The series ends at the change that was stopped, so that the answers do not say what was left: it is what was asked about less what was put back.
+      const left = asked - undone;
+      return stopped ? { ok: true, undone, left, stopped: true } : { ok: true, undone, left };
+    } catch (error) {
+      this.deps.logger.error('What a run changed could not be put back', failureForLog(error));
+      return undoRefused('unavailable');
+    }
+  }
+
+  /**
    * What the four changes that cannot be taken back have in common. Nothing is asked, and nothing is shown, in a private session, while a window of the workflows is open, for a list that is not the one
    * that the page saw, or when `prepare` says that there is nothing to do; otherwise the window opens with the words that `prepare` made from the list as it is now, and only a yes makes the change
    * (`make`), which the store makes only if the revision is still its own when its turn comes (a list that changed while the window was open is `changed`, and nothing is deleted). A no that is not
@@ -482,20 +596,24 @@ export class WorkflowService {
 
   /**
    * The mode of the workflows changed (the switch, a private session: on or off) or a stop was made: the window that is open is closed (its answer is a no), the approvals that wait are taken back, a
-   * run of a workflow that is under way is ended when workflows are not allowed any more, and the manager and the store are told.
+   * run of a workflow that is under way is ended when workflows are not allowed any more, and the manager and the store are told. A private session that begins ends what is being put back (the switch does not:
+   * what a run changed is the user's to put back whether workflows are on or not).
    */
   modeChanged(): void {
     this.deps.confirmer.abort();
     this.deps.approvals.withdraw();
+    if (this.deps.isPrivate()) this.undoing?.abort();
     if (!this.allowed()) this.deps.manager.cancelWorkflow();
     this.deps.manager.captureChanged();
     this.deps.store.modeChanged();
   }
 
   /**
-   * A stop: the window is closed and what waits for a click is taken back. The run that is under way is stopped by the stop itself. How many windows were closed (none or one), for the report of the stop.
+   * A stop: the window is closed, what waits for a click is taken back, and what is being put back ends (the register ends the whole series for a stop, and the signal that it was given is aborted as well).
+   * The run that is under way is stopped by the stop itself. How many windows were closed (none or one), for the report of the stop.
    */
   stopped(): number {
+    this.undoing?.abort();
     const closed = this.deps.confirmer.abort();
     this.deps.approvals.withdraw();
     return closed ? 1 : 0;
