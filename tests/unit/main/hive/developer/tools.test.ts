@@ -807,6 +807,7 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
     '4111\n 1111\n 1111\n 1111',
     '4111 \n1111 \n1111 \n1111 ',
     '4111\n\n1111\n\n1111\n\n1111',
+    '4111\n\n\n\n1111\n\n\n\n1111\n\n\n\n1111',
     'total 4111  1111  1111  1111',
   ])('hides a card number that the command wrote as %j, while hiding is on', async (card) => {
     const output = `before\n${card}\nafter`;
@@ -844,6 +845,20 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
       expect(outcome.observation).toContain('done');
     },
   );
+
+  // c-adv 224609 F2: the lines before those that are shown are looked at with them, blank lines not counted.
+  it('hides the last part of a card number whose first parts stand before the end that is shown', async () => {
+    // The last three groups, "1111 1111 1111", are no number of another kind (an ID number does not begin with 1).
+    const card = ['4111', '1111', '1111', '1111'].join('\n\n\n');
+    const output = `${card}\n${Array<string>(497).fill('line').join('\n')}`;
+    const w = testing(
+      { guardian: { hideSecrets: true } },
+      { ok: true, code: 0, output, cut: false, timedOut: false },
+    );
+    const outcome = await runTests(w);
+    expect(outcome.observation).not.toContain('1111');
+    expect(outcome.observation).toContain('line');
+  });
 
   // c-cor 224207 F1: the whole output masked first hid a part of a card number that stood over lines, and its first digits were shown.
   it('hides each part of a card number over lines that one line of looks like another number', async () => {

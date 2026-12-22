@@ -526,16 +526,17 @@ export function hideJoined(text: string): string {
   return joined.count === 0 ? text : joined.text;
 }
 
-/** The most lines that a value is looked for over, as a card number whose groups each stand on a line of their own. */
-export const MOST_LINES = 8;
+/** The most lines with words that a value is looked for over, as a card number whose groups each stand on a line of their own. */
+const MOST_LINES = 8;
 
 /**
  * The lines of each value that runs over lines: of every run of lines that reads differently joined than cut in two after its first line and before its last, all of them, and each line that
- * reads differently once its wide blanks are one. A value on one line reads the same either way.
+ * reads differently once its wide blanks are one. A value on one line reads the same either way. A blank line is no part of a value and not one of the lines that it is looked for over: a run is
+ * of lines with words, and takes the blank ones between them with it.
  */
 export function linesOfSplitValues(lines: readonly string[]): Set<number> {
   const seen = new Map<string, string>();
-  // Blank lines and blanks at the ends of a line are no part of a value: a run is joined with each stretch of them as one blank.
+  // Blanks at the ends of a line are no part of a value either: a run is joined with each stretch of them as one blank.
   const joined = (parts: readonly string[]): string => parts.join(' ').replace(/\s+/g, ' ').trim();
   const hidden = (run: readonly string[]): string => {
     const text = joined(run);
@@ -546,18 +547,20 @@ export function linesOfSplitValues(lines: readonly string[]): Set<number> {
     }
     return told;
   };
+  const worded = lines.flatMap((line, at) => (line.trim() === '' ? [] : [at]));
   const found = new Set<number>();
-  for (let first = 0; first < lines.length; first += 1) {
-    const line = lines.slice(first, first + 1);
-    if (hidden(line) !== joined([hideSensitive(line.join('')).text])) found.add(first);
-    for (let end = first + 2; end <= Math.min(lines.length, first + MOST_LINES); end += 1) {
-      const run = lines.slice(first, end);
+  for (let first = 0; first < worded.length; first += 1) {
+    const start = worded[first] ?? 0;
+    const line = lines.slice(start, start + 1);
+    if (hidden(line) !== joined([hideSensitive(line.join('')).text])) found.add(start);
+    for (let end = first + 2; end <= Math.min(worded.length, first + MOST_LINES); end += 1) {
+      const run = worded.slice(first, end).map((at) => lines[at] ?? '');
       const whole = hidden(run);
       if (
         whole !== joined([hidden(run.slice(0, 1)), hidden(run.slice(1))]) &&
         whole !== joined([hidden(run.slice(0, -1)), hidden(run.slice(-1))])
       ) {
-        for (let line = first; line < end; line += 1) found.add(line);
+        for (let at = start; at <= (worded[end - 1] ?? start); at += 1) found.add(at);
       }
     }
   }
@@ -566,12 +569,16 @@ export function linesOfSplitValues(lines: readonly string[]): Set<number> {
 
 /**
  * The lines of a text from `from` on with what is hidden from tasks hidden, as many lines as before. A value that begins before them (a private key) is looked for in all of the text, and one that
- * runs over lines in those lines as they were written: each of its lines is hidden whole.
+ * runs over lines in those lines and the ones before them as they were written: each of its lines is hidden whole.
  */
 export function hideLines(lines: readonly string[], from = 0): string[] {
-  const over = linesOfSplitValues(lines.slice(from));
+  let start = from;
+  for (let words = 0; start > 0 && words < MOST_LINES; start -= 1) {
+    if ((lines[start - 1] ?? '').trim() !== '') words += 1;
+  }
+  const over = linesOfSplitValues(lines.slice(start));
   const whole = hideSensitive(lines.join('\n'), { keepLines: true }).text.split('\n').slice(from);
-  return whole.map((line, at) => (over.has(at) ? '[hidden]' : line));
+  return whole.map((line, at) => (over.has(from - start + at) ? '[hidden]' : line));
 }
 
 /** What was hidden, for the audit log: how many of what, and nothing of the values. */

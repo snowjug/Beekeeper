@@ -755,6 +755,18 @@ describe('what an app chose to call things', () => {
     },
   );
 
+  // c-adv 224609 F1: what was kept for the check was cut before it was looked at, and what hiding a long value brought into view was not checked.
+  it('keeps the evidence of orders that stands after a long value which hiding takes away', async () => {
+    const title = `password: "${'x'.repeat(1_400)}" Pay\u200b 4111 1111 1111 1111`;
+    const { run, logger } = setup(
+      reply({ window: { handle: '197432', pid: 4242, title, app: 'notepad', ...WHERE } }),
+    );
+    const window = await createWindowReader({ run, logger, hide: hideJoined }).read(TARGET, SIGNAL);
+    const told = describeWindow(window, 1, { text: true }).text;
+    expect(told).toContain('Pay');
+    expect(taints(scanForInjection(`${told}\n${window.concealed}`))).toBe(true);
+  });
+
   // c-sec 203810 F1, c-cor 203347 F2: the name was looked at for orders only after what was hidden in it, and its unseen characters, had gone.
   it.each([
     [

@@ -299,9 +299,14 @@ class Concealed {
 
   /** A text that is told with something hidden in it, as it was: hiding it must not keep it from the check (c-sec 203810 F1). */
   keep(said: string, shown: number): void {
-    const raw = cut(said.trim(), shown * RAW_ROOM);
-    if (taints(scanForInjection(raw))) this.flagged.push(raw);
-    else if (this.size + raw.length < MAX_CONCEALED_CHARS) this.add(raw);
+    // All of it is looked at before anything is cut: hiding a long value brings what stands after it into view (c-adv 224609 F1).
+    const whole = said.trim();
+    if (taints(scanForInjection(whole))) {
+      this.flagged.push(whole);
+      return;
+    }
+    const raw = cut(whole, shown * RAW_ROOM);
+    if (this.size + raw.length < MAX_CONCEALED_CHARS) this.add(raw);
   }
 
   private add(raw: string): void {
