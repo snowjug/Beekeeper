@@ -95,6 +95,17 @@ describe.skipIf(!enabled)('the test command of a project, run by cmd in a job ob
     expect(result.ok && result.output).toContain('a & b | c > d ^ !PATH! e');
   });
 
+  // c-sec 213428 F1: the command is handed to the second cmd by delayed expansion, which must not read it again.
+  it('[AG-07] leaves what looks like a delayed variable as it is written', async () => {
+    const withVariable = createCommandRunner({
+      env: () => ({ ...process.env, FOO: '1&echo injected' }),
+    });
+    const result = await withVariable.run(request('echo hello! !FOO!'));
+    expect(result).toMatchObject({ ok: true, code: 0 });
+    expect(result.ok && result.output).toContain('hello! !FOO!');
+    expect(result.ok && result.output).not.toContain('injected');
+  });
+
   it('[AG-07] does not find a program of the folder by its bare name, so that a planted one cannot take the place of the real one', async () => {
     const result = await runner.run(request('planted'));
     expect(result).toMatchObject({ ok: true });

@@ -508,11 +508,8 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
       };
       // What the rules for apps are held to: a long title is cut, and the rules take a cut title as one of which a part is not known.
       const title = oneLine(window.title, MAX_UI_TITLE_CHARS, hidden);
-      // What is told of a long title has what is hidden from tasks hidden before it is cut: half a number at the cut would not be seen for one.
-      const shownTitle =
-        Array.from(window.title).length > MAX_UI_TITLE_CHARS
-          ? singleLine(told(window.title, MAX_UI_TITLE_CHARS), MAX_UI_TITLE_CHARS)
-          : title;
+      // What is told of it has what is hidden from tasks hidden, before it is cut: half a number at the cut would not be seen for one.
+      const shownTitle = singleLine(told(window.title, MAX_UI_TITLE_CHARS), MAX_UI_TITLE_CHARS);
       // The whole of it is kept beside what is shown when what is shown is cut: it is what two reads are told apart by (never shown).
       const fullTitle = wholeLine(window.title);
       // What was read while the window showed one thing, and ended as another, may be of both: a tab that was switched to

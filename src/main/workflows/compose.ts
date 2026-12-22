@@ -239,6 +239,12 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         now: () => new Date(deps.now()),
       });
       const schedules = new WorkflowSchedules(deps.schedules);
+      // A file of the times that cannot be read now (a program has it open) is looked at again until it can be, and its times and its hold are taken then. It is listened for before the first read, for any read may be the one that finds it.
+      deps.schedules.onRecovered?.(() => {
+        offers?.set(schedules.all());
+        armTriggers();
+        publish();
+      });
       const triggers = new WorkflowTriggers(deps.triggers);
       const phrases = new WorkflowPhrases(deps.phrases);
       const clock = deps.clock ?? PC_CLOCK;
@@ -395,12 +401,6 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       });
       deps.phrases.onRecovered?.(prune);
       prune();
-      // A file of the times that cannot be read now (a program has it open) is looked at again until it can be, and its times are armed then.
-      deps.schedules.onRecovered?.(() => {
-        offers?.set(schedules.all());
-        armTriggers();
-        publish();
-      });
       looks = new Backoff({
         look: () => {
           const workflows = readable();

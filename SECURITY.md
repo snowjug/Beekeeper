@@ -1053,7 +1053,7 @@ architecture is built around "renderers cannot do anything the main process has 
   made of still stands: nothing of it over its time, the doctor not switched off meanwhile, no memory in it forgotten since): a no, or a stop while it is written, leaves no file, and only a file that this save made
   is ever removed; a file that Windows holds is removed again for about a second, and one that still cannot be is named to the user as left behind (by a notice of the PC too, as a stop can drop the answer). A
   Documents folder on a network drive (a mapped letter too) or
-  in OneDrive is said in the question. **What this does not promise:** the check for a link and the write are two steps, so software running as the same user that swaps the folder between them is not caught.
+  in OneDrive is said in the question. Each check asks Windows where Documents is (Electron keeps the first answer), and the report is written into the very folder that the question named. **What this does not promise:** the check for a link and the write are two steps, so software running as the same user that swaps the folder between them is not caught.
 - **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only (the dashboard of Settings
   reads `doctor:live` too, only while the doctor is on). The figures that are
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while

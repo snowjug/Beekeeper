@@ -1837,6 +1837,9 @@ Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a t
 
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
 
+`tests/e2e/bees.spec.ts` checks in the built app, with a scripted model, that the Queen hands parts to the Scout and Worker Bees and passes the Scout Bee's answer on by its name, that two parts that only look
+things up run at the same time, that the Memory Bee is given what was asked to be remembered, and that a bee is refused a tool that is not of its job. The steps below are the rest.
+
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, then **Let bees help** on. Settings > Memory on, with one memory saved
 (`remember that I like tea for breakfast`). Guardian on its default level "Ask every time". Ask the requests as they are written: the words "first ..., then ..." make a request of
 several steps that no command knows, which is the Queen's (a short one that a command knows is run by that command, and never reaches a bee; see the note in GU-18).
@@ -1908,6 +1911,8 @@ default level "Ask every time", Settings > Memory off until step 6. The PC must 
 
 ### AG-08: The Guardian Bee gives each step a second look
 
+`tests/e2e/bees.spec.ts` checks in the built app that a step which a scripted Guardian Bee says no to is neither asked about nor done. The steps below are the rest.
+
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Choose **Guardian Bee** > "Steps that change something that matters".
 Guardian on its default level "Ask every time". A quick model must be switched on (a small model on this PC is enough).
 
@@ -1927,6 +1932,9 @@ Guardian on its default level "Ask every time". A quick model must be switched o
    of its model. Choose "Off" and repeat step 1: no moment is added, and nothing is asked of any model but the planner.
 
 ### AG-15, AG-16, UX-11: Settings > Hive shows what the bees are doing, and how the tasks of this session went
+
+`tests/e2e/bees.spec.ts` checks in the built app that the page shows the bees of a task, a chosen bee's steps, a row for each in **How tasks went** and the task under **Recent tasks**. The steps below are
+the rest.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. Settings > Privacy > **Save conversation history** on (it is by default).
 Open Settings > Hive (between Workflows and Privacy) and keep it open beside the assistant bar.
@@ -1960,6 +1968,9 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
    conversation history** off it says "and 1 ended task that Settings > Hive lists"), without leaving the page.
 
 ### AG-14: Bees of your own
+
+`tests/e2e/bees.spec.ts` checks in the built app that a bee of your own, written into the settings file, is asked for, does its part with its own tools and is asked about as every step is. The steps below
+(the form and its limits) are the rest.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. The card **Your own bees** is under that card. Keep Settings > Hive open in a second
 window for step 7.
@@ -2013,7 +2024,8 @@ checks on the real file system that a junction, a hidden file and a file with tw
    `run my tests`: a window of Windows shows the folder and `npm test`; **Cancel** runs nothing. Ask again and **Allow**: the answer says that the run failed with exit status 1 and shows the line, and the tray says
    `running a command` while it runs. Make the test wait (`setTimeout(() => {}, 600000)`), allow it again and press **Stop the command that is running** in the tray menu: the run is stopped at once, and Task
    Manager shows no `node.exe` of it left. Ask `in my project, change the line in test.js to ...`, then run: the window lists `test.js` as changed by the task. Turn **Read-only mode** on: the run is refused.
-   Clear **Test command**: `run my tests` no longer runs anything. `npm run verify:windows` checks the exit statuses, the job object and the planted `.cmd` on the real system.
+   Clear **Test command**: `run my tests` no longer runs anything. `npm run verify:windows` checks the exit statuses, the job object and the planted `.cmd` on the real system, and `tests/e2e/bees.spec.ts`
+   runs a test command once in the built app, the window answered by the test.
 
 ### AG-04: The Vision Bee looks at the screen
 
@@ -2028,6 +2040,8 @@ can be shown pictures. Nothing here can be run without Windows and the screen en
 4. With **Let tasks use the screen** off, or with only a model that cannot be shown pictures, ask again: no Vision Bee is handed the part.
 
 ### AG-17: Plug-ins of agent tools
+
+`tests/e2e/bees.spec.ts` checks in the built app that a plug-in is approved through its window (answered by the test) and that a task asks with the whole address before a request, which is left unsent.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Unit tests cover the manifest, the pins, the question and the request with fakes; the window of Windows and the
 request on the internet are what only a person sees.
@@ -2487,7 +2501,7 @@ computer is slow, find out why`) and no other bee has `explain_error`: only the 
 
 ### DO-15: Generate detailed diagnostic reports
 
-`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction; and it asks Windows for the Documents folder with the app's helper. The rest needs the app:
+`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction; and it asks Windows for the Documents folder with the app's helper. The end-to-end test `tests/e2e/doctor.spec.ts` asks a model of its own for a check and a report, allows both, and reads the report in your Documents folder (then removes it). The rest needs the app:
 
 Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself, from what the checks of
 the same request found: ask for the checks and the report in one request. With each check a helper script asks Windows where Documents is, so that a folder moved while Beekeeper runs is followed. **This has not been tried with a moved folder on Windows.**
@@ -2560,6 +2574,8 @@ Set-up: Settings > Doctor on and **Keep a history of how busy this PC is** on.
 ## HiveGuardian
 
 ### GU-01: Explicit microphone and screen capture permissions
+
+`tests/e2e/bees.spec.ts` checks in the built app that a page is refused the microphone once the switch is off. The steps below are the rest.
 
 1. Open Settings > Guardian: the group **Microphone** has **Allow the microphone**, on. Turn on the wake word (Settings > Voice; the tray shows "armed"), then switch the permission off: the "armed" icon goes
    within a second or two, Settings > Voice says "The microphone is switched off in Settings > Guardian", and Windows' own microphone indicator in the taskbar goes out. The audit log says "microphone off".

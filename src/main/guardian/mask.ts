@@ -487,13 +487,15 @@ export function hideJoined(text: string): string {
 export const MOST_LINES = 8;
 
 /**
- * The lines of each value that runs over lines: of every run of lines that reads differently joined than cut in two after its first line and before its last, all of them. A value on one line
- * reads the same either way.
+ * The lines of each value that runs over lines: of every run of lines that reads differently joined than cut in two after its first line and before its last, all of them, and each line that
+ * reads differently once its wide blanks are one. A value on one line reads the same either way.
  */
 export function linesOfSplitValues(lines: readonly string[]): Set<number> {
   const seen = new Map<string, string>();
+  // Blank lines and blanks at the ends of a line are no part of a value: a run is joined with each stretch of them as one blank.
+  const joined = (parts: readonly string[]): string => parts.join(' ').replace(/\s+/g, ' ').trim();
   const hidden = (run: readonly string[]): string => {
-    const text = run.join(' ');
+    const text = joined(run);
     let told = seen.get(text);
     if (told === undefined) {
       told = hideSensitive(text).text;
@@ -503,12 +505,14 @@ export function linesOfSplitValues(lines: readonly string[]): Set<number> {
   };
   const found = new Set<number>();
   for (let first = 0; first < lines.length; first += 1) {
+    const line = lines.slice(first, first + 1);
+    if (hidden(line) !== joined([hideSensitive(line.join('')).text])) found.add(first);
     for (let end = first + 2; end <= Math.min(lines.length, first + MOST_LINES); end += 1) {
       const run = lines.slice(first, end);
       const whole = hidden(run);
       if (
-        whole !== `${hidden(run.slice(0, 1))} ${hidden(run.slice(1))}` &&
-        whole !== `${hidden(run.slice(0, -1))} ${hidden(run.slice(-1))}`
+        whole !== joined([hidden(run.slice(0, 1)), hidden(run.slice(1))]) &&
+        whole !== joined([hidden(run.slice(0, -1)), hidden(run.slice(-1))])
       ) {
         for (let line = first; line < end; line += 1) found.add(line);
       }

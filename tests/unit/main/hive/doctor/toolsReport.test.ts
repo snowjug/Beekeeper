@@ -258,13 +258,37 @@ describe('a report of what the doctor found', () => {
     const w = world([asks('check_pc', {}), asks('save_report', {}), says('Saved.')], {
       store: {
         folder: () => FOLDER,
-        look: () => disk.look?.(),
+        look: () => disk.look?.() ?? Promise.resolve(),
         remote: () => disk.remote?.() === true,
         save: (name) => Promise.resolve(`${FOLDER}\\${name}`),
       },
     });
     await w.say(REQUEST);
     expect(w.approvals.asked.at(-1)?.prompt.detail).toContain('is on a network drive');
+  });
+
+  // c-sec 205909 F1: the report goes to the folder that the question named, and nowhere else, though Documents moved while it was up.
+  it('writes into the folder that the question named, though Documents moved while the user was asked', async () => {
+    let folder = FOLDER;
+    const written: Array<string | undefined> = [];
+    const w = world([asks('check_pc', {}), asks('save_report', {}), says('Saved.')], {
+      store: {
+        folder: () => folder,
+        save: (name, _text, _guard, into) => {
+          written.push(into);
+          return Promise.resolve(`${into ?? folder}\\${name}`);
+        },
+      },
+    });
+    w.approvals.autoAnswer = null;
+    w.approvals.onAsk = (asked) => {
+      if (asked.prompt.title.startsWith('Save')) {
+        folder = 'Z:\\Users\\me\\Documents\\Beekeeper\\Reports';
+      }
+      asked.answer('approved');
+    };
+    await w.say(REQUEST);
+    expect(written).toEqual([FOLDER]);
   });
 
   // c-win 204845 F1, through the doctor as the app puts it together: the check asks Windows where Documents is, and the question is about that folder.
@@ -286,7 +310,13 @@ describe('a report of what the doctor found', () => {
       platform: 'win32',
       env: { SystemRoot: 'C:\\Windows' },
       documents: () => 'C:\\Users\\me\\Documents',
-      drives: { kindOf: (root) => Promise.resolve(root === 'Z:\\' ? 'remote' : 'local') },
+      // Windows answers about a drive later, after the model may have planned its next step (c-sec 205909 F1).
+      drives: {
+        kindOf: (root) =>
+          new Promise((resolve) =>
+            setImmediate(() => resolve(root === 'Z:\\' ? 'remote' : 'local')),
+          ),
+      },
     });
     const w = queenWorld({
       turns: [asks('check_pc', {}), asks('save_report', {}), says('All right.')],

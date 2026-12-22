@@ -140,8 +140,8 @@ export interface UiWindow {
   pid: number;
   title: string;
   /**
-   * The title as it is told, where hiding something in a long title changes it (GU-07): the rules for apps are held to `title`, which stays as it was read and cut. Left out when nothing
-   * was hidden.
+   * The title as it is told, where hiding something in it changes it (GU-07): the rules for apps are held to `title`, which stays as it was read (and cut when long). Left out when nothing was
+   * hidden.
    */
   shownTitle?: string;
   /**
