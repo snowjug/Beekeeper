@@ -431,16 +431,14 @@ describe('changing the files of the project', () => {
   // c-docs 183358 F1: the text of before stays on the disk when it cannot be removed, and the user is told where.
   it('says in its answer which file holds the text of before when it cannot be removed', async () => {
     const disk = project();
-    const unlink = disk.unlink.bind(disk);
-    disk.unlink = (path) =>
-      path.includes('.bk-old-') ? Promise.reject(new Error('EBUSY')) : unlink(path);
+    disk.removeSame = () => Promise.resolve('busy');
     const w = world({ disk, editable: true });
 
     const outcome = await w.run(w.call('project_edit', change), w.task);
 
     expect(outcome.status).toBe('done');
     expect(outcome.observation).toMatch(
-      /beside the file as \.bk-old-[\w-]+\.tmp, which the user can delete/,
+      /still beside it as \.bk-old-[\w-]+\.tmp: it could not be removed, or another program has it open/,
     );
   });
 
@@ -735,6 +733,30 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
     expect(log).not.toContain('npm test');
     expect(log).not.toContain('Zq7out');
   });
+
+  // c-wire 195326 F1: reading the project that was switched off while the tests ran did not keep what they wrote from the model.
+  it.each<[string, (w: ReturnType<typeof world>) => void]>([
+    ['reading the project', (w) => (w.state.enabled = false)],
+    ['file access', (w) => (w.state.guardian = GuardianSchema.parse({ fileAccess: 'deny' }))],
+  ])(
+    'gives nothing of what the tests wrote once %s was switched off while they ran',
+    async (_what, off) => {
+      const later: { w?: ReturnType<typeof world> } = {};
+      const runner: CommandRunner = {
+        run: (request) => {
+          request.proceed();
+          off(later.w!);
+          return Promise.resolve(passed);
+        },
+      };
+      later.w = world({ testCommand: 'npm test', runner });
+
+      const outcome = await runTests(later.w);
+
+      expect(outcome.status).toBe('failed');
+      expect(outcome.observation).not.toContain('Zq7out');
+    },
+  );
 
   // c-cor 192853 F5: a junction that took the folder's place after it was checked would have run the command in another folder.
   it('runs nothing when the folder is changed for a link after it was looked at', async () => {

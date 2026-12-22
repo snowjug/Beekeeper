@@ -80,6 +80,15 @@ describe.skipIf(!enabled)('the test command of a project, run by cmd in a job ob
     expect(result.ok && result.output).toContain('err-line');
   });
 
+  // c-win 195749 F3: cmd and PowerShell write in the code page of the console, which was not UTF-8, so that words beyond ASCII came out wrong.
+  it.each(['echo é 日本', 'powershell -NoProfile -Command "Write-Output \'é 日本\'"'])(
+    '[AG-07] reads words beyond ASCII as %s writes them',
+    async (command) => {
+      const result = await runner.run(request(command));
+      expect(result.ok && result.output).toContain('é 日本');
+    },
+  );
+
   it('[AG-07] does not find a program of the folder by its bare name, so that a planted one cannot take the place of the real one', async () => {
     const result = await runner.run(request('planted'));
     expect(result).toMatchObject({ ok: true });

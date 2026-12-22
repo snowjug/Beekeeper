@@ -342,6 +342,17 @@ describe('a private session', () => {
     expect(world.texts()).toEqual(['copied after the session']);
   });
 
+  it('records nothing for a while when it is told to hush, as a copy that a private session asked for may land after it (c-cor 200540 F1)', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    world.history.hush(5_000);
+    await world.copyAndPoll('asked for in the private session');
+    world.clock.now += 5_001;
+    await world.history.poll();
+    await world.copyAndPoll('copied after');
+    expect(world.texts()).toEqual(['copied after']);
+  });
+
   it('drops a read that was begun before it', async () => {
     const world = historyWorld();
     await world.baseline();

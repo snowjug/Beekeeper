@@ -59,12 +59,17 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   const files = deps.files ?? DISK_REPORT_FILES;
   const sleep =
     deps.sleep ?? ((milliseconds) => new Promise<void>((done) => setTimeout(done, milliseconds)));
-  // What kind of drive Documents is on: asked at the start and at every question, since the question is asked at once.
-  let drive: DriveKind = 'unknown';
-  const lookAtDrive = (): void => {
-    void deps.drives?.kindOf(win32.parse(folder()).root).then((kind) => (drive = kind));
+  // What kind of drive each root that Documents has been on is: looked at the start, at each check and at every question, since the question is asked at once.
+  const kinds = new Map<string, DriveKind>();
+  const look = (): void => {
+    try {
+      const root = win32.parse(folder()).root;
+      void deps.drives?.kindOf(root).then((kind) => kinds.set(root, kind));
+    } catch {
+      // Windows cannot say where Documents is just now: nothing is learnt, and a check goes on.
+    }
   };
-  lookAtDrive();
+  look();
 
   /** Removes a file of the store, again while Windows holds it; a file that stays is told, never taken for one that is gone (c-sec 094625 F1, c-win 085514 F1). */
   async function remove(path: string): Promise<void> {
@@ -100,9 +105,10 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
 
   return {
     folder,
+    look,
     remote: () => {
-      lookAtDrive();
-      return drive === 'remote';
+      look();
+      return kinds.get(win32.parse(folder()).root) === 'remote';
     },
     async save(name, text, guard) {
       const mayWrite = async (): Promise<boolean> =>

@@ -1,11 +1,79 @@
 /**
- * What Beekeeper learns from a task (ME-04) in the built app: with learning on, a task of the Queen that a model of this test
- * carries out with one tool is listed in Settings > Memory, and the sealed file holds no word of what was asked.
+ * What Beekeeper learns, in the built app: with learning on, a task of the Queen that a model of this test carries out with one
+ * tool is listed in Settings > Memory (ME-04), and the sealed file holds no word of what was asked; and what was noticed about
+ * how apps are opened is pointed out in the bar and kept when the user says so (ME-07, ME-14).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, launchApp, openAssistant, pageFor, test } from './fixtures';
 import { startModel } from './model';
+
+test.describe('What Beekeeper noticed about how apps are opened', () => {
+  test.setTimeout(120_000);
+
+  test('is pointed out in the bar without a word of it, and kept in Settings > Memory when the user says so (ME-07, ME-14)', async () => {
+    const launched = await launchApp({ settings: { memory: { learn: true, suggestions: true } } });
+    try {
+      // Counted as the bar counts an app that was picked when it asked which one was meant, without starting one here.
+      await launched.app.evaluate(() => {
+        const { usage } = (
+          globalThis as unknown as {
+            __beekeeper: {
+              services: {
+                usage: {
+                  begin: () => number;
+                  appOpened: (
+                    ticket: number,
+                    app: { key: string; name: string; kind: string },
+                    words: string,
+                    offered: string[],
+                  ) => void;
+                };
+              };
+            };
+          }
+        ).__beekeeper.services;
+        const app = { key: 'sample notes', name: 'Sample Notes', kind: 'shortcut' };
+        for (let pick = 0; pick < 3; pick += 1) {
+          usage.appOpened(usage.begin(), app, 'notes', [app.key, 'quick notes']);
+        }
+      });
+      const openMemory = () =>
+        launched.app.evaluate(() => {
+          (
+            globalThis as unknown as {
+              __beekeeper: { ctx: { openers: { openSettings: (section?: string) => void } } };
+            }
+          ).__beekeeper.ctx.openers.openSettings('memory');
+        });
+      await openMemory();
+      const before = await pageFor(launched.app, 'settings');
+      await expect(before.getByRole('list', { name: 'What Beekeeper noticed' })).toContainText(
+        'you pick Sample Notes (all 3 times that you were asked)',
+        { timeout: 30_000 },
+      );
+      await before.close();
+      // Gone, so that the Settings window below is the one that "Look at it" opens.
+      await expect.poll(() => before.isClosed()).toBe(true);
+
+      const bar = await openAssistant(launched.app);
+      const card = bar.getByRole('region', { name: 'Something that Beekeeper noticed' });
+      await expect(card).toBeVisible({ timeout: 30_000 });
+      // Nothing of what was noticed is on the card.
+      await expect(card).not.toContainText(/notes/i);
+      await card.getByRole('button', { name: 'Look at it' }).click();
+
+      const settings = await pageFor(launched.app, 'settings');
+      const noticed = settings.getByRole('list', { name: 'What Beekeeper noticed' });
+      await noticed.getByRole('button', { name: 'Use Sample Notes for “notes”' }).click();
+      await expect(
+        noticed.getByRole('button', { name: 'Stop using Sample Notes for “notes”' }),
+      ).toBeVisible({ timeout: 30_000 });
+    } finally {
+      await launched.close();
+    }
+  });
+});
 
 test.describe('What Beekeeper learns from a task', () => {
   test.setTimeout(120_000);

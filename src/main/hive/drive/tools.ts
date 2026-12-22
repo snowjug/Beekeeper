@@ -36,7 +36,7 @@ import { looksSecret } from '@shared/looksSecret';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
-import { hideSensitive } from '../../guardian/mask';
+import { hideJoined, hideSensitive } from '../../guardian/mask';
 import { rootTaskId } from '../../guardian/tree';
 import { line, literal, UNSEEN_PROBLEM } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
@@ -842,11 +842,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       ? hideSensitive(stripHidden(text).replace(/\s+/g, ' ')).text
       : text;
   /** The words read on a picture: a number there may run over its lines or over wide blanks, so it is looked for in them joined, and they stay lines where nothing is found (GU-07). */
-  const pictureWords = (text: string | null): string | null => {
-    if (text === null || deps.hideSecrets?.() !== true) return text;
-    const joined = hideSensitive(stripHidden(text).replace(/\s+/g, ' '));
-    return joined.count === 0 ? text : joined.text;
-  };
+  const pictureWords = (text: string | null): string | null =>
+    text === null || deps.hideSecrets?.() !== true ? text : hideJoined(text);
   const screenWindow = <T extends { title: string; app: string | null; titleCut?: boolean }>(
     window: T,
   ): T => ({
@@ -858,6 +855,22 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         : screenWords(window.title),
     app: window.app === null ? null : screenWords(window.app),
   });
+
+  /**
+   * The names of windows as they were, where what is told of them has something hidden or taken out: what they say is still checked for orders, as hiding must not keep them from the check
+   * (c-sec 203810 F1).
+   */
+  const asTheyWere = (...windows: readonly (WindowInfo | null)[]): { scanText?: string } => {
+    const raw = windows.flatMap((window) => {
+      if (window === null) return [];
+      const told = screenWindow(window);
+      return [
+        ...(told.title === window.title ? [] : [window.title]),
+        ...(window.app === null || told.app === window.app ? [] : [window.app]),
+      ];
+    });
+    return raw.length === 0 ? {} : { scanText: raw.join('\n') };
+  };
 
   /** The windows that are on the screen and the one in front, as the probe tells it; null for what it cannot tell. */
   async function survey(signal: AbortSignal): Promise<Pick<Look, 'windows' | 'front'>> {
@@ -1902,6 +1915,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         ],
         ...(picture === null ? {} : { pictures: [picture] }),
         ...(written === null ? { unscanned: true } : {}),
+        ...asTheyWere(front),
       };
     }),
 
@@ -2094,12 +2108,14 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         const said = [
           meant || changed ? `${done} The screen ${changed ? 'changed' : 'did not change'}.` : done,
         ];
+        const named: (WindowInfo | null)[] = [];
         if (!sameWindow(after.activeWindow, window)) {
           // A window that is never looked at is not named, even when it is not in the picture.
-          const name = (told: WindowInfo | null): string =>
-            neverLooked(told)
-              ? 'a window that Beekeeper never looks at'
-              : windowName(told === null ? null : screenWindow(told));
+          const name = (told: WindowInfo | null): string => {
+            if (neverLooked(told)) return 'a window that Beekeeper never looks at';
+            named.push(told);
+            return windowName(told === null ? null : screenWindow(told));
+          };
           said.push(
             `The window in front is now ${name(after.activeWindow)}; it was ${name(window)}.`,
           );
@@ -2146,6 +2162,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             : meant
               ? { stepNote: 'nothing changed' }
               : {}),
+          ...asTheyWere(...named),
         };
       } catch (error) {
         await clearMarks(marked, ctx.signal);

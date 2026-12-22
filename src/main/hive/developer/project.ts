@@ -717,7 +717,8 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
   /**
    * A change that was put in place is what the user was asked about only when the file that it took the place of (`backup`) holds the text that they were shown, and the file the new one. Another
    * program may have saved the file, or changed the new one, in the instant before the call: then what was there is put back, and what was written by another is kept beside, never removed (c-adv
-   * 181305 F1). Gives the name of the file of before when it could not be removed.
+   * 181305 F1). A program that had the file open may write into the file of before at any time: it is removed only through a handle that none can write through, and kept while one can (c-win
+   * 195749 F1). Gives the name of the file of before when it could not be removed.
    */
   async function settle(
     path: string,
@@ -728,12 +729,9 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     const old = await contentsOf(backup);
     const now = await contentsOf(path);
     if (sameBytes(old, before) && sameBytes(now, after)) {
-      try {
-        await disk.unlink(backup);
-        return undefined;
-      } catch {
-        return paths.basename(backup);
-      }
+      const removed = await disk.removeSame(backup, before);
+      if (removed === 'removed') return undefined;
+      if (removed === 'busy') return paths.basename(backup);
     }
     const aside = paths.join(paths.dirname(path), `.bk-old-${nonce()}.tmp`);
     const back =
@@ -741,9 +739,8 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         ? await disk.createOnly(backup, path, () => true)
         : await disk.replace(backup, path, aside, () => true);
     if (back !== 'moved') refuse('stranded');
-    // The new text of this change needs no copy; any other text was written by another program and stays.
-    if (now !== null && !sameBytes(await contentsOf(aside), after)) refuse('conflict');
-    await disk.unlink(aside).catch(() => undefined);
+    // The new text of this change needs no copy; any other text, and a file that another program may still write to, stays.
+    if (now !== null && (await disk.removeSame(aside, after)) !== 'removed') refuse('conflict');
     return refuse('changed');
   }
 

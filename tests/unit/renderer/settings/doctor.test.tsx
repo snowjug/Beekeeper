@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider } from '@shared/ai/settings';
@@ -574,8 +574,14 @@ describe('PC doctor page', () => {
       await user.click(check());
       await user.click(toggle());
       await user.click(toggle());
+      // The main process runs one check at a time: the button stays busy until that one ends, and asks for no second one (c-cor 200833 F1).
+      expect(check()).toBeDisabled();
+      expect(check()).toHaveTextContent('Checking…');
+      await user.click(check());
+      expect(h.inputsOf('doctor:check')).toHaveLength(2);
       answers.shift()?.(found);
       await waitFor(() => expect(check()).toHaveTextContent('Check now'));
+      expect(check()).toBeEnabled();
       expect(screen.queryByText(/Often full, watched/)).toBeNull();
       h.stop();
     });
@@ -613,6 +619,39 @@ describe('PC doctor page', () => {
       await waitFor(() => expect(screen.queryByText(/Before, chrome/)).toBeNull());
       h.stop();
     });
+
+    // c-adv 202553 F2: turned off and on again before the page draws, a switch leaves no trace in what is drawn, though what it deletes is gone.
+    it.each(['history', 'remember', 'enabled'] as const)(
+      'lets go of what a check found when %s is turned off and on again at once',
+      async (key) => {
+        const all = (view: View): void => {
+          view.doctor.enabled = true;
+          view.doctor.history = true;
+          view.doctor.remember = true;
+        };
+        const { h } = await mount(all, {
+          handlers: {
+            'doctor:check': () => ({
+              ok: true,
+              takenAt: Date.now(),
+              headline: '1 warning or note',
+              findings: [{ severity: 'warning', title: 'Memory', summary: 'Before the switch.' }],
+              figures: [],
+              unread: [],
+            }),
+          },
+        });
+        await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
+        expect(await screen.findByText(/Before the switch/)).toBeInTheDocument();
+        const view = makeView(all);
+        act(() => {
+          h.emit('settings:changed', { ...view, doctor: { ...view.doctor, [key]: false } });
+          h.emit('settings:changed', view);
+        });
+        expect(screen.queryByText(/Before the switch/)).toBeNull();
+        h.stop();
+      },
+    );
 
     it('announces what came of a check, also when it failed', async () => {
       const { h } = await mount(on, {

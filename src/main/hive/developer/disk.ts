@@ -47,6 +47,9 @@ export interface ProjectFile {
 /** `exists`: something is where the file was to go. `held`: the last word said no and nothing was done. `stranded`: it was not done, and the file that was there is under another name. */
 export type PlaceResult = 'moved' | 'exists' | 'held' | 'stranded' | 'failed';
 
+/** `changed`: it holds something else than was expected. `busy`: another program has it open to write, or it could not be removed. In both it is left where it is. */
+export type RemoveResult = 'removed' | 'changed' | 'busy';
+
 /** What puts the file of a change in its place, handed in by `app.ts` from the adapter of the system layer. Never rejects; `proceed` is asked right before the call of Windows. */
 export interface ProjectMoves {
   /**
@@ -56,6 +59,11 @@ export interface ProjectMoves {
   replace(from: string, to: string, backup: string, proceed: () => boolean): Promise<PlaceResult>;
   /** Moves the file at `from` to `to` only where nothing is. */
   createOnly(from: string, to: string, proceed: () => boolean): Promise<PlaceResult>;
+  /**
+   * Removes the file at `path` when it holds exactly `expected`, read and removed through one handle that no program can write through meanwhile, so that nothing that a program saves into it
+   * is lost.
+   */
+  removeSame(path: string, expected: Uint8Array): Promise<RemoveResult>;
 }
 
 export interface ProjectDisk extends ProjectMoves {
@@ -121,6 +129,7 @@ const NODE: NodeProjectFs = {
 const NO_MOVES: ProjectMoves = {
   replace: () => Promise.resolve('failed'),
   createOnly: () => Promise.resolve('failed'),
+  removeSame: () => Promise.resolve('busy'),
 };
 
 const factsOf = (
@@ -208,6 +217,7 @@ export function createNodeProjectDisk(
     unlink: (path) => node.unlink(path),
     replace: (from, to, backup, proceed) => moves.replace(from, to, backup, proceed),
     createOnly: (from, to, proceed) => moves.createOnly(from, to, proceed),
+    removeSame: (path, expected) => moves.removeSame(path, expected),
   };
 }
 
