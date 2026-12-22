@@ -64,6 +64,8 @@ function pc(items: string[] = []) {
     duringSettle: () => undefined as void,
     /** How long the history was told to record nothing. */
     hushed: [] as number[],
+    /** The processes whose copies the history was told are owed. */
+    disowned: [] as number[],
     copies: 0,
     held: 0,
     now: 0,
@@ -111,6 +113,7 @@ function pc(items: string[] = []) {
         return text === undefined ? { ok: false, reason: 'not-found' } : { ok: true, value: text };
       },
       hush: (ms) => void world.hushed.push(ms),
+      disown: (copy) => void world.disowned.push(copy.pid),
     },
     windows: {
       visible: () => Promise.resolve(world.windows),
@@ -546,6 +549,23 @@ describe('pasting what is selected in one app into another (TO-18)', () => {
       });
       expect(world.copies).toBe(1);
       expect(wordless(world.notes)).toBe(true);
+    });
+
+    it('owes the copy of the window until its own process gives it, not another of the program (c-sec 231540 F1)', async () => {
+      for (const [copiedBy, owed] of [
+        [{ pid: 999, app: 'winword.exe' }, [WORD.pid]],
+        [null, []],
+      ] as const) {
+        const { world, transfer } = pc();
+        world.windows = [WORD, NOTEPAD];
+        world.private = true;
+        world.copiedBy = copiedBy;
+        expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+          ok: true,
+        });
+        end(world, transfer);
+        expect(world.disowned).toEqual(owed);
+      }
     });
 
     it('has the history hush when a copy that it asked for may still land after it has ended (c-cor 200540 F1 F3)', async () => {
