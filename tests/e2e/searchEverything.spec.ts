@@ -1,8 +1,8 @@
 /**
  * Search everything in the built app (TO-19): with the places switched on, one search lists the note, the reminder, the earlier requests and, on Windows, a file of a Documents folder of
- * the test's own (outside AppData, as the file search takes it).
+ * the test's own (outside AppData, as the file search takes it). What it found is not copied by "copy that", and the history keeps none of it.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { expect, launchApp, openAssistant, test, type Launched } from './fixtures';
@@ -52,6 +52,18 @@ test('[TO-19] search everything lists the note, the reminder, the earlier reques
       await expect(bar.getByText('Files', { exact: true })).toBeVisible();
       await expect(bar.getByText('quokka plan.xlsx').first()).toBeVisible();
     }
+
+    // "copy that" takes none of the results, and the history keeps the words and what was done, not what was found.
+    await say('copy that');
+    await expect(bar.getByText('Nothing to copy yet').first()).toBeVisible();
+    const searched = (): unknown => {
+      const file = join(launched!.userData, 'history.json');
+      if (!existsSync(file)) return undefined;
+      const { entries } = JSON.parse(readFileSync(file, 'utf8')) as { entries: { text: string }[] };
+      return entries.find((entry) => entry.text === 'search everything for quokka');
+    };
+    await expect.poll(searched).toMatchObject({ summary: 'Searched your things' });
+    expect(JSON.stringify(searched())).not.toContain('review');
   } finally {
     await launched?.close();
     rmSync(documents, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
