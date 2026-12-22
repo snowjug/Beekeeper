@@ -129,7 +129,10 @@ describe('app.ts and arranging windows', () => {
     if (options === undefined || !ts.isObjectLiteralExpression(options)) {
       throw new Error('the bar is not given an object');
     }
-    expect(properties(options)['beforeShow']).toBe('() => noteForeground()');
+    // The program that was in front is noted right after, for the Queen (VI-12, builder extras): both before the bar takes the keys.
+    expect(properties(options)['beforeShow']?.replace(/\s+/g, ' ')).toBe(
+      '() => { noteForeground(); noteProgram(); }',
+    );
     const assignments = everyNode(app).filter(
       (node): node is ts.BinaryExpression =>
         ts.isBinaryExpression(node) &&

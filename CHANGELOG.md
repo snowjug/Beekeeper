@@ -8,6 +8,10 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The program you were in, told to tasks (VI-12, off by default).** A switch in Settings > AI > Using the screen, **Tell tasks which program you were in**: when the bar is opened, Beekeeper notes which program
+  had the keys, and the model that plans a task is told its name from a short list of common programs ("Notepad", "Google Chrome", "File Explorer"), never a window's title or anything in it. It needs **Let tasks use
+  the screen** on, Guardian's **Your screen** set to Always and no private session; a command line, a password manager, the desktop, the taskbar, a program that Beekeeper does not know and a window that a Guardian
+  rule says never are not named. The card of the task says what was told. Unit-tested, never run on Windows.
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
   never splits a conversation; a filter shows only what was typed, said, or made with the circle. A request, or all the requests of a conversation (it asks first, and says how many are hidden by the search or the filter), can
@@ -303,6 +307,15 @@ All notable changes to Beekeeper are documented here. The format follows
   history of the runs (which workflow, when, how long, how each step went, and no word of what a step said) is kept only if you turn it on, and none of it
   is kept or run in a private session. Nothing runs by itself. The window itself, its size and its default button are for Windows to show: see LE-03 in
   `docs/WINDOWS-VERIFICATION.md`.
+- **Settings > Workflows lists what the runs came to, and the step that does not work (LE-14, LE-16).** With **Keep a history of the runs** on, a block **History of the runs** lists the newest 50 runs, each with the
+  name that its workflow has now ("A workflow that is not in the list" when it was deleted), how it ended ("Done", "Stopped by you", "A step was refused"), how many of its steps went well, how long it took and when,
+  and how many runs are kept in all; and a list, **Steps that did not work**, says for each workflow in which step (counted from 1) and in how many of its runs a step was refused, denied or failed. The page is told
+  numbers, the names of the workflows and words of closed lists, never the digest of a workflow, the id of a step or anything that a step said or was given, and nothing of it is fed back to a planner or changes a
+  workflow. **Delete history…** deletes the runs: a window of Windows (as for the workflows, with Cancel as the lit button) says how many, and your workflows are not touched; a file of the history that is damaged says
+  so, with **Start the history again…**, which puts it aside and never deletes it. The page asks with what it saw of the history (its state, how many records were left out, how many runs and which is the newest), and
+  nothing is deleted if the history is another by the time that the user says yes (a run that ended while the window was open, a stop, a private session, the switch; a run whose record is being written at the very
+  moment of the answer is the one that can still go with the rest). It works with the history switch off as well, for
+  what was kept is the user's to delete, and never in a private session. See LE-14 in `docs/WINDOWS-VERIFICATION.md`.
 - **Look for files and folders in plain words (Settings > Tools, off until you turn it on).** Say or type "find PDFs about taxes from last month in my
   downloads", "find large videos", "find files named budget" or "where are my tax documents": Beekeeper reads the words by rules (no model, no network:
   the name, a kind of file such as photos, spreadsheets or PDFs, when it changed, how big it is, and which of your Documents, Desktop, Downloads and
@@ -318,11 +331,15 @@ All notable changes to Beekeeper are documented here. The format follows
   if it is still the file that was looked at; none is replaced, copied or deleted (a name that is taken gets "(2)"); what Windows keeps out of sight, a file that is only in the
   cloud, one that is still downloading or changed a moment ago, a link, a folder and a file with more than one name stay where they are. The result card has **Undo** ("undo that",
   "put my files back"): every file that is still where the sorting put it goes back, and the folders that it made are removed when they are empty. What is about to be done is written
-  to the audit log and to a record on disk (`file-changes.json`: paths, sizes and dates; the last 20 sorts for 30 days; in memory only in a private session) before the first file is
+  to the audit log and to a record on disk (`file-changes.json`: paths, sizes and dates; the last 20 changes that have something to put back and 20 more that have nothing left, for 30 days; in memory only in a private session) before the first file is
   moved, and when either cannot be written nothing is moved. The emergency stop and read-only mode end a sorting between two files. It keeps its own record and not the list of
-  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, watching a folder.
+  Settings > Guardian > Changes you can undo. Not built: watching a folder.
   Built and tested with a simulated disk; the parts that are Windows' own (the hidden attribute, a move that never replaces, a junction) have checks in
   `tests/windows/tools/fileChanges.windows.test.ts`, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
+- **Beekeeper suggests how to sort a folder.** "How should I organize my downloads?" (or "suggest a way to sort my pictures") looks once at the files that a sorting would move and says which way it suggests and why:
+  your rules when they place some of the files, months when most files are of one kind, both kinds and months when there are many files of several kinds over many months, kinds otherwise, and nothing when every way
+  would put all of them into one folder. The card lists what each way would make, and a button for each asks for that sorting with the same preview and the same yes as any other. The rules are code, no model is used
+  and nothing leaves the PC; nothing is changed by asking, so read-only mode lets it through. Built and tested with a simulated disk, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
 - **Rules for sorting Downloads (Settings > Tools > Rules for Downloads).** Write up to twenty rules: a folder of Downloads, and the kinds of file (pdf, docx) or the words in the name (invoice, receipt) of the files that go to it,
   or both. "Organize my downloads" now sorts by them: a file that fits a rule goes to the folder of the first rule that it fits (rules are tried in the order of the list, which the arrows change), and every other file goes by its
   kind, after the same preview and the same yes as any sorting; "by my rules" says it, "by type" or "by month" leaves the rules out, and with no rule nothing changes. A rule can only name one folder inside Downloads (no path, no
@@ -344,7 +361,8 @@ All notable changes to Beekeeper are documented here. The format follows
   asked you: the question is written from the plan that was kept (the folders and how many files go into each, or the first old and new names), never from what the model said, and the audit log gets fixed words and
   no file name. They are the same engine as the bar's sorting and renaming, so everything that holds there holds here: nothing is replaced, copied or deleted, a file that changed since the look stays where it is, the
   record of the undo is written first ("undo the sorting" or "undo the renaming" puts the files back), and the emergency stop, read-only mode and the switch are asked again before each file. Only the Queen has
-  them, no other bee, and a task cannot do the plan of another task. Not built: a task that suggests a way to sort. Built and tested with the real Queen, Guardian and engine over a simulated disk, never run on Windows:
+  them, no other bee, and a task cannot do the plan of another task. Making a plan tells the model that plans the task the names of the folders and the first names of the files, before you are asked, so with a model in the
+  cloud those names leave the PC. Not built: a task that suggests a way to sort. Built and tested with the real Queen, Guardian and engine over a simulated disk, never run on Windows:
   see TO-06 and TO-07 in `docs/WINDOWS-VERIFICATION.md`.
 - **A new page, Settings > Tools, for the everyday tools of this PC** (two switches so far, one for looking for files and one for sorting them; each tool has its own, and every one is off), and a
   seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
@@ -613,6 +631,17 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   look like a key or a password are not taken in a bee. The words stay in your settings file on this PC and go to the language model that you chose, as the words of a task do, and a model may repeat them in an
   answer: nothing is shared or exported. A bee in the settings file that is not well formed is left out, and the others stay. Unit-tested with the real Queen, runtime and Guardian, never run on Windows (see AG-14
   in `docs/WINDOWS-VERIFICATION.md`).
+- **Workflows can be taken out to a file and brought in from one (Settings > Workflows: Export… and Import a workflow…).** **Export…** writes a workflow as a
+  text file (JSON, with its version and a hash of what it holds) to the place that you choose in the save window of Windows, which asks before it replaces a
+  file (the text goes to a file of its own beside it and is put in place by a rename, so that a write that fails leaves the file that was there as it was); the
+  page is told only whether it was written, never where. It works in a private session as well, and writes only what you name. **Import a workflow…** reads the
+  file that you choose in the open window of Windows (at most 256 KB), and keeps it only after a window of Windows has shown you every step and every text and
+  number that a step is given, marked as coming from the file and not from your words (a value that the file leaves to be asked for when the workflow runs is
+  shown as a stand-in, and the window says so), and you have pressed **Keep workflow**. A file is read strictly: one that is not JSON, has a field that it should
+  not have or has a hash that does not fit what it holds is refused, and Beekeeper says that it is not a workflow that it can read; a file that is larger than a
+  workflow can be, and a workflow that has a step that a workflow may not have, are refused in words of their own. A workflow
+  that comes from a file runs only when you press **Run** and confirm it again, like any other. Nothing is sent anywhere. The format is described in
+  `docs/WORKFLOW-FORMAT.md`; the windows themselves are for Windows to show: see LE-12 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 
@@ -652,6 +681,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   nothing, and the numbers of the list that you were shown are still its numbers. A write that was kept after the list is what "that" is about, as it was. What "that" is about is one thing, the last answer's, and
   nothing older takes its place when that has gone stale (five minutes after its request, or a forget since): five minutes after the "remember that" that was refused, "forget that" forgot the memory of the list
   (the refusal was five minutes old before the list, which was shown while the write waited, was), and after "That has changed" it forgot the memory that was kept before the list. Both are now nothing.
+  And what an answer said of "that" and of the numbers is published when that answer ends, and only if it is shown: a request that you stopped (Esc, "stop") after its change had begun, which is made whole but whose answer you
+  never see, no longer makes a memory or a list of its own what "forget that" deletes, and an answer that decided before another one ended and ended after it is the last thing that you were told.
 - **Circle to Search says when another model took over.** When a model in the cloud answers a circled picture because the model on this PC failed, the overlay says so, in the words
   of the bar and before the answer, with the two models by their names and the reason. It still does not say which model answered when none took over, and never shows a model name, an address or a key.
 - The log no longer repeats what a request was about. A command that failed used to write the name, the address, the
@@ -672,6 +703,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **The PC doctor's answers and limits, after review (DO-01 to DO-10).** A System log that was cut off at the limit of an event is no longer an all-clear; a part of Windows that is set to Disabled and still runs
+  is said to be set to Disabled, not to be "not running"; a log query that fails part way keeps the records it gave; the internet check is offered for a long complaint and only when what you say is about this
+  PC's own internet connection (a phone that works no longer hides it, and a database or Bluetooth "connection" no longer offers it); a fix you said no to is not asked about again when a check that could not
+  read it gives it a new number; and what the doctor found, once forgotten, is not sent to the next AI provider of a fallback or carried on in the note that hands a part to a bee.
 - **A file that another program holds does not make a delete or a cancel say that there is nothing.** "Clear all my notes", "delete my last note" and "cancel my alarm" (timer, reminder) took the empty list that stands for a file that cannot be read for the truth: they answered
   that there was nothing to delete or to cancel while everything was on the disk, and the alarms that you had asked to cancel rang after the program let go. They now say that the file is in use and that nothing was deleted or cancelled (and how many were, when the file was
   taken in the middle of several).
@@ -759,6 +794,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   whose file was edited where it was put or is nowhere, is counted as one that stayed (the card said that the files were where they were). Tries at a locked file used up the twenty places of the record and pushed the last
   real change out; they are counted apart. The clearing of old records at the start made `file-changes.json` (and rewrote it every six hours) though there was nothing to clear: it gives the store nothing then. The reasons
   that say why the bar's sorting and renaming are no tool of a task said that a task did them with tools of its own, when none was made yet; they name the three tools that a task has for it now.
+- **A private task's work on files is never written to disk.** A task that began in a private session stays private when the session ends, but its tools asked only whether a private session was on now: a plan and
+  a sorting made after the end were written to `file-changes.json`. The tools are told that the task is private now, the engine keeps what such a task changes in memory only, and once no private session is on it may not
+  look at or change anything for it.
 - **A rename that only changes the case of the letters has a way to Windows that does not depend on one answer.** The call that moves files without replacing any (no flag) was the only call, and a review said that
   Windows answers it for a name in other letters (`Photo.PNG` to `photo.png`) as a name that is taken (or, on a path in its long form, with no access), which would have left the headline example "rename my files to
   lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-`, eight hex

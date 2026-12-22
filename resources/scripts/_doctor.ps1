@@ -587,7 +587,8 @@ function Read-WatchedEvents {
     }
     $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int]$id; Level = [int[]]@(1, 2, 3); StartTime = $Since }
     try {
-      foreach ($record in @(Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop)) { $all.Add($record) }
+      # Each record is kept as it comes: a query that fails part way has still told what it gave before.
+      Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop | ForEach-Object { $all.Add($_) }
       $script:EventsReached.Add([int]$id)
     } catch {
       if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { $script:EventsReached.Add([int]$id); continue }

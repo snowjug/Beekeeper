@@ -141,10 +141,17 @@ function setup() {
   const store = new FakeStore();
   const readOnly = { on: false };
   let id = 0;
+  /** When `made` is set, it runs once while the next card is made: after everything that the answer decided, and before the answer ends. */
+  const card = { made: null as (() => void) | null };
   const assistant = new MemoryAssistant({
     store,
     readOnly: () => readOnly.on,
-    newId: () => `card-${(id += 1)}`,
+    newId: () => {
+      const run = card.made;
+      card.made = null;
+      run?.();
+      return `card-${(id += 1)}`;
+    },
   });
   /** Says words to the memory, as the assistant does with what the user typed or said. */
   const say = (words: string, at: Date = AT, signal?: AbortSignal) => {
@@ -152,7 +159,7 @@ function setup() {
     if (request === null) throw new Error(`not a request to the memory: ${words}`);
     return assistant.answer(request, at, signal);
   };
-  return { store, assistant, readOnly, say };
+  return { store, assistant, readOnly, say, card };
 }
 
 const statusOf = (cards: readonly Card[]): StatusCard => {
@@ -1837,6 +1844,8 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
       'slowEnd',
       'wait',
       'wait',
+      'stopped',
+      'stopped',
     ] as const;
     type Operation = (typeof EVERYTHING)[number];
     /** Any order. */
@@ -1860,7 +1869,7 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
     const followTheModel =
       (planOf: (random: Random) => readonly Operation[]) =>
       async (random: Random): Promise<void> => {
-        const { store, readOnly, say: sayAt } = setup();
+        const { store, readOnly, say: sayAt, card } = setup();
         /** The time of the requests, which moves between them: what was shown is good for five minutes from the request that it was shown for. */
         let clock = AT.getTime();
         const say = (words: string) => sayAt(words, new Date(clock));
@@ -2014,6 +2023,38 @@ describe('MemoryAssistant: "forget that" is about what the last answer named (c-
             case 'readOnly':
               readOnly.on = !readOnly.on;
               break;
+            case 'stopped': {
+              // Stopped while its card is made: what it changes is changed, and nothing of what it said is published. A forget makes what was shown before no good all the same.
+              const stop = new AbortController();
+              const stopWith = (words: string) => sayAt(words, new Date(clock), stop.signal);
+              card.made = () => stop.abort();
+              const what = random.pick(['remember', 'show', 'number', 'that'] as const);
+              if (what === 'remember') {
+                kept += 1;
+                await stopWith(`remember that I keep thing ${kept}`);
+                const item = store.items.at(-1);
+                if (!readOnly.on && item !== undefined) expectedIds.add(item.id);
+              } else if (what === 'show') {
+                await stopWith('what do you remember');
+              } else {
+                const number = random.int(1, 3);
+                const shown = fresh(what === 'that' ? model.subject : model.listed);
+                const chosen =
+                  what === 'that'
+                    ? shown?.ids.length === 1
+                      ? shown.ids[0]
+                      : undefined
+                    : shown?.ids[number - 1];
+                await stopWith(what === 'that' ? 'forget that' : `forget number ${number}`);
+                if (!readOnly.on && chosen !== undefined) {
+                  expectedIds.delete(chosen);
+                  model.listed = null;
+                  model.subject = null;
+                }
+              }
+              card.made = null;
+              break;
+            }
           }
           expect(store.items.map((item) => item.id).sort(), label).toEqual([...expectedIds].sort());
         }
@@ -2218,5 +2259,68 @@ describe('MemoryAssistant: "forget that" is about what the answer that ended las
     expect(statusOf((await say('forget that'))?.cards ?? []).title).toBe('That has changed');
     expect(await say('forget that')).toBeNull();
     expect(texts(store)).toEqual(['my dog is Bo']);
+  });
+});
+
+// c-adv 044752 F1 (P0): what an answer said of "that" was published the moment that it was decided, and the look at whether the answer was stopped came after, only for an answer that named nothing:
+// a stopped answer that was never shown, or one that had ended after another, was what "forget that" deleted.
+describe('MemoryAssistant: what "that" is is said at the end of an answer, and only of one that is shown (c-adv 044752 F1)', () => {
+  const texts = (store: { items: MemoryItem[] }): string[] => store.items.map((item) => item.text);
+
+  /** Says `words` and stops the request while its card is made: after everything that the answer decided, and before it ends. */
+  async function sayStopped(world: ReturnType<typeof setup>, words: string) {
+    const stop = new AbortController();
+    world.card.made = () => stop.abort();
+    await world.say(words, AT, stop.signal);
+    expect(stop.signal.aborted).toBe(true);
+  }
+
+  it('does not make a memory that a stopped request kept what "that" is: it stays what the last answer that was shown said', async () => {
+    const world = setup();
+    await world.say('remember that my fish is Di');
+    await sayStopped(world, 'remember that my dog is Bo');
+    // The change is made whole, though its answer was not shown.
+    expect(texts(world.store)).toEqual(['my fish is Di', 'my dog is Bo']);
+
+    expect(statusOf((await world.say('forget that'))?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(world.store)).toEqual(['my dog is Bo']);
+  });
+
+  it('does not make a list that was stopped what "that" is', async () => {
+    const world = setup();
+    world.store.add('my cat is Mo');
+    await world.say('remember that my fish is Di');
+    await sayStopped(world, 'what do you remember');
+
+    expect(statusOf((await world.say('forget that'))?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(world.store)).toEqual(['my cat is Mo']);
+  });
+
+  it('keeps the numbers of the list that was shown when a list that was asked for after it was stopped', async () => {
+    const world = setup();
+    world.store.add('my cat is Mo');
+    await world.say('what do you remember');
+    world.store.add('my dog is Bo');
+    await sayStopped(world, 'what do you remember');
+
+    expect(statusOf((await world.say('forget number 1'))?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(world.store)).toEqual(['my dog is Bo']);
+  });
+
+  it('is what the answer that ended last said, though another answer decided in between: the memory that was kept, and not the list that ended before it', async () => {
+    const world = setup();
+    world.store.add('my cat is Mo');
+    const completed: string[] = [];
+    let listing: Promise<unknown> = Promise.resolve();
+    // The list is asked for while the answer of the remember is made, after it has decided what "that" is, and it ends before that answer does.
+    world.card.made = () => {
+      listing = world.say('what do you remember').then(() => completed.push('listed'));
+    };
+    await world.say('remember that my dog is Bo').then(() => completed.push('remembered'));
+    await listing;
+    expect(completed).toEqual(['listed', 'remembered']);
+
+    expect(statusOf((await world.say('forget that'))?.cards ?? []).title).toBe('Forgotten');
+    expect(texts(world.store)).toEqual(['my cat is Mo']);
   });
 });

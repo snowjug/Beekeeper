@@ -836,9 +836,22 @@ The page of steps 7 and 13 (save it as `check.html`; every name is as the browse
 
 #### VI-12: Automatically understand the active application's context
 
-This is a request and not something that happens by itself: ask `which buttons are in this window` in four programs you
-use (a text editor, a mail program, a browser, a file manager) and write down for each what was understood of it (the
+This has two parts. First, a request: ask `which buttons are in this window` in four programs you use (a text editor, a mail program, a browser, a file manager) and write down for each what was understood of it (the
 title, the program, the controls, the words in view) and what was missed.
+
+Second, the name of the program that is told by itself (off by default). Set up: **Plan tasks** and **Let tasks use the screen** on with the engine downloaded, Guardian's **Your screen** on **Always**, **Tell tasks which
+program you were in** on (Settings > AI > Using the screen) and a model that can call tools.
+
+1. Quit Beekeeper and start it again: the first time that the bar is shown after a start, nothing is noted (that loads the library that reads windows). Show the bar and close it once. Then click into Notepad with some text, open the bar and ask
+   `check which program I was just in and say it in one word, without looking at the screen`. The task answers "Notepad" and its card says "Told the model which program was in front: Notepad." Ask the same in Edge, in Word
+   and in the Calculator: each is named as Beekeeper calls it.
+2. Click into a folder window of File Explorer, open the bar and ask: "File Explorer". Then click the empty desktop, open the bar and ask, and then the same after a click on the taskbar: the card says nothing of a program,
+   and the answer does not claim one. (A window of the Control Panel is a window of File Explorer to Windows and is told as it.)
+3. In a Command Prompt, in Windows Terminal, in a password manager, in a program that Beekeeper has no name for and in a window that a rule of yours in Guardian says never: the card says nothing. The same when
+   Beekeeper's own Settings have the keys as the bar is opened, also just after Notepad.
+4. Pin the Calculator on top ("Always on top") and click into Notepad, then open the bar and ask: "Notepad", the one that had the keys, not the pinned one.
+5. Open the bar over Notepad and ask only after more than two minutes: nothing is told. With the switch off, with **Your screen** on "Ask for each task" or "Never", and in a private session: nothing is told either.
+6. The manual check that `npm run verify:windows` prints under "Manual checks" for VI-12: do it as its text says.
 
 #### VI-13: Provide interactive, step-by-step visual guidance
 
@@ -1500,10 +1513,62 @@ workflow, and was left out.`
    `workflows.json.<time>-<n>.bak`, is in the folder.
 8. Start again: quit Beekeeper, replace `workflows.json` with the text `not json`, and start it. The page says that the file is not what Beekeeper expects, with **Start again…**. Press it: the window is headed
    **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is moved there and never deleted).
-9. Hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell) and open the page: it says that another program has the
-   file open, lists nothing and has no **Repair…** and no **Start again…**. Let go (`$h.Close()`) and open the page again: the list is there.
+9. Quit Beekeeper, hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell), start Beekeeper and open the page: it says
+   that another program has the file open, lists nothing and has no **Repair…** and no **Start again…** (a file that was read once is not read again until Beekeeper starts, so the lock is only seen from a start). Let go
+   (`$h.Close()`) and open the page again: the list is there.
 10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test. `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
     rename over a name that was taken first, a file given back by a hard link, no link over a file that has the name, and a file that another program holds), in a folder of its own that it removes.
+
+### LE-14: The history of the runs, and the step that did not work (with LE-16)
+
+Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and **Keep a history of the runs** both on, and two workflows kept (call them A, of three steps, and B).
+
+1. Below the list is **History of the runs**. With no run kept it says `No run is kept yet`, and has no **Delete history…**.
+2. Run A (**Run: <name>** and then **Run workflow**), and then B. When they are over the history lists `B` and `A`, the newest first, each with `Done` and `3 of 3 steps done` (B has its own number of steps), how long it took
+   (`2 seconds`) and `just now`, with `2 runs kept.` and **Delete history…** under them. The page says nothing of what a step said or was given: no address, note or answer.
+3. Run A again and say `stop` while it runs: the new row says `Stopped by you` and `1 of 3 steps done` (the steps after the one that was stopped are not counted as done), and it is above the others.
+4. Make the second step of A fail (put the name of an app that is not installed in it, or take the network away from a step that needs it) and run it three times. A list now sits above the runs (it has no heading of its own;
+   a screen reader says **Steps that did not work**), with `A` and `Step 2 did not work in 3 of its 5 runs.` (the count is of the runs of A that are kept). A step that you said no to, or that you stopped, is not counted.
+5. Delete B (its run is still in the history): its row says `A workflow that is not in the list`, and it is not in the list of steps that did not work.
+6. Turn **Keep a history of the runs** off: the runs that were kept are still listed, and **Delete history…** works; run A again and no row is added. Turn it on again.
+7. Press **Delete history…**. A window of Windows opens over the Settings window and blocks it, headed **Delete the history of the runs?**, says `6 runs will be deleted from this PC, and this cannot be undone` and that
+   your workflows are not deleted. **Cancel** is the lit button: Enter, Esc and the close box each leave the runs where they are, the page says nothing, and the focus is back on **Delete history…**.
+8. Start a run of A that waits for you (a step that Guardian asks about, under "Ask for risky steps", waits for its answer) and, while it waits, press **Delete history…**. Answer Guardian in the bar and let the
+   run end while the window of Windows is still open, then press **Delete history**: the page says that what you were asked about is not what is there any more, nothing is deleted, and the new run is in the list (if
+   the window cannot be left open while the run ends, write down why). Press **Delete history…** again and **Delete history**: the list says `No run is kept yet`, with the focus there, and the workflows are all still there.
+   Then run A once (the history is on), turn **Keep a history of the runs** off, press **Delete history…** and **Delete history**: the run is deleted, the block of the history is gone (with the switch off and no
+   run it has nothing to say), and the focus is on the list of workflows. Turn the switch on again.
+9. Run A once more, so that there is a run, and begin a private session (the lock in the bar): **Delete history…** is off, and a run in the private session keeps nothing. While a window of Windows is open (a **Run**
+   window, say), **Delete history…** is off too.
+10. Start again: quit Beekeeper, replace `%APPDATA%\Beekeeper\workflows\workflow-history.json` with the text `not json`, and start it. The history says that its file is not what Beekeeper expects, with
+    **Start the history again…** (a different button from the **Start again…** of the workflows). Press it: the window is headed **Start the history of the runs again?**, says that the file is put aside and
+    never deleted, and **Cancel** is lit. Press **Start again**: the history is empty, a run is kept again, and the file as it was is in the folder with a name that ends in `.old`.
+11. Quit Beekeeper, hold `workflow-history.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflow-history.json",'Open','Read','None')` in PowerShell), start Beekeeper and
+    open the page: it says that another program has the file of the history open, lists no run, and has no **Delete history…** and no **Start the history again…** (a file that was read once is not read again until
+    Beekeeper starts, so the lock is only seen from a start). Let go (`$h.Close()`) and open the page again: the runs are there.
+12. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
+
+### LE-12: Take a workflow out to a file, and bring one in
+
+The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Have one workflow kept (LE-03) and a folder on the Desktop to put files in.
+
+1. In Settings > Workflows press **Export: <name>**. The save window of Windows opens over the Settings window and blocks it, headed **Export a workflow**, with `<name>.workflow.json` proposed and the type
+   **Beekeeper workflow**. While it is open, ask the bar for a task and press **Keep as a workflow** on a card of a task that went well: the bar says that a window is open already, and no second window opens.
+2. Name a file on the Desktop and save. The page says that the workflow was exported to the file that you chose, and does not say where. Open the file in Notepad: one line of JSON that begins `{"description":`, has a
+   `"digest"` of 64 characters right after it (then `"format":"beekeeper-workflow"`) and ends with `"version":1}`. It holds no path and no name of a user.
+3. Export again, to the same file: **Windows** asks whether to replace it (write down if it does not). Say no: the file is as it was (its time is the same). Close the save window by its box, and again by Esc: the page says nothing.
+4. Press **Import a workflow…**. The open window of Windows opens, headed **Import a workflow**, for one file, with the type **Beekeeper workflow**. Choose the file that you exported. A window of Windows asks **Keep this
+   workflow from a file?**: it says that the workflow comes from a file, names it after `Name:`, and lists every step, and every text and number that each is given after `In the file, and not from your words:`, on lines that begin
+   with `| `. **Cancel** is the lit button. Press Cancel, then do it again and press Esc, then again and close it by its box: nothing is kept, and the page says nothing.
+5. Import it once more and press **Keep workflow**. Because the same workflow is kept already (the hash of what it holds is the same), the page says **You have this workflow already, so nothing was changed.** Change the
+   `"name"` in the file, delete `"digest":"…",` (the member and its comma, the second in the line) and import it: the page says that the workflow is kept, and the list has it with `imported from a file`. Press **Run** on it: the review of the run asks again, as it does for
+   any workflow.
+6. Change one letter of the name in a copy of the file and leave the `"digest"` as it was: the page says that the file is not a workflow that Beekeeper can read, and no window of confirmation opens. A file that is not JSON
+   and an empty file say the same, and a text file of 300 KB with the name `x.json` says that it is larger than the file of a workflow can be.
+7. Save a file from Notepad as **UTF-8 with BOM** and import it: it is read like any other. Choose a folder named `x.json` in the open window: write down whether Windows lets you (Beekeeper says that it cannot be read).
+8. Begin a private session: **Import** is off and **Export** is on, and the file is written. Press Export, and say `stop` while the save window is open (Windows keeps a window of this kind on the screen: write down whether it stays):
+   whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
+   confirmation opens, and nothing is kept.
 
 ## The Hive: specialized agents
 
@@ -1843,8 +1908,8 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
    Kernel-Processor-Power 37; WindowsUpdateClient 20, 31; disk 15, "the device is not ready for access yet", is not in it: it is what a boot, a card reader or an optical drive writes, and no sign of
    a drive that retries). For each id and level that is there, the check counts the same number (the count of the check is "N reports"; for the retries and the
    processor held back it goes by days). A PC with a hundred of Kernel-Processor-Power 37 on one day is told nothing, and one with two days of them gets a note, "The firmware held the
-   processor below its full speed". Disk 51 ("an error during a paging operation") is one of the signs of a failing drive and is told with disk 7, 11 and 52 as "an error while Windows read or wrote
-   its paging file". The log is asked once for each id (at most 1000 records of each), so a week of one noisy id of a provider does not hide an older, rarer one of the same provider: on a PC that
+   processor below its full speed". Disk 51 ("an error during a paging operation", which is any read or write that goes through memory and not only the paging file) is one of the signs of a failing drive and is told with
+   disk 7, 11 and 52 as "a read or write of the drive that failed". The log is asked once for each id (at most 1000 records of each), so a week of one noisy id of a provider does not hide an older, rarer one of the same provider: on a PC that
    has both a hundred and more of disk 153 and one disk 7 from the first day of the week, Event Viewer shows the 7 and so does the check.
 5. Ask on a PC with a very big System log (a server, or a PC that was never cleared): the check ends in well under a minute; if a provider took too long it is said ("Could not read: the system log (it
    took too long)") and what was read is told, and the area of that provider is not called quiet. When one provider of an area could not be read and another of it did count something
@@ -1986,7 +2051,9 @@ descriptions and not from a Windows: this section is where the table of `src/sha
 3. **The eleven that should always run.** On a PC that is up, Remote Procedure Call, RPC Endpoint Mapper, DCOM Server Process Launcher, Windows Event Log, Windows Management Instrumentation, Task Scheduler, User Profile Service,
    Power, Plug and Play, Cryptographic Services and Base Filtering Engine (`RpcSs`, `RpcEptMapper`, `DcomLaunch`, `EventLog`, `Winmgmt`, `Schedule`, `ProfSvc`, `Power`, `PlugPlay`, `CryptSvc`, `BFE`) are running, and the check says
    nothing of them. **On a PC where one of them is not running** the check says "Parts of Windows that should always be running are not", with what it is for and "If this PC has only just started, wait a few minutes and ask
-   again": write down which one, and the Windows version, for the table.
+   again": write down which one, and the Windows version, for the table. **One that is set to Disabled and still runs** is told as set to Disabled and not as not running: on the test PC, as administrator,
+   `sc.exe config CryptSvc start= disabled` (Cryptographic Services keeps running), ask `which services failed`, check that the answer says "A part of Windows that should always be running is set to Disabled", and put it back
+   with `sc.exe config CryptSvc start= auto`. With a part that is stopped as well, the words are "are not running or are set to Disabled".
 4. **A service that is stopped and starts by itself.** On the test PC, as administrator: `Stop-Service Spooler` (its start stays Automatic). Ask `why won't my printer print`: "A service that starts by itself is not running": Print
    Spooler is "stopped; starts by itself", with what it is for and that restarting the PC starts it again. Put it back: `Start-Service Spooler`.
 5. **Disabled.** `sc.exe config Spooler start= disabled` and `sc.exe stop Spooler`, ask again: "A service of Windows is set to Disabled", as a **note** ("Some people set Print Spooler to Disabled on purpose, so that may be no
@@ -2589,13 +2656,15 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
     session (GU-14) do the sort: the audit entries say only that a change was made, History has no entry, and Undo still works until the session ends and then says that there is nothing to undo. End the private session (the lock button of the bar) while a few hundred files are being moved: the card says "Moved N files" and that "the private session ended while they were being moved, so nothing was kept to put them back: they cannot be undone", with no **Undo** button, and `undo the sorting` says that there is nothing to undo. Write down what the
     audit log said.
 14. The record that lets a sort be undone: quit Beekeeper from the tray icon after a sort, start it again and say `undo the sorting` (a bare `undo` is taken for it only right after an answer about sorting, which a fresh start does not have): the files are put back (the record is `file-changes.json` in the folder of Beekeeper's data, and
-    holds paths and sizes, no file contents). It keeps the last 20 sorts and nothing older than 30 days: quit Beekeeper from the tray icon, open `file-changes.json` in a text editor, and in one entry make `at` a number of milliseconds that is more than 31 days old (`1700000000000` is November 2023), then start Beekeeper: the entry is gone from the file as Beekeeper starts, with no sort made, and `undo the sorting` does not offer it. Kill the process in Task Manager while a few hundred files are moving, start Beekeeper again and say `undo the sorting`:
+    holds paths and sizes, no file contents). It keeps the last 20 changes that have something to put back, and 20 more that have nothing left, and nothing older than 30 days: quit Beekeeper from the tray icon, open `file-changes.json` in a text editor, and in one entry make `at` a number of milliseconds that is more than 31 days old (`1700000000000` is November 2023), then start Beekeeper: the entry is gone from the file as Beekeeper starts, with no sort made, and `undo the sorting` does not offer it. Kill the process in Task Manager while a few hundred files are moving, start Beekeeper again and say `undo the sorting`:
     what was moved is put back, and a file that was not moved yet is not touched.
 15. A task (it needs a model, local or cloud): switch on **Organize files and folders** and ask for more than one step, so that the Queen takes it and not the bar: `first sort my downloads by type, then tell me how many files are in each folder` (if the bar sorts them with its own preview instead, write down
     the words). The task card shows a step "Look at the files of downloads to plan sorting them by kind of file": Guardian asks once for the permission to read files, and
     then the step runs and the task has a plan; **no file has moved yet** (look at Downloads in File Explorer). Then a question: "Move N files into M folders of Downloads by kind of file" with the folders, the number of files in each, two names of each, and what is left where it is; the
     file names in it are whole, and a name with a character that cannot be seen shows its code. Say no: nothing moves, and the task says so. Ask again and say yes: the files are in the folders that the question named, the card says how many, and `undo the sorting` puts them back. The log
-    (Settings > Guardian > Audit log) has "Plan the sorting of a folder" and "Sort files into folders", and no file name. Turn **Read-only mode** on before the question: the step is refused ("Read-only mode is on") and nothing moves. A task cannot use the plan of another task, nor the same plan twice.
+    (Settings > Guardian > Audit log) has "Plan the sorting of a folder" and "Sort files into folders", and no file name. Turn **Read-only mode** on before the question: the step is refused ("Read-only mode is on") and nothing moves. A task cannot use the plan of another task, nor the same plan twice. Then turn a private session on, start the same task, and end the session while the question is open: a yes moves nothing (the plan was of the session) and `file-changes.json` has nothing of it.
+16. A suggestion: with the switch on, say `how should I organize my downloads`. A card says "Suggested for Downloads: sort …" with the reason in numbers ("The N files are of K kinds …"), what is left where it is and "Nothing was changed.", and under it a line for each way of sorting with the folders and their counts (the same counts as the preview of
+    that way). Press **Sort by month**: the preview of sorting by month appears, as if you had typed `organize my downloads by month`, and nothing has moved. `suggest a way to sort my pictures` answers for Pictures; `how should I organize my files` asks which folder, and its buttons ask the same about that folder. Turn **Read-only mode** on: the suggestion still comes (looking changes nothing), and its buttons are refused.
 
 ### TO-07: Bulk file renaming
 

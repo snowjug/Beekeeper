@@ -226,7 +226,7 @@ const SIGNS: Readonly<Record<number, string>> = {
   7: 'a bad block',
   11: 'a controller error',
   52: 'a failure that the drive predicts',
-  51: 'an error while Windows read or wrote its paging file',
+  51: 'a read or write of the drive that failed',
 };
 
 /** What the signs of a failing drive were, each once, in a fixed order. */
@@ -240,7 +240,7 @@ function failingSigns(disk: Tally): string[] {
     'a bad block',
     'a controller error',
     'a failure that the drive predicts',
-    'an error while Windows read or wrote its paging file',
+    'a read or write of the drive that failed',
     'a damaged file system',
   ];
   return signs.sort((a, b) => order.indexOf(a) - order.indexOf(b));
