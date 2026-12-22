@@ -75,7 +75,12 @@ export const NETWORK_USES: readonly NetworkUse[] = [
   {
     icon: 'speaker',
     title: 'ElevenLabs (optional)',
-    text: "Only if you add an ElevenLabs key and choose it as the assistant voice: the text of Beekeeper's replies is sent to api.elevenlabs.io to be turned into speech. Your voice and everything else stay on this PC.",
+    text: "Only if you add an ElevenLabs key and choose it as the assistant voice: the text of Beekeeper's replies is sent to api.elevenlabs.io to be turned into speech. Your voice is not sent to ElevenLabs.",
+  },
+  {
+    icon: 'mic',
+    title: 'Live conversation (optional)',
+    text: 'Only if you switch on Settings > Voice > "Live conversation", and then while one that you started with the speaker button is on: the sound of your microphone goes to the service that you chose there (Azure OpenAI or one of your language models), which sends speech back. While its answer plays, silence is sent unless you talk over it. For a service in the cloud, "Keep questions on this PC" and a monthly spending limit keep it off.',
   },
   {
     icon: 'cloud',

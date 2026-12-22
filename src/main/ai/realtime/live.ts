@@ -51,14 +51,18 @@ export interface LiveService {
 interface Conversation {
   id: number;
   /** Where it was started to go: a change of it is a change of what the user agreed to. */
+  service: string;
   url: string;
   local: boolean;
   session: RealtimeSession;
-  /** The user was heard since the last answer began. */
-  spoke: boolean;
-  /** The answer to what the user said: its playing keeps the session. */
+  /** When the bar last heard the user. */
+  heardAt: number | null;
+  /** The answer that began soon after that: its playing keeps the session. */
   answering: string | null;
 }
+
+/** An answer that begins within this long after the user was heard is an answer to them. */
+export const ANSWER_CREDIT_MS = 15_000;
 
 const choiceOf = (settings: Pick<Settings, 'voice'>): LiveChoice => ({
   service: settings.voice.liveService,
@@ -99,27 +103,31 @@ export function createLiveService(deps: LiveServiceDeps): LiveService {
 
   const status = (): LiveStatus => {
     const settings = deps.settings();
-    if (!settings.voice.liveConversation) return unavailable('off');
     const found = liveDestination(choiceOf(settings), {
       ai: settings.ai,
       keys: deps.keys,
       env: deps.env,
     });
+    // What is missing is told also while it is off, so that Settings can say it before the switch is turned on.
     if (!found.ok) return unavailable(found.reason);
     if (settings.ai.localOnly && !found.local) return unavailable('local-only', found.host);
     // Live speech is billed by the service and cannot be counted against the limit.
     if (settings.ai.monthlyLimitUsd !== null && !found.local) {
       return unavailable('limit', found.host);
     }
+    if (!settings.voice.liveConversation) return unavailable('off', found.host);
     return { available: true, reason: null, host: found.host };
   };
 
   /** What the settings say now of a conversation that was agreed to: asked at everything that is written to it. */
-  const allowed = (url: string, local: boolean): { consent: boolean; localOnly: boolean } => {
+  const allowed = (
+    agreed: Pick<Conversation, 'service' | 'url' | 'local'>,
+  ): { consent: boolean; localOnly: boolean } => {
     const settings = deps.settings();
     const address = liveAddress(choiceOf(settings), { ai: settings.ai, env: deps.env });
-    const same = address.ok && address.url === url;
-    const counted = settings.ai.monthlyLimitUsd === null || local;
+    const same =
+      settings.voice.liveService === agreed.service && address.ok && address.url === agreed.url;
+    const counted = settings.ai.monthlyLimitUsd === null || agreed.local;
     return {
       consent: settings.voice.liveConversation && same && counted,
       localOnly: settings.ai.localOnly,
@@ -145,8 +153,11 @@ export function createLiveService(deps: LiveServiceDeps): LiveService {
         }
         return;
       case 'turn':
-        if (event.phase === 'started' && mine.spoke) {
-          mine.spoke = false;
+        if (
+          event.phase === 'started' &&
+          mine.heardAt !== null &&
+          deps.clock.now() - mine.heardAt <= ANSWER_CREDIT_MS
+        ) {
           mine.answering = event.responseId;
         }
         deps.send({ session, type: 'turn', phase: event.phase, responseId: event.responseId });
@@ -198,27 +209,21 @@ export function createLiveService(deps: LiveServiceDeps): LiveService {
       end('switched-off');
       count += 1;
       const id = count;
+      const agreed = { service: settings.voice.liveService, url: found.url, local: found.local };
       const session = createRealtimeSession({
         provider: createOpenAiRealtimeProvider(found, {
           connect: deps.connect,
           clock: deps.clock,
           logger: deps.logger,
         }),
-        allowed: () => allowed(found.url, found.local),
+        allowed: () => allowed(agreed),
         clock: deps.clock,
         logger: deps.logger,
         onInterrupt: (responseId) => {
           if (current?.id === id) deps.send({ session: id, type: 'mute', responseId });
         },
       });
-      const mine: Conversation = {
-        id,
-        url: found.url,
-        local: found.local,
-        session,
-        spoke: false,
-        answering: null,
-      };
+      const mine: Conversation = { id, ...agreed, session, heardAt: null, answering: null };
       // Held before it is waited for, so that whatever ends it meanwhile reaches it.
       current = mine;
       session.onEvent((event) => forward(mine, event));
@@ -246,7 +251,7 @@ export function createLiveService(deps: LiveServiceDeps): LiveService {
 
     speech(session) {
       if (current?.id !== session) return;
-      current.spoke = true;
+      current.heardAt = deps.clock.now();
       current.session.touch();
     },
 
@@ -259,7 +264,7 @@ export function createLiveService(deps: LiveServiceDeps): LiveService {
 
     settingsChanged() {
       if (current === null) return;
-      const now = allowed(current.url, current.local);
+      const now = allowed(current);
       if (!now.consent) end('switched-off');
       else if (now.localOnly && !current.local) end('local-only');
     },

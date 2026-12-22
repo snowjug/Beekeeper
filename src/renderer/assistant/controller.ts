@@ -1122,7 +1122,8 @@ export class AssistantController {
     const attempt = (): void => {
       const state = this.store.getState();
       // Never close while the user is talking, listening or the bar is pinned, and not in the middle of a conversation.
-      if (state.pinned || state.listening || state.pending || state.conversation) return;
+      if (state.pinned || state.listening || state.pending || state.conversation || state.live)
+        return;
       if (state.speaking || state.input.length > 0) {
         this.autoCloseTimer = window.setTimeout(attempt, AUTO_CLOSE_SETTLE_MS * 4);
         return;

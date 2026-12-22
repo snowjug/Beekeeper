@@ -233,6 +233,7 @@ export async function startController(options: StartOptions = {}): Promise<Harne
     }),
     'workspaces:list': () => ({ ready: true, workspaces: [] }),
     'focus:status': () => ({ active: false as const }),
+    'live:status': () => ({ available: false, reason: 'off' as const, host: null }),
     'updates:state': () => ({ status: 'idle' as const }),
     'app:log': () => undefined,
     ...options.handlers,

@@ -97,10 +97,15 @@ const ofType = <T extends LiveEvent['type']>(sent: LiveEvent[], type: T) =>
   sent.filter((event): event is Extract<LiveEvent, { type: T }> => event.type === type);
 
 describe('whether a live conversation can start', () => {
-  it('is off until the user turns it on', () => {
+  it('is off until the user turns it on, and says already what it would take', () => {
     expect(world(make({ liveConversation: false })).live.status()).toEqual({
       available: false,
       reason: 'off',
+      host: 'api.openai.com',
+    });
+    expect(world(make({ liveConversation: false, liveModel: '' })).live.status()).toEqual({
+      available: false,
+      reason: 'no-model',
       host: null,
     });
     expect(DEFAULT_SETTINGS.voice.liveConversation).toBe(false);
@@ -241,6 +246,22 @@ describe('who keeps a live conversation going', () => {
     expect(ofType(w.sent, 'ended')).toEqual([{ session: 1, type: 'ended', reason: 'idle' }]);
   });
 
+  it('is the user heard, when the answer to them began in place of one that was cut', async () => {
+    const w = await started();
+    w.clock.advance(IDLE_TIMEOUT_MS - 10_000);
+    w.live.speech(w.session);
+    // The service took a pause for the end: its first answer is cut as the user goes on, and another one begins.
+    w.socket().server(created('resp_1'));
+    w.socket().server(done('resp_1', 'cancelled'));
+    w.clock.advance(5_000);
+    w.socket().server(created('resp_2'));
+    w.socket().server(delta('resp_2', 'msg_2', silence(1_000)));
+    w.clock.advance(IDLE_TIMEOUT_MS - 6_000);
+    w.live.played(w.session, 'resp_2', 500);
+    w.clock.advance(IDLE_TIMEOUT_MS - 1_000);
+    expect(ofType(w.sent, 'ended')).toEqual([]);
+  });
+
   it('is the user heard by the bar, and the answer to it while it plays', async () => {
     const w = await started();
     w.clock.advance(IDLE_TIMEOUT_MS - 1_000);
@@ -314,6 +335,11 @@ describe('what ends a live conversation', () => {
   it.each([
     ['the switch turned off', make({ liveConversation: false }), 'switched-off'],
     ['another service', make({ liveService: 'local' }), 'switched-off'],
+    [
+      'another service at the same address',
+      make({ liveService: 'twin' }, { llmProviders: [cloud, { ...cloud, id: 'twin' }, onThisPc] }),
+      'switched-off',
+    ],
     ['another model', make({ liveModel: 'other' }), 'switched-off'],
     [
       'another address of the same service',

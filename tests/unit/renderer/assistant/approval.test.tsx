@@ -84,6 +84,24 @@ describe('a question of an agent in the bar', () => {
     bar.stop();
   });
 
+  it('keeps the bar open when a live conversation began after a close was scheduled', async () => {
+    vi.useFakeTimers();
+    const bar = await startBar({
+      'assistant:submit': () => ({ cards: [TIME], autoCloseMs: 1000 }),
+      'assistant:close': () => undefined,
+    });
+    await bar.controller.submit('what time is it', 'text');
+    act(() =>
+      useAssistantStore.getState().setLive({ state: 'on', host: 'api.example.com', words: '' }),
+    );
+
+    await vi.advanceTimersByTimeAsync(5000);
+
+    expect(bar.inputsOf('assistant:close')).toEqual([]);
+    act(() => useAssistantStore.getState().setLive(null));
+    bar.stop();
+  });
+
   it('would have closed on its own without the question, so the test above means something', async () => {
     vi.useFakeTimers();
     const bar = await startBar({

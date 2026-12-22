@@ -54,6 +54,7 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
   const input = useAssistantStore((state) => state.input);
   const notice = useAssistantStore((state) => state.notice);
   const pending = useAssistantStore((state) => state.pending);
+  const live = useAssistantStore((state) => state.live);
 
   usePushToTalk(onToggleListening);
 
@@ -72,7 +73,12 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
   const announcement = useAnnouncement(cards);
 
   const showSuggestions =
-    view === 'home' && cards.length === 0 && !listening && input === '' && !pending;
+    view === 'home' &&
+    cards.length === 0 &&
+    !listening &&
+    live === null &&
+    input === '' &&
+    !pending;
 
   return (
     <div

@@ -969,6 +969,35 @@ numbers matter: write down what you hear, not only whether it passes. Do every s
     recogniser is given up to 0.3 s of what the microphone heard before the voice was told, which is the echo of the answer). Write
     down every word of the answer that came in, and whether a headset changes it.
 
+### LV-02: A live conversation (both ways at once)
+
+Settings > Voice > **Live conversation** is off by default. It needs a cloud service that speaks the OpenAI Realtime
+protocol (Azure OpenAI with a realtime deployment, or OpenAI as one of the models of Settings > AI with its key) or a local
+server of that protocol. The tests put fakes in place of the service, the microphone, the speakers and the detector: none
+of this has met a real service or a real room.
+
+1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
+   shows the host that the sound would go to, or what is missing (no key, keep questions on this PC, a monthly limit).
+2. Turn the switch on. In the bar press the speaker button: the bar says `Live: talk any time. Your voice goes to <host>`,
+   the glow and the microphone icon of the tray are on. Ask `what is the capital of France`: you hear the answer while its
+   words appear. Write down the time from the end of your question to the first sound (the only latency number the docs
+   will carry).
+3. Ask for a long answer and talk over it, with the speakers and then with a headset: the answer stops and the service
+   answers what you said. Write down how long it takes to stop, whether an answer ever stops by itself (its echo being
+   heard as you), and whether your own words are missed.
+4. Say nothing: after a minute the conversation ends with a notice. Leave a television or a talking colleague near the
+   microphone and write down whether that keeps it open (it ends after ten minutes at the latest).
+5. While one is on, try each of these, one by one: Esc; a click outside the bar; the hotkey of the bar; Win+L; sleep the
+   PC; the emergency stop; starting a private session; typing a request; the microphone button; turning the switch off in
+   Settings. Each ends the conversation and the tray's microphone icon goes out. After unlocking or waking, nothing listens.
+6. Enter a wrong key, then an unreachable address, and start: a notice says which (a refused key may read as
+   "could not be reached": write it down), with **Talk turn by turn**, which then starts the ordinary conversation.
+7. Set a monthly spending limit, or "Keep questions on this PC", and press the speaker button: a notice says why, and the
+   ordinary conversation starts instead.
+8. With the switch on, change the address of the chosen provider in Settings > AI to another host: the switch turns off.
+9. Behind a proxy, write down whether it connects at all (it does not use the system proxy), and check the service's usage
+   page: the audio is billed there and not counted by Beekeeper.
+
 ### LV-03: A conversation that listens again after every answer
 
 The button with the speaker beside the microphone in the bar begins a conversation. The tests put fakes in place of the
