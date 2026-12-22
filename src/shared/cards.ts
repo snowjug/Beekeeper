@@ -415,6 +415,10 @@ export interface ConversationTurn {
   context?: Record<string, unknown>;
   /** The row of the history that was made for the request, when one was: deleting the row takes the turn out of the context (ME-03). */
   historyId?: string;
+  /** Saved to the history while "Keep the last conversation" was on: it is kept for after a restart (LV-14). */
+  keep?: boolean;
+  /** Brought back from before a restart: used for 30 minutes after its request, and no longer. */
+  restored?: boolean;
 }
 
 /** How the task that a saved request started went: a closed word and a number, and no word of the task itself (UX-15). */

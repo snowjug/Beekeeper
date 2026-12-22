@@ -25,7 +25,7 @@ export function kindOfTool(name: string): string | null {
 
 /** Whether a kind of work is the screen: looking at it and working it, or reading a window. */
 export function isScreenKind(kind: string): boolean {
-  return kind === 'screen' || kind === 'window';
+  return kind === 'screen' || kind === 'look' || kind === 'window';
 }
 
 /** Whether a tool is one of the planner's own, which are not of any kind of work. */

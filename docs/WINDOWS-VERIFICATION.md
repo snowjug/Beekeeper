@@ -1164,6 +1164,22 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     say `put the PC to sleep` and press the button of its card: while its countdown of ten seconds runs, say `forget that`: the
     countdown is cancelled and the PC does not go to sleep, and the memory is as it was.
 
+### LV-14: Maintain conversation context across tasks (across a restart)
+
+What is built: with **Keep the last conversation after a restart** (Settings > Privacy, off by default; it needs **Save conversation history**) the last few requests of the past 30 minutes are there again after a
+restart: given to the model of the next question or task, and followed up by "and tomorrow?" after the weather and by "undo" after a sorting or a renaming. Open questions, lists of files or copies and window
+arrangements are not kept. `npm run test:e2e` runs steps 2 and 3 in the app with a model of the test (`tests/e2e/context.spec.ts`).
+
+1. With the switch off, ask `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: it is not taken for the weather of Paris.
+2. Turn the switch on. Ask `weather in Paris`, quit from the tray, start, and ask `and tomorrow?`: the weather of Paris tomorrow. `%APPDATA%\Beekeeper\context` holds `memory.key` and `memory.bin`; `memory.bin`
+   opened in Notepad is bytes, and "Paris" is not in it.
+3. With a model, ask a question, quit and start, and ask `what did I just ask you?`: the answer knows it.
+4. Sort your Downloads (Settings > Tools), quit, start, say `undo`: the files are put back.
+5. Start a private session and end it: the folder `context` is gone; after a restart nothing is followed up. The same after **Clear history** and after turning the switch off. Delete the newest request in the
+   History of the bar, quit and start: that request is not brought back (ask `what did I just ask you?`: it names the one before).
+6. Wait 31 minutes after a request, quit and start: `and tomorrow?` is not taken for the weather of that place.
+7. Shut Windows down right after a request (not quitting Beekeeper), start it again: the follow-up works or is not understood, and never answers for a place of an older request.
+
 ## HiveMemory
 
 The memory is off at a fresh install. Set-up for every check below: the packaged app (`npm run dist`, or the portable exe) on a
@@ -1236,7 +1252,8 @@ by itself are not built. A default browser of Windows that is not Edge, and Memo
 
 What is built: how each task of the Queen ends is kept, and nothing that it was about, while **Learn from how I use Beekeeper** (Settings > Memory, below the list of memories) is on. It
 is off after an install. The Queen must be on (Settings > AI) with a model that can use tools. The file is in `%APPDATA%\Beekeeper\learned`. `npm run verify:windows` runs three checks
-of that file against the real file system of Windows and lists the manual check of step 10 under "Manual checks".
+of that file against the real file system of Windows and lists the manual check of step 10 under "Manual checks". `npm run test:e2e` runs steps 2 and 3 in the app with a model of the test (`tests/e2e/learned.spec.ts`):
+the task is listed, and the file holds no word of it.
 
 1. With the switch off, ask the bar for something that needs a task (`what is my battery level, and then the time`) and let it end. Look in `%APPDATA%\Beekeeper`: there is no folder
    `learned`. Settings > Memory says "Learning is off", and lists nothing until you press **Show what was learned**.
@@ -1897,6 +1914,18 @@ checks on the real file system that a junction, a hidden file and a file with tw
 6. Ask again, and while the permission question waits, switch **Let tasks read a project folder** off (or **Remove folder**): the step is refused and nothing of the project is shown. Press **Remove
    folder**, close Beekeeper and start it again: the folder is gone.
 7. Ask about a large project (tens of thousands of files): the search answers within a few seconds and says that there is more, and Esc stops it.
+
+### AG-04: The Vision Bee looks at the screen
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on, **Let bees help** on and **Let tasks use the screen** on (with the screen engine installed), with a model that can use tools and
+can be shown pictures. Nothing here can be run without Windows and the screen engine.
+
+1. Open a dialog that says something (for example Notepad with unsaved text, then close it, so that it asks whether to save) and ask `what does this dialog say`. The card shows **delegate** and then
+   steps of the **Vision Bee** (use screen, and read window or look at screen); the question "Vision Bee: Let Beekeeper look at your screen for this task?" comes once; the answer quotes the dialog. No
+   pointer moves and nothing is typed.
+2. Put a picture or a chart on the screen and ask `what does the chart on my screen show`: the answer is about what is drawn, not only the words.
+3. While the bee looks, move the mouse: the task is held and says that you took over, and goes on only when you press Resume.
+4. With **Let tasks use the screen** off, or with only a model that cannot be shown pictures, ask again: no Vision Bee is handed the part.
 
 ### AG-17: Plug-ins of agent tools
 

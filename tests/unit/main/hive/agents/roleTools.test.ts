@@ -9,6 +9,7 @@ import { EmergencyStop } from '@main/guardian/stop';
 import { createProjectReader } from '@main/hive/developer/project';
 import { createDeveloperTools } from '@main/hive/developer/tools';
 import { createDoctorTools } from '@main/hive/doctor/tools';
+import { createDriveTools } from '@main/hive/drive/tools';
 import { createWebTools } from '@main/hive/web/tools';
 import { createToolRunner, type StepOutcome } from '@main/hive/tools/executor';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
@@ -20,6 +21,8 @@ import { FakeApprovals } from '../../guardian/fakeApprovals';
 import { MemoryAuditStorage } from '../../guardian/support';
 import { FakeDisk, fakeDrives } from '../developer/support/fakeDisk';
 import { setup as doctorSetup } from '../doctor/support';
+import { fakeScreenText } from '../drive/fakeScreenText';
+import { FakeWindows, SCREEN_BOUNDS, win } from '../drive/fakeWindows';
 import { fakeSearchPort } from '../tools/support/fakeSearchPort';
 
 // What a bee may do is what its role says and no more, and what its role says works: every tool that a role is given runs under the limits of the role (the real gate, the real
@@ -71,7 +74,75 @@ const SAMPLES: Readonly<Record<string, unknown>> = {
   project_list: {},
   project_read: { path: 'readme.md' },
   project_search: { text: 'shop' },
+  // The screen and its windows, of which the Vision Bee has the looking.
+  use_screen: { reason: 'read the dialog' },
+  look_at_screen: {},
+  read_window: {},
+  highlight_control: { control: 'r1.1' },
+  wait_for_change: { seconds: 1 },
 };
+
+/** The screen tools over a screen with one window, Notepad with a Save button, that nothing on it changes. */
+function screenTools() {
+  const notepad = win('notepad', 'Untitled - Notepad');
+  const clock = { now: 0 };
+  return createDriveTools({
+    desktop: {
+      observe: () =>
+        Promise.resolve({
+          png: 'one',
+          width: 1280,
+          height: 720,
+          monitor: 'screen',
+          monitors: [{ id: 'screen', primary: true }],
+          shown: null,
+          activeWindow: { title: notepad.title, app: notepad.app },
+          bounds: SCREEN_BOUNDS,
+        }),
+      act: () => Promise.resolve('done'),
+      show: () => Promise.resolve(),
+      state: () => Promise.resolve('ready'),
+      resume: () => Promise.resolve(),
+      stop: () => Promise.resolve(),
+    },
+    windows: new FakeWindows([notepad]),
+    screenText: fakeScreenText(),
+    ui: {
+      reader: {
+        read: (target) =>
+          Promise.resolve({
+            handle: target.id,
+            pid: target.pid,
+            title: notepad.title,
+            app: 'notepad',
+            rect: target.bounds,
+            controls: [
+              {
+                id: '7.1',
+                name: 'Save',
+                kind: 'button',
+                rect: { x: 200, y: 300, width: 80, height: 24 },
+                enabled: true,
+                focused: false,
+                state: '',
+              },
+            ],
+            texts: [],
+            concealed: '',
+            truncated: false,
+            failed: false,
+            textCut: false,
+            unreadable: false,
+          }),
+      },
+      now: () => clock.now,
+    },
+    sleep: (milliseconds) => {
+      clock.now += milliseconds;
+      return Promise.resolve();
+    },
+  });
+}
 
 function world() {
   const audit = new AuditLog({ storage: new MemoryAuditStorage(), now: () => NOW.getTime() });
@@ -129,6 +200,7 @@ function world() {
     hide: () => true,
     permitted: () => true,
   });
+  const screen = screenTools();
   const tools = [
     ...COMMAND_TOOLS,
     ...files.tools,
@@ -136,6 +208,7 @@ function world() {
     ...web.tools,
     ...developer.tools,
     ...hive.family.tools,
+    ...screen.tools,
   ];
   const services = createFakeServices(allCommands);
   let counter = 0;
@@ -149,6 +222,7 @@ function world() {
         ...web.modules,
         ...developer.modules,
         ...hive.family.modules,
+        ...screen.modules,
       ],
       services: () => services,
       settings: () => ({
@@ -241,6 +315,9 @@ describe('the limits of a bee, with every tool of the Queen in its toolbox', () 
     ['memory', 'check_pc'],
     ['memory', 'calculate'],
     ['memory', 'get_weather'],
+    ['worker', 'use_screen'],
+    ['scout', 'look_at_screen'],
+    ['doctor', 'read_window'],
   ] as const)('keep the %s from %s alone: not allowed, and nobody is asked', async (id, tool) => {
     const { tools, runnerFor, asRole, call, approvals, audit } = world();
     const { task } = asRole(id);
@@ -250,6 +327,25 @@ describe('the limits of a bee, with every tool of the Queen in its toolbox', () 
 
     expect(outcome.status).toBe('denied');
     expect(approvals.asked).toHaveLength(0);
+    expect(JSON.stringify(audit.recent(20))).toContain('not-for-this-agent');
+  });
+
+  it('keep the Vision Bee from clicking and typing on what it saw even if the tools were in its hands: the gate holds it to looking', async () => {
+    const { tools, runnerFor, asRole, call, approvals, audit } = world();
+    const { task } = asRole('vision');
+    const run = runnerFor(new Toolbox(tools));
+    expect((await run(call('use_screen'), task)).status).toBe('done');
+    expect((await run(call('look_at_screen'), task)).status).toBe('done');
+    const asked = approvals.asked.length;
+
+    for (const [name, args] of [
+      ['click', { x: 0.2, y: 0.4, what: 'the Save button' }],
+      ['type_text', { text: 'hello' }],
+    ] as const) {
+      const outcome = await run({ id: name, name, arguments: JSON.stringify(args) }, task);
+      expect(outcome.status, name).toBe('denied');
+    }
+    expect(approvals.asked).toHaveLength(asked);
     expect(JSON.stringify(audit.recent(20))).toContain('not-for-this-agent');
   });
 

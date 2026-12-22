@@ -211,6 +211,12 @@ architecture is built around "renderers cannot do anything the main process has 
   sent are names and never words, and the words of a search are never sent at all. The words that matched are marked as pieces of the text that React puts in as text (`markWords`: no `innerHTML`, no pattern made of the
   words of the user; a test puts `<img onerror>` in a request). What is limited: what a backup or a
   synchronisation already copied of `history.json` is not reached. Not run on Windows (see ME-03 and ME-09 in `docs/WINDOWS-VERIFICATION.md`).
+- **The kept conversation (LV-14, off by default) holds no words, is made anew from memory, and is brought back only when it says what came last.** With Settings > Privacy > Keep the last conversation after a
+  restart, `userData\context` is a sealed document (the memory's cipher and writes) of history ids, times, command ids and, for the weather, the question, place and day. It is written whole from the turns in memory
+  after every change of them, and erased (the key first, so that what stays cannot be opened; an empty document if it cannot be removed) by a private session, a clear, either switch, a write that fails and a
+  newest turn that may not be kept. At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
+  come from the row, and a row that looks like it holds a secret gives no words. With the switch on those words go to the model of the next question or task, also a cloud one, as they did before the restart; the
+  switch says so. A program that edits `history.json` can change the words of a kept row, which reach a model's context, as editing the standing instructions in `settings.json` already can. (`src/main/hive/extras/context`.)
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
@@ -1608,9 +1614,15 @@ architecture is built around "renderers cannot do anything the main process has 
   holds her, the changes that you make to the request reach it, what it spends is spent from the Queen's budget (its tool calls from the same pool, counted with her own against the
   most that a task may call, so that what the bees used is not there for her to use again; its time never past what is
   left of hers) and the time that it waits for you is not the task's. A task that handed a part over keeps nothing for the draft of a workflow, which would leave the part out.
-  What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: a bee
-  does not work the screen yet (no screen tool is in any bee's kit), only the bees that look and change nothing run beside each other (AG-11: a ceiling of "look only" and no screen kit), and a bee's answer is data for the Queen to weigh and not proof
+  What a bee was asked and said is never on the card (it shows the name of the bee, where it stands and a count of steps) nor in the audit log. What it does not do: no bee
+  works the screen (the Vision Bee looks at it, see below, and has no tool that moves the pointer or types), only the bees that look and change nothing run beside each other (AG-11: a ceiling of "look only" and no screen, look or window kit), and a bee's answer is data for the Queen to weigh and not proof
   that the thing was done.
+- **The Vision Bee looks at the screen, and nothing that it does reaches the pointer (AG-04).** It has the tools of the `window` and `look` kits, under the screen's rules
+  for its own task: the way in first, then what it opens; no picture for a model that cannot be shown one (and the bee is not offered while there is none); nothing while the
+  screen is switched off. One set of drive tools serves the Queen and her bees: each task of a request keeps what it saw in a slot of its own, a look by a bee makes the
+  Queen's earlier one out of date (the engine places every step against the last picture it took), a takeover of the mouse or keyboard reaches every slot and holds the
+  whole task, and the end of the task lets every slot go. It asks for the screen in its own name, and Guardian holds it to looking (a ceiling of "look only", and no kind of
+  step that clicks or types).
 - **The tools of the families reach a bee only through its kits, and the one fix of the PC doctor is the Queen's (AG-06).** The PC doctor and the tools of this PC are families of
   tools that other parts of the app hand to the Queen. A tool is in a bee's hands only when a kit names it (`src/shared/hive/agents/kits.ts`: deny by default, and a test fails
   for a tool that is in no kit, not the planner's own and not listed as the Queen's alone), and the switch of its family is asked at every look-up, in the bee's toolbox as in
@@ -1645,8 +1657,8 @@ architecture is built around "renderers cannot do anything the main process has 
   the same model holds the answers and has the same tools on the internet itself, so a note is not checked against what the bees found (it is scanned for orders, like any text that a model
   writes, and the tool tells the Queen not to put what was found on this PC in the note of a bee that uses the internet).
 - **Bees work at the same time only when they look and change nothing, and a call is checked whole before any of them begins (AG-11).** `delegate_many` hands two or three parts over (the
-  schema takes no fewer and no more, and the same part schema as `delegate`). `mayRunBeside` (a ceiling of "look only" and no screen kit) is the rule, held in the runtime and not only in
-  what the tool offers: one desktop and one mouse, so a bee that changes things on the PC or works the screen is refused beside another, whatever the Queen's model sends. Every part is
+  schema takes no fewer and no more, and the same part schema as `delegate`). `mayRunBeside` (a ceiling of "look only" and no screen, look or window kit) is the rule, held in the runtime and not only in
+  what the tool offers: one desktop and one mouse, so a bee that changes things on the PC or looks at or works the screen is refused beside another, whatever the Queen's model sends. Every part is
   planned first, with everything that `delegate` checks (the switch, the bee, the permissions, the answers named for it, the parts left, the time, the tool calls), and the parts
   before it in the call counted as spent; one that cannot be handed over refuses the call, and nothing has begun, none of the notes has been looked at and nothing is counted. The tool calls that
   are left are shared between the parts (each gets an equal part of what is left, less what the earlier ones were given), so that together they never take more than the task has, and one
