@@ -160,6 +160,7 @@ describe('what is kept from the model', () => {
     ['a value with another column read between its lines', ['correct-', 'Help', 'horse'], [0, 2]],
     ['a value over three lines of a column', ['cor', 'Help', 'rect-ho', 'Other', 'rse'], [0, 2, 4]],
     ['its end read before its start', ['horse', 'Help', 'correct-'], [0, 2]],
+    ['not one piece that only ends and begins like it', ['horsecorrect', 'Save'], []],
     [
       'not a start and an end that do not meet',
       ['correct', 'Help', 'a horse', 'horsx', 'Save'],
@@ -170,6 +171,14 @@ describe('what is kept from the model', () => {
   });
 
   it.each([
+    ['not a piece with one half of it', ['test', 'Save'], []],
+    ['both pieces that it was broken into', ['test-', 'test'], [0, 1]],
+    ['the piece with all of it', ['test-test', 'Save'], [0]],
+  ])('is, of a value that says a word twice, %s (c-cor 215827 F2)', (_what, pieces, held) => {
+    expect([...sensitivePieces(pieces, ['test-test'])].sort()).toEqual(held);
+  });
+
+  it.each([
     ['joined without its hyphen', 'a-b', ['This word is ab', 'Save'], [0]],
     ['broken before a digit', 'A-7', ['Say A- 7 now', 'Save'], [0]],
     ['broken over two pieces', 'a-b', ['Say a-', 'b now', 'Save'], [0, 1]],
@@ -177,6 +186,8 @@ describe('what is kept from the model', () => {
     ['with another column between its halves', 'a-b', ['a-', 'Help', 'b'], [0, 2]],
     ['with its halves in brackets around a column', 'a-b', ['(a-', 'Help', 'b)'], [0, 2]],
     ['read its end first', 'A-7', ['7 now', 'Help', 'A-'], [0, 2]],
+    ['its end first and nothing else', 'a-b', ['b', 'Help', 'a-'], [0, 2]],
+    ['broken before a digit around a column', 'A-7', ['Say A-', 'Help', '7'], [0, 2]],
     ['and not a word that only begins with it', 'a-b', ['Open about', 'Save'], []],
   ])('is a short value with a hyphen %s (c-adv 205228 F1)', (_how, secret, pieces, held) => {
     expect([...sensitivePieces(pieces, [secret])].sort()).toEqual(held);

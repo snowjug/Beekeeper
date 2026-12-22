@@ -111,8 +111,10 @@ function piecesWith(texts: readonly string[], value: string): number[] {
     if (chain.size === 0) continue;
     const rest = value.slice(end);
     texts.forEach((text, index) => {
-      if (text.startsWith(rest)) found.push(index, ...chain);
-      else if (text !== '' && rest.startsWith(text)) {
+      if (text.startsWith(rest)) {
+        // A piece that ends a chain only with itself holds no more than a half of the value.
+        if ([...chain].some((at) => at !== index)) found.push(index, ...chain);
+      } else if (text !== '' && rest.startsWith(text)) {
         const next = chains[end + text.length]!;
         for (const at of [...chain, index]) next.add(at);
       }
