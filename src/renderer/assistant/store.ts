@@ -83,6 +83,8 @@ export interface AssistantState {
   pulse: number;
   /** Increments whenever the bar is shown; used to refocus the input. */
   showCount: number;
+  /** Increments when something that held the focus goes away and hands it to the input. */
+  focusAsked: number;
   lastShow: AssistantShowEvent | null;
 }
 
@@ -124,6 +126,7 @@ export interface AssistantActions {
   setHistorySaid: (said: string | null) => void;
   pulseOrb: () => void;
   noteShown: (event: AssistantShowEvent) => void;
+  focusInput: () => void;
   reset: () => void;
 }
 
@@ -177,6 +180,7 @@ const initial: AssistantState = {
   notice: null,
   pulse: 0,
   showCount: 0,
+  focusAsked: 0,
   lastShow: null,
 };
 
@@ -270,6 +274,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   pulseOrb: () => set((state) => ({ pulse: state.pulse + 1 })),
   noteShown: (event) =>
     set((state) => ({ showCount: state.showCount + 1, lastShow: event, visible: true })),
+  focusInput: () => set((state) => ({ focusAsked: state.focusAsked + 1 })),
   reset: () =>
     set((state) => ({
       ...initial,
@@ -282,6 +287,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       conversation: state.conversation,
       live: state.live,
       showCount: state.showCount,
+      focusAsked: state.focusAsked,
     })),
 }));
 

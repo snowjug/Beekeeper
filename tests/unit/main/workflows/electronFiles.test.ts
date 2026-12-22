@@ -1,11 +1,27 @@
-import { mkdtempSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  chmodSync,
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { open, rename } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type * as FsPromises from 'node:fs/promises';
 import type { BrowserWindow } from 'electron';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createElectronTransferPorts, type TransferFs } from '@main/workflows/electronFiles';
+import { MovedButNotFlushed, type DurableMove } from '@main/system/win32Move';
+import {
+  createElectronTransferPorts,
+  createNodeTransferFs,
+  type TransferFs,
+} from '@main/workflows/electronFiles';
 
 // Phase 6, LE-12: the windows of Windows in which the user names a file for a workflow, and the file read and written as far as a workflow needs.
 
@@ -25,10 +41,10 @@ vi.mock('electron', () => {
   return { dialog: { showSaveDialog: show('save'), showOpenDialog: show('open') } };
 });
 
-// The rename that puts a file in place is the one call of the disk that a test makes fail or refuse, on its way to the real one.
+// The rename that puts a file in place is the one call of the disk that a test makes fail or refuse, on its way to the real one; what is opened is seen.
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof FsPromises>();
-  return { ...original, rename: vi.fn(original.rename) };
+  return { ...original, rename: vi.fn(original.rename), open: vi.fn(original.open) };
 });
 
 const parent = (destroyed = false): BrowserWindow =>
@@ -239,7 +255,30 @@ describe('the file that is read and written on the disk', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  const ports = () => createElectronTransferPorts(() => undefined);
+  // The checks of the disk here are of the rename, which puts a file in place where there is no move of Windows (off Windows); the move has checks of its own below.
+  const ports = () =>
+    createElectronTransferPorts(() => undefined, createNodeTransferFs({ durableMove: undefined }));
+
+  it('writes a file whose name is as long as a name may be, for the file of its own has a short name (c-adv 074652 F3)', async () => {
+    const path = join(dir, `${'a'.repeat(240)}.json`);
+    writeFileSync(path, 'old');
+    await expect(ports().write(path, 'new')).resolves.toBe(true);
+    expect(readFileSync(path, 'utf8')).toBe('new');
+    expect(readdirSync(dir)).toEqual([basename(path)]);
+  });
+
+  it('flushes, after the rename, what keeps the name of the file: its folder, and on Windows, which cannot open one so, the file itself', async () => {
+    const path = join(dir, 'kept.json');
+    vi.mocked(open).mockClear();
+    vi.mocked(rename).mockClear();
+    await expect(ports().write(path, 'new')).resolves.toBe(true);
+    const flushed = process.platform === 'win32' ? path : dir;
+    const last = vi.mocked(open).mock.calls.length - 1;
+    expect(vi.mocked(open).mock.calls[last]?.[0]).toBe(flushed);
+    expect(vi.mocked(open).mock.invocationCallOrder[last]).toBeGreaterThan(
+      vi.mocked(rename).mock.invocationCallOrder[0] as number,
+    );
+  });
 
   it('reads a file of exactly the limit, and calls a file of one byte more too large, without reading it whole', async () => {
     writeFileSync(join(dir, 'exact.json'), 'a'.repeat(100));
@@ -367,5 +406,138 @@ describe('the file that is read and written on the disk', () => {
     await expect(ports().write(target, 'new')).resolves.toBe(false);
     expect(readFileSync(join(target, 'inside.txt'), 'utf8')).toBe('kept');
     expect(readdirSync(dir)).toEqual(['out.json']);
+  });
+});
+
+describe('the file that is put in place by the move that is on the disk when it returns (c-win 074035 F1 and F2)', () => {
+  const refused = (code: string): Error => Object.assign(new Error('refused'), { code });
+  /** As Windows moves a file over another: a read-only one is not replaced. */
+  const windowsMove: DurableMove = (from, to) => {
+    if (existsSync(to) && (statSync(to).mode & 0o200) === 0) throw refused('EPERM');
+    renameSync(from, to);
+  };
+
+  let dir = '';
+  let path = '';
+  let waits: number[] = [];
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'bk-export-'));
+    path = join(dir, 'day.workflow.json');
+    writeFileSync(path, 'old');
+    waits = [];
+  });
+  afterEach(() => {
+    if (existsSync(path)) chmodSync(path, 0o644);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  const portsOver = (move: DurableMove | undefined) =>
+    createElectronTransferPorts(
+      () => undefined,
+      createNodeTransferFs({
+        durableMove: () => Promise.resolve(move),
+        sleep: (ms) => {
+          waits.push(ms);
+          return Promise.resolve();
+        },
+      }),
+    );
+
+  async function syncSpy() {
+    const probe = await open(path, 'r');
+    const prototype = Object.getPrototypeOf(probe) as { sync: () => Promise<void> };
+    await probe.close();
+    return vi.spyOn(prototype, 'sync');
+  }
+
+  it('flushes the text to a file of a short name of its own, then moves that over the file by the durable move and renames nothing', async () => {
+    const sync = await syncSpy();
+    let syncedBeforeTheMove = 0;
+    const move = vi.fn<DurableMove>((from, to) => {
+      syncedBeforeTheMove = sync.mock.calls.length;
+      windowsMove(from, to);
+    });
+    const renames = vi.mocked(rename).mock.calls.length;
+    try {
+      await expect(portsOver(move).write(path, 'new')).resolves.toBe(true);
+    } finally {
+      sync.mockRestore();
+    }
+    expect(syncedBeforeTheMove).toBe(1);
+    expect(move).toHaveBeenCalledTimes(1);
+    const [from = '', to] = move.mock.calls[0] ?? [];
+    expect(to).toBe(path);
+    expect(dirname(from)).toBe(dir);
+    expect(basename(from)).toMatch(/^beekeeper-[0-9a-f]{12}\.tmp$/);
+    expect(vi.mocked(rename).mock.calls.length).toBe(renames);
+    expect(readFileSync(path, 'utf8')).toBe('new');
+    expect(readdirSync(dir)).toEqual(['day.workflow.json']);
+  });
+
+  it('says false, and moves nothing over the file, when the text could not be flushed', async () => {
+    const sync = await syncSpy();
+    sync.mockRejectedValueOnce(refused('EIO'));
+    const move = vi.fn(windowsMove);
+    try {
+      await expect(portsOver(move).write(path, 'new')).resolves.toBe(false);
+    } finally {
+      sync.mockRestore();
+    }
+    expect(move).not.toHaveBeenCalled();
+    expect(readFileSync(path, 'utf8')).toBe('old');
+    expect(readdirSync(dir)).toEqual(['day.workflow.json']);
+  });
+
+  it('says false for a move that was made but is not known to be on the disk, and does not make it again', async () => {
+    const move = vi.fn<DurableMove>((from, to) => {
+      renameSync(from, to);
+      throw new MovedButNotFlushed('EBUSY', 'the folder could not be flushed');
+    });
+    await expect(portsOver(move).write(path, 'new')).resolves.toBe(false);
+    expect(move).toHaveBeenCalledTimes(1);
+    expect(readFileSync(path, 'utf8')).toBe('new');
+    expect(readdirSync(dir)).toEqual(['day.workflow.json']);
+  });
+
+  it('tries the move again as long as the store does: six refusals for a file that is held, within a second, still succeed', async () => {
+    const move = vi.fn(windowsMove);
+    for (let n = 0; n < 6; n += 1) {
+      move.mockImplementationOnce(() => {
+        throw refused('EBUSY');
+      });
+    }
+    await expect(portsOver(move).write(path, 'new')).resolves.toBe(true);
+    expect(waits).toHaveLength(6);
+    expect(waits.reduce((sum, ms) => sum + ms, 0)).toBeLessThan(1000);
+    expect(readFileSync(path, 'utf8')).toBe('new');
+  });
+
+  it('writes nothing, and says false, on Windows when the durable move cannot be had', async () => {
+    const renames = vi.mocked(rename).mock.calls.length;
+    await expect(portsOver(undefined).write(path, 'new')).resolves.toBe(false);
+    expect(vi.mocked(rename).mock.calls.length).toBe(renames);
+    expect(readFileSync(path, 'utf8')).toBe('old');
+    expect(readdirSync(dir)).toEqual(['day.workflow.json']);
+  });
+
+  it('replaces a read-only file that the user said yes to replace, once its attribute is cleared', async () => {
+    chmodSync(path, 0o444);
+    const move = vi.fn(windowsMove);
+    await expect(portsOver(move).write(path, 'new')).resolves.toBe(true);
+    expect(move).toHaveBeenCalledTimes(2);
+    expect(waits).toEqual([]);
+    expect(readFileSync(path, 'utf8')).toBe('new');
+    expect(readdirSync(dir)).toEqual(['day.workflow.json']);
+  });
+
+  it('gives a read-only file its attribute back when it still cannot be replaced, and leaves it as it was', async () => {
+    chmodSync(path, 0o444);
+    const move = vi.fn<DurableMove>(() => {
+      throw refused('EPERM');
+    });
+    await expect(portsOver(move).write(path, 'new')).resolves.toBe(false);
+    expect(statSync(path).mode & 0o200).toBe(0);
+    expect(readFileSync(path, 'utf8')).toBe('old');
+    expect(readdirSync(dir)).toEqual(['day.workflow.json']);
   });
 });

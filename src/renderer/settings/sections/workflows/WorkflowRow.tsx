@@ -98,7 +98,8 @@ export function WorkflowRow({
   );
 
   // The window of Windows had the focus while it was open: it goes back to the button that asked, once the page has drawn that button enabled again (a disabled button cannot take it). The button that
-  // puts back what a run changed is gone when all of it was put back, and the focus goes to Run then, or to Delete while the workflows are off.
+  // puts back what a run changed is gone when all of it was put back, and the focus goes to Run then, or to Delete while the workflows are off. It does not scroll away from the words of what came of
+  // the press, which were brought into view.
   useEffect(() => {
     if (back === null) return;
     const button =
@@ -107,22 +108,9 @@ export function WorkflowRow({
         : back === 'export'
           ? exportButton.current
           : (undoButton.current ?? runButton.current ?? deleteButton.current);
-    if (button !== null && !button.disabled) button.focus();
+    if (button !== null && !button.disabled) button.focus({ preventScroll: said !== null });
     setBack(null);
-  }, [back]);
-
-  // While what a run changed is put back, Esc ends it here too: the Esc of the bar does not reach this window (c-wire 073434 F1).
-  useEffect(() => {
-    if (!undoing) return;
-    const pressed = (event: globalThis.KeyboardEvent): void => {
-      if (event.key !== 'Escape' || event.isComposing) return;
-      // Esc is taken here: it does not leave full screen as well.
-      event.preventDefault();
-      onStop();
-    };
-    window.addEventListener('keydown', pressed);
-    return () => window.removeEventListener('keydown', pressed);
-  }, [undoing, onStop]);
+  }, [back, said]);
 
   const run = async (): Promise<void> => {
     setWaiting(true);

@@ -214,7 +214,8 @@ architecture is built around "renderers cannot do anything the main process has 
 - **The kept conversation (LV-14, off by default) holds no words, is made anew from memory, and is brought back only when it says what came last.** With Settings > Privacy > Keep the last conversation after a
   restart, `userData\context` is a sealed document (the memory's cipher and writes) of history ids, times, command ids and, for the weather, the question, place and day. It is written whole from the turns in memory
   after every change of them, and erased (the key first, so that what stays cannot be opened; an empty document if it cannot be removed) by a private session, a clear, either switch, a write that fails and a
-  newest turn that may not be kept. At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
+  newest turn that may not be kept. An erase is first marked in a file of its own beside the folder (`context.erase`): while that mark is there, because neither way worked (another program holds the files), nothing is
+  brought back and it is erased again, at the end of the program and at the next start. At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
   come from the row, and a row that looks like it holds a secret gives no words. With the switch on those words go to the model of the next question or task, also a cloud one, as they did before the restart; the
   switch says so. A program that edits `history.json` can change the words of a kept row, which reach a model's context, as editing the standing instructions in `settings.json` already can. (`src/main/hive/extras/context`.)
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
@@ -261,7 +262,7 @@ architecture is built around "renderers cannot do anything the main process has 
   being put back: the register begins no change after the one that was stopped (for a private session the service ends the series by the signal that it gave the register), so that no change after either is put
   back (the page says how many were put back before it). The register keeps nothing on the disk, so a restart forgets it all and the row has no button then, and says nothing of it. No tool of a model calls it; the service does
   it whatever the switch of the workflows says (the page shows the row only while the switch is on), and it is refused in a private session. Every step passes the same gate as any task's step, under the
-  ceiling of its workflow; the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
+  ceiling of its workflow (a step that did not work and that can be done twice without doing anything twice, such as setting the volume to a value, is tried once more, through the same gate); the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
   and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
   volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
@@ -302,8 +303,9 @@ architecture is built around "renderers cannot do anything the main process has 
   replaces a file, and `dialog.showOpenDialog`, over the window that asked), held under the one slot of the workflows, so that no window of confirmation is opened while one is waited for. A stop, a private
   session or the switch turned off ends the signal of the one that is open (Electron cannot close a window of this kind, so Windows keeps it on the screen), and the path that is chosen in it after that is not used,
   and the file is neither read nor written. What is
-  written is the canonical text that the main process makes from its one frozen copy of the workflow, and nothing else, to a file of its own beside the path that the user chose that is then put in place by a rename,
-  so that a write that fails leaves the file that the user agreed to replace as it was; it is allowed in a private session, which keeps nothing in Beekeeper's own folders and writes only what the user names. What is read is a regular file of at most 256 KB, read
+  written is the canonical text that the main process makes from its one frozen copy of the workflow, and nothing else, to a file of its own in the folder of the path that the user chose, which is flushed and then
+  put in place by the move of Windows that is on the disk when it returns (`MoveFileExW` with write-through), so that a write that fails before that leaves the file that the user agreed to replace as it was, and one
+  that is not known to be on the disk is not said to be done; a read-only file that the user agreed to replace is made writable for it; it is allowed in a private session, which keeps nothing in Beekeeper's own folders and writes only what the user names. What is read is a regular file of at most 256 KB, read
   as far as that and no further, under the same slot (a stop that comes while it is read ends the import before the window of confirmation), as strict UTF-8 (a byte order mark is dropped); it is parsed as a workflow is (no field that is not allowed at any level, no `source` of its own,
   every text and the whole bounded, no hidden or direction-changing character, a digest that is the SHA-256 of what it holds when it has one), and the answer for a file that is not
   one says nothing of what it held. A workflow that comes of it is `imported`: its steps pass the same allow-list of tools and the same review as any, and, because nothing vouches for
@@ -419,12 +421,15 @@ architecture is built around "renderers cannot do anything the main process has 
   the voice of a real PC.
 - **Translating a selection in place sends its words, and nothing else.** Circle's **Translate here** (VI-01) sends the text
   that the offline OCR read in the selection (at most 60 pieces and 4,000 characters; never the picture) to the model of
-  Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The text is JSON data in a
-  user message beside a fixed instruction; no history, memory or standing instructions go with it. A piece that looks like a
-  password, a key or a card number (each piece alone, with the next one and all together, by Guardian's recognizers) is not
-  sent. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is taken from it, without
-  control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may ask and stop; main
-  checks the capture and the limits again. Nothing is stored and no text is logged.
+  Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The main process sends
+  nothing unless it can make every piece that the overlay passes out of one of its own readings of this capture, as the
+  overlay joins them (runs of words of a line, a run of four words or more going on with another, a word broken with a hyphen
+  put together). The text is JSON data in a user message beside a fixed instruction; no history, memory or standing
+  instructions go with it. A piece that looks like a password, a key or a card number is not sent: Guardian's recognizers look
+  at each piece alone, each with the next and all together, with a space and with a new line between, and at what stood beside
+  its label in the readings. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is
+  taken from it, without control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may
+  ask and stop; main checks the capture and the limits again. Nothing is stored and no text is logged.
 - **A conversation is explicit and short.** Only the speaker button of the bar begins a conversation, and the microphone is open
   only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
@@ -442,7 +447,8 @@ architecture is built around "renderers cannot do anything the main process has 
   conversation; it is given a fixed instruction and the voice, never the history, the memory or a task. The key goes in a header of
   the WebSocket and only to the address it was entered for; an address that moves to another host turns the switch off. The
   connection does not use the system proxy, and a refusal is not told apart from a network failure. While an answer plays, and
-  for 300 ms after it, silence is sent unless a detector on this PC, given what is played, says that a voice is over it. The
+  for 300 ms after it, silence is sent unless a detector on this PC, given what is played, says that a voice is over it; sound
+  that has stood still for more than 10 seconds (an output that stopped) no longer counts as playing. The
   checks are against fakes of the service, the microphone, the player and the detector: no real service, room or PC has run it
   (docs/WINDOWS-VERIFICATION.md, LV-02).
 - **Talking over an answer is a switch that is off.** Settings > Voice > Interrupt by talking, for a conversation and the natural
@@ -1017,11 +1023,13 @@ architecture is built around "renderers cannot do anything the main process has 
   how busy the processors are, the memory in use and the room on the drive of Windows from its own runtime: no helper, no program, no file, no model, nothing sent. Nothing is read in a private session, while Guardian's
   permission for what runs on this PC is Never or while the session is locked, and a look that was under way when a switch or the session changed is thrown away. A notice has fixed words, is silent and of the kind that
   focus mode holds back; it needs a level of a problem in three looks in a row and comes at most once a day and once a week of one kind. Its time is written, sealed (`doctor-notices`, emptied by turning the switch off),
-  before it is shown, and a notice whose time cannot be written is not shown; one that was not shown after all (a lock or focus mode meanwhile) is taken back; a damaged file is put aside and counts as a notice just
-  made.
+  before it is shown, and a notice whose time cannot be written is not shown; one that was not shown after all (a lock or focus mode meanwhile) is taken back; a damaged file is removed (no copy is kept) and counts as a
+  notice just made.
 - **The history of how busy the PC is holds numbers only, and is read only for a task that may be told (DO-11).** With "Keep a history of how busy this PC is" on (off by default), the same look once a minute is added to
   a ten-minute bucket of means and counts (`doctor-trends`, the sealed store of the memory; no program, file or name; 7 days unless the settings file says otherwise). It is made and read only while the switch is on, no
-  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off removes the folder, also at the next start when it could not be removed. A check asks for the privacy of the
+  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off removes the folder, also at the next start when it could not be removed. What is older than it is kept is taken
+  out of the file at the start, every hour and when a private session ends, also while no look is made; a file that cannot be opened is removed when the history begins again, never put aside (the same for the other
+  folders of the doctor). A check asks for the privacy of the
   task before the file is read, and the findings it makes are fixed words around those numbers.
 - **The check of the background looks and does nothing (DO-07).** `check_background` (the Queen's alone, the same `system.inspect` question as the other looks) reads the programs as `check_pc` does and, with
   `doctor-background.ps1`, for the processes without a window: whether the file is under a Temp folder or the Downloads folder (named from the variables of Windows and the registry, nothing asked of the folder) and

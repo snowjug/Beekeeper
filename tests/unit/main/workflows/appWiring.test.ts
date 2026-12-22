@@ -60,6 +60,11 @@ function within(node: ts.Node, callee: string): boolean {
 }
 
 describe('app.ts puts the workflows in', () => {
+  it('tells them that the page of the settings is gone, so that a draft that it asked for is dropped', () => {
+    const listeners = callsOf('windows.onGone').map(([listener]) => listener);
+    expect(listeners.join('\n')).toContain("if (role === 'settings') workflows.settingsGone();");
+  });
+
   it('makes them once, in a folder of their own in the folder of the user data, from the switches of the settings and the private session as they are when they are asked', () => {
     const made = givenTo('createWorkflows');
     expect(made).toHaveLength(1);

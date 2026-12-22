@@ -56,6 +56,9 @@ function rowsOf(reading: readonly OcrLineDto[]): string[] {
 
 const wordsOf = (text: string): string[] => text.split(/\s+/u).filter((word) => word !== '');
 
+/** A piece as one line, its words one space apart: the form in which it is checked and sent. */
+export const spaced = (text: string): string => wordsOf(text).join(' ');
+
 /** The words that Guardian would take out of a text. */
 function hiddenWords(text: string): string[] {
   const kept = new Map<string, number>();
@@ -93,32 +96,115 @@ export function sensitivePieces(
   return found;
 }
 
+/** The words of each line of a reading, by which it is told what may be translated. */
+export function wordsByLine(reading: readonly OcrLineDto[]): string[][] {
+  return reading.map((line) => {
+    const words = line.words.flatMap((word) => wordsOf(word.text));
+    return words.length > 0 ? words : wordsOf(line.text);
+  });
+}
+
+/** A line of fewer words does not wrap: the overlay puts nothing after it in a piece (`segments.ts`). */
+const WRAPPING_WORDS = 4;
+/** A word broken with a hyphen at the end of a line, and what it goes on with: the overlay puts them together. */
+const BROKEN = /\p{L}-$/u;
+const GOES_ON = /^\p{Ll}/u;
+
+/**
+ * Whether a piece was read (VI-01): whether it is runs of words of the lines of one reading, put together as the overlay
+ * does it. Each run but the last is long enough to wrap, and a word broken at the end of one goes on in the next.
+ */
+export function isReadFrom(piece: string, lines: ReadonlyArray<readonly string[]>): boolean {
+  const text = spaced(piece);
+  /** The places of the text where a run may begin. */
+  const starts = new Set([0]);
+  for (let at = 0; at < text.length; at += 1) {
+    if (!starts.has(at)) continue;
+    for (const words of lines) {
+      for (let first = 0; first < words.length; first += 1) {
+        let end = at;
+        for (let index = first; index < words.length; index += 1) {
+          const word = words[index] ?? '';
+          const wraps = index - first + 1 >= WRAPPING_WORDS;
+          const cut = end + word.length - 1;
+          if (
+            wraps &&
+            BROKEN.test(word) &&
+            text.startsWith(word.slice(0, -1), end) &&
+            GOES_ON.test(text.slice(cut, cut + 2))
+          ) {
+            starts.add(cut);
+          }
+          if (!text.startsWith(word, end)) break;
+          end += word.length;
+          if (end === text.length) return true;
+          if (text[end] !== ' ') break;
+          end += 1;
+          if (wraps) starts.add(end);
+        }
+      }
+    }
+  }
+  return false;
+}
+
+/** The words that would be taken out of pieces read on with a space between them: each with the next, and all together. */
+export function secretsOfPieces(pieces: readonly string[]): string[] {
+  return [
+    ...pieces.slice(1).map((next, index) => `${pieces[index] ?? ''} ${next}`),
+    pieces.join(' '),
+  ].flatMap(hiddenWords);
+}
+
 /** A thought that stands before the reply, as some models write it. */
 const LEADING_THOUGHT = /^\s*<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/iu;
-const END_OF_THOUGHT = /<\/think(?:ing)?>/iu;
-// A fence on lines of its own. A string of a JSON reply holds no line break, so nothing inside one is taken for it.
-const FENCED_BLOCK = /^[^\S\n]*```[\w-]*[^\S\n]*\n([\s\S]*?)\n[^\S\n]*```[^\S\n]*$/gmu;
-const WHOLLY_FENCED = /^```[\w-]*\s*([\s\S]*?)```$/u;
+/** A thought that begins the reply and is never closed: nothing of the reply is its answer. */
+const UNCLOSED_THOUGHT = /^<think(?:ing)?>/iu;
+const THOUGHT_BEGINS = /<think(?:ing)?>/giu;
+const THOUGHT_ENDS = /<\/think(?:ing)?>/giu;
+const ENDS_WITH_THOUGHT = /<\/think(?:ing)?>\s*$/iu;
+/** The most marks of a thought, counted from the end of the reply, that it is cut at. */
+const MAX_MARKS = 16;
+// Fences on lines of their own, and fences within one line, taken from its first mark to its last so that a mark inside a
+// string is fenced with the string. A string of a JSON reply holds no line break. The lookaheads keep a long reply that
+// is never closed from being tried in every way.
+const FENCED_BLOCK =
+  /^[^\S\n]*```[\w-]*[^\S\n]*\n((?:(?![^\S\n]*```)[^\n]*\n)*?)[^\S\n]*```[^\S\n]*$/gmu;
+const FENCED_LINE = /```[\w-]*(?![\w-])([^\n]*)```/gu;
+const WHOLLY_FENCED = /^```[\w-]*(?![\w-])\s*(?!\s)([\s\S]*?)```$/u;
 
-/** What is inside the one code fence of a text, or the text itself. */
-function insideFence(text: string): string {
-  const blocks = [...text.matchAll(FENCED_BLOCK)];
-  if (blocks.length === 1) return blocks[0]?.[1] ?? '';
-  return WHOLLY_FENCED.exec(text)?.[1] ?? text;
+/** What is inside the one code fence of a text; null without one such fence, or when a thought ends after it. */
+function fencedIn(text: string): string | null {
+  let found = [...text.matchAll(FENCED_BLOCK)];
+  if (found.length === 0) found = [...text.matchAll(FENCED_LINE)];
+  const fence = found.length > 1 ? null : (found[0] ?? WHOLLY_FENCED.exec(text));
+  if (!fence || text.slice(fence.index + fence[0].length).search(THOUGHT_ENDS) !== -1) return null;
+  return (fence[1] ?? '').trim();
+}
+
+/** What stands before a thought that ends a text: one for each place where it may begin, the last first. */
+function beforeLastThought(text: string): string[] {
+  if (!ENDS_WITH_THOUGHT.test(text)) return [];
+  return [...text.matchAll(THOUGHT_BEGINS)]
+    .slice(-MAX_MARKS)
+    .reverse()
+    .map((mark) => text.slice(0, mark.index).trim());
 }
 
 /**
- * What of a reply may be its JSON, the likeliest first: all of it; what is in a code fence after its thoughts; and what
- * follows a thought that was only closed (the model was given its start). Nothing inside the JSON is changed.
+ * What of a reply may be its JSON, the likeliest first: the reply after its leading thoughts, then what follows each
+ * thought that was only closed (the model was given its start), the last first; each of these also without a thought that
+ * ends it. Then, in the same order, what is in the one code fence of each. A reply is only cut at the marks of thoughts
+ * and fences, and what is left must read as a whole: nothing inside the JSON is changed.
  */
 function candidatesOf(reply: string): string[] {
   let said = reply.trim();
   while (LEADING_THOUGHT.test(said)) said = said.replace(LEADING_THOUGHT, '').trim();
-  return [
-    reply.trim(),
-    insideFence(said),
-    insideFence((said.split(END_OF_THOUGHT).at(-1) ?? '').trim()),
-  ];
+  if (UNCLOSED_THOUGHT.test(said)) return [];
+  const closed = [...said.matchAll(THOUGHT_ENDS)].slice(-MAX_MARKS).reverse();
+  const after = closed.map((mark) => said.slice(mark.index + mark[0].length).trim());
+  const regions = [said, ...after].flatMap((region) => [region, ...beforeLastThought(region)]);
+  return [...regions, ...regions.flatMap((region) => fencedIn(region) ?? [])];
 }
 
 /** Controls, and the marks that can put text in another order than it is written, are not drawn. */
@@ -135,26 +221,11 @@ function shown(value: unknown): string | null {
   return text === '' ? null : text;
 }
 
-function jsonOf(reply: string): unknown {
-  let failure: unknown;
-  for (const candidate of candidatesOf(reply)) {
-    try {
-      return JSON.parse(candidate) as unknown;
-    } catch (error) {
-      failure = error;
-    }
-  }
-  throw failure;
-}
-
-/**
- * The translations in a reply, one for each of `count` pieces, with null where the reply has none that can be used.
- * Null when the reply cannot be read, or holds no translation at all.
- */
-export function parseTranslations(reply: string, count: number): Array<string | null> | null {
+/** The translations by their keys in a JSON object; null when the text is none, or holds no translation at all. */
+function translationsIn(json: string, count: number): Array<string | null> | null {
   let value: unknown;
   try {
-    value = jsonOf(reply);
+    value = JSON.parse(json) as unknown;
   } catch {
     return null;
   }
@@ -164,4 +235,16 @@ export function parseTranslations(reply: string, count: number): Array<string | 
     Object.hasOwn(record, index) ? shown(record[index]) : null,
   );
   return translations.some((text) => text !== null) ? translations : null;
+}
+
+/**
+ * The translations in a reply, one for each of `count` pieces, with null where the reply has none that can be used.
+ * Null when the reply cannot be read, or holds no translation at all.
+ */
+export function parseTranslations(reply: string, count: number): Array<string | null> | null {
+  for (const candidate of candidatesOf(reply)) {
+    const translations = translationsIn(candidate, count);
+    if (translations !== null) return translations;
+  }
+  return null;
 }

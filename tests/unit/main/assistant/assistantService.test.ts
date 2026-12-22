@@ -2362,6 +2362,32 @@ describe('the conversation that is kept across a restart (LV-14)', () => {
     expect(off.service.getTurns().at(-1)).not.toHaveProperty('keep');
   });
 
+  it('does not keep a request across a keeping that was switched off and on again while it ran (c-cor 144220 F1)', async () => {
+    const asking: Array<(value: ReturnType<typeof sampleForecast>) => void> = [];
+    const world = setup({ forecast: () => new Promise((done) => asking.push(done)) });
+    keeping(world, true);
+    const asked = world.service.submit('weather', 'text');
+    await vi.waitFor(() => expect(asking).toHaveLength(1));
+    // As the app does at the switch: turned off, which drops what was kept, and on again.
+    keeping(world, false);
+    world.service.forgetRestored();
+    keeping(world, true);
+    asking.shift()?.(sampleForecast());
+    await asked;
+    expect(world.service.getTurns().at(-1)).not.toHaveProperty('keep');
+  });
+
+  it('follows up a restored weather answer about the same calendar day, also when midnight has passed since (c-cor 144220 F2)', async () => {
+    const days = sampleForecast().days;
+    const world = setup({ forecast: () => Promise.resolve(sampleForecast()) });
+    // Asked before midnight about tomorrow, which is today now.
+    world.service.restoreTurns([
+      restored({ context: { place: 'Leeds', focusDay: 1, focusDate: days[0]?.date } }),
+    ]);
+    const result = await world.service.submit('and in london', 'text');
+    expect(result.cards[0]).toMatchObject({ kind: 'weather', focusDay: 0 });
+  });
+
   it('tells of every change of the turns: a request, a delete that drops one, and a clear', async () => {
     const conversationChanged = vi.fn();
     const world = setup({ conversationChanged });

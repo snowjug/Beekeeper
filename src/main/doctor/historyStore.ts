@@ -14,9 +14,9 @@ import type { Logger } from '@shared/logger';
 import { SealedFile, type SealedCodec } from '../hive/extras/sealed/file';
 import { SealedStore } from '../hive/extras/sealed/store';
 import { createMemoryCipher } from '../memory/cipher';
-import { createDiskMemoryFiles } from '../memory/diskFiles';
 import type { MemoryFiles } from '../memory/ports';
 import type { SecretCipher } from '../services/secureKeys';
+import { createDoctorFiles } from './files';
 
 export const historyCodec: SealedCodec<DoctorHistory> = {
   magic: 'BKDOC',
@@ -46,7 +46,7 @@ export function createHistoryStore(deps: HistoryStoreDeps): SealedStore<DoctorHi
   return new SealedStore<DoctorHistory>({
     file: new SealedFile<DoctorHistory>({
       codec: historyCodec,
-      files: deps.files ?? createDiskMemoryFiles(deps.dir),
+      files: deps.files ?? createDoctorFiles(deps.dir),
       cipher: createMemoryCipher(deps.secret),
       random: deps.random ?? ((bytes) => randomBytes(bytes)),
     }),

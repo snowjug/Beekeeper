@@ -20,21 +20,22 @@ import {
 import type { Logger } from '@shared/logger';
 import type { SealedStore } from '../sealed/store';
 
-/** The commands whose follow-up means the same after a restart without what they kept in their context (the weather is kept with what it was asked about). */
+/** The commands whose follow-up means the same after a restart without what they kept in their context (the weather is kept with what it was asked about). Not the window arrangements: what would be put back is gone with the program. */
 const CUES: ReadonlySet<string> = new Set([
   'organize-files',
   'rename-files',
   'undo-file-changes',
-  'arrange-windows',
 ]);
 
 function weatherOf(turn: ConversationTurn): WeatherCue | null {
   const slots = (turn.slots ?? {}) as Record<string, unknown>;
   const place = turn.context?.['place'];
+  const focusDate = turn.context?.['focusDate'];
   const read = WeatherCueSchema.safeParse({
     question: slots['question'],
     ...(place === undefined ? {} : { place }),
     focusDay: turn.context?.['focusDay'],
+    ...(focusDate === undefined ? {} : { focusDate }),
   });
   return read.success ? read.data : null;
 }
@@ -77,6 +78,7 @@ function toTurn(kept: KeptTurn, row: HistoryEntry): ConversationTurn {
           context: {
             ...(weather.place === undefined ? {} : { place: weather.place }),
             focusDay: weather.focusDay,
+            ...(weather.focusDate === undefined ? {} : { focusDate: weather.focusDate }),
           },
         }),
     historyId: kept.id,
@@ -109,10 +111,18 @@ export function restoredFrom(
   return found.sort((a, b) => b.place - a.place).map(({ kept, row }) => toTurn(kept, row));
 }
 
+/** What outlives the program of an erase that is owed: a mark beside the folder of the document, for one that cannot be changed now. */
+export interface OwedMark {
+  set(): void;
+  clear(): void;
+  isSet(): boolean;
+}
+
 export interface ContextKeeperDeps {
   store: SealedStore<ContextFile>;
   /** Deletes the files of the document, the key first, and throws when it cannot. */
   remove: () => void;
+  mark: OwedMark;
   /** "Save conversation history" and "Keep the last conversation" are both on. */
   enabled: () => boolean;
   isPrivate: () => boolean;
@@ -134,21 +144,13 @@ export class ContextKeeper {
 
   /** Keeps what may be kept of the turns as they are when it is written, or erases what was kept when nothing may be. */
   sync(): Promise<void> {
-    this.pending += 1;
-    this.last = this.last
-      .then(() => this.apply())
-      .catch((error: unknown) => {
-        this.deps.logger.warn('The kept conversation could not be changed', failureForLog(error));
-      })
-      .finally(() => {
-        this.pending -= 1;
-      });
-    return this.last;
+    return this.queue(() => this.apply());
   }
 
   /** The turns to begin with, at the start of the program, from the saved requests (newest first). */
   restore(rows: readonly HistoryEntry[], now: number): ConversationTurn[] {
-    if (this.deps.enabled()) {
+    // An erase that was owed when the program ended is done first: nothing of the document is brought back.
+    if (this.deps.enabled() && !this.deps.mark.isSet()) {
       const view = this.deps.store.view();
       if (view.state === 'absent') {
         this.mayExist = false;
@@ -164,9 +166,12 @@ export class ContextKeeper {
     return [];
   }
 
-  /** At the end of the program: an erase that failed is tried once more. */
+  /** At the end of the program: an erase that failed, or that fails while the program waits for it, is tried once more. */
   settle(): void {
-    if (this.owed) void this.sync();
+    if (this.pending === 0 && !this.owed) return;
+    void this.queue(async () => {
+      if (this.owed) await this.apply();
+    });
   }
 
   /** Whether a change that was asked for is not over yet. */
@@ -175,6 +180,19 @@ export class ContextKeeper {
   }
 
   idle(): Promise<void> {
+    return this.last;
+  }
+
+  private queue(change: () => Promise<void>): Promise<void> {
+    this.pending += 1;
+    this.last = this.last
+      .then(change)
+      .catch((error: unknown) => {
+        this.deps.logger.warn('The kept conversation could not be changed', failureForLog(error));
+      })
+      .finally(() => {
+        this.pending -= 1;
+      });
     return this.last;
   }
 
@@ -191,22 +209,43 @@ export class ContextKeeper {
     }));
     // A write that did not happen leaves an older conversation, which may hold what was forgotten since: it goes.
     if (!written.ok) await this.erase();
-    else this.owed = false;
+    else this.forgetOwed();
+  }
+
+  private forgetOwed(): void {
+    this.owed = false;
+    this.marking(() => this.deps.mark.clear());
+  }
+
+  /** A mark that cannot be written or taken away does not hold up the erase or the write itself. */
+  private marking(change: () => void): void {
+    try {
+      change();
+    } catch (error) {
+      this.deps.logger.warn(
+        'The mark of an erase that is owed could not be changed',
+        failureForLog(error),
+      );
+    }
   }
 
   private async erase(): Promise<void> {
     if (!this.mayExist) return;
+    // Said before it is tried: the program may end while it is, or before an erase that failed is tried again.
+    if (this.deps.store.view().state !== 'absent') this.marking(() => this.deps.mark.set());
     const removed = await this.deps.store.destroy(this.deps.remove);
     if (removed.ok) {
       this.mayExist = false;
-      this.owed = false;
+      this.forgetOwed();
       return;
     }
     // The next best: a document with nothing in it in place of the one that could not be removed.
     const emptied = await this.deps.store.purge();
-    this.owed = !emptied.ok;
-    if (this.owed) {
-      this.deps.logger.warn('The kept conversation could not be erased: it is tried again');
+    if (emptied.ok) {
+      this.forgetOwed();
+      return;
     }
+    this.owed = true;
+    this.deps.logger.warn('The kept conversation could not be erased: it is tried again');
   }
 }

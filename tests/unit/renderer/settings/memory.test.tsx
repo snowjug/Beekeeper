@@ -893,12 +893,17 @@ describe('Memory page: forgetting one memory', () => {
       },
     });
     await screen.findByText('my cat is Mo');
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
 
     await user.click(forgetButton('my cat is Mo'));
 
     await screen.findByText(/The memory could not be saved/);
     await waitFor(() => expect(forgetButton('my cat is Mo')).toHaveFocus());
     expect(forgetButton('my cat is Mo')).toBeEnabled();
+    // Without scrolling: the words of the refusal were brought into view, and the list may be long (c-ui c9ccbd2 F1).
+    expect(focus.mock.contexts.at(-1)).toBe(forgetButton('my cat is Mo'));
+    expect(focus.mock.lastCall).toEqual([{ preventScroll: true }]);
+    focus.mockRestore();
     h.stop();
   });
 

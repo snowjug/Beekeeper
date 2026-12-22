@@ -38,11 +38,12 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   const transcript = useAssistantStore((state) => state.transcript);
   const view = useAssistantStore((state) => state.view);
   const showCount = useAssistantStore((state) => state.showCount);
+  const focusAsked = useAssistantStore((state) => state.focusAsked);
   const field = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (showCount > 0) field.current?.focus();
-  }, [showCount]);
+    if (showCount > 0 || focusAsked > 0) field.current?.focus();
+  }, [showCount, focusAsked]);
 
   // The rows are listed while the person types, never while the bar listens, works or shows the History.
   const listed =

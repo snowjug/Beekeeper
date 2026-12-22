@@ -79,6 +79,9 @@ All notable changes to Beekeeper are documented here. The format follows
   due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself. A notice that is clicked an hour late, after you said or pressed stop, or after its time was changed or taken
   away, says that it has passed; an emergency stop holds the offers back, after a restart as well, until you turn the switch off and on again. A workflow with a value that was not in your words, one that needs a value
   from you, or one that came from a file is not offered. Unit-tested with a fake clock, never run on Windows: see LE-07 in `docs/WINDOWS-VERIFICATION.md`.
+- **A step that did not work is tried once more when that cannot do anything twice (LE-10).** In a run of a workflow, a step that sets the volume, the brightness or dark or light mode to a value, opens a page of Windows
+  Settings or only looks something up is tried again after two seconds, and the answer says which steps worked on the second try. Anything else (an app, a site, a note, a timer) is not done again: the run stops and
+  says which step, as before. Unit-tested with fakes, never run on Windows: see LE-10 in `docs/WINDOWS-VERIFICATION.md`.
 
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
@@ -746,7 +749,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows can be taken out to a file and brought in from one (Settings > Workflows: Export… and Import a workflow…).** **Export…** writes a workflow as a
   text file (JSON, with its version and a hash of what it holds) to the place that you choose in the save window of Windows, which asks before it replaces a
-  file (the text goes to a file of its own beside it and is put in place by a rename, so that a write that fails leaves the file that was there as it was); the
+  file (the text goes to a file of its own in the same folder, is flushed and then put in place over the old one by the move of Windows that is on the disk when it returns, so that a write that fails leaves the file that was there as it was); the
   page is told only whether it was written, never where. It works in a private session as well, and writes only what you name. **Import a workflow…** reads the
   file that you choose in the open window of Windows (at most 256 KB), and keeps it only after a window of Windows has shown you every step and every text and
   number that a step is given, marked as coming from the file and not from your words (a value that the file leaves to be asked for when the workflow runs is
@@ -830,6 +833,17 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
   a task that reads a window got every box as a plain pane named by its text, a password box's included. The helper registers them now where Windows can, and takes an edit box that it cannot tell from one for a secret. Found by the tests on
   real Windows.
+- **A stop after a yes is obeyed while the change waits.** A workflow that you agreed to delete, keep, import or export, and then stopped (Esc or **Stop**), is left alone when it was still waiting, for a file that
+  another program holds or for its turn. A transfer no longer goes on after a stop.
+- **Deleting a workflow says when its voice command could not be taken off the disk,** and takes it away once it can, at the latest when Beekeeper next starts; **Remove** no longer says a voice command is gone while
+  a copy of it is on the disk.
+- **Esc on the Settings window stops what is put back or drafted after you move to another page,** and a stop from there that could not end everything says so. The draft field keeps what you typed while a draft
+  was being saved, a refusal of **Delete all** is said at the button that asked, and the focus that returns to **Run** no longer scrolls a refusal out of view.
+- **What a request cost while another program holds the usage file is counted after a restart,** the request just made included.
+- **An exported workflow file is on the disk before Beekeeper says it was written,** replaces a read-only file that you agreed to replace, and can have a long name.
+- **A spoken Stop still reaches its task when the question closes while the words are checked.**
+- **Closing Settings while a workflow is drafted drops the draft:** no question about it appears afterwards with no window behind it.
+- **A draft holds only tools that were offered to the model,** says how many of its calls were left out, those past the hundred included, and a stop is obeyed up to the moment that the window opens.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had

@@ -1011,7 +1011,8 @@ shown, and both the button and the bar going away end the conversation. Sound, a
 below.
 
 1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
-   shows the host that the sound would go to, or what is missing (no key, keep questions on this PC, a monthly limit).
+   shows the host that the sound would go to, or what is missing (no key; for a service in the cloud also keep questions
+   on this PC or a monthly limit).
 2. Turn the switch on. In the bar press the speaker button: the bar says `Live: talk any time. Your voice goes to <host>`,
    the glow and the microphone icon of the tray are on. Ask `what is the capital of France`: you hear the answer while its
    words appear. Write down the time from the end of your question to the first sound (the only latency number the docs
@@ -1024,13 +1025,18 @@ below.
 5. While one is on, try each of these, one by one: Esc; a click outside the bar; the hotkey of the bar; Win+L; sleep the
    PC; the emergency stop; starting a private session; typing a request; the microphone button; turning the switch off in
    Settings. Each ends the conversation and the tray's microphone icon goes out. After unlocking or waking, nothing listens.
-6. Enter a wrong key, then an unreachable address, and start: a notice says which (a refused key may read as
-   "could not be reached": write it down), with **Talk turn by turn**, which then starts the ordinary conversation.
-7. Set a monthly spending limit, or "Keep questions on this PC", and press the speaker button: a notice says why, and the
-   ordinary conversation starts instead.
-8. With the switch on, change the address of the chosen provider in Settings > AI to another host: the switch turns off.
+6. Enter a wrong key and start: a notice says why (a refused key may read as "could not be reached": write it down), with
+   **Talk turn by turn**, which then starts the ordinary conversation.
+7. With the switch on, change the address of the chosen model in Settings > AI to a host that does not exist: the live
+   switch turns off and the key is removed. Enter any key for the new address, turn **Live conversation** on again and
+   start: a notice says that it could not be reached, with **Talk turn by turn**.
+8. With a service in the cloud, set a monthly spending limit (and, on its own, **Keep questions on this PC**) and press
+   the speaker button: a notice says why, and the ordinary conversation starts instead. With a service on this PC, neither
+   stops it: the live conversation starts.
 9. Behind a proxy, write down whether it connects at all (it does not use the system proxy), and check the service's usage
    page: the audio is billed there and not counted by Beekeeper.
+10. Ask for a long answer and switch the output device (speakers to headset, or a Bluetooth headset off) while it plays:
+    the answer goes on, you can talk over it, and the conversation does not hear the answer as you.
 
 ### LV-03: A conversation that listens again after every answer
 
@@ -1168,7 +1174,8 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
 
 What is built: with **Keep the last conversation after a restart** (Settings > Privacy, off by default; it needs **Save conversation history**) the last few requests of the past 30 minutes are there again after a
 restart: given to the model of the next question or task, and followed up by "and tomorrow?" after the weather and by "undo" after a sorting or a renaming. Open questions, lists of files or copies and window
-arrangements are not kept. `npm run test:e2e` runs steps 2 and 3 in the app with a model of the test (`tests/e2e/context.spec.ts`).
+arrangements are not kept. `npm run test:e2e` runs step 3 in the app with a model of the test, and that the sealed file is written only with the switch on (`tests/e2e/context.spec.ts`); the weather and file
+follow-ups of the other steps need the real service and folders.
 
 1. With the switch off, ask `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: it is not taken for the weather of Paris.
 2. Turn the switch on. Ask `weather in Paris`, quit from the tray, start, and ask `and tomorrow?`: the weather of Paris tomorrow. `%APPDATA%\Beekeeper\context` holds `memory.key` and `memory.bin`; `memory.bin`
@@ -1657,6 +1664,7 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
 8. Begin a private session: **Import** is off and **Export** is on, and the file is written. Press Export, and say `stop` while the save window is open (Windows keeps a window of this kind on the screen: write down whether it stays):
    whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
    confirmation opens, and nothing is kept.
+9. `npm run verify:windows` writes an export on the real file system: over a read-only file, under a name of 255 characters, and over a file that another program holds for a moment. The windows of Windows are not in it.
 
 ### LE-13: A workflow with values
 
@@ -1712,6 +1720,16 @@ Set-up: **Keep tasks as workflows, and run them** on, and a model that can call 
 5. Start a private session: **Draft it…** is off.
 6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
 7. None of this has been seen on Windows or with a real model: the tests use a fake one.
+
+### LE-10: A step that did not work is tried once more
+
+Set-up: **Keep tasks as workflows, and run them** on. Save this as `dim.workflow.json` and import it (**Import a workflow…**):
+`{"format":"beekeeper-workflow","version":1,"name":"Dim","steps":[{"id":"dim","tool":"set_brightness","args":{"action":"set","percent":40},"maxRisk":"low"}]}`
+
+1. On a PC whose screen has no brightness that Windows can set (a desktop PC with a separate monitor), run it: the card shows the step, and about two seconds later the step again, and the answer is
+   `Step 1 did not work, even on a second try, so the rest of the workflow was not run.` On a PC with a brightness that Windows can set, the step runs once.
+2. Run it again and press **Cancel** on the card (or say `stop`) during the two seconds: the step is not tried again, and the answer says that it was stopped.
+3. None of this has been seen on Windows: the tests use a fake tool that fails.
 
 ### LE-07: A workflow offered at its time
 
@@ -1922,7 +1940,7 @@ can be shown pictures. Nothing here can be run without Windows and the screen en
 
 1. Open a dialog that says something (for example Notepad with unsaved text, then close it, so that it asks whether to save) and ask `what does this dialog say`. The card shows **delegate** and then
    steps of the **Vision Bee** (use screen, and read window or look at screen); the question "Vision Bee: Let Beekeeper look at your screen for this task?" comes once; the answer quotes the dialog. No
-   pointer moves and nothing is typed.
+   pointer moves and nothing is typed. The planner is told to hand such a question to the bee, but the model decides: if it looks itself (no **delegate**), write down which model it was.
 2. Put a picture or a chart on the screen and ask `what does the chart on my screen show`: the answer is about what is drawn, not only the words.
 3. While the bee looks, move the mouse: the task is held and says that you took over, and goes on only when you press Resume.
 4. With **Let tasks use the screen** off, or with only a model that cannot be shown pictures, ask again: no Vision Bee is handed the part.
@@ -2206,7 +2224,7 @@ the reading is held to a real Windows.**
 8. Settings > Guardian > Audit log (Refresh): the entry reads "Check what starts with Windows on this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing
    was read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only).
 9. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: all six places are read (none unread, none cut), the reply holds the fields of an entry and no more, a program is a file name and
-   never a path, and a package made for the test with a startup task that is on is listed as on. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
+   never a path, a package made for the test with a startup task that is on is listed as on, and so is a file made for the test in the Startup folder of the account. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
 10. The check does not say that the PC will start faster, and does not measure the start: sign out and in with a stopwatch, before and after you turn off what it suggested, and write down the times; the doctor
     does not claim them.
 11. **The offer.** Make an entry of your own that the table knows, with a harmless program: copy Notepad to a name that the table knows (`copy C:\Windows\System32\notepad.exe "%LOCALAPPDATA%\Temp\Spotify.exe"`) and,

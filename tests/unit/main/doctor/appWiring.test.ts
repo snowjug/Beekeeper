@@ -174,6 +174,12 @@ describe('app.ts puts the PC doctor in', () => {
       .filter(ts.isExpressionStatement)
       .map((statement) => statement.getText(app));
     expect(statements).toContain('privateSession.onChange(() => doctorTrends.modeChanged());');
+    // What is over is taken out of the file without a look: at the start, every hour, and when a private session ends.
+    expect(statements).toContain('void doctorTrends.expire();');
+    expect(statements).toContain(
+      'setInterval(() => void doctorTrends.expire(), 60 * 60_000).unref();',
+    );
+    expect(app.text).toContain('if (!on) void doctorTrends.expire();');
     for (const event of ['lock-screen', 'unlock-screen', 'suspend', 'resume']) {
       expect(statements).toContain(`powerMonitor.on('${event}', () => doctorMonitor.refresh());`);
     }
