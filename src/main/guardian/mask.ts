@@ -114,8 +114,9 @@ const KNOWN_KEYS: readonly RegExp[] = [
   /\b[sr]k_(?:live|test)_[A-Za-z0-9]{16,}\b/g,
   /\bsk-(?:proj-|live-)?[A-Za-z0-9_-]{20,}\b/g,
   /\bAIza[0-9A-Za-z_-]{35}\b/g,
-  // A JSON Web Token. Its header may not run past another "-eyJ": each start then ends at the next, and a long run of them is read once and not once from each.
-  /\beyJ(?:(?!-eyJ)[A-Za-z0-9_-]){8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
+  // A JSON Web Token. Only the first "eyJ" of a run of its letters is a start (the lookbehind): a later one finds nothing that the first does not, since both end at the same dot, and starting at each
+  // made a long run of them take a time that grows with its square. The letters of base64url, "-" and "_", are all a header may hold, "-eyJ" among them.
+  /\beyJ(?<!\beyJ[A-Za-z0-9_-]*?eyJ)[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}/g,
 ];
 
 /** The spaces that stand between a name and its value, as one line has them: a space, a tab and the ones that do not break a line (a non-breaking space, a narrow one, an ideographic one); never a newline. */
