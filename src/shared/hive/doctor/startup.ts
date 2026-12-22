@@ -17,28 +17,35 @@ export const SOURCE_NAMES: Readonly<Record<StartupSource, string>> = {
 };
 
 /**
- * The apps from the Microsoft Store that a person knows by another name than that of their package (the part of the package family name before "_", in lower case), and the program
- * of the table below that each is, when it is one. Another app is told as the last part of its package name.
+ * The apps from the Microsoft Store that are a program of the table below, by their whole package family name ("name_publisher", in lower case): only the publisher's own package is that program, since any
+ * key of this account can be given the name of one (c-sec 151502 F1).
  */
-const PACKAGED_APPS: ReadonlyMap<string, { label: string; program?: string }> = new Map([
-  ['spotifyab.spotifymusic', { label: 'Spotify', program: 'spotify' }],
-  ['microsoft.skypeapp', { label: 'Skype', program: 'skype' }],
-  ['microsoftteams', { label: 'Microsoft Teams' }],
-  ['msteams', { label: 'Microsoft Teams' }],
-  ['microsoft.windowsterminal', { label: 'Windows Terminal' }],
-  ['microsoft.yourphone', { label: 'Phone Link' }],
-  ['microsoft.gamingapp', { label: 'Xbox' }],
-  ['5319275a.whatsappdesktop', { label: 'WhatsApp' }],
-  ['91750d7e.slack', { label: 'Slack' }],
-  ['microsoft.outlookforwindows', { label: 'Outlook' }],
-  ['microsoft.powerautomatedesktop', { label: 'Power Automate' }],
+const PACKAGED_PROGRAMS: ReadonlyMap<string, { label: string; program: string }> = new Map([
+  ['spotifyab.spotifymusic_zpdnekdrzrea0', { label: 'Spotify', program: 'spotify' }],
+  ['microsoft.skypeapp_kzf8qxf38zg5c', { label: 'Skype', program: 'skype' }],
 ]);
 
-/** What an app from the Microsoft Store is called, from the name of its package, and the program of the table that it is, when it is one of those. */
-export function packagedApp(packageName: string): { label: string; program: string | null } {
-  const known = PACKAGED_APPS.get(packageName.toLowerCase());
-  if (known !== undefined) return { label: known.label, program: known.program ?? null };
-  return { label: packageName.slice(packageName.lastIndexOf('.') + 1), program: null };
+/** The apps that a person knows by another name than that of their package (the part of the family name before "_", in lower case). Another app is told as the last part of its package name. */
+const PACKAGED_LABELS: ReadonlyMap<string, string> = new Map([
+  ['microsoftteams', 'Microsoft Teams'],
+  ['msteams', 'Microsoft Teams'],
+  ['microsoft.windowsterminal', 'Windows Terminal'],
+  ['microsoft.yourphone', 'Phone Link'],
+  ['microsoft.gamingapp', 'Xbox'],
+  ['5319275a.whatsappdesktop', 'WhatsApp'],
+  ['91750d7e.slack', 'Slack'],
+  ['microsoft.outlookforwindows', 'Outlook'],
+  ['microsoft.powerautomatedesktop', 'Power Automate'],
+]);
+
+/** What an app from the Microsoft Store is called, from its package family name, and the program of the table that it is, when it is one of those. */
+export function packagedApp(family: string): { label: string; program: string | null } {
+  const known = PACKAGED_PROGRAMS.get(family.toLowerCase());
+  if (known !== undefined) return known;
+  const end = family.lastIndexOf('_');
+  const name = end < 0 ? family : family.slice(0, end);
+  const label = PACKAGED_LABELS.get(name.toLowerCase()) ?? name.slice(name.lastIndexOf('.') + 1);
+  return { label, program: null };
 }
 
 export interface KnownStartup {

@@ -851,8 +851,10 @@ function Get-StartupFolderFiles {
   return , $names
 }
 
-# The startup switches of the apps from the Microsoft Store: under the key of each package, a key for each of its startup tasks with its `State` (2 and 4 on; 0, 1 and 3 off). A package or a
-# task that Windows will not open is left out, and `$script:PackagedRefused` says so. The tests put their own states in its place.
+# The startup switches of the apps from the Microsoft Store: under the key of each package, a key for each of its startup tasks with its `State` (2 and 4 on; 0, 1 and 3 off). A task that Windows will not
+# open is given with no state; a package that it will not open, and what is past `$script:MaxPackagedKeys` keys, is left out; `$script:PackagedRefused` says that something was. The tests put their own
+# states in its place.
+$script:MaxPackagedKeys = 5000
 function Get-PackagedTaskStates {
   param([string]$Hive, [string]$Path)
   $script:PackagedRefused = $false
@@ -860,33 +862,50 @@ function Get-PackagedTaskStates {
   $root = Open-StartupKey $Hive $Path
   if ($null -eq $root) { return , $states }
   try { $families = $root.GetSubKeyNames() } finally { $root.Dispose() }
+  $opened = 0
   foreach ($family in $families) {
+    if ($opened -ge $script:MaxPackagedKeys) { $script:PackagedRefused = $true; break }
+    $opened++
     try {
       $key = Open-StartupKey $Hive "$Path\$family"
       if ($null -eq $key) { continue }
       try { $tasks = $key.GetSubKeyNames() } finally { $key.Dispose() }
-      foreach ($task in $tasks) {
+    } catch [System.Security.SecurityException], [System.UnauthorizedAccessException] {
+      $script:PackagedRefused = $true
+      continue
+    }
+    foreach ($task in $tasks) {
+      if ($opened -ge $script:MaxPackagedKeys) { $script:PackagedRefused = $true; break }
+      $opened++
+      try {
         $sub = Open-StartupKey $Hive "$Path\$family\$task"
         if ($null -eq $sub) { continue }
         try { $value = $sub.GetValue('State') } finally { $sub.Dispose() }
         if ($value -is [int]) { $states.Add([pscustomobject]@{ Family = [string]$family; State = [int]$value }) }
+      } catch [System.Security.SecurityException], [System.UnauthorizedAccessException] {
+        $script:PackagedRefused = $true
+        $states.Add([pscustomobject]@{ Family = [string]$family; State = $null })
       }
-    } catch [System.Security.SecurityException], [System.UnauthorizedAccessException] {
-      $script:PackagedRefused = $true
     }
   }
   return , $states
 }
 
-# The apps from the Microsoft Store that have a startup switch, one entry for each package, by the part of its family name before "_": on when any of its tasks is on. At most `$Max`,
-# the first of them in the order of their names.
+# The apps from the Microsoft Store that have a startup switch, one entry for each package, by its whole family name (a package of another publisher is another app): on when any of its tasks is
+# on, and not known when one of its tasks could not be read and none that was read is on. At most `$Max`, the first of them in the order of their names.
 function Read-PackagedStartup {
   param($Source, [int]$Max)
   $on = @{}
+  $unread = @{}
   foreach ($task in (Get-PackagedTaskStates ([string]$Source.Hive) ([string]$Source.Path))) {
-    if ($task.State -lt 0 -or $task.State -gt 4) { continue }
-    $name = ([string]$task.Family).Split([char]'_')[0]
+    $name = [string]$task.Family
     if ($name.Length -eq 0) { continue }
+    if ($null -eq $task.State) {
+      $unread[$name] = $true
+      $on[$name] = [bool]$on[$name]
+      continue
+    }
+    if ($task.State -lt 0 -or $task.State -gt 4) { continue }
     $on[$name] = [bool]$on[$name] -or $task.State -eq 2 -or $task.State -eq 4
   }
   $names = [System.Collections.Generic.List[string]]::new()
@@ -896,7 +915,7 @@ function Read-PackagedStartup {
   foreach ($name in $names) {
     if ($found.Count -ge $Max) { break }
     $state = 'off'
-    if ($on[$name]) { $state = 'on' }
+    if ($on[$name]) { $state = 'on' } elseif ($unread[$name]) { $state = 'unknown' }
     $found.Add([pscustomobject]@{ Name = $name; Command = $null; State = $state })
   }
   return , $found

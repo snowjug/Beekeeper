@@ -2488,7 +2488,8 @@ function Get-PackagedTaskStates {
   if ($Hive -ne 'CurrentUser' -or $Path -notlike '*\\AppModel\\SystemAppData') { throw 'an unexpected key' }
   $script:PackagedRefused = $true
   return , @(
-    [pscustomobject]@{ Family = 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0'; State = 2 },
+    [pscustomobject]@{ Family = 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0'; State = 0 },
+    [pscustomobject]@{ Family = 'SpotifyAB.SpotifyMusic_evil'; State = 2 },
     [pscustomobject]@{ Family = 'Contoso.Tool_1'; State = 1 },
     [pscustomobject]@{ Family = 'Contoso.Tool_1'; State = 4 },
     [pscustomobject]@{ Family = 'Contoso.Off_1'; State = 0 },
@@ -2502,17 +2503,64 @@ function Get-PackagedTaskStates {
           items: [
             { source: 'packaged', name: 'Off', program: null, state: 'off', identity: null },
             { source: 'packaged', name: 'Tool', program: null, state: 'on', identity: null },
-            {
-              source: 'packaged',
-              name: 'Spotify',
-              program: 'spotify',
-              state: 'on',
-              identity: null,
-            },
+            // c-sec 151502 F1: a package of another publisher is another app, and names no program.
+            { source: 'packaged', name: 'SpotifyMusic', program: null, state: 'on' },
+            { source: 'packaged', name: 'Spotify', program: 'spotify', state: 'off' },
           ],
           cut: ['packaged'],
           unread: [],
           gaps: [{ part: 'startup', code: 'partial' }],
+        },
+      });
+    }, 120_000);
+
+    // c-cor 151245 F2: a task that cannot be read does not make its app "off".
+    it('does not tell an app as off when one of its startup tasks could not be read', () => {
+      const copy = withRows(`${ENTRIES}
+function Get-StartupFolderFiles { param([string]$Path, [int]$Max) return , @() }
+function Open-StartupKey {
+  param($Hive, $Path)
+  if ($Path -like '*\\Contoso.App_1\\Denied') { throw [System.Security.SecurityException]::new('no') }
+  if ($Path -notlike '*\\AppModel\\SystemAppData*') { return $null }
+  $names = @()
+  if ($Path -like '*\\SystemAppData') { $names = @('Contoso.App_1') } elseif ($Path -like '*\\Contoso.App_1') { $names = @('Off', 'Denied') }
+  $key = [pscustomobject]@{ Names = $names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetSubKeyNames -Value { return , $this.Names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { param($n) return 0 }
+  $key | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+  return $key
+}`);
+      const reading = readingOf(startupRun(copy));
+      expect(reading).toMatchObject({
+        status: 'ok',
+        data: {
+          items: [{ source: 'packaged', name: 'App', program: null, state: 'unknown' }],
+          cut: ['packaged'],
+        },
+      });
+    }, 120_000);
+
+    // c-sec 151502 F3: the walk of the packages stops at its cap, and says that something was left out.
+    it('opens at most a set number of keys for the apps from the Microsoft Store', () => {
+      const copy = withRows(`${ENTRIES}
+function Get-StartupFolderFiles { param([string]$Path, [int]$Max) return , @() }
+$script:MaxPackagedKeys = 2
+function Open-StartupKey {
+  param($Hive, $Path)
+  if ($Path -notlike '*\\AppModel\\SystemAppData*') { return $null }
+  $names = @()
+  if ($Path -like '*\\SystemAppData') { $names = @('Contoso.One_1', 'Contoso.Two_1') } elseif ($Path -like '*_1') { $names = @('Task') }
+  $key = [pscustomobject]@{ Names = $names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetSubKeyNames -Value { return , $this.Names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { param($n) return 2 }
+  $key | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+  return $key
+}`);
+      expect(readingOf(startupRun(copy))).toMatchObject({
+        status: 'ok',
+        data: {
+          items: [{ source: 'packaged', name: 'One', state: 'on' }],
+          cut: ['packaged'],
         },
       });
     }, 120_000);
