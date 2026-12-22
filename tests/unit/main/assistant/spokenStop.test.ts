@@ -14,6 +14,7 @@ import { RollbackRegistry } from '@main/guardian/rollback';
 import { EmergencyStop, StopError, type StopResult } from '@main/guardian/stop';
 import { STOP_OPERATIONS } from '@main/guardian/stopReport';
 import { focusStop } from '@main/hive/tools/focus/stop';
+import { createPalette } from '@main/hive/tools/palette/service';
 import { registerCoreHandlers } from '@main/ipc/handlers';
 import type { IpcRouter } from '@main/ipc/router';
 import { createMemory } from '@main/memory/compose';
@@ -842,6 +843,77 @@ describe('a stop that is also a request of the memory, while the window of a wor
     workflowsOf(w).workflows.stopped();
     await run.answer;
   });
+});
+
+// c-wire 171411 F1 [P0]: a file that the palette is opening is such a thing as well: "forget that" forgot the memory that was shown, and the file was opened all the same.
+describe('a stop that is also a request of the memory, while the palette is opening a file', () => {
+  /** The palette of app.ts with one file listed, whose handing to Windows waits until it is released. */
+  async function paletteWorld() {
+    const handed: string[] = [];
+    let release: () => void = () => undefined;
+    const found = {
+      path: 'C:\\Users\\me\\Documents\\plan.txt',
+      name: 'plan.txt',
+      folder: 'Documents',
+      modifiedAt: 0,
+      sizeBytes: 1,
+      kind: 'file' as const,
+    };
+    const palette = createPalette({
+      settings: () =>
+        SettingsSchema.parse({ tools: { files: true, palette: true, paletteFiles: true } }),
+      files: {
+        unavailable: () => null,
+        search: (query) =>
+          Promise.resolve({
+            ok: true,
+            value: {
+              query,
+              description: '',
+              found: [found],
+              truncated: false,
+              searched: ['Documents'],
+              places: [],
+            },
+          }),
+        open: async (path, _signal, beforeHandoff) => {
+          await new Promise<void>((resolve) => (release = resolve));
+          if (beforeHandoff !== undefined && !(await beforeHandoff()))
+            return { ok: true, value: false };
+          handed.push(path);
+          return { ok: true, value: true };
+        },
+        reveal: () => Promise.reject(new Error('not used')),
+      },
+      commands: () => [],
+      routes: () => null,
+      apps: { findApps: () => Promise.resolve([]) },
+      newId: () => 'r1',
+      isPrivate: () => false,
+    });
+    await palette.query('plan', 'slow');
+    return { palette, handed, release: () => release() };
+  }
+
+  it.each(['forget that', 'please forget that'])(
+    'ends the opening for %j, which the stop does, and the memory that was shown is still kept',
+    async (words) => {
+      const { palette, handed, release } = await paletteWorld();
+      const w = world({ memory: true, stoppable: () => palette.opening() });
+      w.stop.register({ id: STOP_OPERATIONS.palette, cancel: () => palette.end() });
+      await showMemories(w, ['my cat is Mo']);
+      const opening = palette.open('r1');
+
+      const result = await w.service.submit(words, 'voice');
+
+      expect(result).toMatchObject({ cards: [], closeNow: true });
+      expect(w.stopped[0]?.cancelled).toMatchObject({ palette: 1 });
+      expect(kept(w)).toEqual(['my cat is Mo']);
+      release();
+      await expect(opening).resolves.toEqual({ ok: false, why: 'failed' });
+      expect(handed).toEqual([]);
+    },
+  );
 });
 
 // c-wire 043204 F1 [P1]: a change of the memory whose write has begun is not stopped, and the stop says that it could not end it. The bar that Esc or "stop" closes took the card that said

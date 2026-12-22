@@ -42,7 +42,7 @@ export async function webSearchFallback(query: string, ctx: RunContext): Promise
       ctx,
       'warning',
       'That asks about your own PC',
-      'I did not send it to the web. Say “search everything for …” to look on this PC.',
+      'I did not send it to the web or to a model. Say “search everything for …” to look on this PC.',
     );
   }
 

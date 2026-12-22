@@ -3,7 +3,7 @@
  * Whatever else such a request says, no command that sends words out of this PC takes it (`CommandModule.sendsWords`, held by the engine), and the answer that opens the browser does
  * not either. A search that says which of the user's own things it looks in ("... in my downloads") is kept from those too.
  */
-import { matchLeadingVerb } from '../text';
+import { matchLeadingVerb, normalizeInput } from '../text';
 
 /** What is in quotes says nothing of where to look: x's of the same length stand for it. */
 const QUOTED = /"[^"]*"|“[^”]*”|(?<=^|\s)'[^']*'(?=\s|$)|‘[^’]*’/g;
@@ -26,6 +26,16 @@ export function clausesOf(text: string): string[] {
 /** What starts a part that follows another without saying anything of it. */
 const LEADING = /^(?:(?:then|and|also|please|now|next)\s+)+/;
 
+/** A part as a request of its own: without the words that join it to the others, the name of the bee and politeness ("and could you please ..."). */
+function alone(part: string): string {
+  let text = part.trim();
+  for (;;) {
+    const next = normalizeInput(text.replace(LEADING, '')).text;
+    if (next === text) return text;
+    text = next;
+  }
+}
+
 /** The parts of a request, each on its own: what a later part asks counts too ("open notepad then search my pc for ..."). */
 export function partsOf(text: string): string[] {
   const plain = maskQuotes(text);
@@ -33,7 +43,7 @@ export function partsOf(text: string): string[] {
   let from = 0;
   const parts: string[] = [];
   for (const [end, length] of [...ends, [text.length, 0]] as const) {
-    const part = text.slice(from, end).trim().replace(LEADING, '');
+    const part = alone(text.slice(from, end));
     if (part !== '') parts.push(part);
     from = (end ?? 0) + (length ?? 0);
   }
@@ -79,6 +89,30 @@ const MY_THINGS_FIRST = new RegExp(String.raw`${LOOK_IN}(?:${OWN_THINGS})(?=[\s,
 const IN_MY_THINGS = new RegExp(String.raw`${PLACE}${OWN_THINGS}(?=[\s,;.]|$)`);
 /** What the video command starts with: "watch the video on my pc on youtube" is not for the web either. */
 const PLAYING = /^(?:play|watch|put\s+on|stream)\b/;
+/**
+ * The user's own places as Hindi and Hinglish say them ("mere documents mein …", "मेरे कंप्यूटर पर …"). The rewriting of Hindi drops the "mere" that says whose they are, so the words as they
+ * were said are looked at too. A "फ़" may be written with or without its dot.
+ */
+const MY_OWN_IN_HINDI =
+  /(?:^|\s)(?:mere|meri|apne|apni|मेरे|मेरी|अपने|अपनी|(?:is|iss|इस)(?=\s+(?:pc|computer|laptop|कंप्यूटर|कम्प्यूटर|लैपटॉप|पीसी)\s))\s+(?:pc|computer|laptop|files?|documents?|downloads?|desktop|photos?|pictures?|folders?|notes?|कंप्यूटर|कम्प्यूटर|लैपटॉप|पीसी|फ\u093c?ाइल\S*|डॉक्यूमेंट\S*|डाक्यूमेंट\S*|डाउनलोड\S*|डेस्कटॉप|फ\u093c?ोटो\S*|फ\u093c?ोल्डर\S*|नोट्स)\s+(?:mein|me|main|mai|par|pe|में|पर|पे)(?=\s|$)/;
+
+// A search that other words come before ("maybe search my pc for ...", "i want you to quickly look in my downloads"), unless they ask how it is done.
+/** A question ("where can i find drivers on my computer", "tell me how to search my pc") is the web's. */
+const ASKING =
+  /^(?:how|why|what|when|where|who|which|whether|is|are|does|do|did|should)\b|^(?:(?!\b(?:search|serach|look|lookup|find|locate)\b).)*\b(?:how|why|ways?)\b/;
+const VERB_WITHIN = String.raw`\b(?:search(?:\s+for)?|serach|look(?:\s+(?:for|up))?|lookup|find|locate)\b(?!\s+(?:for\s+)?(?:how|why|what|when|where|who|which|whether|can\s+(?:i|you|it)|is\s+(?:it|there)|should\s+i|will)\b)`;
+const LOOK_WITHIN = String.raw`\b(?:search|serach|look)\s+(?:through\s+|in\s+|on\s+)?`;
+/** "... search my pc ...", or "... find the lease on my computer". */
+const lookingIn = (places: string): RegExp =>
+  new RegExp(
+    String.raw`(?:${LOOK_WITHIN}${places}|${VERB_WITHIN}.*?${PLACE}${places})(?=[\s,;.]|$)`,
+  );
+const MY_OWN_LATER = lookingIn(String.raw`(?:${THIS_PC}|${STUFF})`);
+const MY_THINGS_LATER = lookingIn(OWN_THINGS);
+const EVERY_PLACE_LATER = new RegExp(
+  String.raw`${LOOK_WITHIN}(?:everything|everywhere)(?=[\s,;.]|$)`,
+);
+const EVERYWHERE_LATER = new RegExp(String.raw`${VERB_WITHIN}\s+.+\s+everywhere${POLITE}$`);
 
 /**
  * Whether a search of everything is for the web: its first clause ends by naming it, or the whole request does and no later part acts on what is found ("salt and pepper on youtube" is a
@@ -98,15 +132,23 @@ function namesThisPc(text: string): boolean {
   if (WEB_FIRST.test(plain)) return false;
   if (SEARCHING.test(plain) && !QUESTION.test(plain) && ON_THIS_PC.test(plain)) return true;
   const clauses = clausesOf(plain);
-  if (EVERY_PLACE.test(plain)) return !namesTheWeb(plain, clauses[0] ?? plain);
-  return clauses.some((clause) => EVERYWHERE_AT_END.test(clause));
+  const first = clauses[0] ?? plain;
+  if (EVERY_PLACE.test(plain)) return !namesTheWeb(plain, first);
+  if (clauses.some((clause) => EVERYWHERE_AT_END.test(clause))) return true;
+  if (ASKING.test(plain)) return false;
+  return (
+    MY_OWN_LATER.test(plain) ||
+    (EVERY_PLACE_LATER.test(plain) && !namesTheWeb(plain, first)) ||
+    clauses.some((clause) => EVERYWHERE_LATER.test(clause))
+  );
 }
 
 function namesMyThings(text: string): boolean {
   const plain = maskQuotes(text);
   if (MY_THINGS_FIRST.test(plain)) return true;
   if (WEB_FIRST.test(plain) || QUESTION.test(plain)) return false;
-  return SEARCHING.test(plain) && IN_MY_THINGS.test(plain);
+  if (SEARCHING.test(plain) && IN_MY_THINGS.test(plain)) return true;
+  return !ASKING.test(plain) && MY_THINGS_LATER.test(plain);
 }
 
 /** The words with "search" that was typed wrong ("serach") written right, as the web search reads them too; else the words as they are. */
@@ -118,7 +160,7 @@ export function spelled(text: string): string {
 /** Whether the words (lower case, as the commands read them) ask for a search of this PC, also with a verb that was typed wrong, in any part of them: it is answered here, never by the web or a task. */
 export function asksThisPc(text: string): boolean {
   // The first part is the start of the whole, and is read with what follows it (a place on the web said at the end).
-  const whole = text.replace(LEADING, '');
+  const whole = alone(text);
   return [whole, ...partsOf(whole).slice(1)].some(
     (part) => namesThisPc(part) || namesThisPc(spelled(part)),
   );
@@ -126,7 +168,7 @@ export function asksThisPc(text: string): boolean {
 
 /** Whether no command that sends words out may take them: a search of this PC, one that says which of the user's own things it looks in, or a video or a sound on this PC. */
 export function keepsWords(text: string): boolean {
-  if (asksThisPc(text)) return true;
+  if (asksThisPc(text) || MY_OWN_IN_HINDI.test(maskQuotes(text))) return true;
   return [text, ...partsOf(text)].some((part) => {
     if (namesMyThings(part) || namesMyThings(spelled(part))) return true;
     const plain = maskQuotes(part);

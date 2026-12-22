@@ -74,10 +74,13 @@ describe('the palette under the settings', () => {
     await world.listed();
     const opening = world.open();
     await vi.waitFor(() => expect(world.files.open).toHaveBeenCalled());
+    // "forget that" asks this to tell a stop from a request of the memory.
+    expect(world.hive.paletteOpening()).toBe(true);
     expect(world.hive.stopPalette()).toBe(1);
     release();
     await opening;
     expect(world.hive.stopPalette()).toBe(0);
+    expect(world.hive.paletteOpening()).toBe(false);
   });
 
   it.each(['barHidden', 'refresh', 'endPrivateSession'] as const)(
