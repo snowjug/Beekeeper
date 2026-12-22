@@ -338,11 +338,13 @@ describe('Settings > Tools > Clipboard history', () => {
 
   it('says that what it could not remove is still on the disk, although it cannot ask what it holds before or after', async () => {
     const user = userEvent.setup();
+    let broken = true;
     const { h } = await mount({
       view: makeView((view) => (view.tools.clipboardHistory = true)),
       handlers: {
         'clipboard:status': () => {
-          throw new Error('The history could not be reached.');
+          if (broken) throw new Error('The history could not be reached.');
+          return { ...OFF, enabled: true, recording: true };
         },
         'clipboard:clear': () => ({ cleared: 2, diskCleared: false }),
       },
@@ -352,6 +354,11 @@ describe('Settings > Tools > Clipboard history', () => {
     await user.click(screen.getByRole('button', { name: 'Yes, forget all' }));
     expect(await screen.findByText(/could not remove everything that it kept/)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear now' })).toBeEnabled();
+    // Once main can be asked again, what it says of the disk is the word that counts: the files are gone by now.
+    broken = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/Nothing is kept yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/could not remove everything that it kept/)).not.toBeInTheDocument();
     h.stop();
   });
 

@@ -175,6 +175,10 @@ describe('Settings > Tools > Focus, the programs that are kept out of the way', 
     await user.click(screen.getByRole('button', { name: 'Add program' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(/holds 10 programs at the most/);
     expect(h.inputsOf('settings:update')).toEqual([]);
+    // What was typed stays, to be mended.
+    expect(screen.getByRole('textbox', { name: 'Program to keep minimized' })).toHaveValue(
+      'one-more',
+    );
     h.stop();
   });
 
