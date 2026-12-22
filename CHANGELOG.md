@@ -428,7 +428,9 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   "copy number 2 again", "pin number 1" or "delete number 3", and "clear my clipboard history" (which asks first). It keeps the text that you copied lately (up to 50 items for a
   day, a pinned one for a week), in memory: it is gone when you turn the switch off, when Beekeeper closes, and when you press **Clear now** on the page, unless you also turn on **Keep it when
   Beekeeper closes**: then it is written to a file of Beekeeper's data folder, sealed (AES-256-GCM, with a key that Windows seals for your account, which no other user of the PC can open) so that it is
-  still there at the next start, and the file is removed when you turn either switch off or press **Clear now**. It keeps no copy that looks
+  still there at the next start, and the file is removed when you turn either switch off or press **Clear now** (and, if it could not be removed, at the next start while that switch is off). A copy that is being
+  read, or an item that is being put back, when you press **Clear now** or switch the history off is dropped and does not come back; "delete number 3" writes the file again without that item and says when that
+  could not be done; the list says "pinned first, then the newest" when something is pinned, and a pin says that a pinned item is kept for a week and the others for a day. It keeps no copy that looks
   like a password, a key or a card number, none that a password manager or another program marks as not to be recorded (the formats that Windows' own history looks at), none from a
   program of Guardian's never-touch list or one that your rules for apps say never or ask about, none from a program that cannot be told, and none that Beekeeper made itself. What
   was on the clipboard when the history was switched on, or when a private session ended, is not in it, and a private session records and shows nothing. The page and the bar say how

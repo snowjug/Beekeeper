@@ -88,9 +88,19 @@ describe('the words that ask for the history', () => {
     ['search my clipboard for the tracking number', 'the tracking number'],
     ['search clipboard history for iban', 'iban'],
     ['look for priya in my clipboard', 'priya'],
+    // The phrases of the docs and the checklist of Windows: the request begins with the name of the history.
+    ['clipboard history search for http', 'http'],
+    ['clipboard history search for invoice', 'invoice'],
+    ['clipboard history find the tracking number', 'the tracking number'],
+    ['my clipboard search for iban', 'iban'],
   ])('"%s" is a search for "%s"', (words, query) => {
     expect(matchOf(clipboardHistoryCommand, words)?.slots).toEqual({ action: 'list', query });
     expect(idFor(words)).toBe('clipboard-history');
+  });
+
+  it('does not take "clipboard history search for" with nothing after it for a search', () => {
+    expect(matchOf(clipboardHistoryCommand, 'clipboard history search for')).toBeNull();
+    expect(matchOf(clipboardHistoryCommand, 'clipboard history search')).toBeNull();
   });
 
   it.each([
@@ -210,6 +220,35 @@ describe('the history in the bar', () => {
     );
   });
 
+  it('says that the pinned items come first when one is pinned, as the list shows them, and not "newest first": an older pinned item is above a newer one', async () => {
+    const { ctx, history } = await world();
+    await clipboardHistoryCommand.run({ action: 'list', query: '' }, ctx);
+    // "alpha" is the oldest, and number 3 of the list: pinned, it goes above the newer ones.
+    expect(history.pin({ number: 3 }, true).ok).toBe(true);
+    const result = await clipboardHistoryCommand.run({ action: 'list', query: '' }, ctx);
+    const first = status(result.cards[0]);
+    expect(first.detail).toBe('3 items, pinned first, then the newest.');
+    expect(text(result.cards[1]).markdown.split('\n')[0]).toContain('1. `alpha`');
+    // When none is pinned the card says what it always said.
+    expect(history.pin({ number: 1 }, false).ok).toBe(true);
+    const plain = await clipboardHistoryCommand.run({ action: 'list', query: '' }, ctx);
+    expect(status(plain.cards[0]).detail).toBe('3 items, newest first.');
+  });
+
+  it('says that the first ones of the list are shown, and not the newest, when there are more items than a list holds', async () => {
+    const w = await world();
+    for (let index = 0; index < 11; index += 1) {
+      w.clock.now += 1_000;
+      await w.copyAndPoll(`filler copy ${String(index)}`);
+    }
+    await clipboardHistoryCommand.run({ action: 'list', query: '' }, w.ctx);
+    expect(w.history.pin({ number: 10 }, true).ok).toBe(true);
+    const result = await clipboardHistoryCommand.run({ action: 'list', query: '' }, w.ctx);
+    expect(status(result.cards[0]).detail).toBe(
+      '14 items, pinned first, then the newest. Showing the first 10.',
+    );
+  });
+
   it('keeps every word that was copied out of what is remembered of the answer, said aloud, announced and copied', async () => {
     const { ctx, clipboard, history } = await world();
     clipboard.copy('the secret plan of the quarter');
@@ -274,11 +313,34 @@ describe('the history in the bar', () => {
     await clipboardHistoryCommand.run({ action: 'list', query: '' }, ctx);
     const pinned = await clipboardHistoryCommand.run({ action: 'pin', number: 2 }, ctx);
     expect(status(pinned.cards[0]).title).toBe('Pinned');
+    // The retention is said where the person pins: a pinned item is kept for a week, the others for a day.
+    expect(status(pinned.cards[0]).detail).toContain('Pinned items are kept for a week');
     const unpinned = await clipboardHistoryCommand.run({ action: 'unpin', number: 2 }, ctx);
     expect(status(unpinned.cards[0]).title).toBe('Unpinned');
+    expect(status(unpinned.cards[0]).detail).not.toContain('week');
     const deleted = await clipboardHistoryCommand.run({ action: 'delete', number: 2 }, ctx);
     expect(status(deleted.cards[0]).title).toBe('Deleted from the history');
     expect(history.status().count).toBe(2);
+  });
+
+  it('says that a deleted item may come back when the file on the disk could not be written, and does not close by itself', async () => {
+    const { ctx, storage } = await world({ storage: true, policy: { keepOnDisk: true } });
+    if (storage === undefined) throw new Error('A storage was asked for.');
+    await clipboardHistoryCommand.run({ action: 'list', query: '' }, ctx);
+    storage.writeFailed = true;
+    const deleted = await clipboardHistoryCommand.run({ action: 'delete', number: 2 }, ctx);
+    const card = status(deleted.cards[0]);
+    expect(card.tone).toBe('warning');
+    expect(card.title).toBe('Deleted from the list, but not from the disk');
+    expect(card.detail).toContain('may be there again');
+    expect(deleted.speech).toBe('Deleted, but the file on the disk could not be updated.');
+    expect(deleted.autoCloseMs).toBeUndefined();
+    // When the file could be written, it is the plain answer as before.
+    storage.writeFailed = false;
+    await clipboardHistoryCommand.run({ action: 'list', query: '' }, ctx);
+    const again = await clipboardHistoryCommand.run({ action: 'delete', number: 1 }, ctx);
+    expect(status(again.cards[0]).title).toBe('Deleted from the history');
+    expect(again.autoCloseMs).toBe(2500);
   });
 
   it.each([

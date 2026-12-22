@@ -35,6 +35,8 @@ export class FakeClipboard implements ClipboardProbe, ClipboardText {
   duringRead: (() => void) | null = null;
   /** A read waits for this before it answers. */
   gate: Promise<void> | null = null;
+  /** A write waits for this before the clipboard holds what was written. */
+  writeGate: Promise<void> | null = null;
 
   /** Somebody copies: the clipboard changes, and so does the number that Windows counts its changes with. */
   copy(text: string, from: AppRef | null = notepad, excluded: boolean | null = false): void {
@@ -59,10 +61,10 @@ export class FakeClipboard implements ClipboardProbe, ClipboardText {
     return this.content;
   }
 
-  write(text: string): Promise<void> {
+  async write(text: string): Promise<void> {
     this.writes.push(text);
+    if (this.writeGate !== null) await this.writeGate;
     this.copy(text, beekeeper);
-    return Promise.resolve();
   }
 }
 
@@ -90,6 +92,7 @@ export class FakeStorage implements ClipboardStorage {
   erased = 0;
   eraseResult = true;
   loads = 0;
+  flushes = 0;
   /** The last write could not be made. */
   writeFailed = false;
   /** A load waits for this before it answers. */
@@ -108,6 +111,11 @@ export class FakeStorage implements ClipboardStorage {
   erase(): Promise<boolean> {
     this.erased += 1;
     return Promise.resolve(this.eraseResult);
+  }
+
+  flush(): Promise<boolean> {
+    this.flushes += 1;
+    return Promise.resolve(!this.writeFailed);
   }
 
   failed(): boolean {
