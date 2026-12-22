@@ -524,6 +524,13 @@ export function bootstrap(mainDir: string): AppContext {
     changed: (view) => windows.send('settings', 'workflows:changed', view),
     confirm: createElectronConfirm((owner) => windows.get(owner)),
     transfer: createElectronTransferPorts(() => windows.get('settings')),
+    // The register of what can be put back is made further down, after the Queen that the workflows wait for: it is asked for when it is used.
+    undo: () => rollback,
+    // A run is asked for on the page of the settings, and its card, with Pause and Cancel, is in the bar: the bar is put in front as it is for a question of Guardian, and it does not listen.
+    reveal: () => {
+      if (!assistant.isVisible()) assistant.show({ listen: false, source: 'api' });
+      assistant.setPinned(true);
+    },
     newId: randomUUID,
     newToken: () => randomBytes(32).toString('base64url'),
     now: Date.now,
@@ -585,6 +592,12 @@ export function bootstrap(mainDir: string): AppContext {
     store: captures,
     ai,
     settings: () => settings.get(),
+    // The language picked for "Translate here" is kept for the next time, except in a private session.
+    keepLanguage: (translateTo) => {
+      if (!privateSession.isOn() && settings.get().circle.translateTo !== translateTo) {
+        settings.update({ circle: { translateTo } });
+      }
+    },
     newId: randomUUID,
     logger,
     actions: createCircleActions({
@@ -648,9 +661,15 @@ export function bootstrap(mainDir: string): AppContext {
         },
       active: () => queen?.port.active() ?? false,
     },
-    // A question that waits for a click, a restart that counts down, an action that runs and the window in which a workflow is confirmed are what a stop ends: "forget that" is their stop too.
-    stoppable: () => confirmations.activeCount() > 0 || workflows.confirming(),
+    // A question that waits for a click, a restart that counts down, an action that runs, the window in which a workflow is confirmed and a change that is being put back (what a run changed, or from Settings >
+    // Guardian) are what a stop ends: "forget that" is their stop too.
+    stoppable: () =>
+      confirmations.activeCount() > 0 ||
+      workflows.stoppable() ||
+      rollback.list().some((one) => one.state === 'undoing'),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
+    // The bar may show the history (pinned, say) when a task that a request started is over: it is told to read it again.
+    historyChanged: () => windows.send('assistant', 'assistant:historyChanged', null),
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,
     // What a stop could not undo (a picture that is still on the disk) is told in a notice when Esc has closed the bar.
@@ -930,7 +949,11 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
     logger,
   });
-  rollback.onChange((list) => windows.send('settings', 'guardian:rollbacksChanged', list));
+  rollback.onChange((list) => {
+    windows.send('settings', 'guardian:rollbacksChanged', list);
+    // How many changes of the last run of a workflow can be put back is on the page of the workflows.
+    workflows.undoChanged();
+  });
   privateSession.onChange((on) => {
     if (!on) rollback.forgetPrivate();
   });
@@ -1308,6 +1331,8 @@ export function bootstrap(mainDir: string): AppContext {
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));
   });
+  // How a task that a saved request started went is written beside that request in the history (UX-15).
+  queen.manager.onChange(assistantService.followTask);
   memory.handle(router);
   learned.handle(router);
   workflows.handle(router);
@@ -1426,11 +1451,13 @@ export function bootstrap(mainDir: string): AppContext {
     ) {
       doctorHistory.modeChanged();
     }
-    // A switch of the everyday tools turned, or read-only mode did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, and the windows that are being arranged
-    // or put back are ended (the service looks at the switch and at the mode again at every window, and this is what tells it at once).
+    // A switch of the everyday tools turned, or read-only mode or the permission to use files did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, a
+    // search for copies that may not go on stops reading, and the windows that are being arranged or put back are ended (the service looks at the switch and at the mode again at every window,
+    // and this is what tells it at once).
     if (
       JSON.stringify(next.tools) !== JSON.stringify(previous.tools) ||
-      next.guardian.readOnly !== previous.guardian.readOnly
+      next.guardian.readOnly !== previous.guardian.readOnly ||
+      next.guardian.fileAccess !== previous.guardian.fileAccess
     ) {
       hiveTools.refresh();
     }

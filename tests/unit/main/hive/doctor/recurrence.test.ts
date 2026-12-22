@@ -3,14 +3,16 @@
  * of a switch that is off, or of what was forgotten meanwhile.
  */
 import { describe, expect, it } from 'vitest';
+import { localDay } from '@shared/hive/doctor/history';
 import { createHistoryStore } from '@main/doctor/historyStore';
+import type { CloseOutcome } from '@main/hive/doctor/ports';
 import { taskScope } from '@main/hive/doctor/proposals';
 import { createDoctorTools } from '@main/hive/doctor/tools';
 import { createFakeLogger } from '../../commands/helpers';
 import { queenWorld } from '../agents/support/queen';
 import { asks, says, textOf } from '../agents/support/world';
 import { FakeFiles } from '../extras/support/fakes';
-import { machine, setup } from './support';
+import { GIB, machine, setup } from './support';
 
 const DAY = 24 * 60 * 60_000;
 const SAFE = {
@@ -98,6 +100,61 @@ describe('what the doctor remembers', () => {
     await w.check('t3');
     await w.end('t3');
     expect(w.seen()).toEqual([]);
+  });
+
+  // ME-06: what is remembered of a fix is the closing of a program that was measured to help, and nothing else.
+  it('remembers, when the task ends, a program whose closing was measured to help, and says it when the problem comes back', async () => {
+    const w = world();
+    await w.check('t1');
+    const applied = await w.s.service.apply(taskScope('t1'), 'f1', {
+      signal: signal(),
+      isPrivate: () => false,
+    });
+    expect(applied).toMatchObject({ ok: true, fix: { verify: { outcome: 'improved' } } });
+    expect(w.store.view().value.helped).toEqual([]);
+    await w.end('t1');
+    expect(w.store.view().value.helped).toEqual([
+      {
+        rule: 'memory-full',
+        kind: 'close-app',
+        program: 'chrome',
+        day: localDay(w.s.clock.read()),
+      },
+    ]);
+
+    // It runs again the next day, and so does the problem.
+    w.s.world.world = machine();
+    w.s.clock.advance(DAY);
+    expect(await w.check('t2')).toContain(
+      'Before, it got better after chrome was closed (yesterday).',
+    );
+  });
+
+  it('remembers no fix of a private task, none that changed nothing, and none whose privacy it was not told', async () => {
+    const w = world();
+    const apply = async (task: string, isPrivate?: () => boolean): Promise<void> => {
+      w.s.world.world = machine();
+      await w.check(task);
+      const result = await w.s.service.apply(taskScope(task), 'f1', {
+        signal: signal(),
+        ...(isPrivate === undefined ? {} : { isPrivate }),
+      });
+      expect(result.ok).toBe(true);
+      await w.end(task);
+    };
+    await apply('t1', () => true);
+    await apply('t2');
+    // The program ends, and the memory is not given back.
+    w.s.world.closeBehaviour = (request) => {
+      w.s.world.world = {
+        ...w.s.world.world,
+        baseBytes: w.s.world.world.baseBytes + 9.8 * GIB,
+        programs: w.s.world.world.programs.filter((one) => one.name !== request.name),
+      };
+      return Promise.resolve<CloseOutcome>({ status: 'closed' });
+    };
+    await apply('t3', () => false);
+    expect(w.store.view().value.helped).toEqual([]);
   });
 
   it('is noted by the checks of a task, and said to its model, only outside a private session', async () => {

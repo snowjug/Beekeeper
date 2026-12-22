@@ -60,7 +60,7 @@ describe('the window in which the user names the file to write', () => {
     });
   });
 
-  it('answers null when the user closes it, when no path comes back, and when the window fails', async () => {
+  it('answers null when the user closes it and when no path comes back, and throws when the window fails: that is no Cancel (c-wire 073434 F3)', async () => {
     const ports = createElectronTransferPorts(() => parent());
     const signal = new AbortController().signal;
     world.next = () => Promise.resolve({ canceled: true, filePath: 'C:\\x.json' });
@@ -68,7 +68,9 @@ describe('the window in which the user names the file to write', () => {
     world.next = () => Promise.resolve({ canceled: false });
     await expect(ports.chooseToSave('a.workflow.json', signal)).resolves.toBeNull();
     world.next = () => Promise.reject(new Error('the window failed'));
-    await expect(ports.chooseToSave('a.workflow.json', signal)).resolves.toBeNull();
+    await expect(ports.chooseToSave('a.workflow.json', signal)).rejects.toThrow(
+      'the window failed',
+    );
     world.next = () => Promise.resolve({ canceled: false, filePath: 'C:\\x.json' });
     await expect(ports.chooseToSave('a.workflow.json', signal)).resolves.toBe('C:\\x.json');
   });
@@ -116,7 +118,7 @@ describe('the window in which the user names the file to read', () => {
     });
   });
 
-  it('answers null when the user closes it, when no path comes back, when the window fails, and for a signal that ended before or after', async () => {
+  it('answers null when the user closes it, when no path comes back, and for a signal that ended before or after, and throws when the window fails', async () => {
     const ports = createElectronTransferPorts(() => parent());
     const signal = new AbortController().signal;
     world.next = () => Promise.resolve({ canceled: true, filePaths: ['C:\\x.json'] });
@@ -124,7 +126,7 @@ describe('the window in which the user names the file to read', () => {
     world.next = () => Promise.resolve({ canceled: false, filePaths: [] });
     await expect(ports.chooseToOpen(signal)).resolves.toBeNull();
     world.next = () => Promise.reject(new Error('the window failed'));
-    await expect(ports.chooseToOpen(signal)).resolves.toBeNull();
+    await expect(ports.chooseToOpen(signal)).rejects.toThrow('the window failed');
     const ended = new AbortController();
     ended.abort();
     world.shown.length = 0;

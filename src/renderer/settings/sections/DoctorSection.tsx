@@ -120,7 +120,7 @@ export function DoctorSection() {
         {doctor.enabled ? (
           <ToggleRow
             label="Remember what the doctor finds"
-            description="On this PC, sealed for your Windows account, Beekeeper notes which kinds of problem your checks found and on what day (never a program’s name or a figure), and says when one comes back. What is said of it goes with the rest of what a check found to the model that plans the task, a model in the cloud too. Nothing is noted or said in a private session."
+            description="On this PC, sealed for your Windows account, Beekeeper notes which kinds of problem your checks found and on what day (never a figure), and, when closing a program was measured to help, that program’s name; it says when a problem comes back, and what helped before. What is said of it goes with the rest of what a check found to the model that plans the task, a model in the cloud too. Nothing is noted or said in a private session."
             checked={doctor.remember}
             onChange={(on) => setDoctor('remember', on)}
           />

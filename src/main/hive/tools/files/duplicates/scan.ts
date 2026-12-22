@@ -180,10 +180,24 @@ export async function scanForCopies(
       complete = false;
       continue;
     }
-    // A folder that is only in the cloud is not listed, since that fetches it: looked at as it is now, the searched folder included.
-    if ((await env.ops.facts(path))?.placeholder === true) {
+    // Looked at as it is now, right before it is listed: a folder that is only in the cloud is not listed, since that fetches it, nor one that was hidden since it was found. The folder that
+    // was asked for is listed hidden or not, but not fetched either.
+    const here = await env.ops.facts(path);
+    if (here?.placeholder === true) {
       count('placeholder');
       continue;
+    }
+    if (depth > 0) {
+      // One that is no plain folder any more (a link put in its place since it was checked) is not listed: that would list where it leads.
+      if (here?.kind !== 'folder') {
+        count(here === null ? 'unreadable' : 'link');
+        complete = false;
+        continue;
+      }
+      if (here.hidden) {
+        count('hidden');
+        continue;
+      }
     }
     const names = await env.ops.names(path);
     if (names === null) {

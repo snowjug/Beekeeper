@@ -245,6 +245,17 @@ describe('an address is the same when the tool opens the same page', () => {
       expect(reads(`open ${mark}${address}`), `before ${mark}`).toBe(true);
     }
   });
+
+  it('keeps what stands inside a pair of marks, and a bracket of the address itself, as it is: a part of an address is not the address (c-cor 201401 F2)', () => {
+    const own = (literal: string, said: string): boolean => isUsersOwn(literal, [said], 'address');
+    expect(own('https://example.test/a', 'open "https://example.test/a!"')).toBe(false);
+    expect(own('https://example.test/a!', 'open "https://example.test/a!"')).toBe(true);
+    expect(own('https://example.test/a', 'open ("https://example.test/a").')).toBe(true);
+    expect(own('https://example.test/a', 'open "https://example.test/a! now"')).toBe(false);
+    expect(own('https://example.test/a_(b', 'open https://example.test/a_(b)')).toBe(false);
+    expect(own('https://example.test/a_(b)', 'open https://example.test/a_(b).')).toBe(true);
+    expect(own('https://example.test/a', '(see https://example.test/a)')).toBe(true);
+  });
 });
 
 describe('the name of an app is the same as the tool reads it: in lower case, with the blanks run together, and nothing else', () => {

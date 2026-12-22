@@ -190,6 +190,18 @@ describe('a report of what the doctor found', () => {
     expect(last(w)).toContain('In a private session nothing is saved');
   });
 
+  // c-cor 075205 F1: the name that the file got is the name that is told.
+  it('says the name that the file got, when one of that name was there', async () => {
+    const w = world([asks('check_pc', {}), asks('save_report', {}), says('Saved.')], {
+      store: {
+        folder: () => FOLDER,
+        save: (name) => Promise.resolve(`${FOLDER}\\${name.replace('.md', ' (2).md')}`),
+      },
+    });
+    await w.say(REQUEST);
+    expect(last(w)).toMatch(/Saved the report "Beekeeper report [0-9 -]+ \(2\)\.md"/);
+  });
+
   it('says when the folder is one that OneDrive syncs', async () => {
     const w = world([asks('check_pc', {}), asks('save_report', {}), says('Saved.')], {
       folder: 'C:\\Users\\me\\OneDrive\\Documents\\Beekeeper\\Reports',

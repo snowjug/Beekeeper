@@ -86,6 +86,8 @@ export type ApplyResult =
 export interface ApplyContext {
   /** The signal of the work that applies: the stop ends it. */
   signal: AbortSignal;
+  /** Whether nothing of the request may be kept now (it is private, or a private session is on). A fix that helped is remembered only when this is given and says no. */
+  isPrivate?: () => boolean;
   /**
    * The last word before anything is changed: false says that what was allowed does not hold any more (read-only mode was switched on while the user was asked),
    * and nothing is done. Asked once the offer is reserved and as the last thing before the port is called.
@@ -761,6 +763,24 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       }
       const status = completion === 'not-confirmed' ? 'failed' : 'applied';
       settle(status);
+      // A fix that was made and measured to help is remembered, with the program that was closed, when the task ends (ME-06).
+      if (
+        completion === 'confirmed' &&
+        verify?.outcome === 'improved' &&
+        verify.metric !== null &&
+        context.isPrivate !== undefined &&
+        deps.enabled()
+      ) {
+        recurrence?.noteHelped(
+          scope,
+          {
+            metric: verify.metric,
+            kind: proposal.kind === 'force-close-app' ? 'force-close-app' : 'close-app',
+            program: target.name,
+          },
+          context.isPrivate,
+        );
+      }
       // Some of the processes of the program ended and some did not: that is known, and it is told as it is.
       const someEnded = outcome.status === 'still-running' && (outcome.ended ?? 0) > 0;
       return {

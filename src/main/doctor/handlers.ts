@@ -9,7 +9,7 @@ import type {
   HealthRefusal,
   LiveHealth,
 } from '@shared/hive/doctor/health';
-import { remembered, type DoctorHistory } from '@shared/hive/doctor/history';
+import { helpedFixes, remembered, type DoctorHistory } from '@shared/hive/doctor/history';
 import type { Logger } from '@shared/logger';
 import { failureForLog } from '@shared/failure';
 import type { DiagnoseResult } from '../hive/doctor/service';
@@ -85,14 +85,19 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
 }
 
 function memoryView(history: DoctorHandlerDeps['history'], now: number): DoctorMemoryView {
-  if (history === undefined) return { state: 'off', problems: [] };
+  const nothing = { problems: [], helped: [] };
+  if (history === undefined) return { state: 'off', ...nothing };
   const view = history.view();
-  if (view.private) return { state: 'private', problems: [] };
+  if (view.private) return { state: 'private', ...nothing };
   if (view.state !== 'ready' && view.state !== 'absent') {
-    return { state: 'unreadable', problems: [] };
+    return { state: 'unreadable', ...nothing };
   }
   // What is kept is shown while the switch is off too, so that it can be forgotten.
-  return { state: view.enabled ? 'ready' : 'off', problems: remembered(view.value, now) };
+  return {
+    state: view.enabled ? 'ready' : 'off',
+    problems: remembered(view.value, now),
+    helped: helpedFixes(view.value, now),
+  };
 }
 
 type Found = Extract<DiagnoseResult, { ok: true }>['diagnosis'];

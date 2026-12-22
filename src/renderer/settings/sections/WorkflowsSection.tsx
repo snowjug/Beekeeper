@@ -14,6 +14,8 @@ import {
   IMPORT_REFUSAL_WORDS,
   RUN_REFUSAL_WORDS,
   STORE_STATE_WORDS,
+  UNDO_REFUSAL_WORDS,
+  undoneWords,
   type valuesOf,
   type WorkflowChange,
 } from '../lib/workflows';
@@ -57,11 +59,13 @@ function useNow(everyMs: number): number {
  * it in a window of Windows that this page cannot press, as the user names a file in one; every control is disabled while one is asked about, so that a press is never dropped without a word, and what came of
  * a press is told next to the control that was pressed, where it can be seen.
  */
-function WorkflowsBody() {
+function WorkflowsBody({ enabled }: { enabled: boolean }) {
   const controller = useController();
   const { view, failed, refresh } = useWorkflowsView();
   const now = useNow(60_000);
   const [busy, setBusy] = useState(false);
+  /** Something that was kept has been listed: with the workflows off, the page shows nothing of them until it has, and says that none is kept after it was all deleted. */
+  const [sawKept, setSawKept] = useState(false);
   const [said, setSaid] = useState<({ key: string } & Said) | null>(null);
   /** The change of the whole list, or of the history, that is waiting for the user in the window of Windows. */
   const [waitingFor, setWaitingFor] = useState<WorkflowChange | null>(null);
@@ -139,6 +143,43 @@ function WorkflowsBody() {
     },
     [controller],
   );
+
+  /** Puts back what the last run of a workflow changed, when the user confirms it in a window of Windows: the page names the workflow and nothing else, and is told how many changes were put back. */
+  const undoOne = useCallback(
+    async (item: WorkflowItem): Promise<void> => {
+      setBusy(true);
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:undoRun', { id: item.id });
+        if (answer.ok) {
+          setSaid({
+            key: item.id,
+            text: undoneWords(answer.undone, answer.left, answer.stopped === true),
+            tone: answer.undone > 0 && answer.stopped !== true ? 'success' : 'warning',
+          });
+        } else {
+          const words = UNDO_REFUSAL_WORDS[answer.reason];
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+          // What was asked about is not what is there: the list is asked for again, with how many changes can be put back now.
+          if (answer.reason === 'changed' || answer.reason === 'not-needed') await refresh();
+        }
+      } catch (error) {
+        controller.report('workflows:undoRun', error);
+        setSaid({ key: item.id, text: UNDO_REFUSAL_WORDS.unavailable ?? '', tone: 'warning' });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [controller, refresh],
+  );
+
+  /** A stop, as Esc in the bar is: what is being put back ends. The Esc of the bar does not reach this window, so the row that is putting back asks for it. */
+  const stopEverything = useCallback((): void => {
+    void controller.bridge
+      .invoke('guardian:stop')
+      .catch((error: unknown) => controller.report('guardian:stop', error));
+  }, [controller]);
 
   /** Brings in a file that the user names in a window of Windows, and keeps it as a workflow when the user confirms every step in another: the page sends and learns nothing of the file. */
   const importOne = useCallback(async (): Promise<void> => {
@@ -283,11 +324,29 @@ function WorkflowsBody() {
   const blocked = busy || view.confirming || view.private;
   // The history is shown when it is on, when it holds runs, and when its file is not what it should be: a history that is off and empty has nothing to say.
   const { history } = view;
-  const showHistory =
-    history.enabled || history.total > 0 || history.state !== 'ready' || history.dropped > 0;
+  const historyHolds = history.total > 0 || history.state !== 'ready' || history.dropped > 0;
+  const showHistory = (enabled && history.enabled) || historyHolds;
+  // With the workflows off nothing is run, kept or brought in, and what was kept before is still the user's to delete: it is listed, and there is nothing to say while nothing was ever kept.
+  const kept =
+    view.state !== 'ready' || view.workflows.length > 0 || view.dropped > 0 || historyHolds;
+  if (kept && !sawKept) setSawKept(true);
+  if (!enabled && !kept && !sawKept) return null;
+  // What came of a press is told under what was pressed. When that is gone (a change whose outcome is not known can take the row, or the block of the history, away) it is told with the list.
+  const told =
+    said === null
+      ? false
+      : said.key === 'history'
+        ? !showHistory
+        : said.key === 'list' || !view.workflows.some((one) => one.id === said.key);
 
   return (
     <div className="flex flex-col gap-3">
+      {enabled ? null : (
+        <InlineNotice>
+          Workflows are off: none is run, kept, exported or imported. What was kept before is listed
+          here, and you can delete it.
+        </InlineNotice>
+      )}
       {view.private ? (
         <InlineNotice icon="lock">
           A private session is on. Nothing is run, kept or deleted in it, and the list below is what
@@ -325,7 +384,7 @@ function WorkflowsBody() {
           {droppedWords(view.dropped)}
         </InlineNotice>
       ) : null}
-      {view.state === 'ready' ? (
+      {view.state === 'ready' && enabled ? (
         <div className="flex items-center gap-3">
           <p className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
             A workflow can be taken to another PC as a file. A file that you bring in is not
@@ -357,16 +416,17 @@ function WorkflowsBody() {
           Waiting for you in the window of Windows that asks about it.
         </p>
       )}
-      {said?.key === 'list' ? (
-        <InlineNotice tone="warning" live>
+      {said !== null && told ? (
+        <InlineNotice tone={said.tone} live>
           {said.text}
         </InlineNotice>
       ) : null}
       {view.state === 'ready' && view.workflows.length === 0 ? (
         <div ref={empty} tabIndex={-1} className="outline-none">
           <InlineNotice>
-            No workflow is kept yet. When a task goes well, a button on its card keeps it as one:
-            you see every step in a window of Windows first, and a workflow never runs without you.
+            {enabled
+              ? 'No workflow is kept yet. When a task goes well, a button on its card keeps it as one: you see every step in a window of Windows first, and a workflow never runs without you.'
+              : 'No workflow is kept.'}
           </InlineNotice>
         </div>
       ) : null}
@@ -385,9 +445,12 @@ function WorkflowsBody() {
                 now={now}
                 busy={busy || view.confirming}
                 private={view.private}
+                runnable={enabled}
                 said={said?.key === item.id ? said : null}
                 onRun={run}
                 onExport={exportOne}
+                onUndo={undoOne}
+                onStop={stopEverything}
                 onDelete={deleteOne}
                 deleteRef={(node) => {
                   if (node === null) deletes.current.delete(item.id);
@@ -455,7 +518,7 @@ export function WorkflowsSection() {
           below={history.notice}
         />
       </SettingsGroup>
-      {workflows.enabled ? <WorkflowsBody /> : null}
+      <WorkflowsBody enabled={workflows.enabled} />
     </SectionPage>
   );
 }

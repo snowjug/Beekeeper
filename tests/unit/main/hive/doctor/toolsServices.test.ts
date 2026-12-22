@@ -206,7 +206,7 @@ describe('what the model is shown of the check of the services', () => {
         data: {
           ...full,
           failures: [
-            ...SERVICES.slice(11, 17).flatMap((known) =>
+            ...SERVICES.flatMap((known) =>
               SERVICE_FAILURES.map((one) => ({
                 service: known.name,
                 id: one.id,
@@ -237,7 +237,7 @@ describe('what the model is shown of the check of the services', () => {
       'Services of Windows are set to Disabled',
       'Services need others that are set to Disabled',
       'Services that start by themselves are not running',
-      'Windows recorded trouble with 6 services',
+      `Windows recorded trouble with ${SERVICES.length.toString()} services`,
       'Windows recorded trouble with services that are not in my list',
     ]) {
       expect(markdown, title).toContain(title);

@@ -149,20 +149,36 @@ describe('the files that a search for copies looks at', () => {
     expect(listed).toEqual([DOWNLOADS]);
   });
 
-  it('look again right before a folder is listed whether it is only in the cloud, the folder that was asked for too', async () => {
-    const ops = disk('Sub\\a.pdf', 'z.pdf');
+  it('look again right before a folder is listed whether it is only in the cloud or hidden since it was found', async () => {
+    const changed = async (flag: 'cloudFolders' | 'hiddenFolders') => {
+      const ops = disk('Sub\\a.pdf', 'z.pdf');
+      const listed: string[] = [];
+      ops.onCall = (call, path) => {
+        if (call === 'names') listed.push(path);
+        // Changed after it was found, while it waits to be looked through.
+        if (call === 'facts' && path === `${DOWNLOADS}\\z.pdf`) {
+          ops[flag].add(ops.key(`${DOWNLOADS}\\Sub`));
+        }
+      };
+      const found = await scan(ops);
+      expect(listed).toEqual([DOWNLOADS]);
+      return found;
+    };
+    expect(await changed('cloudFolders')).toMatchObject({
+      names: ['z.pdf'],
+      left: { placeholder: 1 },
+    });
+    expect(await changed('hiddenFolders')).toMatchObject({
+      names: ['z.pdf'],
+      left: { hidden: 1 },
+    });
+    // The folder that was asked for is not fetched either.
+    const ops = disk('a.pdf');
+    ops.cloudFolders.add(ops.key(DOWNLOADS));
     const listed: string[] = [];
     ops.onCall = (call, path) => {
       if (call === 'names') listed.push(path);
-      // Given up to the cloud after it was found, while it waits to be looked through.
-      if (call === 'facts' && path === `${DOWNLOADS}\\z.pdf`) {
-        ops.cloudFolders.add(ops.key(`${DOWNLOADS}\\Sub`));
-      }
     };
-    expect(await scan(ops)).toMatchObject({ names: ['z.pdf'], left: { placeholder: 1 } });
-    expect(listed).toEqual([DOWNLOADS]);
-    ops.cloudFolders.add(ops.key(DOWNLOADS));
-    listed.length = 0;
     expect(await scan(ops)).toMatchObject({ names: [], left: { placeholder: 1 } });
     expect(listed).toEqual([]);
   });
@@ -254,6 +270,24 @@ describe('the files that a search for copies looks at', () => {
     const during = await scan(relinked('Sub\\a.pdf'));
     expect(during).toMatchObject({ complete: false, left: { link: 1 } });
     expect(calls).not.toContain('facts Sub\\b.pdf');
+  });
+
+  it('list no queued folder that turned out to be a link right before it is listed', async () => {
+    const ops = new Relinked();
+    ops.file(`${DOWNLOADS}\\Sub\\a.pdf`, KB, OLD);
+    const sub = `${DOWNLOADS}\\Sub`;
+    const listed: string[] = [];
+    let resolved = false;
+    ops.onCall = (call, path) => {
+      // The link is put there after the folder was checked: at the look that comes right before it would be listed.
+      if (path === sub && call === 'realpath') resolved = true;
+      else if (path === sub && call === 'facts' && resolved) {
+        ops.junction(sub, `${OWN_DATA}\\Sub`);
+      }
+      if (call === 'names') listed.push(path);
+    };
+    expect(await scan(ops)).toMatchObject({ names: [], complete: false, left: { link: 1 } });
+    expect(listed).toEqual([DOWNLOADS]);
   });
 
   it('stop at the end of the time in the middle of a folder', async () => {

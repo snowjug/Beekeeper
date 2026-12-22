@@ -45,6 +45,8 @@ interface Place {
   exists: boolean;
   /** A folder that can hold files: one that is there and is a folder, or one that is not there and will be made. */
   usable: boolean;
+  /** It is not usable because it is hidden or only in the cloud. */
+  unseen?: boolean;
   /** What is in it, in lower case. */
   taken: Set<string>;
 }
@@ -116,15 +118,18 @@ export async function makeOrganizePlan(
     if (path !== null) {
       const facts = await ops.facts(path);
       if (facts !== null) {
-        // A folder that is there is one that files may go into only when it is a plain folder of the sorted folder, and in no place that Guardian protects: and what is in it is read only then (a
-        // folder that is protected is not listed, whatever its names would have said of the names that are taken).
+        // A folder that is there is one that files may go into only when it is a plain folder of the sorted folder, in sight and on this PC, and in no place that Guardian protects: and what is
+        // in it is read only then (a folder that is protected, or only in the cloud, is not listed, whatever its names would have said of the names that are taken).
+        const unseen = facts.kind === 'folder' && (facts.hidden || facts.placeholder);
         const usable =
           facts.kind === 'folder' &&
+          !unseen &&
           (await folderStaysInside(ops, env.places, root, rootReal, path));
         const content = usable ? await ops.names(path) : null;
         place = {
           exists: true,
           usable: content !== null,
+          unseen,
           taken: new Set((content ?? []).map((entry) => entry.toLowerCase())),
         };
       } else if (await protectedFolder(ops, env.places, root, rootReal, path)) {
@@ -153,7 +158,8 @@ export async function makeOrganizePlan(
     const folder = candidate.bucket.join('\\');
     const destination = place.usable ? folderPath(root, candidate.bucket) : null;
     if (destination === null) {
-      skips.push({ name: candidate.name, why: place.usable ? 'name' : 'place' });
+      const why = place.usable ? 'name' : place.unseen === true ? 'hidden-place' : 'place';
+      skips.push({ name: candidate.name, why });
       continue;
     }
     const free = uniqueName(candidate.name, place.taken);

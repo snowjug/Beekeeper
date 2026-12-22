@@ -9,6 +9,7 @@ import {
   type StoredWorkflow,
   type WorkflowDamage,
   type WorkflowFileApi,
+  type WorkflowFileName,
   type WorkflowFiles,
   type WorkflowLoad,
 } from './ports';
@@ -44,8 +45,33 @@ function codeOf(error: unknown): string {
  * The fingerprint of the bytes of a file: the hash that is given, of the bytes as text of one character for each byte (Latin-1). The hash takes text, and a decoding as UTF-8 would give two files that
  * differ at a byte that is not text the same text; as Latin-1 it is the SHA-256 of the file itself for a file of ASCII, and the text of two files that differ is not the same.
  */
-function fingerprintOf(bytes: Uint8Array, sha256: Sha256): string {
+export function fingerprintOf(bytes: Uint8Array, sha256: Sha256): string {
   return sha256(Buffer.from(bytes).toString('latin1'));
+}
+
+/**
+ * Puts a damaged file aside when it is the file that was seen: it is read again, and it is the one only when its fingerprint is the one that was given. Another file is not put aside, and the one who
+ * asked is told so (`refused`). A file that is not there is no failure. What goes wrong otherwise is a failure of its own, which holds no path. The look is not the last word: a file can come in the
+ * place of the one that was seen right after it was looked at, so the file that is moved is asked about again, and it is given its name back when it is not the one that was seen.
+ */
+export function putAsideSeen(
+  files: WorkflowFiles,
+  name: WorkflowFileName,
+  fingerprint: string,
+  sha256: Sha256,
+): void {
+  const seen = (bytes: Uint8Array): boolean => fingerprintOf(bytes, sha256) === fingerprint;
+  try {
+    const bytes = files.read(name);
+    if (bytes === null) return;
+    if (!seen(bytes)) {
+      throw new WorkflowWriteError('refused', `${name} is not the file that was damaged`);
+    }
+    files.moveAside(name, seen);
+  } catch (error) {
+    if (error instanceof WorkflowWriteError) throw error;
+    throw new WorkflowWriteError('io', `${name} could not be put aside`);
+  }
 }
 
 const damaged = (reason: WorkflowDamage, bytes: Uint8Array, sha256: Sha256): WorkflowLoad => ({
@@ -170,27 +196,9 @@ export class WorkflowFile implements WorkflowFileApi {
     await turn;
   }
 
-  /**
-   * Puts the file aside when it is the file that was seen: it is read again, and it is the one only when its fingerprint is the one that was given. Another file is not put aside, and the one who
-   * asked is told so (`refused`). A file that is not there is no failure. What goes wrong otherwise is a failure of its own, which holds no path. The look is not the last word: a file can come in the
-   * place of the one that was seen right after it was looked at, so the file that is moved is asked about again, and it is given its name back when it is not the one that was seen.
-   */
+  /** Puts the file aside when it is the file that was seen (see `putAsideSeen`). */
   startFresh(fingerprint: string): void {
-    try {
-      const bytes = this.deps.files.read(NAME);
-      if (bytes !== null) {
-        if (fingerprintOf(bytes, this.deps.sha256) !== fingerprint) {
-          throw new WorkflowWriteError('refused', `${NAME} is not the file that was damaged`);
-        }
-        this.deps.files.moveAside(
-          NAME,
-          (moved) => fingerprintOf(moved, this.deps.sha256) === fingerprint,
-        );
-      }
-    } catch (error) {
-      if (error instanceof WorkflowWriteError) throw error;
-      throw new WorkflowWriteError('io', `${NAME} could not be put aside`);
-    }
+    putAsideSeen(this.deps.files, NAME, fingerprint, this.deps.sha256);
     this.writable = null;
   }
 

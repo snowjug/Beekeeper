@@ -401,7 +401,7 @@ describe('doing what a plan says', () => {
     ops.file(`${DOWNLOADS}\\Documents`, KB, NOW);
     ops.link(`${DOWNLOADS}\\Images`, OWN_DATA);
     const result = await applied(world, plan.id);
-    expect(result).toMatchObject({ ok: true, moved: 1, skipped: 2 });
+    expect(result).toMatchObject({ ok: true, moved: 1, skipped: 0, failed: 2, unmade: 2 });
     expect(ops.has(`${DOWNLOADS}\\Audio\\song.mp3`)).toBe(true);
     expect(ops.has(`${DOWNLOADS}\\report.docx`)).toBe(true);
     expect(ops.has(`${DOWNLOADS}\\pic.png`)).toBe(true);
@@ -726,7 +726,12 @@ describe('doing what a plan says', () => {
     world.ops.file(`${DOWNLOADS}\\report.docx`, KB, NOW - DAY);
     const plan = await planFor(world);
     expect(plan.moves).toHaveLength(1);
-    expect(await applied(world, plan.id)).toMatchObject({ ok: true, moved: 0, skipped: 1 });
+    expect(await applied(world, plan.id)).toMatchObject({
+      ok: true,
+      moved: 0,
+      failed: 1,
+      unmade: 1,
+    });
     expect(world.ops.log).toEqual([]);
   });
 

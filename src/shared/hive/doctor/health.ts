@@ -29,6 +29,8 @@ export interface DoctorMemoryView {
   /** Off (the switch or the doctor), private (nothing is shown in a private session), unreadable (the file cannot be had), or ready. */
   state: 'off' | 'private' | 'unreadable' | 'ready';
   problems: Array<{ label: string; days: number; lastDay: string }>;
+  /** The fixes that were measured to help (ME-06), the last first. */
+  helped: Array<{ label: string; program: string; forced: boolean; day: string }>;
 }
 
 /** What a look at the figures answers. */

@@ -45,7 +45,7 @@ async function mount(configure: (view: View) => void = () => undefined, extra: S
     section: 'doctor',
     handlers: {
       'doctor:live': () => LIVE,
-      'doctor:memory': () => ({ state: 'off', problems: [] }),
+      'doctor:memory': () => ({ state: 'off', problems: [], helped: [] }),
       ...extra.handlers,
     },
   });
@@ -270,7 +270,7 @@ describe('PC doctor page', () => {
         (view) => {
           view.doctor.enabled = true;
         },
-        { handlers: { 'doctor:memory': () => ({ state: 'off', problems: [] }) } },
+        { handlers: { 'doctor:memory': () => ({ state: 'off', problems: [], helped: [] }) } },
       );
       expect(screen.queryByText('What the doctor remembers')).toBeNull();
       await userEvent
@@ -280,19 +280,26 @@ describe('PC doctor page', () => {
       h.stop();
     });
 
-    it('lists the kinds of problem with their days, and forgets them only after a second click', async () => {
+    it('lists the kinds of problem with their days and the fix that helped, and forgets them only after a second click', async () => {
       let kept = [{ label: 'Memory almost full', days: 3, lastDay: '2026-12-21' }];
+      let helped = [
+        { label: 'Memory almost full', program: 'chrome', forced: false, day: '2026-12-21' },
+      ];
       const { h } = await mount(on, {
         handlers: {
-          'doctor:memory': () => ({ state: 'ready', problems: kept }),
+          'doctor:memory': () => ({ state: 'ready', problems: kept, helped }),
           'doctor:forgetMemory': () => {
             kept = [];
+            helped = [];
             return { ok: true };
           },
         },
       });
       expect(await screen.findByText('Memory almost full')).toBeInTheDocument();
       expect(screen.getByText('Found on 3 days, last on 2026-12-21.')).toBeInTheDocument();
+      expect(
+        screen.getByText('It got better after chrome was closed, on 2026-12-21.'),
+      ).toBeInTheDocument();
       const user = userEvent.setup();
       await user.click(screen.getByRole('button', { name: 'Forget' }));
       expect(h.inputsOf('doctor:forgetMemory')).toEqual([]);

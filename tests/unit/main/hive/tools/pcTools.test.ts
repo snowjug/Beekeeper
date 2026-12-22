@@ -226,6 +226,8 @@ describe('the tools of focus mode, the workspaces and the windows', () => {
       startedAt: world.clock.now,
       endsAt: world.clock.now + 40 * 60_000,
     });
+    await world.clock.advance(2_000);
+    expect(world.placer.placed.map(({ id }) => id)).toEqual(['2']);
   });
 
   it('do not start focus when the programs that it keeps minimized changed after the person was asked', async () => {
@@ -286,8 +288,8 @@ describe('the tools of focus mode, the workspaces and the windows', () => {
     expect(world.queen.manager.list()[0]?.steps.map((step) => step.state)).toContain('failed');
   });
 
-  it('name no program when arranging windows is off, as none is kept minimized', async () => {
-    const world = pc({ focus: true, focusApps: ['slack'] }, [
+  it('name no program when arranging windows is off, and keep none minimized when it is switched on later, not even one that Guardian keeps tasks from', async () => {
+    const world = pc({ focus: true, focusApps: ['cmd', 'slack'] }, [
       [call('focus_start', {}, 'a'), done],
       [call('focus_status', {}, 'b'), done],
       [text('On.'), done],
@@ -297,8 +299,13 @@ describe('the tools of focus mode, the workspaces and the windows', () => {
     expect(world.approvals.asked[0]?.prompt.detail).not.toContain('Kept minimized');
     expect(world.hive.services.focus?.status()).toMatchObject({
       active: true,
-      keeping: 'windows-off',
+      apps: [],
+      keeping: 'none',
     });
+    world.set({ windows: true });
+    await world.clock.advance(10_000);
+    expect(world.hive.services.focus?.status()).toMatchObject({ active: true, keeping: 'none' });
+    expect(world.placer.placed).toEqual([]);
   });
 
   it('say that focus is not on', async () => {

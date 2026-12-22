@@ -37,6 +37,8 @@ export type SkipReason =
   | 'linked'
   | 'name'
   | 'place'
+  /** Sorting: the folder that the file would go to is hidden, or only in the cloud. */
+  | 'hidden-place'
   | 'unreadable'
   /** Renaming: the name that the steps make is the name that the file has. */
   | 'unchanged'

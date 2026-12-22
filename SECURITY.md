@@ -216,16 +216,16 @@ architecture is built around "renderers cannot do anything the main process has 
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
   in Settings > Workflows; there too **Delete** and **Delete all…** delete what was kept, **Repair…** and **Start again…** deal with a file that has records that could not be read or
   is damaged, and the history of the runs is listed with **Delete history…** and, for a file that is damaged, **Start the history again…**. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
-  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory` and `workflows:startFreshHistory`, the
+  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the
   assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
-  `workflows:import` are the settings window's too and are told of below, and each of the eleven
+  `workflows:import` are the settings window's too and are told of below, and each of the twelve
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
   the window closes it). The text of the window is made in the main process from a review of the one frozen copy of the workflow (`reviewWorkflow`: what each
   step does is what the plan of its tool says, never what the workflow says of itself, and a summary that does not fit its line is a step that is not run), and
-  everything that a workflow, a page or a model wrote is on lines that begin with `| ` (nothing that no reader sees, as the gate says it, so that what it keeps by its effect, such as the half-space of Persian, stays; no tab; a line break of the writer on a line of its own,
-  lines of at most 64 characters, broken by character; and a text that its lines show as another, because it has a tab or a line that begins or ends with a blank, is written out once more after them, between quotes), so that a value cannot forge a heading or the line that asks to run, and two texts that the step is given as two are two windows. Nothing is cut: a review is shown over
+  everything that a workflow, a page or a model wrote is on lines that begin with `| ` or, where a line goes on, `|+` (nothing that no reader sees, as the gate says it, so that what it keeps by its effect, such as the half-space of Persian, stays; no tab; a line break of the writer on a line of its own,
+  lines of at most 64 characters, broken by character, with a line that goes on from a line that was too wide marked `|+`, so that nothing is left out where a line is broken; and a text that its lines show as another, because it has a tab, a long run of blanks, or a line that begins or ends with a blank, is written out once more after them, between quotes), so that a value cannot forge a heading or the line that asks to run, and two texts that the step is given as two are two windows. Nothing is cut: a review is shown over
   as many pages as it takes (16 lines each), and one that would take more than twelve is not confirmed, and so is not run or kept. After the last page, in the
   same turn and with nothing to wait for, the mode, the generation of the store and the digest of the workflow are compared with what was shown, and the
   approval is issued, redeemed and handed to the manager, which holds the one slot (`WorkflowService.run`): a workflow that was deleted or cleared, a private
@@ -244,15 +244,23 @@ architecture is built around "renderers cannot do anything the main process has 
   and a file that is damaged is put aside (`.old`) and never deleted. What the page lists of the history is the newest 50 runs, each with the name that its workflow has now (the user's own, shown as text, and none
   for a workflow that is not in the list), one word for how it ended, how many of its steps went well and how long it took, and, for each workflow of the list, the place of the step that was refused, denied or failed
   in the most runs: numbers and words of closed lists, never the digest of a workflow, the id of a step or anything that a step said or was given, and nothing in it is fed back to a planner or changes a workflow
-  (LE-16 is a report). Every step passes the same gate as any task's step, under the
+  (LE-16 is a report). What a run changed can be put back from the row of its workflow (**Undo…**, `workflows:undoRun`, `WorkflowService.undoRun`): the page names a workflow and nothing else; the service
+  holds, in memory only, the id of the task of the last run of each workflow that this session started, counts what Guardian recorded of that task (the register of GU-18, `RollbackRegistry`: only changes that were
+  recorded, the volume, the brightness, a note, a timer), asks in a window of Windows with that number and the name of the workflow as data, and puts back only on a yes, after comparing the mode and the store
+  again in the same turn (`changed` when the workflow was changed or deleted, or a private session or the switch came while the window was open, and a stop closes the window as a no, which the page does not
+  answer; `busy`, with nothing put back, while a task is under way or when one began meanwhile, since the changes of a run that goes on are not all there yet; and, the other way round, no workflow is run (`busy`) while what a run changed is being put back); the register checks that each thing is as the
+  step left it, holds the undo to read-only mode, to the protected places, to the audit log and to the emergency stop, and never puts a change back twice. A stop, or a private session that begins, ends what is
+  being put back: the register begins no change after the one that was stopped (for a private session the service ends the series by the signal that it gave the register), so that no change after either is put
+  back (the page says how many were put back before it). The register keeps nothing on the disk, so a restart forgets it all and the row has no button then, and says nothing of it. No tool of a model calls it; the service does
+  it whatever the switch of the workflows says (the page shows the row only while the switch is on), and it is refused in a private session. Every step passes the same gate as any task's step, under the
   ceiling of its workflow; the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
   and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
   volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
   The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps and what each parameter asks for, never a
   step or a value), turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read be deleted,
-  that a damaged file be put aside, that the history of the runs be deleted, or that a damaged file of the history be put aside: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
-  said. It cannot keep a task (the button is the assistant's, and names only the card), read a step, or make a draft. Every channel of the workflows answers a refused
+  that a damaged file be put aside, that the history of the runs be deleted, that a damaged file of the history be put aside, or that what the last run of one workflow changed be put back: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
+  said, and what it puts back is only what Guardian's register holds of that run, never a file or a setting that the page names. It cannot keep a task (the button is the assistant's, and names only the card), read a step, or make a draft. Every channel of the workflows answers a refused
   payload and a failure with one fixed sentence, never the validator's line or the message of the failure. What is limited: the files (`%APPDATA%\Beekeeper\workflows\`
   `workflows.json`, up to 100 workflows and 8 MB, and `workflow-history.json`, 200 runs) are plain JSON, validated on load, and are not sealed as the memory is, so a
   note that holds a secret is a secret in a file that anyone who can read your profile can read; a stop ends the run and closes the window, and cannot undo a call that
@@ -379,6 +387,14 @@ architecture is built around "renderers cannot do anything the main process has 
   counts, and what comes back from an earlier count (a microphone, a recognised text, an answer, the end of a speech) is
   dropped. The tests that hold this cover the order of the events with fakes; they do not stand in for the microphone or
   the voice of a real PC.
+- **Translating a selection in place sends its words, and nothing else.** Circle's **Translate here** (VI-01) sends the text
+  that the offline OCR read in the selection (at most 60 pieces and 4,000 characters; never the picture) to the model of
+  Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The text is JSON data in a
+  user message beside a fixed instruction; no history, memory or standing instructions go with it. A piece that looks like a
+  password, a key or a card number (each piece alone, with the next one and all together, by Guardian's recognizers) is not
+  sent. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is taken from it, without
+  control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may ask and stop; main
+  checks the capture and the limits again. Nothing is stored and no text is logged.
 - **A conversation is explicit and short.** Only the speaker button of the bar begins a conversation, and the microphone is open
   only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
@@ -450,7 +466,8 @@ architecture is built around "renderers cannot do anything the main process has 
   to the memory when it has just shown you a list, and a stop in the same words. The memory is asked first of what is said, so it would have
   forgotten a memory (or asked which one, or said that read-only mode is on) and the stop would never have run. While a task runs, is paused
   or waits for you (the Queen says so), or while a confirmation waits for a click, counts down (a restart, a shutdown, sleep: ten seconds
-  that you can cancel) or runs (the confirmations of the application say so), or while a command that was asked for has not answered yet, or
+  that you can cancel) or runs (the confirmations of the application say so), or while the window in which a workflow is confirmed is open or a change is being put back (what a run of a workflow changed, or a change that
+  you undo in Settings > Guardian), or while a command that was asked for has not answered yet, or
   while the memory is making a change or has one waiting for its turn (what is said to the memory then is made after the change, and `forget that`
   would delete what the change had just kept or listed), a request that is no more than a stop (`stop`, `cancel`,
   `never mind`, `forget that`, as the `stop` command reads them) is not given to the memory: it goes to the `stop` command, typed or
@@ -947,9 +964,11 @@ architecture is built around "renderers cannot do anything the main process has 
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while
   the doctor is off or Guardian's permission for what runs on this PC is Never, asked again when a check is back; with Ask the user's click is the yes. Nothing is stored, audited or sent. The emergency stop ends a
   check as it ends a task's (Esc in the bar, or Settings > Guardian > Stop now).
-- **What the doctor remembers is a sealed list of its own rule names and days (DO-16).** `doctor.remember` (off) writes `%APPDATA%\Beekeeper\doctor-history` with the sealed store that the memory uses (AES-256-GCM, the key
-  sealed for the Windows user): for each kind of problem that a task's check found with a warning or worse, the rule's name (a closed list, held by the schema) and the day; no figure, program, path or word of a model can
-  be in it. It is written only when the task ends, under the store's epoch of the task's first check, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90
+- **What the doctor remembers is a sealed list of its own rule names, days and, for a fix that helped, a program's name (DO-16, ME-06).** `doctor.remember` (off) writes `%APPDATA%\Beekeeper\doctor-history` with the sealed store that the memory uses (AES-256-GCM, the key
+  sealed for the Windows user): for each kind of problem that a task's check found with a warning or worse, the rule's name (a closed list, held by the schema) and the day; no figure, path or word of a model can
+  be in it. The one name that can be is that of a program whose closing, approved by the user, was measured to help (the memory or processor figure fell by about what was expected): it is held to the same filter as a
+  name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends, under the store's epoch of the task's
+  first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90
   days go. A later check says "an earlier check on another day found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
   running as the same user can read or delete the file as it can the memory's.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
@@ -1268,7 +1287,8 @@ architecture is built around "renderers cannot do anything the main process has 
   Guardian protects (looked at by its name and by where it really is, so that a link cannot give it a second name) and never a drive that is not of this PC. Only the files that are
   directly in the folder (what is in a folder was put there on purpose); never a link, a file that Windows keeps out of sight (the hidden or system attribute, a dot or `~$` at the
   start), a file that is only in the cloud (reading it would download it), one with more than one name, one that is still being downloaded or changed in the last minute, or one
-  whose name Windows would refuse. A folder that files go to is looked at as it is, before it is made and again before each file goes into it (a link, or a file of that name, takes nothing; a folder that is not
+  whose name Windows would refuse. A folder that files go to is looked at as it is, before it is made and again before each file goes into it (a link, or a file of that name, takes nothing, and neither does a folder that is
+  hidden or only in the cloud; a folder that is not
   where it should be at the moment of the move is left alone, and so is one that is in a place that Guardian protects, in which no folder is made either), and its name is a kind of file (from a table), a month (from a date), or the name of one of the rules that you wrote yourself (Settings > Tools > Rules for Downloads): one name,
   checked when it is typed, when it is stored and again when the path is made (no separator, no `..`, no drive, no name of a device, no dot at the start, nothing that Windows would refuse), and never a word of a model or the name of a file. **Nothing is replaced, copied
   or deleted**: a file is moved with Windows' `MoveFileExW` with no flag (Node's `rename` replaces, and is not used), a name that is taken gets " (2)", and a move that would have to
@@ -1345,7 +1365,8 @@ architecture is built around "renderers cannot do anything the main process has 
   (`src/main/hive/tools/files/duplicates/`): a file is a copy only when another of the same size has the same SHA-256, and a search reads at most 4 GiB and ends after 90 seconds, in the middle of a folder or of a file. It leaves links and junctions (never followed),
   protected places, hidden, system and cloud-only files and folders (never read or listed), files with a second name, shortcuts, partial downloads, a name that the shell would read as another (a dot or a space at its end) with all below it, and the folders
   whose files are used where they lie (a program, also one that is a lone `.exe` beside other files, a project, saved games, saved web pages, PowerShell modules; of the folders that sorting makes, "Installers" and a month, only one that is under version control). By default it offers only copies that are named as copies or lie next to the file that stays; every removal is listed, at
-  most 100 at once, and nothing happens without a click (read-only mode, the switch and the permission to use files refuse it). A folder is listed, and a file in it looked at, only while it is still a plain folder of the searched
+  most 100 at once, and nothing happens without a click (read-only mode, the switch and the permission to use files refuse it). A search that loses the switch or the permission while it goes on ends at once, in the middle of a file too,
+  and keeps nothing of what it found, also when they are turned back. A removal that is confirmed in a private session leaves no word of it in the log, whenever the session ends. A folder is listed, and a file in it looked at, only while it is still a plain folder of the searched
   one; a file is read only while that holds and it is still the file that was found, in the search and again before it goes, so that a folder replaced by a link is not read through. Before each file goes, both it and the one that stays are read again and must hold the bytes of the search,
   and must still be the files that were found, in folders that are still plain folders of the folder that was searched; the last word (the stop, read-only mode) is asked right before the call. It runs one at a time with every other
   change of files, so that two removals of opposite choices can never both take one of a pair. Only a fixed drive is looked at, and the file is handed to Electron's `shell.trashItem`, which stops an item that the shell would delete
@@ -1449,7 +1470,7 @@ architecture is built around "renderers cannot do anything the main process has 
   of the windows, never a name of a program or a notice; `focus:programs` carries the names of the programs that have a window (the name of the file, never a title) and answers the settings window alone. Focus does
   not switch on the Do Not Disturb of Windows (there is no supported way to), and the words say so ("do not disturb" begins nothing, so read-only mode lets it be answered). A focus that was on while a private
   session was on makes no notice of Windows and no entry of the audit log. A task can look at focus (`focus_status`: whether it is on and how long is left) and start it (`focus_start`: `window.arrange`, asked with the programs named, which
-  Guardian's rules for apps are held to; refused while focus is on, and refused when the list changed after the question); no task ends focus or cuts it short. Nothing here has been run on Windows.
+  Guardian's rules for apps are held to; that focus keeps those programs and no others (none when arranging windows was off, whatever is switched on later); refused while focus is on, and refused when the list changed after the question); no task ends focus or cuts it short. Nothing here has been run on Windows.
 - **The accent color (UX-17).** Two settings, `general.accent` (one of nine names) and `general.accentCustom` (six lower-case hex digits after a `#`, checked by the schema; a value of another kind that a file
   holds is dropped or repaired when it is read, and a change that a window asks for is refused). The main process sends the windows only a `#rrggbb` that it checked (`src/main/appearance.ts`), a window makes
   the colors itself (`src/shared/appearance/accent.ts`) and sets only those, as the values of five named custom properties of its own page (`src/renderer/lib/appearance.ts`): no text of a setting or of a

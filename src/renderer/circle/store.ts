@@ -1,7 +1,9 @@
 import { create } from 'zustand';
+import type { TranslateCode, Translator } from '@shared/circle/translate';
 import type { Rect } from '@shared/geometry';
 import type { CircleSession, OcrResultDto } from '@shared/ipc/types';
 import type { SettingsViewFor } from '@shared/settingsViews';
+import type { Segment } from './translate/segments';
 
 /** The settings as far as the main process gives them to the circle. */
 export type CircleSettings = SettingsViewFor<'circle'>;
@@ -27,6 +29,29 @@ export interface AiState {
   notice?: string;
 }
 
+/**
+ * The translation in place of the selection (VI-01). It belongs to the reading that it was made of (`of`), and is drawn
+ * only while that is the reading of the selection.
+ */
+export type TranslateState =
+  | { status: 'idle' }
+  | { status: 'working'; of: OcrResultDto }
+  | { status: 'error'; message: string }
+  | {
+      status: 'done';
+      of: OcrResultDto;
+      language: TranslateCode;
+      segments: Segment[];
+      /** One for each segment; null keeps the original. */
+      translations: Array<string | null>;
+      translator: Translator;
+      /** The original is shown, the translation put aside. */
+      hidden: boolean;
+      notice?: string;
+      cut: boolean;
+      held: number;
+    };
+
 export interface CircleState {
   session: CircleSession | null;
   /** Mounted and visible (drives the exit animation). */
@@ -46,6 +71,11 @@ export interface CircleState {
   ai: AiState;
   speaking: boolean;
   settings: CircleSettings | null;
+  translate: TranslateState;
+  /** The language picked here; until one is, the session says which. */
+  translateTo: TranslateCode | null;
+  /** The question being typed about the selection. */
+  askDraft: string;
 }
 
 export interface CircleStoreActions {
@@ -62,10 +92,14 @@ export interface CircleStoreActions {
   setAi: (ai: Partial<AiState>) => void;
   setSpeaking: (speaking: boolean) => void;
   setSettings: (settings: CircleSettings) => void;
+  setTranslate: (translate: TranslateState) => void;
+  setTranslateTo: (language: TranslateCode) => void;
+  setAskDraft: (askDraft: string) => void;
 }
 
 export const IDLE_OCR: OcrState = { status: 'idle', result: null, text: '' };
 export const IDLE_AI: AiState = { status: 'idle', text: '', streamId: null, question: '' };
+export const IDLE_TRANSLATE: TranslateState = { status: 'idle' };
 
 const initial: CircleState = {
   session: null,
@@ -82,6 +116,9 @@ const initial: CircleState = {
   ai: IDLE_AI,
   speaking: false,
   settings: null,
+  translate: IDLE_TRANSLATE,
+  translateTo: null,
+  askDraft: '',
 };
 
 export const useCircleStore = create<CircleState & CircleStoreActions>()((set) => ({
@@ -104,6 +141,9 @@ export const useCircleStore = create<CircleState & CircleStoreActions>()((set) =
   setAi: (ai) => set((state) => ({ ai: { ...state.ai, ...ai } })),
   setSpeaking: (speaking) => set({ speaking }),
   setSettings: (settings) => set({ settings }),
+  setTranslate: (translate) => set({ translate }),
+  setTranslateTo: (translateTo) => set({ translateTo }),
+  setAskDraft: (askDraft) => set({ askDraft }),
 }));
 
 /** Keeps the selection above the results sheet by shifting the frozen screen upwards. */

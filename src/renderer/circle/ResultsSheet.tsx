@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Button } from '@renderer/components/Button';
 import { Icon, type IconName } from '@renderer/components/Icon';
 import { Sheet } from '@renderer/components/Sheet';
@@ -7,7 +7,8 @@ import { detectSmartActions, type SmartActionType } from '@shared/smartActions';
 import { AnswerMarkdown } from './AnswerMarkdown';
 import { useController } from './context';
 import { ASK_PRESETS, type AskPresetId } from './presets';
-import { useCircleStore, type AiState } from './store';
+import { useCircleStore, type AiState, type TranslateState } from './store';
+import { TranslatePanel } from './translate/TranslatePanel';
 
 const SMART_ICONS: Record<SmartActionType, IconName> = {
   url: 'link',
@@ -160,6 +161,7 @@ function TextSection() {
           {speaking ? 'Stop' : 'Speak'}
         </Button>
       </div>
+      <TranslatePanel />
     </section>
   );
 }
@@ -218,7 +220,9 @@ function ImageSection() {
 function AskSection() {
   const controller = useController();
   const ai = useCircleStore((state) => state.ai);
-  const [question, setQuestion] = useState('');
+  // Kept outside this section: putting the results away for a translation does not lose what was typed.
+  const question = useCircleStore((state) => state.askDraft);
+  const setQuestion = useCircleStore((state) => state.setAskDraft);
   const streaming = ai.status === 'streaming';
 
   const submit = (): void => {
@@ -300,7 +304,10 @@ export function AiAnswer({ ai }: { ai: AiState }) {
   );
 }
 
-function announcement(status: string, text: string): string {
+function announcement(status: string, text: string, translation: TranslateState['status']): string {
+  // Said here, outside the results, because they are put away as soon as a translation is shown.
+  if (translation === 'working') return 'Translating';
+  if (translation === 'done') return 'Translated. The translation is drawn over the screen.';
   if (status === 'loading') return 'Reading the text in your selection';
   if (status === 'done')
     return text === '' ? 'No text found' : `Found ${text.length} characters of text`;
@@ -315,6 +322,7 @@ export function ResultsSheet() {
   const selection = useCircleStore((state) => state.selection);
   const ocr = useCircleStore((state) => state.ocr);
   const aiAvailable = useCircleStore((state) => state.session?.aiAvailable ?? false);
+  const translation = useCircleStore((state) => state.translate.status);
 
   return (
     <>
@@ -345,7 +353,7 @@ export function ResultsSheet() {
         </div>
       </Sheet>
       <div className="sr-only" role="status" aria-live="polite">
-        {announcement(ocr.status, ocr.text)}
+        {announcement(ocr.status, ocr.text, translation)}
       </div>
     </>
   );

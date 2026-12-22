@@ -367,7 +367,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
               gate: {
                 kind: 'file.write',
                 summary: 'Save a diagnostic report in your Documents folder',
-                detail: `Documents\\Beekeeper\\Reports\\${name}: what was checked for this request, with names of programs and services of this PC.${elsewhere}`,
+                detail: `Documents\\Beekeeper\\Reports\\${name} (with a number after it when one of that name is there): what was checked for this request, with names of programs and services of this PC.${elsewhere}`,
                 detailIsWhole: true,
                 audit: 'Save a diagnostic report',
                 target: { path: win32.join(folder, name) },
@@ -407,7 +407,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { ok: false, message: 'The PC doctor can only be used inside a task.' };
       }
       if (!enabled()) return { ok: false, message: describeRefusal('off') };
-      const scope = taskScope(ctx.taskId);
+      const scope = scopeFor(ctx.taskId, ctx.isPrivate);
       const found = service.proposal(scope, fix);
       if (found === undefined) return { ok: false, message: describeRefusal('unknown') };
       if (found.status !== 'offered') {
@@ -568,6 +568,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       }
       const result = await service.apply(asked.scope, asked.id, {
         signal: ctx.signal,
+        isPrivate: secretOf(asked.scope),
         ...(ctx.beforeHandoff === undefined ? {} : { lastWord: ctx.beforeHandoff }),
         // The helper goes on after the last word, in PowerShell: read-only mode, switched on meanwhile, ends it as a stop does.
         ...(ctx.holdEffect === undefined ? {} : { hold: ctx.holdEffect }),
@@ -630,9 +631,10 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
             return notDone(ctx, describeNoReport('failed'));
           }
           if (saved === null) return notDone(ctx, refusal() ?? describeRefusal('not-allowed'));
-          // The full path holds the name of the account of the user: the model is told the folder as Windows shows it.
+          // The full path holds the name of the account of the user: the model is told the folder as Windows shows it, and the name that the file got (another when one was there).
+          const written = win32.basename(saved);
           return {
-            cards: [words(ctx, `Saved the report "${name}" in Documents\\Beekeeper\\Reports.`)],
+            cards: [words(ctx, `Saved the report "${written}" in Documents\\Beekeeper\\Reports.`)],
             speech: 'I saved the report in your Documents folder.',
             stepNote: 'report saved',
           };

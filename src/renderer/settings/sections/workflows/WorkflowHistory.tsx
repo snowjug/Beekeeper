@@ -54,6 +54,8 @@ export function WorkflowHistory({
 }: WorkflowHistoryProps) {
   const titleId = useId();
   const listed = history.state === 'ready' && history.runs.length > 0;
+  // A record that could not be read is in the file as well, and the user can delete it, though no run is listed.
+  const clearable = history.state === 'ready' && (history.runs.length > 0 || history.dropped > 0);
   const kept = `${pluralize(history.total, 'run')} kept${
     history.total > history.runs.length ? `, and the newest ${history.runs.length} are listed` : ''
   }.`;
@@ -121,42 +123,42 @@ export function WorkflowHistory({
         </ul>
       ) : null}
       {listed ? (
-        <>
-          <ul
-            aria-label="Runs of your workflows"
-            className="bk-glass-card divide-y divide-line overflow-hidden rounded-card"
+        <ul
+          aria-label="Runs of your workflows"
+          className="bk-glass-card divide-y divide-line overflow-hidden rounded-card"
+        >
+          {history.runs.map((run) => (
+            <li key={run.id} className="px-4 py-3">
+              <p
+                dir="auto"
+                className={`text-[14px] leading-5 font-medium [overflow-wrap:anywhere] ${
+                  run.name === null ? 'text-fg-muted' : 'text-fg'
+                }`}
+              >
+                {run.name ?? UNLISTED}
+              </p>
+              <p className="mt-0.5 text-[12px] leading-[18px] text-fg-muted">
+                {ENDING_WORDS[run.ending]} · {stepsWords(run.stepsDone, run.stepCount)} ·{' '}
+                {durationWords(run.durationMs)} ·{' '}
+                <time dateTime={isoOf(run.startedAt)}>{howLongAgo(run.startedAt, now)}</time>
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {clearable ? (
+        <div className="flex items-center justify-between gap-3">
+          <p className="text-[12px] leading-[18px] text-fg-muted">{listed ? kept : null}</p>
+          <Button
+            ref={clearRef}
+            size="sm"
+            icon="trash"
+            disabled={blocked}
+            onClick={() => void onClear()}
           >
-            {history.runs.map((run) => (
-              <li key={run.id} className="px-4 py-3">
-                <p
-                  dir="auto"
-                  className={`text-[14px] leading-5 font-medium [overflow-wrap:anywhere] ${
-                    run.name === null ? 'text-fg-muted' : 'text-fg'
-                  }`}
-                >
-                  {run.name ?? UNLISTED}
-                </p>
-                <p className="mt-0.5 text-[12px] leading-[18px] text-fg-muted">
-                  {ENDING_WORDS[run.ending]} · {stepsWords(run.stepsDone, run.stepCount)} ·{' '}
-                  {durationWords(run.durationMs)} ·{' '}
-                  <time dateTime={isoOf(run.startedAt)}>{howLongAgo(run.startedAt, now)}</time>
-                </p>
-              </li>
-            ))}
-          </ul>
-          <div className="flex items-center justify-between gap-3">
-            <p className="text-[12px] leading-[18px] text-fg-muted">{kept}</p>
-            <Button
-              ref={clearRef}
-              size="sm"
-              icon="trash"
-              disabled={blocked}
-              onClick={() => void onClear()}
-            >
-              Delete history…
-            </Button>
-          </div>
-        </>
+            Delete history…
+          </Button>
+        </div>
       ) : null}
     </section>
   );

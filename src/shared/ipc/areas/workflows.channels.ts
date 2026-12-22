@@ -14,6 +14,8 @@ export const WORKFLOWS_INVOKE = {
   'workflows:export': ['settings'],
   /** Brings in a file that the user names in a native open window of Windows, and keeps it as a workflow when the user confirms every step in a native window: the page sends and learns nothing of the file. */
   'workflows:import': ['settings'],
+  /** Puts back what the last run of a workflow changed in this session (the volume, the brightness, a note, a timer), the last change first, when the user confirms it in a native window. Only what Guardian recorded is put back, and only once; the page sends the id of a workflow and nothing else. Only the settings window. */
+  'workflows:undoRun': ['settings'],
   /** Deletes one workflow, from the list that the page saw (its id and the revision of its view), when the user confirms it in a native window. A page that asks changes nothing by itself. Only the settings window. */
   'workflows:delete': ['settings'],
   /** Deletes all the workflows, from the list that the page saw, when the user confirms it in a native window. Only the settings window. */
