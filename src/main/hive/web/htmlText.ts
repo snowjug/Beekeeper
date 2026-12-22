@@ -690,7 +690,8 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
     if (tag.name === 'title') {
       const closing = closingOf(source, 'title', at);
       if (title === null) {
-        const inner = source.slice(at, Math.min(closing.from, at + 4 * MAX_TITLE_CHARS + 64));
+        // The whole title: a cut in the markup, before the blanks are collapsed and the secrets hidden, can leave the first digits of a card number.
+        const inner = source.slice(at, closing.from);
         title = oneLine(decodeEntities(inner), MAX_TITLE_CHARS, options.hide);
       }
       at = closing.after;
@@ -724,7 +725,6 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
     const detailsOf = open[open.length - 1];
     const summaryOf =
       tag.name === 'summary' &&
-      !hides &&
       detailsOf?.collapsed === true &&
       detailsOf.summed !== true &&
       hiddenFrom === open.length - 1
@@ -761,8 +761,11 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
           if (collapses) entry.collapsed = true;
         } else if (summaryOf !== undefined) {
           summaryOf.summed = true;
-          entry.resume = hiddenFrom;
-          hiddenFrom = -1;
+          // The first summary is the one that shows: where it is hidden itself, nothing of the details does.
+          if (!hides) {
+            entry.resume = hiddenFrom;
+            hiddenFrom = -1;
+          }
         }
         open.push(entry);
         counts.set(tag.name, (counts.get(tag.name) ?? 0) + 1);
