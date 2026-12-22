@@ -460,16 +460,71 @@ describe('what is kept on the disk is read before anything is written over it', 
     expect(world.texts()).toEqual(['pinned long ago']);
   });
 
-  it('says nothing of the disk for an item that is removed while what was kept could not be read: nothing of it was written', async () => {
-    const { world, storage } = holdingOldFile();
-    storage.loadResult = { state: 'unavailable' };
-    world.history.refresh();
-    await world.baseline();
-    await world.copyAndPoll('one');
+  it('does not bring back what was deleted while the file could not be read, and does not say that it is off the disk until it can be', async () => {
+    const { world, storage } = await unreadFile();
+    await world.copyAndPoll('note to forget');
+    world.history.list();
+    expect(await world.history.remove({ number: 1 })).toMatchObject({ ok: true, onDisk: false });
+    // Nothing is written over a file that was not read, and a read that fails again forgets nothing.
+    expect(storage.saved).toEqual([]);
+    await readAgain(world, storage, { state: 'unavailable' });
+    await readAgain(world, storage, {
+      state: 'ready',
+      items: [kept('note to forget', NOW - HOUR), kept('another note', NOW - HOUR)],
+    });
+    expect(world.texts()).toEqual(['another note']);
+    expect(written(storage)).toEqual([['another note']]);
     world.history.list();
     expect(await world.history.remove({ number: 1 })).toMatchObject({ ok: true, onDisk: true });
-    expect(storage.saved).toEqual([]);
-    expect(storage.flushes).toBe(0);
+  });
+
+  it('keeps a copy made after such a deletion as a new one, without the pin of the deleted one in the file', async () => {
+    const { world, storage } = await unreadFile();
+    await world.copyAndPoll('copied again');
+    world.history.list();
+    await world.history.remove({ number: 1 });
+    await world.copyAndPoll('copied again');
+    await readAgain(world, storage, {
+      state: 'ready',
+      items: [kept('copied again', NOW - HOUR, { pinned: true })],
+    });
+    expect(storage.saved.at(-1)).toMatchObject([{ text: 'copied again', pinned: false }]);
+  });
+
+  it('keeps unpinned what was unpinned while the file could not be read, though the file has it pinned', async () => {
+    const { world, storage } = await unreadFile();
+    await world.copyAndPoll('unpinned meanwhile');
+    world.history.list();
+    world.history.pin({ number: 1 }, false);
+    await readAgain(world, storage, {
+      state: 'ready',
+      items: [kept('unpinned meanwhile', NOW - HOUR, { pinned: true })],
+    });
+    expect(storage.saved.at(-1)).toMatchObject([{ text: 'unpinned meanwhile', pinned: false }]);
+  });
+
+  it('lets a pin that was made after the unpinning stand with the pins of the file', async () => {
+    const { world, storage } = await unreadFile();
+    await world.copyAndPoll('pinned in the file');
+    world.history.list();
+    world.history.pin({ number: 1 }, false);
+    world.history.pin({ number: 1 }, true);
+    await world.copyAndPoll('pinned only now');
+    world.history.list();
+    world.history.pin({ number: 2 }, true);
+    const others = ['a', 'b', 'c', 'd'];
+    await readAgain(world, storage, {
+      state: 'ready',
+      items: ['pinned in the file', ...others].map((text) =>
+        kept(text, NOW - HOUR, { pinned: true }),
+      ),
+    });
+    expect(
+      storage.saved
+        .at(-1)
+        ?.filter((item) => item.pinned)
+        .map((item) => item.text),
+    ).toEqual(['pinned in the file', ...others]);
   });
 
   it('drops what was being read when the user stopped keeping the list on the disk, and does not bring it back when they ask for it again', async () => {
