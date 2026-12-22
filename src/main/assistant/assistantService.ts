@@ -235,6 +235,24 @@ export class AssistantService {
   }
 
   /**
+   * Drops the turns of the requests that the user deleted from the history (ME-03), so that what was deleted is not left in the context that a follow-up and an AI answer use (the text of the
+   * earlier requests is part of what a model is given), and the last answer when any turn was dropped (which request an answer was of is not kept, so it is dropped rather than kept). A turn that
+   * has no row (the history was off, or the session was private) is not touched: it is not in the history, and nothing there can name it. Says how many turns it dropped.
+   */
+  forgetHistory(ids: Iterable<string>): number {
+    const going = new Set(ids);
+    const kept = this.turns.filter(
+      (turn) => turn.historyId === undefined || !going.has(turn.historyId),
+    );
+    const dropped = this.turns.length - kept.length;
+    if (dropped > 0) {
+      this.turns = kept;
+      this.lastAnswer = null;
+    }
+    return dropped;
+  }
+
+  /**
    * Aborts a streaming answer; returns how many streams were running. It never aborts the run that
    * is executing right now: "stop" / "never mind" calls this from inside its own run, and aborting
    * that run would drop its result (closing the bar).
@@ -318,12 +336,12 @@ export class AssistantService {
     this.abort?.abort();
     const controller = new AbortController();
     this.abort = controller;
+    // What this request is part of is decided when it is made, before anything is waited for (the memory is asked first, and may take a while): what is forgotten after that is not part of it.
+    const generation = this.generation;
     // What is said to the memory is answered by it, before the commands, the history and the model are asked anything.
     const fromMemory = await this.answerFromMemory(text, now);
     if (fromMemory !== null) return fromMemory;
-    // What this request is part of is decided when it is made, not when it comes back: a command may take a while.
     const privateAtStart = this.deps.isPrivate?.() ?? false;
-    const generation = this.generation;
     const spoken = normalizeUtterance(text);
     const matched = this.matchOf(text, spoken, now);
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
@@ -373,34 +391,38 @@ export class AssistantService {
       });
     }
 
+    // A conversation that was forgotten while the command ran (a private session ended, the history was cleared) does not get this request
+    // back, in its context or in the history: it was made before.
+    const current = this.generation === generation;
+    // Private when the request began in a private session, and also when one began while it ran.
+    const isPrivate = privateAtStart || (this.deps.isPrivate?.() ?? false);
+    const commandId = intent?.command.id ?? null;
+    const saved =
+      current && settings.privacy.saveHistory && !isPrivate
+        ? services.history.add({
+            at: now.getTime(),
+            text,
+            source: source === 'chip' ? 'text' : source,
+            commandId,
+            summary: summarizeCards(result.cards),
+          })
+        : null;
     const turn: ConversationTurn = {
       id: this.deps.newId(),
       at: now.getTime(),
       text,
-      commandId: intent?.command.id ?? null,
+      commandId,
       ...(intent ? { slots: intent.slots } : {}),
       ...(result.context ? { context: result.context } : {}),
+      // So that the user who deletes the row of this request from the history takes it out of the context as well (`forgetHistory`).
+      ...(saved === null ? {} : { historyId: saved.id }),
     };
-    // A conversation that was forgotten while the command ran (a private session ended) does not get this request
-    // back: it was made inside it.
-    if (this.generation === generation) {
+    if (current) {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
       const answer = answerTextOf(result.cards);
       if (answer) this.lastAnswer = answer;
       // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
       else if (result.cards.some((card) => card.sensitive === true)) this.lastAnswer = null;
-    }
-
-    // Private when the request began in a private session, and also when one began while it ran.
-    const isPrivate = privateAtStart || (this.deps.isPrivate?.() ?? false);
-    if (settings.privacy.saveHistory && !isPrivate) {
-      services.history.add({
-        at: now.getTime(),
-        text,
-        source: source === 'chip' ? 'text' : source,
-        commandId: turn.commandId,
-        summary: summarizeCards(result.cards),
-      });
     }
 
     return {

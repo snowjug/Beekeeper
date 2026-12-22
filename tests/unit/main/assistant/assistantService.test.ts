@@ -241,6 +241,86 @@ describe('AssistantService.submit', () => {
       expect(historyAdd).toHaveBeenCalledOnce();
       expect(service.getTurns()).toHaveLength(1);
     });
+
+    it('is not saved to the history when what was said so far was forgotten while it ran (a Clear of the history), though no session is private', async () => {
+      const { forecast, release } = slowWeather();
+      const { service, historyAdd } = setup({ forecast });
+      const submitting = service.submit('what is the weather in Paris', 'text');
+      await flush();
+      service.forgetConversation();
+      release();
+      const result = await submitting;
+      expect(result.cards.length).toBeGreaterThan(0);
+      expect(historyAdd).not.toHaveBeenCalled();
+      expect(service.getTurns()).toEqual([]);
+      expect(service.getLastAnswerText()).toBeNull();
+    });
+  });
+
+  describe('the turns and the rows of the history (ME-03: a request that is deleted is forgotten whole)', () => {
+    /** A history that gives each row a name of its own, as the real one does. */
+    function numbered() {
+      const world = setup();
+      let next = 0;
+      world.historyAdd.mockImplementation((entry) => ({ id: `row-${(next += 1)}`, ...entry }));
+      return world;
+    }
+
+    it('ties the turn of a request to the row that the history made for it, and to none when no row was made', async () => {
+      const world = numbered();
+      await world.service.submit('calculate 1 + 1', 'text');
+      expect(world.service.getTurns()[0]).toMatchObject({ historyId: 'row-1' });
+
+      const off = setup({ history: false });
+      await off.service.submit('calculate 1 + 1', 'text');
+      expect(off.service.getTurns()).toHaveLength(1);
+      expect(off.service.getTurns()[0]).not.toHaveProperty('historyId');
+
+      const inPrivate = setup({ isPrivate: () => true });
+      await inPrivate.service.submit('calculate 1 + 1', 'text');
+      expect(inPrivate.service.getTurns()).toHaveLength(1);
+      expect(inPrivate.service.getTurns()[0]).not.toHaveProperty('historyId');
+    });
+
+    it('drops the turns of the rows that were deleted, and the last answer with them, and says how many turns it dropped', async () => {
+      const { service } = numbered();
+      await service.submit('calculate 1 + 1', 'text');
+      await service.submit('calculate 2 + 2', 'text');
+      await service.submit('calculate 3 + 3', 'text');
+      expect(service.forgetHistory(['row-2'])).toBe(1);
+      expect(service.getTurns().map((turn) => turn.text)).toEqual([
+        'calculate 1 + 1',
+        'calculate 3 + 3',
+      ]);
+      expect(service.getLastAnswerText()).toBeNull();
+      // What is asked after that is as it always was.
+      await service.submit('calculate 4 + 4', 'text');
+      expect(service.getTurns()).toHaveLength(3);
+      expect(service.getLastAnswerText()).toContain('8');
+    });
+
+    it('leaves the turns and the last answer alone when none of them is of a row that was deleted (a row that is no turn, or is not there)', async () => {
+      const { service } = numbered();
+      await service.submit('calculate 1 + 1', 'text');
+      const before = service.getLastAnswerText();
+      expect(before).not.toBeNull();
+      expect(service.forgetHistory(['row-9', 'nothing'])).toBe(0);
+      expect(service.forgetHistory([])).toBe(0);
+      expect(service.getTurns()).toHaveLength(1);
+      expect(service.getLastAnswerText()).toBe(before);
+    });
+
+    it('never takes a turn that has no row (made while the history was off or the session was private), and counts a row that is named twice once', async () => {
+      let privateOn = true;
+      const { service, historyAdd } = setup({ isPrivate: () => privateOn });
+      let next = 0;
+      historyAdd.mockImplementation((entry) => ({ id: `row-${(next += 1)}`, ...entry }));
+      await service.submit('calculate 1 + 1', 'text');
+      privateOn = false;
+      await service.submit('calculate 2 + 2', 'text');
+      expect(service.forgetHistory(['row-1', 'row-1', 'undefined', ''])).toBe(1);
+      expect(service.getTurns().map((turn) => turn.text)).toEqual(['calculate 1 + 1']);
+    });
   });
 
   it('falls back to a web search when nothing matches and no AI is configured', async () => {
@@ -1379,6 +1459,22 @@ describe('requests to the memory', () => {
     privateOn = false;
     await service.submit('remember that my dog is Bo', 'text');
     expect(historyAdd).not.toHaveBeenCalled();
+  });
+
+  it('does not save a request that goes on to the commands when what was said so far was forgotten while the memory looked at it (a Clear of the history)', async () => {
+    let release: (answer: MemoryAnswer | null) => void = () => undefined;
+    const pending = new Promise<MemoryAnswer | null>((resolve) => {
+      release = resolve;
+    });
+    const { service, historyAdd } = withMemory(() => pending);
+    const submitting = service.submit('remember that my cat is Mo', 'text');
+    await flush();
+    service.forgetConversation();
+    // It is not for the memory after all, and goes on: it began before the clear, so what it comes to is no part of what follows.
+    release(null);
+    await submitting;
+    expect(historyAdd).not.toHaveBeenCalled();
+    expect(service.getTurns()).toEqual([]);
   });
 
   it('asks the memory about what is said to it, and about nothing else', async () => {

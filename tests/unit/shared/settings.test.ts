@@ -25,7 +25,12 @@ describe('defaults', () => {
     expect(DEFAULT_SETTINGS.ai.useAzureOpenAi).toBe(false);
     expect(DEFAULT_SETTINGS.ai.useAzureSpeech).toBe(false);
     // What Beekeeper keeps of what you tell it to remember is opt-in, and so is its use by a cloud model.
-    expect(DEFAULT_SETTINGS.memory).toEqual({ enabled: false, useWithCloud: false, learn: false, suggestions: false });
+    expect(DEFAULT_SETTINGS.memory).toEqual({
+      enabled: false,
+      useWithCloud: false,
+      learn: false,
+      suggestions: false,
+    });
   });
 
   it('are a complete, valid settings object', () => {

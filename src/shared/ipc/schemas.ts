@@ -14,6 +14,7 @@ import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
+import { historyInvokeSchemas } from './areas/history.contract';
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
@@ -113,6 +114,7 @@ export const invokeSchemas = {
   ...memoryInvokeSchemas,
   ...learnedInvokeSchemas,
   ...suggestionsInvokeSchemas,
+  ...historyInvokeSchemas,
   ...workflowsInvokeSchemas,
   ...clipboardInvokeSchemas,
   ...workspacesInvokeSchemas,
