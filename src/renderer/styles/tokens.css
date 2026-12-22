@@ -45,6 +45,8 @@
   --bk-accent: #ffb300;
   --bk-accent-text: #ffc640;
   --bk-accent-contrast: #231a00;
+  /* The knob of a switch that is on: white, unless an accent is so light that white would not show on it. */
+  --bk-accent-knob: #ffffff;
   /* The colour of a warning is amber in every accent: it says "careful", which no other colour of the interface says. The accent of the user never paints it. */
   --bk-warning: #ffb300;
   --bk-warning-text: #ffc640;
@@ -72,6 +74,7 @@
   --bk-accent: #ffb300;
   --bk-accent-text: #8a5a00;
   --bk-accent-contrast: #231a00;
+  --bk-accent-knob: #ffffff;
   --bk-warning: #ffb300;
   --bk-warning-text: #8a5a00;
   --bk-danger: #c4262e;

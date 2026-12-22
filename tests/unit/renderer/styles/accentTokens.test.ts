@@ -35,13 +35,13 @@ describe('the accent and the stylesheet of the tokens', () => {
       expect(DARK.has(name), `${name} in the dark theme`).toBe(true);
       expect(LIGHT.has(name), `${name} in the light theme`).toBe(true);
     }
-    for (const name of ['accent', 'accent-text', 'accent-contrast']) {
+    for (const name of ['accent', 'accent-text', 'accent-contrast', 'accent-knob']) {
       expect(INDEX).toContain(`--color-${name}: var(--bk-${name});`);
     }
     expect(INDEX).toContain('var(--bk-focus)');
   });
 
-  it('are not painted over by a colour that the tokens write twice: nothing but the four properties holds the accent', () => {
+  it('are not painted over by a colour that the tokens write twice: nothing but the properties of the accent holds it', () => {
     const others = [...DARK.entries(), ...LIGHT.entries()].filter(
       ([name, value]) =>
         !Object.values(ACCENT_PROPERTIES).includes(name) && /var\(--bk-(accent|focus)/.test(value),
