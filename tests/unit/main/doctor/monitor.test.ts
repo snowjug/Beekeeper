@@ -5,6 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { createDoctorMonitor, createSampler } from '@main/doctor/monitor';
 import { createNoticeStore } from '@main/doctor/noticeStore';
+import { createTrendStore } from '@main/doctor/trendStore';
 import type { Look } from '@main/hive/doctor/notices';
 import type { Notice } from '@main/notifier';
 import { createFakeLogger } from '../commands/helpers';
@@ -39,8 +40,10 @@ function world() {
     gate: Promise.resolve(),
     sampled: 0,
     opened: 0,
+    history: false,
   };
   const files = new FakeFiles();
+  const trendFiles = new FakeFiles();
   const notices: Notice[] = [];
   const timers: Array<{ milliseconds: number; cancelled: boolean }> = [];
   const logger = createFakeLogger();
@@ -54,8 +57,19 @@ function world() {
       logger,
       files,
     });
+    const trends = createTrendStore({
+      dir: 'unused',
+      secret: SAFE,
+      enabled: () => state.history,
+      isPrivate: () => state.private,
+      days: () => 7,
+      now: () => state.wall,
+      logger,
+      files: () => trendFiles,
+    });
     const monitor = createDoctorMonitor({
       on: () => state.on,
+      history: { on: () => state.history, store: trends },
       allowed: () => state.allowed && !state.private,
       locked: () => state.locked,
       store,
@@ -83,7 +97,7 @@ function world() {
         };
       },
     });
-    return { store, monitor };
+    return { store, monitor, trends };
   };
   const first = start();
   /** So many looks, a minute apart. */
@@ -247,6 +261,54 @@ describe('the looks', () => {
     w.state.figures = look(50, 99);
     await w.pass(3, again.monitor);
     expect(w.notices).toHaveLength(2);
+  });
+});
+
+describe('the history of the figures (DO-11)', () => {
+  /** The ten-minute marks of the buckets that are kept, in minutes after the start, and how many looks each holds. */
+  const kept = (w: ReturnType<typeof world>) =>
+    w.trends
+      .read()
+      ?.buckets.map((one) => [(one.at - Date.UTC(2026, 11, 22, 12)) / MINUTE, one.looks]) ?? [];
+
+  it('keeps ten minutes at a time while the history is on, and says nothing unless the notices are', async () => {
+    const w = world();
+    w.state.on = false;
+    w.state.history = true;
+    w.monitor.refresh();
+    expect(w.timers).toEqual([{ milliseconds: MINUTE, cancelled: false }]);
+
+    await w.pass(25);
+
+    expect(kept(w)).toEqual([
+      [0, 9],
+      [10, 10],
+    ]);
+    expect(w.trends.read()?.buckets[1]).toMatchObject({ memoryHigh: 10, cpuHigh: 0 });
+    expect(w.notices).toEqual([]);
+    expect(w.files.stored.size).toBe(0);
+    w.state.history = false;
+    w.monitor.refresh();
+    expect(w.timers.at(-1)?.cancelled).toBe(true);
+  });
+
+  it('drops what was being filled on a locked screen, under Never and in a private session', async () => {
+    for (const [pause, resume] of [
+      ['locked', false],
+      ['allowed', true],
+      ['private', false],
+    ] as const) {
+      const w = world();
+      w.state.history = true;
+      await w.pass(3);
+      w.state[pause] = !resume;
+      await w.pass(1);
+      w.state[pause] = resume;
+      await w.pass(6);
+
+      // Of 12:00 to 12:09 only the looks after the pause are kept.
+      expect(kept(w), pause).toEqual([[0, 5]]);
+    }
   });
 });
 

@@ -147,8 +147,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     return () => isPrivate?.() === true || privateNow();
   };
   /**
-   * What a check found, as it is told: with what earlier checks found said in it (DO-16). It is kept for a report that the user may save and, for when the request ends, for
-   * what the doctor remembers.
+   * What a check found, as it is told: with what kept happening over time (DO-11, a check of the PC only) and what earlier checks found (DO-16) said in it. It is kept for a
+   * report that the user may save and, for when the request ends, for what the doctor remembers (what kept happening is not remembered again: it is a memory already).
    */
   const told = (
     scope: string | undefined,
@@ -157,7 +157,11 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     found: Diagnosis,
   ): Diagnosis => {
     const secret = secretOf(scope);
-    const diagnosis = service.recall(found, secret());
+    const hidden = secret();
+    const diagnosis = service.recall(
+      subject === 'pc' ? service.withTrends(found, hidden) : found,
+      hidden,
+    );
     if (scope !== undefined) {
       service.noteCheck(scope, { subject, topic, at: diagnosis.takenAt, diagnosis });
       service.noteSeen(scope, found, secret);

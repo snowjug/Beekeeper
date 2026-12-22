@@ -5,6 +5,7 @@
  */
 import { win32 } from 'node:path';
 import type { Logger } from '@shared/logger';
+import type { TrendReader } from '../hive/doctor/ports';
 import type { HistoryStore } from '../hive/doctor/recurrence';
 import { createDoctorService, type DoctorService } from '../hive/doctor/service';
 import { createDoctorTools } from '../hive/doctor/tools';
@@ -47,6 +48,8 @@ export interface DoctorOptions {
   mayChange?: () => boolean;
   /** Where what the doctor remembers of the tasks is kept (DO-16); without it nothing is remembered. */
   history?: HistoryStore;
+  /** The history of how busy this PC is (DO-11), told with a check of the PC. */
+  trends?: TrendReader;
   /** The runner of the helper scripts, when the caller has one that it wants to use. */
   runner?: PowerShellRunner;
 }
@@ -124,6 +127,7 @@ export function createDoctor(options: DoctorOptions): Doctor {
     newId: options.newId,
     logger: options.logger,
     ...(options.history === undefined ? {} : { history: options.history }),
+    ...(options.trends === undefined ? {} : { trends: options.trends }),
   });
   return {
     service,

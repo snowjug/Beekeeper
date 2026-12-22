@@ -7,9 +7,11 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   copyFileSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -22,11 +24,13 @@ import { ERRORS } from '@shared/hive/doctor/errors';
 import { SERVICES } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { judge } from '@shared/hive/doctor/verify';
+import { withLook } from '@shared/hive/doctor/trends';
 import { createCollectors } from '@main/doctor/collectors';
 import { createFixPorts } from '@main/doctor/fixes';
 import { createLiveSampler } from '@main/doctor/live';
 import { createSampler } from '@main/doctor/monitor';
 import { createProgramPolicy } from '@main/doctor/policy';
+import { createTrendStore } from '@main/doctor/trendStore';
 import { taskScope } from '@main/hive/doctor/proposals';
 import { createDoctorService } from '@main/hive/doctor/service';
 import { defaultExecFile } from '@main/system/exec';
@@ -621,6 +625,50 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     const system = (process.env['SystemDrive'] ?? 'C:').toUpperCase();
     expect(look.systemDrive?.name).toBe(system);
     expect(look.systemDrive?.totalBytes).toBeGreaterThan(GIB);
+  });
+
+  // DO-11: the record of the real figures, written to a real folder of Windows and removed from it. The key is not sealed by Windows here (there is no Electron in this run).
+  it('[DO-11] keeps ten minutes of the real figures of this PC in a folder of its own, reads them back and removes the folder', async () => {
+    const dir = join(tmpdir(), `beekeeper-trends-${randomUUID()}`);
+    const store = createTrendStore({
+      dir,
+      secret: {
+        isEncryptionAvailable: () => true,
+        encryptString: (text) => Buffer.from(text, 'utf8'),
+        decryptString: (sealed) => sealed.toString('utf8'),
+      },
+      enabled: () => true,
+      isPrivate: () => false,
+      days: () => 7,
+      now: Date.now,
+      logger: silentLogger,
+    });
+    try {
+      const sample = createSampler();
+      await sample();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const { cpuPercent, memory, systemDrive } = await sample();
+      const bucket = withLook(
+        null,
+        {
+          cpuPercent,
+          memoryPercent: (memory.usedBytes / memory.totalBytes) * 100,
+          drive: systemDrive,
+        },
+        Date.now(),
+      );
+
+      await store.add(bucket, store.ticket(), () => true);
+
+      expect(store.read()?.buckets).toEqual([bucket]);
+      expect(bucket.cpuLooks).toBe(1);
+      expect(bucket.size).toBeGreaterThan(GIB);
+      expect(readFileSync(join(dir, 'memory.bin'), 'utf8')).not.toContain('memoryHigh');
+      await store.forget();
+      expect(existsSync(dir)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('[UX-14] reads the figures of the health view from the real PC', async () => {
