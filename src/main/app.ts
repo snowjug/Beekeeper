@@ -1435,11 +1435,13 @@ export function bootstrap(mainDir: string): AppContext {
     ) {
       doctorHistory.modeChanged();
     }
-    // A switch of the everyday tools turned, or read-only mode did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, and the windows that are being arranged
-    // or put back are ended (the service looks at the switch and at the mode again at every window, and this is what tells it at once).
+    // A switch of the everyday tools turned, or read-only mode or the permission to use files did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, a
+    // search for copies that may not go on stops reading, and the windows that are being arranged or put back are ended (the service looks at the switch and at the mode again at every window,
+    // and this is what tells it at once).
     if (
       JSON.stringify(next.tools) !== JSON.stringify(previous.tools) ||
-      next.guardian.readOnly !== previous.guardian.readOnly
+      next.guardian.readOnly !== previous.guardian.readOnly ||
+      next.guardian.fileAccess !== previous.guardian.fileAccess
     ) {
       hiveTools.refresh();
     }

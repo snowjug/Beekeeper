@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { leftWords } from '@main/hive/tools/files/changes/present';
+import type { StatusCard } from '@shared/cards';
+import { appliedCard, leftWords } from '@main/hive/tools/files/changes/present';
+import { runContext } from '../../../../commands/helpers';
 import {
   changesWorld,
   DAY,
@@ -149,6 +151,19 @@ describe('a folder that files would be lost to sight in: hidden, or only in the 
       skipped: 1,
     });
     expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\report.pdf`);
+  });
+
+  it('that cannot be made takes no file, which is said to have failed and why, not to have changed', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\photo.png`, KB, NOW - DAY);
+    world.ops.noMkdir.add(world.ops.key(`${DOWNLOADS}\\Documents`));
+    const plan = await planFor(world);
+    const outcome = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(outcome).toMatchObject({ moved: 1, skipped: 0, failed: 1, unmade: 1 });
+    const card = appliedCard(runContext(), outcome, plan.moves.length, 'organize') as StatusCard;
+    expect(card.detail).toContain('1 file could not be moved: its folder could not be made.');
+    expect(card.detail).not.toContain('changed since');
   });
 });
 
