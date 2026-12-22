@@ -153,6 +153,16 @@ describe('the words of an Office file', () => {
     });
   });
 
+  // c-cor 205911 F3: what a comment holds is not part of the document, though it looks like an element.
+  it('take out what a comment of the XML holds', () => {
+    const content =
+      '<office:text><!-- <office:annotation>PRIVATE</office:annotation> --><text:p>Vis<!-- x -->ible.</text:p></office:text>';
+    expect(text(zipOf([{ name: 'content.xml', content }]), 'open-document')).toEqual({
+      ok: true,
+      text: 'Visible.',
+    });
+  });
+
   it('leave what names no character as it was written', () => {
     const body = paragraph('a &#xD800; &#55296; &#65; b');
     const file = zipOf([{ name: 'word/document.xml', content: wordXml(body) }]);

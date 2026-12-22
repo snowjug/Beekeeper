@@ -155,7 +155,7 @@ describe('a meeting', () => {
     expect(ended.speech).toBe('The meeting is over: 1 note and 1 action item.');
     expect(commands(summary)).toEqual([
       expect.stringMatching(
-        /^remind me about action item 1 of the [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}\s[AP]M #1 meeting$/u,
+        /^remind me about action item 1 of the [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}\s[AP]M #1-[0-9a-f]{6} meeting$/u,
       ),
     ]);
     // The button reaches this command, and schedules the exact words for tomorrow at nine.
@@ -175,6 +175,23 @@ describe('a meeting', () => {
     expect((await w.say('end the meeting')).cards.map((card) => status(card).title)).toEqual([
       'No meeting is on',
     ]);
+  });
+
+  // c-adv 202553 F1: a button of a summary is kept with the history, and a restarted Beekeeper must not take it for one of its own meetings.
+  it('sets nothing from the button of a summary that an earlier run made, though a meeting of this run began at the same time', async () => {
+    const before = world();
+    await before.say('start a meeting');
+    await before.say('action item: send the old report');
+    const [button] = commands((await before.say('end the meeting')).cards[0]);
+
+    const restarted = world();
+    await restarted.say('start a meeting');
+    await restarted.say('action item: call the new customer');
+    await restarted.say('end the meeting');
+    expect(status((await restarted.say(button ?? '')).cards[0]).title).toBe(
+      'I no longer have that action item',
+    );
+    expect(restarted.spies.schedule).not.toHaveBeenCalled();
   });
 
   it('keeps the words of an action item that a reminder sentence would lose, such as "daily"', async () => {

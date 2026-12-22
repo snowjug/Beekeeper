@@ -616,14 +616,15 @@ export class WorkflowService {
       const refusal = this.triggerRefusal(id, true);
       if (refusal !== null) return triggerRefused(refusal);
       const departures = this.departures;
+      const stops = this.stops;
       // A stop, a private session or the switch ends the signal of the window, which Windows does not close for it.
       const held = await this.deps.confirmer.hold(async (signal) => {
         const folder = await this.deps.chooseFolder();
         return signal.aborted ? null : folder;
       });
-      if (!held.held || held.value === null || this.departures !== departures) {
-        return triggerRefused('declined');
-      }
+      // A stop can come between the look at the signal and here, where this goes on.
+      const overtaken = this.departures !== departures || this.stops !== stops;
+      if (!held.held || held.value === null || overtaken) return triggerRefused('declined');
       const read = triggerSchema.safeParse({ kind: 'folder', folder: held.value });
       if (!read.success) return triggerRefused('unavailable');
       return await this.setTrigger(id, read.data);
