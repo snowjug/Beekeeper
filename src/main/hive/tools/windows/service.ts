@@ -509,6 +509,11 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         results.push({ app: programName(window.app ?? 'a program'), result: 'blocked' });
         continue;
       }
+      // "This window" that could not be marked when it was noted (Windows refuses a mark, as it refuses a move, to a window of a program that runs as administrator) cannot be told from a new one with its handle.
+      if (request.subject.kind === 'this' && noted?.key.mark === undefined) {
+        results.push({ app: programName(window.app ?? 'a program'), result: 'refused' });
+        continue;
+      }
       // Marked before it is looked at, so that what is planned, moved and written down is this window, and not a new one that is given its handle meanwhile.
       const key = deps.placer.mark({ id: window.id, pid: window.pid });
       marked.add(key);

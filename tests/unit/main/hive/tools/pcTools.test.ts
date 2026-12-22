@@ -321,6 +321,20 @@ describe('the tools of focus mode, the workspaces and the windows', () => {
     expect(world.placer.placed).toEqual([]);
   });
 
+  it.each(['CHROME', 'chrome.exe'])(
+    'arrange one window of a program that is named twice, as "chrome" and as "%s"',
+    async (again) => {
+      const world = pc({ windows: true }, [
+        [call('arrange_windows', { action: 'maximize', programs: ['chrome', again] }, 'a'), done],
+        [text('Done.'), done],
+      ]);
+      world.open(listed('4', 'chrome.exe'));
+      await world.ask();
+      expect(world.placer.placed.map(({ id }) => id)).toEqual(['1']);
+      expect(world.approvals.asked[0]?.prompt.title).toBe('Maximize chrome');
+    },
+  );
+
   it('say that a step did not work when Windows moves no window', async () => {
     const world = pc({ windows: true }, [
       [call('arrange_windows', snapChrome, 'a'), done],
