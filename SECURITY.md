@@ -1037,6 +1037,15 @@ architecture is built around "renderers cannot do anything the main process has 
   your own rights (it is not sandboxed), and it cannot tell which control is a password field, so what keeps a password
   out of a task is the refusal to type anything that looks like one and the rule that password managers are never
   touched.
+- **The program in front.** (VI-12, `ai.agentActiveContext`, off until the user switches it on; `src/main/hive/extras/vision/activeContext.ts`.) Right before the bar is shown, the window that has the keys is read
+  at once (before the bar takes them); unless it is one of Beekeeper's own or off limits (`isOffLimits`: password managers, command lines and the other built-in programs, and the user's "never" rules), its handle,
+  process and program file are noted in memory (no title), used for at most two minutes and replaced at every show. Nothing is noted or told unless the switch, the screen engine, Guardian's `screenAccess` "Always" and no
+  private session hold; a change of the switch, of the screen switch or of Guardian's word, and a private session that begins or ends, drop the note. When a task of the Queen begins (never for a bee or a run of a
+  workflow), the window must still be on the screen with the same handle, process and program, not Beekeeper's own, not off limits as its title is then and, for File Explorer, a folder window (the desktop and the
+  taskbar are the same process). What is told is only the name that a closed list in Beekeeper gives to the program's file (`programName`): no text of the PC reaches the model, so a window or a file cannot put an
+  instruction in it. The name of a file is no proof of a program (one that calls itself `notepad.exe` is told as "Notepad"): it is a hint, and no tool, question or rule depends on it. The hint is added at the end of
+  each turn's request only, after asking again whether it may (with the title that was read when the task began, which the task holds in memory until it ends), never kept in the conversation, and the card of the task
+  says which name was told. The list of visible windows that the check reads holds their titles in memory for that moment. Never run on Windows.
 - **Reading a window.** A task that was allowed to use the screen can read the window in front through Windows UI
   Automation (`read_window`), point at one of its controls (`highlight_control`) and wait for something in it to change
   (`wait_for_change`). What is read is the controls of the window (their names, kinds, places and whether they are on, off,

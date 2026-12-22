@@ -45,7 +45,7 @@ import { Toolbox, type ToolScope } from '../tools/toolbox';
 import { budgetFromSettings } from './budget';
 import { StillTakenOver, TaskManager, type StartResult, type TaskGate } from './manager';
 import type { RollbackRegistry } from '../../guardian/rollback';
-import { PLAN_OPTIONS } from './planner';
+import { PLAN_OPTIONS, type PlanHint } from './planner';
 import { plannerPrompt } from './prompt';
 
 export interface QueenDeps {
@@ -116,6 +116,11 @@ export interface QueenDeps {
    * switch of the settings), and a task whose model was given them is tainted: see `PlanInput.memory`.
    */
   memory?: (request: string) => string | undefined | Promise<string | undefined>;
+  /**
+   * What the model of a task of the Queen is to be told about the PC (VI-12, the program that was in front when the bar was opened, when the user switched that on): see `TaskManagerDeps.hint`. Without it
+   * nothing is told.
+   */
+  hint?: (signal: AbortSignal) => Promise<PlanHint | null>;
   /**
    * The workflows, when they are wired. Without it nothing that a task did is kept for the draft of a workflow and no workflow runs. With it: `enabled` is the switch of the settings (what a task
    * did is kept only while it is on, see `TaskManagerDeps.capture`), `digestOf` is the SHA-256 of the canonical text of a workflow, which a run works out again, and `recording` is asked when
@@ -444,6 +449,7 @@ export function createQueen(deps: QueenDeps): Queen {
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
     ...(deps.memory === undefined ? {} : { memory: deps.memory }),
+    ...(deps.hint === undefined ? {} : { hint: deps.hint }),
     agents,
     ...(deps.activity === undefined ? {} : { activity: deps.activity }),
     ...(deps.workflows === undefined

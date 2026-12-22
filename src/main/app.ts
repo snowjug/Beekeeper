@@ -18,6 +18,7 @@ import {
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
+import { isOffLimits } from '@shared/guardian/policy';
 import { changedBees } from '@shared/hive/agents/custom';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
@@ -81,6 +82,7 @@ import { browserMemoryOf } from './hive/extras/learned/browser';
 import { createLearned } from './hive/extras/learned/compose';
 import { holdQuit, storeAtQuit } from './hive/extras/quit';
 import { kindThrough, withFolderCounting } from './hive/extras/usage/files';
+import { createActiveContext } from './hive/extras/vision/activeContext';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
@@ -139,6 +141,7 @@ import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
 import { createElectronMonitors } from './system/monitors.electron';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
+import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyWindowProbe } from './system/windowProbe';
@@ -282,6 +285,8 @@ export function bootstrap(mainDir: string): AppContext {
   });
   // The window in front is noted right before the bar is shown, for "this window" (the everyday tools set this once they are made, below).
   let noteForeground: () => void = () => undefined;
+  // And for what may be told to the Queen of the program that was in front (VI-12), set once it is made, below.
+  let noteProgram: () => void = () => undefined;
   // Where focus mode stands and the way to end it, for the tray (the everyday tools set these once they are made, below).
   let focusNow: () => FocusView = () => ({ active: false });
   let endFocus: () => void = () => undefined;
@@ -289,7 +294,10 @@ export function bootstrap(mainDir: string): AppContext {
     windows,
     logger,
     hideOnBlur: !e2e,
-    beforeShow: () => noteForeground(),
+    beforeShow: () => {
+      noteForeground();
+      noteProgram();
+    },
   });
   const edgeGlow = new EdgeGlowController(windows);
 
@@ -1030,6 +1038,30 @@ export function bootstrap(mainDir: string): AppContext {
   // A history that was left on in an earlier session starts looking again with the program.
   hiveTools.refresh();
   services.tools = hiveTools.services;
+  // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
+  const queenWindows = createLazyWindowProbe({
+    selfPid: process.pid,
+    ownImages: () => [process.execPath, engines.imagePath()],
+  });
+  // The program that was in front when the bar was opened, told to the Queen for a task when the user switched it on (VI-12): only its name from a fixed list, only while Guardian always allows the
+  // screen and no private session is on, and never for a window that Guardian never looks at.
+  const activeContext = createActiveContext({
+    enabled: () => settings.get().ai.agentActiveContext,
+    screenOn: () => settings.get().ai.driveEnabled && engines.status().state === 'ready',
+    screenAlways: () => settings.get().guardian.screenAccess === 'allow',
+    isPrivate: () => privateSession.isOn(),
+    mayLookAt: (window) =>
+      !isOffLimits(settings.get().guardian, {
+        app: window.app ?? undefined,
+        title: window.title,
+        titleCut: window.titleCut,
+      }),
+    programName,
+    probe: queenWindows,
+    now: () => Date.now(),
+  });
+  noteProgram = () => activeContext.note();
+  privateSession.onChange(() => activeContext.modeChanged());
   queen = createQueen({
     guardian,
     chat,
@@ -1047,10 +1079,7 @@ export function bootstrap(mainDir: string): AppContext {
       desktop: screenEngine,
       // Which window is where, as Windows tells it: a step is asked about as the window it lands in, and Beekeeper's own
       // windows and those of the screen engine are never worked. Where it cannot tell, nothing is done on the screen.
-      windows: createLazyWindowProbe({
-        selfPid: process.pid,
-        ownImages: () => [process.execPath, engines.imagePath()],
-      }),
+      windows: queenWindows,
       // The words on a picture of the screen, read on this PC: their text for the model, and where each of them is, by
       // which a step is judged besides what the model says it does.
       screenText: createScreenText(ocr),
@@ -1073,6 +1102,8 @@ export function bootstrap(mainDir: string): AppContext {
     // holds nothing that matches, gives none), and only to a model on this PC: the chat runner gives them to a provider in the cloud only when
     // it is told that it may.
     memory: (request) => memory.forPlanner(request),
+    // The program that was in front when the bar was opened, for a task of hers (VI-12, off until the user switches it on).
+    hint: (signal) => activeContext.acquire(signal),
     // What a task did is kept for a draft of a workflow only while workflows are on, and a run of a workflow starts through her one slot and is put in the history.
     workflows: workflows.forQueen,
     // What each task that is over is recorded as (the numbers of how it went), when the history allows it.
@@ -1173,6 +1204,14 @@ export function bootstrap(mainDir: string): AppContext {
     }
     // The switch of the pointing out in the bar (ME-14): what was offered is not what the user turned on, or off.
     if (next.memory.suggestions !== previous.memory.suggestions) learned.suggest.switched();
+    // What may be told of the program that was in front (VI-12) changed: what was noted before is not told, also after a switch that was turned off and on again.
+    if (
+      next.ai.agentActiveContext !== previous.ai.agentActiveContext ||
+      next.ai.driveEnabled !== previous.ai.driveEnabled ||
+      next.guardian.screenAccess !== previous.guardian.screenAccess
+    ) {
+      activeContext.modeChanged();
+    }
     // The same for the workflows. The switch that lets them run, or keep a task, closes the window that is open and takes back what waits; the switch of the history of the runs is told to the history alone, for it
     // changes nothing of what may be run or kept (a task that finished well stays to be kept, and a keep that is being asked about goes on).
     if (next.workflows.enabled !== previous.workflows.enabled) {

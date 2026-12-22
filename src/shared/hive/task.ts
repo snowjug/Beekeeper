@@ -116,6 +116,11 @@ export interface TaskView {
   /** The task has looked at the screen and is working it: the card says so for as long as the task goes on. */
   usingScreen?: boolean;
   /**
+   * The name of the program that was in front when the bar was opened, as it was told to the model of this task (VI-12, off until the user switches it on): from a fixed list, never a title or a word
+   * of a window. It is there from the moment that a provider was asked with it, so that the card says what was told.
+   */
+  told?: string;
+  /**
    * The task can be kept as a workflow: workflows were on when it was admitted, it went well, and it is not private. The card then has a button for it, which asks the main process (the card
    * is named, and nothing else is sent): the draft is made there and the user is asked in a window of Windows. It says that a record of the task is kept, not that a draft can be made.
    */

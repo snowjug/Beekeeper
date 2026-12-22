@@ -29,6 +29,11 @@ export const aiAgentShape = {
    * downloaded first. Off until the user says so; every look and every step still goes through Guardian.
    */
   driveEnabled: z.boolean().default(false),
+  /**
+   * The model that plans a task is told which program was in front when the bar was opened (VI-12): its name from a list of common programs, such as "Notepad", and never a title or a word of a
+   * window. It needs `driveEnabled` and Guardian's "Your screen" set to Always, and nothing is told in a private session. Off until the user says so; it goes to whichever model plans the task.
+   */
+  agentActiveContext: z.boolean().default(false),
   agentMaxSteps: z
     .number()
     .int()
