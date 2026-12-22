@@ -68,6 +68,7 @@ import { createGuardianCore } from './guardian';
 import { registerGuardianHandlers } from './guardian/handlers';
 import { createApprovalPresenter, declineWhenBarHides } from './guardian/approvalPresenter';
 import { createConfirmationApprovals } from './guardian/approvals';
+import { createWriteApproval } from './workflows/writeApproval';
 import { Guardian } from './guardian/gate';
 import { hideSensitive } from './guardian/mask';
 import { wirePrivateSession } from './guardian/privateEffects';
@@ -951,6 +952,15 @@ export function bootstrap(mainDir: string): AppContext {
         assistant,
         send: (card) => windows.send('assistant', 'guardian:approval', { card }),
       }),
+      // A step that writes lines (a file of the project) is confirmed in a window of Windows, over the bar.
+      native: createWriteApproval({
+        confirm: (pages) => workflows.confirm(pages, 'assistant'),
+        abort: () => workflows.abortConfirm(),
+        present: () => {
+          if (!assistant.isVisible()) assistant.show({ listen: false, source: 'api' });
+          assistant.setPinned(true);
+        },
+      }),
     }),
     privateMode: () => privateSession.isOn(),
     protectedPaths: () => protectedRoots,
@@ -1476,7 +1486,7 @@ export function bootstrap(mainDir: string): AppContext {
     store: pluginStore,
     folder: pluginsFolder,
     enabled: () => settings.get().ai.agentPlugins,
-    confirm: workflows.confirmInSettings,
+    confirm: (pages) => workflows.confirm(pages, 'settings'),
     saved: () => pluginPins.flush(),
     openFolder: async () => {
       await mkdir(pluginsFolder, { recursive: true });

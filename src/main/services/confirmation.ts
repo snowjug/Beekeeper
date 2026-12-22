@@ -161,7 +161,6 @@ export class ConfirmationServiceImpl implements ConfirmationService {
       danger: request.danger,
     };
     if (request.detail !== undefined) card.detail = request.detail;
-    if (request.preview !== undefined) card.preview = request.preview;
     const countdownMs = this.countdownMs(request);
     if (countdownMs > 0) card.countdownSeconds = countdownMs / 1000;
     return card;
