@@ -201,7 +201,8 @@ architecture is built around "renderers cannot do anything the main process has 
   in Settings > Workflows; there too **Delete** and **Delete all…** delete what was kept, **Repair…** and **Start again…** deal with a file that has records that could not be read or
   is damaged, and the history of the runs is listed with **Delete history…** and, for a file that is damaged, **Start the history again…**. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
   window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory` and `workflows:startFreshHistory`, the
-  assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, and each of the nine
+  assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
+  `workflows:import` are the settings window's too and are told of below, and each of the eleven
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
@@ -241,6 +242,22 @@ architecture is built around "renderers cannot do anything the main process has 
   note that holds a secret is a secret in a file that anyone who can read your profile can read; a stop ends the run and closes the window, and cannot undo a call that
   Windows already took; "my browser" is the browser that Beekeeper remembers when the step runs, and the review says so; and a page that was taken over could send
   what it reads (the summaries) out through `app:openExternal` or `app:log` as it could any text that it shows.
+- **A workflow goes to a file and comes from one only in windows of Windows in which the user names the file, and a file is never trusted.** `workflows:export` takes
+  the id of a workflow and `workflows:import` takes nothing, and both are the settings window's: no page names a path, sends the text of a file or learns where a file is or
+  what is in it (the answer is a word of a closed list). The save window and the open window are the operating system's (`dialog.showSaveDialog`, which asks before it
+  replaces a file, and `dialog.showOpenDialog`, over the window that asked), held under the one slot of the workflows, so that no window of confirmation is opened while one is waited for. A stop, a private
+  session or the switch turned off ends the signal of the one that is open (Electron cannot close a window of this kind, so Windows keeps it on the screen), and the path that is chosen in it after that is not used,
+  and the file is neither read nor written. What is
+  written is the canonical text that the main process makes from its one frozen copy of the workflow, and nothing else, to a file of its own beside the path that the user chose that is then put in place by a rename,
+  so that a write that fails leaves the file that the user agreed to replace as it was; it is allowed in a private session, which keeps nothing in Beekeeper's own folders and writes only what the user names. What is read is a regular file of at most 256 KB, read
+  as far as that and no further, under the same slot (a stop that comes while it is read ends the import before the window of confirmation), as strict UTF-8 (a byte order mark is dropped); it is parsed as a workflow is (no field that is not allowed at any level, no `source` of its own,
+  every text and the whole bounded, no hidden or direction-changing character, a digest that is the SHA-256 of what it holds when it has one), and the answer for a file that is not
+  one says nothing of what it held. A workflow that comes of it is `imported`: its steps pass the same allow-list of tools and the same review as any, and, because nothing vouches for
+  what a file says of itself (`derived`), **every text and number that a step is given is listed in a window of Windows as a value that is in the file and not from the user's words**, with the
+  name that it has (a value that the file leaves to be asked for when the workflow runs is shown as a stand-in, and the window says so); it is kept only when the user presses the button in every page of that window, only if nothing changed meanwhile (the mode and the generation of the store are
+  compared after the window), it is never offered on a schedule, and it runs only when the user presses Run and confirms the review of the run again. The digest is a check against
+  damage and signs nothing: a file that anyone made with a digest that fits is not for that reason trusted. What is limited: an exported file is plain text that holds the words of
+  the workflow (a note that holds a secret is a secret in that file, which Beekeeper does not track after it is written), and the digest cannot tell who wrote a file.
 - **A document of the program (the settings, the notes, the history, the timers) is never left cut off, and what the user kept is not taken for a bad file.**
   Every write is made whole to a file of its own and put in place by a rename that is tried again while Windows or an antivirus has the old file open. The
   write at the end of the program is a file of its own as well (`<file>.exit.tmp`): a disk that fills up leaves the file that was there, and an older save that is
