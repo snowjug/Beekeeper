@@ -18,6 +18,7 @@ import { describeFallback, type RunEvent } from '../../ai/fallback';
 import type { RunHooks, RunOptions } from '../../ai/chatRunner';
 import type { GuardTask } from '../../guardian/gate';
 import { forTheName } from '../../guardian/record';
+import { ASK_USER } from '../tools/askUser';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
 import { scopeOf, type Toolbox } from '../tools/toolbox';
 import type { Forget } from '../tools/types';
@@ -374,6 +375,10 @@ export async function runPlan(
   if (input.briefing !== undefined && input.handedOn !== undefined) {
     forgettable.add(2, input.handedOn.forget, input.handedOn.instead);
   }
+  // The names that a call keeps when it is cleared: those of the tools that there are.
+  const isTool = (name: string): boolean =>
+    (deps.own !== undefined && Object.hasOwn(deps.own, name)) ||
+    deps.toolbox.registered().includes(name);
   const seenIds = new Set<string>();
   const failedCalls = new Map<string, { count: number; outcome: StepOutcome }>();
   let steps = 0;
@@ -517,13 +522,13 @@ export async function runPlan(
     // What any model of the request was given is behind what every model of it is told from then on (an answer, a note, a result that was handed on).
     const behind = derived ?? task.tree.memoryBlock ?? undefined;
     // What is not kept for long and is due is taken out before the model is asked, whatever was done in the meantime (a wait for the user, a pause).
-    forgettable.apply(messages);
+    forgettable.apply(messages, isTool);
     // And again before each provider that the request is tried on: the first may fail after the time is up, or after the doctor is switched off.
     const refresh =
       forgettable.carried() === undefined
         ? undefined
         : (): readonly ChatMessage[] => {
-            forgettable.apply(messages);
+            forgettable.apply(messages, isTool);
             return [...messages];
           };
     let turn: Turn;
@@ -788,8 +793,10 @@ export async function runPlan(
       emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
       if (['failed', 'refused', 'denied', 'declined'].includes(outcome.status)) growCareful();
       messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
-      if (outcome.forget !== undefined) {
-        forgettable.add(messages.length - 1, outcome.forget, forgottenWords(outcome.status));
+      // What a later step says may repeat what an earlier one found (a sum of its figures, a tool that the model made up): it expires with it. What the user answered is theirs.
+      const lasts = outcome.forget ?? (call.name === ASK_USER ? undefined : forgettable.carried());
+      if (lasts !== undefined) {
+        forgettable.add(messages.length - 1, lasts, forgottenWords(outcome.status));
       }
       shown.push(...(outcome.pictures ?? []));
       // A picture of the screen that a step brings is of the screen as it is after the step.
