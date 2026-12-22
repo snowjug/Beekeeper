@@ -20,8 +20,8 @@ All notable changes to Beekeeper are documented here. The format follows
   the latest, when the bar goes, the screen locks, on the emergency stop, a private session or a change of the settings, and the ordinary turn-by-turn conversation is offered when it cannot start. It stays off while
   "Keep questions on this PC" or a monthly spending limit is set for a cloud service. Tested against fakes of the service, the microphone, the player and the detector; never run against a real service or heard on a
   real PC: see LV-02 in `docs/WINDOWS-VERIFICATION.md`.
-- **Your own screenshots can black out sensitive programs (GU-06).** With **Black out sensitive programs** in Settings > Guardian (off), screenshots, Capture Studio and Circle to Search paint over what is seen of
-  the windows of password managers, terminals and programs you set to never, and take no picture when Windows cannot say which windows are open. Never run on Windows.
+- **Your own screenshots can black out sensitive programs (GU-06).** With **Black out sensitive programs** in Settings > Guardian (off), screenshots, Capture Studio and Circle to Search paint over the windows of
+  password managers, terminals and programs you set to never, whole (also where another window lies over one), and take no picture when Windows cannot say which windows are open. Never run on Windows.
 - **Passwords and card numbers are painted over on the pictures a task takes (GU-07).** With **Hide passwords and card numbers from tasks** on, every word of a line of a screen picture in which one was read is blacked
   out before the picture goes to a model; a picture that cannot be checked is not sent, and nothing is clicked on it. The Guardian Bee is no longer told such values either. What the reading misses or misreads stays; a
   picture that you circle and ask about is not changed. Never run on Windows.
@@ -33,6 +33,11 @@ All notable changes to Beekeeper are documented here. The format follows
   read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
   internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
   Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+- **Summaries of documents (TO-13, off by default).** Settings > Tools, **Summarize documents**: "summarize budget.docx", "give me a summary of the report in my downloads", "tl;dr notes.md", or after a search "summarize 2".
+  The bar finds the document by name in your Documents, Desktop, Downloads and Pictures folders (several fits are offered to choose from), reads Word, PowerPoint, OpenDocument, web page and text files, hides the
+  passwords, card numbers, keys and ID numbers it can tell, and asks a model on this PC with no tools to use. A model in the cloud is given the words only with **Let a cloud model read what you ask about** on (off),
+  "Keep questions on this PC" off, and your yes to a question that names the document, the model and how much; a list of passwords never goes there. The summary's links cannot be opened, it is not copied by "copy
+  that" and not kept in the history. PDF and Excel files are not read yet, and tasks cannot use it. Unit-tested against fakes; never run on Windows.
 - **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
   duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
   the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for
@@ -44,6 +49,15 @@ All notable changes to Beekeeper are documented here. The format follows
   had the keys, and the model that plans a task is told its name from a short list of common programs ("Notepad", "Google Chrome", "File Explorer"), never a window's title or anything in it. It needs **Let tasks use
   the screen** on, Guardian's **Your screen** set to Always and no private session; a command line, a password manager, the desktop, the taskbar, a program that Beekeeper does not know and a window that a Guardian
   rule says never are not named. The card of the task says what was told. Unit-tested, never run on Windows.
+- **A voice command for a workflow (Settings > Workflows, LE-06).** **Add a voice command…** on the row of a workflow gives it words of your own, such as `begin the morning routine`. Said or typed to the bar, they open
+  the window of its steps, exactly as **Run** does, and only **Run workflow** in it starts it: the words run nothing by themselves. They are two words or more, not a command, a stop or a request to the memory of
+  Beekeeper's own, and no other workflow's; they are read only when no command matches what was said, never from the text of a screen, and not while workflows are off. They are kept apart from the workflows, so
+  that a file that is brought in cannot give itself one, and are deleted with their workflow. A workflow whose values have no default is run from the settings. Unit-tested with fake windows, never heard or run on
+  Windows: see LE-06 in `docs/WINDOWS-VERIFICATION.md`.
+- **A workflow from your words (Settings > Workflows, LE-05).** Write what a new workflow should do, such as `open Notepad, then set the volume to 20`, and press **Draft it…**: a model turns it into steps, which you
+  see, with what you wrote, in a window of Windows, with the values that it chose marked, and they are kept only if you say yes there. Nothing is run while it is drafted, and Esc or **Stop** ends the request. The
+  model is sent your words and the tools that a workflow can use, and nothing else of yours. Unit-tested with a fake model, never run with a real one or on Windows: see LE-05 in `docs/WINDOWS-VERIFICATION.md`.
+
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
   never splits a conversation; a filter shows only what was typed, said, or made with the circle. A request, or all the requests of a conversation (it asks first, and says how many are hidden by the search or the filter), can
@@ -488,6 +502,10 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 - **The PC doctor can remember what keeps coming back (DO-16).** With **Remember what the doctor finds** (Settings > Doctor, off until you turn it on), Beekeeper notes on this PC, sealed for your Windows
   account, which kinds of problem your checks found and on which days, and a later check says when the same kind was found on another day. What is said of it goes to the planning model with the check's
   findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor can look at what runs in the background (DO-07).** When you ask (`what is running in the background`, `is something odd running`), a tenth tool, `check_background`, lists the programs without a
+  window that use the most, says which of them load the PC, and which run from a Temp folder or your Downloads folder and whether their file has a signature inside it (a warning only for none; a signature proves
+  nothing either way). No path is read into what is told, nothing is ended or scanned. See DO-07 in `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7 that is not Windows, and by an automatic
+  check of `npm run verify:windows` that has not yet run.
 - **The PC doctor can tell you when something needs attention (DO-17).** With **Tell me when something needs attention** (Settings > Doctor, off until you turn it on), Beekeeper looks once a minute at how busy the
   processor is, the memory in use and the room on the drive of Windows, and shows a silent notice when one of them has been at the level of a problem for a few minutes: at most one a day and one of each kind a week,
   never in a private session, under Guardian's Never, on a locked screen or during a focus session. No helper, no program name, no model, nothing sent; only when the notices were shown is kept, sealed. See DO-17 in
@@ -780,6 +798,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 - **A program you set to Never touch is left alone by what a task had already begun.** A task's focus mode went on minimizing a program, and a task's arrangement went on to it, when you set it to Never touch after you had allowed
   the task. Both now look at your rules for apps again at every window, right before changing it, and the card says which program it left alone. Your own commands are not held to these rules, as before. Never run on Windows.
+- **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
+  a task that reads a window got every box as a plain pane named by its text, a password box's included. The helper loads them now, and takes an edit box that it cannot tell from one for a secret. Found by the tests on
+  real Windows.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had

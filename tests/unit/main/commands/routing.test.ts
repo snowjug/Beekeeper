@@ -240,6 +240,15 @@ const PHRASES: Record<string, readonly string[]> = {
     'clean up duplicate music',
     'get rid of the duplicate files in my downloads folder',
   ],
+  // One document, summarized: tried in tests/unit/main/commands/tools/summarizeDocument.test.ts.
+  'summarize-document': [
+    'summarize budget.docx',
+    'give me a summary of the report in my downloads',
+    'tl;dr notes.md',
+    'sum up the budget document',
+    'summarise the file called meeting notes',
+    'find the summary of plan.pptx',
+  ],
   'undo-file-changes': [
     'undo the file sorting',
     'undo the last file changes',

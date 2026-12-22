@@ -286,6 +286,7 @@ export function wantsDoctor(text: string): boolean {
     startupTroubleOf(flat) ||
     servicesTroubleOf(flat) ||
     crashTroubleOf(flat) ||
+    backgroundAskOf(flat) ||
     reportAskOf(flat)
   );
 }
@@ -464,6 +465,27 @@ export function wantsCrashes(text: string): boolean {
 function crashTroubleOf(flat: string): boolean {
   if (ANOTHER_DEVICE.test(flat)) return false;
   return CRASH_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/** A request about what runs in the background (DO-07): which programs run without a window, or whether something odd is running. */
+const BACKGROUND_ASKS: readonly RegExp[] = [
+  // "what is running in the background", "which programs are running in the background", "what's going on in the background".
+  /\b(?:what(?:'s| is| are)?|which|show me|list|any) (?:(?:programs?|apps?|applications?|processes|tasks|things?|stuff|else) )?(?:(?:is|are) )?(?:running|going on) in the background\b/,
+  /\b(?:show|list|check|what are) (?:me )?(?:(?:my|the|all) )?background (?:processes|programs|apps|tasks)\b/,
+  /\bbackground (?:processes|programs|apps|tasks) (?:are )?(?:using|slowing|eating|taking)\b/,
+  // "is something odd running", "is anything suspicious running on my pc".
+  /\b(?:something|anything) (?:odd|weird|strange|suspicious|unusual|fishy|dodgy) (?:is )?running\b/,
+  /\bis (?:there )?(?:something|anything) (?:running|going on) (?:in the background|on (?:my|this) (?:pc|computer|laptop))\b/,
+];
+
+export function wantsBackground(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && backgroundAskOf(asked.flat);
+}
+
+function backgroundAskOf(flat: string): boolean {
+  if (ANOTHER_DEVICE.test(flat)) return false;
+  return BACKGROUND_ASKS.some((pattern) => pattern.test(flat));
 }
 
 /** A request to save what the doctor found (DO-15): "save a diagnostic report", "write a report of what you found". */

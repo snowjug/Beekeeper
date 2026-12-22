@@ -83,6 +83,8 @@ import { fileChangesAudit } from './hive/tools/files/changes/auditNotes';
 import { emptyJournal, parseJournalFile } from './hive/tools/files/changes/journal';
 import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
+import { summaryAudit } from './hive/tools/files/summaries/auditNotes';
+import { createSummaryModels } from './hive/tools/files/summaries/models';
 import { createDoctor } from './doctor';
 import { registerDoctorHandlers } from './doctor/handlers';
 import { createHistoryStore } from './doctor/historyStore';
@@ -176,10 +178,12 @@ import { WakeWordController } from './wake/controller';
 import { AssistantController, displayUnderCursor } from './windows/assistantController';
 import { EdgeGlowController } from './windows/edgeGlow';
 import { WindowManager } from './windows/manager';
-import { MicrophoneGrants, revokeMicrophone } from './windows/microphone';
+import { MicrophoneGrants, recordsSound, revokeMicrophone } from './windows/microphone';
 import { createWorkflows } from './workflows/compose';
 import { createElectronConfirm } from './workflows/electronConfirm';
 import { createElectronTransferPorts } from './workflows/electronFiles';
+import { PHRASE_REFUSED_WORDS, phraseResult } from './workflows/phraseCard';
+import { emptyPhraseFile, PhraseFileSchema, type PhraseFile } from './workflows/phrases';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -300,16 +304,17 @@ export function bootstrap(mainDir: string): AppContext {
     captures,
     logger,
   });
-  // Who was given the microphone, so that it can be taken back from them (GU-01).
+  const windows = new WindowManager({ paths, logger, dev, devOrigin });
+  // The permissions of every page, before any window is made. Who was given the microphone is kept, so that it can be taken back from them (GU-01).
   const microphoneGrants = new MicrophoneGrants();
   installSecurity({
     dev,
     devOrigin,
     logger,
     microphoneAllowed: () => settings.get().voice.microphoneAllowed,
+    mayRecord: (contents) => recordsSound(windows.roleOf(contents)),
     microphoneGranted: (contentsId) => microphoneGrants.add(contentsId),
   });
-  const windows = new WindowManager({ paths, logger, dev, devOrigin });
   // How the interface looks (the scheme and the accent): told to the windows that are open when it changes, and to the ones that start by `app:info` (UX-17).
   const appearance = wireAppearance({ settings, theme: nativeTheme, windows });
   // A window opened after the worker reported must still learn the wake-word status.
@@ -518,11 +523,33 @@ export function bootstrap(mainDir: string): AppContext {
   // The workflows (steps that the user kept from a task, which run only when they confirm every step in a window of Windows): off until the user turns them on, kept in a folder of their own. They are made in
   // stages, because the service needs the Queen: what she is given is made here, the service is made over her below, and the channels are answered last. A private session begins and ends, and a switch turns,
   // without anything else seeing it between two looks, so every start and end of one and every change of a switch is told to them (below, and in `settings.onChange`).
+  // The phrases that the user gave to workflows (LE-06): their own words, in a file of their own, which a workflow file that is brought in cannot write.
+  const phrasesStore = new JsonStore<PhraseFile>({
+    filePath: join(paths.userData, 'workflow-phrases.json'),
+    defaults: emptyPhraseFile,
+    parse: (raw) => PhraseFileSchema.parse(raw),
+    logger,
+  });
   const workflows = createWorkflows({
     dir: join(paths.userData, 'workflows'),
     enabled: () => settings.get().workflows.enabled,
     history: () => settings.get().workflows.history,
     isPrivate: () => privateSession.isOn(),
+    phrases: phrasesStore,
+    // The assistant is made further down: it is asked when a phrase is given.
+    reads: (words) => assistantService.readsAsRequest(words),
+    // The model that drafts a workflow from what the user wrote (LE-05) is made further down too.
+    model: {
+      isAvailable: (options) => chat.isAvailable(options),
+      run: (request, signal, options, hooks) => chat.run(request, signal, options, hooks),
+    },
+    notice: (reason) => {
+      notifier.notify({
+        title: 'The workflow was not run',
+        body: PHRASE_REFUSED_WORDS[reason],
+        kind: 'essential',
+      });
+    },
     changed: (view) => windows.send('settings', 'workflows:changed', view),
     confirm: createElectronConfirm((owner) => windows.get(owner)),
     transfer: createElectronTransferPorts(() => windows.get('settings')),
@@ -677,6 +704,14 @@ export function bootstrap(mainDir: string): AppContext {
     },
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,
+    // The phrase of a workflow asks for it to be run: the window of its steps is what starts it (LE-06).
+    workflowPhrase: (said) => {
+      const ask = workflows.askByPhrase(said);
+      if (ask === null) return null;
+      // The window that opens takes the focus from the bar, which must stay up under it: it is pinned now, before the loss of focus is told, and not only when the card of the answer gets to it.
+      if (ask.refusal === null) assistant.setPinned(true);
+      return phraseResult(ask, { id: randomUUID(), createdAt: Date.now() });
+    },
     // What a stop could not undo (a picture that is still on the disk) is told in a notice when Esc has closed the bar.
     notify: ({ title, body }) => {
       notifier.notify({ title, body, kind: 'essential' });
@@ -1135,16 +1170,17 @@ export function bootstrap(mainDir: string): AppContext {
   // Maximizing, minimizing or restoring a window (or putting one back) makes Windows give that window the focus, and the bar hides when it loses it: the placer asks the bar to hold its hiding back while it does that.
   const windowPlacer = createLazyWindowPlacer({ holdBar: () => assistant.holdBlur() });
   void windowPlacer.warm();
+  const fileOps = createDiskFileOps({
+    fs: diskFs,
+    flags: createLazyFileFlagsPort(),
+    move: createLazyNoReplaceMove(),
+    drives,
+  });
   const hiveTools = createHiveTools({
     files: filePort,
     settings: () => settings.get(),
     changes: {
-      ops: createDiskFileOps({
-        fs: diskFs,
-        flags: createLazyFileFlagsPort(),
-        move: createLazyNoReplaceMove(),
-        drives,
-      }),
+      ops: fileOps,
       protectedPaths: () => protectedRoots,
       storage: fileChanges,
       isPrivate: () => privateSession.isOn(),
@@ -1217,6 +1253,21 @@ export function bootstrap(mainDir: string): AppContext {
     // Focus mode (Settings > Tools, off until the user turns it on): a time that ends by itself, during which the notices that arrive by themselves are held back by the notifier, and the windows of the programs
     // that were named are kept minimized (through the arranging of windows above). It keeps nothing on the disk.
     focus: { notifier, isPrivate: () => privateSession.isOn(), logger },
+    // Summarizing a document (Settings > Tools, off until the user turns it on): the file is read as the project files are, and its words go to one model, the one that the routing chooses, on this PC
+    // unless the cloud was allowed and asked about. The log of Guardian says that it happened, never which file.
+    summaries: {
+      disk: createNodeProjectDisk(createLazyFileFlagsPort()),
+      protectedPaths: () => protectedRoots,
+      isLocal: (path) => fileOps.isLocal(path),
+      models: createSummaryModels({ chat }),
+      isPrivate: () => privateSession.isOn(),
+      nonce: () => randomBytes(8).toString('hex'),
+      audit: summaryAudit({
+        append: (record) => guardianCore.audit().append(record),
+        isPrivate: () => privateSession.isOn(),
+        logger,
+      }),
+    },
   });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();
@@ -1425,7 +1476,14 @@ export function bootstrap(mainDir: string): AppContext {
     // listener gives up a capture and goes on with what it says; the wake word is looked at with every change of the voice settings, below.)
     if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) {
       features?.dictation.cancel('mic-off');
-      revokeMicrophone({ windows, grants: microphoneGrants, assistant, openers });
+      revokeMicrophone({
+        windows,
+        grants: microphoneGrants,
+        assistant,
+        openers,
+        settings,
+        notSaved: NOT_SAVED,
+      });
     }
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
@@ -1582,6 +1640,7 @@ export function bootstrap(mainDir: string): AppContext {
     timersStore.flushSync();
     usageStore.flushSync();
     usageLeftover.flushSync();
+    phrasesStore.flushSync();
     workspacesFile.flushSync();
     pluginPins.flushSync();
   };

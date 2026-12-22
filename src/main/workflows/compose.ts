@@ -12,20 +12,24 @@
 import { createHash } from 'node:crypto';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { workflowDigest, type Sha256 } from '@shared/hive/workflow';
-import type { WorkflowsView } from '@shared/hive/workflowPage';
+import type { WorkflowRunRefusal, WorkflowsView } from '@shared/hive/workflowPage';
+import { isWorkflowTool, WORKFLOW_TOOLS } from '@shared/hive/workflowReview';
 import type { Logger } from '@shared/logger';
 import type { Queen, QueenDeps } from '../hive/queen/queen';
+import { ONE_TIME_TOOLS } from '../hive/workflows/collect';
 import { toolboxDescriber } from '../hive/workflows/describe';
 import { WorkflowApprovals } from '../hive/workflows/approvals';
 import type { IpcRouter } from '../ipc/router';
 import { Confirmer, type ConfirmPort } from './confirmer';
 import { createDiskWorkflowFiles, pauseSync } from './diskFiles';
+import type { DraftModel } from './draft';
 import { WorkflowFile } from './file';
 import { registerWorkflowHandlers } from './handlers';
 import { WorkflowHistory } from './history';
 import { HistoryFile } from './historyFile';
+import { WorkflowPhrases, type PhraseDocument } from './phrases';
 import type { WorkflowFiles } from './ports';
-import { WorkflowService } from './service';
+import { WorkflowService, type WorkflowAsk } from './service';
 import { WorkflowStore } from './store';
 import { WorkflowTransfer, type TransferPorts } from './transfer';
 
@@ -38,6 +42,14 @@ export interface WorkflowsDeps {
   history: () => boolean;
   /** A private session is on. */
   isPrivate: () => boolean;
+  /** The file of the phrases that the user gave to workflows (LE-06): a `JsonStore<PhraseFile>` is one. */
+  phrases: PhraseDocument;
+  /** Whether Beekeeper reads these words as something of its own, so that they cannot be the phrase of a workflow. */
+  reads: (words: string) => boolean;
+  /** The model that drafts a workflow from what the user wrote (LE-05): the chat runner, or a fake. */
+  model: DraftModel;
+  /** A run that a phrase asked for was refused after its window was open, for a reason that the user did not choose. */
+  notice: (reason: WorkflowRunRefusal) => void;
   /** The page of the settings is told that the workflows changed, with the view as it stands. What this does or throws is of no concern to the change. */
   changed: (view: WorkflowsView) => void;
   /** The native window in which the user confirms (Electron's message box, or a fake). */
@@ -91,6 +103,8 @@ export interface Workflows {
   stopped: () => number;
   /** Whether a window of the workflows is open now, or what a run changed is being put back, which a stop would end: the assistant does not give "forget that" to the memory while one is. It needs no `attach`. */
   stoppable: () => boolean;
+  /** What was said or typed is the phrase of a workflow (LE-06): its window is opened, and what that came to is told. Null when the words are no phrase, and until `attach`. */
+  askByPhrase: (said: string) => WorkflowAsk | null;
 }
 
 const sha256Of: Sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
@@ -165,11 +179,25 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         },
         describe,
         schemaOf: (tool) => queen.toolbox.get(tool)?.args,
+        model: deps.model,
+        // The tools that a workflow may hold, and that are on: a draft is offered no other. An alarm or a reminder is for one moment, and what a step only looks up (a sum, the time) a run does not show.
+        draftTools: () =>
+          queen.toolbox
+            .definitions()
+            .filter(
+              (tool) =>
+                isWorkflowTool(tool.name) &&
+                WORKFLOW_TOOLS[tool.name] !== 'observe' &&
+                !ONE_TIME_TOOLS.has(tool.name),
+            ),
         confirmer,
         changed: publish,
         reveal: deps.reveal,
         enabled: deps.enabled,
         isPrivate: deps.isPrivate,
+        phrases: new WorkflowPhrases(deps.phrases),
+        reads: deps.reads,
+        notice: deps.notice,
         logger: deps.logger,
       });
       transfer = new WorkflowTransfer({
@@ -201,6 +229,8 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
     },
     undoChanged: publish,
     stopped: () => service?.stopped() ?? 0,
-    stoppable: () => confirmer.busy || (service?.puttingBack() ?? false),
+    stoppable: () =>
+      confirmer.busy || (service?.puttingBack() ?? false) || (service?.isDrafting() ?? false),
+    askByPhrase: (said) => service?.askByPhrase(said) ?? null,
   };
 }

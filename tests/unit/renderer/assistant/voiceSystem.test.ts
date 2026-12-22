@@ -6057,7 +6057,8 @@ describe('the voice system: the answer to the question of a task', () => {
   });
 });
 
-describe('the voice system: every walk through it', () => {
+describe('the voice system: every walk through it', { timeout: 120_000 }, () => {
+  // 200 walks of 40 steps: a few seconds here, and past the runner's 20 seconds on a slow Windows machine that runs the whole suite.
   propertyAsync(
     'never has two microphones open, shows the indicator only while one is open, sends each request once, sends none that a stop took back, and gives the words of a capture that was for a question to that question and to nothing else',
     async (random) => {

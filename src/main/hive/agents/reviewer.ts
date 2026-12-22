@@ -9,6 +9,7 @@ import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
 import { ACTION_CATALOG } from '@shared/guardian/actions';
 import { REVIEW_REASONS } from '@shared/guardian/review';
+import { stripHidden } from '@shared/guardian/text';
 import type { ChatMessage, ChatRequest } from '../../ai/chat';
 import type { StepReview, StepReviewer, ReviewVerdict } from '../../guardian/review';
 import { wrapUntrusted } from '../../guardian/untrusted';
@@ -102,6 +103,8 @@ export interface StepReviewerDeps {
 export function createStepReviewer(deps: StepReviewerDeps): StepReviewer {
   const nonceOf = deps.newNonce ?? ((): string => randomBytes(8).toString('hex'));
   const hide = deps.hide ?? ((text: string): string => text);
+  // What is not seen is taken out and runs of blanks are one space first: taken out after (as a block of data is made), it would put a hidden value back together.
+  const told = (text: string): string => hide(stripHidden(text).replace(/[^\S\n]+/g, ' '));
   return {
     review: async (step, signal) => {
       if (signal.aborted) return null;
@@ -110,10 +113,10 @@ export function createStepReviewer(deps: StepReviewerDeps): StepReviewer {
           {
             ...step,
             // Hidden whole, before it is cut, so that nothing is cut out of a value that was to be hidden.
-            summary: hide(step.summary).slice(0, SUMMARY_CHARS),
+            summary: told(step.summary).slice(0, SUMMARY_CHARS),
             ...(step.detail === undefined
               ? {}
-              : { detail: hide(step.detail).slice(0, DETAIL_CHARS) }),
+              : { detail: told(step.detail).slice(0, DETAIL_CHARS) }),
           },
           nonceOf(),
         ),

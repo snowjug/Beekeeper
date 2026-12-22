@@ -147,8 +147,27 @@ function datumLines(value: string): string[] {
   return [...lines, ...said(WRITTEN_OUT), ...dataLines(escaped)];
 }
 
-/** Where the values that are to be checked came from: what Beekeeper read while it did a task, or the file that a workflow was brought in from (nobody vouches for what a file says of itself). */
-type Origin = 'read' | 'file';
+/**
+ * Where the values that are to be checked came from: what Beekeeper read while it did a task, the file that a workflow was brought in from (nobody vouches for what a file says of itself), or the model that
+ * drafted it from what the user wrote (LE-05).
+ */
+type Origin = 'read' | 'file' | 'draft';
+
+/** What is said above the values of a step that are not the user's own, and in the line that counts them (a file says it of itself, so it is said of it in the present). */
+const NOT_YOURS: Readonly<Record<Origin, { list: string; counted: (one: boolean) => string }>> = {
+  read: {
+    list: 'Copied from what Beekeeper read, not from your words:',
+    counted: (one) => `${one ? 'value was' : 'values were'} copied from what Beekeeper read`,
+  },
+  file: {
+    list: 'In the file, and not from your words:',
+    counted: (one) => `${one ? 'value is' : 'values are'} in the file`,
+  },
+  draft: {
+    list: 'Chosen by the model, not from your words:',
+    counted: (one) => `${one ? 'value was' : 'values were'} chosen by the model`,
+  },
+};
 
 /** The lines that a step is: what the tool says of it and what it carries, and what a model copied (to be checked one by one). */
 function stepLines(
@@ -165,13 +184,7 @@ function stepLines(
   add(datumLines(step.said));
   if (step.detail !== null) add(datumLines(step.detail));
   if (step.copied.length > 0) {
-    add(
-      said(
-        origin === 'file'
-          ? 'In the file, and not from your words:'
-          : 'Copied from what Beekeeper read, not from your words:',
-      ),
-    );
+    add(said(NOT_YOURS[origin].list));
     for (const literal of step.copied) add(datumLines(`${literal.place}: ${literal.shown}`));
   }
   return lines;
@@ -218,10 +231,8 @@ const plain = (texts: readonly string[]): Line[] => texts.map((text) => ({ text,
 /** What is said of the values that a model copied: how many, and that they are to be checked. */
 function copiedNote(count: number, origin: Origin): string[] {
   if (count === 0) return [];
-  const [one, many] = origin === 'file' ? ['is', 'are'] : ['was', 'were'];
-  const where = origin === 'file' ? 'in the file' : 'copied from what Beekeeper read';
   return said(
-    `${count} ${count === 1 ? `value ${one}` : `values ${many}`} ${where}: check ${count === 1 ? 'it' : 'them'}.`,
+    `${count} ${NOT_YOURS[origin].counted(count === 1)}: check ${count === 1 ? 'it' : 'them'}.`,
   );
 }
 
@@ -232,14 +243,18 @@ function reviewed(
   heading: string,
   ok: string,
   notes: readonly string[] = [],
+  /** Lines that are laid out already, such as data that the user wrote, placed after the introduction. */
+  quoted: readonly string[] = [],
 ): Confirmation {
   if (!review.runnable) return { ok: false, reason: 'not-runnable' };
   const count = review.steps.length;
   // What a workflow that was brought in from a file lists is every text and number in it, and it came from the file.
-  const origin: Origin = review.source === 'imported' ? 'file' : 'read';
+  const origin: Origin =
+    review.source === 'imported' ? 'file' : review.source === 'drafted' ? 'draft' : 'read';
   return paged(
     [
       ...plain(said(intro)),
+      ...plain(quoted),
       ...plain([label, ...datumLines(review.name)]),
       ...plain(notes.flatMap(said)),
       ...plain(copiedNote(review.copiedCount, origin)),
@@ -273,10 +288,30 @@ export interface LeftOut {
 const NONE_LEFT_OUT: LeftOut = { notDone: 0, cannot: 0 };
 
 /** One line for a number of steps that were left out, and why. */
-function leftOutLines(count: number, why: string): string[] {
+function leftOutLines(count: number, why: string, of: 'task' | 'draft' = 'task'): string[] {
   if (count <= 0) return [];
-  const steps = count === 1 ? 'step of the task' : 'steps of the task';
+  const steps = count === 1 ? `step of the ${of}` : `steps of the ${of}`;
   return [`${count} ${steps} ${why}, and ${count === 1 ? 'was' : 'were'} left out.`];
+}
+
+/**
+ * What the user is shown before a workflow that a model drafted from their words is kept (LE-05): what they wrote, so that what is missing can be seen, each step, as the tools say it, the values that the model
+ * chose and not the user, and how many steps of the draft are left out (a step that cannot be in a workflow). Nothing was run, and it runs only when they ask.
+ */
+export function draftConfirmation(
+  review: WorkflowReview,
+  written: string,
+  cannot = 0,
+): Confirmation {
+  return reviewed(
+    review,
+    'Beekeeper drafted these steps from what you wrote. Nothing has been run. Check every step, and that none is missing: they are kept as a workflow only if you say so, and it runs only when you ask, and you are asked again then.',
+    'Name:',
+    'Save this drafted workflow?',
+    'Save workflow',
+    leftOutLines(cannot, 'cannot be in a workflow', 'draft'),
+    ['You wrote:', ...datumLines(written)],
+  );
 }
 
 /**

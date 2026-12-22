@@ -123,6 +123,13 @@ export class FakeDisk implements ProjectDisk {
     return at;
   }
 
+  /** Appends to a file, as a program that is writing to it does: the same file, longer. */
+  grow(path: string, data: string): void {
+    const node = this.follow(path, true);
+    if (node?.kind !== 'file') throw new Error(`${path} is not a file`);
+    node.data = Buffer.concat([node.data, Buffer.from(data, 'utf8')]);
+  }
+
   private trace(op: string, path: string): void {
     this.before(op, path);
     this.calls.push(`${op} ${path}`);
@@ -147,6 +154,13 @@ export class FakeDisk implements ProjectDisk {
     this.trace('facts', path);
     const node = this.follow(path, false);
     return Promise.resolve(node === null ? null : this.factsOf(node));
+  }
+
+  linkTarget(path: string): Promise<string | null | undefined> {
+    this.trace('readlink', path);
+    const node = this.follow(path, false);
+    if (node === null) return Promise.resolve(undefined);
+    return Promise.resolve(node.kind === 'link' ? node.target : null);
   }
 
   realpath(path: string): Promise<string> {

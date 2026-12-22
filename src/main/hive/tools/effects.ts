@@ -122,6 +122,8 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'suggest-organization': fixed('file.list'),
   // It looks for copies and shows them; they go to the Recycle Bin only after a click, which read-only mode holds back.
   'find-duplicates': fixed('file.list'),
+  // It reads one document that the user names. A model in the cloud gets it only after a click, which read-only mode holds back.
+  'summarize-document': fixed('file.read'),
 
   'copy-that': fixed('clipboard.write'),
   // Moving, sizing and minimizing windows, and putting them back: every one changes what is on the screen, so read-only mode refuses them before they begin.

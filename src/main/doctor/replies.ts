@@ -29,12 +29,16 @@ import {
   MAX_PROGRAMS,
   MAX_STARTUP_ITEMS,
   MAX_STARTUP_PER_SOURCE,
+  MAX_UNUSUAL,
   PROXY_KINDS,
   SERVICE_STARTS,
   SERVICE_STATES,
+  SIGNATURE_STATES,
   STARTUP_SOURCES,
   STARTUP_STATES,
+  UNUSUAL_PLACES,
   type AdapterReading,
+  type BackgroundReading,
   type CrashGroup,
   type CrashesReading,
   type EventGroup,
@@ -185,6 +189,47 @@ const ProgramsReplySchema = z
 
 type ProcessRow = z.infer<typeof ProcessRowSchema>;
 
+const BackgroundReplySchema = z
+  .object({
+    takenAt: epochMs,
+    programs: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).max(260),
+            where: z.enum(UNUSUAL_PLACES),
+            signature: z.enum(SIGNATURE_STATES),
+          })
+          .strict(),
+      )
+      .max(MAX_UNUSUAL),
+    unread: z.number().int().min(0).max(100_000),
+    cut: z.boolean(),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+/** The programs of the background that run from an unusual place, each by a name that the doctor tells (a name that is not a plain name is none). */
+export function parseBackground(data: unknown, now: number): Reading<BackgroundReading> {
+  const parsed = BackgroundReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('background');
+  const reply = parsed.data;
+  const programs = reply.programs.flatMap((row) => {
+    const name = programName(row.name);
+    return name === null ? [] : [{ name, where: row.where, signature: row.signature }];
+  });
+  return {
+    status: 'ok',
+    data: {
+      at: stamp(reply.takenAt, now),
+      programs,
+      unread: reply.unread,
+      cut: reply.cut,
+      gaps: reply.gaps,
+    },
+  };
+}
+
 const sumKnown = (values: ReadonlyArray<number | null>): number | null => {
   const known = values.flatMap((value) => (value === null ? [] : [value]));
   return known.length === 0 ? null : known.reduce((sum, value) => sum + value, 0);
@@ -210,6 +255,9 @@ function programOf(name: string, rows: readonly ProcessRow[]): ProgramUse {
     cpuPercent: cpu === null ? null : Math.min(100, cpu),
     workingSetBytes: sumKnown(rows.map((row) => row.ws)),
     hasWindow: rows.some((row) => row.window === true),
+    ...(rows.some((row) => row.window === true) || rows.every((row) => row.window === false)
+      ? {}
+      : { unsureWindow: true as const }),
     members,
     membersCut: rows.length > MAX_MEMBERS,
   };

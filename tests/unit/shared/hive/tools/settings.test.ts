@@ -32,6 +32,7 @@ describe('the switches of the everyday tools', () => {
         'files',
         'focus',
         'routines',
+        'summaries',
         'windows',
         'workspaces',
       ].sort(),

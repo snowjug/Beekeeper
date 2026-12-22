@@ -16,7 +16,10 @@ export interface ProjectFlags {
 
 export interface Facts {
   kind: 'file' | 'folder' | 'link' | 'other';
-  /** The volume and the index of the file on it, or '' where the file system gives none (the file cannot be told from another). */
+  /**
+   * The index of the file on its volume, or '' where the file system gives none (the file cannot be told from another). The device number is left out: on Windows Node gives none by name (0) and
+   * the volume's serial number by handle, so that the two would never agree; a project is on one local volume, and a link out of it is refused.
+   */
   id: string;
   /** How many names the file has. */
   links: number;
@@ -38,8 +41,10 @@ export interface ProjectFile {
 export interface ProjectDisk {
   /** What is at the path, without following a link there; null when nothing is. A failure to ask rejects. */
   facts(path: string): Promise<Facts | null>;
-  /** The path with every link followed. */
+  /** The path with every link followed. It opens what the links lead to: only for a path that was looked at and found to have none. */
   realpath(path: string): Promise<string>;
+  /** Where the link at the path leads, as it is written, read and never opened; null when it is no link, undefined when nothing is there. A failure to ask rejects. */
+  linkTarget(path: string): Promise<string | null | undefined>;
   /** The names in a folder, one at a time, as they are read: whoever stops asking reads no more. */
   entries(path: string): AsyncIterable<string>;
   open(path: string): Promise<ProjectFile>;
@@ -47,7 +52,7 @@ export interface ProjectDisk {
 
 export interface NodeProjectFs {
   lstat: (path: string, options: { bigint: true }) => Promise<BigIntStats>;
-  readlink: (path: string) => Promise<unknown>;
+  readlink: (path: string) => Promise<string>;
   realpath: (path: string) => Promise<string>;
   opendir: (path: string) => Promise<AsyncIterable<{ name: string }>>;
   open: (
@@ -73,7 +78,7 @@ const factsOf = (
   marks: { hidden: boolean; placeholder: boolean },
 ): Facts => ({
   kind,
-  id: info.ino === 0n ? '' : `${info.dev.toString()}:${info.ino.toString()}`,
+  id: info.ino === 0n ? '' : info.ino.toString(),
   links: Number(info.nlink),
   size: Number(info.size),
   ...marks,
@@ -115,6 +120,18 @@ export function createNodeProjectDisk(
     },
 
     realpath: (path) => node.realpath(path),
+
+    async linkTarget(path) {
+      try {
+        return await node.readlink(path);
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        // EINVAL: what is there is no link (also a reparse point of another kind, as a cloud folder has).
+        if (code === 'EINVAL') return null;
+        if (code === 'ENOENT' || code === 'ENOTDIR') return undefined;
+        throw error;
+      }
+    },
 
     async *entries(path) {
       for await (const entry of await node.opendir(path)) yield entry.name;

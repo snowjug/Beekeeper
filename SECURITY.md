@@ -218,7 +218,8 @@ architecture is built around "renderers cannot do anything the main process has 
   is damaged, and the history of the runs is listed with **Delete history…** and, for a file that is damaged, **Start the history again…**. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
   window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the
   assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
-  `workflows:import` are the settings window's too and are told of below, and each of the twelve
+  `workflows:import` are the settings window's too and are told of below, `workflows:setPhrase` is the settings window's as well and asks nothing, since it runs nothing (it is told of below), `workflows:draft` is
+  the settings window's and asks in a window before it keeps anything (it is told of below), and each of the fourteen
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
@@ -260,12 +261,28 @@ architecture is built around "renderers cannot do anything the main process has 
   The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps and what each parameter asks for, never a
   step or a value), turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read be deleted,
   that a damaged file be put aside, that the history of the runs be deleted, that a damaged file of the history be put aside, or that what the last run of one workflow changed be put back: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
-  said, and what it puts back is only what Guardian's register holds of that run, never a file or a setting that the page names. It cannot keep a task (the button is the assistant's, and names only the card), read a step, or make a draft. Every channel of the workflows answers a refused
+  said, and what it puts back is only what Guardian's register holds of that run, never a file or a setting that the page names. It cannot keep a task (the button is the assistant's, and names only the card) or read a step; it can ask for a draft from words that it names, which is kept only after the window shows every step. Every channel of the workflows answers a refused
   payload and a failure with one fixed sentence, never the validator's line or the message of the failure. What is limited: the files (`%APPDATA%\Beekeeper\workflows\`
   `workflows.json`, up to 100 workflows and 8 MB, and `workflow-history.json`, 200 runs) are plain JSON, validated on load, and are not sealed as the memory is, so a
   note that holds a secret is a secret in a file that anyone who can read your profile can read; a stop ends the run and closes the window, and cannot undo a call that
   Windows already took; "my browser" is the browser that Beekeeper remembers when the step runs, and the review says so; and a page that was taken over could send
   what it reads (the summaries) out through `app:openExternal` or `app:log` as it could any text that it shows.
+- **A voice command only asks for a workflow, and the window of its steps is still what starts it (LE-06).** The settings window gives a workflow a phrase or takes it away
+  (`workflows:setPhrase`, an id and up to 200 characters or nothing; refused in a private session, for a workflow that is not there, for one word, for more than 80 characters, for words that Beekeeper reads as a
+  command, a stop or a request to the memory, and for another workflow's words). The phrase is the user's own words, kept apart from the workflows in
+  `%APPDATA%\Beekeeper\workflow-phrases.json`, so that a workflow file that is brought in cannot give itself one, and it is deleted with its workflow. What is said
+  or typed to the bar (never the text of a screen or of a suggestion) that no command matches is compared with the phrases; a phrase opens the same window of the steps
+  over the bar that Run opens, with Cancel as the default, and nothing runs without a yes in it. With workflows off there are no phrases, and in a private session
+  nothing is run. While the file of the phrases cannot be read (a program has it open) no phrase is known, and the words are treated as any other request; a change of a phrase is said to be done only when it is on the
+  disk. A voice that is not the user's (a video, someone in the room) can at most open that window, which a yes is needed for.
+- **A workflow from words asks a model for calls that are never run (LE-05).** The settings window sends what the user wrote (`workflows:draft`: a text of at most 500 characters and nothing else). The main
+  process makes one request to the language model that the settings choose (with the same routing, fallback, spending limit and keep-on-this-PC rule as any other), holding a fixed instruction, those words and
+  the definitions of the tools that a workflow can use and that are on, without those that only look something up: no memory, no screen, no history, no file. The calls of that one answer are kept as text (at
+  most a hundred) and never run; an answer that was cut short or held back makes no draft. They are read as the calls of a task are (`collectWorkflow`: the schema of each tool, the ceiling of its risk, the
+  closed list of tools, no alarm or reminder), every value that is not in the user's words is listed as the model's, and the workflow is kept only after the user confirms every step, under what they wrote, in
+  a native window (Cancel is the default). It is not asked in a private session, with workflows off, while a window of the workflows is open or while another draft is under way; a stop or a change of the mode
+  ends the request, and what a model answers after that is not looked at. A model cannot do anything by it but put steps in that window. A page of the settings that was taken over could ask for drafts one after
+  another, with words of its choosing (each held to the spending limit like any request), but could not keep one; what it could send out that way it could send out through `app:openExternal` as well.
 - **A workflow goes to a file and comes from one only in windows of Windows in which the user names the file, and a file is never trusted.** `workflows:export` takes
   the id of a workflow and `workflows:import` takes nothing, and both are the settings window's: no page names a path, sends the text of a file or learns where a file is or
   what is in it (the answer is a word of a closed list). The save window and the open window are the operating system's (`dialog.showSaveDialog`, which asks before it
@@ -376,8 +393,8 @@ architecture is built around "renderers cannot do anything the main process has 
   Beekeeper falls back to Electron's `desktopCapturer` / the Windows voice if they cannot load.
 - **The microphone is a permission (GU-01).** Electron is asked for audio only for Beekeeper's own pages, and never for video; with **Allow the microphone** off in Settings > Guardian (on unless you say) the main
   process denies every request and every check for it, and ends what already records without relying on the page: the wake-word and dictation windows are destroyed, and so are the bar, Settings and the welcome window
-  if they were given the microphone (they are made again without it; Settings comes back on the Guardian page, and an answer that the bar was reading ends with it: a page that may be taken over is not asked to let go). A live conversation is ended and takes no more sound, and no recording is transcribed any more. The
-  switch is written to the audit log.
+  if they were given the microphone (they are made again without it; Settings comes back on the Guardian page, and an answer that the bar was reading ends with it: a page that may be taken over is not asked to let go). A live conversation is ended and takes no more sound, and no recording is transcribed or typed any more. The
+  switch is written to the audit log. No page but those of these five windows is ever given the microphone.
 - **Typing is guarded.** Dictation types only into the window that had the focus when it started: if the focus moved, or
   Windows refuses synthetic input (an elevated app), the text goes to the clipboard instead. Transcripts are never logged.
 - **A stop wins over what was still on its way, by voice too.** In the assistant bar a stop (Esc, a click on the backdrop,
@@ -977,6 +994,10 @@ architecture is built around "renderers cannot do anything the main process has 
   permission for what runs on this PC is Never or while the session is locked, and a look that was under way when a switch or the session changed is thrown away. A notice has fixed words, is silent and of the kind that
   focus mode holds back; it needs a level of a problem in three looks in a row and comes at most once a day and once a week of one kind. Its time is written, sealed (`doctor-notices`, emptied by turning the switch off),
   before it is shown, and a notice whose time cannot be written is not shown; a damaged file is put aside and counts as a notice just made.
+- **The check of the background looks and does nothing (DO-07).** `check_background` (the Queen's alone, the same `system.inspect` question as the other looks) reads the programs as `check_pc` does and, with
+  `doctor-background.ps1`, for the processes without a window: whether the file is under a Temp folder or the Downloads folder (named from the variables of Windows and the registry, nothing asked of the folder) and
+  whether it has a signature inside it, asked only for a plain path on the drive of Windows (no share, no link); no chain or revocation is checked, so nothing is sent. No path leaves the helper, nothing is
+  ended, scanned or changed, and no program is called harmful: a warning is only "no signature inside, from Temp or Downloads".
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -1075,10 +1096,9 @@ architecture is built around "renderers cannot do anything the main process has 
   will not measure, or whose process it will not name, is one that the list would leave out: no list is told then):
   the windows are asked about before the picture is taken and again after it, a window on a monitor that the picture
   does not show does not count, and the picture that comes back after a step is dropped on the same grounds.
-  The pictures that you take yourself (screenshots, Capture Studio, Circle to Search) are not dropped: with **Black out sensitive programs** on (off until you say), what is seen of such a window, and of a window
-  whose program cannot be named, is painted over on this PC, and where Windows cannot say which windows are there no picture is taken. A part that an ordinary window above it covers is not in the picture and
-  is not painted; one under a window that lets clicks through or stays on top is painted, since such a window may be see-through. An ordinary window that is see-through above one would still hide it from this,
-  and a window that opens and closes between the two listings would not be seen.
+  The pictures that you take yourself (screenshots, Capture Studio, Circle to Search) are not dropped: with **Black out sensitive programs** on (off until you say), every such window, and every window whose
+  program cannot be named, is painted over on this PC, whole, and where Windows cannot say which windows are there no picture is taken. A part that another window covers is painted too, since that window may be
+  see-through; a window that opens and closes between the two listings would not be seen.
   The words on every picture that reaches the model (that of a look, and the one that comes back after a step) are
   read on this PC first, all of them, and scanned for instructions like any other text; a picture whose words cannot
   be read, or are more than can be checked, is handed over as unchecked and the task then asks before every change.
@@ -1369,7 +1389,7 @@ architecture is built around "renderers cannot do anything the main process has 
   caught. Nothing here has been run on Windows; that a rename that only changes the case of the letters is made by the one call that never replaces, or else by the way through a name of its own, is believed and is a manual check.
 - **Everyday tools (HiveTools): finding and removing duplicate files.** It is off until you turn on its own switch (Settings > Tools > Find duplicate files), since it takes files away. It looks through one of the four folders
   (`src/main/hive/tools/files/duplicates/`): a file is a copy only when another of the same size has the same SHA-256, and a search reads at most 4 GiB and ends after 90 seconds, in the middle of a folder or of a file. It leaves links and junctions (never followed),
-  protected places, hidden, system and cloud-only files and folders (never read or listed), files with a second name, shortcuts, partial downloads, a name that the shell would read as another (a dot or a space at its end) with all below it, and the folders
+  protected places, hidden, system and cloud-only files and folders (never read or listed, but for the folder that you ask to have searched: it is listed even when it is marked hidden, since you named it, and what is hidden in it is left), files with a second name, shortcuts, partial downloads, a name that the shell would read as another (a dot or a space at its end) with all below it, and the folders
   whose files are used where they lie (a program, also one that is a lone `.exe` beside other files, a project, saved games, saved web pages, PowerShell modules; of the folders that sorting makes, "Installers" and a month, only one that is under version control). By default it offers only copies that are named as copies or lie next to the file that stays; every removal is listed, at
   most 100 at once, and nothing happens without a click (read-only mode, the switch and the permission to use files refuse it). A search that loses the switch or the permission while it goes on ends at once, in the middle of a file too,
   and keeps nothing of what it found, also when they are turned back. A removal that is confirmed in a private session leaves no word of it in the log, whenever the session ends. A folder is listed, and a file in it looked at, only while it is still a plain folder of the searched
@@ -1379,6 +1399,16 @@ architecture is built around "renderers cannot do anything the main process has 
   for good (a bin that is off, a file that does not fit) instead of deleting it: nothing here deletes a file in any other way. No tool of a model can find or remove a file, and no name, content or hash leaves the PC. **What it does
   not cover:** a file may be swapped for another in the few milliseconds between the last look and the call (it then goes to the bin, from which it can be restored); that Windows never deletes for good what `trashItem` is given has
   not been seen on Windows and is a manual check.
+- **Everyday tools (HiveTools): summarizing a document.** It is off until you turn on its own switch (Settings > Tools > Summarize documents), since it reads what a file says. It is for the one document that the words of the bar name
+  (`src/main/hive/tools/files/summaries/`): a plain file with one name, in one of the four folders and on a drive of this PC, with no link on the way, not hidden, not cloud-only and not a file of secrets by its name; it is opened,
+  held against what was found, and read through what was opened, at most 400 KB of a text file (its first part) and 20 MB of a Word, PowerPoint or OpenDocument file. The packages are read by a reader of ZIP files of its own that
+  follows nothing, runs nothing and stops a part that inflates past 8 MB (a ZIP bomb). The words are masked (passwords, card numbers, keys and ID numbers that can be told) before they are cut to what is sent, wrapped as untrusted
+  data with no tool and no memory of yours, and asked of one model with no other taking over. **A model in the cloud** needs the second switch ("Let a cloud model read what you ask about") and "Keep questions on this PC" off, and a
+  confirmation card that names the model, the document and the amount; everything is looked at again when it is pressed (the switches, read-only mode, the model, its address, the private session), and a document that looks like a
+  list of passwords goes to a model on this PC or nowhere. The audit log gets the model and the number of characters before anything is sent (nothing is sent when it cannot be written) and no word at all in a private session. The
+  summary is shown with links that cannot be opened (a document may tell a model to write one that carries its words out), is never what "copy that" or "repeat that" take, and is not kept. **What it does not cover:** the masking finds
+  what has a known shape and no more; a model may still write what a document tells it to, so the summary of a file that holds orders to an AI says so and is to be checked. A model that answers at an address of this PC but runs in the
+  cloud (an Ollama model with a `-cloud` name) is treated as a cloud model. Never run on Windows.
 - **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
   is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked
   **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,

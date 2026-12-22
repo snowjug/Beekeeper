@@ -170,6 +170,19 @@ describe('which model answers', () => {
     expect(answered((await ask(other)).events)).toEqual(['quick']);
   });
 
+  it('asks only the model that a run names, and no other takes over when it fails', async () => {
+    const harness = setup([QUICK, CAREFUL], {
+      quick: say('quick'),
+      careful: [new AiError('server', 'down')],
+    });
+    const { error } = await ask(harness, { only: 'careful' });
+    expect(error?.kind).toBe('server');
+    expect(harness.asked).toEqual(['careful']);
+    const gone = await ask(harness, { only: 'removed' });
+    expect(gone.error?.message).toBe('That model is not set up any more.');
+    expect(harness.asked).toEqual(['careful']);
+  });
+
   it('never asks a cloud model when the questions have to stay on this PC', async () => {
     const harness = setup([QUICK, LOCAL], behaviours, { localOnly: true });
     const { events, error } = await ask(harness);

@@ -13,7 +13,7 @@ import { z } from 'zod';
 import type { CommandResult, Picture, TextCard } from '@shared/cards';
 import { specOf, type ActionKind } from '@shared/guardian/actions';
 import { RISKY_LABEL, type ActionTarget } from '@shared/guardian/policy';
-import { asMatched, hasUnseen } from '@shared/guardian/text';
+import { asMatched, hasUnseen, stripHidden } from '@shared/guardian/text';
 import {
   chordKind,
   MAX_LABEL_CHARS,
@@ -36,6 +36,7 @@ import { looksSecret } from '@shared/looksSecret';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
+import { hideSensitive } from '../../guardian/mask';
 import { line, literal, UNSEEN_PROBLEM } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
 import {
@@ -47,7 +48,7 @@ import {
   type ScreenReading,
   type ScreenTextPort,
 } from './ports';
-import { secretBoxes } from './secretPixels';
+import { hiddenReading, secretBoxes } from './secretPixels';
 import { readPlaces, type PlaceReading } from './placeText';
 import { editOfChord, MAX_FIELD_CHARS, PASTE, TypedField, type FieldEdit } from './typedField';
 import { sendsByKeys, sendsByTyping } from './sending';
@@ -200,6 +201,8 @@ const MAX_SHOWN_CHARS = 40;
 const MAX_READ_SHOWN_CHARS = 80;
 /** How much of the title and of the program of a window the user is shown with the question about a step in it. */
 const MAX_WINDOW_SHOWN_CHARS = 80;
+/** What is told of a caption that Windows gave only the beginning of, while secrets are hidden. */
+const UNCHECKED_TITLE = '[a title too long to check for secrets]';
 const MAX_APP_SHOWN_CHARS = 40;
 /** What a task is told when what it typed so far, with a new piece, is a secret: nothing is typed. */
 const SECRET_IN_PIECES =
@@ -774,6 +777,26 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   /** The first ask of the task that has the engine, until the engine is free for it (`onEngaged`). */
   let engagement: { taskId: string; ready: Promise<void> } | null = null;
 
+  /**
+   * Words that the screen showed (a title, a program's name, what was read there) as they are told on while passwords and card numbers are hidden from what tasks read (GU-07): made plain (nothing
+   * that is not seen, one space between words) and hidden whole, before any of them is cut.
+   */
+  const screenWords = (text: string): string =>
+    deps.hideSecrets?.() === true
+      ? hideSensitive(stripHidden(text).replace(/\s+/g, ' ')).text
+      : text;
+  const screenWindow = <T extends { title: string; app: string | null; titleCut?: boolean }>(
+    window: T,
+  ): T => ({
+    ...window,
+    // What Windows left off a caption may be the rest of a number, whose beginning is then not recognized as one.
+    title:
+      window.titleCut === true && deps.hideSecrets?.() === true
+        ? UNCHECKED_TITLE
+        : screenWords(window.title),
+    app: window.app === null ? null : screenWords(window.app),
+  });
+
   /** The windows that are on the screen and the one in front, as the probe tells it; null for what it cannot tell. */
   async function survey(signal: AbortSignal): Promise<Pick<Look, 'windows' | 'front'>> {
     const probe = deps.windows;
@@ -1300,12 +1323,17 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           untracked = field.untracked(edit);
         }
         const target = targetOf(window, step.label, window.own, read, untracked);
+        // What is told of the place (to the question, and to the Guardian Bee) is read with the secret lines hidden; what the rules judge is read as it is.
+        const toldRead =
+          read !== undefined && deps.hideSecrets?.() === true && look.reading !== null
+            ? readPlaces(hiddenReading(look.reading), step.points ?? [])
+            : read;
         const detail = [
-          whereWords(window, look.front),
+          whereWords(screenWindow(window), look.front === null ? null : screenWindow(look.front)),
           step.detail,
-          read === undefined || read.seen === ''
+          toldRead === undefined || toldRead.seen === ''
             ? undefined
-            : `Read there on this PC: "${shorten(read.seen, MAX_READ_SHOWN_CHARS)}".`,
+            : `Read there on this PC: "${shorten(screenWords(toldRead.seen), MAX_READ_SHOWN_CHARS)}".`,
         ]
           .filter((part): part is string => part !== undefined)
           .join(' ');
@@ -1787,12 +1815,13 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       }
       // A step is not taken on a picture that the model was not shown.
       if (picture === null) looks.lose(taskId, NOT_COVERED);
+      const front = nameable(view.activeWindow);
       return {
         cards: [
           note(
             ctx,
             [
-              describeView({ ...view, activeWindow: nameable(view.activeWindow) }),
+              describeView({ ...view, activeWindow: front === null ? null : screenWindow(front) }),
               ...wordsLines(written),
               ...(picture === null ? [NOT_COVERED] : []),
             ].join('\n'),
@@ -1995,7 +2024,9 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         if (!sameWindow(after.activeWindow, window)) {
           // A window that is never looked at is not named, even when it is not in the picture.
           const name = (told: WindowInfo | null): string =>
-            neverLooked(told) ? 'a window that Beekeeper never looks at' : windowName(told);
+            neverLooked(told)
+              ? 'a window that Beekeeper never looks at'
+              : windowName(told === null ? null : screenWindow(told));
           said.push(
             `The window in front is now ${name(after.activeWindow)}; it was ${name(window)}.`,
           );

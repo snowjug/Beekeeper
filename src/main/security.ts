@@ -12,6 +12,8 @@ export interface SecurityOptions {
   logger: Logger;
   /** Whether the user lets Beekeeper use the microphone (Settings > Guardian, GU-01), asked at every request. */
   microphoneAllowed: () => boolean;
+  /** Whether a page is one that records: the only ones that are given the microphone, whatever address they show. */
+  mayRecord: (contents: WebContents) => boolean;
   /** Told of the page that is given the microphone, so that it can be taken back from it whatever it does. */
   microphoneGranted: (contentsId: number) => void;
 }
@@ -37,6 +39,7 @@ function hardenSession(target: Session, options: SecurityOptions): void {
       const allowed =
         trusted &&
         options.microphoneAllowed() &&
+        options.mayRecord(contents) &&
         types.length > 0 &&
         types.every((type) => type === 'audio');
       if (allowed) options.microphoneGranted(contents.id);
