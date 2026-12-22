@@ -1,13 +1,15 @@
 /**
- * The reader of the one project folder that the user chose (AG-07): it lists, reads and searches it, and it changes nothing. Its job is to hold to what may be read, whatever a model asks and
- * whatever the folder holds (a repository that was cloned can hold any name, any link and any text):
+ * The reader of the one project folder that the user chose (AG-07): it lists, reads and searches it, and changes it only as `edit` and `create` say (AG-07b). Its job is to hold to what may be read
+ * and written, whatever a model asks and whatever the folder holds (a repository that was cloned can hold any name, any link and any text):
  *  - the folder is on a drive of this PC, holds none of the places that Guardian keeps agents out of, is not the profile or above it, and is reached by no link;
  *  - every name on the way is looked at without following it, and a link stops there; a file has one name, is in sight and is whole on this PC;
  *  - a file is opened and then checked again (the same file, under a name that is still inside the folder), and read through what was opened;
- *  - secrets (by name), what is installed or built and what a version control keeps are never listed, searched or read;
+ *  - secrets (by name), what is installed or built and what a version control keeps are never listed, searched, read or written;
  *  - the text is given with its passwords and keys hidden before it is cut into lines or searched, when the user asked for that;
+ *  - a change is written to a file of its own beside where it goes and put in place with one call, after the last words of the step;
  *  - everything is bounded, and ends when the task is stopped.
  */
+import { randomBytes } from 'node:crypto';
 import { win32 } from 'node:path';
 import { replaceLines } from '@shared/hive/developer/edit';
 import {
@@ -17,7 +19,7 @@ import {
   isSkippedFolder,
 } from '@shared/hive/developer/paths';
 import type { DiskDrives } from '../files/disk';
-import type { Facts, ProjectDisk, ProjectFile } from './disk';
+import type { Facts, PlaceResult, ProjectDisk, ProjectFile } from './disk';
 
 export interface ProjectLimits {
   /** The deepest that a list goes. */
@@ -89,7 +91,9 @@ export type ProjectReason =
   | 'many-places'
   | 'exists'
   | 'not-utf8'
-  | 'unwritable';
+  | 'unwritable'
+  /** Right before it was put in place, a switch, the folder or read-only mode said no. */
+  | 'not-allowed';
 
 export type ChangeResult = { ok: true; path: string } | Refused;
 
@@ -138,6 +142,8 @@ export interface ProjectDeps {
   folderProblem?: (root: string) => string | null;
   now?: () => number;
   limits?: Partial<ProjectLimits>;
+  /** A part of the name of a file that a change is written to before it is put in place. Default: random. */
+  nonce?: () => string;
 }
 
 export interface ProjectReader {
@@ -167,6 +173,7 @@ export interface ProjectReader {
     removed: readonly string[],
     added: readonly string[],
     signal: AbortSignal,
+    look: LastLook,
   ): Promise<ChangeResult>;
   /** Makes a file that is not there, of these lines, in a folder that is. */
   create(
@@ -174,7 +181,16 @@ export interface ProjectReader {
     at: string[],
     lines: readonly string[],
     signal: AbortSignal,
+    look: LastLook,
   ): Promise<ChangeResult>;
+}
+
+/** What a change is held to right before it is put in place, besides the stop of the task and the bounds. */
+export interface LastLook {
+  /** The last word of the step (what it was allowed for, read-only mode): awaited right before the change is put in place. */
+  lastWord?: () => Promise<boolean>;
+  /** Asked at the very moment of the call of Windows: the switches, the folder and the modes are still as they were. */
+  allowed: () => boolean;
 }
 
 class Refusal extends Error {
@@ -271,6 +287,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
   const paths = deps.paths ?? win32;
   const problem = deps.folderProblem ?? folderProblem;
   const now = deps.now ?? Date.now;
+  const nonce = deps.nonce ?? ((): string => randomBytes(12).toString('hex'));
   const limits: ProjectLimits = { ...DEFAULT_PROJECT_LIMITS, ...deps.limits };
   const disk = deps.disk;
 
@@ -519,8 +536,8 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
   }
 
   /**
-   * A change of a file (AG-07b). It is not given up in the middle of a write, and what was written is told as it was done: a stop ends it before the next step, and never calls a change that was
-   * made undone.
+   * A change of a file (AG-07b). It is not given up in the middle of a step, and what was done is told as it was done: a stop ends it before the next step, and never calls a change that was made
+   * undone.
    */
   async function change(
     signal: AbortSignal,
@@ -539,12 +556,84 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     }
   }
 
+  /**
+   * The content of a change in a file of its own beside where it goes: made where nothing is, checked to be inside the folder before anything is written to it, and handed to `place`, which
+   * puts it in place with one call of Windows. It is taken away again unless it was put in place, and no other name is ever removed. Nothing is made or written once the step is not allowed.
+   */
+  async function staged(
+    project: Project,
+    above: string[],
+    folder: string,
+    data: Uint8Array,
+    check: Check,
+    look: LastLook,
+    place: (temp: string) => Promise<void>,
+  ): Promise<void> {
+    const name = `.bk-write-${nonce()}.tmp`;
+    const temp = paths.join(folder, name);
+    await allow(look, check);
+    let file: ProjectFile;
+    try {
+      file = await disk.create(temp);
+    } catch {
+      return refuse('unwritable');
+    }
+    let placed = false;
+    try {
+      try {
+        // Made where its name leads: inside the folder, with no link on the way, and with one name.
+        const found = { path: temp, facts: await file.facts() };
+        await held(project, [...above, name], found, file, check);
+        await allow(look, check);
+        await file.write(data);
+      } finally {
+        await file.close().catch(() => undefined);
+      }
+      await place(temp);
+      placed = true;
+    } finally {
+      if (!placed) await disk.unlink(temp).catch(() => undefined);
+    }
+  }
+
+  /** Before each change of the disk: the step still has its last word, the task is not stopped, and the switches and modes allow it. */
+  async function allow(look: LastLook, check: Check): Promise<void> {
+    if (look.lastWord !== undefined && !(await look.lastWord())) refuse('not-allowed');
+    check();
+    if (!look.allowed()) refuse('not-allowed');
+  }
+
+  /** The last words, and then the one call that puts the change in place: nothing is awaited between the last check and the call of Windows. */
+  async function put(
+    look: LastLook,
+    check: Check,
+    call: (proceed: () => boolean) => Promise<PlaceResult>,
+  ): Promise<void> {
+    await allow(look, check);
+    const stopped = (): boolean => {
+      try {
+        check();
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    const result = await call(() => !stopped() && look.allowed());
+    if (result === 'held') {
+      check();
+      refuse('not-allowed');
+    }
+    if (result === 'exists') refuse('exists');
+    if (result !== 'moved') refuse('unwritable');
+  }
+
   async function editFile(
     root: string,
     at: string[],
     removed: readonly string[],
     added: readonly string[],
     check: Check,
+    look: LastLook,
   ): Promise<ChangeResult> {
     const name = at[at.length - 1];
     if (name === undefined) return refuse('not-a-file');
@@ -553,7 +642,9 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     const found = await walk(project, at, check);
     const no = fileRefusal(found.facts);
     if (no !== null) refuse(no);
-    const file = await disk.open(found.path, true);
+    // The attribute is the user's word that it is not to be written: the call that would put a file over it is not left to say.
+    if (found.facts.readonly) refuse('unwritable');
+    const file = await disk.open(found.path);
     try {
       await held(project, at, found, file, check);
       const bytes = await readAll(file, check);
@@ -562,13 +653,22 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
       if (!edited.ok) return refuse(edited.found === 0 ? 'no-such-lines' : 'many-places');
       const next = Buffer.concat([text.bom, Buffer.from(edited.text, 'utf8')]);
       if (next.length > limits.fileBytes) refuse('too-large');
-      // Saved by another program while the change was worked out: nothing is written over that.
-      if (!Buffer.from(await readAll(file, check)).equals(Buffer.from(bytes))) refuse('changed');
-      check();
-      await file.replace(next);
-      // The name still leads to the file that was written to (another program may have put a new file in its place).
-      const there = await facts(found.path);
-      if (there === null || there.id !== found.facts.id) refuse('changed');
+      await staged(
+        project,
+        at.slice(0, -1),
+        paths.dirname(found.path),
+        next,
+        check,
+        look,
+        async (temp) => {
+          // Saved by another program while the change was worked out: nothing is put over that.
+          if (!Buffer.from(await readAll(file, check)).equals(Buffer.from(bytes)))
+            refuse('changed');
+          const there = await facts(found.path);
+          if (there === null || there.id !== found.facts.id) refuse('changed');
+          await put(look, check, (proceed) => disk.replace(temp, found.path, proceed));
+        },
+      );
       return { ok: true, path: relative(at) };
     } finally {
       await file.close().catch(() => undefined);
@@ -580,9 +680,10 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     at: string[],
     lines: readonly string[],
     check: Check,
+    look: LastLook,
   ): Promise<ChangeResult> {
     const name = at[at.length - 1];
-    if (name === undefined) return refuse('not-a-file');
+    if (name === undefined || !isSafeName(name)) return refuse('not-a-file');
     if (isSecretName(name)) refuse('secret');
     const project = await open(root, check);
     const above = at.slice(0, -1);
@@ -590,32 +691,11 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     if (folder.facts.kind !== 'folder') refuse('not-a-folder');
     const path = paths.join(folder.path, name);
     if ((await facts(path)) !== null) refuse('exists');
-    check();
-    let file: ProjectFile;
-    try {
-      file = await disk.create(path);
-    } catch (error) {
-      return refuse((error as NodeJS.ErrnoException).code === 'EEXIST' ? 'exists' : 'unwritable');
-    }
-    let keep = false;
-    let made: Facts | undefined;
-    try {
-      // Made where its name leads: inside the folder, with no link on the way, or it is taken away again.
-      made = await file.facts();
-      await walk(project, above, check);
-      const real = await disk.realpath(path);
-      const there = await facts(real);
-      if (!inside(project.real, real) || there === null || there.id !== made.id) refuse('changed');
-      await file.replace(Buffer.from(lines.map((line) => `${line}\n`).join(''), 'utf8'));
-      keep = true;
-      return { ok: true, path: relative(at) };
-    } finally {
-      await file.close().catch(() => undefined);
-      // Only the file that was made is taken away: its name may lead to another one by now.
-      if (!keep && made !== undefined && (await facts(path).catch(() => null))?.id === made.id) {
-        await disk.unlink(path).catch(() => undefined);
-      }
-    }
+    const data = Buffer.from(lines.map((line) => `${line}\n`).join(''), 'utf8');
+    await staged(project, above, folder.path, data, check, look, (temp) =>
+      put(look, check, (proceed) => disk.createOnly(temp, path, proceed)),
+    );
+    return { ok: true, path: relative(at) };
   }
 
   /**
@@ -942,10 +1022,10 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         return { ok: true, matches, more, unread };
       }),
 
-    edit: (root, at, removed, added, signal) =>
-      change(signal, (check) => editFile(root, at, removed, added, check)),
+    edit: (root, at, removed, added, signal, look) =>
+      change(signal, (check) => editFile(root, at, removed, added, check, look)),
 
-    create: (root, at, lines, signal) =>
-      change(signal, (check) => createFile(root, at, lines, check)),
+    create: (root, at, lines, signal, look) =>
+      change(signal, (check) => createFile(root, at, lines, check, look)),
   };
 }

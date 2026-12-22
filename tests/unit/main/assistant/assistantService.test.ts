@@ -1489,6 +1489,7 @@ describe('a request for the Queen', () => {
             enabled: () => built.settings.ai.agentDeveloper,
             folder: () => built.settings.ai.developerFolder,
             editable: () => built.settings.ai.agentDeveloperEdits,
+            readOnly: () => built.settings.guardian.readOnly,
             hide: () => false,
             permitted: () => true,
           }),
