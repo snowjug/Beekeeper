@@ -126,7 +126,7 @@ describe('starting a live conversation', () => {
     expect(w.openMic).toHaveBeenCalledWith('mic-2', {
       sampleRate: 24_000,
       chunkSamples: FRAME,
-      signal: expect.any(AbortSignal),
+      signal: expect.any(AbortSignal) as AbortSignal,
     });
     expect(w.handlers.onState.mock.calls).toEqual([
       ['connecting', null],
