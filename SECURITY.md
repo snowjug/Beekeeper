@@ -1018,11 +1018,13 @@ architecture is built around "renderers cannot do anything the main process has 
   how busy the processors are, the memory in use and the room on the drive of Windows from its own runtime: no helper, no program, no file, no model, nothing sent. Nothing is read in a private session, while Guardian's
   permission for what runs on this PC is Never or while the session is locked, and a look that was under way when a switch or the session changed is thrown away. A notice has fixed words, is silent and of the kind that
   focus mode holds back; it needs a level of a problem in three looks in a row and comes at most once a day and once a week of one kind. Its time is written, sealed (`doctor-notices`, emptied by turning the switch off),
-  before it is shown, and a notice whose time cannot be written is not shown; one that was not shown after all (a lock or focus mode meanwhile) is taken back; a damaged file is put aside and counts as a notice just
-  made.
+  before it is shown, and a notice whose time cannot be written is not shown; one that was not shown after all (a lock or focus mode meanwhile) is taken back; a damaged file is removed (no copy is kept) and counts as a
+  notice just made.
 - **The history of how busy the PC is holds numbers only, and is read only for a task that may be told (DO-11).** With "Keep a history of how busy this PC is" on (off by default), the same look once a minute is added to
   a ten-minute bucket of means and counts (`doctor-trends`, the sealed store of the memory; no program, file or name; 7 days unless the settings file says otherwise). It is made and read only while the switch is on, no
-  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off removes the folder, also at the next start when it could not be removed. A check asks for the privacy of the
+  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off removes the folder, also at the next start when it could not be removed. What is older than it is kept is taken
+  out of the file at the start, every hour and when a private session ends, also while no look is made; a file that cannot be opened is removed when the history begins again, never put aside (the same for the other
+  folders of the doctor). A check asks for the privacy of the
   task before the file is read, and the findings it makes are fixed words around those numbers.
 - **The check of the background looks and does nothing (DO-07).** `check_background` (the Queen's alone, the same `system.inspect` question as the other looks) reads the programs as `check_pc` does and, with
   `doctor-background.ps1`, for the processes without a window: whether the file is under a Temp folder or the Downloads folder (named from the variables of Windows and the registry, nothing asked of the folder) and

@@ -1093,6 +1093,12 @@ export function bootstrap(mainDir: string): AppContext {
   });
   privateSession.onChange(() => doctorTrends.modeChanged());
   if (!doctorSwitches(settings.get().doctor).history) void doctorTrends.forget();
+  // What is older than it is kept is taken out of the file at the start, every hour and when a private session ends, also while no look is made (Guardian's Never, a lock, sleep).
+  void doctorTrends.expire();
+  setInterval(() => void doctorTrends.expire(), 60 * 60_000).unref();
+  privateSession.onChange((on) => {
+    if (!on) void doctorTrends.expire();
+  });
   // The PC doctor: off until the user turns it on in Settings > Doctor. It reads the PC with helper scripts and offers fixes, which the Queen's tools put to the user through
   // the gate. Esc and the switch end what it is doing, and it never touches Windows, its security, the shell's own process or Beekeeper (what the commands already keep).
   const doctor = createDoctor({

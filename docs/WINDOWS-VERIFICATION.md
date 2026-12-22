@@ -2217,7 +2217,7 @@ the reading is held to a real Windows.**
 8. Settings > Guardian > Audit log (Refresh): the entry reads "Check what starts with Windows on this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing
    was read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only).
 9. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: all six places are read (none unread, none cut), the reply holds the fields of an entry and no more, a program is a file name and
-   never a path, and a package made for the test with a startup task that is on is listed as on. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
+   never a path, a package made for the test with a startup task that is on is listed as on, and so is a file made for the test in the Startup folder of the account. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
 10. The check does not say that the PC will start faster, and does not measure the start: sign out and in with a stopwatch, before and after you turn off what it suggested, and write down the times; the doctor
     does not claim them.
 11. **The offer.** Make an entry of your own that the table knows, with a harmless program: copy Notepad to a name that the table knows (`copy C:\Windows\System32\notepad.exe "%LOCALAPPDATA%\Temp\Spotify.exe"`) and,

@@ -13,9 +13,9 @@ import {
   type NoticeState,
 } from '../hive/doctor/notices';
 import { createMemoryCipher } from '../memory/cipher';
-import { createDiskMemoryFiles } from '../memory/diskFiles';
 import type { MemoryFiles } from '../memory/ports';
 import type { SecretCipher } from '../services/secureKeys';
+import { createDoctorFiles } from './files';
 
 export const noticeCodec: SealedCodec<NoticeState> = {
   magic: 'BKDNT',
@@ -42,7 +42,7 @@ export function createNoticeStore(deps: NoticeStoreDeps): SealedStore<NoticeStat
   return new SealedStore<NoticeState>({
     file: new SealedFile<NoticeState>({
       codec: noticeCodec,
-      files: deps.files ?? createDiskMemoryFiles(deps.dir),
+      files: deps.files ?? createDoctorFiles(deps.dir),
       cipher: createMemoryCipher(deps.secret),
       random: deps.random ?? ((bytes) => randomBytes(bytes)),
     }),

@@ -385,6 +385,34 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     return done.stdout.trim();
   }
 
+  // DO-08: a file of our own in the Startup folder of this account, made for the test and removed after. It holds nothing, so nothing would start if it were left behind.
+  it('[DO-08] lists a shortcut in the Startup folder of this account by its name, with no program, as on', async () => {
+    const folder = join(
+      process.env['APPDATA'] ?? '',
+      'Microsoft',
+      'Windows',
+      'Start Menu',
+      'Programs',
+      'Startup',
+    );
+    const name = `BkTest${randomUUID().slice(0, 8)}.lnk`;
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), '');
+    try {
+      const reading = await collectors.startup(signal);
+      if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+      expect(reading.data.items).toContainEqual({
+        source: 'folder-user',
+        name,
+        program: null,
+        state: 'on',
+        identity: null,
+      });
+    } finally {
+      rmSync(join(folder, name), { force: true });
+    }
+  }, 180_000);
+
   // DO-08: the startup switches of the apps from the Microsoft Store are keys of this account; a package of our own is made for the test and removed after.
   it('[DO-08] reads the startup switch of an app from the Microsoft Store: a package of its own with a task that is on is listed as on, by the name of the package', async () => {
     const tag = `Probe${randomUUID().slice(0, 8)}`;

@@ -13,7 +13,7 @@ export const SOURCE_NAMES: Readonly<Record<StartupSource, string>> = {
   'run-machine32': 'the startup list of all accounts for 32-bit programs',
   'folder-user': 'your Startup folder',
   'folder-common': 'the Startup folder of all accounts',
-  packaged: 'the apps from the Microsoft Store',
+  packaged: 'the startup list of the apps from the Microsoft Store',
 };
 
 /**
