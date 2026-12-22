@@ -861,6 +861,7 @@ export function bootstrap(mainDir: string): AppContext {
     selfPids: () => [process.pid, ...app.getAppMetrics().map((metric) => metric.pid)],
     selfName: basename(process.execPath, '.exe'),
     newId: randomUUID,
+    documents: () => app.getPath('documents'),
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
   // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual

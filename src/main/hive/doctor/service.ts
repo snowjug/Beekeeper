@@ -46,6 +46,8 @@ import type {
   StartupOutcome,
 } from './ports';
 import { ProposalBook, viewOf, type OfferGroup, type Proposal, type Scope } from './proposals';
+import type { CheckRecord, FixRecord, ReportContent } from './report';
+import { ReportLog } from './reportLog';
 import { analyzeServices, withCutLog } from './services';
 import { analyzeCrashes, withCutCrashes } from './crashes';
 import { analyzeStartup } from './startup';
@@ -149,6 +151,12 @@ export interface DoctorService {
   apply(scope: Scope, id: string, context: ApplyContext): Promise<ApplyResult>;
   /** The scope is over (a task ended): what it offered is let go. */
   forget(scope: Scope): void;
+  /** Keeps the newest of a check of the request, for a report that the user may save: as long as what is found is kept, and not at all while the doctor is off. */
+  noteCheck(scope: Scope, record: CheckRecord): void;
+  /** Keeps what was told of a fix that was carried out, for the same report. */
+  noteFix(scope: Scope, record: FixRecord): void;
+  /** What is kept of the request for a report: nothing when the doctor is off. */
+  reportOf(scope: Scope): ReportContent;
   /** What the doctor is doing ends: reads, waits, the work of a fix. What was offered stays, and is asked about again when it is taken up. Returns how many things were ended. */
   cancelAll(): number;
   /** The doctor was switched off: all of that, and every offer is voided, so that nothing that was offered before can be taken up after. */
@@ -172,6 +180,7 @@ interface Activity {
 
 export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const book = new ProposalBook({ now: deps.now, lifetimeMs: THRESHOLDS.offerMs });
+  const report = new ReportLog({ now: deps.now, lifetimeMs: THRESHOLDS.offerMs });
   const activities = new Set<Activity>();
   // A switch off, or a stop, ends what is under way; what an activity of an earlier generation brings back after that is dropped.
   let generation = 0;
@@ -179,11 +188,13 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   let sweeping: (() => void) | undefined;
   function scheduleSweep(): void {
     if (deps.later === undefined || sweeping !== undefined) return;
-    const next = book.nextExpiry();
-    if (next === undefined) return;
+    const ends = [book.nextExpiry(), report.nextExpiry()].filter((at) => at !== undefined);
+    if (ends.length === 0) return;
+    const next = Math.min(...ends);
     sweeping = deps.later(Math.max(0, next - deps.now()) + 1, () => {
       sweeping = undefined;
       book.sweep();
+      report.sweep();
       scheduleSweep();
     });
   }
@@ -756,8 +767,20 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     },
     offered: (scope) => book.offered(scope),
     apply,
+    noteCheck: (scope, record) => {
+      if (!deps.enabled()) return;
+      report.check(scope, record);
+      scheduleSweep();
+    },
+    noteFix: (scope, record) => {
+      if (!deps.enabled()) return;
+      report.fix(scope, record);
+      scheduleSweep();
+    },
+    reportOf: (scope) => (deps.enabled() ? report.read(scope) : { checks: [], fixes: [] }),
     forget: (scope) => {
       book.forget(scope);
+      report.forget(scope);
     },
     cancelAll: () => {
       const running = [...activities];
@@ -768,6 +791,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     disable: () => {
       generation += 1;
       book.voidAll();
+      report.clear();
       // Nothing that stands is left to wait for.
       sweeping?.();
       sweeping = undefined;
