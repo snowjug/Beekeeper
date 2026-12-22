@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **98** built, **14** with a foundation, **26** planned.
+**179 requirements** in 11 pillars: **41** shipped, **99** built, **13** with a foundation, **26** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -46,8 +46,8 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | The Hive                     |          0 |       14 |             2 |          1 |      17 |
 | HiveGuardian                 |          6 |       10 |             2 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        7 |             1 |          2 |      25 |
-| **All pillars**              |     **41** |   **98** |        **14** |     **26** | **179** |
+| Desktop experience and UI/UX |         15 |        8 |             0 |          2 |      25 |
+| **All pillars**              |     **41** |   **99** |        **13** |     **26** | **179** |
 
 <!-- snapshot:end -->
 
@@ -279,7 +279,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | UX-12 | Memory management dashboard                |   🧪   | Built: Settings > Memory lists, edits (ME-10) and forgets (ME-11) what is remembered. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#ux-12-memory-management-dashboard)).                                                               |
 | UX-13 | Workflow creation and management interface |   🔜   | See LE-11.                                                                                                                                                                                                                                                  |
 | UX-14 | System health dashboard                    |   🧪   | Settings > Doctor > Health now: processor, memory, system drive and uptime, refreshed while the page is open, and a check with its findings on request (DO-01). Fakes only: not run on Windows (WINDOWS-VERIFICATION, UX-14).                               |
-| UX-15 | Unified conversation and task history      |   🟡   | A searchable history of requests; tasks join it with HiveDrive.                                                                                                                                                                                             |
+| UX-15 | Unified conversation and task history      |   🧪   | The saved requests; one that became a task says how it went and in how many steps, and a Tasks filter shows only those. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#ux-15-how-a-task-went-in-the-history)).                          |
 | UX-16 | Light and dark themes                      |   ✅   | System, light or dark.                                                                                                                                                                                                                                      |
 | UX-17 | Customizable appearance and accent colors  |   🧪   | Settings > General > Accent color: eight colors or your own #rrggbb, at once in every window; warnings stay amber; contrast worked out per theme. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#ux-17-accent-color)).                  |
 | UX-18 | Smooth and meaningful microinteractions    |   ✅   | Spring physics and transform-only 60 fps animation.                                                                                                                                                                                                         |

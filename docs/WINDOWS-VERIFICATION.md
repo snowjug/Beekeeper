@@ -3007,10 +3007,23 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
 18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
     that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
     minimized again: a program of the Store may change its window when it is minimized).
-19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar: `put notepad and chrome side by side, then
-    start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
+19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
+    `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
     they hold with no full path of a file. Say `put my windows back`: both go back. Ask `start focus for 1 minute` while it is on: it says that focus is on already and the end does not move. Turn **Arrange my windows** off and ask for
     another arrangement: the task says that it cannot.
+
+### UX-15: How a task went, in the History
+
+Set-up: the packaged app on a Windows 11 PC, **Save conversation history** on (Settings > Privacy), the Queen on (Settings > AI > **Plan tasks**) with a model that can use tools. Nothing of this was run on Windows when it was
+written. There is nothing for `npm run verify:windows` to check: it is what is on the screen and one field of `history.json`.
+
+1. Ask a request of several steps, for example `first tell me the time, then set the volume to 30`, and let it finish. Open the History of the bar: the row of the request says "Task done in 2 steps" (or the number of steps that the task
+   card showed), not "Started a task". Search `done`: the row is found and the word is marked.
+2. Ask another request of several steps and press **Stop** on the task card while it works: the row says "Task stopped" with the steps that it took. A task that fails says "Task failed".
+3. With tasks and other requests in the list, choose the **Tasks** filter: only the requests that started a task are shown. Choose **All** again.
+4. Open `%APPDATA%\Beekeeper\history.json`: the row of the task has `"task": {"state": "done", "steps": 2}` and no word of the answer or of the steps.
+5. Start a task, and while it works turn **Save conversation history** off and on again: when it ends, the row says "Started a task" and no more. The same with a private session started and ended while it works.
+6. Start a task and quit Beekeeper from the tray while it works: after the start, the row says "Task stopped".
 
 ### UX-17: Accent color
 
