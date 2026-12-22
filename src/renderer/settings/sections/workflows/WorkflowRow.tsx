@@ -10,7 +10,13 @@ import { Button } from '@renderer/components/Button';
 import { SelectField } from '@renderer/components/forms';
 import { isoOf, howLongAgo } from '../../lib/memory';
 import { pluralize } from '../../lib/format';
-import { initialField, SOURCE_WORDS, type FieldState, valuesOf } from '../../lib/workflows';
+import {
+  failingWords,
+  initialField,
+  SOURCE_WORDS,
+  type FieldState,
+  valuesOf,
+} from '../../lib/workflows';
 import { InlineNotice, type NoticeTone } from '../../ui/InlineNotice';
 import { PhraseEditor } from './PhraseEditor';
 import { ScheduleEditor } from './ScheduleEditor';
@@ -274,7 +280,12 @@ export function WorkflowRow({
       </div>
 
       {runnable && !editing ? (
-        <div>
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {item.failing === undefined ? null : (
+            <p className="text-[12px] leading-[18px] text-warning-text">
+              {failingWords(item.failing)}
+            </p>
+          )}
           <Button
             ref={editButton}
             size="sm"

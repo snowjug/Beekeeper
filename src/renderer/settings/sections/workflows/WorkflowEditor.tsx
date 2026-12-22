@@ -11,7 +11,7 @@ import {
 import { WORKFLOW_LIMITS } from '@shared/hive/workflow';
 import type { WorkflowItem } from '@shared/hive/workflowPage';
 import { Button } from '@renderer/components/Button';
-import { EDITABLE_WORDS, fieldLabel } from '../../lib/workflows';
+import { EDITABLE_WORDS, failingWords, fieldLabel } from '../../lib/workflows';
 
 export interface WorkflowEditorProps {
   item: WorkflowItem;
@@ -282,6 +282,11 @@ export function WorkflowEditor({
                   </Button>
                 </div>
               </div>
+              {item.failing !== undefined && item.failing.step === row.from + 1 ? (
+                <p className="mt-1 text-[12px] leading-[18px] text-warning-text">
+                  {failingWords(item.failing)} Change it, or remove it.
+                </p>
+              ) : null}
               {row.step.asks.length === 0 ? null : (
                 <p dir="auto" className="mt-1 text-[12px] leading-[18px] text-fg-muted">
                   Asks for: {row.step.asks.join(', ')}

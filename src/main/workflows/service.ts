@@ -61,9 +61,9 @@ import {
   type WorkflowUndoRefusal,
   type WorkflowsView,
 } from '@shared/hive/workflowPage';
-import type { ClearHistoryOutcome, HistoryView } from '@shared/hive/workflowHistory';
+import type { ClearHistoryOutcome, HistoryView, RunRecord } from '@shared/hive/workflowHistory';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
-import { reportOf, type Report } from '@shared/hive/workflowReport';
+import { reportOf, type Report, type StepReport } from '@shared/hive/workflowReport';
 import { phraseKey, phraseProblem } from '@shared/hive/workflowPhrase';
 import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
 import { describeSchedule, type ScheduleRule } from '@shared/hive/workflowSchedule';
@@ -275,6 +275,39 @@ function stampOf(history: HistoryView): string {
   return `${history.state}|${history.dropped}|${history.runs.length}|${history.runs[0]?.id ?? ''}`;
 }
 
+/** How many of its newest runs, as it stands now, a workflow is looked at in for a step that keeps not working. */
+const RECENT_RUNS = 5;
+
+/** In how many of them a step must not have worked to be pointed out. */
+const FAILING_RUNS = 2;
+
+const notWorkingOf = ({ results }: StepReport): number =>
+  results.refused + results.denied + results.failed;
+
+/**
+ * The step of a workflow that did not work in two or more of its newest runs as it stands now (LE-16), the one that did so in the most of them, or nothing. Runs of the workflow as it was before a change
+ * are not counted, so that what was mended is not held against it.
+ */
+function failingStep(
+  runs: readonly RunRecord[],
+  id: string,
+  digest: string,
+): { step: number; notWorking: number; runs: number } | null {
+  const recent = runs
+    .filter((run) => run.workflowId === id && run.digest === digest)
+    .slice(0, RECENT_RUNS);
+  let worst: { step: number; notWorking: number; runs: number } | null = null;
+  for (const report of reportOf(recent).workflows) {
+    for (const [at, step] of report.steps.entries()) {
+      const notWorking = notWorkingOf(step);
+      if (notWorking >= FAILING_RUNS && notWorking > (worst?.notWorking ?? 0)) {
+        worst = { step: at + 1, notWorking, runs: report.runs };
+      }
+    }
+  }
+  return worst;
+}
+
 /** The step that did not work most often, for each workflow that is in the list and has one (a step is `refused`, `denied` or `failed`), the one that did so in the most runs first. */
 function troubleOf(report: Report, names: ReadonlyMap<string, string>): HistoryTrouble[] {
   const found: HistoryTrouble[] = [];
@@ -283,7 +316,7 @@ function troubleOf(report: Report, names: ReadonlyMap<string, string>): HistoryT
     if (name === undefined) continue;
     let worst: { step: number; notWorking: number } | null = null;
     for (const [at, step] of workflow.steps.entries()) {
-      const notWorking = step.results.refused + step.results.denied + step.results.failed;
+      const notWorking = notWorkingOf(step);
       if (notWorking > (worst?.notWorking ?? 0)) worst = { step: at + 1, notWorking };
     }
     if (worst !== null) {
@@ -347,12 +380,14 @@ export class WorkflowService {
   /** Where the workflows stand and what is kept, for the page: summaries and the parameters of each, never a step; and the history of the runs, with the name that each workflow has now. */
   view(): WorkflowsView {
     const base = this.deps.store.view();
+    const history = this.deps.history.view();
     const workflows: WorkflowItem[] = base.workflows.map((summary) => {
       const taskId = this.lastRuns.get(summary.id);
       const phrase = this.deps.phrases.of(summary.id);
       const rule = this.deps.schedules.of(summary.id);
       const trigger = this.deps.triggers.of(summary.id);
       const workflow = this.deps.store.get(summary.id)?.workflow;
+      const failing = failingStep(history.runs, summary.id, summary.digest);
       return {
         ...summary,
         params: workflow?.params ?? [],
@@ -362,6 +397,7 @@ export class WorkflowService {
         ...(trigger === null
           ? {}
           : { trigger: { kind: trigger.kind, words: triggerWords(trigger) } }),
+        ...(failing === null ? {} : { failing }),
         schedulable: workflow !== undefined && mayBeOffered(workflow),
       };
     });
@@ -369,7 +405,7 @@ export class WorkflowService {
     return {
       ...base,
       workflows,
-      history: this.historyPage(names),
+      history: this.historyPage(history, names),
       confirming: this.deps.confirmer.busy,
       drafting: this.drafting !== null,
       offersPaused: this.deps.offers.paused(),
@@ -380,8 +416,7 @@ export class WorkflowService {
    * What the page is told of the history: the newest runs (`HISTORY_PAGE_RUNS`), each with the name that its workflow has now or none (the workflow is not in the list), and for each workflow of the
    * list the step that did not work most often. A record holds no text, so there is none here but the names of the workflows, which are the user's own and are shown as data.
    */
-  private historyPage(names: ReadonlyMap<string, string>): HistoryPage {
-    const history = this.deps.history.view();
+  private historyPage(history: HistoryView, names: ReadonlyMap<string, string>): HistoryPage {
     const runs = history.runs.slice(0, HISTORY_PAGE_RUNS).map((run): HistoryRunItem => ({
       id: run.id,
       name: names.get(run.workflowId) ?? null,

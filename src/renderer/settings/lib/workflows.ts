@@ -4,6 +4,7 @@ import type {
   HistoryTrouble,
   WorkflowChangeRefusal,
   WorkflowDraftRefusal,
+  WorkflowItem,
   WorkflowPhraseRefusal,
   WorkflowRunRefusal,
   WorkflowScheduleRefusal,
@@ -377,6 +378,17 @@ export function durationWords(ms: number): string {
 /** How many of the steps of a run went well. */
 export function stepsWords(done: number, count: number): string {
   return `${done} of ${pluralize(count, 'step')} done`;
+}
+
+/** A step that keeps not working as the workflow stands now (LE-16), in words. */
+export function failingWords({
+  step,
+  notWorking,
+  runs,
+}: NonNullable<WorkflowItem['failing']>): string {
+  return notWorking === runs
+    ? `Step ${step} did not work in its last ${runs} runs.`
+    : `Step ${step} did not work in ${notWorking} of its last ${runs} runs.`;
 }
 
 /** The step of a workflow that did not work most often, in words: its place and how many of the runs it did not work in. */

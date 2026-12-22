@@ -844,6 +844,50 @@ describe('what the page is told of the history of the runs', () => {
     }
   });
 
+  describe('the step that keeps not working as the workflow stands now (LE-16)', () => {
+    /** Run n of the workflow `id` as it is kept now, with these results. */
+    const current = (
+      w: ReturnType<typeof world>,
+      n: number,
+      id: string,
+      results: readonly string[],
+    ): RunRecord =>
+      runOf(n, (draft) => {
+        draft['workflowId'] = id;
+        draft['digest'] = w.store.get(id)!.digest;
+        draft['ending'] = results.every((result) => result === 'done') ? 'done' : 'failed';
+        draft['steps'] = results.map((result, at) => ({
+          stepId: `s${at + 1}`,
+          result,
+          durationMs: result === 'not-reached' ? 0 : 10,
+        }));
+      });
+    const failingOf = (w: ReturnType<typeof world>) => w.service.view().workflows[0]?.failing;
+
+    it('is told on its workflow when it did not work in two of its newest runs, by its place, with how many runs were looked at', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.history.runs = [current(w, 3, id, ['done', 'failed']), current(w, 2, id, ['done', 'done'])];
+      expect(failingOf(w)).toBeUndefined();
+      w.history.runs.push(current(w, 1, id, ['done', 'refused']));
+      expect(failingOf(w)).toEqual({ step: 2, notWorking: 2, runs: 3 });
+    });
+
+    it('counts only the newest five runs of the workflow as it is now: not the runs of it before a change, and not older ones', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      // The digest of these is not that of the workflow as it is.
+      w.history.runs = [ran(9, id, ['failed']), ran(8, id, ['failed'])];
+      expect(failingOf(w)).toBeUndefined();
+      w.history.runs = [
+        ...[7, 6, 5, 4, 3].map((n) => current(w, n, id, ['done'])),
+        current(w, 2, id, ['failed']),
+        current(w, 1, id, ['failed']),
+      ];
+      expect(failingOf(w)).toBeUndefined();
+    });
+  });
+
   describe('the step that did not work most often', () => {
     it('is, for each workflow, the step that was refused, denied or failed in the most runs, by its place in the workflow, with how many runs the workflow has', async () => {
       const w = world();

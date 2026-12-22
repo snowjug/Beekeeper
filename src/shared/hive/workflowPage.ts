@@ -24,6 +24,8 @@ export interface WorkflowItem extends WorkflowSummary {
   readonly trigger?: { readonly kind: 'folder' | 'program'; readonly words: string };
   /** A time or a trigger may be given to it: every value that it takes has a default, none was chosen by a model or copied from elsewhere, and it did not come from a file. */
   readonly schedulable: boolean;
+  /** A step that did not work in two or more of its newest runs as it stands now (LE-16): its place from 1, in how many it did not, and how many were looked at. */
+  readonly failing?: { readonly step: number; readonly notWorking: number; readonly runs: number };
 }
 
 /**

@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **125** built, **7** with a foundation, **6** planned.
+**179 requirements** in 11 pillars: **41** shipped, **126** built, **6** with a foundation, **6** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -40,14 +40,14 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveVision                   |          4 |        9 |             0 |          0 |      13 |
 | HiveLive                     |          9 |        4 |             1 |          0 |      14 |
 | HiveMemory                   |          0 |       14 |             0 |          0 |      14 |
-| HiveLearn                    |          0 |       11 |             1 |          4 |      16 |
+| HiveLearn                    |          0 |       12 |             0 |          4 |      16 |
 | HiveDoctor                   |          0 |       16 |             1 |          0 |      17 |
 | HiveTools                    |          4 |       11 |             2 |          2 |      19 |
 | The Hive                     |          0 |       15 |             2 |          0 |      17 |
 | HiveGuardian                 |          6 |       12 |             0 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |       10 |             0 |          0 |      25 |
-| **All pillars**              |     **41** |  **125** |         **7** |      **6** | **179** |
+| **All pillars**              |     **41** |  **126** |         **6** |      **6** | **179** |
 
 <!-- snapshot:end -->
 
@@ -152,7 +152,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | LE-13 | Reusable workflow templates                                               |   🧪   | A workflow can have typed parameters (text, number, yes or no, a choice): its row asks for them, and the window shows the steps with them. A workflow file can carry them; **Keep as a workflow** does not make them ([check](WINDOWS-VERIFICATION.md#le-13-a-workflow-with-values)).                                                                                                                                                                                        |
 | LE-14 | Maintain workflow execution history                                       |   🧪   | With **Keep a history of the runs** on, Settings > Workflows lists the newest runs (which workflow, when, how it ended, how many steps went well, how long it took), deletes them and starts a damaged file again; no word of what a step said is kept ([check](WINDOWS-VERIFICATION.md#le-14-the-history-of-the-runs-and-the-step-that-did-not-work-with-le-16)).                                                                                                           |
 | LE-15 | Undo supported actions                                                    |   🧪   | **Undo…** on the row of a workflow puts back what its last run changed (the volume, the brightness, a note, a timer) through Guardian's register, after a window of Windows asks; what was changed again since is left as it is, and said. The register is in memory only ([check](WINDOWS-VERIFICATION.md#le-15-put-back-what-the-last-run-of-a-workflow-changed)).                                                                                                         |
-| LE-16 | Improve workflows using previous execution outcomes                       |   🟡   | The history says, for each workflow, which step did not work most often. Nothing changes a workflow by itself, and no planner reads it.                                                                                                                                                                                                                                                                                                                                      |
+| LE-16 | Improve workflows using previous execution outcomes                       |   🧪   | With the history on, a step that did not work in two of the newest five runs of a workflow is pointed out on its row and in **Edit steps…**, where you change or remove it (LE-11); the count starts again after a change. Nothing changes a workflow by itself. Unit-tested with fakes, never run on Windows ([check](WINDOWS-VERIFICATION.md#le-16-a-step-that-keeps-not-working)).                                                                                        |     |
 
 ### 6. HiveDoctor: intelligent PC troubleshooting
 

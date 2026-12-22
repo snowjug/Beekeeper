@@ -1619,6 +1619,16 @@ Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and 
     Beekeeper starts, so the lock is only seen from a start). Let go (`$h.Close()`) and open the page again: the runs are there.
 12. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
 
+### LE-16: A step that keeps not working
+
+Set-up: as LE-14, with workflow A of three steps whose second step fails (LE-14, step 4).
+
+1. Run A twice. Its row says `Step 2 did not work in its last 2 runs.` above **Edit steps…**.
+2. Press **Edit steps…**: step 2 says `Step 2 did not work in its last 2 runs. Change it, or remove it.`; the other steps say nothing.
+3. Remove step 2 and press **Save changes…**, then **Save changes** in the window: the row says nothing of a step that did not work (the runs of the workflow as it was are not counted).
+4. With the history off, run a workflow that fails: nothing is pointed out (no run is kept).
+5. None of this has been seen on Windows: the tests use a fake history.
+
 ### LE-12: Take a workflow out to a file, and bring one in
 
 The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Have one workflow kept (LE-03) and a folder on the Desktop to put files in.

@@ -2721,6 +2721,25 @@ describe('Workflows page: editing a workflow (LE-11)', () => {
     h.stop();
   });
 
+  it('points out a step that keeps not working on the row and on that step in the editor', async () => {
+    const failing = { step: 2, notWorking: 2, runs: 3 };
+    const { h } = await open(reading(), view({ workflows: [workflow(1, { failing })] }));
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    const steps = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(steps[1]).toHaveTextContent(
+      'Step 2 did not work in 2 of its last 3 runs. Change it, or remove it.',
+    );
+    expect(steps[0]).not.toHaveTextContent('did not work');
+    h.stop();
+    document.body.innerHTML = '';
+
+    const closed = await mount({
+      main: view({ workflows: [workflow(1, { failing: { step: 1, notWorking: 2, runs: 2 } })] }),
+    });
+    expect(await screen.findByText('Step 1 did not work in its last 2 runs.')).toBeInTheDocument();
+    closed.stop();
+  });
+
   it('closes on Escape or Cancel with nothing asked, and cannot save with no step left and no words', async () => {
     const { user, h } = await open(reading());
     await waitFor(() => expect(nameField()).toHaveFocus());
