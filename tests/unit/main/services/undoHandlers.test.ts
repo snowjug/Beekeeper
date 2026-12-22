@@ -62,48 +62,30 @@ describe('putting back the volume', () => {
     expect(world.spies.setMuted).not.toHaveBeenCalled();
   });
 
-  // c-docs 222911 F3, c-adv 192104 F6: a state half way back was taken for the step's own even when no undo had begun, and the user's later change was undone.
-  it('takes a state on the way back for the user’s own change unless a try was begun', async () => {
+  // c-docs 222911 F3, c-adv 192104 F6, c-cor 162212 F6: a state half way back was taken for the step's own without a try having left it, and the user's later change was undone.
+  it('takes a state on the way back for the user’s own change unless a try was found to leave it', async () => {
     const { world, handlers } = setup();
     world.state.volume = { percent: 65, muted: true };
     const data = { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } };
     expect(await handlers.volume?.verify(data, signal)).toBe('changed');
-    expect(await handlers.volume?.verify(data, signal, { interrupted: false })).toBe('changed');
-
-    world.state.volume = { percent: 65, muted: false };
-    const muted = { before: { percent: 65, muted: true }, after: { percent: 20, muted: false } };
-    expect(await handlers.volume?.verify(muted, signal)).toBe('changed');
+    // A try that changed nothing left what the step left.
+    expect(await handlers.volume?.verify(data, signal, { percent: 40, muted: true })).toBe(
+      'changed',
+    );
+    expect(await handlers.volume?.verify(data, signal, { percent: 65, muted: true })).toBe(
+      'as-left',
+    );
   });
 
-  // The helper mutes first when it was muted, and unmutes last when it was not: that is what a try that was cut off can leave.
-  it.each([
-    ['unmuted before, the level back and the mute not yet', false, { percent: 65, muted: true }],
-    ['unmuted before, all of it back', false, { percent: 65, muted: false }],
-    ['unmuted before, nothing done', false, { percent: 40, muted: true }],
-    ['muted before, muted and the level not yet', true, { percent: 40, muted: true }],
-    ['muted before, all of it back', true, { percent: 65, muted: true }],
-  ])('goes on from what a cut off try left: %s', async (_what, wasMuted, now) => {
+  it('reads back the level and the mute that a try that failed left', async () => {
     const { world, handlers } = setup();
-    const data = {
-      before: { percent: 65, muted: wasMuted },
-      after: { percent: 40, muted: true },
-    };
-    world.state.volume = now;
-    expect(await handlers.volume?.verify(data, signal, { interrupted: true })).toBe('as-left');
-  });
-
-  it.each([
-    ['another level', false, { percent: 50, muted: true }],
-    ['unmuted before, the mute gone and the level not back', false, { percent: 40, muted: false }],
-    ['muted before, unmuted on the way', true, { percent: 65, muted: false }],
-  ])('leaves it when a cut off try cannot have left that: %s', async (_what, wasMuted, now) => {
-    const { world, handlers } = setup();
-    const data = {
-      before: { percent: 65, muted: wasMuted },
-      after: { percent: 40, muted: true },
-    };
-    world.state.volume = now;
-    expect(await handlers.volume?.verify(data, signal, { interrupted: true })).toBe('changed');
+    world.state.volume = { percent: 65.4, muted: true, device: 'speakers' };
+    expect(
+      await handlers.volume?.left?.({
+        before: { percent: 65, muted: false },
+        after: { percent: 40, muted: true },
+      }),
+    ).toEqual({ percent: 65, muted: true });
   });
 
   // c-win 161107 F4: the default device can change, and each has a volume of its own.
@@ -115,7 +97,9 @@ describe('putting back the volume', () => {
     };
     world.state.volume = { percent: 40, muted: false, device: 'headphones' };
     expect(await handlers.volume?.verify(data, signal)).toBe('changed');
-    expect(await handlers.volume?.verify(data, signal, { interrupted: true })).toBe('changed');
+    expect(await handlers.volume?.verify(data, signal, { percent: 40, muted: false })).toBe(
+      'changed',
+    );
     world.state.volume = { percent: 40, muted: false, device: 'speakers' };
     expect(await handlers.volume?.verify(data, signal)).toBe('as-left');
   });
