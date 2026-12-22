@@ -253,20 +253,36 @@ export function createPalette(deps: PaletteDeps): Palette {
     }
   };
 
+  /** Whether the packaged apps are listed, waited for at most `wait`; a PC that cannot say is taken to have them. */
+  const listed = async (wait: number): Promise<boolean> => {
+    try {
+      return (await deps.apps.packagedAppsListed?.(wait)) ?? true;
+    } catch {
+      return true;
+    }
+  };
+
   const slow = async (asked: string, words: readonly string[]): Promise<PaletteAnswer> => {
     const turn = ++newest;
     walk.abort();
     refs = new Map();
     if (!paletteSlowTakes(asked)) return { items: [] };
     const name = namedIn(words);
-    const [named, found] = await Promise.all([apps(name), files(name, turn)]);
+    const [named, found, complete] = await Promise.all([apps(name), files(name, turn), listed(0)]);
     // A newer ask, or the end of the bar, has taken its place; and a switch may have been turned off meanwhile.
     if (turn !== newest || !deps.settings().tools.palette) return { items: [] };
     refs = found.refs;
     return {
       items: [...named.items, ...found.items],
-      ...(named.early ? { again: true as const } : {}),
+      ...(named.early || !complete ? { again: true as const } : {}),
     };
+  };
+
+  /** The apps alone, once Windows has listed them all, or with `again` when it has not yet. */
+  const appsAgain = async (words: readonly string[]): Promise<PaletteAnswer> => {
+    const complete = await listed(APPS_LATE_MS);
+    const named = await apps(words, complete ? APPS_LATE_MS : APPS_SOON_MS);
+    return { items: named.items, ...(complete && !named.early ? {} : { again: true as const }) };
   };
 
   return {
@@ -278,7 +294,7 @@ export function createPalette(deps: PaletteDeps): Palette {
       if (part === 'slow') return slow(asked, words);
       const name = namedIn(words);
       if (part === 'apps') {
-        return { items: paletteSlowTakes(asked) ? (await apps(name, APPS_LATE_MS)).items : [] };
+        return paletteSlowTakes(asked) ? appsAgain(name) : { items: [] };
       }
       return { items: [...commands(words), ...pages(name), ...workspaces(name)] };
     },
