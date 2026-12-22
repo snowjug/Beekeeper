@@ -83,7 +83,10 @@ export function WorkflowEditor({
   const [saving, setSaving] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const nameField = useRef<HTMLInputElement>(null);
+  const saveButton = useRef<HTMLButtonElement>(null);
   const focusNext = useRef<readonly string[]>([]);
+  /** A refusal left the form open: the focus, which the disabled button lost, goes back to Save. */
+  const [refused, setRefused] = useState(false);
   const id = useId();
   const workflowId = item.id;
 
@@ -109,6 +112,16 @@ export function WorkflowEditor({
   useEffect(() => {
     if (ready) nameField.current?.focus();
   }, [ready]);
+
+  useEffect(() => {
+    if (!refused || saving || disabled) return;
+    setRefused(false);
+    // Where the user has put the focus meanwhile, it stays.
+    const at = document.activeElement;
+    if (at === null || at === document.body || form.current?.contains(at) === true) {
+      saveButton.current?.focus({ preventScroll: true });
+    }
+  }, [refused, saving, disabled]);
 
   // Esc closes the form; while it is saved, Esc is the stop's.
   useEffect(() => {
@@ -177,6 +190,7 @@ export function WorkflowEditor({
       setSaving(false);
       // What was edited is not there to be edited any more: the form goes, and the row says why.
       if (answer.ok || ['changed', 'missing', 'private', 'off'].includes(answer.reason)) onClose();
+      else setRefused(true);
     });
   };
 
@@ -339,7 +353,13 @@ export function WorkflowEditor({
         Saving opens a window of Windows that shows every step and asks you to confirm.
       </p>
       <div className="flex items-center gap-2">
-        <Button type="submit" size="sm" variant="primary" disabled={saving || disabled || nothing}>
+        <Button
+          ref={saveButton}
+          type="submit"
+          size="sm"
+          variant="primary"
+          disabled={saving || disabled || nothing}
+        >
           Save changes…
         </Button>
         {saving && drafting ? (

@@ -17,7 +17,7 @@ export interface TriggerEditorProps {
 }
 
 const SELECT =
-  'h-8 rounded-control border border-line bg-sunken px-2 text-[13px] text-fg disabled:opacity-50';
+  'h-8 min-w-0 max-w-full rounded-control border border-line bg-sunken px-2 text-[13px] text-fg disabled:opacity-50';
 
 /** What on the PC a workflow is offered at (LE-08): what it is, and a small form to give it one, change it or take it away. A trigger runs nothing: it brings a notice. */
 export function TriggerEditor({

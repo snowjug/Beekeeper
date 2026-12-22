@@ -2953,6 +2953,20 @@ describe('Workflows page: editing a workflow (LE-11)', () => {
     h.stop();
   });
 
+  it('gives the focus back to Save when a refusal leaves the form open (c-ui 185127 F2)', async () => {
+    const { user, h } = await open(
+      reading(undefined, () => {
+        // Chrome takes the focus from a button that is disabled while it saves; jsdom does not.
+        (document.activeElement as HTMLElement | null)?.blur();
+        return { ok: false, reason: 'not-runnable' };
+      }),
+    );
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    await user.click(saveButton());
+    await waitFor(() => expect(saveButton()).toHaveFocus());
+    h.stop();
+  });
+
   it('points out a step that keeps not working on the row and on that step in the editor', async () => {
     const failing = { step: 2, notWorking: 2, runs: 3 };
     const { h } = await open(reading(), view({ workflows: [workflow(1, { failing })] }));
