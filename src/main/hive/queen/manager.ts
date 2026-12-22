@@ -41,6 +41,7 @@ import {
   type PlanBudget,
   type PlanControl,
   type PlanEvent,
+  type PlanHint,
   type PlanInput,
   type PlanResult,
   type PlannerDeps,
@@ -146,6 +147,11 @@ export interface TaskManagerDeps {
    * not. Without it a task is given none.
    */
   memory?: (instruction: string) => string | undefined | Promise<string | undefined>;
+  /**
+   * What is to be told to the model of a task of the Queen about the PC (VI-12, the program that was in front when the bar was opened, when the user switched that on): asked once for a task, with
+   * its signal, before it plans. It is told to the Queen only: a bee is given what she hands it, and a run of a workflow asks no model. Without it, or when it gives nothing, nothing is told.
+   */
+  hint?: (signal: AbortSignal) => Promise<PlanHint | null>;
   /** Epoch milliseconds. */
   now: () => number;
   /** A private session keeps no list of finished tasks. */
@@ -734,6 +740,8 @@ export class TaskManager {
       },
     });
     run.said.push(instruction);
+    // Looked for once, before the task plans, and only for the Queen (VI-12).
+    const hint = this.deps.hint === undefined ? null : await this.hintOf(run);
     try {
       result = await runPlan(
         {
@@ -767,6 +775,7 @@ export class TaskManager {
           ...(thinking.options.mode === 'deliberate' ? {} : { options: thinking.options }),
           ...(thinking.escalates ? { escalates: true } : {}),
           ...(remember === undefined ? {} : { memory: remember }),
+          ...(hint === null ? {} : { hint }),
         },
         control,
         (event) => this.apply(run, event),
@@ -776,6 +785,19 @@ export class TaskManager {
       result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
     }
     this.endRun(run, result);
+  }
+
+  /** What the model of a task is to be told about the PC, or nothing: a failure of the one who is asked is no failure of the task, and the log says nothing of what it said. */
+  private async hintOf(run: Run): Promise<PlanHint | null> {
+    try {
+      return (await this.deps.hint?.(run.task.signal)) ?? null;
+    } catch (error) {
+      this.deps.logger.warn(
+        'What was to be told to the model of a task could not be looked up',
+        failureForLog(error),
+      );
+      return null;
+    }
   }
 
   /**
@@ -955,6 +977,9 @@ export class TaskManager {
       }
       case 'model':
         view.model = event.model;
+        break;
+      case 'told':
+        view.told = event.name;
         break;
       case 'memories': {
         // Every model in the cloud that had them is named, each once, whatever model had them before it.
