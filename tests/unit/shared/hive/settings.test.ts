@@ -16,6 +16,8 @@ describe('the settings of the Queen', () => {
       driveEnabled: false,
       agentTeamEnabled: false,
       agentReadPages: false,
+      agentDeveloper: false,
+      developerFolder: '',
       guardianReview: 'off',
       guardianReviewRequired: false,
       agentMaxSteps: AGENT_STEPS.fallback,
@@ -87,6 +89,7 @@ describe('the settings of the Queen', () => {
       { agentTeamEnabled: 1 },
       { agentReadPages: 'yes' },
       { agentReadPages: 1 },
+      { agentDeveloper: 'yes' },
       { agentMode: 'slow' },
       { agentMode: 'Fast' },
       { agentMode: true },
@@ -97,6 +100,22 @@ describe('the settings of the Queen', () => {
       { guardianReviewRequired: 1 },
     ]) {
       expect(SettingsPatchSchema.safeParse({ ai: bad }).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+});
+
+// A folder that may not be the project of agents is read as none, and takes nothing else of the section with it (a section is reset as a whole for one bad value).
+describe('the project folder of agents, in the settings', () => {
+  it('is kept when it may be one, and is none when it may not', () => {
+    const folderOf = (developerFolder: unknown): unknown =>
+      parseStoredSettings({ ai: { developerFolder, personality: 'brief' } }).ai;
+
+    expect(folderOf('C:\\code\\shop')).toMatchObject({ developerFolder: 'C:\\code\\shop' });
+    for (const bad of ['C:\\', 'C:\\code\\.git', '\\\\server\\share\\app', 'code', 7]) {
+      expect(folderOf(bad), String(bad)).toMatchObject({
+        developerFolder: '',
+        personality: 'brief',
+      });
     }
   });
 });

@@ -6,6 +6,7 @@
  * A model can ask; only this code can allow.
  */
 import { randomBytes } from 'node:crypto';
+import type { SensitiveSource } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import {
   riskRank,
@@ -199,6 +200,11 @@ export interface GuardTask {
    */
   taint(note: string): void;
   /**
+   * The task read something private (see `CommandResult.sensitive`): the request remembers which (`TaskTree.readSources`), and every change asks from then on, as after a taint. The audit log
+   * is told once, in words of Beekeeper's own.
+   */
+  taintRead(source: SensitiveSource): void;
+  /**
    * The user said something to this task in a private session (a change of the request, an answer to a question): what
    * the task is about is left out of the audit log from now on, though the session ends before the task does.
    */
@@ -207,6 +213,12 @@ export interface GuardTask {
   /** Cancels this task only, as its own Cancel button does: nothing else that runs is touched. */
   cancel(source?: StopSource): void;
 }
+
+/** What the audit log is told when a task reads something private (see `CommandResult.sensitive`). */
+const READ_NOTES: Readonly<Record<SensitiveSource, string>> = {
+  'project-files':
+    'Files of the project folder were read: a step of this task that changes something or sends something out is asked about.',
+};
 
 const CAPABILITY_QUESTIONS: Readonly<Record<Capability, string>> = {
   screen: 'Let Beekeeper look at your screen for this task?',
@@ -503,6 +515,12 @@ class Task implements GuardTask {
   taint(note: string): void {
     this.record({ type: 'taint', risk: 'high', note });
     this.markTainted();
+  }
+
+  taintRead(source: SensitiveSource): void {
+    if (this.tree.readSources.includes(source)) return;
+    this.tree.markRead(source);
+    this.taint(READ_NOTES[source]);
   }
 
   /** The task is tainted, and so is the whole request: the flag is the tree's, and nothing that an agent hands on washes it off. */

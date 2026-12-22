@@ -17,6 +17,8 @@
  * It holds no text of the user and no word of a model but the block of the memories (which the chat runner already holds), and it lives as long as the request.
  */
 
+import type { SensitiveSource } from '@shared/cards';
+
 /** How many declined effects one request remembers: more than any task asks, and a bound all the same. */
 const MAX_DECLINED = 200;
 
@@ -91,6 +93,7 @@ export class TaskTree {
   private private_ = false;
   private memory: string | null = null;
   private exposed = false;
+  private readonly sources: SensitiveSource[] = [];
   /** The effects that the user said no to, and the task that was told no. */
   private readonly declined = new Map<string, string>();
   private readonly turns = new Turns();
@@ -136,6 +139,15 @@ export class TaskTree {
 
   markMemoryGiven(): void {
     this.exposed = true;
+  }
+
+  /** What private things the request has read (the files of a project folder), each once: what it does next is asked about, and the card says why. It stays so. */
+  get readSources(): readonly SensitiveSource[] {
+    return this.sources;
+  }
+
+  markRead(source: SensitiveSource): void {
+    if (!this.sources.includes(source)) this.sources.push(source);
   }
 
   /** The user said no to this effect, to this task: no other task of the request asks for it again until `forgetDeclines`, or until the user says yes to it. */

@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **86** built, **21** with a foundation, **31** planned.
+**179 requirements** in 11 pillars: **41** shipped, **86** built, **22** with a foundation, **30** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -43,11 +43,11 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        7 |             5 |          5 |      17 |
 | HiveTools                    |          4 |        7 |             3 |          5 |      19 |
-| The Hive                     |          0 |       14 |             1 |          2 |      17 |
+| The Hive                     |          0 |       14 |             2 |          1 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        5 |             2 |          3 |      25 |
-| **All pillars**              |     **41** |   **86** |        **21** |     **31** | **179** |
+| **All pillars**              |     **41** |   **86** |        **22** |     **30** | **179** |
 
 <!-- snapshot:end -->
 
@@ -210,7 +210,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | AG-04 | **Vision Bee**: understands the screen and visual content                |   🟡   | OCR, smart actions and optional vision questions (Circle to Search).                                                                                                                                                 |
 | AG-05 | **Memory Bee**: remembers context, preferences and past experiences      |   🧪   | The Memory Bee tells the Queen what the memories you asked Beekeeper to keep say about its part: it is given them and has no tool, and is not asked when none match. Built with fakes, never run on Windows.         |
 | AG-06 | **Doctor Bee**: diagnoses and troubleshoots computer problems            |   🧪   | The Doctor Bee looks at the PC for the Queen (what is busy, what is wrong, with the evidence) and names the fixes it found; the Queen puts a fix to you. Needs the PC doctor on. Fakes only, never run on Windows.   |
-| AG-07 | **Developer Bee**: assists with coding, debugging and development        |   🔜   | Terminal, editor and Git helpers behind Guardian rules.                                                                                                                                                              |
+| AG-07 | **Developer Bee**: assists with coding, debugging and development        |   🟡   | Read-only: lists, reads and searches the one folder you choose (off by default); it changes and runs nothing. Edits, Git and a terminal are next. Never run on Windows.                                              |
 | AG-08 | **Guardian Bee**: enforces permissions, privacy and execution safety     |   🧪   | The Guardian Bee gives each step a second look before you are asked: a quick model that can only say no (not asked for, looks injected, unsafe). Settings > AI, off by default. Fakes only, never run on Windows.    |
 | AG-09 | Intelligent task delegation                                              |   🧪   | The Queen hands a part to a bee with one tool, one at a time (six at most), within her own steps and time; the card shows each bee. Each bee follows Thinking (AI-05). Fakes only, never run on Windows.             |
 | AG-10 | Collaboration between specialized agents                                 |   🧪   | The Queen passes an earlier bee's answer to the next by its name, and the bee is given exactly what was said, as data. A bee that goes on the internet never gets by name what another found on this PC. Fakes only. |

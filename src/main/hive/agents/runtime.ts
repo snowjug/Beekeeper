@@ -59,6 +59,8 @@ export const MAX_DELEGATIONS = 6;
 export const MAX_REQUEST_CHARS = 16_000;
 /** The most of what a bee answers that the Queen is told. */
 export const MAX_ANSWER_CHARS = 1500;
+/** The answer of a bee whose role tells of what it found at length (`AgentRole.longAnswer`): what the Queen is told of it, and keeps to pass on. */
+export const LONG_ANSWER_CHARS = 4000;
 
 const BROKEN = 'The bee ran into a problem and could not finish its part.';
 const NO_TIME = 'There is no time left in this task to hand a part to a bee.';
@@ -252,9 +254,13 @@ function stateOf(result: PlanResult): AgentState {
   return result.state === 'succeeded' ? 'done' : result.state === 'failed' ? 'failed' : 'stopped';
 }
 
+/** The most characters of what a bee of this role answered that are kept and told. */
+const answerBound = (role: AgentRole): number =>
+  role.longAnswer === true ? LONG_ANSWER_CHARS : MAX_ANSWER_CHARS;
+
 /** What a bee answered, as it is kept and told: plain words on one line, without what a person cannot see, cut to what the Queen is told. */
-function cleanAnswer(answer: string): string {
-  return singleLine(stripHidden(answer), MAX_ANSWER_CHARS);
+function cleanAnswer(answer: string, role: AgentRole): string {
+  return singleLine(stripHidden(answer), answerBound(role));
 }
 
 /** The memories for the Memory Bee, or nothing; a memory that cannot be read is no memory. */
@@ -658,7 +664,7 @@ export class AgentRuntime {
                   child.observe(found.text, {
                     source: 'tool',
                     label: `the answer of the ${found.name}`,
-                    maxChars: MAX_ANSWER_CHARS,
+                    maxChars: LONG_ANSWER_CHARS,
                   }).text
                 }`,
             ),
@@ -687,7 +693,7 @@ export class AgentRuntime {
         role: role.id,
         name: role.name,
         ok: result.state === 'succeeded',
-        text: cleanAnswer(result.answer),
+        text: cleanAnswer(result.answer, role),
         network: role.network,
       });
     }
@@ -717,10 +723,10 @@ export class AgentRuntime {
     if (result.state === 'cancelled') {
       return outcome('stopped', `${role.name}: stopped`, 'The user stopped the task.', acted);
     }
-    const block = run.task.observe(cleanAnswer(result.answer), {
+    const block = run.task.observe(cleanAnswer(result.answer, role), {
       source: 'tool',
       label: role.id,
-      maxChars: MAX_ANSWER_CHARS,
+      maxChars: answerBound(role),
     }).text;
     const taken = `${steps} step${steps === 1 ? '' : 's'}`;
     if (result.state === 'failed') {

@@ -2,6 +2,7 @@
 import { z } from 'zod';
 import { REVIEW_MODES } from '../guardian/review';
 import { CustomBeesSchema } from './agents/custom';
+import { folderProblem } from './developer/paths';
 
 /** The fewest and most steps (tool calls) one task may take, and what it takes when the user does not say. */
 export const AGENT_STEPS = { min: 4, max: 40, fallback: 24 } as const;
@@ -59,6 +60,17 @@ export const aiAgentShape = {
    * page (see `src/main/net/pageFetch.ts`); once the user's memories were given to a model of the request no page is read.
    */
   agentReadPages: z.boolean().default(false),
+  /**
+   * A task may read the files of one folder of the user's (AG-07: the tools `project_list`, `project_read` and `project_search`; the Developer Bee has them while the bees help, the Queen herself
+   * when they do not). Off until the user says so and chooses the folder. Nothing is changed or run; what is read goes to the model that does the task.
+   */
+  agentDeveloper: z.boolean().default(false),
+  /** The folder that `agentDeveloper` reads, '' for none. It is chosen with a dialog of the main process; a window may only take it away. What may not be one (`folderProblem`) is read as none. */
+  developerFolder: z
+    .string()
+    .refine((value) => value === '' || folderProblem(value) === null)
+    .catch('')
+    .default(''),
   /**
    * The Guardian Bee: a second look at a step before anyone is asked, by a quick language model that can only say no (see `src/main/guardian/review.ts`): off, the steps that change
    * something that matters, or every step. Off until the user says so: it asks a model about each step that it looks at, which takes a moment and goes to the same models as the rest.

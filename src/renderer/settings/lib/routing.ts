@@ -81,6 +81,8 @@ export function aiGroupsShown(
     | 'agentEnabled'
     | 'agentTeamEnabled'
     | 'agentReadPages'
+    | 'agentDeveloper'
+    | 'developerFolder'
     | 'agentMode'
     | 'guardianReview'
     | 'customBees'
@@ -96,12 +98,15 @@ export function aiGroupsShown(
   return {
     routing: withModels || ai.localOnly,
     personality: withModels || ai.personality !== DEFAULT_PERSONALITY || ai.instructions !== '',
-    // Everything on the card that was switched on or chosen keeps it where it can be switched off or reset: the tasks, the bees, the reading of web pages, the way of thinking and the Guardian Bee.
+    // Everything on the card that was switched on or chosen keeps it where it can be switched off or reset: the tasks, the bees, the reading of web pages and of the project folder, the way of thinking and
+    // the Guardian Bee.
     agent:
       withModels ||
       ai.agentEnabled ||
       ai.agentTeamEnabled ||
       ai.agentReadPages ||
+      ai.agentDeveloper ||
+      ai.developerFolder !== '' ||
       ai.agentMode !== 'deliberate' ||
       ai.guardianReview !== 'off',
     bees: ai.agentTeamEnabled || ai.customBees.length > 0 || beesFailed,
