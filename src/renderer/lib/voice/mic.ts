@@ -40,7 +40,7 @@ export const MIC_ERROR_HELP: Record<MicErrorKind, string> = {
 };
 
 export interface MicSession {
-  /** Sample rate of the chunks delivered to `onSamples` (16 kHz). */
+  /** Sample rate of the chunks delivered to `onSamples` (16 kHz unless another was asked for). */
   readonly sampleRate: number;
   /** Current time-domain RMS, 0..1. Call once per animation frame. */
   readLevel(): number;
@@ -53,6 +53,10 @@ const SAMPLE_RATE = 16_000;
 export interface OpenMicOptions {
   /** Gives the attempt up when it aborts, as long as the microphone is not open: see `openMic`. */
   signal?: AbortSignal;
+  /** The rate that is asked for (a browser may give its own instead: the session says which). */
+  sampleRate?: number;
+  /** The samples of one chunk (1600 by default, 100 ms at 16 kHz). */
+  chunkSamples?: number;
 }
 
 /** What a microphone that is being opened holds. Until a session is returned nobody but `openMic` can let go of it. */
@@ -91,10 +95,8 @@ function letGo(held: Held): void {
  * `signal` gives the attempt up: what is held is let go of at once, whatever is being waited for (the permission, the
  * capture module, the context), and the reason of the abort is what is thrown.
  */
-export async function openMic(
-  deviceId: string,
-  { signal }: OpenMicOptions = {},
-): Promise<MicSession> {
+export async function openMic(deviceId: string, options: OpenMicOptions = {}): Promise<MicSession> {
+  const { signal } = options;
   signal?.throwIfAborted();
   let stream: MediaStream;
   try {
@@ -118,7 +120,7 @@ export async function openMic(
   try {
     // The stream came after the attempt was given up: it is let go of by the catch below, and nothing is set up for it.
     signal?.throwIfAborted();
-    return await startCapture(held, signal);
+    return await startCapture(held, options);
   } catch (error) {
     letGo(held);
     // What failed after the abort failed because of it (the context was closed under the step that waited): the abort is the reason.
@@ -130,7 +132,8 @@ export async function openMic(
 }
 
 /** What comes after the stream: the context, the capture module, the nodes and the session. What fails here is let go of by the caller. */
-async function startCapture(held: Held, signal: AbortSignal | undefined): Promise<MicSession> {
+async function startCapture(held: Held, options: OpenMicOptions): Promise<MicSession> {
+  const { signal, sampleRate = SAMPLE_RATE, chunkSamples } = options;
   const { stream } = held;
   const hold = <T extends AudioNode>(node: T): T => {
     held.nodes.push(node);
@@ -139,7 +142,7 @@ async function startCapture(held: Held, signal: AbortSignal | undefined): Promis
 
   let context: AudioContext;
   try {
-    context = new AudioContext({ sampleRate: SAMPLE_RATE, latencyHint: 'interactive' });
+    context = new AudioContext({ sampleRate, latencyHint: 'interactive' });
   } catch {
     context = new AudioContext({ latencyHint: 'interactive' });
   }
@@ -163,6 +166,7 @@ async function startCapture(held: Held, signal: AbortSignal | undefined): Promis
       numberOfInputs: 1,
       numberOfOutputs: 1,
       outputChannelCount: [1],
+      ...(chunkSamples === undefined ? {} : { processorOptions: { chunkSamples } }),
     }),
   );
   const mute = hold(context.createGain());

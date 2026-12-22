@@ -19,6 +19,7 @@ import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.co
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
 import { historyEventSchemas, historyInvokeSchemas } from './areas/history.contract';
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
+import { liveEventSchemas, liveInvokeSchemas } from './areas/live.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
@@ -126,6 +127,7 @@ export const invokeSchemas = {
   ...focusInvokeSchemas,
   ...doctorInvokeSchemas,
   ...developerInvokeSchemas,
+  ...liveInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -299,6 +301,7 @@ export const eventSchemas = {
   ...workflowsEventSchemas,
   ...focusEventSchemas,
   ...workspacesEventSchemas,
+  ...liveEventSchemas,
   'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),

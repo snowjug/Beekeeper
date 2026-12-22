@@ -72,6 +72,14 @@ describe('openMic: a microphone that opens', () => {
     },
   );
 
+  it('asks for the rate and the size of a chunk that a caller wants', async () => {
+    const mic = browser();
+    const session = await openMic('default', { sampleRate: 24_000, chunkSamples: 2_400 });
+    expect(session.sampleRate).toBe(24_000);
+    expect(mic.contexts[0]?.options).toEqual({ sampleRate: 24_000, latencyHint: 'interactive' });
+    expect(mic.worklet().options).toMatchObject({ processorOptions: { chunkSamples: 2_400 } });
+  });
+
   it('holds the stream and the context until it is stopped, and gives out what the worklet posts and the level', async () => {
     const mic = browser();
     const session = await openMic('default');

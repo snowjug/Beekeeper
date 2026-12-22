@@ -33,6 +33,9 @@ import { AiService } from './ai/aiService';
 import { AzureOpenAiClient } from './ai/azureOpenAi';
 import { createChatRunner } from './ai/chatRunner';
 import { envKeyOrigins, forgetKeysWhenAddressesMove, keyOrigins } from './ai/keyBinding';
+import { registerLiveHandlers } from './ai/realtime/handlers';
+import { createLiveService, liveConsentMoved } from './ai/realtime/live';
+import { connectRealtimeSocket } from './ai/realtime/socket';
 import { createRegistry } from './ai/registry';
 import { UsageMeter } from './ai/usageMeter';
 import { wireAppearance } from './appearance';
@@ -866,6 +869,40 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   declineWhenBarHides({ assistant, confirmations });
+  // A live conversation (LV-02): the microphone streams to the service that the user chose. Its session is held here, and all that ends it is here: the bar going, the screen
+  // locked, sleep, the emergency stop, a private session starting or ending, a lost window and a change of the settings that no longer allows it.
+  let screenLocked = false;
+  const live = createLiveService({
+    settings: () => settings.get(),
+    keys,
+    env: azureEnv,
+    connect: connectRealtimeSocket,
+    clock: {
+      now: () => performance.now(),
+      setTimeout: (callback, ms) => setTimeout(callback, ms),
+      clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    },
+    logger,
+    send: (event) => windows.send('assistant', 'live:event', event),
+    present: () => assistant.isVisible() && !screenLocked,
+  });
+  registerLiveHandlers(router, live);
+  assistant.onVisibility((visible) => {
+    if (!visible) live.end('hidden');
+  });
+  windows.onGone((role) => {
+    if (role === 'assistant') live.end('hidden');
+  });
+  stop.register({ id: STOP_OPERATIONS.live, cancel: () => (live.end('switched-off') ? 1 : 0) });
+  privateSession.onChange(() => live.end('switched-off'));
+  powerMonitor.on('lock-screen', () => {
+    screenLocked = true;
+    live.end('hidden');
+  });
+  powerMonitor.on('unlock-screen', () => {
+    screenLocked = false;
+  });
+  powerMonitor.on('suspend', () => live.end('hidden'));
   // What an agent changed and can be put back (GU-18): kept in memory, put back only when the user asks in Settings > Guardian, held to read-only mode and to the protected
   // places, written to the audit log, and forgotten with a private session. The effects that it can put back are those of the commands (the volume, the brightness, notes, timers).
   // Read-only mode is asked at every call that an undo makes (and before it begins), so a mode that comes on while the volume is being put back ends it there.
@@ -1285,6 +1322,12 @@ export function bootstrap(mainDir: string): AppContext {
   };
   settings.onChange((next, previous) => {
     if (next.general.theme !== previous.general.theme) nativeTheme.themeSource = next.general.theme;
+    // The sound of a live conversation would go somewhere else: its switch is turned off, to be turned on where the new place is shown (after the others were told
+    // of this change), and one that is on ends when the settings no longer allow it.
+    if (liveConsentMoved(next, previous, azureEnv)) {
+      queueMicrotask(() => settings.update({ voice: { liveConversation: false } }));
+    }
+    live.settingsChanged();
     // Read-only mode began: what was waiting for a click or counting down is not done after it.
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.

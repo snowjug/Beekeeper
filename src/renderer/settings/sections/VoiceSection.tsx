@@ -4,6 +4,7 @@ import { SectionPage } from '../ui/SectionPage';
 import { AssistantVoiceGroup } from './voice/AssistantVoiceGroup';
 import { LanguageGroup } from './voice/LanguageGroup';
 import { ListeningGroup } from './voice/ListeningGroup';
+import { LiveGroup } from './voice/LiveGroup';
 import { MicrophoneGroup } from './voice/MicrophoneGroup';
 import { RecognitionGroup } from './voice/RecognitionGroup';
 
@@ -17,6 +18,7 @@ export function VoiceSection() {
       <RecognitionGroup />
       <ListeningGroup />
       <AssistantVoiceGroup />
+      <LiveGroup />
       <SettingsGroup title="Sounds">
         <ToggleRow
           label="Sound effects"

@@ -26,6 +26,8 @@ import {
 import { WhisperRecognitionSession } from '@renderer/lib/voice/whisperSession';
 import { smoothTowards } from '@renderer/motion/math';
 import type { EarconKind, VoiceHooks, VoiceReply } from '../controller';
+import type { LiveLoop, LiveLoopHandlers } from '../live/loop';
+import { liveEndedText, liveFailedText, liveUnavailableText } from '../live/words';
 import { useAssistantStore, type AssistantSettings, type Notice } from '../store';
 import {
   AzureRecognitionSession,
@@ -83,6 +85,11 @@ export interface VoiceSystemDeps {
   answer: (taskId: string, questionId: number, text: string) => Promise<boolean>;
   /** What a voice over the answer that is said is told from the answer by; none: nothing listens over an answer. */
   barge?: BargeSupport;
+  /**
+   * A live conversation (LV-02), when the page can hold one. It is a mode of this system: every way here to the microphone or to a
+   * voice ends it or is refused while it is on.
+   */
+  live?: (handlers: LiveLoopHandlers) => LiveLoop;
 }
 
 /** The question of a task that the loop listens for the answer to. */
@@ -214,7 +221,13 @@ function endpointOptionsFor(pushToTalk: boolean): EndpointOptions {
  * the words, giving the answer) is the machine's (machine.ts): this code tells it what happened and does what it answers, and
  * what comes back for a capture that is over is dropped by its epoch.
  */
-export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystemDeps): VoiceSystem {
+export function createVoiceSystem({
+  bridge,
+  submit,
+  answer,
+  barge,
+  live: makeLive,
+}: VoiceSystemDeps): VoiceSystem {
   const store = useAssistantStore;
   const levelRef: MutableRefObject<number> = { current: 0 };
   const earcons = new Earcons();
@@ -1227,6 +1240,8 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     mode: 'one-shot' | 'conversation' = 'one-shot',
     answering: Question | null = null,
   ): Promise<void> => {
+    // A live conversation has the microphone: a start that comes late (a download that finished, an old button) opens none.
+    if (liveActive()) return;
     startedBy = source;
     starting = Promise.resolve();
     const before = loop.epoch;
@@ -1371,25 +1386,117 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     });
   };
 
+  // A live conversation (LV-02): its own microphone and player, and the store shows it. `listening` is not set for it: the
+  // hotkey let go would end it.
+  let liveGlow = false;
+  const glowForLive = (active: boolean): void => {
+    if (liveGlow === active) return;
+    liveGlow = active;
+    void bridge.invoke('glow:set', { active }).catch(() => undefined);
+  };
+  const live = makeLive?.({
+    onState(state, host) {
+      glowForLive(state === 'on');
+      if (state === 'off') {
+        store.getState().setLive(null);
+        if (!store.getState().listening) store.getState().setOrb('idle');
+        return;
+      }
+      store.getState().setLive({ state, host, words: '' });
+      store.getState().setOrb(state === 'on' ? 'listening' : 'thinking');
+    },
+    onWords(words) {
+      const shown = store.getState().live;
+      if (shown !== null) store.getState().setLive({ ...shown, words });
+    },
+    onSpeaking(speaking) {
+      if (store.getState().live !== null)
+        store.getState().setOrb(speaking ? 'speaking' : 'listening');
+    },
+    onLevel(level) {
+      levelRef.current = level;
+    },
+    onEnded(reason, error) {
+      const text = liveEndedText(reason, error);
+      if (text !== null) {
+        store.getState().setNotice({ text, tone: reason === 'error' ? 'error' : 'info' });
+      }
+    },
+  });
+  const liveActive = (): boolean => live?.active() === true;
+
+  /** The speaker button: a live conversation when that is switched on, else (or instead of one that cannot start) turn by turn. */
+  const startConversation = async (): Promise<void> => {
+    const voice = store.getState().settings?.voice;
+    // While a question of Guardian is open, the ordinary way says to look at the screen.
+    if (
+      live === undefined ||
+      voice?.liveConversation !== true ||
+      store.getState().cards.some((card) => card.kind === 'confirm')
+    ) {
+      await startListening('api', 'conversation');
+      return;
+    }
+    // A reply that is being said would go into the live microphone, and a start that waits for a download is off.
+    cancelSpeech();
+    dispatch({ type: 'stop' });
+    store.getState().setNotice(null);
+    const epoch = loop.epoch;
+    const outcome = await live.start(voice.micDeviceId);
+    // What took the loop on meanwhile (the hotkey, a typed request) has the floor.
+    if (outcome.ok || outcome.reason === 'stopped' || loop.epoch !== epoch) return;
+    if (outcome.reason === 'mic') {
+      if (outcome.error instanceof MicError) setNoticeForMicError(outcome.error);
+      else store.getState().setNotice({ text: MIC_ERROR_HELP.unknown, tone: 'error' });
+      return;
+    }
+    if (outcome.reason === 'failed') {
+      store.getState().setNotice({
+        text: liveFailedText(outcome.kind),
+        tone: 'error',
+        actionLabel: 'Talk turn by turn',
+        onAction: () => {
+          store.getState().setNotice(null);
+          void startListening('api', 'conversation');
+        },
+      });
+      return;
+    }
+    // The start clears the notice: the reason is told after it.
+    const turnByTurn = startListening('api', 'conversation');
+    store.getState().setNotice({ text: liveUnavailableText(outcome.reason), tone: 'warning' });
+    await turnByTurn;
+  };
+
   const hooks: VoiceHooks = {
     speak(text) {
       // While the loop is busy with the user (a capture is open or being asked for, its words are read, its answer is given or said),
       // nothing else talks: not into the microphone, and not over, or instead of, the answer that is being said. The bar does not ask
-      // for it then (its late replies are dropped, see `submit`); this holds whoever does.
-      if (loop.mode !== 'idle') return;
+      // for it then (its late replies are dropped, see `submit`); this holds whoever does. A live conversation's microphone is open.
+      if (loop.mode !== 'idle' || liveActive()) return;
       speakAloud(text, () => undefined);
     },
     stopSpeaking() {
       cancelSpeech();
     },
-    startListening: (source) => startListening(source),
+    startListening(source) {
+      // The wake word is heard by a live conversation as the words of the user, not as a call.
+      if (liveActive()) {
+        if (source === 'wake') return Promise.resolve();
+        live?.stop();
+      }
+      return startListening(source);
+    },
     stopListening(submitText) {
+      // A stop ends a live conversation; the hotkey let go does not.
+      if (!submitText) live?.stop();
       // The end of what the user says (the hotkey let go, the button) sends what was heard; anything else is a stop. The words
       // that are being read are not taken back by it: only a stop that takes the request back does that.
       if (submitText && loop.capture === 'listening') endCapture();
       else if (!(submitText && loop.turn === 'recognizing')) dispatch({ type: 'stop' });
     },
     clickAway() {
+      live?.stop();
       dispatch({ type: 'away' });
     },
     loopEpoch: () => loop.epoch,
@@ -1398,6 +1505,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       const question = { taskId, questionId };
       // The bar shows the question that its button is on: one that is gone is nothing to answer.
       if (!questionOpen(store.getState().cards, question)) return;
+      live?.stop();
       // A press while the loop listens for this very question is "that is all": what was heard is the answer.
       if (route?.taskId === taskId && route.questionId === questionId) {
         if (loop.capture === 'listening') endCapture();
@@ -1416,7 +1524,10 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     cards.some((card) => card.kind === 'confirm');
   const offCards = store.subscribe((state, previous) => {
     const open = asking(state.cards);
-    if (open !== asking(previous.cards)) dispatch({ type: 'gate', open });
+    if (open !== asking(previous.cards)) {
+      if (open) live?.stop();
+      dispatch({ type: 'gate', open });
+    }
     // The words that are heard for a question are not for one that is gone (answered by typing, the task ended, the bar cleared).
     if (route !== null && state.cards !== previous.cards && !questionOpen(state.cards, route)) {
       dispatch({ type: 'stop' });
@@ -1428,16 +1539,22 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     hooks,
     levelRef,
     toggleListening() {
-      if (loop.capture === 'listening') endCapture();
+      // The microphone of a live conversation shows as one that is on, and a press on it is a stop.
+      if (liveActive()) live?.stop();
+      else if (loop.capture === 'listening') endCapture();
       // The microphone that listens over an answer shows as one that is on, and a press on it is a stop, as any stop is.
       else if (loop.capture === 'monitoring') dispatch({ type: 'stop' });
       else void startListening('api');
     },
     toggleConversation() {
+      if (liveActive()) {
+        live?.stop();
+        return;
+      }
       const wasConversation = loop.mode === 'conversation';
       // What the user asked for before (a request that is under way) gives way to what they ask for now.
       if (loop.mode !== 'idle') dispatch({ type: 'stop' });
-      if (!wasConversation) void startListening('api', 'conversation');
+      if (!wasConversation) void startConversation();
     },
     dispose() {
       unwatchSettings();
@@ -1445,6 +1562,7 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
       offSpeechState();
       offShow();
       offCards();
+      live?.dispose();
       dispatch({ type: 'stop' });
       cancelSpeech();
       void naturalSpeaker.dispose();

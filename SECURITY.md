@@ -379,7 +379,22 @@ architecture is built around "renderers cannot do anything the main process has 
   only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
   any stop, when a request is typed, and when a question of Guardian is open. A question of Guardian is answered only with the
-  mouse or the keyboard: what is said while one is open is not heard.
+  mouse or the keyboard: what is said while one is open is not heard. (A live conversation, below, keeps the microphone open
+  throughout, and is a switch of its own that is off.)
+- **A live conversation is a switch that is off.** Settings > Voice > Live conversation sends the sound of the microphone to a
+  service that the user chooses (Azure OpenAI or one of the providers of Settings > AI, over `wss`, or `ws` to a server on this PC)
+  and plays the speech that comes back, both at once. The main process holds the session: it starts only while the bar is shown and
+  the screen unlocked, and ends when the bar goes, the screen locks, the PC sleeps, the emergency stop runs, a private session starts
+  or ends, the window is lost, the switch, the service, the address or the model changes, questions are kept on this PC or a monthly
+  spending limit is set (for a cloud service), after a minute in which nothing that the user did counts (only the on-device detector
+  hearing the user and the playing of the answer to that; nothing the service sends does), and after ten minutes at the latest.
+  Nothing of the service is obeyed: its words are shown as text, its audio is played, and a request for a tool ends the
+  conversation; it is given a fixed instruction and the voice, never the history, the memory or a task. The key goes in a header of
+  the WebSocket and only to the address it was entered for; an address that moves to another host turns the switch off. The
+  connection does not use the system proxy, and a refusal is not told apart from a network failure. While an answer plays, and
+  for 300 ms after it, silence is sent unless a detector on this PC, given what is played, says that a voice is over it. The
+  checks are against fakes of the service, the microphone, the player and the detector: no real service, room or PC has run it
+  (docs/WINDOWS-VERIFICATION.md, LV-02).
 - **Talking over an answer is a switch that is off.** Settings > Voice > Interrupt by talking, for a conversation and the natural
   voice only, keeps the microphone open while an answer is spoken, with the same glow, tray icon and bar as any listening and
   with no sound. What it hears is judged on this PC against what Beekeeper itself played (a short ring of that sound, kept in
