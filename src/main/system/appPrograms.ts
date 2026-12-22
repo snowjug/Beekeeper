@@ -51,8 +51,8 @@ export function programOfShortcutTarget(target: string): string | null {
 /**
  * Programs that start whatever their arguments say: File Explorer opens a program as it opens a folder, `rundll32` runs
  * a function of a library, a script host a script, `msiexec` an installer. A shortcut to one of them starts what is in
- * the arguments of the shortcut, which are not read, so what it starts is not told by where it leads. The shells are not
- * here: the list of programs that are never touched holds them as they are (see `hidesWhatItRuns`).
+ * the arguments of the shortcut, which are not worked out, so what it starts is not told by where it leads. The shells are
+ * not here: the list of programs that are never touched holds them as they are (see `hidesWhatItRuns`).
  */
 const STARTS_WHAT_IT_IS_TOLD: ReadonlySet<string> = new Set([
   'explorer',
@@ -82,14 +82,20 @@ export function startsWhatItIsTold(program: string): boolean {
 const SHELLS: ReadonlySet<string> = new Set(['cmd', 'powershell', 'pwsh']);
 
 /**
- * Whether what a shortcut runs is not told by where it leads, so that the shortcut is not taken for the program: a program that starts what it is told; a shell with arguments of its own, which are not read ("Developer
- * Command Prompt" is not "cmd"); and a file that a shell runs (a batch file), whose words are what is done. A shortcut to PowerShell 7 itself is the exception: Windows has no built-in app for it, and its own shortcut
- * is how it is started (the workspaces take it only when its name says so).
+ * The arguments that make a shortcut to PowerShell 7 run nothing: none, or the one of the Start menu shortcut that its
+ * installer makes, which only sets the folder that it starts in.
  */
-export function hidesWhatItRuns(program: string, target: string): boolean {
+const RUNS_NOTHING = /^(?:-WorkingDirectory\s+~)?$/i;
+
+/**
+ * Whether what a shortcut runs is not told by where it leads, so that the shortcut is not taken for the program: a program that starts what it is told; a shell, which runs what its arguments say ("Developer
+ * Command Prompt" is not "cmd"); and a file that a shell runs (a batch file), whose words are what is done. A shortcut to PowerShell 7 itself is the exception: Windows has no built-in app for it, and its own shortcut
+ * is how it is started (the workspaces take it only when its name says so), unless its arguments make it run something.
+ */
+export function hidesWhatItRuns(program: string, target: string, args = ''): boolean {
   if (startsWhatItIsTold(program)) return true;
   if (!SHELLS.has(program)) return false;
-  return program !== 'pwsh' || !/\.exe$/i.test(target.trim());
+  return program !== 'pwsh' || !/\.exe$/i.test(target.trim()) || !RUNS_NOTHING.test(args.trim());
 }
 
 export function programsOf(app: string): string[] {

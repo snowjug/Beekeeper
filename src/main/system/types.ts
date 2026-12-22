@@ -52,16 +52,25 @@ export interface InstalledApp {
   program?: string | null;
   /**
    * For a shortcut: true when where it leads does not tell what it runs: the program takes it from its arguments (File
-   * Explorer itself, a script host, a shell), which are not read, or a shell runs the file that it leads to (a batch
-   * file). Absent otherwise.
+   * Explorer itself, a script host, a shell), or a shell runs the file that it leads to (a batch file). Absent otherwise.
    */
   opaque?: boolean;
+  /**
+   * For a shortcut: true when it opens something in the program that it starts (a document, a folder, a web app of a
+   * browser) and not the program itself. Absent otherwise.
+   */
+  opensContent?: boolean;
 }
 
 export interface AppMatch {
   app: InstalledApp;
   /** 0..1 */
   score: number;
+  /**
+   * Set by `findApps` for a shortcut that starts a program that the name stands for and is not that app (a web app of a
+   * browser for "chrome"): it is not to be taken in the place of the app.
+   */
+  substitute?: boolean;
 }
 
 export interface RunningProcess {

@@ -236,7 +236,7 @@ function seenAs(program: string, starting: readonly AppMatchRef[]): AppMatchRef 
 
 /**
  * The app that a name of an app in a workspace is, and may be opened for it: the app that starts the program of that name (the name of a program that was seen in a window is no name of an app, and the ranking of names does
- * not find one by it), else the one that the name is clearly of (what the person calls it: "Word", "Google Chrome").
+ * not find one by it), else the one that the name is clearly of (what the person calls it: "Word", "Google Chrome"), never a shortcut that only starts that program (a web app of a browser is not the browser).
  */
 async function appNamed(
   name: string,
@@ -244,7 +244,10 @@ async function appNamed(
 ): Promise<Resolved> {
   const starting = startedBy(name, await ports.findAppsByProgram(name, APP_LOOKUP_LIMIT));
   if (starting.kind !== 'none') return starting;
-  const decision = decideLaunch(name, await ports.findApps(name, APP_LOOKUP_LIMIT));
+  const named = (await ports.findApps(name, APP_LOOKUP_LIMIT)).filter(
+    (match) => match.substitute !== true,
+  );
+  const decision = decideLaunch(name, named);
   if (decision.kind === 'launch') return { kind: 'launch', match: decision.match };
   return decision.kind === 'choose' ? { kind: 'unclear' } : { kind: 'none' };
 }

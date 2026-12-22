@@ -52,7 +52,10 @@ function installed() {
     now: () => 0,
     sleep: () => Promise.resolve(),
     selfPid: 4242,
-    readShortcut: (path) => LEADS[path] ?? null,
+    readShortcut: (path) => {
+      const target = LEADS[path];
+      return target === undefined ? null : { target, args: '' };
+    },
   });
   const ports: OpenPorts = {
     findApps: (query, limit) => api.findApps(query, limit),
@@ -68,7 +71,7 @@ const SYSTEM32 = 'C:\\Windows\\System32';
 const POWERSHELL = `${SYSTEM32}\\WindowsPowerShell\\v1.0\\powershell.exe`;
 
 /** A PC whose Start menu has one shortcut, which leads to `target`; what is no program there opens in `opensWith`. */
-function withShortcut(name: string, target: string, opensWith: string) {
+function withShortcut(name: string, target: string, opensWith: string, args = '') {
   const spawned = vi.fn<SpawnDetachedFn>(() => Promise.resolve());
   const link = `${MENU}\\${name}.lnk`;
   const api = createAppsApi({
@@ -82,7 +85,7 @@ function withShortcut(name: string, target: string, opensWith: string) {
     now: () => 0,
     sleep: () => Promise.resolve(),
     selfPid: 4242,
-    readShortcut: (path) => (path === link ? target : null),
+    readShortcut: (path) => (path === link ? { target, args } : null),
     programForFile: () => Promise.resolve(opensWith),
   });
   const ports: OpenPorts = {
@@ -172,7 +175,7 @@ describe('the consoles of Windows, which all run in "mmc", over the real list of
       now: () => 0,
       sleep: () => Promise.resolve(),
       selfPid: 4242,
-      readShortcut: (path) => (path === link ? SERVICES : null),
+      readShortcut: (path) => (path === link ? { target: SERVICES, args: '' } : null),
       programForFile: () => Promise.resolve('mmc'),
     });
     const ports: OpenPorts = {
