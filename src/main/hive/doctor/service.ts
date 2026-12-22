@@ -50,6 +50,7 @@ import type { CheckRecord, FixRecord, ReportContent } from './report';
 import { ReportLog } from './reportLog';
 import { Recurrence, type HistoryStore } from './recurrence';
 import { analyzeServices, withCutLog } from './services';
+import { analyzeBackground } from './background';
 import { analyzeCrashes, withCutCrashes } from './crashes';
 import { analyzeStartup } from './startup';
 
@@ -86,6 +87,8 @@ export type ApplyResult =
 export interface ApplyContext {
   /** The signal of the work that applies: the stop ends it. */
   signal: AbortSignal;
+  /** Whether nothing of the request may be kept now (it is private, or a private session is on). A fix that helped is remembered only when this is given and says no. */
+  isPrivate?: () => boolean;
   /**
    * The last word before anything is changed: false says that what was allowed does not hold any more (read-only mode was switched on while the user was asked),
    * and nothing is done. Asked once the offer is reserved and as the last thing before the port is called.
@@ -138,6 +141,8 @@ export interface DoctorService {
    * offered, because the doctor changes no program, and the offers of any scope are left as they are. Nothing is sent to anyone.
    */
   diagnoseCrashes(signal: AbortSignal): Promise<DiagnoseResult>;
+  /** The programs without a window that load the PC or run from a Temp or Downloads folder (DO-07): no offers. */
+  diagnoseBackground(signal: AbortSignal): Promise<DiagnoseResult>;
   /**
    * Reads what starts when the user signs in (the startup lists and the Startup folders) and judges that. For an entry of the user's own list that is on and starts a program of the
    * closed table of programs that are optional, an offer is made to turn it off (the one fix of this kind, for the identity that the reading made of the entry), in a group of its own:
@@ -527,6 +532,45 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     }
   }
 
+  async function diagnoseBackground(signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const forReaders = activity.controller.signal;
+      const [programs, background] = await Promise.all([
+        read('programs', (s) => deps.collectors.programs(s), forReaders),
+        read('background', (s) => deps.collectors.background(s), forReaders),
+      ]);
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      // A part that could not be read is told, and never taken for a background with nothing in it.
+      const gaps: Gap[] = [programs, background].flatMap((reading) =>
+        reading.status === 'gap' ? [reading.gap] : [...reading.data.gaps],
+      );
+      const evidence = new EvidenceBook();
+      const outputs = analyzeBackground({
+        programs: programs.status === 'ok' ? programs.data : null,
+        background: background.status === 'ok' ? background.data : null,
+        policy: deps.policy,
+        book: evidence,
+      });
+      return {
+        ok: true,
+        diagnosis: {
+          id: deps.newId(),
+          takenAt: deps.now(),
+          findings: withoutOffers(outputs).findings,
+          evidence: evidence.records(),
+          proposals: [],
+          gaps,
+        },
+      };
+    } finally {
+      activity.release();
+    }
+  }
+
   /** What a reading of the startup entries comes to: a list that could not be read in full is a gap, and never a list with nothing to suggest. The offers are the scope's, in a group of their own. */
   const startupDiagnosis = (scope: Scope, reading: Reading<StartupReading>): Diagnosis =>
     adviceDiagnosis(reading, (startup, book) => analyzeStartup({ startup, book }), {
@@ -761,6 +805,24 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       }
       const status = completion === 'not-confirmed' ? 'failed' : 'applied';
       settle(status);
+      // A fix that was made and measured to help is remembered, with the program that was closed, when the task ends (ME-06).
+      if (
+        completion === 'confirmed' &&
+        verify?.outcome === 'improved' &&
+        verify.metric !== null &&
+        context.isPrivate !== undefined &&
+        deps.enabled()
+      ) {
+        recurrence?.noteHelped(
+          scope,
+          {
+            metric: verify.metric,
+            kind: proposal.kind === 'force-close-app' ? 'force-close-app' : 'close-app',
+            program: target.name,
+          },
+          context.isPrivate,
+        );
+      }
       // Some of the processes of the program ended and some did not: that is known, and it is told as it is.
       const someEnded = outcome.status === 'still-running' && (outcome.ended ?? 0) > 0;
       return {
@@ -789,6 +851,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     diagnoseEvents,
     diagnoseServices,
     diagnoseCrashes,
+    diagnoseBackground,
     diagnoseStartup,
     stopInternet: () => {
       const running = [...activities].filter((activity) => activity.kind === 'internet');

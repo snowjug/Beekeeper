@@ -4097,6 +4097,73 @@ describe('the voice system: talking over an answer', () => {
     expect(ui().listening).toBe(false);
   });
 
+  const OFF = 'The microphone is off in Settings > Guardian.';
+  const microphoneOff = settingsWith((view) => {
+    view.voice.ttsEngine = 'natural';
+    view.voice.ttsEnabled = true;
+    view.voice.bargeIn = true;
+    view.voice.microphoneAllowed = false;
+  });
+
+  it('goes on with the answer when the microphone is switched off while the one that listens over it is still opening', async () => {
+    const bed = await talk();
+    await answered(bed);
+    hoisted.playerStop.mockClear();
+
+    store().setSettings(microphoneOff);
+    await settle();
+
+    expect(bed.signals[1]?.aborted).toBe(true);
+    expect(hoisted.playerStop).not.toHaveBeenCalled();
+    expect(ui().speaking).toBe(true);
+    expect(store().conversation).toBe(true);
+  });
+
+  it.each<[string, (bed: Talk) => unknown]>([
+    ['the microphone button', (bed) => bed.system.toggleListening()],
+    ['the conversation button', (bed) => bed.system.toggleConversation()],
+    ['the push to talk', (bed) => bed.hooks.startListening('ptt')],
+  ])('says that the microphone is off, and begins nothing, at %s', async (_name, press) => {
+    const bed = await talk({ settings: microphoneOff });
+    void press(bed);
+    await settle();
+
+    expect(store().notice?.text).toBe(OFF);
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+    expect(bed.fake.inputsOf('voice:micActive')).toEqual([]);
+  });
+
+  it('goes on with what it is saying when a start is refused', async () => {
+    const bed = await talk({ settings: microphoneOff });
+    bed.hooks.speak('It is ten.');
+    await settle();
+    hoisted.playerStop.mockClear();
+
+    bed.system.toggleListening();
+    await settle();
+
+    expect(store().notice?.text).toBe(OFF);
+    expect(hoisted.playerStop).not.toHaveBeenCalled();
+    expect(ui().speaking).toBe(true);
+  });
+
+  it('asks for no microphone for the follow-up of a conversation whose microphone was switched off meanwhile', async () => {
+    const bed = await talk();
+    const mic = await listeningOver(bed);
+    store().setSettings(microphoneOff);
+    await settle();
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+
+    bed.playing.resolve();
+    await settle();
+
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(store().notice?.text).toBe(OFF);
+    expect(ui()).toMatchObject({ listening: false, speaking: false });
+    expect(store().conversation).toBe(false);
+  });
+
   it('is stopped with the conversation: the microphone is let go of, the answer is cut and the indicator goes out', async () => {
     const bed = await talk();
     const mic = await listeningOver(bed);
@@ -5990,7 +6057,8 @@ describe('the voice system: the answer to the question of a task', () => {
   });
 });
 
-describe('the voice system: every walk through it', () => {
+describe('the voice system: every walk through it', { timeout: 120_000 }, () => {
+  // 200 walks of 40 steps: a few seconds here, and past the runner's 20 seconds on a slow Windows machine that runs the whole suite.
   propertyAsync(
     'never has two microphones open, shows the indicator only while one is open, sends each request once, sends none that a stop took back, and gives the words of a capture that was for a question to that question and to nothing else',
     async (random) => {
@@ -6205,6 +6273,23 @@ describe('the voice system and a live conversation', () => {
     await settle();
     expect(hoisted.openMic).toHaveBeenCalledOnce();
     expect(store().live).toBeNull();
+  });
+
+  it('asks nothing of the live service at the speaker button while the microphone is off', async () => {
+    const fake = fakeLive();
+    const bed = await boot({
+      settings: settingsWith((view) => {
+        view.voice.liveConversation = true;
+        view.voice.microphoneAllowed = false;
+      }),
+      live: fake.make,
+    });
+    bed.system.toggleConversation();
+    await settle();
+
+    expect(fake.starts).toEqual([]);
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(store().notice?.text).toBe('The microphone is off in Settings > Guardian.');
   });
 
   type Talking = Awaited<ReturnType<typeof talking>>;

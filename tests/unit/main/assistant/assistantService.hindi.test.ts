@@ -22,7 +22,7 @@ function setup(
   const openExternal = vi.fn(() => Promise.resolve(true));
   const services = {
     ...base,
-    history: { add: historyAdd, list: () => [], clear: () => 0 },
+    history: { add: historyAdd, noteTask: () => true, list: () => [], clear: () => 0 },
     timers: { ...base.timers, startTimer },
     ui: { ...base.ui, openExternal },
   };

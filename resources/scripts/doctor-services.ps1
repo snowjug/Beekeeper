@@ -112,7 +112,13 @@ try {
       $made = Get-ServiceFailureGroups $records $tokens $FailureAt $FailureIds $Services $MaxPerId
       foreach ($line in $made.Lines) { $failures.Add($line) }
       if ($null -ne $script:EventsReached) {
-        foreach ($id in @($script:EventsReached)) {
+        # An id whose query failed part way has told what it gave before: it is listed too (the log is named as not read in full), so that what it gave is not refused as of no query.
+        $listed = [System.Collections.Generic.List[int]]::new()
+        foreach ($id in @($script:EventsReached)) { $listed.Add([int]$id) }
+        foreach ($id in $FailureIds) {
+          if (-not $listed.Contains([int]$id) -and [int]$made.Returned[[string]$id] -gt 0) { $listed.Add([int]$id) }
+        }
+        foreach ($id in $listed) {
           $count = [int]$made.Returned[[string]$id]
           $ids.Add('{"id":' + [string]$id + ',"returned":' + [string]$count + ',"cut":' + (ConvertTo-JsonBool ($count -ge $MaxPerId)) + '}')
         }

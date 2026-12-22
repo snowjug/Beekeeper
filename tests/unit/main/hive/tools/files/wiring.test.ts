@@ -24,7 +24,7 @@ function setup(settingsPatch: Record<string, unknown> = {}) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const services = createFakeServices([], {
     tools: hive.services,
-    history: { add: historyAdd, list: () => [], clear: () => 0 },
+    history: { add: historyAdd, noteTask: () => true, list: () => [], clear: () => 0 },
   });
   const logger = createFakeLogger();
   let counter = 0;

@@ -415,6 +415,13 @@ export interface ConversationTurn {
   historyId?: string;
 }
 
+/** How the task that a saved request started went: a closed word and a number, and no word of the task itself (UX-15). */
+export interface HistoryTask {
+  state: 'running' | 'done' | 'failed' | 'stopped';
+  /** How many steps it took. */
+  steps: number;
+}
+
 /** Persisted history row (last 200 interactions). */
 export interface HistoryEntry {
   id: string;
@@ -424,4 +431,6 @@ export interface HistoryEntry {
   commandId: string | null;
   /** Short one-line summary of the answer for the history list. */
   summary: string;
+  /** Set for a request that started a task. */
+  task?: HistoryTask;
 }

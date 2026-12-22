@@ -27,10 +27,44 @@ export interface LiveSamplerDeps {
   sleep?: (milliseconds: number) => Promise<void>;
 }
 
-interface Totals {
+export interface Totals {
   busy: number;
   all: number;
-  at: number;
+}
+
+/** What the processors have done since they started, all of them added: the difference of two is how busy they were between. */
+export function processorTotals(processors: readonly CpuTimes[]): Totals {
+  let busy = 0;
+  let all = 0;
+  for (const { times } of processors) {
+    const sum = times.user + times.nice + times.sys + times.idle + times.irq;
+    all += sum;
+    busy += sum - times.idle;
+  }
+  return { busy, all };
+}
+
+/** How busy they were between two such sums, 0 to 100, or null when it cannot be told. */
+export function busyBetween(before: Totals, after: Totals): number | null {
+  const all = after.all - before.all;
+  if (all <= 0) return null;
+  return Math.round(Math.min(100, Math.max(0, ((after.busy - before.busy) / all) * 100)));
+}
+
+/** The drive that Windows is on, by the variable of Windows that names it. */
+export async function systemDriveOf(
+  readDrive: NonNullable<LiveSamplerDeps['statfs']>,
+  env: NodeJS.ProcessEnv,
+): Promise<LiveHealth['systemDrive']> {
+  const name = /^[A-Za-z]:$/.test(env['SystemDrive'] ?? '') ? (env['SystemDrive'] ?? '') : 'C:';
+  try {
+    const found = await readDrive(`${name}\\`);
+    const totalBytes = found.blocks * found.bsize;
+    if (totalBytes <= 0) return null;
+    return { name: name.toUpperCase(), freeBytes: found.bavail * found.bsize, totalBytes };
+  } catch {
+    return null;
+  }
 }
 
 export function createLiveSampler(deps: LiveSamplerDeps = {}): () => Promise<LiveHealth> {
@@ -44,18 +78,9 @@ export function createLiveSampler(deps: LiveSamplerDeps = {}): () => Promise<Liv
   const sleep =
     deps.sleep ??
     ((milliseconds: number) => new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
-  let last: Totals | undefined;
+  let last: (Totals & { at: number }) | undefined;
 
-  const totals = (): Totals => {
-    let busy = 0;
-    let all = 0;
-    for (const { times } of readCpus()) {
-      const sum = times.user + times.nice + times.sys + times.idle + times.irq;
-      all += sum;
-      busy += sum - times.idle;
-    }
-    return { busy, all, at: now() };
-  };
+  const totals = (): Totals & { at: number } => ({ ...processorTotals(readCpus()), at: now() });
 
   async function processors(): Promise<number | null> {
     if (last === undefined || now() - last.at > STALE_MS) {
@@ -65,25 +90,14 @@ export function createLiveSampler(deps: LiveSamplerDeps = {}): () => Promise<Liv
     const before = last;
     const after = totals();
     last = after;
-    const all = after.all - before.all;
-    if (all <= 0) return null;
-    return Math.round(Math.min(100, Math.max(0, ((after.busy - before.busy) / all) * 100)));
-  }
-
-  async function drive(): Promise<LiveHealth['systemDrive']> {
-    const name = /^[A-Za-z]:$/.test(env['SystemDrive'] ?? '') ? (env['SystemDrive'] ?? '') : 'C:';
-    try {
-      const found = await readDrive(`${name}\\`);
-      const totalBytes = found.blocks * found.bsize;
-      if (totalBytes <= 0) return null;
-      return { name: name.toUpperCase(), freeBytes: found.bavail * found.bsize, totalBytes };
-    } catch {
-      return null;
-    }
+    return busyBetween(before, after);
   }
 
   return async () => {
-    const [cpuPercent, systemDrive] = await Promise.all([processors(), drive()]);
+    const [cpuPercent, systemDrive] = await Promise.all([
+      processors(),
+      systemDriveOf(readDrive, env),
+    ]);
     const totalBytes = readTotal();
     return {
       cpuPercent,

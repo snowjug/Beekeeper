@@ -29,6 +29,9 @@ export function createUiBridge(deps: UiBridgeDeps): UiBridge {
     openSettings(section) {
       deps.openers.openSettings(section);
     },
+    openDashboard() {
+      deps.openers.openDashboard();
+    },
     openCircleToSearch() {
       deps.startCircle();
     },

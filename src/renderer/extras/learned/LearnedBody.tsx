@@ -7,7 +7,7 @@ import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
 import { neighborsOf, PrefsList, rowOfRequest, type PreferInput } from './PrefsList';
 import { around } from './places';
-import { TidyUp, type Said } from './TidyUp';
+import { TidyUp, type ClearSaid, type Said } from './TidyUp';
 import { useLearnedView } from './useLearnedView';
 import { useNow } from './useNow';
 import type { LearnedView } from '@shared/hive/extras/learned';
@@ -159,24 +159,27 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
   };
 
   const prefer = async (request: PreferInput, before: PrefView['state']): Promise<void> => {
-    const row = rowOfRequest(request);
-    const here: Place = { list: 'prefs', row };
+    // The line that was acted on; once the request is done, the line that it has become.
+    const from = rowOfRequest(request, false);
+    let row = from;
+    const here = (): Place => ({ list: 'prefs', row });
     // Where the focus goes when the line that was acted on is gone (it was forgotten, or it was a suggestion of a browser that was remembered): a line that was next to it. A browser that is said no to
     // is a line of "no" after, which the focus finds before it looks for a neighbour.
-    const next = neighborsOf(view?.prefs ?? [], row);
+    const next = neighborsOf(view?.prefs ?? [], from);
     setBusy(true);
     try {
       const result = await controller.bridge.invoke('learned:prefer', request);
       if (result.ok) {
+        row = rowOfRequest(request, true);
         tell(
           result.leftover === true ? LEFTOVER : decidedInWords(request.op, before),
           result.leftover === true ? 'warning' : 'success',
-          here,
+          here(),
         );
-      } else tell(refusalInWords(result.reason, 'keep'), 'warning', here);
+      } else tell(refusalInWords(result.reason, 'keep'), 'warning', here());
     } catch (error) {
       controller.report('learned:prefer', error);
-      tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning', here);
+      tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning', here());
     } finally {
       setBusy(false);
       settle([`pref:${row}`, ...next.map((id) => `pref:${id}`), 'prefs']);
@@ -228,7 +231,7 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
   };
 
   /** Forgets the log of the tidying, and says so: for the same block. */
-  const clearLog = async (): Promise<Said> => {
+  const clearLog = async (): Promise<ClearSaid> => {
     setBusy(true);
     try {
       const result = await controller.bridge.invoke('learned:forget', {
@@ -237,8 +240,8 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
       });
       if (!result.ok) return { text: refusalInWords(result.reason, 'forget'), tone: 'warning' };
       return result.leftover === true
-        ? { text: LEFTOVER, tone: 'warning' }
-        : { text: 'Cleared the list.', tone: 'success' };
+        ? { text: LEFTOVER, tone: 'warning', cleared: true }
+        : { text: 'Cleared the list.', tone: 'success', cleared: true };
     } catch (error) {
       controller.report('learned:forget', error);
       return { text: ASK_FAILED, tone: 'warning' };

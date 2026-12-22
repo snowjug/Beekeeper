@@ -103,7 +103,10 @@ export function WorkflowRow({
   useEffect(() => {
     if (!undoing) return;
     const pressed = (event: globalThis.KeyboardEvent): void => {
-      if (event.key === 'Escape' && !event.isComposing) onStop();
+      if (event.key !== 'Escape' || event.isComposing) return;
+      // Esc is taken here: it does not leave full screen as well.
+      event.preventDefault();
+      onStop();
     };
     window.addEventListener('keydown', pressed);
     return () => window.removeEventListener('keydown', pressed);

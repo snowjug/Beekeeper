@@ -296,7 +296,7 @@ Type or speak. Anything that is not a command goes to your AI (if you configured
 | 24  | Shut down / restart / sleep | "Restart" · "Shut down" · "Sleep" (always asks, with a 10 s cancel countdown) |
 | 25  | Dark mode                   | "Toggle dark mode" · "Switch to dark mode"                                    |
 | 26  | Circle to Search            | "Circle to Search" · "Search my screen"                                       |
-| 27  | Settings & help             | "Open settings" · "What can you do?"                                          |
+| 27  | Settings & help             | "Open settings" · "Open my dashboard" · "What can you do?"                    |
 | 28  | Stop                        | "Stop" · "Never mind" · "Cancel"                                              |
 | 29  | Dictation                   | "Start dictation" · "Type what I say" (then talk; same as `Alt+Shift+D`)      |
 | 30  | Daily briefing              | "Good morning" · "Brief me" · "What does my day look like?"                   |
@@ -377,22 +377,22 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **108** built, **12** with a foundation, **18** planned.
+**179 requirements** in 11 pillars: **41** shipped, **114** built, **10** with a foundation, **14** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
 | HiveDrive                    |          0 |       15 |             0 |          0 |      15 |
-| HiveVision                   |          4 |        8 |             1 |          0 |      13 |
+| HiveVision                   |          4 |        9 |             0 |          0 |      13 |
 | HiveLive                     |          9 |        4 |             1 |          0 |      14 |
-| HiveMemory                   |          0 |       13 |             0 |          1 |      14 |
+| HiveMemory                   |          0 |       14 |             0 |          0 |      14 |
 | HiveLearn                    |          0 |        5 |             2 |          9 |      16 |
-| HiveDoctor                   |          0 |       12 |             3 |          2 |      17 |
+| HiveDoctor                   |          0 |       14 |             3 |          0 |      17 |
 | HiveTools                    |          4 |        9 |             2 |          4 |      19 |
 | The Hive                     |          0 |       14 |             2 |          1 |      17 |
 | HiveGuardian                 |          6 |       12 |             0 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        8 |             1 |          1 |      25 |
-| **All pillars**              |     **41** |  **108** |        **12** |     **18** | **179** |
+| Desktop experience and UI/UX |         15 |       10 |             0 |          0 |      25 |
+| **All pillars**              |     **41** |  **114** |        **10** |     **14** | **179** |
 
 <!-- snapshot:end -->
 

@@ -5,11 +5,13 @@ import { Icon } from '@renderer/components/Icon';
 import { ToastHost } from '@renderer/components/Toast';
 import { ToolsSection } from '@renderer/tools/ToolsSection';
 import { useController, useSettingsStore } from './context';
+import { useFullScreen } from './hooks/useFullScreen';
 import { PANEL_ID, tabId, type SettingsPage } from './lib/nav';
 import { AboutSection } from './sections/AboutSection';
 import { AiSection } from './sections/AiSection';
 import { CaptureSection } from './sections/CaptureSection';
 import { CircleSection } from './sections/CircleSection';
+import { DashboardSection } from './sections/DashboardSection';
 import { DictationSection } from './sections/DictationSection';
 import { DoctorSection } from './sections/DoctorSection';
 import { GeneralSection } from './sections/GeneralSection';
@@ -26,6 +28,7 @@ import { TitleStrip } from './TitleStrip';
 import { SettingsSkeleton } from './ui/Skeleton';
 
 const SECTION_VIEWS: Record<SettingsPage, ComponentType> = {
+  dashboard: DashboardSection,
   general: GeneralSection,
   voice: VoiceSection,
   hotkeys: HotkeysSection,
@@ -75,14 +78,17 @@ export function App() {
   const phase = useSettingsStore((state) => state.phase);
   const section = useSettingsStore((state) => state.section);
   const material = useSettingsStore((state) => state.info?.material);
+  const { fullScreen, setFullScreen } = useFullScreen();
   const scroller = useRef<HTMLElement>(null);
   const SectionView = SECTION_VIEWS[section];
+  // The dashboard is a grid of cards and takes the room that there is; the other pages are read down a column.
+  const width = section === 'dashboard' ? 'max-w-[1200px]' : 'max-w-[720px]';
 
   return (
     <div
       className={`flex h-full flex-col text-fg ${material === 'none' ? 'bg-surface-solid' : ''}`}
     >
-      <TitleStrip />
+      <TitleStrip fullScreen={fullScreen} onFullScreen={setFullScreen} />
       <div className="flex min-h-0 flex-1">
         <SideNav section={section} onSelect={(next) => controller.navigate(next)} />
         <main ref={scroller} className="min-w-0 flex-1 overflow-y-auto">
@@ -90,7 +96,7 @@ export function App() {
             role="tabpanel"
             id={PANEL_ID}
             aria-labelledby={tabId(section)}
-            className="mx-auto w-full max-w-[720px] px-6 pt-2 pb-10"
+            className={`mx-auto w-full ${width} px-6 pt-2 pb-10`}
           >
             {phase === 'loading' ? <SettingsSkeleton /> : null}
             {phase === 'error' ? <LoadFailed /> : null}

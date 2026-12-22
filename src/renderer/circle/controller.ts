@@ -1,10 +1,19 @@
 import { AdaptiveSpeaker, type TextSpeaker } from '@renderer/assistant/voice/adaptive';
 import { showToast } from '@renderer/components/Toast';
 import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
+import { withinTranslateLimits, type TranslateCode } from '@shared/circle/translate';
 import type { Rect } from '@shared/geometry';
 import type { Bridge } from '@shared/ipc/bridge';
-import type { OcrResultDto, SmartActionDto } from '@shared/ipc/types';
-import { IDLE_AI, IDLE_OCR, sceneOffsetFor, useCircleStore, type SelectionSource } from './store';
+import type { OcrLineDto, OcrResultDto, SmartActionDto } from '@shared/ipc/types';
+import {
+  IDLE_AI,
+  IDLE_OCR,
+  IDLE_TRANSLATE,
+  sceneOffsetFor,
+  useCircleStore,
+  type SelectionSource,
+} from './store';
+import { segmentsOf } from './translate/segments';
 
 const SHEET_COLLAPSED_RATIO = 0.42;
 const OCR_RESIZE_DELAY_MS = 220;
@@ -28,6 +37,7 @@ export class CircleController {
   /** Paints the newest of the looks (the theme and the accent) that the overlay is told. */
   private readonly keepLook = createLookKeeper();
   private ocrRequest = 0;
+  private translateRequest = 0;
   private ocrTimer: number | null = null;
   private exitTimer: number | null = null;
   private autoActionDone = false;
@@ -80,6 +90,7 @@ export class CircleController {
     this.ocrRequest += 1;
     this.autoActionDone = false;
     this.lastTap = null;
+    this.stopTranslation();
     const state = this.store.getState();
     state.reset();
     state.setSession(session);
@@ -107,6 +118,7 @@ export class CircleController {
     this.clearTimers();
     this.speaker.cancel();
     this.ocrRequest += 1;
+    this.stopTranslation();
     void this.bridge.invoke('circle:stopAi', {}).catch(() => undefined);
     state.setPhase('closing');
     state.setSheetOpen(false);
@@ -131,6 +143,7 @@ export class CircleController {
     this.clearTimers();
     this.speaker.cancel();
     this.ocrRequest += 1;
+    this.stopTranslation();
     void this.bridge.invoke('circle:stopAi', {}).catch(() => undefined);
     const state = this.store.getState();
     state.setHintVisible(false);
@@ -140,6 +153,7 @@ export class CircleController {
     state.setTapPoint(null);
     state.setOcr(IDLE_OCR);
     state.setAi(IDLE_AI);
+    state.setAskDraft('');
     state.setPhase('drawing');
   }
 
@@ -212,11 +226,22 @@ export class CircleController {
     this.store.getState().setHintVisible(false);
   }
 
-  /** Dismisses the results (and the selection) but keeps the overlay open for a new selection. */
+  /** Closing the results: with a translation on the screen they are only put away, else the selection goes with them. */
   closeSheet(): void {
+    const { translate, ocr, sheetOpen } = this.store.getState();
+    if (sheetOpen && translate.status === 'done' && translate.of === ocr.result) {
+      this.putAwayResults();
+      return;
+    }
+    this.dismiss();
+  }
+
+  /** Dismisses the results (and the selection) but keeps the overlay open for a new selection. */
+  dismiss(): void {
     this.clearTimers();
     this.speaker.cancel();
     this.ocrRequest += 1;
+    this.stopTranslation();
     void this.bridge.invoke('circle:stopAi', {}).catch(() => undefined);
     const state = this.store.getState();
     state.setSheetOpen(false);
@@ -224,8 +249,102 @@ export class CircleController {
     state.setSelection(null);
     state.setOcr(IDLE_OCR);
     state.setAi(IDLE_AI);
+    state.setAskDraft('');
     state.setSpeaking(false);
     state.setPhase('idle');
+  }
+
+  // ---- translation in place (VI-01) ----------------------------------------------------------
+
+  chooseLanguage(language: TranslateCode): void {
+    this.store.getState().setTranslateTo(language);
+  }
+
+  /** Translates the text of the selection with the configured model and draws it over the screen. */
+  async translate(): Promise<void> {
+    const state = this.store.getState();
+    const { session, ocr } = state;
+    const result = ocr.result;
+    if (!session?.translator || !result) return;
+    const language = state.translateTo ?? session.translateTo;
+    this.stopTranslation();
+    const segments = segmentsOf(result.lines.map((line) => this.toViewportLine(line)));
+    const texts = segments.map((segment) => segment.text);
+    const refusal =
+      segments.length === 0
+        ? 'There is no text here to translate.'
+        : withinTranslateLimits(texts)
+          ? null
+          : 'That is too much to translate at once. Select less of it.';
+    if (refusal !== null) {
+      this.store.getState().setTranslate({ status: 'error', message: refusal });
+      return;
+    }
+    const request = ++this.translateRequest;
+    this.store.getState().setTranslate({ status: 'working', of: result });
+    try {
+      const reply = await this.bridge.invoke('circle:translate', {
+        sessionId: session.id,
+        segments: texts,
+        language,
+      });
+      if (request !== this.translateRequest) return;
+      if (!reply.ok) {
+        this.store.getState().setTranslate({ status: 'error', message: reply.message });
+        return;
+      }
+      this.store.getState().setTranslate({
+        status: 'done',
+        of: result,
+        language,
+        segments,
+        translations: reply.translations,
+        translator: { model: reply.model, local: reply.local },
+        hidden: false,
+        ...(reply.notice === undefined ? {} : { notice: reply.notice }),
+        cut: reply.cut,
+        held: reply.held,
+      });
+      this.putAwayResults();
+    } catch (error) {
+      if (request !== this.translateRequest) return;
+      this.store.getState().setTranslate({
+        status: 'error',
+        message: `The text could not be translated. ${this.describe(error)}`,
+      });
+    }
+  }
+
+  /** Ends a translation that is under way, and takes away the one that is shown. */
+  stopTranslation(): void {
+    const working = this.store.getState().translate.status === 'working';
+    this.translateRequest += 1;
+    this.store.getState().setTranslate(IDLE_TRANSLATE);
+    if (working) void this.bridge.invoke('circle:stopTranslate').catch(() => undefined);
+  }
+
+  toggleOriginal(): void {
+    const { translate, setTranslate } = this.store.getState();
+    if (translate.status === 'done') setTranslate({ ...translate, hidden: !translate.hidden });
+  }
+
+  showResults(): void {
+    this.store.getState().setSheetOpen(true);
+    this.updateSceneOffset();
+  }
+
+  showOnScreen(): void {
+    const { translate, setTranslate } = this.store.getState();
+    if (translate.status === 'done') setTranslate({ ...translate, hidden: false });
+    this.putAwayResults();
+  }
+
+  private putAwayResults(): void {
+    this.speaker.cancel();
+    const state = this.store.getState();
+    state.setSpeaking(false);
+    state.setSheetOpen(false);
+    state.setSceneOffset(0);
   }
 
   async openUrl(url: string): Promise<void> {
@@ -258,6 +377,7 @@ export class CircleController {
 
   private scheduleOcr(delayMs: number): void {
     if (this.ocrTimer !== null) window.clearTimeout(this.ocrTimer);
+    this.stopTranslation();
     this.store.getState().setOcr({ status: 'loading', result: null, text: '' });
     this.ocrTimer = window.setTimeout(() => {
       this.ocrTimer = null;
@@ -499,6 +619,14 @@ export class CircleController {
   private toViewportRect(rect: Rect): Rect {
     const { x, y } = this.ratio();
     return { x: rect.x / x, y: rect.y / y, width: rect.width / x, height: rect.height / y };
+  }
+
+  private toViewportLine(line: OcrLineDto): OcrLineDto {
+    return {
+      ...line,
+      bbox: this.toViewportRect(line.bbox),
+      words: line.words.map((word) => ({ ...word, bbox: this.toViewportRect(word.bbox) })),
+    };
   }
 
   private clearTimers(): void {

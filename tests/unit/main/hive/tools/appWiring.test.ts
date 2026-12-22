@@ -105,11 +105,10 @@ describe('app.ts puts the everyday tools in', () => {
     expect(summaries).toContain('disk: createNodeProjectDisk(createLazyFileFlagsPort())');
     expect(summaries).toContain('protectedPaths: () => protectedRoots');
     expect(summaries).toContain('isLocal: (path) => fileOps.isLocal(path)');
-    expect(summaries).toContain('createSummaryModels({ registry, chat,');
+    // The model that is chosen is one of the chat that asks it.
+    expect(summaries).toContain('models: createSummaryModels({ chat })');
     expect(summaries).toContain('isPrivate: () => privateSession.isOn()');
     expect(summaries).toContain('audit: summaryAudit(');
-    // The model that is chosen is one of the registry that the chat asks.
-    expect(givenTo('createChatRunner')[0]?.['registry']).toBe('registry');
   });
 
   it('writes the record of what was moved to a document of its own in the folder of the data of the user, which is checked as it is read', () => {

@@ -8,16 +8,20 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
-- **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, what was listening lets
-  go of it, and the audit log records the change. Never run on Windows.
+- **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, a live conversation ends,
+  a window that was given the microphone is closed (and made again without it) whatever its page does, and the audit log records the change. Never run on Windows.
+- **Translate a selection in place (VI-01).** In the results of Circle to Search, **Translate here** translates the English text that the offline reading found, with your language model (Settings > AI; the results say which, and
+  whether it is on this PC or in the cloud), and draws each translation over its original on the frozen screen. **Show original** puts it aside, and the results list the translations. 18 languages, Hindi to start with; the one
+  picked is remembered (not in a private session). Only the text of the selection is sent, as data: no history, memory or instructions of yours, and pieces that look like a password, key or card number are held back. At
+  most 60 pieces and 4,000 characters at once. A click on the selection that moves nothing no longer reads it again. Unit-tested with fakes, never run against a model nor on Windows.
 - **A live conversation, both ways at once (LV-02, off by default).** Settings > Voice > **Live conversation**: with a service that speaks the OpenAI Realtime protocol (Azure OpenAI with a realtime deployment, or one
   of the models of Settings > AI, or a server on this PC), the speaker button of the bar talks while it listens: your voice streams to the service, its speech streams back, and talking over an answer stops it. While
   an answer plays, silence is sent unless a detector on this PC hears you over it. It has no tools and is given no history or memory; nothing is kept by Beekeeper. It ends after a minute of silence, after ten minutes at
   the latest, when the bar goes, the screen locks, on the emergency stop, a private session or a change of the settings, and the ordinary turn-by-turn conversation is offered when it cannot start. It stays off while
   "Keep questions on this PC" or a monthly spending limit is set for a cloud service. Tested against fakes of the service, the microphone, the player and the detector; never run against a real service or heard on a
   real PC: see LV-02 in `docs/WINDOWS-VERIFICATION.md`.
-- **Your own screenshots can black out sensitive programs (GU-06).** With **Black out sensitive programs** in Settings > Guardian (off), screenshots, Capture Studio and Circle to Search paint over what is seen of
-  the windows of password managers, terminals and programs you set to never, and take no picture when Windows cannot say which windows are open. Never run on Windows.
+- **Your own screenshots can black out sensitive programs (GU-06).** With **Black out sensitive programs** in Settings > Guardian (off), screenshots, Capture Studio and Circle to Search paint over the windows of
+  password managers, terminals and programs you set to never, whole (also where another window lies over one), and take no picture when Windows cannot say which windows are open. Never run on Windows.
 - **Passwords and card numbers are painted over on the pictures a task takes (GU-07).** With **Hide passwords and card numbers from tasks** on, every word of a line of a screen picture in which one was read is blacked
   out before the picture goes to a model; a picture that cannot be checked is not sent, and nothing is clicked on it. The Guardian Bee is no longer told such values either. What the reading misses or misreads stays; a
   picture that you circle and ask about is not changed. Never run on Windows.
@@ -489,6 +493,16 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 - **The PC doctor can remember what keeps coming back (DO-16).** With **Remember what the doctor finds** (Settings > Doctor, off until you turn it on), Beekeeper notes on this PC, sealed for your Windows
   account, which kinds of problem your checks found and on which days, and a later check says when the same kind was found on another day. What is said of it goes to the planning model with the check's
   findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor can look at what runs in the background (DO-07).** When you ask (`what is running in the background`, `is something odd running`), a tenth tool, `check_background`, lists the programs without a
+  window that use the most, says which of them load the PC, and which run from a Temp folder or your Downloads folder and whether their file has a signature inside it (a warning only for none; a signature proves
+  nothing either way). No path is read into what is told, nothing is ended or scanned. See DO-07 in `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7 that is not Windows, and by an automatic
+  check of `npm run verify:windows` that has not yet run.
+- **The PC doctor can tell you when something needs attention (DO-17).** With **Tell me when something needs attention** (Settings > Doctor, off until you turn it on), Beekeeper looks once a minute at how busy the
+  processor is, the memory in use and the room on the drive of Windows, and shows a silent notice when one of them has been at the level of a problem for a few minutes: at most one a day and one of each kind a week,
+  never in a private session, under Guardian's Never, on a locked screen or during a focus session. No helper, no program name, no model, nothing sent; only when the notices were shown is kept, sealed. See DO-17 in
+  `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor remembers what helped (ME-06).** When closing a program that you allowed was measured to help, and **Remember what the doctor finds** is on, Beekeeper notes its name with that day, and a later
+  check that finds the same problem says that it got better after that program was closed. Settings > Doctor lists it and forgets it with the rest. A change of a startup entry cannot be measured, so is not noted.
 - **The health of your PC on the Doctor page (UX-14, DO-01).** While the PC doctor is on, Settings > Doctor shows **Health now**: how busy the processors are, the memory in use, the free room on the drive of
   Windows and the time since it started, read again every two seconds while the page is open, and **Check now**, which runs the same check as a task's and lists what looks wrong with the figures, without
   offering to change anything. Nothing is kept or sent. It is refused when Guardian's permission for what runs on this PC is Never. Also fixed: the check of the processor said that no program stands out when
@@ -501,7 +515,7 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 - **The PC doctor can look at the programs that crashed or froze (DO-05).** When a program keeps crashing, freezing or closing by itself (`chrome keeps crashing`, `why does word keep closing`,
   `which programs crashed`), a ninth tool, `check_crashes`, reads what Windows recorded in its Application log in the last 7 days: for each program, by the name of its file, how often it crashed or
   stopped responding, on how many days, and for a crash the code of the exception, which is explained from the table of codes. A program that did it three times or more is told (a problem when it
-  happened on three days or more), and many programs failing are told as such. Only the name and the code of a record are read, never a path, a version or any text; any program can write to that log,
+  happened on three days or more), and many programs failing are told as such. The evidence lists the ten that failed most, with each code; the others are counted. Only the name and the code of a record are read, never a path, a version or any text; any program can write to that log,
   so a name is data, nothing is offered, and nothing is changed. Under the same permission as the other looks of the doctor, forgotten as they are, and the Queen's alone. See DO-05 in
   `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7 that is not Windows, and which value of a record holds what has not been checked on Windows.
 - **The PC doctor can look at the services of Windows (DO-09).** When you say that something that runs in the background does not work (`which services failed`, `windows update is stuck`, `why won't my
@@ -509,8 +523,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   sound, printing, security, the system and devices depend on) and never any other, whether each runs and how it is set to start (by itself, a little after startup, when it is needed, or Disabled: a
   service that is set to Disabled and still runs is told as both), which of the others in the list it needs directly, and how many times in the last 7 days the Service Control Manager recorded in the
   System log that one of them did not start, did not answer in time or ended unexpectedly. The model chooses the part of Windows (`updates`, `network`, `sound`, `printing`, `security`, `system`,
-  `devices` or all of them) from that closed list and cannot name a service. Six findings: a part of Windows that should always run is not running (eleven of them, whatever the part asked about), a
-  service that is set to start by itself is not running, services set to Disabled (a warning for Windows Update, Wi-Fi, sound and the firewall; a note where people do it on purpose, such as printing,
+  `devices` or all of them) from that closed list and cannot name a service. Six findings: a part of Windows that should always run is not running or is paused (eleven of them, whatever the part asked about),
+  a service that is set to start by itself (also a little after startup) is not running or is paused, services set to Disabled (a warning for Windows Update, Wi-Fi, sound and the firewall; a note where people do it on purpose, such as printing,
   another antivirus and Bluetooth; nothing for what is turned off to save the disk), a service that needs another that is set to Disabled, and what Windows recorded of a service of the list (a warning
   on one day, a problem on three days or more, a day counted once whatever the kinds of record, "at least" when the log was cut or not read in full) and, when every part is asked about, of names that
   are in no list. A service that starts when it is needed and is stopped is told as normal and never as a fault, the log is told as the past and never as proof, and what could not be read comes first.
@@ -619,6 +633,14 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   switches, highlights and the ring of the focus of every window follow at once, the pinned screenshots among them. Each color is made lighter in the dark theme and darker in the light one only as far as is needed
   for text and controls to stay readable (checked against WCAG contrast), and warnings, refusals and errors keep their own colors, so that "careful" looks the same under any accent. Pinned screenshots now also
   follow a change of the theme, which they did not. Built and tested with simulated windows, never run on Windows: see UX-17 in `docs/WINDOWS-VERIFICATION.md`.
+- **The History says how a task went (UX-15).** A request that the Queen took as a task showed only "Started a task". Its row now says how the task went and in how many steps ("Task done in 3 steps", "Task failed
+  after 1 step"), the search finds it by those words, and a "Tasks" filter shows only such requests. Only that is kept in `history.json`, never what the task did or answered. Nothing of it is written for a task
+  that became private, or when the history was switched off and on or cleared, or a private session ended, while it ran. Built and tested with a simulated Queen, never run on Windows: see UX-15 in
+  `docs/WINDOWS-VERIFICATION.md`.
+- **A dashboard, full screen (UX-10).** Settings has a new first page, **Dashboard**: whether the bees are working and how many tasks were recorded, the figures of the PC, the newest saved requests with how their
+  tasks went, how much the memory holds, how many workflows there are, focus, and the look, each card with a button to its page. It reads what the pages read, and nothing of the memory or the PC while they are
+  off. "Open my dashboard" (in the bar, by voice, or in Hindi) opens it in full screen; a **Full screen** button, Esc and F11 work on every page of Settings. Built and tested with simulated windows, never run on
+  Windows: see UX-10 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's

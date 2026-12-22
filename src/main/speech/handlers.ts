@@ -2,7 +2,11 @@ import type { IpcRouter } from '../ipc/router';
 import type { SpeechService } from './types';
 
 /** Registers the speech IPC channels. */
-export function registerSpeechHandlers(router: IpcRouter, speech: SpeechService): void {
+export function registerSpeechHandlers(
+  router: IpcRouter,
+  speech: SpeechService,
+  microphoneAllowed: () => boolean,
+): void {
   router.handle('speech:status', () => speech.status());
   router.handle('speech:ensurePack', ({ pack }) => speech.ensurePack(pack));
   router.handle('speech:cancelPack', ({ pack }) => speech.cancelPack(pack));
@@ -22,10 +26,12 @@ export function registerSpeechHandlers(router: IpcRouter, speech: SpeechService)
       ...(input.speed === undefined ? {} : { speed: input.speed }),
     }),
   );
-  router.handle('speech:transcribe', (input) =>
-    speech.transcribe({
+  router.handle('speech:transcribe', (input) => {
+    // What a page recorded is not taken once the microphone is switched off (GU-01), whatever the page does.
+    if (!microphoneAllowed()) throw new Error('The microphone is off in Settings > Guardian.');
+    return speech.transcribe({
       samples: input.samples,
       ...(input.language === undefined ? {} : { language: input.language }),
-    }),
-  );
+    });
+  });
 }

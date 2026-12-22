@@ -87,6 +87,7 @@ async function replyWaitingForItsToken() {
     client: { test: () => Promise.resolve({ ok: false, message: 'unused' }) },
     chat: {
       isAvailable: () => false,
+      first: () => null,
       firstModel: () => '',
       async *run() {},
       test: () => Promise.resolve({ ok: false, message: 'unused' }),

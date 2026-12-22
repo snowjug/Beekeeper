@@ -18,6 +18,7 @@ import { alarmRule, copyRule, notesRule, reminderRule, timerRule } from './produ
 import {
   brightnessRule,
   darkModeRule,
+  dashboardRule,
   lockRule,
   powerRule,
   recycleRule,
@@ -39,6 +40,7 @@ export const RULES: ReadonlyArray<readonly [id: string, rule: Rule]> = [
   ['recycle-bin', recycleRule],
   ['screenshot', screenshotRule],
   ['dark-mode', darkModeRule],
+  ['dashboard', dashboardRule],
   ['settings', settingsRule],
   ['volume', volumeRule],
   ['brightness', brightnessRule],

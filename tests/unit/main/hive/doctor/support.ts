@@ -7,6 +7,7 @@ import type { FixTarget, ProgramTarget, ProposalDraft } from '@shared/hive/docto
 import type { EventLevel } from '@shared/hive/doctor/events';
 import type {
   AdapterReading,
+  BackgroundReading,
   CrashGroup,
   CrashesReading,
   EventGroup,
@@ -234,6 +235,7 @@ export interface FakeWorld {
     startup?: Reading<StartupReading>;
     services?: Reading<ServicesReading>;
     crashes?: Reading<CrashesReading>;
+    background?: Reading<BackgroundReading>;
   };
   /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
   closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
@@ -493,6 +495,17 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
           state.override.crashes ?? {
             status: 'ok',
             data: crashesReading([], {}, clock.now),
+          },
+        );
+      },
+      background: (signal) => {
+        state.reads.push('background');
+        state.onRead?.('background');
+        if (signal.aborted) return Promise.resolve(gap('background', 'stopped'));
+        return Promise.resolve(
+          state.override.background ?? {
+            status: 'ok',
+            data: { at: clock.now, programs: [], unread: 0, cut: false, gaps: [] },
           },
         );
       },

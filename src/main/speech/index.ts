@@ -42,6 +42,6 @@ export function createSpeech(deps: BaseFeatureDeps): SpeechService {
     ...(idleMs === undefined ? {} : { idleMs }),
   });
   engine.onState((state) => ctx.windows.broadcast('speech:state', state));
-  registerSpeechHandlers(router, engine);
+  registerSpeechHandlers(router, engine, () => ctx.settings.get().voice.microphoneAllowed);
   return engine;
 }

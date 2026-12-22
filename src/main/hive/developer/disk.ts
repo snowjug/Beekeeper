@@ -16,7 +16,10 @@ export interface ProjectFlags {
 
 export interface Facts {
   kind: 'file' | 'folder' | 'link' | 'other';
-  /** The volume and the index of the file on it, or '' where the file system gives none (the file cannot be told from another). */
+  /**
+   * The index of the file on its volume, or '' where the file system gives none (the file cannot be told from another). The device number is left out: on Windows Node gives none by name (0) and
+   * the volume's serial number by handle, so that the two would never agree; a project is on one local volume, and a link out of it is refused.
+   */
   id: string;
   /** How many names the file has. */
   links: number;
@@ -73,7 +76,7 @@ const factsOf = (
   marks: { hidden: boolean; placeholder: boolean },
 ): Facts => ({
   kind,
-  id: info.ino === 0n ? '' : `${info.dev.toString()}:${info.ino.toString()}`,
+  id: info.ino === 0n ? '' : info.ino.toString(),
   links: Number(info.nlink),
   size: Number(info.size),
   ...marks,

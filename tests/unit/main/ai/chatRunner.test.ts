@@ -170,6 +170,19 @@ describe('which model answers', () => {
     expect(answered((await ask(other)).events)).toEqual(['quick']);
   });
 
+  it('asks only the model that a run names, and no other takes over when it fails', async () => {
+    const harness = setup([QUICK, CAREFUL], {
+      quick: say('quick'),
+      careful: [new AiError('server', 'down')],
+    });
+    const { error } = await ask(harness, { only: 'careful' });
+    expect(error?.kind).toBe('server');
+    expect(harness.asked).toEqual(['careful']);
+    const gone = await ask(harness, { only: 'removed' });
+    expect(gone.error?.message).toBe('That model is not set up any more.');
+    expect(harness.asked).toEqual(['careful']);
+  });
+
   it('never asks a cloud model when the questions have to stay on this PC', async () => {
     const harness = setup([QUICK, LOCAL], behaviours, { localOnly: true });
     const { events, error } = await ask(harness);
@@ -277,6 +290,18 @@ describe('what the settings say is available', () => {
 });
 
 describe('when a model fails', () => {
+  it('keeps a run that was asked to stay on this PC there, though the model on it fails', async () => {
+    const harness = setup([LOCAL, QUICK], {
+      local: [new AiError('network', 'down')],
+      quick: say('from the cloud'),
+    });
+    const { events, error } = await ask(harness, { localOnly: true });
+    expect(error?.kind).toBe('network');
+    expect(events.filter((event) => event.type === 'provider')).toMatchObject([
+      { info: { id: 'local' } },
+    ]);
+  });
+
   it('goes on to the next one and says so, and counts only what the one that answered used', async () => {
     const harness = setup([QUICK, CAREFUL], {
       quick: [new AiError('rate-limit', 'slow down')],

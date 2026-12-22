@@ -248,10 +248,11 @@ function ConvertFrom-HexText {
 # to be told apart and are never printed.
 
 # What kind of connection a network adapter makes, from the name of its type (System.Net.NetworkInformation.NetworkInterfaceType) and its description: "wifi", "ethernet",
-# "other" (a mobile modem), or $null for what is no real adapter of this PC (a loopback, a tunnel, a virtual switch, a Bluetooth link, a link of a VPN).
+# "other" (a mobile modem), or $null for what is no real adapter of this PC (a loopback, a tunnel, a virtual switch, a Bluetooth link, a link of a VPN). The card of a virtual
+# machine ("Microsoft Hyper-V Network Adapter", in Hyper-V and Azure) is its one real card: the host's virtual switches say "virtual" (or "vEthernet").
 function Get-AdapterKind {
   param([string]$Type, [string]$Description)
-  if ([System.Text.RegularExpressions.Regex]::IsMatch($Description, 'virtual|vmware|virtualbox|hyper-v|vethernet|tap-windows|\btap\b|tunnel|wintun|wireguard|vpn|bluetooth|loopback|npcap|pseudo|miniport|teredo|isatap|6to4|docker|wsl', 'IgnoreCase')) { return $null }
+  if ([System.Text.RegularExpressions.Regex]::IsMatch($Description, 'virtual|vmware|virtualbox|vethernet|tap-windows|\btap\b|tunnel|wintun|wireguard|vpn|bluetooth|loopback|npcap|pseudo|miniport|teredo|isatap|6to4|docker|wsl', 'IgnoreCase')) { return $null }
   if ($Type -eq 'Wireless80211') { return 'wifi' }
   if ($Type -eq 'Ethernet' -or $Type -eq 'GigabitEthernet' -or $Type -eq 'FastEthernetT' -or $Type -eq 'FastEthernetFx' -or $Type -eq 'Ethernet3Megabit') { return 'ethernet' }
   if ($Type -eq 'Wwanpp' -or $Type -eq 'Wwanpp2' -or $Type -eq 'Wman') { return 'other' }
@@ -586,8 +587,9 @@ function Read-WatchedEvents {
       break
     }
     $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int]$id; Level = [int[]]@(1, 2, 3); StartTime = $Since }
-    # A row of the crashes names the log that it is about; every other row is of the System log.
+    # A row of the crashes names the log that it is about, and the levels when the record is written at another (a hang is Information); every other row is of the System log.
     if ($null -ne $Watch.Log) { $filter.LogName = [string]$Watch.Log }
+    if ($null -ne $Watch.Levels) { $filter.Level = [int[]]$Watch.Levels }
     try {
       # Each record is kept as it comes: a query that fails part way has still told what it gave before.
       Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop | ForEach-Object { $all.Add($_) }
@@ -1119,7 +1121,8 @@ function Get-CrashGroups {
     try { $id = [int]$record.Id } catch { continue }
     if (-not $Kinds.ContainsKey($id)) { continue }
     $returned[[string]$id] = [int]$returned[[string]$id] + 1
-    if ($null -eq (ConvertTo-LevelWord $record.Level)) { continue }
+    # Windows writes a hang (Application Hang) as Information, which of the other records is never counted.
+    if (($null -eq (ConvertTo-LevelWord $record.Level)) -and -not ([string]$Kinds[$id] -eq 'hang' -and [string]$record.Level -eq '4')) { continue }
     $when = $null
     try { $when = $record.TimeCreated } catch { continue }
     if ($when -isnot [DateTime]) { continue }
@@ -1162,4 +1165,76 @@ function Get-CrashGroups {
       ',"days":[' + [string]::Join(',', $days) + '],"lastAt":' + [string]$group.Newest + '}')
   }
   return @{ Lines = $lines; Returned = $returned; Others = $others }
+}
+
+# ---- The programs that run in the background (doctor-background) ----
+
+# The folders that programs are not usually run from (DO-07), named by the variables of Windows and by the one value of the registry that says where the Downloads folder was moved to: nothing is
+# asked of any folder. A folder that holds the user's own folder (or is a drive) says nothing and is left out.
+function Get-UnusualRoots {
+  $profileFolder = [string]$env:USERPROFILE
+  $usable = {
+    param($path)
+    $folder = ([string]$path).TrimEnd([char]'\') + '\'
+    if ($folder.Length -le 3) { return $false }
+    return -not ($profileFolder.TrimEnd([char]'\') + '\').StartsWith($folder, [System.StringComparison]::OrdinalIgnoreCase)
+  }
+  $temp = [System.Collections.Generic.List[string]]::new()
+  foreach ($path in @($env:TEMP, $env:TMP, ([string]$env:LOCALAPPDATA + '\Temp'), ([string]$env:SystemRoot + '\Temp'))) {
+    if ($path -and $path.Length -gt 5 -and (& $usable $path)) { $temp.Add($path) }
+  }
+  $downloads = [System.Collections.Generic.List[string]]::new()
+  $moved = $null
+  try {
+    $value = '{374DE290-123F-4565-9164-39C4925E467B}'
+    $moved = (Get-ItemProperty -LiteralPath 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders' -Name $value -ErrorAction Stop).$value
+  } catch { $moved = $null }
+  if ($moved -and (& $usable $moved)) { $downloads.Add([string]$moved) }
+  if ($profileFolder -and (& $usable ($profileFolder + '\Downloads'))) { $downloads.Add($profileFolder + '\Downloads') }
+  return @{ temp = $temp; downloads = $downloads }
+}
+
+# 'temp', 'downloads' or $null: the path is under a whole folder of that kind, in upper or lower case ("Temporary" is not "Temp").
+function Get-UnusualPlace {
+  param([string]$Path, $Roots)
+  foreach ($kind in @('temp', 'downloads')) {
+    foreach ($root in $Roots[$kind]) {
+      if ($Path.StartsWith(([string]$root).TrimEnd([char]'\') + '\', [System.StringComparison]::OrdinalIgnoreCase)) { return $kind }
+    }
+  }
+  return $null
+}
+
+# The processes that have no window for sure (one that Windows does not say is left out), with the path of the file of each where Windows gives it. The tests put their own in its place.
+function Read-WindowlessProcesses {
+  param([int]$SkipPid)
+  $found = [System.Collections.Generic.List[object]]::new()
+  $processes = [System.Diagnostics.Process]::GetProcesses()
+  try {
+    foreach ($process in $processes) {
+      $id = $process.Id
+      if ($id -le 4 -or $id -eq $PID -or $id -eq $SkipPid) { continue }
+      $window = $null
+      try { $window = ($process.MainWindowHandle -ne [IntPtr]::Zero) } catch { $window = $null }
+      if ($window -ne $false) { continue }
+      $path = $null
+      try { $path = $process.MainModule.FileName } catch { $path = $null }
+      $found.Add(@{ Name = $process.ProcessName; Path = $path })
+    }
+  } finally {
+    foreach ($process in $processes) { $process.Dispose() }
+  }
+  return , $found
+}
+
+# 'present' when the file has a signature inside it, 'absent' when it has none, 'unknown' when it cannot be told. No chain is built and nothing is asked of the network: a signature proves nothing.
+function Get-SignatureState {
+  param([string]$Path)
+  try {
+    [void][System.Security.Cryptography.X509Certificates.X509Certificate]::CreateFromSignedFile($Path)
+    return 'present'
+  } catch {
+    if ($_.Exception.GetBaseException() -is [System.Security.Cryptography.CryptographicException]) { return 'absent' }
+    return 'unknown'
+  }
 }

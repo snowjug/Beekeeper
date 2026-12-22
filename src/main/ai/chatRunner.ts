@@ -20,7 +20,7 @@ export interface RunOptions {
   needs?: readonly ModelCapability[];
   /** Overrides the user's choice of quick or deliberate answers for this task. */
   mode?: ReasoningMode;
-  /** This task may not leave this PC, whatever the settings say. */
+  /** Only a model on this PC, though the settings would let one in the cloud take over. */
   localOnly?: boolean;
   /** The one provider that is asked, by its id: no other takes over when it fails. */
   only?: string;
@@ -35,7 +35,9 @@ export interface RunHooks {
 export interface ChatRunner {
   /** True when some model could answer now (a spending limit is only found out when asking). */
   isAvailable(options?: RunOptions): boolean;
-  /** The model that would be asked first, or an empty string when there is none. */
+  /** The model that would be asked first, or null when there is none. */
+  first(options?: RunOptions): ProviderInfo | null;
+  /** The name of that model, or an empty string when there is none. */
   firstModel(options?: RunOptions): string;
   /** Streams the run. Throws an `AiError`; the first of its events names the provider. */
   run(
@@ -69,39 +71,34 @@ export interface ChatRunnerDeps {
 /** What is allowed when nothing else is said: the memories stay on this PC. */
 const onThisPc = (info: ProviderInfo): boolean => info.local === true;
 
-/** The providers that a run with these options would be made to, in the order that they would be tried. */
-export function routeOf(
-  providers: readonly ProviderInfo[],
-  ai: Settings['ai'],
-  options: RunOptions = {},
-): RouteResult {
-  const routed = routeModels(providers, {
-    mode: options.mode ?? ai.answerMode,
-    needs: options.needs ?? [],
-    localOnly: ai.localOnly || options.localOnly === true,
-    preferred: {
-      ...(ai.preferredFast === '' ? {} : { fast: ai.preferredFast }),
-      ...(ai.preferredDeliberate === '' ? {} : { deliberate: ai.preferredDeliberate }),
-    },
-  });
-  if (!routed.ok || options.only === undefined) return routed;
-  const chosen = routed.providers.filter((info) => info.id === options.only);
-  return chosen.length > 0
-    ? { ok: true, providers: chosen }
-    : { ok: false, reason: 'none-configured', message: 'That model is not set up any more.' };
-}
-
 export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
-  const route = (options: RunOptions = {}): RouteResult =>
-    routeOf(deps.registry.list(), deps.settings().ai, options);
+  const route = (options: RunOptions = {}): RouteResult => {
+    const { ai } = deps.settings();
+    const routed = routeModels(deps.registry.list(), {
+      mode: options.mode ?? ai.answerMode,
+      needs: options.needs ?? [],
+      localOnly: ai.localOnly || options.localOnly === true,
+      preferred: {
+        ...(ai.preferredFast === '' ? {} : { fast: ai.preferredFast }),
+        ...(ai.preferredDeliberate === '' ? {} : { deliberate: ai.preferredDeliberate }),
+      },
+    });
+    if (!routed.ok || options.only === undefined) return routed;
+    const chosen = routed.providers.filter((info) => info.id === options.only);
+    return chosen.length > 0
+      ? { ok: true, providers: chosen }
+      : { ok: false, reason: 'none-configured', message: 'That model is not set up any more.' };
+  };
+
+  const first = (options?: RunOptions): ProviderInfo | null => {
+    const routed = route(options);
+    return routed.ok ? (routed.providers[0] ?? null) : null;
+  };
 
   return {
     isAvailable: (options) => route(options).ok,
-
-    firstModel(options) {
-      const routed = route(options);
-      return routed.ok ? (routed.providers[0]?.model ?? '') : '';
-    },
+    first,
+    firstModel: (options) => first(options)?.model ?? '',
 
     async *run(request, signal, options, hooks) {
       const routed = route(options);

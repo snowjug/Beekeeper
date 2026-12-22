@@ -48,6 +48,11 @@ export interface StepOutcome {
   mayHaveActed?: boolean;
   /** What the step told is forgotten after a while: see `Forget`. */
   forget?: Forget;
+  /**
+   * What of this step is not kept for long is all in `forget`, none included: the user's own answer, or a bee's, whose conversation was cleared on the way. Any other step may
+   * repeat what an earlier one found, and expires with it.
+   */
+  accounted?: true;
 }
 
 export interface ExecutorDeps {
