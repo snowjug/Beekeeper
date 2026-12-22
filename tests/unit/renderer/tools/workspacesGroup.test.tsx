@@ -92,6 +92,117 @@ describe('Settings > Tools > Workspaces', () => {
     h.stop();
   });
 
+  it('says that the workspaces could not be asked for, instead of going on saying that it is looking, and shows them when it is asked again from the page', async () => {
+    const user = userEvent.setup();
+    let broken = true;
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': () => {
+          if (broken) throw new Error('the main process did not answer');
+          return { ready: true, workspaces: [writing], onDisk: true };
+        },
+      },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Beekeeper could not ask for your workspaces just now.',
+    );
+    expect(screen.queryByText('Looking at your workspaces...')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'New workspace' })).toBeDisabled();
+
+    broken = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Writing')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // The button that was pressed is gone: the focus goes to the one that the group can be used by now.
+    expect(screen.getByRole('button', { name: 'New workspace' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'New workspace' })).toHaveFocus();
+    h.stop();
+  });
+
+  it('says that it is trying again while the answer is awaited, and says so again when it fails again', async () => {
+    const user = userEvent.setup();
+    const answer = gate();
+    let asked = 0;
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': async () => {
+          asked += 1;
+          if (asked === 2) await answer.promise;
+          throw new Error('the main process did not answer');
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    const trying = await screen.findByRole('button', { name: 'Trying again...' });
+    expect(trying).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.queryByText('Looking at your workspaces...')).not.toBeInTheDocument();
+    await user.click(trying);
+    expect(asked).toBe(2);
+
+    answer.open();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent('could not ask for your workspaces');
+    expect(screen.getByRole('button', { name: 'New workspace' })).toBeDisabled();
+    h.stop();
+  });
+
+  it('does not let an older answer take the place of a newer one', async () => {
+    const user = userEvent.setup();
+    const older = gate();
+    let asked = 0;
+    const { h } = await mount({
+      handlers: {
+        // The file does not have what is kept at the first and the second answer (the second is slow), and has it at the third.
+        'workspaces:list': async (): Promise<WorkspacesListing> => {
+          asked += 1;
+          const mine = asked;
+          if (mine === 2) await older.promise;
+          return { ready: true, workspaces: [writing], onDisk: mine > 2 };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument(),
+    );
+    older.open();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked).toBe(3);
+    expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument();
+    h.stop();
+  });
+
+  it('does not say that the workspaces could not be asked for because of an older read that failed after a newer one was answered', async () => {
+    const user = userEvent.setup();
+    const older = gate();
+    let asked = 0;
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': async (): Promise<WorkspacesListing> => {
+          asked += 1;
+          const mine = asked;
+          if (mine === 2) {
+            await older.promise;
+            throw new Error('the main process did not answer');
+          }
+          return { ready: true, workspaces: [writing], onDisk: mine > 2 };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Try again' }));
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument(),
+    );
+    older.open();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked).toBe(3);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByText('Writing')).toBeInTheDocument();
+    h.stop();
+  });
+
   it('keeps a new workspace as it is typed, and lists it afterwards', async () => {
     const user = userEvent.setup();
     let kept: Workspace[] = [];
