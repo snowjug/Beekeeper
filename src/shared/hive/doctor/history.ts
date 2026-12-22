@@ -5,6 +5,7 @@
 import { z } from 'zod';
 import { RULES, type RuleId } from './findings';
 import { FIX_KINDS, type FixKind } from './fixes';
+import { programName } from './text';
 
 export const HISTORY_LIMITS = {
   /** The days of a kind of problem that are kept, over all kinds. */
@@ -100,8 +101,9 @@ export function withHelped(
   fix: { rules: readonly RuleId[]; kind: FixKind; program: string },
   now: number,
 ): DoctorHistory | null {
-  const program = fix.program.trim();
-  if (program === '' || program.length > HISTORY_LIMITS.programChars) return null;
+  // The same filter as for a name that was read: a name that is not a plain one is not kept.
+  const program = programName(fix.program);
+  if (program === null || program.length > HISTORY_LIMITS.programChars) return null;
   const day = localDay(now);
   const added = [...new Set(fix.rules)].map((rule) => ({ rule, kind: fix.kind, program, day }));
   if (added.length === 0) return null;
@@ -180,6 +182,37 @@ export function remembered(history: DoctorHistory, now: number): RememberedProbl
       lastDay: [...days].sort().at(-1) ?? '',
     }))
     .sort((a, b) => b.lastDay.localeCompare(a.lastDay) || a.label.localeCompare(b.label));
+}
+
+/** What is remembered of a fix that was seen to help, for the page. */
+export interface RememberedHelp {
+  label: string;
+  program: string;
+  /** The program was forced to close (and not asked). */
+  forced: boolean;
+  day: string;
+}
+
+/** The fixes that were seen to help, for the page: the last first. */
+export function helpedFixes(history: DoctorHistory, now: number): RememberedHelp[] {
+  const oldest = firstDayWithin(now, HISTORY_LIMITS.keepDays);
+  return history.helped
+    .filter((entry) => entry.day >= oldest)
+    .map((entry) => ({
+      label: RULE_LABELS[entry.rule],
+      program: entry.program,
+      forced: entry.kind === 'force-close-app',
+      day: entry.day,
+    }))
+    .reverse()
+    .sort((a, b) => b.day.localeCompare(a.day));
+}
+
+/** How long before today a day was, in words. */
+export function daysAgo(day: string, now: number): string {
+  const noon = (value: string): number => new Date(`${value}T12:00:00`).getTime();
+  const days = Math.round((noon(localDay(now)) - noon(day)) / 86_400_000);
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days.toString()} days ago`;
 }
 
 /** What is remembered of a kind of problem: on how many other days of the last month it was found, and the last fix that helped with it. */
