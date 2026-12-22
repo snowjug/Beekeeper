@@ -280,6 +280,14 @@ describe('what is said when a workspace is not started', () => {
     );
   });
 
+  it('says which workspace was changed or deleted when a replacing is refused for that', () => {
+    const card = status(captureFailureCard(ctx, 'changed', 'Writing'));
+    expect(card.title).toBe('That changed after you were asked');
+    expect(card.detail).toBe(
+      'The Writing workspace was changed or deleted, so nothing was replaced. Ask again to keep the windows that are open then.',
+    );
+  });
+
   it('says that a workspace that was deleted meanwhile is gone, that a stop opened nothing, and that a question that is old is not answered', () => {
     expect(status(startFailureCard(ctx, 'unknown')).title).toBe(
       'That workspace is not there any more',

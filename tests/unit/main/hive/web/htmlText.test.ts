@@ -600,6 +600,12 @@ describe('what a browser shows of a closed dialog, a closed details and the elem
     expect(
       textOf('<details><summary>One <span hidden>secret</span> two</summary>Three</details>after'),
     ).toBe('One two\nafter');
+    // The first summary is the one that shows, hidden or not (c-sec F2): a second one does not take its place.
+    const hiddenFirst = htmlToText(
+      '<details><summary hidden>One</summary><summary>Hidden orders</summary></details>after',
+    );
+    expect(hiddenFirst.text).toBe('after');
+    expect(hiddenFirst.unseen).toContain('Hidden orders');
   });
 
   it('hides the body of a details that is closed by an end tag that stands before the end of its summary, and what comes after it is shown', () => {

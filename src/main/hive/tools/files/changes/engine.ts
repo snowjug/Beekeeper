@@ -48,6 +48,8 @@ export interface FileChangesDeps extends Places {
   limits?: Partial<{ moves: number; looked: number; saveEvery: number }>;
   /** The one lock of everything that changes files (`oneAtATime.ts`): without it this engine has its own. */
   oneAtATime?: OneAtATime;
+  /** Waits that long, between the tries that put a file back from the name that it waits under. Default: a timer. */
+  sleep?: (milliseconds: number) => Promise<void>;
 }
 
 export interface AuditNote {
@@ -205,6 +207,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
     newId: deps.newId,
     hold: deps.hold,
     saveEvery: deps.limits?.saveEvery ?? SAVE_EVERY,
+    ...(deps.sleep === undefined ? {} : { sleep: deps.sleep }),
   };
 
   /**

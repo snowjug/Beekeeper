@@ -191,11 +191,17 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'check_startup',
   'check_services',
   'check_crashes',
+  'save_report',
   'explain_error',
   // The tools that change the files of the user (sorting a folder, giving many files other names): a plan, and the doing of it after the user was asked.
   'plan_organize_files',
   'plan_rename_files',
   'apply_file_plan',
+  // The tools for focus mode, the workspaces and the windows (TO-10, TO-11, TO-16): what is on the screen and what the user keeps is looked at and changed by the Queen, who puts each change to the user.
+  'focus_status',
+  'focus_start',
+  'list_workspaces',
+  'arrange_windows',
 ];
 
 /**

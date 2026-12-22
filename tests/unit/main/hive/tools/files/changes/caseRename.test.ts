@@ -1,12 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Card, StatusCard } from '@shared/cards';
 import { EVERY_FILE } from '@shared/hive/tools/fileRename';
 import { waitingPathOf } from '@shared/hive/tools/waitingName';
 import { appliedCard, undoneCard } from '@main/hive/tools/files/changes/present';
 import type { Applied } from '@main/hive/tools/files/changes/apply';
 import type { UndoBatch } from '@main/hive/tools/files/changes/types';
-import { noReplaceMoveOver } from '@main/system/noReplaceMove';
-import type { Win32Move } from '@main/system/win32Move';
 import { runContext } from '../../../../commands/helpers';
 import {
   changesWorld,
@@ -18,44 +16,19 @@ import {
   type ChangesWorld,
 } from '../../support/changesHarness';
 import { Relinked } from '../../support/relinkedOps';
+import { windowsMoves as windowsMovesOn } from '../../support/windowsMoves';
 
 const FROM = `${DOWNLOADS}\\Report.PDF`;
 const TO = `${DOWNLOADS}\\report.pdf`;
 const WAITING = waitingPathOf(FROM);
 const WAS = (id: string) => ({ id, sizeBytes: KB, modifiedAt: NOW - DAY });
 
-/**
- * The disk is moved through the port of the engine, over a Windows that answers as NTFS is said to: a name that is there under other letters is a name that is taken (183). `refuse` says what else
- * it refuses (a number of Windows), by the paths that the call is about.
- */
-function windowsMoves(
+const windowsMoves = (
   world: ChangesWorld,
-  refuse: (from: string, to: string) => number | null = () => null,
-): void {
-  const raw = world.ops.move.bind(world.ops);
-  const plain = (path: string): string => path.replace(/^\\\\\?\\/, '');
-  let last = 0;
-  const native: Win32Move = {
-    moveFileExW: (source, target) => {
-      const from = plain(source);
-      const to = plain(target);
-      const sameButForLetters = from !== to && world.ops.key(from) === world.ops.key(to);
-      const error =
-        refuse(from, to) ??
-        (!world.ops.has(from) ? 2 : sameButForLetters || world.ops.has(to) ? 183 : null);
-      if (error !== null) {
-        last = error;
-        return 0;
-      }
-      void raw(from, to);
-      return 1;
-    },
-    getLastError: () => last,
-  };
-  const port = noReplaceMoveOver(native, { sleep: () => Promise.resolve() });
-  world.ops.move = (from, to, proceed) =>
-    port.move(from, to, proceed).then((result) => (result === 'not-found' ? 'missing' : result));
-}
+  refuse?: (from: string, to: string) => number | null,
+): void => {
+  windowsMovesOn(world.ops, refuse);
+};
 
 async function lowercase(world: ChangesWorld) {
   const planned = await world.changes.planRename(
@@ -86,8 +59,11 @@ function record(id: string, state: 'planned' | 'moved'): UndoBatch {
   };
 }
 
-function world(): { it: ChangesWorld; id: string } {
-  const made = changesWorld();
+function world(options: Parameters<typeof changesWorld>[0] = {}): {
+  it: ChangesWorld;
+  id: string;
+} {
+  const made = changesWorld(options);
   const id = made.ops.file(FROM, KB, NOW - DAY);
   return { it: made, id };
 }
@@ -158,8 +134,14 @@ describe('a rename that only changes the letters, over a Windows that refuses th
     expect(made.changes.lastChange()).toMatchObject({ files: 1 });
   });
 
-  it('says that it was stopped when a stop came between the two calls and the file could not be put back', async () => {
-    const { it: w, id } = world();
+  it('says that it was stopped when a stop came between the two calls and the file could not be put back, and waits for nothing', async () => {
+    let waits = 0;
+    const { it: w, id } = world({
+      sleep: () => {
+        waits += 1;
+        return Promise.resolve();
+      },
+    });
     windowsMoves(w, (from) => {
       if (from !== WAITING) return null;
       w.hold.reason = 'read-only';
@@ -173,6 +155,63 @@ describe('a rename that only changes the letters, over a Windows that refuses th
       stoppedBy: 'hold',
     });
     expect(w.ops.pathOf(id)).toBe(WAITING);
+    expect(waits).toBe(0);
+  });
+
+  it('waits a little longer each time between the tries that put a file back, and stops trying after the last', async () => {
+    const slept: number[] = [];
+    const { it: w, id } = world({
+      sleep: (milliseconds) => {
+        slept.push(milliseconds);
+        return Promise.resolve();
+      },
+    });
+    let tries = 0;
+    windowsMoves(w, (from) => {
+      if (from !== WAITING) return null;
+      tries += 1;
+      return 32;
+    });
+    expect(await lowercase(w)).toMatchObject({ failed: 1, stranded: 1 });
+    expect(slept).toEqual([50, 150, 450]);
+    // The second call, the way back at once, and four tries of the engine.
+    expect(tries).toBe(6);
+    expect(w.ops.pathOf(id)).toBe(WAITING);
+  });
+
+  it('gives a file its name back in an undo that had left it under its name of the wait for a moment', async () => {
+    const { it: w, id } = world();
+    let refusals = 0;
+    windowsMoves(w, (from) => {
+      if (from !== WAITING || refusals === 0) return null;
+      refusals -= 1;
+      return 32;
+    });
+    await lowercase(w);
+    refusals = 3;
+    expect(await undoLast(w)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
+    expect(w.ops.pathOf(id)).toBe(FROM);
+    expect(w.changes.lastChange()).toBeNull();
+  });
+
+  it('says that it was stopped when a stop comes while a file that an undo stranded is taken back', async () => {
+    const { it: w } = world({
+      sleep: () => {
+        w.hold.reason = 'read-only';
+        return Promise.resolve();
+      },
+    });
+    let held = false;
+    windowsMoves(w, (from) => (held && from === WAITING ? 32 : null));
+    await lowercase(w);
+    held = true;
+    expect(await undoLast(w)).toEqual({
+      ok: true,
+      restored: 0,
+      left: 1,
+      stranded: 1,
+      stoppedBy: 'hold',
+    });
   });
 
   it.each([
@@ -354,6 +393,38 @@ describe('a file that waits is taken back only through the folder that was chang
     ops.unlink(DOWNLOADS);
     expect(await undoLast(w)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
     expect(ops.pathOf(id)).toBe(FROM);
+  });
+
+  it('renames nothing once the folder is made a link during a wait, whoever it is that waits (c-adv 065009 F1)', async () => {
+    const ops = new Relinked();
+    let held = true;
+    const swap = (): void => {
+      held = false;
+      ops.junction(DOWNLOADS, ELSEWHERE);
+    };
+    const made = changesWorld({
+      ops,
+      sleep: () => {
+        swap();
+        return Promise.resolve();
+      },
+    });
+    const id = ops.file(FROM, KB, NOW - DAY);
+    windowsMoves(made, (from) => (held && from === WAITING ? 32 : null));
+    // A wait on a timer of its own, as the move once made, is one too.
+    const timer = globalThis.setTimeout;
+    const timers = vi
+      .spyOn(globalThis, 'setTimeout')
+      .mockImplementation((handler: () => void, milliseconds?: number) => {
+        swap();
+        return timer(handler, milliseconds);
+      });
+    try {
+      expect(await lowercase(made)).toMatchObject({ failed: 1, stranded: 1 });
+    } finally {
+      timers.mockRestore();
+    }
+    expect(ops.pathOf(id)).toBe(WAITING);
   });
 
   it('keeps the move when the file is not found there because the folder was moved, rather than letting it go', async () => {

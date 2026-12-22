@@ -1,0 +1,207 @@
+/**
+ * The saved report (DO-15) as the Queen has it: asked for, the checks are made, Guardian asks before the file is written, and what is written is what was checked; nothing is saved in a
+ * private session, after a "no", before a check, or once what was found is forgotten.
+ */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { isGuideOnly } from '@shared/guardian/policy';
+import { QUEEN_ONLY_TOOLS } from '@shared/hive/agents/kits';
+import { wantsDoctor } from '@shared/hive/doctor/intent';
+import type { Settings } from '@shared/settings';
+import { createReportStore, DISK_REPORT_FILES } from '@main/doctor/reportStore';
+import { createDoctorTools } from '@main/hive/doctor/tools';
+import type { ReportStore } from '@main/hive/doctor/ports';
+import { queenWorld } from '../agents/support/queen';
+import { asks, says, textOf, type Turn } from '../agents/support/world';
+import { setup } from './support';
+
+const FOLDER = 'C:\\Users\\me\\Documents\\Beekeeper\\Reports';
+
+function world(
+  turns: readonly Turn[],
+  extra: { folder?: string; isPrivate?: boolean; fail?: boolean; store?: ReportStore } = {},
+) {
+  const s = setup();
+  const saved: Array<{ name: string; text: string }> = [];
+  const reports: ReportStore = extra.store ?? {
+    folder: () => extra.folder ?? FOLDER,
+    save: (name, text_) => {
+      if (extra.fail === true) return Promise.reject(new Error('the disk is full'));
+      saved.push({ name, text: text_ });
+      return Promise.resolve(`${extra.folder ?? FOLDER}\\${name}`);
+    },
+  };
+  /** A private session that begins after the request, which its own privacy does not know of. */
+  const session = { private: false };
+  const late: { settings?: Settings } = {};
+  const built = queenWorld({
+    turns,
+    ...(extra.isPrivate === undefined ? {} : { isPrivate: extra.isPrivate }),
+    families: [
+      createDoctorTools({
+        service: s.service,
+        enabled: () => s.state.enabled,
+        reports,
+        privateNow: () => session.private,
+        mayChange: () => late.settings === undefined || !isGuideOnly(late.settings.guardian),
+      }),
+    ],
+  });
+  late.settings = built.settings;
+  return { ...built, s, saved, session };
+}
+
+const REQUEST = 'why is my pc slow, and save a report of what you found';
+
+const last = (w: ReturnType<typeof world>): string =>
+  w.requests.at(-1)?.messages.map(textOf).join('\n') ?? '';
+
+describe('a report of what the doctor found', () => {
+  it('is a request of the doctor', () => {
+    for (const request of [
+      'save a diagnostic report',
+      'write a report of what you found',
+      'create a pc report',
+    ]) {
+      expect(wantsDoctor(request), request).toBe(true);
+    }
+    expect(wantsDoctor('write a report about the french revolution')).toBe(false);
+  });
+
+  it('is written after the checks, once the user says yes, and holds what was checked', async () => {
+    const w = world([asks('check_pc', {}), asks('save_report', {}), says('I saved it.')]);
+    await w.say(REQUEST);
+    expect(w.approvals.asked.map((asked) => asked.prompt.title)).toContain(
+      'Save a diagnostic report in your Documents folder',
+    );
+    const question = w.approvals.asked.at(-1)?.prompt;
+    expect(question?.detail).toContain('Documents\\Beekeeper\\Reports\\Beekeeper report ');
+    expect(question?.detail).not.toContain('C:\\Users');
+    expect(w.saved).toHaveLength(1);
+    expect(w.saved[0]?.name).toMatch(/^Beekeeper report \d{4}-\d{2}-\d{2} \d{6}\.md$/);
+    expect(w.saved[0]?.text).toContain('Memory is almost full');
+    expect(w.saved[0]?.text).toContain('mem.used');
+    // The model is told where it is, without the name of the account.
+    expect(last(w)).toContain('Documents\\Beekeeper\\Reports.');
+    expect(last(w)).not.toContain('C:\\Users');
+  });
+
+  it('is not written before anything was checked, after a no, or when it cannot be written', async () => {
+    const early = world([asks('save_report', {}), says('Nothing yet.')]);
+    await early.say(REQUEST);
+    expect(last(early)).toContain('Nothing has been checked for this request yet');
+    expect(early.saved).toEqual([]);
+
+    const refused = world([asks('check_pc', {}), asks('save_report', {}), says('All right.')]);
+    refused.approvals.autoAnswer = null;
+    refused.approvals.onAsk = (asked) =>
+      asked.answer(asked.prompt.title.startsWith('Save') ? 'declined' : 'approved');
+    await refused.say(REQUEST);
+    expect(refused.saved).toEqual([]);
+
+    const full = world([asks('check_pc', {}), asks('save_report', {}), says('Sorry.')], {
+      fail: true,
+    });
+    await full.say(REQUEST);
+    expect(last(full)).toContain('could not be written');
+  });
+
+  it('is not written in a private session, or after what was found is forgotten', async () => {
+    const secret = world([asks('check_pc', {}), asks('save_report', {}), says('No.')], {
+      isPrivate: true,
+    });
+    await secret.say(REQUEST);
+    expect(secret.saved).toEqual([]);
+    expect(last(secret)).toContain('In a private session nothing is saved');
+
+    const late = world([asks('check_pc', {}), asks('save_report', {}), says('Too late.')]);
+    late.approvals.autoAnswer = null;
+    late.approvals.onAsk = (asked) => {
+      if (asked.prompt.title.startsWith('Save')) late.s.clock.advance(31 * 60_000);
+      asked.answer('approved');
+    };
+    await late.say(REQUEST);
+    expect(late.saved).toEqual([]);
+    expect(late.requests.at(-1)?.messages.map(textOf).join('\n')).toContain('is forgotten now');
+  });
+
+  // c-sec 075047 F1: what may be written is asked again right before the file is made, not only when the question was answered.
+  it.each<[string, (w: ReturnType<typeof world>) => void]>([
+    ['Stop is pressed', (w) => w.stop.trigger('ui')],
+    ['read-only mode is switched on', (w) => (w.settings.guardian.readOnly = true)],
+    ['“Suggest only” is switched on', (w) => (w.settings.guardian.autonomy = 'suggest')],
+    ['the doctor is switched off', (w) => (w.s.state.enabled = false)],
+    ['a private session begins', (w) => (w.session.private = true)],
+  ])('makes no file when %s while the folder is looked at', async (_, happens) => {
+    const documents = await mkdtemp(join(tmpdir(), 'beekeeper-report-'));
+    try {
+      const made: string[] = [];
+      const settled: Array<Promise<unknown>> = [];
+      let looked = false;
+      const late: { w?: ReturnType<typeof world> } = {};
+      const disk = createReportStore({
+        documents: () => documents,
+        files: {
+          ...DISK_REPORT_FILES,
+          lstat: (path) => {
+            if (!looked && late.w !== undefined) {
+              looked = true;
+              happens(late.w);
+            }
+            return DISK_REPORT_FILES.lstat(path);
+          },
+          create: (path) => {
+            made.push(path);
+            return DISK_REPORT_FILES.create(path);
+          },
+        },
+      });
+      const store: ReportStore = {
+        folder: () => disk.folder(),
+        save: (name, text_, guard) => {
+          const saving = disk.save(name, text_, guard);
+          // A stop ends the task before the write is over: it is waited for here.
+          settled.push(saving.catch(() => undefined));
+          return saving;
+        },
+      };
+      late.w = world([asks('check_pc', {}), asks('save_report', {}), says('No.')], { store });
+      await late.w.say(REQUEST);
+      await Promise.all(settled);
+      expect(looked).toBe(true);
+      expect(made).toEqual([]);
+    } finally {
+      await rm(documents, { recursive: true, force: true });
+    }
+  });
+
+  // c-sec 075047 F2: a private session that begins while the question is up.
+  it('is not written when a private session begins while the user is asked', async () => {
+    const w = world([asks('check_pc', {}), asks('save_report', {}), says('No.')]);
+    w.approvals.autoAnswer = null;
+    w.approvals.onAsk = (asked) => {
+      if (asked.prompt.title.startsWith('Save')) w.session.private = true;
+      asked.answer('approved');
+    };
+    await w.say(REQUEST);
+    expect(w.saved).toEqual([]);
+    expect(last(w)).toContain('In a private session nothing is saved');
+  });
+
+  it('says when the folder is one that OneDrive syncs', async () => {
+    const w = world([asks('check_pc', {}), asks('save_report', {}), says('Saved.')], {
+      folder: 'C:\\Users\\me\\OneDrive\\Documents\\Beekeeper\\Reports',
+    });
+    await w.say(REQUEST);
+    expect(w.approvals.asked.at(-1)?.prompt.detail).toContain('synced with OneDrive');
+  });
+
+  it('is the Queen’s alone, and there is no such tool without a folder to save to', () => {
+    expect(QUEEN_ONLY_TOOLS).toContain('save_report');
+    const s = setup();
+    const family = createDoctorTools({ service: s.service, enabled: () => true });
+    expect(family.tools.map((tool) => tool.name)).not.toContain('save_report');
+  });
+});

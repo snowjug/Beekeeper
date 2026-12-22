@@ -223,14 +223,8 @@ describe('a file that is only given the letters of another case', () => {
   const AWAY = `Photo.PNG > ${WAITING}`;
   const PLACE = `${WAITING} > photo.png`;
   const BACK = `${WAITING} > Photo.PNG`;
-  /** The port over the folder, with a wait that takes no time and keeps what it was asked to wait. */
-  const over = (disk: ReturnType<typeof folder>, slept: number[] = []) =>
-    noReplaceMoveOver(disk.native, {
-      sleep: (milliseconds) => {
-        slept.push(milliseconds);
-        return Promise.resolve();
-      },
-    });
+  /** The port over the folder. */
+  const over = (disk: ReturnType<typeof folder>) => noReplaceMoveOver(disk.native);
 
   it('is moved by the one call when Windows makes it, and by no other', async () => {
     const raw = windows(null);
@@ -303,44 +297,27 @@ describe('a file that is only given the letters of another case', () => {
     expect(disk.spelled().sort()).toEqual([FROM, left].sort());
   });
 
-  it('tries the way back again, after a moment each time, when a program has the file for a moment', async () => {
-    let refusals = 2;
+  it('makes all of its calls before anything is awaited, the one that puts the file back included', async () => {
     const disk = folder([FROM], {
-      refuse: (from, to) => {
-        if (from === WAITING && to === 'photo.png') return 32;
-        if (from !== WAITING || refusals === 0) return null;
-        refusals -= 1;
-        return 32;
-      },
+      refuse: (from, to) => (from === WAITING && to === 'photo.png' ? 32 : null),
     });
-    const slept: number[] = [];
-    expect(await over(disk, slept).move(FROM, TO)).toBe('busy');
-    expect(disk.calls).toEqual([MOVE, AWAY, PLACE, BACK, BACK, BACK]);
-    expect(slept).toEqual([50, 150]);
-    expect(disk.spelled()).toEqual([FROM]);
+    const moving = over(disk).move(FROM, TO);
+    // Nothing of this program can run between these calls, so no folder can be put in the place of this one between them by it.
+    expect(disk.calls).toEqual([MOVE, AWAY, PLACE, BACK]);
+    expect(await moving).toBe('busy');
   });
 
-  it.each([32, 5, 17])(
-    'says that the file is stranded under the name that it waits under when the way back is refused with %i every time',
+  it.each([32, 5, 17, 183])(
+    'says that the file is stranded under the name that it waits under when the way back is refused with %i, and tries it once only',
     async (error) => {
-      const disk = folder([FROM], { refuse: (from) => (from === WAITING ? error : null) });
-      const slept: number[] = [];
-      expect(await over(disk, slept).move(FROM, TO)).toBe('stranded');
-      expect(disk.calls).toEqual([MOVE, AWAY, PLACE, BACK, BACK, BACK, BACK]);
-      expect(slept).toEqual([50, 150, 450]);
+      const disk = folder([FROM], {
+        refuse: (from, to) => (from !== WAITING ? null : to === 'Photo.PNG' ? error : 32),
+      });
+      expect(await over(disk).move(FROM, TO)).toBe('stranded');
+      expect(disk.calls).toEqual([MOVE, AWAY, PLACE, BACK]);
       expect(disk.spelled()).toEqual([waitingPathOf(FROM)]);
     },
   );
-
-  it('gives up at once when the old name is taken again: waiting does not free a name', async () => {
-    const disk = folder([FROM], {
-      refuse: (from, to) => (from !== WAITING ? null : to === 'Photo.PNG' ? 183 : 32),
-    });
-    const slept: number[] = [];
-    expect(await over(disk, slept).move(FROM, TO)).toBe('stranded');
-    expect(disk.calls).toEqual([MOVE, AWAY, PLACE, BACK]);
-    expect(slept).toEqual([]);
-  });
 
   it('says that nothing is there when the file that waits is gone when the way back is made, whatever the second call was refused with', async () => {
     const disk = folder([FROM], {
@@ -350,50 +327,13 @@ describe('a file that is only given the letters of another case', () => {
     expect(disk.calls).toEqual([MOVE, AWAY, PLACE, BACK]);
   });
 
-  it('does not wait between its tries when a stop has come: it tries, and says what came of it', async () => {
-    const disk = folder([FROM], { refuse: (from) => (from === WAITING ? 32 : null) });
-    const slept: number[] = [];
-    const answers = [true, true, false];
-    expect(await over(disk, slept).move(FROM, TO, () => answers.shift() ?? false)).toBe('stranded');
-    expect(slept).toEqual([]);
-    expect(disk.calls).toEqual([MOVE, AWAY, BACK, BACK, BACK, BACK]);
-  });
-
-  it('tries the way back again when the call itself throws', async () => {
-    let throwing = 1;
+  it('says that the file is stranded when the way back cannot even be called', async () => {
     const disk = folder([FROM], {
       refuse: (from, to) => (from === WAITING && to === 'photo.png' ? 32 : null),
-      throws: (from, to) => {
-        if (from !== WAITING || to !== 'Photo.PNG' || throwing === 0) return false;
-        throwing -= 1;
-        return true;
-      },
+      throws: (from, to) => from === WAITING && to === 'Photo.PNG',
     });
-    expect(await over(disk).move(FROM, TO)).toBe('busy');
-    expect(disk.spelled()).toEqual([FROM]);
-  });
-
-  it('waits with a timer between the tries when it is not given a way to wait', async () => {
-    vi.useFakeTimers();
-    try {
-      let refusals = 1;
-      const disk = folder([FROM], {
-        refuse: (from, to) => {
-          if (from === WAITING && to === 'photo.png') return 32;
-          if (from !== WAITING || refusals === 0) return null;
-          refusals -= 1;
-          return 32;
-        },
-      });
-      const moving = noReplaceMoveOver(disk.native).move(FROM, TO);
-      await vi.advanceTimersByTimeAsync(49);
-      expect(disk.calls).toHaveLength(4);
-      await vi.advanceTimersByTimeAsync(1);
-      expect(await moving).toBe('busy');
-      expect(disk.calls).toEqual([MOVE, AWAY, PLACE, BACK, BACK]);
-    } finally {
-      vi.useRealTimers();
-    }
+    expect(await over(disk).move(FROM, TO)).toBe('stranded');
+    expect(disk.spelled()).toEqual([waitingPathOf(FROM)]);
   });
 
   it('does not go by a name of its own when the new name is another name that is taken', async () => {

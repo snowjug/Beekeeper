@@ -330,8 +330,10 @@ export class AssistantService {
     const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
     const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
     if (!spoken.changed) return rewritten();
-    if (!QUOTED_TEXT.test(text)) return rewritten() ?? asSaid();
     const said = asSaid();
+    // A name that the person gave (a workspace's) is not to be translated by the rewriting.
+    if (said !== null && said.command.readsAsSaid?.(said.slots) === true) return said;
+    if (!QUOTED_TEXT.test(text)) return rewritten() ?? said;
     return said?.command.readsQuotedText === true ? said : (rewritten() ?? said);
   }
 

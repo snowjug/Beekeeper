@@ -182,4 +182,13 @@ describe('arranging windows, as the app composes it', () => {
       'I do not know which window you mean',
     );
   });
+
+  it('takes the marks off the windows that it could put back when the app quits', async () => {
+    const world = composed({ windows: true });
+    world.tools.noteForeground();
+    await bar(world).submit('maximize this window', 'text');
+    expect(world.placer.marks.size).toBe(1);
+    world.tools.dispose();
+    expect(world.placer.marks.size).toBe(0);
+  });
 });

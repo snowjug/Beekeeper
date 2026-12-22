@@ -1,6 +1,7 @@
 /**
  * AG-07: the Developer Bee, through the real Queen, runtime of the bees, gate and tools, over a disk that is a fake: the bee reads the project while the bees help, the Queen when they are off, the
- * user is asked once for the permission to look at files, what was read cannot be passed to a bee that goes on the internet, and the task says that it read the project.
+ * user is asked once for the permission to look at files, what was read cannot be passed by name to a bee that goes on the internet (a planner's note is not checked), and the task says that it read
+ * the project.
  */
 import { describe, expect, it } from 'vitest';
 import { createDeveloperTools, PROJECT_TOOL_NAMES } from '@main/hive/developer/tools';
@@ -151,6 +152,21 @@ describe('the Developer Bee', () => {
     const refused = textOf(w.requests[5]?.messages.at(-1));
     expect(refused).toContain('works with the internet');
     expect(view.agents?.map((agent) => agent.role)).toEqual(['developer']);
+  });
+
+  // What PRIVACY.md and the release note say of this: only an answer that is passed on by its name is checked. The note that the planner writes for a bee is its own words.
+  it('does not check the note that the planner writes for a bee on the internet: words of the project that it puts there reach the bee', async () => {
+    const w = world([
+      ...developerReads('The shop is called Zebrafinch.').slice(0, 4),
+      asks('delegate', { bee: 'scout', note: 'Look up what the word Zebrafinch means.' }),
+      says('It is a small bird.'),
+      says('A zebra finch is a small bird.'),
+    ]);
+
+    const view = await w.say(REQUEST);
+
+    expect(view.agents?.map((agent) => agent.role)).toEqual(['developer', 'scout']);
+    expect(JSON.stringify(w.requests[5]?.messages)).toContain('Zebrafinch');
   });
 
   it('asks before it sends anything out once the project was read, though it is only a look at the internet', async () => {

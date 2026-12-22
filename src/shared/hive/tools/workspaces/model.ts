@@ -6,7 +6,12 @@
 import { z } from 'zod';
 import { parseSafeExternalUrl } from '@shared/url';
 import { SNAPS, type Snap } from '../windows/types';
-import { MAX_PROGRAM_NAME, ProgramNameSchema, seenAsOneLine } from '../windows/program';
+import {
+  MAX_PROGRAM_NAME,
+  programNameOfFile,
+  ProgramNameSchema,
+  seenAsOneLine,
+} from '../windows/program';
 import { PLACE_WORDS } from '../windows/words';
 import { MAX_NAME, workspaceKey } from './names';
 import { SAYABLE_NAME_RULE, isSayable } from './sayable';
@@ -117,8 +122,8 @@ export const WorkspacesFileSchema = z
 
 export type WorkspacesFile = z.infer<typeof WorkspacesFileSchema>;
 
-/** The name of a program as it is said to the person: the name of its file without ".exe". */
-export const shownApp = (app: string): string => app.replace(/\.exe$/i, '');
+/** The name of a program as it is said to the person and as its windows are found: the name of its file without ".exe" (see `programNameOfFile`). */
+export const shownApp = (app: string): string => programNameOfFile(app);
 
 const clip = (text: string, most: number): string =>
   text.length <= most ? text : `${text.slice(0, most - 1)}…`;

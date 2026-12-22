@@ -7,6 +7,7 @@ import type { WindowRole } from '../windows';
 import { CLIPBOARD_INVOKE } from './areas/clipboard.channels';
 import { DEVELOPER_INVOKE } from './areas/developer.channels';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
+import { DOCTOR_INVOKE } from './areas/doctor.channels';
 import { DRIVE_EVENTS, DRIVE_INVOKE } from './areas/drive.channels';
 import { FOCUS_EVENTS, FOCUS_INVOKE } from './areas/focus.channels';
 import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from './areas/guardian.channels';
@@ -18,7 +19,7 @@ import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
 import { SUGGESTIONS_INVOKE } from './areas/suggestions.channels';
 import { WORKFLOWS_EVENTS, WORKFLOWS_INVOKE } from './areas/workflows.channels';
-import { WORKSPACES_INVOKE } from './areas/workspaces.channels';
+import { WORKSPACES_EVENTS, WORKSPACES_INVOKE } from './areas/workspaces.channels';
 
 type Roles = readonly WindowRole[];
 
@@ -54,6 +55,7 @@ export const INVOKE_CHANNELS = {
   ...CLIPBOARD_INVOKE,
   ...WORKSPACES_INVOKE,
   ...FOCUS_INVOKE,
+  ...DOCTOR_INVOKE,
   ...DEVELOPER_INVOKE,
 
   // app
@@ -148,6 +150,7 @@ export const EVENT_CHANNELS = {
   ...HISTORY_EVENTS,
   ...WORKFLOWS_EVENTS,
   ...FOCUS_EVENTS,
+  ...WORKSPACES_EVENTS,
 
   'theme:changed': ALL,
   'settings:changed': SETTINGS_READERS,

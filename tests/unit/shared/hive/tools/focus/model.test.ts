@@ -67,8 +67,8 @@ describe('the programs that focus keeps out of the way', () => {
     // A program that has a mark in its name is not the program without it.
     expect(focusKey('notepad++')).not.toBe(focusKey('notepad'));
     expect(focusKey('ms-teams')).not.toBe(focusKey('msteams'));
-    // A letter with an accent is one letter whether it is written in one piece or in two.
-    expect(focusKey('cafe\u0301.exe')).toBe(focusKey('caf\u00e9'));
+    // Windows takes a letter with an accent written in one piece and written in two for two file names.
+    expect(focusKey('cafe\u0301.exe')).not.toBe(focusKey('caf\u00e9'));
   });
 
   it('is the identity that every tool that picks windows by program has: the list of focus and the windows that a workspace or the keeper takes tell a program apart in the same way', () => {
@@ -164,6 +164,23 @@ describe('the programs that the picker of Settings offers', () => {
     expect(picked).toHaveLength(MAX_PICKABLE_PROGRAMS);
     expect(picked[0]).toBe('app1000');
     expect(picked.at(-1)).toBe(`app${String(1000 + MAX_PICKABLE_PROGRAMS - 1)}`);
+  });
+
+  it('keep the whole name of a file that a shorter name would take for another, so that each name picked is the program of its own file and no other', () => {
+    const files = ['tool.exe', 'tool.exe.exe', 'caf\u00e9.exe', 'cafe\u0301.exe', 'word .exe'];
+    const picked = pickablePrograms(files);
+    expect(picked).toEqual(['cafe\u0301', 'caf\u00e9', 'tool', 'tool.exe.exe', 'word .exe']);
+    for (const name of picked) {
+      expect(
+        files.filter((file) => sameProgram(name, file)),
+        name,
+      ).toHaveLength(1);
+    }
+    expect(FocusAppsSchema.safeParse(picked).success).toBe(true);
+  });
+
+  it('leave out a file whose name a list would keep as another: spaces in front of it are cut off where a name is kept', () => {
+    expect(pickablePrograms([' tool.exe', '  .exe'])).toEqual([]);
   });
 
   it('are the names that the list of programs takes: every one of them is a name of a program', () => {

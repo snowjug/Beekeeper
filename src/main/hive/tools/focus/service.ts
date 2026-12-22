@@ -201,6 +201,7 @@ export function createFocus(deps: FocusDeps): Focus {
   function wind(mine: Session): void {
     mine.control.abort();
     mine.keeperControl.abort();
+    mine.keeper?.end();
     mine.cancelLook?.();
     mine.cancelLook = null;
   }
@@ -358,6 +359,7 @@ export function createFocus(deps: FocusDeps): Focus {
     // A stop that finds nothing being kept (arranging windows is off, the windows cannot be looked at) ends the keeping all the same, so that turning arranging windows on does not bring it back, but has nothing to count.
     const wasKeeping = mine.keeping === 'keeping';
     mine.keeperControl.abort();
+    mine.keeper.end();
     mine.keeping = 'stopped';
     emit();
     return wasKeeping && !mine.private;

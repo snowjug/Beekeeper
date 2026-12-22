@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Workspace } from '@shared/hive/tools/workspaces/model';
+import { MAX_WORKSPACES, type Workspace } from '@shared/hive/tools/workspaces/model';
 import { SAYABLE_NAME_RULE } from '@shared/hive/tools/workspaces/sayable';
 import type {
   WorkspaceDeleteResult,
@@ -203,6 +203,69 @@ describe('Settings > Tools > Workspaces', () => {
     h.stop();
   });
 
+  it('shows what the bar keeps and deletes while the page is open, and stops asking when the page is gone', async () => {
+    let kept: Workspace[] = [];
+    const { h, unmount } = await mount({
+      handlers: {
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk: true }),
+      },
+    });
+    expect(await screen.findByText('No workspaces yet')).toBeInTheDocument();
+    kept = [writing];
+    h.emit('workspaces:changed', null);
+    expect(await screen.findByText('Writing')).toBeInTheDocument();
+    kept = [];
+    h.emit('workspaces:changed', null);
+    expect(await screen.findByText('No workspaces yet')).toBeInTheDocument();
+
+    unmount();
+    const asked = h.inputsOf('workspaces:list').length;
+    h.emit('workspaces:changed', null);
+    expect(h.inputsOf('workspaces:list')).toHaveLength(asked);
+    h.stop();
+  });
+
+  it('keeps what is being edited when the bar changes the list, and still says that it is gone when the workspace that is edited was deleted meanwhile', async () => {
+    const user = userEvent.setup();
+    let kept: Workspace[] = [writing];
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk: true }),
+        'workspaces:save': (input): WorkspaceSaveResult => {
+          const sent = input as { id: string; name: string; items: Workspace['items'] };
+          if (!kept.some((one) => one.id === sent.id)) return { ok: false, reason: 'unknown' };
+          return {
+            ok: true,
+            workspace: { id: sent.id, name: sent.name, items: sent.items },
+            replaced: true,
+            onDisk: true,
+          };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Change the Writing workspace' }));
+    const name = screen.getByRole('textbox', { name: 'Workspace name' });
+    await user.type(name, ' desk');
+
+    // The bar replaces it with the windows on the screen: the list shows what is kept now, the editor what was typed.
+    kept = [{ ...writing, items: [{ kind: 'app', app: 'excel' }] }];
+    h.emit('workspaces:changed', null);
+    expect(await screen.findByText('excel')).toBeInTheDocument();
+    expect(name).toHaveValue('Writing desk');
+    expect(screen.getByRole('textbox', { name: 'Item 1' })).toHaveValue('word');
+
+    // Then the bar deletes it: what was typed stays, and saving it says that it is not there.
+    kept = [];
+    h.emit('workspaces:changed', null);
+    expect(await screen.findByText('No workspaces yet')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Workspace name' })).toHaveValue('Writing desk');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That workspace is not there any more.',
+    );
+    h.stop();
+  });
+
   it('keeps a new workspace as it is typed, and lists it afterwards', async () => {
     const user = userEvent.setup();
     let kept: Workspace[] = [];
@@ -380,6 +443,49 @@ describe('Settings > Tools > Workspaces', () => {
     expect(screen.getAllByRole('textbox', { name: /^Item \d$/ })).toHaveLength(8);
     expect(screen.getByRole('button', { name: 'Add an item' })).toBeDisabled();
     h.stop();
+  });
+
+  it('brings the editor into view with the cursor in its name when Change or New workspace is pressed, however long the list above is, and leaves the cursor where it is otherwise', async () => {
+    const user = userEvent.setup();
+    const scrolled = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: scrolled,
+    });
+    try {
+      const many = Array.from({ length: MAX_WORKSPACES }, (_unused, index) => ({
+        ...writing,
+        id: `00000000-0000-4000-8000-${String(index).padStart(12, '0')}`,
+        name: `Work ${String(index)}`,
+      }));
+      const { h } = await mount({ handlers: { 'workspaces:list': listing(many) } });
+      await user.click(await screen.findByRole('button', { name: 'Change the Work 0 workspace' }));
+      const name = screen.getByRole('textbox', { name: 'Workspace name' });
+      expect(name).toHaveFocus();
+      expect(scrolled.mock.contexts).toEqual([name]);
+
+      // Typing, and a change from the bar, leave the cursor and the page where they are.
+      const item = screen.getByRole('textbox', { name: 'Item 1' });
+      await user.type(item, ' 2');
+      h.emit('workspaces:changed', null);
+      await waitFor(() => expect(h.inputsOf('workspaces:list')).toHaveLength(2));
+      expect(item).toHaveFocus();
+      expect(scrolled).toHaveBeenCalledTimes(1);
+
+      // Change, pressed for another one while the editor is open, goes to it again.
+      await user.click(screen.getByRole('button', { name: 'Change the Work 1 workspace' }));
+      expect(screen.getByRole('textbox', { name: 'Workspace name' })).toHaveFocus();
+      expect(scrolled).toHaveBeenCalledTimes(2);
+
+      await user.click(screen.getByRole('button', { name: 'Cancel' }));
+      await user.click(screen.getByRole('button', { name: 'New workspace' }));
+      expect(screen.getByRole('textbox', { name: 'Workspace name' })).toHaveFocus();
+      expect(scrolled).toHaveBeenCalledTimes(3);
+      h.stop();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
   });
 
   it('changes a workspace by its id, starting from what it holds', async () => {

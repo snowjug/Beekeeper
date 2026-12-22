@@ -27,6 +27,7 @@ import type {
   Workspaces,
 } from '../../hive/tools/workspaces/service';
 import { defineCommand, type RunContext } from '../types';
+import { hasDevanagari } from '../hindi/script';
 import { handOn } from './handOn';
 
 /**
@@ -188,7 +189,7 @@ async function capture(
         // The workspace keeps the name that it has: it is replaced, and not renamed by the capitals of the words that asked for it.
         outcome = capturedCard(
           ctx,
-          await workspaces.capture(existing.name, ports, signal, { replace: true }),
+          await workspaces.capture(existing.name, ports, signal, { replacing: existing }),
           existing.name,
         );
       },
@@ -248,6 +249,8 @@ export const workspaceCommand = defineCommand<Slots>({
     "What's in my writing workspace",
     'Delete the writing workspace',
   ],
+
+  readsAsSaid: (slots) => 'name' in slots && hasDevanagari(slots.name),
 
   match(input) {
     const parsed = parseWorkspace(input.text);
