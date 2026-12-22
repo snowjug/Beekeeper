@@ -185,10 +185,13 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     expect(probes?.fetch?.result, 'the page was not the one that was expected').toBe('ok');
     expect(probes?.fetch?.ms).toBeGreaterThanOrEqual(0);
     // A router that is asked four times (one that does not answer a ping says so, and is no fault). It is the router of the way that Windows uses (GetBestInterface): a PC with a real
-    // adapter that is up, has an address from a network and a way out has one.
-    const wayOut = reading.data.adapters.some(
-      (one) => one.up && one.gateway && one.address === 'assigned',
+    // adapter that is up, has an address from a network and a way out has one, unless the way out is a link that is not counted, such as a VPN (c-win 143230 F2).
+    const realWayOut = shell(
+      "$route = Find-NetRoute -RemoteIPAddress '1.1.1.1' | Select-Object -First 1; (Get-NetAdapter -InterfaceIndex $route.InterfaceIndex -ErrorAction SilentlyContinue).HardwareInterface; exit 0",
     );
+    const wayOut =
+      realWayOut === 'True' &&
+      reading.data.adapters.some((one) => one.up && one.gateway && one.address === 'assigned');
     if (wayOut) expect(probes?.router?.sent, 'no router was found for the way out').toBe(4);
     if (probes?.router !== null && probes?.router !== undefined) {
       expect(probes.router.sent).toBe(4);
@@ -387,14 +390,26 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
 
   // DO-08: a file of our own in the Startup folder of this account, made for the test and removed after. It holds nothing, so nothing would start if it were left behind.
   it('[DO-08] lists a shortcut in the Startup folder of this account by its name, with no program, as on', async () => {
-    const folder = join(
-      process.env['APPDATA'] ?? '',
-      'Microsoft',
-      'Windows',
-      'Start Menu',
-      'Programs',
-      'Startup',
-    );
+    // The folder as Windows says where it is, which may be moved away from AppData (c-win 163026 F1). One that is not a plain folder on the drive of Windows is not looked at, so
+    // nothing is put there and the reading says that it was not.
+    const folder = shell("[Environment]::GetFolderPath('Startup'); exit 0");
+    const system = (process.env['SystemDrive'] ?? 'C:').toUpperCase();
+    let walked = system;
+    const plain =
+      folder.toUpperCase().startsWith(`${system}\\`) &&
+      folder
+        .slice(3)
+        .split('\\')
+        .every((part) => {
+          walked = `${walked}\\${part}`;
+          return !existsSync(walked) || !lstatSync(walked).isSymbolicLink();
+        });
+    if (!plain) {
+      const reading = await collectors.startup(signal);
+      if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+      expect(reading.data.unread).toContain('folder-user');
+      return;
+    }
     const name = `BkTest${randomUUID().slice(0, 8)}.lnk`;
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, name), '');
@@ -697,7 +712,7 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
   // DO-11: the record of the real figures, written to a real folder of Windows and removed from it. The key is not sealed by Windows here (there is no Electron in this run).
   it('[DO-11] keeps ten minutes of the real figures of this PC in a folder of its own, reads them back and removes the folder', async () => {
     const dir = join(tmpdir(), `beekeeper-trends-${randomUUID()}`);
-    const store = createTrendStore({
+    const deps = {
       dir,
       secret: unsealedSecret,
       enabled: () => true,
@@ -705,7 +720,8 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       days: () => 7,
       now: Date.now,
       logger: silentLogger,
-    });
+    };
+    const store = createTrendStore(deps);
     try {
       const sample = createSampler();
       await sample();
@@ -723,7 +739,8 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
 
       await store.add(bucket, store.ticket(), () => true);
 
-      expect(store.read()?.buckets).toEqual([bucket]);
+      // A store made anew over the same folder, as after a restart, reads what is on the disk, not what this one holds (c-docs 143413 F3).
+      expect(createTrendStore(deps).read()?.buckets).toEqual([bucket]);
       expect(bucket.cpuLooks).toBe(1);
       expect(bucket.size).toBeGreaterThan(GIB);
       expect(readFileSync(join(dir, 'memory.bin'), 'utf8')).not.toContain('memoryHigh');

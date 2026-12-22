@@ -77,6 +77,7 @@ const CASES = [
   "$out.kindHyperV = Get-AdapterKind 'Ethernet' 'Hyper-V Virtual Ethernet Adapter'",
   "$out.kindGuest = Get-AdapterKind 'Ethernet' 'Microsoft Hyper-V Network Adapter #2'",
   "$out.kindVirtio = Get-AdapterKind 'Ethernet' 'Red Hat VirtIO Ethernet Adapter'",
+  "$out.kindVmxnet = Get-AdapterKind 'Ethernet' 'vmxnet3 Ethernet Adapter'",
   "$out.kindVmware = Get-AdapterKind 'Ethernet' 'VMware Virtual Ethernet Adapter for VMnet8'",
   "$out.kindTap = Get-AdapterKind 'Ethernet' 'TAP-Windows Adapter V9'",
   "$out.kindWifiDirect = Get-AdapterKind 'Wireless80211' 'Microsoft Wi-Fi Direct Virtual Adapter'",
@@ -859,8 +860,12 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       expect([out['kindWifi'], out['kindEthernet'], out['kindGigabit'], out['kindMobile']]).toEqual(
         ['wifi', 'ethernet', 'ethernet', 'other'],
       );
-      // Inside a virtual machine the card that the machine is given is its one real card (a Windows run in Azure found it left out, DO-03).
-      expect([out['kindGuest'], out['kindVirtio']]).toEqual(['ethernet', 'ethernet']);
+      // Inside a virtual machine the card that the machine is given is its one real card (a Windows run in Azure found it left out, DO-03; a VMware guest's says no "virtual", c-win 143230 F1).
+      expect([out['kindGuest'], out['kindVirtio'], out['kindVmxnet']]).toEqual([
+        'ethernet',
+        'ethernet',
+        'ethernet',
+      ]);
       for (const key of [
         'kindLoopback',
         'kindTunnel',

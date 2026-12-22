@@ -2055,7 +2055,7 @@ Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least 
 
 ### DO-14: Verify whether a fix worked
 
-`npm run verify:windows` ends a program of its own that holds 1 GB with the fix helper (DO-13), measures again from the real counters and checks that the judgement is "improved".
+`npm run verify:windows` ends a program of its own with the fix helper (DO-13) that holds at least 1 GiB, or 6 % of the physical memory when that is more (about 3.8 GiB on a PC with 64 GiB), measures again from the real counters and checks that the judgement is "improved".
 
 1. After **Allow** in DO-13 step 2, the step reads "Close chrome: done. Memory in use went from A% to B%.", and A and B are what Task Manager's Performance > Memory "In use" showed before and a
    few seconds after, within a few points. The answer of the task says the same and no more.
