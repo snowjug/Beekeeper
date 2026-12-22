@@ -41,10 +41,53 @@ describe('the question about lines that a task would write', () => {
     expect(pages[0]?.message).toBe('Let Beekeeper change a file?');
     const lines = pages.flatMap((page) => page.detail.split('\n'));
     expect(lines).toContain('| - const price = 1;');
-    expect(lines).toContain('| +     const price = 2;');
+    expect(lines).toContain('| + →   const price = 2;');
     // The words of the step are wrapped as data is, a line that goes on marked "|+".
     expect(lines.join(' ').replace(/ \|\+/g, ' ').replace(/\s+/g, ' ')).toContain(
       'In shop: price.ts',
+    );
+    // What the marks stand for is said above the lines that have them.
+    expect(lines.join(' ').replace(/\s+/g, ' ')).toContain('→ stands for a tab');
+  });
+
+  /** The words of every page, the lines that go on joined to the ones that they go on with. */
+  const shownFor = async (over: Partial<ApprovalPrompt>): Promise<string> => {
+    const world = setup('yes');
+    await world.ask({ ...prompt, ...over }).answer;
+    return (world.shown[0] ?? [])
+      .map((page) => page.detail)
+      .join('\n')
+      .replace(/\n\|\+/g, '');
+  };
+
+  // c-win 155019 F5, c-sec 162204 F1: tabs became blanks and the blanks at the end of a line were cut, so scripts that run differently looked the same.
+  it.each([
+    ['a blank after the mark that goes on with a command', '+ Get-Item `', '+ Get-Item ` '],
+    ['a tab and four blanks', '+ \techo', '+     echo'],
+    ['a tab at the end and none', '+ echo\t', '+ echo'],
+    ['a blank that is not a space', '+ a b', '+ a\u00a0b'],
+    ['a mark of ours that the file has', '+ a·', '+ a '],
+  ])('shows %s as two different lines', async (_what, one, other) => {
+    const first = await shownFor({ preview: [one] });
+    expect(await shownFor({ preview: [other] })).not.toBe(first);
+  });
+
+  // c-sec 172820 F1: a run of blanks wider than a line of the window was cut to nothing where the line was broken, so eighty blanks looked like eight.
+  it('shows each blank of a long run inside a line', async () => {
+    const long = await shownFor({ preview: [`+ x${' '.repeat(80)}y`] });
+    expect(long).toContain('·'.repeat(80));
+    expect(long).not.toBe(await shownFor({ preview: [`+ x${' '.repeat(8)}y`] }));
+  });
+
+  // c-sec 162204 F4: the name was in a title that is cut, and its blanks were made one.
+  it('shows the whole path of the file, however long, with its runs of blanks marked', async () => {
+    const long = `C:\\code\\${'a'.repeat(120)}\\install.ps1`;
+    expect(await shownFor({ file: long })).toContain(long);
+
+    const spaced = await shownFor({ file: 'C:\\code\\scripts  reviewed\\build.ps1' });
+    expect(spaced).toContain('scripts··reviewed');
+    expect(await shownFor({ file: 'C:\\code\\scripts reviewed\\build.ps1' })).toContain(
+      'scripts reviewed',
     );
   });
 

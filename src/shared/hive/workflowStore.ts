@@ -111,6 +111,22 @@ export const WORKFLOW_DELETE_OUTCOMES = [
 ] as const;
 export type DeleteOutcome = { readonly outcome: (typeof WORKFLOW_DELETE_OUTCOMES)[number] };
 
+/** What putting a changed workflow in the place of the one that it was made from comes to (LE-11): as a delete, and also `saved`, `unchanged` (it is the same workflow), `full` (too big for the file) and `invalid`. */
+export const WORKFLOW_REPLACE_OUTCOMES = [
+  'saved',
+  'unchanged',
+  'missing',
+  'private',
+  'changed',
+  'unreadable',
+  'needs-repair',
+  'full',
+  'failed',
+  'unknown',
+  'invalid',
+] as const;
+export type ReplaceOutcome = { readonly outcome: (typeof WORKFLOW_REPLACE_OUTCOMES)[number] };
+
 /** What deleting all of them comes to. A file that has records that were left out is kept as it is before they are deleted with the rest (`failed` when it cannot be kept, and nothing is deleted). */
 export const WORKFLOW_CLEAR_OUTCOMES = [
   'cleared',

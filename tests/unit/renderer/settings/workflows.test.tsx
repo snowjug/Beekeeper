@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Param } from '@shared/hive/workflow';
@@ -10,23 +10,35 @@ import {
   type HistoryPage,
   type HistoryRunItem,
   type WorkflowChangeAnswer,
+  type WorkflowAdaptAnswer,
   type WorkflowDraftAnswer,
   type WorkflowItem,
   type WorkflowPhraseAnswer,
   type WorkflowRunAnswer,
   type WorkflowScheduleAnswer,
+  type WorkflowTriggerAnswer,
   type WorkflowUndoAnswer,
   type WorkflowsView,
 } from '@shared/hive/workflowPage';
+import type {
+  EditableWorkflow,
+  WorkflowEdit,
+  WorkflowEditableAnswer,
+  WorkflowEditAnswer,
+} from '@shared/hive/workflowEdit';
 import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import type { WorkflowExportAnswer, WorkflowImportAnswer } from '@shared/hive/workflowTransfer';
 import { WorkflowsSection } from '@renderer/settings/sections/WorkflowsSection';
+import { Revealed } from '@renderer/settings/sections/workflows/Revealed';
 import { KEEP_WORDS } from '@renderer/assistant/cards/tasks';
 import {
+  ADAPT_REFUSAL_WORDS,
   changeRefusalWords,
   DRAFT_REFUSAL_WORDS,
   droppedWords,
   durationWords,
+  EDIT_REFUSAL_WORDS,
+  EDITABLE_WORDS,
   ENDING_WORDS,
   EXPORT_REFUSAL_WORDS,
   HISTORY_STATE_WORDS,
@@ -34,10 +46,13 @@ import {
   IMPORT_KEPT_WORDS,
   IMPORT_REFUSAL_WORDS,
   PHRASE_REFUSAL_WORDS,
+  RECORD_REFUSAL_WORDS,
+  RECORD_START_WORDS,
   RUN_REFUSAL_WORDS,
   SCHEDULE_REFUSAL_WORDS,
   STORE_STATE_WORDS,
   stepsWords,
+  TRIGGER_REFUSAL_WORDS,
   troubleWords,
   UNDO_REFUSAL_WORDS,
   undoneWords,
@@ -122,6 +137,7 @@ function view(over: Partial<WorkflowsView> = {}): WorkflowsView {
     confirming: false,
     drafting: false,
     offersPaused: false,
+    recording: null,
     ...over,
   };
 }
@@ -711,6 +727,22 @@ describe('Workflows page: Delete', () => {
     },
   );
 
+  it('puts the focus on the warning of a deletion whose row is gone, and not on the next row, so that it is in sight (c-ui 155849 F1)', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1), workflow(2)] }),
+      handlers: changing(() => {
+        h.view.view = view({ revision: 2, workflows: [workflow(2)] });
+        return { ok: false, reason: 'phrase-kept' };
+      }),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(deleteButton('Workflow 1'));
+    const warning = await screen.findByText(changeRefusalWords('delete', 'phrase-kept') as string);
+    await waitFor(() => expect(warning.closest('[tabindex="-1"]')).toHaveFocus());
+    h.stop();
+  });
+
   it('does not ask for the list again after a failure that says nothing of it', async () => {
     const user = userEvent.setup();
     const h = await mount({
@@ -885,6 +917,8 @@ describe('Workflows page: Repair', () => {
     expect(
       await screen.findByText(changeRefusalWords('repair', 'unreadable') as string),
     ).toBeInTheDocument();
+    // The button is still there: the focus is on it, not on the words.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Repair…' })).toHaveFocus());
     elsewhere();
     h.stop();
   });
@@ -1219,6 +1253,31 @@ describe('Workflows page: the history of the runs', () => {
       }
       await waitFor(() => expect(deleteButton('Workflow 1')).toBeEnabled());
       h.stop();
+    });
+
+    it('says why the history was not deleted by the button that asked, below the runs, and brings it into view (c-ui 131038 F1)', async () => {
+      const user = userEvent.setup();
+      const shown: string[] = [];
+      Element.prototype.scrollIntoView = function (this: Element): void {
+        shown.push(this.textContent ?? '');
+      };
+      try {
+        const h = await mount({
+          main: view({ history: keeping(1) }),
+          handlers: changing(() => ({ ok: false, reason: 'failed' })),
+        });
+        await user.click(await screen.findByRole('button', { name: CLEAR_HISTORY }));
+        const words = changeRefusalWords('clearHistory', 'failed') as string;
+        const notice = await screen.findByText(words);
+        const runs = screen.getByRole('list', { name: 'Runs of your workflows' });
+        expect(
+          runs.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(shown).toContain(words);
+        h.stop();
+      } finally {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
     });
 
     it('says nothing when the user did not confirm, and puts the focus back on the button', async () => {
@@ -2415,6 +2474,45 @@ describe('Workflows page: a new workflow from words (LE-05)', () => {
     },
   );
 
+  it('says what came of a draft under its form, brings it into view and keeps the focus from scrolling away from it (c-ui 131038 F2)', async () => {
+    const user = userEvent.setup();
+    const shown: string[] = [];
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    Element.prototype.scrollIntoView = function (this: Element): void {
+      shown.push(this.textContent ?? '');
+    };
+    try {
+      const h = await mount({ handlers: drafting(() => ({ ok: false, reason: 'no-model' })) });
+      await screen.findByText(/No workflow is kept yet/);
+      await user.type(field(), 'open notepad');
+      await user.click(draftButton());
+      const words = DRAFT_REFUSAL_WORDS['no-model'] as string;
+      const notice = await screen.findByText(words);
+      expect(notice.closest('form')).toBe(field().closest('form'));
+      expect(shown).toContain(words);
+      await waitFor(() => expect(field()).toHaveFocus());
+      expect(focus.mock.lastCall).toEqual([{ preventScroll: true }]);
+      h.stop();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it('brings new words into view, and not the same ones again', () => {
+    const shown: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element): void {
+      shown.push(this.textContent ?? '');
+    };
+    try {
+      const { rerender } = render(<Revealed said={{ tone: 'warning', text: 'No model' }} />);
+      rerender(<Revealed said={{ tone: 'warning', text: 'No model' }} />);
+      rerender(<Revealed said={{ tone: 'success', text: 'Kept' }} />);
+      expect(shown).toEqual(['No model', 'Kept']);
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it('says nothing of a window that the user closed, and says why the model did not answer in its words', async () => {
     const user = userEvent.setup();
     const answers: WorkflowDraftAnswer[] = [
@@ -2504,7 +2602,7 @@ describe('Workflows page: the time of a workflow (LE-07)', () => {
     expect(timeButton('Workflow 1')).toHaveTextContent('Change time…');
     expect(timeButton('Workflow 2')).toHaveTextContent('Offer it at a time…');
     expect(screen.queryByRole('button', { name: 'Time: Workflow 3' })).toBeNull();
-    expect(switchNamed('Offer workflows at their times')).toBeChecked();
+    expect(switchNamed('Offer workflows when they are due')).toBeChecked();
     h.stop();
     document.body.innerHTML = '';
 
@@ -2590,5 +2688,470 @@ describe('Workflows page: the time of a workflow (LE-07)', () => {
     await screen.findByText('Workflow 1');
     expect(screen.queryByText(/An emergency stop holds back the offers/)).toBeNull();
     off.stop();
+  });
+});
+
+describe('Workflows page: a workflow handed to Beekeeper to work out (LE-04, LE-09)', () => {
+  it('offers it only where it may be, asks the main process, and says what came of it on the row', async () => {
+    const user = userEvent.setup();
+    let answer: WorkflowAdaptAnswer = { ok: true, taskId: 'task-1' };
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { schedulable: true }), workflow(2)] }),
+      handlers: { 'workflows:adapt': () => answer },
+    });
+    await screen.findByText('Workflow 2');
+    expect(screen.queryByRole('button', { name: 'Work it out: Workflow 2' })).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Work it out: Workflow 1' }));
+    expect(h.inputsOf('workflows:adapt')).toEqual([{ id: 'wf-000001' }]);
+    expect(await screen.findByText('The task started: its card is in the bar.')).toBeVisible();
+    answer = { ok: false, reason: 'no-model' };
+    await user.click(screen.getByRole('button', { name: 'Work it out: Workflow 1' }));
+    expect(await screen.findByText(ADAPT_REFUSAL_WORDS['no-model'] ?? '')).toBeVisible();
+    h.stop();
+  });
+});
+
+describe('Workflows page: learning a workflow by watching (LE-01, LE-02)', () => {
+  const recordButton = () => screen.getByRole('button', { name: 'Record what you do…' });
+  const recording = (state: 'recording' | 'ended', apps: number) =>
+    view({ recording: { state, since: Date.now(), apps } });
+
+  it('asks to record, shows what has been noticed while it does, and keeps it on Stop and review', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      handlers: {
+        'workflows:record': () => ({ ok: true }),
+        'workflows:reviewRecording': () => ({ ok: true, id: 'wf-000009', kept: 'saved' }),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Record what you do…' }));
+    expect(h.inputsOf('workflows:record')).toHaveLength(1);
+    h.emit('workflows:changed', recording('recording', 0));
+    expect(await screen.findByText('Recording what you do. No program yet.')).toBeVisible();
+    h.emit('workflows:changed', recording('recording', 2));
+    expect(
+      await screen.findByText('Recording what you do. 2 programs noticed so far.'),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Stop and review…' }));
+    expect(h.inputsOf('workflows:reviewRecording')).toHaveLength(1);
+    expect(await screen.findByText(IMPORT_KEPT_WORDS.saved)).toBeVisible();
+    h.emit('workflows:changed', view());
+    expect(recordButton()).toBeEnabled();
+    h.stop();
+  });
+
+  it('keeps a recording that was not kept, to review again or to discard, and says why', async () => {
+    const user = userEvent.setup();
+    let reason: 'declined' | 'nothing' = 'declined';
+    const h = await mount({
+      main: recording('ended', 1),
+      handlers: {
+        'workflows:reviewRecording': () => ({ ok: false, reason }),
+        'workflows:discardRecording': () => undefined,
+      },
+    });
+    // The page fades in: the panel is visible once it has.
+    await waitFor(() =>
+      expect(
+        screen.getByText('A recording waits to be reviewed. 1 program noticed.'),
+      ).toBeVisible(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Review…' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    reason = 'nothing';
+    await user.click(screen.getByRole('button', { name: 'Review…' }));
+    const words = await screen.findByText(RECORD_REFUSAL_WORDS.nothing ?? '');
+    expect(words).toBeVisible();
+    // By the panel that was pressed, above the import.
+    expect(
+      words.compareDocumentPosition(screen.getByRole('button', { name: 'Import a workflow…' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(h.inputsOf('workflows:discardRecording')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('says why a recording did not begin, and cannot begin one in a private session', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      handlers: { 'workflows:record': () => ({ ok: false, reason: 'unavailable' }) },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Record what you do…' }));
+    expect(await screen.findByText(RECORD_START_WORDS.unavailable ?? '')).toBeVisible();
+    h.emit('workflows:changed', view({ private: true }));
+    await waitFor(() => expect(recordButton()).toBeDisabled());
+    h.stop();
+  });
+});
+
+describe('Workflows page: editing a workflow (LE-11)', () => {
+  const DIGEST = 'a'.repeat(64);
+  const editable = (over: Partial<EditableWorkflow> = {}): EditableWorkflow => ({
+    digest: DIGEST,
+    name: 'Workflow 1',
+    description: 'For the morning',
+    steps: [
+      {
+        words: 'Open notepad',
+        fields: [{ key: 'name', type: 'text', value: 'notepad' }],
+        asks: [],
+      },
+      {
+        words: 'Change the volume',
+        fields: [
+          { key: 'action', type: 'choice', value: 'set', options: ['set', 'mute'] },
+          { key: 'percent', type: 'number', value: 20, min: 0, max: 100 },
+        ],
+        asks: [],
+      },
+      {
+        words: 'Remind you to drink',
+        fields: [{ key: 'repeating', type: 'boolean', value: false }],
+        asks: ['What to drink'],
+      },
+    ],
+    canAdd: true,
+    ...over,
+  });
+  const reading = (
+    answer: WorkflowEditableAnswer = { ok: true, workflow: editable() },
+    edited: (input: WorkflowEdit) => WorkflowEditAnswer = () => ({ ok: true, kept: 'saved' }),
+  ) =>
+    ({
+      'workflows:editable': (() => answer) as never,
+      'workflows:edit': ((input: WorkflowEdit) => edited(input)) as never,
+    }) satisfies Handlers;
+  const editButton = () => screen.getByRole('button', { name: 'Edit: Workflow 1' });
+  const nameField = () => screen.getByRole('textbox', { name: 'Name' });
+  const saveButton = () => screen.getByRole('button', { name: 'Save changes…' });
+  const open = async (handlers: Handlers, main = view({ workflows: [workflow(1)] })) => {
+    const user = userEvent.setup();
+    const h = await mount({ main, handlers });
+    await screen.findByText('Workflow 1');
+    await user.click(editButton());
+    return { user, h };
+  };
+
+  it('shows the steps in the words of their tools, with their values and what they ask for, and the focus on the name', async () => {
+    const { h } = await open(reading());
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    expect(h.inputsOf('workflows:editable')).toEqual([{ id: 'wf-000001' }]);
+    expect(screen.getByRole('textbox', { name: 'What it is for' })).toHaveValue('For the morning');
+    const steps = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(steps).toHaveLength(3);
+    expect(steps[0]).toHaveTextContent('Step 1: Open notepad');
+    expect(steps[2]).toHaveTextContent('Asks for: What to drink');
+    expect(screen.getByRole('textbox', { name: 'Name of step 1' })).toHaveValue('notepad');
+    expect(screen.getByRole('combobox', { name: 'Action of step 2' })).toHaveValue('set');
+    expect(screen.getByRole('spinbutton', { name: 'Level (%) of step 2' })).toHaveValue(20);
+    expect(screen.getByRole('checkbox', { name: 'Repeating of step 3' })).not.toBeChecked();
+    expect(screen.queryByRole('button', { name: 'Edit: Workflow 1' })).toBeNull();
+    h.stop();
+  });
+
+  it('asks to keep the steps in their new order, without the removed one, with the values that were changed and the words for new ones', async () => {
+    const { user, h } = await open(reading());
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    await user.clear(nameField());
+    await user.type(nameField(), 'Evening ');
+    await user.click(screen.getByRole('button', { name: 'Move step 2 up' }));
+    // The focus goes with the step: it is first now, so its button up is off and the one down has it.
+    expect(screen.getByRole('button', { name: 'Move step 1 down' })).toHaveFocus();
+    await user.click(screen.getByRole('button', { name: 'Remove step 3' }));
+    expect(screen.getByRole('button', { name: 'Remove step 2' })).toHaveFocus();
+    const level = screen.getByRole('spinbutton', { name: 'Level (%) of step 1' });
+    await user.clear(level);
+    await user.type(level, '30');
+    expect(screen.getByRole('list', { name: 'Steps' })).toHaveTextContent('(as it was; changed)');
+    await user.type(screen.getByRole('textbox', { name: 'New steps, in your words' }), 'then mute');
+    await user.click(saveButton());
+    expect(h.inputsOf('workflows:edit')).toEqual([
+      {
+        id: 'wf-000001',
+        digest: DIGEST,
+        name: 'Evening',
+        description: 'For the morning',
+        steps: [
+          { from: 1, values: { percent: 30 } },
+          { from: 0, values: {} },
+        ],
+        add: 'then mute',
+      },
+    ]);
+    expect(await screen.findByText('The changes were saved.')).toBeVisible();
+    await waitFor(() => expect(editButton()).toHaveFocus());
+    expect(screen.queryByRole('form', { name: 'Edit Workflow 1' })).toBeNull();
+    h.stop();
+  });
+
+  it('keeps the form and says why when the change cannot be kept, and closes it when the workflow changed meanwhile', async () => {
+    let reason: 'not-runnable' | 'changed' | 'declined' = 'not-runnable';
+    const { user, h } = await open(reading(undefined, () => ({ ok: false, reason })));
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    await user.click(saveButton());
+    expect(await screen.findByText(EDIT_REFUSAL_WORDS['not-runnable'] ?? '')).toBeVisible();
+    reason = 'declined';
+    await user.click(saveButton());
+    await waitFor(() => expect(saveButton()).toBeEnabled());
+    expect(screen.queryByText(EDIT_REFUSAL_WORDS['not-runnable'] ?? '')).toBeNull();
+    reason = 'changed';
+    await user.click(saveButton());
+    expect(await screen.findByText(EDIT_REFUSAL_WORDS.changed ?? '')).toBeVisible();
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    expect(h.inputsOf('workflows:edit')).toHaveLength(3);
+    h.stop();
+  });
+
+  it('points out a step that keeps not working on the row and on that step in the editor', async () => {
+    const failing = { step: 2, notWorking: 2, runs: 3 };
+    const { h } = await open(reading(), view({ workflows: [workflow(1, { failing })] }));
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    const steps = within(screen.getByRole('list', { name: 'Steps' })).getAllByRole('listitem');
+    expect(steps[1]).toHaveTextContent(
+      'Step 2 did not work in 2 of its last 3 runs. Change it, or remove it.',
+    );
+    expect(steps[0]).not.toHaveTextContent('did not work');
+    h.stop();
+    document.body.innerHTML = '';
+
+    const closed = await mount({
+      main: view({ workflows: [workflow(1, { failing: { step: 1, notWorking: 2, runs: 2 } })] }),
+    });
+    expect(await screen.findByText('Step 1 did not work in its last 2 runs.')).toBeInTheDocument();
+    closed.stop();
+  });
+
+  it('closes on Escape or Cancel with nothing asked, and cannot save with no step left and no words', async () => {
+    const { user, h } = await open(reading());
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('textbox', { name: 'Name' })).toBeNull();
+    await waitFor(() => expect(editButton()).toHaveFocus());
+    await user.click(editButton());
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    for (const n of [3, 2, 1]) {
+      await user.click(screen.getByRole('button', { name: `Remove step ${n}` }));
+    }
+    expect(saveButton()).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: 'New steps, in your words' })).toHaveFocus();
+    expect(screen.getByText(/No step is left/)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(h.inputsOf('workflows:edit')).toEqual([]);
+    h.stop();
+  });
+
+  it('says why the steps cannot be read', async () => {
+    const { user, h } = await open(reading({ ok: false, reason: 'missing' }));
+    expect(await screen.findByText(EDITABLE_WORDS.missing)).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByText(EDITABLE_WORDS.missing)).toBeNull();
+    h.stop();
+  });
+
+  it('offers Stop while a model is asked for new steps, says so on the workflow only, and takes Esc for a stop', async () => {
+    const dialog = gate();
+    const { user, h } = await open({
+      ...reading(),
+      'workflows:edit': (async () => {
+        await dialog.promise;
+        return { ok: false, reason: 'stopped' };
+      }) as never,
+      'guardian:stop': () => ({ cancelled: 1, incomplete: false, durationMs: 1 }),
+    });
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    await user.type(screen.getByRole('textbox', { name: 'New steps, in your words' }), 'more');
+    await user.click(saveButton());
+    h.emit('workflows:changed', view({ drafting: true, workflows: [workflow(1)] }));
+    expect(
+      await screen.findByText('Asking the model for the new steps. Esc or Stop ends it.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText('Asking the model for the steps. Esc or Stop ends it.')).toBeNull();
+    expect(screen.getAllByRole('button', { name: 'Stop' })).toHaveLength(1);
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop').length).toBeGreaterThan(0);
+    expect(nameField()).toBeInTheDocument();
+    h.emit('workflows:changed', view({ workflows: [workflow(1)] }));
+    await act(async () => {
+      dialog.open();
+      await dialog.promise;
+    });
+    expect(await screen.findByText(EDIT_REFUSAL_WORDS.stopped ?? '')).toBeVisible();
+    expect(saveButton()).toBeEnabled();
+    h.stop();
+  });
+});
+
+describe('Workflows page: what a workflow is offered at besides a time (LE-08)', () => {
+  type Input = { id: string; program: string | null };
+  const triggerButton = (name: string) => screen.getByRole('button', { name: `Trigger: ${name}` });
+  const kindBox = (name: string) => screen.getByRole('combobox', { name: `What offers ${name}` });
+  const DOWNLOADS = { kind: 'folder' as const, words: 'when a new file is in “Downloads”' };
+  const WORD = { kind: 'program' as const, words: 'when winword.exe opens a window' };
+  const answering = (answer: (input: Input) => WorkflowTriggerAnswer) =>
+    ({
+      'workflows:setTrigger': ((input: Input) => answer(input)) as never,
+      'workflows:programs': () => ['notepad.exe', 'winword.exe'],
+    }) satisfies Handlers;
+  const one = (over: Partial<WorkflowItem> = {}) =>
+    view({ workflows: [workflow(1, { schedulable: true, ...over })] });
+
+  it('says what offers a workflow, or would while the offers are off, and offers a trigger only where one may be given', async () => {
+    const main = view({
+      workflows: [
+        workflow(1, { schedulable: true, trigger: DOWNLOADS }),
+        workflow(2, { schedulable: true }),
+        workflow(3),
+        workflow(4, { trigger: WORD }),
+      ],
+    });
+    const h = await mount({ offers: true, main });
+    await screen.findByText('Workflow 4');
+    expect(screen.getByText(`Offered ${DOWNLOADS.words}.`).closest('li')).toHaveTextContent(
+      'Workflow 1',
+    );
+    expect(triggerButton('Workflow 1')).toHaveTextContent('Change trigger…');
+    expect(triggerButton('Workflow 2')).toHaveTextContent('Offer it when something happens…');
+    expect(screen.queryByRole('button', { name: 'Trigger: Workflow 3' })).toBeNull();
+    // One that may not be given a trigger still shows the one that it has, so that it can be taken away.
+    expect(triggerButton('Workflow 4')).toHaveTextContent('Change trigger…');
+    h.stop();
+    document.body.innerHTML = '';
+
+    const off = await mount({ main });
+    await screen.findByText('Workflow 4');
+    expect(
+      screen.getByText(
+        `It would be offered ${DOWNLOADS.words}. Turn the offers on above to be told.`,
+      ),
+    ).toBeInTheDocument();
+    off.stop();
+  });
+
+  it('opens the window of the folders, says that it waits, and says under the workflow that the trigger was saved', async () => {
+    const user = userEvent.setup();
+    const dialog = gate();
+    const h = await mount({
+      offers: true,
+      main: one(),
+      handlers: {
+        'workflows:chooseFolder': (async () => {
+          await dialog.promise;
+          return { ok: true };
+        }) as never,
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(triggerButton('Workflow 1'));
+    expect(kindBox('Workflow 1')).toHaveFocus();
+    expect(kindBox('Workflow 1')).toHaveValue('folder');
+    await user.click(screen.getByRole('button', { name: 'Choose folder…' }));
+    expect(h.inputsOf('workflows:chooseFolder')).toEqual([{ id: 'wf-000001' }]);
+    expect(screen.getByText(/in which you choose the folder/)).toBeInTheDocument();
+    // The window is modal: nothing of the page is pressed while it is open.
+    expect(runButton('Workflow 1')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Choose folder…' })).toBeDisabled();
+
+    await act(async () => {
+      dialog.open();
+      await dialog.promise;
+    });
+    expect(await screen.findByText('The trigger was saved.')).toBeVisible();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    await waitFor(() => expect(triggerButton('Workflow 1')).toHaveFocus());
+    h.stop();
+  });
+
+  it('keeps the form and says nothing when no folder was chosen, with the focus back on the button that opened the window', async () => {
+    const user = userEvent.setup();
+    const dialog = gate();
+    const h = await mount({
+      main: one(),
+      handlers: {
+        'workflows:chooseFolder': (async () => {
+          await dialog.promise;
+          return { ok: false, reason: 'declined' };
+        }) as never,
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(triggerButton('Workflow 1'));
+    await user.click(screen.getByRole('button', { name: 'Choose folder…' }));
+    const away = loseFocus();
+    await act(async () => {
+      dialog.open();
+      await dialog.promise;
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Choose folder…' })).toHaveFocus(),
+    );
+    expect(screen.queryByText(/Nothing was saved|was saved\./)).toBeNull();
+    expect(screen.queryByText(/in which you choose the folder/)).toBeNull();
+    away();
+    h.stop();
+  });
+
+  it('lists the programs that have a window, gives the workflow the one chosen, and takes a trigger away', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      offers: true,
+      main: one(),
+      handlers: answering(() => ({ ok: true })),
+    });
+    await screen.findByText('Workflow 1');
+    expect(h.inputsOf('workflows:programs')).toHaveLength(0);
+    await user.click(triggerButton('Workflow 1'));
+    await user.selectOptions(kindBox('Workflow 1'), 'program');
+    const programs = screen.getByRole('combobox', { name: 'Program for Workflow 1' });
+    await waitFor(() => expect(programs).toBeEnabled());
+    expect(
+      within(programs)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['notepad.exe', 'winword.exe']);
+    await user.selectOptions(programs, 'winword.exe');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(h.inputsOf('workflows:setTrigger')).toEqual([
+      { id: 'wf-000001', program: 'winword.exe' },
+    ]);
+    expect(await screen.findByText('The trigger was saved.')).toBeVisible();
+
+    h.emit('workflows:changed', one({ trigger: WORD }));
+    await user.click(await screen.findByText('Change trigger…'));
+    expect(kindBox('Workflow 1')).toHaveValue('program');
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(h.inputsOf('workflows:setTrigger').at(-1)).toEqual({ id: 'wf-000001', program: null });
+    expect(await screen.findByText('The trigger was taken away.')).toBeVisible();
+    h.stop();
+  });
+
+  it('says why a trigger was not saved and keeps the form, which Escape closes', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: one(),
+      handlers: answering(() => ({ ok: false, reason: 'too-many' })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(triggerButton('Workflow 1'));
+    await user.selectOptions(kindBox('Workflow 1'), 'program');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(TRIGGER_REFUSAL_WORDS['too-many'] ?? '')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('combobox')).toBeNull();
+    await waitFor(() => expect(triggerButton('Workflow 1')).toHaveFocus());
+    h.stop();
+  });
+
+  it('asks for a program to be opened first when none has a window', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ main: one(), handlers: { 'workflows:programs': () => [] } });
+    await screen.findByText('Workflow 1');
+    await user.click(triggerButton('Workflow 1'));
+    await user.selectOptions(kindBox('Workflow 1'), 'program');
+    expect(await screen.findByText('Open the program first, then choose it here.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    h.stop();
   });
 });

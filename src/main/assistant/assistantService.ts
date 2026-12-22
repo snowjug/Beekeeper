@@ -9,7 +9,7 @@ import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
-import { asksThisPc } from '../commands/lib/thisPc';
+import { asksThisPc, handsOnWhatIsFound, keepsWords } from '../commands/lib/thisPc';
 import { normalizeInput } from '../commands/text';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
@@ -118,6 +118,22 @@ const SURE_MATCH = 0.9;
 /** What a request for a second task is answered with, said as well as shown: it says what to do about it. */
 const ALREADY_WORKING = 'I am already working on a task. Say stop to end it, or wait for it.';
 
+/** The words as the commands may read them: as said, and as the Hindi pipeline rewrites them. */
+function readings(text: string): string[] {
+  const spoken = normalizeUtterance(text);
+  return (spoken.changed ? [text, spoken.text] : [text]).map((said) => normalizeInput(said).text);
+}
+
+/**
+ * Words that are not the Queen's: a search of this PC (her tools could look for the same words on the web), and, unless they go on to hand on what is found ("… and send it to sam"), words
+ * about the user's own things, since she plans with a model that is given the words.
+ */
+function keptFromTheQueen(text: string): boolean {
+  return readings(text).some(
+    (read) => asksThisPc(read) || (keepsWords(read) && !handsOnWhatIsFound(read)),
+  );
+}
+
 /** Text of the card the user most likely means by "copy that". An answer that has a `sensitive` card has none: what the user keeps private is not copied or said again by a word. */
 export function answerTextOf(cards: readonly Card[]): string | null {
   if (cards.some((card) => card.sensitive === true)) return null;
@@ -160,6 +176,7 @@ export function toCommandSettings(settings: Settings, aiConfigured: boolean): Co
     units: settings.general.units,
     weatherLocation: settings.general.weatherLocation,
     aiConfigured,
+    ...(settings.guardian.readOnly ? { readOnly: true as const } : {}),
   };
 }
 
@@ -179,6 +196,9 @@ export class AssistantService {
   private turns: ConversationTurn[] = [];
   /** The last answer and whose it is: the row of the history of the request that it answers, so that a delete of the row takes the answer out whatever the turns are (they are five). */
   private last: { text: string; owner: AnswerOwner } | null = null;
+  /** The confirm cards of the last request, with its turn and row: what one of them comes to, once it is agreed to, is what "copy that" means (`noteSettled`). */
+  private asked: { confirmIds: ReadonlySet<string>; turnId: string; row: string | null } | null =
+    null;
   /** The answers that are being written, by their cards: the row of the request is known only when its turn is made, after the answer has begun. */
   private readonly writing = new Map<string, AnswerOwner>();
   /** Grows each time what was said so far is forgotten: a request that began before that is not part of what follows. */
@@ -226,6 +246,27 @@ export class AssistantService {
 
   getLastAnswerText(): string | null {
     return this.last?.text ?? null;
+  }
+
+  /**
+   * An action that was agreed to on its confirm card has run and says what it did, such as the text that a model in the cloud wrote once it was agreed to. That is what "copy that" means when the card is one of
+   * the last request. Nothing is taken for a request after which another was said, nor for one that was forgotten or deleted from the history since.
+   */
+  noteSettled(confirmId: string, card: Card): void {
+    const asked = this.asked;
+    if (asked === null || !asked.confirmIds.has(confirmId)) return;
+    if (this.turns.at(-1)?.id !== asked.turnId) return;
+    this.noteAnswer([card], asked.row);
+  }
+
+  private noteAnswer(cards: readonly Card[], row: string | null): void {
+    const answer = answerTextOf(cards);
+    if (answer) {
+      this.last = { text: answer, owner: { row, withdrawn: false } };
+    } else if (cards.some((card) => card.sensitive === true)) {
+      // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
+      this.last = null;
+    }
   }
 
   /**
@@ -387,7 +428,8 @@ export class AssistantService {
     now: Date,
     turns: readonly ConversationTurn[] = this.turns,
   ): ParsedIntent | null {
-    const parseContext = { now, turns };
+    // The rewriting of Hindi drops the words that say whose a thing is: what the words as said keep to this PC, both readings keep.
+    const parseContext = { now, turns, keepWords: keepsWords(normalizeInput(text).text) };
     const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
     const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
     if (!spoken.changed) return rewritten();
@@ -565,13 +607,11 @@ export class AssistantService {
     if (current) {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
       this.deps.conversationChanged?.();
-      const answer = answerTextOf(result.cards);
-      if (answer) {
-        this.last = { text: answer, owner: { row, withdrawn: false } };
-      } else if (result.cards.some((card) => card.sensitive === true)) {
-        // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
-        this.last = null;
-      }
+      this.noteAnswer(result.cards, row);
+      const confirmIds = result.cards.flatMap((card) =>
+        card.kind === 'confirm' ? [card.confirmId] : [],
+      );
+      this.asked = { confirmIds: new Set(confirmIds), turnId: turn.id, row };
     }
 
     return {
@@ -652,7 +692,7 @@ export class AssistantService {
     const { score, command, input } = intent;
     // A search of this PC is never hers, whichever command takes it (the file search can, and a family of hers claims it): her tools could look for the same words on the web.
     if (command.id === 'search-everything' || asksThisPc(input.text)) return false;
-    if (asksThisPc(normalizeInput(text).text)) return false;
+    if (keptFromTheQueen(text)) return false;
     const queen = this.deps.queen;
     if (score < SURE_MATCH) return inSeveralSteps(text) && (queen?.takes(text) ?? false);
     return queen?.claims?.(text, command.id) ?? false;
@@ -747,7 +787,7 @@ export class AssistantService {
   ): Promise<CommandResult> {
     // A request to get something done that no command knows is the Queen's, when she is on.
     const queen = this.deps.queen;
-    if (queen?.takes(text)) {
+    if (queen?.takes(text) && !keptFromTheQueen(text)) {
       const started = queen.start(text);
       if (started.ok) return { cards: [taskCardOf(started.view)], speech: 'On it.', pin: true };
       // A request that is refused is said aloud as well as shown: the user may not be looking at the bar.
@@ -766,6 +806,9 @@ export class AssistantService {
         speech: words,
       };
     }
+    // The user's own things: no model and no browser is given the words, and the answer says so.
+    const own = readings(text).find((read) => keepsWords(read));
+    if (own !== undefined) return webSearchFallback(own, context);
     const streamer = this.deps.streamer;
     // Whether some model can answer (Azure switched on and set up, or a model the user added) is the
     // streamer's to say: gating on the Azure switch here would leave a model on this PC unused.

@@ -46,7 +46,7 @@ describe('app.ts puts the reading of the project folder in', () => {
     const readers = givenTo('createProjectReader');
     expect(readers).toEqual([
       {
-        disk: 'createNodeProjectDisk(createLazyFileFlagsPort())',
+        disk: 'createNodeProjectDisk(createLazyFileFlagsPort(), undefined, createLazyPlaceFile())',
         drives: 'drives',
         protectedRoots: '() => protectedRoots',
         profile: "() => app.getPath('home')",
@@ -62,6 +62,8 @@ describe('app.ts puts the reading of the project folder in', () => {
     expect(tools?.['folder']).toBe('() => settings.get().ai.developerFolder');
     expect(tools?.['hide']).toBe('() => settings.get().guardian.hideSecrets');
     expect(tools?.['permitted']).toBe("() => settings.get().guardian.fileAccess !== 'deny'");
+    expect(tools?.['editable']).toBe('() => settings.get().ai.agentDeveloperEdits');
+    expect(tools?.['readOnly']).toBe('readOnlyNow');
   });
 
   it('gives them to the Queen with the other families', () => {

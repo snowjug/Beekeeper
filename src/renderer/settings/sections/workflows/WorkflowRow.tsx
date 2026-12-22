@@ -1,14 +1,27 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import type {
+  WorkflowEdit,
+  WorkflowEditableAnswer,
+  WorkflowEditAnswer,
+} from '@shared/hive/workflowEdit';
 import type { WorkflowItem } from '@shared/hive/workflowPage';
 import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import { Button } from '@renderer/components/Button';
 import { SelectField } from '@renderer/components/forms';
 import { isoOf, howLongAgo } from '../../lib/memory';
 import { pluralize } from '../../lib/format';
-import { initialField, SOURCE_WORDS, type FieldState, valuesOf } from '../../lib/workflows';
+import {
+  failingWords,
+  initialField,
+  SOURCE_WORDS,
+  type FieldState,
+  valuesOf,
+} from '../../lib/workflows';
 import { InlineNotice, type NoticeTone } from '../../ui/InlineNotice';
 import { PhraseEditor } from './PhraseEditor';
 import { ScheduleEditor } from './ScheduleEditor';
+import { TriggerEditor } from './TriggerEditor';
+import { WorkflowEditor } from './WorkflowEditor';
 
 /** What a press of a button of this row came to, in words, and how much it matters. */
 export interface Said {
@@ -42,6 +55,20 @@ export interface WorkflowRowProps {
   onPhrase: (item: WorkflowItem, phrase: string | null) => Promise<boolean>;
   /** Gives the workflow the time at which it is offered (LE-07), or takes it away; resolves to whether it was done. */
   onSchedule: (item: WorkflowItem, rule: ScheduleRule | null) => Promise<boolean>;
+  /** Gives the workflow the program whose window it is offered at (LE-08), or takes its trigger away; resolves to whether it was done. */
+  onTrigger: (item: WorkflowItem, program: string | null) => Promise<boolean>;
+  /** Opens the window in which the user chooses the folder whose new files it is offered at; resolves to whether it was done. */
+  onTriggerFolder: (item: WorkflowItem) => Promise<boolean>;
+  /** The programs that have a window now. */
+  onPrograms: () => Promise<readonly string[]>;
+  /** Hands the workflow to Beekeeper to work out (LE-04, LE-09). */
+  onAdapt: (item: WorkflowItem) => Promise<void>;
+  /** The steps of the workflow, to be edited (LE-11). */
+  onEditable: (id: string) => Promise<WorkflowEditableAnswer>;
+  /** Asks for an edit to be kept, which the user confirms in a window of Windows. */
+  onEdit: (item: WorkflowItem, edit: WorkflowEdit) => Promise<WorkflowEditAnswer>;
+  /** A model is being asked for steps, which a stop ends. */
+  drafting: boolean;
   /** The switch of the offers is on. */
   offering: boolean;
   /** Gives the page the button that deletes this workflow, and takes it back when the row goes: the focus is put there. */
@@ -70,6 +97,13 @@ export function WorkflowRow({
   onDelete,
   onPhrase,
   onSchedule,
+  onTrigger,
+  onTriggerFolder,
+  onPrograms,
+  onEditable,
+  onAdapt,
+  onEdit,
+  drafting,
   offering,
   deleteRef,
 }: WorkflowRowProps) {
@@ -78,13 +112,16 @@ export function WorkflowRow({
   const [exporting, setExporting] = useState(false);
   const [undoing, setUndoing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [back, setBack] = useState<'run' | 'export' | 'undo' | null>(null);
+  /** The workflow is being edited (LE-11). */
+  const [editing, setEditing] = useState(false);
+  const [back, setBack] = useState<'run' | 'export' | 'undo' | 'edit' | null>(null);
   const [fields, setFields] = useState<Record<string, FieldState>>(() =>
     Object.fromEntries(item.params.map((param) => [param.name, initialField(param)])),
   );
   const runButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
   const deleteButton = useRef<HTMLButtonElement | null>(null);
   const formId = useId();
 
@@ -107,7 +144,9 @@ export function WorkflowRow({
         ? runButton.current
         : back === 'export'
           ? exportButton.current
-          : (undoButton.current ?? runButton.current ?? deleteButton.current);
+          : back === 'edit'
+            ? editButton.current
+            : (undoButton.current ?? runButton.current ?? deleteButton.current);
     if (button !== null && !button.disabled) button.focus({ preventScroll: said !== null });
     setBack(null);
   }, [back, said]);
@@ -161,8 +200,9 @@ export function WorkflowRow({
 
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+      {/* The actions go beneath the summary where the two do not fit beside each other, so that the words keep a readable width. */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1 basis-64">
           <p
             dir="auto"
             className="text-[14px] leading-5 font-medium [overflow-wrap:anywhere] text-fg"
@@ -185,7 +225,7 @@ export function WorkflowRow({
               : ''}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {item.undoable > 0 ? (
             <Button
               ref={undoButton}
@@ -243,12 +283,68 @@ export function WorkflowRow({
         </div>
       </div>
 
+      {runnable && !editing ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          {item.failing === undefined ? null : (
+            <p className="text-[12px] leading-[18px] text-warning-text">
+              {failingWords(item.failing)}
+            </p>
+          )}
+          <Button
+            ref={editButton}
+            size="sm"
+            variant="ghost"
+            aria-label={`Edit: ${item.name}`}
+            disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+            onClick={() => setEditing(true)}
+          >
+            Edit steps…
+          </Button>
+          {item.schedulable ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Work it out: ${item.name}`}
+              disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+              onClick={() => void onAdapt(item)}
+            >
+              Work it out…
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {runnable && editing ? (
+        <WorkflowEditor
+          item={item}
+          disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+          drafting={drafting}
+          onEditable={onEditable}
+          onEdit={onEdit}
+          onStop={onStop}
+          onClose={() => {
+            setEditing(false);
+            setBack('edit');
+          }}
+        />
+      ) : null}
+
       {runnable ? (
         <ScheduleEditor
           item={item}
           offering={offering}
           disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
           onSave={onSchedule}
+        />
+      ) : null}
+
+      {runnable ? (
+        <TriggerEditor
+          item={item}
+          offering={offering}
+          disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+          onSave={onTrigger}
+          onFolder={onTriggerFolder}
+          onPrograms={onPrograms}
         />
       ) : null}
 

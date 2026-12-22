@@ -16,6 +16,7 @@ import { pruneExpired } from '../hive/doctor/recurrence';
 import type { DiagnoseResult } from '../hive/doctor/service';
 import type { SealedStore } from '../hive/extras/sealed/store';
 import type { IpcRouter } from '../ipc/router';
+import type { TrendStore } from './trendStore';
 
 export interface DoctorHandlerDeps {
   router: Pick<IpcRouter, 'handle'>;
@@ -26,6 +27,8 @@ export interface DoctorHandlerDeps {
   look: (signal: AbortSignal) => Promise<DiagnoseResult>;
   /** What the doctor remembers (DO-16); without it there is nothing to show or forget. */
   history?: Pick<SealedStore<DoctorHistory>, 'view' | 'edit' | 'forgetAll' | 'startFresh'>;
+  /** The history of how busy this PC is (DO-11): whether its deletion failed, and a new try of it. */
+  trends?: Pick<TrendStore, 'failed' | 'forget'>;
   now?: () => number;
   logger: Logger;
 }
@@ -90,6 +93,15 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
     const done =
       state === 'locked' || state === 'damaged' ? history.startFresh() : history.forgetAll();
     return { ok: (await done).ok };
+  });
+
+  router.handle('doctor:history', () => ({ left: deps.trends?.failed() === true }));
+
+  router.handle('doctor:removeHistory', async () => {
+    const trends = deps.trends;
+    // Only a deletion that failed is tried again: a history that is in use is deleted by its switch.
+    if (trends === undefined || !trends.failed()) return { ok: true };
+    return { ok: await trends.forget() };
   });
 }
 

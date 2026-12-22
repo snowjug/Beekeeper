@@ -9,6 +9,8 @@ const KEPT_HERE = [
   'search for payroll everywhere and show it to me',
   'search for payroll on my pc after that open it on youtube',
   'serach my pc for "online payroll"',
+  'search for public recipes; could you search my pc for confidential payroll',
+  'search for public recipes and maybe search my pc for confidential payroll',
 ];
 
 test('[TO-19] a search that names this PC opens no browser, and a search of the web does', async () => {

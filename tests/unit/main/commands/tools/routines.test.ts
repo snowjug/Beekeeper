@@ -6,6 +6,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Card, NoteItem, StatusCard, TextCard } from '@shared/cards';
 import { StoreLockedError } from '@shared/storeLocked';
 import { allCommands, createCommandEngine } from '@main/commands';
+import { parseFocus } from '@main/commands/tools/focusWords';
 import { createRoutines, MEETING_MAX_MS } from '@main/hive/tools/routines/service';
 import type { TimerRecord } from '@main/commands/types';
 import { createFakeServices, NOW, parseContext, runContext } from '../helpers';
@@ -41,7 +42,7 @@ const timer = (label: string, endsAt: number): TimerRecord => ({
 });
 
 function world(on = true) {
-  const state = { now: NOW.getTime(), on };
+  const state = { now: NOW.getTime(), on, readOnly: false };
   const routines = createRoutines(() => state.on);
   const spies = {
     add: vi.fn((note: string) => ({ id: 'note-1', text: note, createdAt: NOW.getTime() })),
@@ -76,7 +77,14 @@ function world(on = true) {
   const say = async (words: string) => {
     const intent = engine.parse(words, parseContext());
     if (intent === null) throw new Error(`Nothing understood "${words}".`);
-    return intent.command.run(intent.slots, runContext({ services, now: new Date(state.now) }));
+    return intent.command.run(
+      intent.slots,
+      runContext({
+        services,
+        now: new Date(state.now),
+        ...(state.readOnly ? { settings: { readOnly: true } } : {}),
+      }),
+    );
   };
   return { state, routines, spies, say };
 }
@@ -143,10 +151,12 @@ describe('a meeting', () => {
     const summary = text(ended.cards[0]);
     expect(summary.markdown).toContain('(25 minutes)');
     expect(summary.markdown).toContain('**Notes**\n- We ship on Friday');
-    expect(summary.markdown).toContain('**Action items**\n- send the report to Priya');
+    expect(summary.markdown).toContain('**Action items**\n1. send the report to Priya');
     expect(ended.speech).toBe('The meeting is over: 1 note and 1 action item.');
     expect(commands(summary)).toEqual([
-      expect.stringMatching(/^remind me about action item 1 of the \d{1,2}:\d{2}\s[AP]M meeting$/u),
+      expect.stringMatching(
+        /^remind me about action item 1 of the [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}:\d{2}\s[AP]M meeting$/u,
+      ),
     ]);
     // The button reaches this command, and schedules the exact words for tomorrow at nine.
     const button = commands(summary)[0] ?? '';
@@ -205,6 +215,89 @@ describe('a meeting', () => {
     w.state.now += MEETING_MAX_MS + 1;
     expect(status((await w.say('start a meeting')).cards[0]).title).toBe('Meeting started');
   });
+
+  // c-cor 161353 F1, c-adv 164344 F2: the button of an older summary must not set the reminder of a later meeting of the same clock time.
+  it('does not let the button of an earlier summary set a reminder of a later meeting', async () => {
+    const w = world();
+    await w.say('start a meeting');
+    await w.say('action item: send the first report');
+    const [old] = commands((await w.say('end the meeting')).cards[0]);
+    w.state.now += 24 * 60 * 60_000;
+    await w.say('start a meeting');
+    await w.say('action item: call the second customer');
+    await w.say('end the meeting');
+    const pressed = await w.say(old ?? '');
+    expect(status(pressed.cards[0]).title).toBe('I no longer have that action item');
+    expect(w.spies.schedule).not.toHaveBeenCalled();
+  });
+
+  // c-adv 164344 F3: the summary is not lost when the timer of the end cannot be cancelled.
+  it.each<[string, (w: ReturnType<typeof world>) => void]>([
+    [
+      'the file of the timers is in use',
+      (w) =>
+        w.spies.cancel.mockImplementation(() => {
+          throw new StoreLockedError();
+        }),
+    ],
+    ['read-only mode is on', (w) => (w.state.readOnly = true)],
+  ])('gives the summary and says that the timer may ring when %s', async (_, happens) => {
+    const w = world();
+    await w.say('start a meeting for 30 minutes');
+    await w.say('meeting note: the budget was approved');
+    happens(w);
+    const ended = await w.say('end the meeting');
+    expect(text(ended.cards[0]).markdown).toContain('the budget was approved');
+    expect(text(ended.cards[0]).markdown).toContain('may still go off');
+    expect(ended.speech).toContain('may still go off');
+    if (w.state.readOnly) expect(w.spies.cancel).not.toHaveBeenCalled();
+  });
+
+  // c-cor 161353 F3: a note after a colon or a dash is taken whatever it begins with.
+  it.each([
+    ['meeting note: taking the minutes', 'taking the minutes'],
+    ['meeting note - app crashed', 'app crashed'],
+    ['meeting note, software update on Monday', 'software update on Monday'],
+  ])('notes "%s"', async (words, body) => {
+    const w = world();
+    expect(idFor(words)).toBe('routines');
+    await w.say(words);
+    expect(w.spies.add).toHaveBeenCalledWith(`Meeting note: ${body}`);
+  });
+
+  it('keeps a button of an ended meeting working when the switch is off, and says when items have none', async () => {
+    const w = world();
+    await w.say('start a meeting');
+    for (let item = 1; item <= 6; item += 1) await w.say(`action item: task ${item.toString()}`);
+    const summary = text((await w.say('end the meeting')).cards[0]);
+    expect(commands(summary)).toHaveLength(5);
+    expect(summary.markdown).toContain('Only the first 5 action items have a reminder button.');
+    w.state.on = false;
+    await w.say(commands(summary)[4] ?? '');
+    expect(w.spies.schedule).toHaveBeenCalledWith(expect.objectContaining({ label: 'task 5' }));
+  });
+
+  // c-ui 173820 F1: items that begin alike get buttons that are told apart, each for its own item.
+  it('names each reminder button by its item, also when the items begin alike', async () => {
+    const w = world();
+    await w.say('start a meeting');
+    await w.say('action item: send the quarterly report to the finance team in London');
+    await w.say('action item: send the quarterly report to the finance team in Paris');
+    const summary = text((await w.say('end the meeting')).cards[0]);
+    const labels = (summary.actions ?? []).map((action) => action.label);
+    expect(new Set(labels).size).toBe(2);
+    await w.say(commands(summary)[1] ?? '');
+    expect(w.spies.schedule).toHaveBeenCalledWith(
+      expect.objectContaining({ label: 'send the quarterly report to the finance team in Paris' }),
+    );
+  });
+
+  // c-adv 164344 F5: the focus button asks for the length that it says.
+  it('offers focus for exactly the length of the meeting', async () => {
+    const w = world();
+    const [focus] = commands((await w.say('start a meeting for 90 seconds')).cards[0]);
+    expect(parseFocus(focus ?? '')).toEqual({ action: 'start', durationMs: 90_000 });
+  });
 });
 
 describe('the end of a day', () => {
@@ -240,6 +333,17 @@ describe('the end of a day', () => {
     });
     const { markdown } = text((await w.say('wrap up my day')).cards[0]);
     expect(markdown).toContain('I could not read your notes');
+  });
+
+  // c-cor 161353 F2, c-adv 164344 F4: no spoken all-clear while the reminders cannot be read.
+  it('does not say that nothing is set for tomorrow while the reminders cannot be read', async () => {
+    const w = world();
+    w.spies.timers.mockImplementation(() => {
+      throw new StoreLockedError();
+    });
+    const { speech } = await w.say('wrap up my day');
+    expect(speech).toContain('I could not read your reminders.');
+    expect(speech).not.toContain('Nothing is set for tomorrow');
   });
 });
 

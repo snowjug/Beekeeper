@@ -1,6 +1,6 @@
 /**
  * Where the history of how busy this PC is is kept (DO-11): a sealed file in a folder of its own. It is read and written only while the switch is on and no private session is, and it is
- * forgotten by removing the folder, which needs nothing to be read.
+ * forgotten by removing the folder, which needs nothing to be read. While a removal is under way, or could not be finished, nothing of the history is read or written.
  */
 import { randomBytes } from 'node:crypto';
 import { rm } from 'node:fs/promises';
@@ -21,7 +21,7 @@ import { SealedStore } from '../hive/extras/sealed/store';
 import { createMemoryCipher } from '../memory/cipher';
 import type { MemoryFiles } from '../memory/ports';
 import type { SecretCipher } from '../services/secureKeys';
-import { createDoctorFiles } from './files';
+import { createDoctorFiles, createRemovalMarker, type RemovalMarker } from './files';
 
 export const trendCodec: SealedCodec<TrendHistory> = {
   magic: 'BKDTR',
@@ -46,6 +46,10 @@ export interface TrendStoreDeps {
   files?: () => MemoryFiles;
   /** Removes the folder of the history. */
   remove?: () => Promise<void>;
+  /** Kept while a removal is not finished, so that a restart does not read what was to be gone. */
+  marker?: RemovalMarker;
+  /** A removal could not be finished, or one that could not was. */
+  changed?: () => void;
   random?: (bytes: number) => Uint8Array;
 }
 
@@ -63,9 +67,11 @@ export interface TrendStore {
   read(): TrendHistory | null;
   /** Whether what was read of the history was forgotten since, or the switch or the private session changed. */
   changed(): () => boolean;
-  /** Removes it all, and begins with nothing. */
-  forget(): Promise<void>;
-  /** Takes what is older than it is kept out of the file, without a look: nothing else would, while no look is made. */
+  /** Removes it all, and begins with nothing. False when it could not be removed: nothing is read or written until it is. */
+  forget(): Promise<boolean>;
+  /** The last try to remove the history failed: it is tried again. */
+  failed(): boolean;
+  /** Takes what is older than it is kept out of the file, without a look: nothing else would, while no look is made. Also tries a removal again that did not finish. */
   expire(): Promise<void>;
   modeChanged(): void;
 }
@@ -85,11 +91,68 @@ export function createTrendStore(deps: TrendStoreDeps): TrendStore {
       failed: () => deps.logger.warn('The history of this PC could not be written'),
     });
   const remove = deps.remove ?? (() => rm(deps.dir, { recursive: true, force: true }));
+  const marker = deps.marker ?? createRemovalMarker(deps.dir, deps.logger);
   let store = make();
+  // A removal that an earlier run could not finish holds this one back until it is done.
+  let left = marker.exists();
+  let failed = false;
+  let removing: Promise<boolean> | null = null;
+
+  const tell = (now: boolean): void => {
+    if (failed === now) return;
+    failed = now;
+    deps.changed?.();
+  };
+
+  function removeAll(): Promise<boolean> {
+    left = true;
+    marker.set();
+    if (removing !== null) return removing;
+    const before = store;
+    before.modeChanged();
+    removing = (async () => {
+      await before.idle();
+      // Emptied first, so that what stays of a removal that fails holds no figures, even when the mark could not be made either (c-sec 173159 F1).
+      await before.purge();
+      try {
+        await remove();
+      } catch (error) {
+        deps.logger.warn('The history of this PC could not be removed', failureForLog(error));
+        tell(true);
+        return false;
+      }
+      store = make();
+      // A mark that stays would have the history that is noted next removed at the next start: nothing is noted until it is gone (c-cor 173309 F1, c-wire 174850 F1).
+      if (!marker.clear()) {
+        tell(true);
+        return false;
+      }
+      left = false;
+      tell(false);
+      return true;
+    })().finally(() => {
+      removing = null;
+    });
+    return removing;
+  }
+
+  async function expire(): Promise<void> {
+    if (left) {
+      await removeAll();
+      return;
+    }
+    if (!deps.enabled()) return;
+    // Taking out what is over its time is done in a private session too: nothing is noted by it.
+    await store.trim((current) => {
+      const kept = prunedTrends(current, deps.now(), deps.days());
+      return kept.buckets.length === current.buckets.length ? null : kept;
+    });
+  }
+
   return {
     ticket: () => ({ store, epoch: store.epoch }),
     async add(bucket, ticket, also) {
-      if (ticket.store !== store) return;
+      if (left || ticket.store !== store) return;
       let { epoch } = ticket;
       // A damaged file is put aside, as the other sealed files are, and the history begins again with this bucket: without this it would stop for good.
       if (ticket.store.view().state === 'damaged') {
@@ -109,44 +172,22 @@ export function createTrendStore(deps: TrendStoreDeps): TrendStore {
     },
     read() {
       // Asked before the file is looked at: nothing is read while nothing may be.
-      if (!deps.enabled() || deps.isPrivate()) return null;
+      if (left || !deps.enabled() || deps.isPrivate()) return null;
       const view = store.view();
-      return view.state === 'ready' ? prunedTrends(view.value, deps.now(), deps.days()) : null;
+      if (view.state !== 'ready') return null;
+      const kept = prunedTrends(view.value, deps.now(), deps.days());
+      // What is over its time goes from the file too, not only from what is told.
+      if (kept.buckets.length !== view.value.buckets.length) void expire();
+      return kept;
     },
-    async forget() {
-      const before = store;
-      before.modeChanged();
-      store = make();
-      await before.idle();
-      try {
-        await remove();
-      } catch (error) {
-        // It is removed again at the next start while the switch is off.
-        deps.logger.warn('The history of this PC could not be removed', failureForLog(error));
-      }
-    },
+    forget: removeAll,
+    failed: () => failed,
     changed() {
       const held = store;
       const epoch = held.epoch;
-      return () => store !== held || held.epoch !== epoch;
+      return () => left || store !== held || held.epoch !== epoch;
     },
-    async expire() {
-      if (!deps.enabled() || deps.isPrivate()) return;
-      const held = store;
-      const epoch = held.epoch;
-      const view = held.view();
-      if (view.state !== 'ready') return;
-      const kept = prunedTrends(view.value, deps.now(), deps.days());
-      if (kept.buckets.length === view.value.buckets.length) return;
-      await held.record<void>(
-        (current) => ({
-          kind: 'write',
-          next: prunedTrends(current, deps.now(), deps.days()),
-          result: undefined,
-        }),
-        epoch,
-      );
-    },
+    expire,
     modeChanged: () => store.modeChanged(),
   };
 }

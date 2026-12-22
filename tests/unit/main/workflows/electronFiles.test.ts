@@ -450,6 +450,39 @@ describe('the file that is put in place by the move that is on the disk when it 
     return vi.spyOn(prototype, 'sync');
   }
 
+  it('does not replace the file when a stop comes while a held file is waited for (c-adv 153753 F1, c-cor 142657 F1, c-wire 143523 F1, c-win 153329 F1)', async () => {
+    let stopped = false;
+    let tries = 0;
+    const port = createElectronTransferPorts(
+      () => undefined,
+      createNodeTransferFs({
+        durableMove: () =>
+          Promise.resolve((from: string, to: string) => {
+            tries += 1;
+            if (tries === 1) throw refused('EBUSY');
+            renameSync(from, to);
+          }),
+        // The other program lets the file go while the stop comes.
+        sleep: () => {
+          stopped = true;
+          return Promise.resolve();
+        },
+      }),
+    );
+    await expect(port.write(path, 'new', () => stopped)).resolves.toBe(false);
+    expect(tries).toBe(1);
+    expect(readFileSync(path, 'utf8')).toBe('old');
+    expect(readdirSync(dir)).toEqual(['day.workflow.json']);
+  });
+
+  it('moves nothing over the file when it was stopped before the first try', async () => {
+    const moved = vi.fn(windowsMove);
+    await expect(portsOver(moved).write(path, 'new', () => true)).resolves.toBe(false);
+    expect(moved).not.toHaveBeenCalled();
+    expect(readFileSync(path, 'utf8')).toBe('old');
+    expect(readdirSync(dir)).toEqual(['day.workflow.json']);
+  });
+
   it('flushes the text to a file of a short name of its own, then moves that over the file by the durable move and renames nothing', async () => {
     const sync = await syncSpy();
     let syncedBeforeTheMove = 0;

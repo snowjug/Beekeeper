@@ -247,6 +247,24 @@ describe('a step of a tool that can be put back', () => {
     expect(world.state.volume).toEqual({ percent: 65, muted: true });
   });
 
+  // c-cor 162212 F6: a try that changed nothing made a later, half-way-shaped change of the user's pass as its own.
+  it('leaves the user’s own change after a try that failed before it changed anything', async () => {
+    const { registry, world } = setup();
+    registry.record({
+      kind: 'volume',
+      data: { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } },
+    });
+    world.state.volume = { percent: 40, muted: true };
+    world.spies.restoreVolume.mockRejectedValueOnce(new Error('the helper did not start'));
+    const [entry] = registry.list();
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: false, reason: 'failed' });
+
+    world.state.volume = { percent: 65, muted: true };
+
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: false, reason: 'stale' });
+    expect(world.state.volume).toEqual({ percent: 65, muted: true });
+  });
+
   it('puts back only the volume of the device that the step changed, and keeps nothing when the default device changed during the step', async () => {
     const { run, task, call, registry, world } = setup();
     world.state.volume = { percent: 40, muted: false, device: 'speakers' };

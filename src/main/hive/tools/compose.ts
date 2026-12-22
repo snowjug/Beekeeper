@@ -85,7 +85,10 @@ export interface HiveToolsDeps {
   /** What rewriting and translating what was copied needs (TO-05) besides the clipboard's own ports: the models and the audit log. Without it the command says that it is off. */
   writing?: Pick<WritingDeps, 'models' | 'audit'>;
   /** What pasting what was copied into another app needs (TO-18) besides the clipboard's own ports: the windows, the keys, Guardian's rules and the audit log. Without it the command says that it is off. */
-  transfer?: Pick<TransferDeps, 'windows' | 'pasteKeys' | 'programsOfName' | 'mayPaste' | 'audit'>;
+  transfer?: Pick<
+    TransferDeps,
+    'windows' | 'pasteKeys' | 'copyKeys' | 'holdBar' | 'programsOfName' | 'mayPaste' | 'audit'
+  >;
 }
 
 /** Whether a model in the cloud may be given the words of the user's documents or clipboard: the switch of Settings > Tools, and not "Keep questions on this PC". */
@@ -175,6 +178,8 @@ export interface HiveTools {
   barHidden(): void;
   /** A stop: what the palette is opening is not opened. Returns how many there were. */
   stopPalette(): number;
+  /** Whether the palette is opening a file, so that a stop has something of it to end. */
+  paletteOpening(): boolean;
   /** The channels of the settings window that belong to these tools (the clipboard history's status and "Clear now"). */
   handle(router: Pick<IpcRouter, 'handle'>): void;
   /** The program ends: what runs by itself stops. */
@@ -450,6 +455,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     noteForeground() {
       windows?.noteForeground();
+      transfer?.noteForeground();
     },
     refresh() {
       changes?.refresh();
@@ -465,6 +471,9 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     stopPalette() {
       return palette?.end() ?? 0;
+    },
+    paletteOpening() {
+      return palette?.opening() ?? false;
     },
     handle(router) {
       if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });

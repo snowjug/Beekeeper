@@ -23,9 +23,16 @@ export const WORKFLOW_FORMAT = 'beekeeper-workflow';
 export const WORKFLOW_VERSION = 1;
 
 /**
- * Where a workflow came from: a task that was saved, one that the user wrote, one that a model drafted from what the user wrote (LE-05), or a file that was imported (which is not trusted as the others are).
+ * Where a workflow came from: a task that was saved, one that the user wrote, one that a model drafted from what the user wrote (LE-05), one that was recorded from what the user did (LE-01, LE-02), or a
+ * file that was imported (which is not trusted as the others are).
  */
-export const WORKFLOW_SOURCES = ['saved-task', 'written', 'drafted', 'imported'] as const;
+export const WORKFLOW_SOURCES = [
+  'saved-task',
+  'written',
+  'drafted',
+  'recorded',
+  'imported',
+] as const;
 export type WorkflowSource = (typeof WORKFLOW_SOURCES)[number];
 
 export const WORKFLOW_LIMITS = {
@@ -277,7 +284,7 @@ interface ArgContext {
   readonly refs: { readonly name: string; readonly at: string }[];
 }
 
-function isParamRef(node: ArgNode): boolean {
+export function isParamRef(node: ArgNode): node is ParamRef {
   return (
     typeof node === 'object' &&
     node !== null &&
@@ -1039,7 +1046,7 @@ function substitute(node: ArgNode, values: ParamValues): ResolvedArg | undefined
     return items;
   }
   if (isParamRef(node)) {
-    const name = (node as ParamRef).param;
+    const name = node.param;
     return Object.hasOwn(values, name) ? values[name] : undefined;
   }
   const entries: [string, ResolvedArg][] = [];

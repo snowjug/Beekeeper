@@ -1206,7 +1206,7 @@ export function createVoiceSystem({
     monitor = { mic, heard, watcher };
     // A sound of the page's own that is still in the room when the microphone opens is not a voice either.
     watcher.holdUntil(ownSoundUntil);
-    mic.onSamples((samples) => watcher.feed(samples));
+    mic.onSamples((samples, _rate, ageMs) => watcher.feed(samples, ageMs));
     // The bar shows a microphone that listens: with no words, and not the ones of the request that is being answered.
     store.getState().setTranscript({ partial: '', final: '' });
     store.getState().setListening(true);

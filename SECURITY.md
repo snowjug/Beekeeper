@@ -228,8 +228,8 @@ architecture is built around "renderers cannot do anything the main process has 
   window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the
   assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
   `workflows:import` are the settings window's too and are told of below, `workflows:setPhrase` is the settings window's as well and asks nothing, since it runs nothing (it is told of below), `workflows:draft` is
-  the settings window's and asks in a window before it keeps anything (it is told of below), `workflows:setSchedule` is the settings window's and asks nothing, since it runs nothing (it is told of below), and
-  each of the fifteen
+  the settings window's and asks in a window before it keeps anything (it is told of below), `workflows:setSchedule` and `workflows:setTrigger` are the settings window's and ask nothing, since they run nothing, and `workflows:chooseFolder`, `workflows:programs`, `workflows:editable`, `workflows:edit`, `workflows:record`, `workflows:reviewRecording`, `workflows:discardRecording` and `workflows:adapt` are its too (they are told of below), and
+  each of the twenty-four
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
@@ -268,10 +268,10 @@ architecture is built around "renderers cannot do anything the main process has 
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
   and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
   volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
-  The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps, the voice command and the time that you gave it, and what each parameter asks for, with its default and its choices), but never a step
-  or an argument that a step holds itself. A default and a choice are values of the workflow (one can be the text of a note or an address), and such a page reads them with no window in between: keep nothing secret in one. It could also turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read be deleted,
+  The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps, the voice command, the time and the trigger that you gave it, and what each parameter asks for, with its default and its choices), and, by asking to edit them (`workflows:editable`), read each step in the words of its tool with the values of its arguments
+  and nothing else of a step. A default, a choice and a value of a step are values of the workflow (one can be the text of a note or an address), and such a page reads them with no window in between: keep nothing secret in one. It could also turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read be deleted,
   that a damaged file be put aside, that the history of the runs be deleted, that a damaged file of the history be put aside, or that what the last run of one workflow changed be put back: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
-  said, and what it puts back is only what Guardian's register holds of that run, never a file or a setting that the page names. It cannot keep a task (the button is the assistant's, and names only the card) or read a step; it can ask for a draft from words that it names, which is kept only after the window shows every step. Every channel of the workflows answers a refused
+  said, and what it puts back is only what Guardian's register holds of that run, never a file or a setting that the page names. It cannot keep a task (the button is the assistant's, and names only the card) or change a step with no yes of yours; it can ask for a draft from words that it names, which is kept only after the window shows every step. Every channel of the workflows answers a refused
   payload and a failure with one fixed sentence, never the validator's line or the message of the failure. What is limited: the files (`%APPDATA%\Beekeeper\workflows\`
   `workflows.json`, up to 100 workflows and 8 MB, and `workflow-history.json`, 200 runs) are plain JSON, validated on load, and are not sealed as the memory is, so a
   note that holds a secret is a secret in a file that anyone who can read your profile can read; a stop ends the run and closes the window, and cannot undo a call that
@@ -298,7 +298,31 @@ architecture is built around "renderers cannot do anything the main process has 
   not come from a file, holds no value that was not in the user's words and takes no value without a default. At its time (the clock of the PC; a time missed by more than two minutes, as by a PC that slept, is
   skipped) a notification names it; nothing is run. A click on it, within the hour, with no stop since that the user made (said or pressed; the Escape that only closes the bar is none), the offers still on and the time
   still as it was, puts the bar in front and opens the same window of the steps as **Run**, with Cancel as the default. An emergency stop (the screen taken back) holds the offers back, across a restart too, until the
-  switch is turned off and on. No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
+  switch is turned off and on (a file of the times that another program holds locked keeps the hold once it lets go). No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
+- **A workflow is handed to Beekeeper to work out only with a yes to the words of the task (LE-04, LE-09).** **Work it out…** (`workflows:adapt`: an id) is offered for a workflow that may be given a time (nothing
+  in it chosen by a model or read from elsewhere, no value without a default, not from a file). The main process writes the task from the kept workflow (its name, what it is for, and each step as its tool says
+  it), shows the whole of it in a native window with Cancel as the default, and on a yes starts it as any task, with the same planner, tools, Guardian questions and Esc. The page never writes the task.
+- **A recording notes only what it says it notes, and keeps nothing without a yes to every step (LE-01, LE-02).** **Record what you do…** asks (`workflows:record`) in a native window, which says what is
+  noted and what is not, with Cancel as the default; nothing is watched before a yes, and workflows off or a private session record nothing. While it watches, the tray icon carries a dot and says so, and a
+  notification said that it began. It notes the names of the programs that are opened (a program that had a window when it began is not noted), and reads the volume, the brightness and whether apps are shown in
+  dark mode at the start and at the end: no key, click, screen, file or title of a window, and nothing is written to the disk. It ends at **Stop and review…**, at **Stop recording what you do** in the tray, at a
+  stop of yours (said or pressed) or after 10 minutes, and is thrown away at **Discard**, when workflows are switched off or when a private session begins. `workflows:reviewRecording` makes the steps of what was
+  noted (an app that starts a program, and the settings that changed) and shows each in a native window; only a yes keeps them, and they run only as any workflow does.
+- **An edit of a workflow is kept only after every step of it is confirmed in a window of Windows (LE-11).** The settings window asks for the steps of one workflow to edit them (`workflows:editable`: an id):
+  each as its tool says it, its values as fields and the questions that it asks at a run. It sends back (`workflows:edit`) the id, the digest of what it read, the name, the purpose, the steps to keep, by where
+  they stand, in their new order, with the values that were changed, and words for new steps: never a tool, a step, a risk or a parameter. The main process rebuilds the workflow from the one that it keeps: a
+  value is taken only for an argument that the step has as a literal, and of the same kind; a step that was changed may do what its tool says of the new values, up to what the tool may do in a workflow; new steps
+  are drafted by a model from the words, as for LE-05. The whole is read as every workflow is, reviewed, and shown in a native window with Cancel as the default, and only a yes keeps it, in its place, when the
+  kept workflow is still the one that was read, the switch is on, no private session is and no stop came meanwhile. Nothing is run.
+- **What happens on the PC may offer a workflow, and only a yes in the window of its steps runs it (LE-08).** The settings window gives a workflow one trigger: the program whose window opens
+  (`workflows:setTrigger`: an id and the name of a file of a program, such as `winword.exe`, or nothing), or a new file in a folder that the user names in a window of Windows (`workflows:chooseFolder`: an id and
+  nothing else; the page never names a folder, and is told only its last part). `workflows:programs` gives the page the names of the programs that have a window, to choose from. Triggers are kept apart from the
+  workflows (`%APPDATA%\Beekeeper\workflow-triggers.json`), so that a file that is brought in cannot give itself one, at most ten, and only for a workflow that may be given a time. Nothing that happened (the name
+  of a file, the title of a window) is given to the workflow, shown or kept: the notice names the workflow and what you chose, and a click on it opens the same window of the steps, under the same rules as the
+  notice of a time. The folder is watched by the file system (nothing is polled), and a file that is not done yet (a download in progress, a lock file of Office, a hidden name) is not counted; the windows are
+  looked at every three seconds only while a trigger names a program; a workflow is offered at most once in ten minutes for its trigger; and nothing is watched with workflows or offers off, in a private session,
+  or after an emergency stop. Whoever can put a file in the folder (a download, a synchronisation, another program) can bring a notice, and no more. A page of the settings that was taken over could give and take
+  away program triggers, open the window of the folders, and read which programs have a window, and send that out as it could any text that it shows.
 - **A workflow goes to a file and comes from one only in windows of Windows in which the user names the file, and a file is never trusted.** `workflows:export` takes
   the id of a workflow and `workflows:import` takes nothing, and both are the settings window's: no page names a path, sends the text of a file or learns where a file is or
   what is in it (the answer is a word of a closed list). The save window and the open window are the operating system's (`dialog.showSaveDialog`, which asks before it
@@ -734,7 +758,8 @@ architecture is built around "renderers cannot do anything the main process has 
   program that the shortcut names still hold, so never stays never. What was asked about is that app: another shortcut or
   packaged app of the same name is not opened in its place. Nothing
   is looked at on a share (a target that begins with two backslashes), nothing on a drive that is mapped to a share (a
-  letter that Windows says is a network drive, which it says without contacting the server, or that it cannot say
+  letter that Windows says is a network drive, or that `subst` made to stand for a share or for a folder of such a drive,
+  both of which it says without contacting the server, or that it cannot say
   anything of), and nothing through a link (a symbolic link or a junction can lead to a share, so looking through one is
   the same as looking at the share): reaching a share would make Windows contact that server, and send what it knows of
   you, before you were asked, so a shortcut whose target is on a share or on a mapped drive, is a link or has a link on
@@ -813,11 +838,14 @@ architecture is built around "renderers cannot do anything the main process has 
   for where its words came from). The audit log says "Read a file of the project", never its name or
   what was searched for. **Changing files is a second switch** (**Let tasks change files of that folder**, off): the Queen may then replace whole lines of a file, or make a new one (`project_edit`,
   `project_create`; the Developer Bee only says what to change). Each change is a `file.write` step, refused in read-only and suggest-only mode, asked in the one native window of the app with every line that is
-  taken out or put in (a page cannot press it), and refused when a line has a character that is not seen, holds a label of a hidden value or is too long to show. It is written only to what a read would give,
-  through the handle that was checked, only when those lines are there exactly once and the file did not change meanwhile; a new file is made only where nothing is. The question says when the file can run as
+  taken out or put in (a page cannot press it), and refused when a line has a character that is not seen, holds a label of a hidden value or is too long to show. Only a file that a read would give, without the
+  read-only attribute, is changed, only when those lines are there exactly once and the file did not change meanwhile. The new content goes to a file of its own beside it, checked to be inside the folder, and
+  is put in place with one call of Windows: over the file with `ReplaceFileW` (which keeps its permissions, attributes and other streams), a new file only where nothing is; the task's stop, read-only mode and
+  the switches are looked at again right before that call, and a change that cannot be made leaves the file as it was (should Windows leave it under another name and it cannot be moved back, the answer says so
+  and what that name is like). A file that Beekeeper keeps for this (`.bk-write-…`, `.bk-old-…`) is never listed, searched or read. The question says when the file can run as
   a program. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
-  A change is written over the file in place, so a failure in the middle of a write can leave it part old and part new.
+  A file that another program saves in the instant between the last look and the call is written over.
 - **A plug-in is a list of addresses, approved in a window of Windows (AG-17).** With **Let tasks use plug-ins** on (Settings > AI, off until you switch it on) a task may call the tools of the plug-ins that you
   approved: no code of a plug-in runs. A `plugin.json` names at most four public https hosts and, for each tool, one address with places for checked, percent-encoded values; anything else, text that reads like
   instructions to a model or hidden characters make it unusable. It is approved in the one native window of the app, which shows all of it, and what is approved is its digest: a file that changes is not used until
@@ -946,8 +974,8 @@ architecture is built around "renderers cannot do anything the main process has 
   read"). The doctor suggests turning off only a program of a small table of consumer programs that the user opens by hand (`src/shared/hive/doctor/startup.ts`: Spotify, Steam, Epic Games
   Launcher, Skype, Zoom, uTorrent, Telegram, Viber), by the program that the entry starts and never by what the entry is called, so a name that an entry gives itself decides nothing; a program
   that is not in the table is counted and never suggested. It does not read the scheduled tasks, the services, the entries that a policy sets or the entries of other accounts, and says so at
-  the end of what it tells. Of the apps from the Microsoft Store it reads only the name of each package and the state of its startup tasks (`HKCU\...\AppModel\SystemAppData`), read only:
-  nothing is changed or offered for them. **It never makes this PC contact another computer to list a Startup folder:** the text of the folder is asked of Windows without verifying it (`Environment.GetFolderPath` with
+  the end of what it tells. Of the apps from the Microsoft Store it reads only the family name of each package and the state of its startup tasks (`HKCU\...\AppModel\SystemAppData`), read only:
+  nothing is changed or offered for them, and only the exact family name of a publisher's own package is taken for one of the programs of the table, since any key of the account can be named. **It never makes this PC contact another computer to list a Startup folder:** the text of the folder is asked of Windows without verifying it (`Environment.GetFolderPath` with
   `DoNotVerify`: by default it looks for the folder, which for one that is redirected to a share is a call to the server), and the folder is listed only when it is written in full with a drive letter, is on the drive that
   Windows is on (a drive of another letter may be a share, and asking a drive what it is can ask the server) and has no link in its path (a symbolic link may lead to a share). The parts of the path are asked about one by
   one from the drive down and never below a link; a folder that does not pass is not listed and is told as `declined` ("it is kept on another computer or drive, or reached through a link, so it was not looked at"),
@@ -1036,8 +1064,10 @@ architecture is built around "renderers cannot do anything the main process has 
   notice just made.
 - **The history of how busy the PC is holds numbers only, and is read only for a task that may be told (DO-11).** With "Keep a history of how busy this PC is" on (off by default), the same look once a minute is added to
   a ten-minute bucket of means and counts (`doctor-trends`, the sealed store of the memory; no program, file or name; 7 days unless the settings file says otherwise). It is made and read only while the switch is on, no
-  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off removes the folder, also at the next start when it could not be removed. What is older than it is kept is taken
-  out of the file at the start, every hour and when a private session ends, also while no look is made; a file that cannot be opened is removed when the history begins again, never put aside (the same for the other
+  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off empties the history and removes the folder. While a removal is under way or has failed (a mark beside the
+  folder keeps that across a restart; a mark that cannot be taken away counts as a failure) nothing of the history is read or added to; the Doctor page says so and offers to try again, as does every hour and every
+  start. What is older than it is kept is taken out of the file at the start and every
+  hour, in a private session too (taking out is all that is done then), also while no look is made; a file that cannot be opened is removed when the history begins again, never put aside (the same for the other
   folders of the doctor). A check asks for the privacy of the
   task before the file is read, and the findings it makes are fixed words around those numbers.
 - **The check of the background looks and does nothing (DO-07).** `check_background` (the Queen's alone, the same `system.inspect` question as the other looks) reads the programs as `check_pc` does and, with
@@ -1513,12 +1543,17 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Everyday tools (HiveTools): pasting what was copied into another app (TO-18).** It is off until you turn it on (Settings > Tools > Paste into other apps). It is a command of the bar only, for no model or task,
   and the words have to name the clipboard or an item of the history's list, and an app. The app is found by the name of its program (or a known name of it, "word" for winword.exe), never by the title of a window,
   and the frontmost of its windows is taken; a minimized or missing one is said so. Nothing is pasted into a terminal (by its program or by its window class, whatever runs in it), a remote desktop or a virtual
-  machine, File Explorer, the Start menu or a launcher, a password manager or another program that Guardian never touches, a window of Beekeeper, a window whose program or class cannot be told, or a program that
-  runs as administrator (Windows would drop the keys); an editor with a terminal inside takes one line at most. Guardian's rules for apps, read-only mode and its sign-in and payment warnings are asked as for a
+  machine, File Explorer, the Start menu or a launcher, a password manager or another program that Guardian never touches, a window of Beekeeper, a window whose program or class cannot be told, or, while Beekeeper
+  does not run as administrator, a program that does (or one that will not say): Windows would drop the keys, and a Beekeeper that you run as administrator can paste into such a window. An editor with a terminal
+  inside takes one line at most. Guardian's rules for apps, read-only mode and its sign-in and payment warnings are asked as for a
   step of a task (`pasteRules`), but not the clipboard permission of the tasks: you asked for this one. The copy is read through the same gate as rewriting it (TO-05). **Nothing happens before the yes** to a
   card that shows the window, how much and how it begins; at the yes the window (its process, program and title), the rules, the switch, read-only mode and the copy (the clipboard's change number, or the item)
   are looked at again, and the keys are sent only while that window is in front and the clipboard holds what was shown. Your clipboard is not written again (Ctrl+V pastes what is there); an item of the history is
-  put on the clipboard and left there. The audit log gets the program and the number of characters before anything is done (nothing is pasted when it cannot be written), never the text. **What it does not cover:**
+  put on the clipboard and left there. The audit log gets the program and the number of characters before anything is done (nothing is pasted when it cannot be written), never the text. **Taking a selection** ("copy
+  the selected text from Chrome into Notepad", or "the selected text into …" for the window that was in front when the bar was opened, noted only while the switch is on) is one more step before the question: the
+  source window is brought to the front and Ctrl+C is pressed there, only while it is still in front with the title that the rules were asked about, and the copy is taken only when it is that program's and the
+  same gate lets it be read. No Ctrl+C is pressed in a terminal or an editor with a terminal inside (it stops what runs), a remote desktop, a password manager or another program left alone. The copy stays on
+  your clipboard, and the log says which program it was copied from. **What it does not cover:**
   Beekeeper cannot see where the cursor is, so a paste can go to a browser's address bar (its suggestions get the text) or a chat box, and it cannot tell that a paste landed ("I pressed Ctrl+V"). Not yet seen on
   Windows.
 - **Everyday tools (HiveTools): arranging windows.** It is off until you turn it on (Settings > Tools > Arrange my windows), and the switch is read again by the one service that the bar ends in

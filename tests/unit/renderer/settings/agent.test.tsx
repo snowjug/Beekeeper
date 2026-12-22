@@ -520,10 +520,11 @@ describe('Let tasks use plug-ins', () => {
     plugins: PluginRow[],
     approval: PluginApproval = { state: 'approved' },
     after: PluginRow[] = plugins,
+    configure: (view: View) => void = ON,
   ) {
     let listed = plugins;
     const h = await startController({
-      view: makeView(ON),
+      view: makeView(configure),
       handlers: {
         'plugins:list': () => ({ folder: 'C:\\Users\\Ana\\plugins', plugins: listed }),
         'plugins:approve': () => {
@@ -586,6 +587,49 @@ describe('Let tasks use plug-ins', () => {
 
     await user.click(within(card()).getByRole('button', { name: 'Open folder' }));
     await waitFor(() => expect(h.inputsOf('plugins:openFolder')).toEqual([undefined]));
+    h.stop();
+  });
+
+  // c-cor 144116 F2, c-ui 145934 F1: the planning hint took the place of the refusal, which was far above the row that it was about.
+  it('says why beside the plug-in that was refused, announced, also while tasks are not planned', async () => {
+    const user = userEvent.setup();
+    const h = await withFolder(
+      [weather('new')],
+      { state: 'refused', message: 'Another window is open.' },
+      [weather('new')],
+      withAi({ llmProviders: [OLLAMA], agentEnabled: false, agentPlugins: true }),
+    );
+
+    await user.click(await within(card()).findByRole('button', { name: 'Approve Weather' }));
+
+    const said = await within(card()).findByText('Another window is open.');
+    expect(said.closest('[role="status"]')).not.toBeNull();
+    const row = within(card()).getByText('Weather (weather)');
+    expect(row.compareDocumentPosition(said) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
+    h.stop();
+  });
+
+  // c-wire 145740 F1: switching them off was answered before it was on the disk, and nothing was said when it did not get there.
+  it('says next to the switch that switching them off did not reach the disk', async () => {
+    const user = userEvent.setup();
+    const h = await startController({
+      view: makeView(ON),
+      handlers: {
+        'plugins:list': () => ({ folder: 'C:\\Users\\Ana\\plugins', plugins: [] }),
+        'settings:update': () => {
+          throw new Error(
+            "Error invoking remote method 'settings:update': Error: Beekeeper could not save that setting to your disk.",
+          );
+        },
+      },
+    });
+    renderWithController(<AiSection />, h.controller);
+
+    await user.click(within(card()).getByRole('switch', { name: 'Let tasks use plug-ins' }));
+
+    expect(await within(card()).findByRole('alert')).toHaveTextContent(
+      'Beekeeper could not save that setting to your disk.',
+    );
     h.stop();
   });
 

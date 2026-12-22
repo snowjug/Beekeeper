@@ -66,6 +66,12 @@ function taken(text: string): { query: string; score: number } | null {
   return null;
 }
 
+/** A part from its first word of looking on: "maybe search my pc for x" says what to look for from "search". */
+const fromVerb = (part: string): string => {
+  const at = maskQuotes(part).search(/\b(?:search|look|lookup|find|locate)\b/);
+  return at > 0 ? part.slice(at) : part;
+};
+
 /** A search of this PC whose words say what none of the patterns do: it is answered here, and never falls through to what sends words out. */
 const UNCLEAR = { slots: { query: '', unclear: true as const }, score: 0.55 };
 
@@ -86,7 +92,7 @@ function lookedFor(text: string): {
   }
   // More after the search that no verb of a second step says ("... and show it to me"), or a search that comes later ("open notepad then search my pc for ..."): the first part that says what to look for.
   for (const part of [...clausesOf(text).slice(0, -1), ...partsOf(text)]) {
-    const found = taken(part);
+    const found = taken(part) ?? taken(fromVerb(part));
     if (found !== null && found.query !== '') {
       return { slots: { query: found.query, rest: true }, score: 0.89 };
     }

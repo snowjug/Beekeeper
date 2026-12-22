@@ -1,12 +1,16 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  BARGE_MONITOR_DEFAULTS,
   BargeMonitor,
   switchable,
   type BargeDetectorLike,
   type BargeVerdict,
   type ReferenceTap,
 } from '@renderer/assistant/voice/bargeMonitor';
+import { PlayedReference } from '@renderer/assistant/voice/playedReference';
+import { BargeDetector, ReferenceRing } from '@renderer/lib/voice/barge';
 import type { MicSession } from '@renderer/lib/voice/mic';
+import { RATE, scenario } from '../../support/bargeFixtures';
 
 const FRAME_MS = 100;
 const DELAY_MS = 60;
@@ -367,10 +371,54 @@ describe('the monitor of a voice over an answer, while the application plays a s
   });
 });
 
+describe('a frame that waited for a busy page', () => {
+  it('is judged against what was played when it was heard, and held back when a sound of the page was in the room then', () => {
+    const { monitor, slices, given, clock } = setup(['quiet']);
+    monitor.feed(frame(0.1), 300);
+    expect(slices).toEqual([{ from: clock.now - 300 - FRAME_MS - DELAY_MS, length: FRAME_MS }]);
+    monitor.holdUntil(clock.now - 100);
+    monitor.feed(frame(0.1), 200);
+    expect(given).toHaveLength(1);
+    monitor.feed(frame(0.1));
+    expect(given).toHaveLength(2);
+  });
+
+  // c-adv 144719 F3: an echo that is delivered late is no voice.
+  it('does not take the echo of the answer for a voice after the page stood still for most of a second', () => {
+    const cutsAfter = (stallMs: number): number[] => {
+      const sound = scenario(7, { seconds: 6, phrasing: 'run', gain: 0.5, delayMs: 80 });
+      const played = new PlayedReference(new ReferenceRing());
+      played.add(sound.reference, RATE, 0, 1);
+      let now = 0;
+      let index = 0;
+      const cuts: number[] = [];
+      const monitor = new BargeMonitor({
+        ...BARGE_MONITOR_DEFAULTS,
+        detector: new BargeDetector(),
+        ring: played,
+        now: () => now,
+        onCut: () => cuts.push(index),
+        onLost: () => {
+          throw new Error('the monitor gave up');
+        },
+      });
+      for (index = 0; index < sound.mic.length / 1600; index += 1) {
+        const heard = (index + 1) * FRAME_MS;
+        now = heard >= 2100 && heard <= 2100 + stallMs ? 2100 + stallMs : heard;
+        monitor.feed(sound.mic.subarray(index * 1600, (index + 1) * 1600), now - heard);
+      }
+      return cuts;
+    };
+    expect(cutsAfter(0)).toEqual([]);
+    expect(cutsAfter(800)).toEqual([]);
+  });
+});
+
 describe('a microphone that has one place for what it hears', () => {
   /** A microphone like the real one: it keeps every listener that it is given, and has no way to forget one. */
   function keepingMic() {
-    const listeners: Array<(samples: Float32Array, sampleRate: number) => void> = [];
+    const listeners: Array<(samples: Float32Array, sampleRate: number, ageMs?: number) => void> =
+      [];
     const stop = vi.fn<() => void>();
     const mic: MicSession = {
       sampleRate: 16_000,
@@ -380,8 +428,8 @@ describe('a microphone that has one place for what it hears', () => {
       },
       stop,
     };
-    const hear = (samples: Float32Array): void => {
-      for (const listener of listeners) listener(samples, 16_000);
+    const hear = (samples: Float32Array, ageMs?: number): void => {
+      for (const listener of listeners) listener(samples, 16_000, ageMs);
     };
     return { mic, listeners, hear, stop };
   }
@@ -395,13 +443,15 @@ describe('a microphone that has one place for what it hears', () => {
     routed.onSamples(judge);
     hear(frame(0.1));
     routed.onSamples(capture);
-    hear(frame(0.2));
+    hear(frame(0.2), 250);
 
     expect(listeners).toHaveLength(1);
     expect(judge).toHaveBeenCalledTimes(1);
     expect(capture).toHaveBeenCalledTimes(1);
     expect(capture.mock.calls[0]?.[0]).toEqual(frame(0.2));
     expect(capture.mock.calls[0]?.[1]).toBe(16_000);
+    // How long ago it was heard goes on with it.
+    expect(capture.mock.calls[0]?.[2]).toBe(250);
   });
 
   it('hears nothing for nobody before a place is set, and tells the rate, the level and the stop of the microphone as they are', () => {

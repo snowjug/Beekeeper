@@ -177,6 +177,8 @@ export function fillUrl(tool: PluginTool, args: Readonly<Record<string, unknown>
       return refuse(`"${name}" is a text of 1 to ${param.maxLength} characters.`);
     }
     const text = String(value);
+    // Half of a pair of a character is no text that an address can carry (encoding it would throw).
+    if (/\p{Surrogate}/u.test(text)) return refuse(`"${name}" is not a text that can be sent.`);
     if (/^\.+$/.test(text)) return refuse(`"${name}" cannot be only dots.`);
     values.set(name, encodeURIComponent(text));
   }

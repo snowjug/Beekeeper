@@ -6,15 +6,25 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { Card, ConversationTurn, TextCard } from '@shared/cards';
+import { DEFAULT_SETTINGS } from '@shared/settings';
+import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
 import { clipboardWritingCommand } from '@main/commands/tools/clipboardWriting';
-import type { ConfirmRequest } from '@main/commands/types';
+import type { CommandServices, ConfirmRequest } from '@main/commands/types';
 import type {
   ClipboardWriting,
   PreparedWriting,
   Written,
 } from '@main/hive/tools/clipboard/writing';
-import { createFakeServices, matchOf, parseContext, runContext, turn } from '../helpers';
+import { createConfirmationService } from '@main/services/confirmation';
+import {
+  createFakeLogger,
+  createFakeServices,
+  matchOf,
+  parseContext,
+  runContext,
+  turn,
+} from '../helpers';
 
 const engine = createCommandEngine({ modules: allCommands });
 const idFor = (text: string, turns: readonly ConversationTurn[] = []): string | null =>
@@ -87,7 +97,40 @@ function world(options: { local?: boolean } = {}) {
     (services.confirm.request as unknown as { mock: { calls: ConfirmRequest[][] } }).mock.calls.map(
       ([request]) => request as ConfirmRequest,
     );
-  return { ran, run, asked };
+  return { ran, run, asked, services };
+}
+
+/** The assistant as `app.ts` makes it, over these services: what its commands answer is what "copy that" asks it for. */
+function assistantOver(services: CommandServices): AssistantService {
+  let id = 0;
+  return new AssistantService({
+    engine: createCommandEngine({ modules: allCommands }),
+    getServices: () => services,
+    getSettings: () => DEFAULT_SETTINGS,
+    logger: createFakeLogger(),
+    streamer: null,
+    emitStream: () => undefined,
+    newId: () => `id-${(id += 1)}`,
+  });
+}
+
+/** A rewrite by a model in the cloud that has been asked for and waits for the yes, with the confirmations wired to the assistant as `app.ts` wires them. */
+async function cloudAsked() {
+  const w = world({ local: false });
+  let assistant: AssistantService | null = null;
+  const confirmations = createConfirmationService({
+    onSettled: (event) => {
+      if (event.status === 'executed' && event.card !== undefined) {
+        assistant?.noteSettled(event.confirmId, event.card);
+      }
+    },
+  });
+  const made = assistantOver({ ...w.services, confirm: confirmations });
+  assistant = made;
+  w.services.ui.getLastAnswerText.mockImplementation(() => made.getLastAnswerText());
+  const [card] = (await made.submit('proofread my clipboard', 'text')).cards;
+  if (card?.kind !== 'confirm') throw new Error('not asked');
+  return { w, assistant: made, yes: () => confirmations.confirm(card.confirmId) };
 }
 
 const textCard = (card: Card | undefined): TextCard => {
@@ -160,6 +203,48 @@ describe('the words that the checklist of TO-05 says to type', () => {
       const bareItem = /\bitem\b/.test(span) && !span.includes('clipboard');
       expect(idFor(span, bareItem ? LIST : []), span).toBe('clipboard-writing');
     }
+  });
+});
+
+describe('the answer of a rewrite once its card is gone', () => {
+  it('is what "copy that" copies until its request is deleted or the conversation is forgotten, as PRIVACY says', async () => {
+    const assistant = assistantOver(world().services);
+    await assistant.submit('translate my clipboard into Hindi', 'text');
+    expect(assistant.getLastAnswerText()).toContain('बैठक');
+    // The fake history gives the row of a request this id.
+    expect(assistant.forgetHistory(['history-1'])).toBe(1);
+    expect(assistant.getLastAnswerText()).toBeNull();
+
+    await assistant.submit('translate my clipboard into Hindi', 'text');
+    assistant.forgetConversation();
+    expect(assistant.getLastAnswerText()).toBeNull();
+  });
+});
+
+describe('"copy that" after a model in the cloud answered (c-wire 165355 F1)', () => {
+  it('copies the answer that came after the yes', async () => {
+    const { w, assistant, yes } = await cloudAsked();
+    expect(assistant.getLastAnswerText()).toBeNull();
+    await yes();
+    await assistant.submit('copy that', 'voice');
+    expect(w.services.ui.copyToClipboard).toHaveBeenCalledWith('बैठक **शुक्रवार** को है।\nधन्यवाद');
+  });
+
+  it('does not take an answer of a request after which another was said, or that was deleted or forgotten since', async () => {
+    const later = await cloudAsked();
+    await later.assistant.submit('calculate 6 * 7', 'text');
+    await later.yes();
+    expect(later.assistant.getLastAnswerText()).toContain('42');
+
+    const deleted = await cloudAsked();
+    deleted.assistant.forgetHistory(['history-1']);
+    await deleted.yes();
+    expect(deleted.assistant.getLastAnswerText()).toBeNull();
+
+    const forgotten = await cloudAsked();
+    forgotten.assistant.forgetConversation();
+    await forgotten.yes();
+    expect(forgotten.assistant.getLastAnswerText()).toBeNull();
   });
 });
 

@@ -128,7 +128,7 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
     monitorLost = false;
   };
 
-  const overAnswer = (samples: Float32Array): void => {
+  const overAnswer = (samples: Float32Array, ageMs: number): void => {
     if (gateOpen) {
       send(samples);
       return;
@@ -150,7 +150,7 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
           monitorLost = true;
         },
       });
-      monitor.feed(samples);
+      monitor.feed(samples, ageMs);
     }
     if (!gateOpen) send(new Float32Array(samples.length));
   };
@@ -174,16 +174,17 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
     send(samples);
   };
 
-  const onFrame = (samples: Float32Array): void => {
+  const onFrame = (samples: Float32Array, ageMs = 0): void => {
     if (state !== 'on') return;
     const level = rmsOf(samples);
     handlers.onLevel(Math.min(1, level * 4));
     const playing = player !== null && player.audibleUntil() > deps.now();
     setSpeaking(playing);
-    if (player !== null && player.audibleUntil() + ECHO_TAIL_MS > deps.now()) {
+    // A frame that waited for a busy page is judged by what sounded when it was heard.
+    if (player !== null && player.audibleUntil() + ECHO_TAIL_MS > deps.now() - ageMs) {
       heard = false;
       quietRoom.reset();
-      overAnswer(samples);
+      overAnswer(samples, ageMs);
     } else {
       inTheQuiet(samples, level);
     }
@@ -323,7 +324,7 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
       mic = opened;
       state = 'on';
       quietly(bridge.invoke('voice:micActive', { active: true }));
-      opened.onSamples((samples) => onFrame(samples));
+      opened.onSamples((samples, _rate, ageMs) => onFrame(samples, ageMs));
       handlers.onState('on', result.host);
       return { ok: true };
     },

@@ -31,6 +31,8 @@ const MOST_FILES = 5;
 const APP_SCORE = 0.75;
 /** The most that apps, and files, are waited for. */
 export const PALETTE_SLOW_MS = 1_500;
+/** How long the full list of apps is waited for before the palette answers with what is listed by now. */
+const APPS_SOON_MS = 300;
 /** The most that opening a file or showing it may take. */
 const OPEN_MS = 10_000;
 
@@ -62,6 +64,8 @@ export interface Palette {
   hide(): void;
   /** A stop, a change of the settings or the end of a private session: as `hide`, and what is being opened is not. Returns how many opens that ended. */
   end(): number;
+  /** Whether a file that was picked is still being opened: a stop ends it, so "forget that" is that stop and not a question for the memory. */
+  opening(): boolean;
 }
 
 /** The words of a text, as they are matched: lower case, by letters and digits. */
@@ -161,23 +165,35 @@ export function createPalette(deps: PaletteDeps): Palette {
     return found;
   };
 
-  const apps = async (words: readonly string[]): Promise<PaletteItem[]> => {
+  /**
+   * The apps of the words. When the full list takes long (the packaged apps are still being listed), what is listed by now is given, and `early` says so.
+   */
+  const apps = async (
+    words: readonly string[],
+  ): Promise<{ items: PaletteItem[]; early: boolean }> => {
+    const query = words.join(' ');
     try {
-      const found = await within(deps.apps.findApps(words.join(' '), MOST_APPS), timeoutMs);
-      if (found === 'slow') return [];
-      return found
+      let found = await within(deps.apps.findApps(query, MOST_APPS), APPS_SOON_MS);
+      const early = found === 'slow';
+      if (early) {
+        const listed = deps.apps.findApps(query, MOST_APPS, { indexedOnly: true });
+        found = await within(listed, timeoutMs);
+      }
+      if (found === 'slow') return { items: [], early };
+      const items = found
         .filter((match) => match.score >= APP_SCORE || beginsAll(words, match.app.name))
         .slice(0, MOST_APPS)
         .flatMap((match): PaletteItem[] => {
           const name = match.app.name;
           const text = `open ${name.toLowerCase()}`;
           const read = deps.routes(text);
-          const query = (read?.slots as { query?: string } | undefined)?.query;
-          if (read?.commandId !== 'open-app' || query !== name.toLowerCase()) return [];
+          const meant = (read?.slots as { query?: string } | undefined)?.query;
+          if (read?.commandId !== 'open-app' || meant !== name.toLowerCase()) return [];
           return [{ id: `app:${name}`, kind: 'app', title: shownText(name, 60), text }];
         });
+      return { items, early };
     } catch {
-      return [];
+      return { items: [], early: false };
     }
   };
 
@@ -244,7 +260,10 @@ export function createPalette(deps: PaletteDeps): Palette {
     // A newer ask, or the end of the bar, has taken its place; and a switch may have been turned off meanwhile.
     if (turn !== newest || !deps.settings().tools.palette) return { items: [] };
     refs = found.refs;
-    return { items: [...named, ...found.items] };
+    return {
+      items: [...named.items, ...found.items],
+      ...(named.early ? { again: true as const } : {}),
+    };
   };
 
   return {
@@ -255,6 +274,8 @@ export function createPalette(deps: PaletteDeps): Palette {
       if (words.length === 0) return { items: [] };
       if (part === 'slow') return slow(asked, words);
       const name = namedIn(words);
+      if (part === 'apps')
+        return { items: paletteSlowTakes(asked) ? (await apps(name)).items : [] };
       return { items: [...commands(words), ...pages(name), ...workspaces(name)] };
     },
 
@@ -286,6 +307,8 @@ export function createPalette(deps: PaletteDeps): Palette {
     },
 
     hide,
+
+    opening: () => opening.size > 0,
 
     end() {
       hide();
