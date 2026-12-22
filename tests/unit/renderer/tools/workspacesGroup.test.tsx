@@ -12,6 +12,7 @@ import { ToolsSection } from '@renderer/tools/ToolsSection';
 import { useToastStore } from '@renderer/components/Toast';
 import {
   clearToasts,
+  gate,
   renderWithController,
   startController,
   toastTitles,
@@ -19,6 +20,7 @@ import {
 } from '../settings/support';
 
 const ID = '00000000-0000-4000-8000-000000000001';
+const SECOND_ID = '00000000-0000-4000-8000-000000000002';
 const writing: Workspace = {
   id: ID,
   name: 'Writing',
@@ -325,6 +327,104 @@ describe('Settings > Tools > Workspaces', () => {
       within(alert).getByText('There is a workspace with that name already.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Item 1' })).toHaveValue('word');
+
+    // The editor is given back to the person: it can be written in again and be saved again.
+    const name = screen.getByRole('textbox', { name: 'Workspace name' });
+    expect(name).not.toHaveAttribute('readonly');
+    await user.type(name, ' desk');
+    expect(name).toHaveValue('Writing desk');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    expect(h.inputsOf('workspaces:save')).toHaveLength(2);
+    h.stop();
+  });
+
+  it('does not take what is typed while the workspace is being kept, so that nothing that was typed is thrown away when the answer comes', async () => {
+    const user = userEvent.setup();
+    const answer = gate();
+    const { h } = await mount({
+      handlers: {
+        'workspaces:save': async (input): Promise<WorkspaceSaveResult> => {
+          await answer.promise;
+          const sent = input as { name: string; items: Workspace['items'] };
+          const workspace: Workspace = { id: SECOND_ID, name: sent.name, items: sent.items };
+          return { ok: true, workspace, replaced: false, onDisk: true };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'New workspace' }));
+    const name = screen.getByRole('textbox', { name: 'Workspace name' });
+    await user.type(name, 'Reading');
+    await user.type(screen.getByRole('textbox', { name: 'Item 1' }), 'kindle');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    await waitFor(() => expect(h.inputsOf('workspaces:save')).toHaveLength(1));
+
+    // Typing is refused while the answer is awaited: what the editor shows is what is kept.
+    await user.type(name, ' more');
+    expect(name).toHaveValue('Reading');
+    expect(name).toHaveAttribute('readonly');
+
+    answer.open();
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Workspace name' })).not.toBeInTheDocument(),
+    );
+    expect(h.inputsOf('workspaces:save')).toEqual([
+      { name: 'Reading', items: [{ kind: 'app', app: 'kindle' }] },
+    ]);
+    expect(toastTitles()).toEqual(['Kept the Reading workspace']);
+    h.stop();
+  });
+
+  it('holds every control of the editor still while the workspace is being kept, and asks only once', async () => {
+    const user = userEvent.setup();
+    const answer = gate();
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': listing([writing]),
+        'workspaces:save': async (input): Promise<WorkspaceSaveResult> => {
+          await answer.promise;
+          const sent = input as { name: string; items: Workspace['items'] };
+          const workspace: Workspace = { id: SECOND_ID, name: sent.name, items: sent.items };
+          return { ok: true, workspace, replaced: false, onDisk: true };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'New workspace' }));
+    await user.type(screen.getByRole('textbox', { name: 'Workspace name' }), 'Reading');
+    await user.type(screen.getByRole('textbox', { name: 'Item 1' }), 'kindle');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    const saving = await screen.findByRole('button', { name: 'Saving...' });
+    expect(saving).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('form', { name: 'New workspace' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+
+    const item = screen.getByRole('textbox', { name: 'Item 1' });
+    await user.type(item, ' more');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Item 1 place' }), 'right');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Item 1 kind' }), 'url');
+    await user.click(screen.getByRole('button', { name: 'Add an item' }));
+    await user.click(screen.getByRole('button', { name: 'Remove item 1' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Another workspace cannot be opened over the one that is being kept either.
+    await user.click(screen.getByRole('button', { name: 'Change the Writing workspace' }));
+    expect(item).toHaveAttribute('readonly');
+    expect(item).toHaveValue('kindle');
+    expect(screen.getByRole('combobox', { name: 'Item 1 place' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Item 1 kind' })).toHaveValue('app');
+    expect(screen.getAllByRole('textbox', { name: /^Item \d$/ })).toHaveLength(1);
+    expect(screen.getByRole('textbox', { name: 'Workspace name' })).toHaveValue('Reading');
+
+    // Enter in the field and a press of the button that says that it is saving ask nothing more.
+    await user.type(screen.getByRole('textbox', { name: 'Workspace name' }), '{Enter}');
+    await user.click(saving);
+    expect(h.inputsOf('workspaces:save')).toHaveLength(1);
+
+    answer.open();
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Workspace name' })).not.toBeInTheDocument(),
+    );
+    expect(h.inputsOf('workspaces:save')).toHaveLength(1);
     h.stop();
   });
 

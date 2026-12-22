@@ -179,6 +179,8 @@ function Editor({
       }
     >
       <form
+        aria-label={draft.id === undefined ? 'New workspace' : 'Change the workspace'}
+        aria-busy={busy}
         className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
@@ -193,6 +195,7 @@ function Editor({
           aria-invalid={nameRefused}
           placeholder="Name, e.g. Writing"
           value={draft.name}
+          readOnly={busy}
           maxLength={MAX_NAME}
           spellCheck={false}
           autoComplete="off"
@@ -214,6 +217,7 @@ function Editor({
                 label={`Item ${number} kind`}
                 value={one.kind}
                 options={KINDS}
+                readOnly={busy}
                 onChange={(value) => setItem(one.key, { kind: value as Kind, value: '', slot: '' })}
               />
               <input
@@ -221,6 +225,7 @@ function Editor({
                 aria-label={`Item ${number}`}
                 placeholder={HINTS[one.kind]}
                 value={one.value}
+                readOnly={busy}
                 maxLength={MAX_VALUE[one.kind]}
                 spellCheck={false}
                 autoComplete="off"
@@ -232,6 +237,7 @@ function Editor({
                   label={`Item ${number} place`}
                   value={one.slot}
                   options={SLOT_OPTIONS}
+                  readOnly={busy}
                   onChange={(value) => setItem(one.key, { slot: value as Snap | '' })}
                 />
               ) : null}
@@ -239,6 +245,7 @@ function Editor({
                 icon="trash-can"
                 size="sm"
                 label={`Remove item ${number}`}
+                disabled={busy}
                 onClick={() =>
                   onChange({ ...draft, items: draft.items.filter((it) => it.key !== one.key) })
                 }
@@ -252,15 +259,15 @@ function Editor({
             size="sm"
             variant="secondary"
             icon="plus"
-            disabled={draft.items.length >= MAX_ITEMS}
+            disabled={busy || draft.items.length >= MAX_ITEMS}
             onClick={() => onChange({ ...draft, items: [...draft.items, blankItem()] })}
           >
             Add an item
           </Button>
-          <Button type="submit" size="sm" variant="primary" disabled={busy}>
-            Save workspace
+          <Button type="submit" size="sm" variant="primary" aria-disabled={busy ? true : undefined}>
+            {busy ? 'Saving...' : 'Save workspace'}
           </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
             Cancel
           </Button>
         </div>
@@ -290,7 +297,7 @@ export function WorkspacesGroup() {
   useEffect(reload, [reload]);
 
   const save = async (): Promise<void> => {
-    if (draft === null) return;
+    if (draft === null || busy) return;
     const name = draft.name.trim();
     if (name === '') {
       setProblem('Give the workspace a name.');
@@ -417,6 +424,7 @@ export function WorkspacesGroup() {
                 size="sm"
                 variant="secondary"
                 aria-label={`Change the ${workspace.name} workspace`}
+                disabled={busy}
                 onClick={() => {
                   setProblem(null);
                   setDraft(draftOf(workspace));
