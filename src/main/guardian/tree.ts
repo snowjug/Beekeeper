@@ -94,9 +94,29 @@ export class TaskTree {
   /** The effects that the user said no to, and the task that was told no. */
   private readonly declined = new Map<string, string>();
   private readonly turns = new Turns();
+  private readonly words: string[] = [];
+  private replay = false;
 
   /** The id of the task that the request began with. */
   constructor(readonly rootId: string) {}
+
+  /** What the user said to the request: the request first, then what they changed or answered while it ran. Never a note that a model wrote. */
+  get said(): readonly string[] {
+    return this.words;
+  }
+
+  hear(text: string): void {
+    this.words.push(text);
+  }
+
+  /** The request runs a workflow that the user approved as a whole: it has no words of theirs to hold a tool to. */
+  markReplay(): void {
+    this.replay = true;
+  }
+
+  get isReplay(): boolean {
+    return this.replay;
+  }
 
   /** Something that was read, or given, makes every change of the request ask. It stays so. */
   get tainted(): boolean {

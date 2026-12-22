@@ -302,6 +302,14 @@ function eventsTroubleOf(flat: string): boolean {
 }
 
 /**
+ * Whether the request is about the connection of this PC (the internet, the Wi-Fi or the network said to be slow, down or dropping, or asked about): what the internet checks are for.
+ */
+export function wantsNetwork(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && networkTroubleOf(asked.flat);
+}
+
+/**
  * Whether the request is about what starts with Windows or about a PC that takes long to start: what the check of the startup entries is for (DO-08). A request about another device (a
  * phone that is slow to start) is not.
  */
