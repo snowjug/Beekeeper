@@ -1,11 +1,12 @@
 /**
  * The bytes of a document that a search found, read as carefully as anything that is handed to a model: only a plain file that is in sight and on this PC, with one name, in one of the
- * user's folders with no link on the way, and no file of secrets; opened, held against what was found, and read through what was opened.
+ * user's folders with no link below it, and no file of secrets; opened, held against what was found, and read through what was opened. The folder of the user may itself be reached through
+ * a link (a moved folder): where it really is has to be on this PC and no protected place, and is asked before anything through it is.
  */
 import { win32 } from 'node:path';
 import { isSecretName } from '@shared/hive/developer/paths';
 import type { Facts, ProjectDisk } from '../../../developer/disk';
-import { inside, samePath } from '../changes/guard';
+import { inside, isProtected, samePath } from '../changes/guard';
 
 export type ReadRefusal =
   | 'gone'
@@ -30,6 +31,11 @@ export interface ReadDeps {
   roots: () => readonly string[];
   protectedPaths: () => readonly string[];
   isLocal: (path: string) => Promise<boolean>;
+  /**
+   * Where a path really is; null when it cannot be told, or when a link on the way leads to another PC, which is then not followed (a look through a junction to a share would already sign
+   * in to it).
+   */
+  resolve: (path: string) => Promise<string | null>;
 }
 
 export interface ReadLimits {
@@ -60,6 +66,14 @@ export async function readDocument(
   if (deps.protectedPaths().some((place) => inside(place, path))) return refused('outside');
   try {
     if (!(await deps.isLocal(root))) return refused('outside');
+    const rootReal = await deps.resolve(root);
+    if (rootReal === null || !(await deps.isLocal(rootReal))) return refused('outside');
+    const expected = win32.join(rootReal, win32.relative(root, path));
+    if (await isProtected({ realpath: deps.resolve }, deps, expected)) return refused('outside');
+    // Nothing on the way from the folder of the user to the file is a link: asked before anything on the way is looked at.
+    const folder = await deps.resolve(win32.dirname(path));
+    if (folder === null) return refused('gone');
+    if (!samePath(folder, win32.dirname(expected))) return refused('linked');
     const found = await deps.disk.facts(path);
     if (found === null) return refused('gone');
     if (found.kind === 'link') return refused('linked');
@@ -69,8 +83,6 @@ export async function readDocument(
     if (found.placeholder) return refused('cloud');
     if (found.id === '') return refused('unreadable');
     if (found.size > limits.maxBytes && !limits.partial) return refused('too-large');
-    // Where it really is is where it says it is: nothing on the way from the user's folder to it is a link.
-    const expected = win32.join(await deps.disk.realpath(root), win32.relative(root, path));
     if (!samePath(await deps.disk.realpath(path), expected)) return refused('linked');
     if (signal.aborted) return refused('stopped');
 

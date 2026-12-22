@@ -1225,6 +1225,8 @@ export function bootstrap(mainDir: string): AppContext {
       disk: createNodeProjectDisk(createLazyFileFlagsPort()),
       protectedPaths: () => protectedRoots,
       isLocal: (path) => fileOps.isLocal(path),
+      // Where a path really is, without following a link to another PC.
+      resolve: (path) => fileOps.realpath(path),
       models: createSummaryModels({ chat }),
       isPrivate: () => privateSession.isOn(),
       nonce: () => randomBytes(8).toString('hex'),

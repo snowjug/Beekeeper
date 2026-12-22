@@ -1383,7 +1383,8 @@ architecture is built around "renderers cannot do anything the main process has 
   not cover:** a file may be swapped for another in the few milliseconds between the last look and the call (it then goes to the bin, from which it can be restored); that Windows never deletes for good what `trashItem` is given has
   not been seen on Windows and is a manual check.
 - **Everyday tools (HiveTools): summarizing a document.** It is off until you turn on its own switch (Settings > Tools > Summarize documents), since it reads what a file says. It is for the one document that the words of the bar name
-  (`src/main/hive/tools/files/summaries/`): a plain file with one name, in one of the four folders and on a drive of this PC, with no link on the way, not hidden, not cloud-only and not a file of secrets by its name; it is opened,
+  (`src/main/hive/tools/files/summaries/`): a plain file with one name, in one of the four folders and on a drive of this PC, with no link below the folder (a folder of yours that was moved by a link is followed only to a
+  place of this PC that Guardian does not protect, and a link that leads to a share is never followed), not hidden, not cloud-only and not a file of secrets by its name; it is opened,
   held against what was found, and read through what was opened, at most 400 KB of a text file (its first part) and 20 MB of a Word, PowerPoint or OpenDocument file. The packages are read by a reader of ZIP files of its own that
   follows nothing, runs nothing and stops a part that inflates past 8 MB (a ZIP bomb). The words are masked (passwords, card numbers, keys and ID numbers that can be told) before they are cut to what is sent, wrapped as untrusted
   data with no tool and no memory of yours, and asked of one model with no other taking over. **A model in the cloud** needs the second switch ("Let a cloud model read what you ask about") and "Keep questions on this PC" off, and a

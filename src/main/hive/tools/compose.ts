@@ -79,7 +79,7 @@ export interface HiveToolsDeps {
 /** What summarizing a document needs of the PC; what may be read and sent is decided by the settings, here. */
 export type SummariesPorts = Pick<
   SummariesDeps,
-  'disk' | 'protectedPaths' | 'isLocal' | 'models' | 'isPrivate' | 'nonce' | 'audit'
+  'disk' | 'protectedPaths' | 'isLocal' | 'resolve' | 'models' | 'isPrivate' | 'nonce' | 'audit'
 >;
 
 /** Summarizing with its switch, Guardian's permission to read files, the cloud switch and "Keep questions on this PC", and read-only mode, looked at for every call. */

@@ -56,6 +56,7 @@ function world(files: Record<string, string> = { [`${DOWNLOADS}\\notes.txt`]: 'B
     roots: () => [DOCUMENTS, DOWNLOADS],
     protectedPaths: () => [],
     isLocal: () => Promise.resolve(true),
+    resolve: (path) => disk.realpath(path).catch(() => null),
     search: {
       search: (query) => {
         queries.push(query);
