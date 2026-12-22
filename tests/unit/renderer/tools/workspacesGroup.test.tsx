@@ -203,6 +203,69 @@ describe('Settings > Tools > Workspaces', () => {
     h.stop();
   });
 
+  it('shows what the bar keeps and deletes while the page is open, and stops asking when the page is gone', async () => {
+    let kept: Workspace[] = [];
+    const { h, unmount } = await mount({
+      handlers: {
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk: true }),
+      },
+    });
+    expect(await screen.findByText('No workspaces yet')).toBeInTheDocument();
+    kept = [writing];
+    h.emit('workspaces:changed', null);
+    expect(await screen.findByText('Writing')).toBeInTheDocument();
+    kept = [];
+    h.emit('workspaces:changed', null);
+    expect(await screen.findByText('No workspaces yet')).toBeInTheDocument();
+
+    unmount();
+    const asked = h.inputsOf('workspaces:list').length;
+    h.emit('workspaces:changed', null);
+    expect(h.inputsOf('workspaces:list')).toHaveLength(asked);
+    h.stop();
+  });
+
+  it('keeps what is being edited when the bar changes the list, and still says that it is gone when the workspace that is edited was deleted meanwhile', async () => {
+    const user = userEvent.setup();
+    let kept: Workspace[] = [writing];
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk: true }),
+        'workspaces:save': (input): WorkspaceSaveResult => {
+          const sent = input as { id: string; name: string; items: Workspace['items'] };
+          if (!kept.some((one) => one.id === sent.id)) return { ok: false, reason: 'unknown' };
+          return {
+            ok: true,
+            workspace: { id: sent.id, name: sent.name, items: sent.items },
+            replaced: true,
+            onDisk: true,
+          };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Change the Writing workspace' }));
+    const name = screen.getByRole('textbox', { name: 'Workspace name' });
+    await user.type(name, ' desk');
+
+    // The bar replaces it with the windows on the screen: the list shows what is kept now, the editor what was typed.
+    kept = [{ ...writing, items: [{ kind: 'app', app: 'excel' }] }];
+    h.emit('workspaces:changed', null);
+    expect(await screen.findByText('excel')).toBeInTheDocument();
+    expect(name).toHaveValue('Writing desk');
+    expect(screen.getByRole('textbox', { name: 'Item 1' })).toHaveValue('word');
+
+    // Then the bar deletes it: what was typed stays, and saving it says that it is not there.
+    kept = [];
+    h.emit('workspaces:changed', null);
+    expect(await screen.findByText('No workspaces yet')).toBeInTheDocument();
+    expect(screen.getByRole('textbox', { name: 'Workspace name' })).toHaveValue('Writing desk');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'That workspace is not there any more.',
+    );
+    h.stop();
+  });
+
   it('keeps a new workspace as it is typed, and lists it afterwards', async () => {
     const user = userEvent.setup();
     let kept: Workspace[] = [];

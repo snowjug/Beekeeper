@@ -18,7 +18,7 @@ import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
 import { SUGGESTIONS_INVOKE } from './areas/suggestions.channels';
 import { WORKFLOWS_EVENTS, WORKFLOWS_INVOKE } from './areas/workflows.channels';
-import { WORKSPACES_INVOKE } from './areas/workspaces.channels';
+import { WORKSPACES_EVENTS, WORKSPACES_INVOKE } from './areas/workspaces.channels';
 
 type Roles = readonly WindowRole[];
 
@@ -148,6 +148,7 @@ export const EVENT_CHANNELS = {
   ...HISTORY_EVENTS,
   ...WORKFLOWS_EVENTS,
   ...FOCUS_EVENTS,
+  ...WORKSPACES_EVENTS,
 
   'theme:changed': ALL,
   'settings:changed': SETTINGS_READERS,

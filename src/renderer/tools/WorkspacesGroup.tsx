@@ -315,6 +315,8 @@ export function WorkspacesGroup() {
   }, [controller]);
 
   useEffect(reload, [reload]);
+  // What the bar keeps or deletes while the page is open is shown; a draft that is being edited is not touched.
+  useEffect(() => controller.bridge.on('workspaces:changed', reload), [controller, reload]);
 
   // The button of "Try again" is gone when the answer comes: the focus goes to the button that the group can be used by.
   useEffect(() => {
