@@ -668,20 +668,26 @@ describe('CircleService.translate, only what the main process read', () => {
     },
   );
 
-  it('holds back a value broken over two lines of a column that another column is read between (c-cor 211328 F1)', async () => {
-    let shown = page(textAt(10, 100, 'Password: correct-horse'));
-    const { service, asked } = circle({ reading: () => shown });
-    await service.recognize('session-translate', SCREEN);
-    shown = page(textAt(10, 300, 'correct-'), textAt(600, 300, 'Help'), textAt(10, 326, 'horse'));
-    const read = await service.recognize('session-translate', SCREEN);
-    const pieces = segmentsOf(read.lines).map((segment) => segment.text);
-    expect(pieces).toEqual(['correct-', 'Help', 'horse']);
-    await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
-      ok: true,
-      held: 2,
-    });
-    expect(asked.mock.calls[0]?.[0]).toEqual(['Help']);
-  });
+  it.each([
+    ['a long value (c-cor 211328 F1)', 'Password: correct-horse', 'correct-', 'horse'],
+    ['a short value (c-sec 215412 F1)', 'Password: a-b', 'a-', 'b'],
+  ])(
+    'holds back %s broken over two lines of a column that another column is read between',
+    async (_what, labelled, first, second) => {
+      let shown = page(textAt(10, 100, labelled));
+      const { service, asked } = circle({ reading: () => shown });
+      await service.recognize('session-translate', SCREEN);
+      shown = page(textAt(10, 300, first), textAt(600, 300, 'Help'), textAt(10, 326, second));
+      const read = await service.recognize('session-translate', SCREEN);
+      const pieces = segmentsOf(read.lines).map((segment) => segment.text);
+      expect(pieces).toEqual([first, 'Help', second]);
+      await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
+        ok: true,
+        held: 2,
+      });
+      expect(asked.mock.calls[0]?.[0]).toEqual(['Help']);
+    },
+  );
 
   it('looks at a piece as one line, so that a line break does not part a label from its value', async () => {
     const { service, asked } = await circleThatRead(

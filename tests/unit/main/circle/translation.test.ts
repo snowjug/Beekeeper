@@ -174,6 +174,9 @@ describe('what is kept from the model', () => {
     ['broken before a digit', 'A-7', ['Say A- 7 now', 'Save'], [0]],
     ['broken over two pieces', 'a-b', ['Say a-', 'b now', 'Save'], [0, 1]],
     ['between brackets', 'a-b', ['Code (a-b)', 'Save'], [0]],
+    ['with another column between its halves', 'a-b', ['a-', 'Help', 'b'], [0, 2]],
+    ['with its halves in brackets around a column', 'a-b', ['(a-', 'Help', 'b)'], [0, 2]],
+    ['read its end first', 'A-7', ['7 now', 'Help', 'A-'], [0, 2]],
     ['and not a word that only begins with it', 'a-b', ['Open about', 'Save'], []],
   ])('is a short value with a hyphen %s (c-adv 205228 F1)', (_how, secret, pieces, held) => {
     expect([...sensitivePieces(pieces, [secret])].sort()).toEqual(held);
