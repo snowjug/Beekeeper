@@ -108,7 +108,7 @@ export interface TransferDeps {
   probe: ClipboardProbe;
   text: Pick<ClipboardText, 'read' | 'write'>;
   selfPid: number;
-  history?: Pick<ClipboardHistory, 'textOf'>;
+  history?: Pick<ClipboardHistory, 'textOf'> & Partial<Pick<ClipboardHistory, 'hush'>>;
   windows: TransferWindows;
   /** Ctrl+V, sent only when `guard` says yes right before it. */
   pasteKeys: (guard: () => boolean) => Promise<PasteOutcome>;
@@ -190,6 +190,8 @@ const NOTED_MS = 10 * 60 * 1000;
 const COPY_WAIT_MS = 1500;
 const COPY_POLL_MS = 50;
 const COPY_SETTLE_MS = 100;
+/** How long after Ctrl+C the copy of a program may still land: what the history of the clipboard is told when a private session ends. */
+const LATE_COPY_MS = 5_000;
 
 /** The words that are to go: of the clipboard or of an item, or copied from the selection of a window. */
 type Taken = { ok: true; text: string; sequence: number | null; window?: ProbedWindow };
@@ -208,6 +210,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
   const now = deps.now ?? Date.now;
   /** Which private session is on, counted by their ends. */
   let session = 0;
+  /** When Ctrl+C was last pressed. */
+  let pressed = -Infinity;
   /** The window that was in front when the bar was last opened, for "the selected text" with no app named. */
   let noted: { window: ProbedWindow; at: number } | null = null;
 
@@ -307,6 +311,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       }
       const before = deps.probe.sequence();
       if (before === null) return refused('unreadable');
+      pressed = now();
       const outcome = await deps.copyKeys(() => {
         const front = deps.windows.foregroundNow?.() ?? null;
         return (
@@ -326,6 +331,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       // The program answers the keys in its own time.
       for (let waited = 0; deps.probe.sequence() === before; waited += COPY_POLL_MS) {
         if (signal.aborted) return refused('stopped');
+        if (over(asked)) return refused('session-ended');
         if (waited >= COPY_WAIT_MS) return refused('nothing-selected', { app });
         await sleep(COPY_POLL_MS);
       }
@@ -531,6 +537,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
 
     endPrivateSession() {
       session += 1;
+      // A copy that was asked for a moment ago may land only now, when the history records again: it records nothing for a while.
+      if (now() - pressed < LATE_COPY_MS) deps.history?.hush?.(LATE_COPY_MS);
     },
   };
 }
