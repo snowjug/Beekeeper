@@ -129,7 +129,7 @@ export interface LastChange {
   kind: PlanKind;
   at: number;
   root: string;
-  /** The files that it moved and that have not been put back. */
+  /** The files that it moved and that have not been put back: none when only folders that it made are left to take away. */
   files: number;
 }
 
