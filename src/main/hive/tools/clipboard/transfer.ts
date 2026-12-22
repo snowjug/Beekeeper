@@ -142,6 +142,9 @@ export const BROWSER_WARNING =
 export const programOf = (window: ProbedWindow): string =>
   (window.app ?? '').replace(/\.exe$/i, '');
 
+/** Windows writes a line break as two characters; what is read back of a copy may have either. */
+const withUnixLines = (text: string): string => text.replace(/\r\n/g, '\n');
+
 const refused = (
   reason: TransferRefusal,
   more: { detail?: string; app?: string } = {},
@@ -282,14 +285,25 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         } catch {
           return failed('write-failed');
         }
-        sequence = deps.probe.sequence();
+        // Another program may have copied since the write: the keys go only for a clipboard that holds these words, at a number that did not change while they were read.
+        const written = await readCurrentCopy(deps);
+        if (!written.ok || withUnixLines(written.text) !== withUnixLines(original)) {
+          return failed('moved');
+        }
+        sequence = written.sequence;
       }
-      const guard = (): boolean =>
-        !signal.aborted &&
-        deps.enabled() &&
-        deps.windows.foregroundNow?.()?.id === now.id &&
-        deps.probe.sequence() === sequence &&
-        deps.mayPaste(now).allowed;
+      // What is in front is read again right before the keys: the waits above may have let a tab or a document change (a rule may name its title), or another window take the handle.
+      const isAsked = (front: ProbedWindow): boolean =>
+        front.id === window.id &&
+        front.pid === window.pid &&
+        front.app === window.app &&
+        front.title === window.title &&
+        front.titleCut === window.titleCut;
+      const guard = (): boolean => {
+        if (signal.aborted || !deps.enabled() || deps.probe.sequence() !== sequence) return false;
+        const front = deps.windows.foregroundNow?.() ?? null;
+        return front !== null && isAsked(front) && !('ok' in hold(front, original));
+      };
       const outcome = await deps.pasteKeys(guard);
       if (outcome.status === 'failed') {
         if (outcome.reason !== 'interrupted') return failed(outcome.reason);

@@ -47,6 +47,8 @@ function pc(items: string[] = []) {
     written: [] as string[],
     keys: 0,
     notes: [] as TransferNote[],
+    /** Another program copies this while an item is being written. */
+    rival: null as string | null,
   };
   const transfer = createClipboardTransfer({
     probe: {
@@ -59,7 +61,13 @@ function pc(items: string[] = []) {
       write: (text) => {
         world.written.push(text);
         world.clipboard = text;
+        world.owner = { pid: 1, app: 'beekeeper.exe' };
         world.sequence += 1;
+        if (world.rival !== null) {
+          world.clipboard = world.rival;
+          world.owner = { pid: 100, app: 'winword.exe' };
+          world.sequence += 1;
+        }
         return Promise.resolve();
       },
     },
@@ -89,7 +97,9 @@ function pc(items: string[] = []) {
       return Promise.resolve({ status: 'ok' });
     },
     programsOfName: (name) => (name === 'word' ? ['winword'] : []),
-    mayPaste: () => world.verdict,
+    // A rule of the user's for a title, asked about the window as it stands.
+    mayPaste: (target) =>
+      target.title.includes('Secret') ? { allowed: false, message: 'Never.' } : world.verdict,
     enabled: () => world.enabled,
     isPrivate: () => world.private,
     audit: (note) => {
@@ -228,6 +238,29 @@ describe('pasting what was copied into another app (TO-18)', () => {
     expect(await transfer.run(await prepare(), signal)).toMatchObject({ reason: 'moved' });
     expect(world.keys).toBe(0);
     expect(world.notes.at(-1)).toMatchObject({ phase: 'end', ok: false });
+  });
+
+  it('asks about the window as it stands right before the keys, and pastes nothing over a copy made while an item was written', async () => {
+    const tabbed = pc();
+    tabbed.world.beforeKeys = () =>
+      void (tabbed.world.front = { ...NOTEPAD, title: 'Secret.txt - Notepad' });
+    expect(await tabbed.transfer.run(await tabbed.prepare(), signal)).toMatchObject({
+      reason: 'moved',
+    });
+    expect(tabbed.world.keys).toBe(0);
+
+    const reused = pc();
+    reused.world.beforeKeys = () => void reused.world.classes.set('2', 'ConsoleWindowClass');
+    expect(await reused.transfer.run(await reused.prepare(), signal)).toMatchObject({
+      reason: 'moved',
+    });
+    expect(reused.world.keys).toBe(0);
+
+    const rival = pc(['Kept item']);
+    const prepared = await rival.prepare('notepad', { kind: 'item', number: 1 });
+    rival.world.rival = 'Something else that was copied';
+    expect(await rival.transfer.run(prepared, signal)).toMatchObject({ reason: 'moved' });
+    expect(rival.world.keys).toBe(0);
   });
 
   it('does not paste a secret, and drops what was asked in a private session that ended', async () => {
