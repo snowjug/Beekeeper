@@ -9,7 +9,7 @@ import { ControllerContext } from '@renderer/assistant/context';
 import { AssistantController } from '@renderer/assistant/controller';
 import { useAssistantStore } from '@renderer/assistant/store';
 import { useToastStore } from '@renderer/components/Toast';
-import { baseHandlers, createBridge, voice, type Handler } from './support';
+import { baseHandlers, createBridge, VIEW, voice, type Handler } from './support';
 
 vi.stubGlobal(
   'ResizeObserver',
@@ -236,6 +236,27 @@ describe('the card in the bar that points out that something was noticed about a
     expect(fake.inputsOf('suggestions:answer')).toEqual([]);
     off();
   });
+
+  it.each(['learn', 'suggestions'] as const)(
+    'takes the card away when "%s" is switched off, and answers nothing: the card that was offered is void (c-cor 002123 F1)',
+    async (name) => {
+      const on = { ...VIEW, memory: { ...VIEW.memory, learn: true, suggestions: true } };
+      const { fake, off } = await openBar({
+        'settings:get': () => on,
+        'suggestions:next': () => OFFER,
+      });
+      await card();
+
+      fake.emit('settings:changed', { ...on, memory: { ...on.memory, [name]: false } });
+
+      await waitFor(() =>
+        expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull(),
+      );
+      expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
+      expect(fake.inputsOf('suggestions:answer')).toEqual([]);
+      off();
+    },
+  );
 
   it('asks for nothing while a private session is on, and asks again, once, when it ends', async () => {
     const { fake, off } = await openBar({ 'suggestions:next': () => null });
