@@ -8,6 +8,9 @@ const electron = vi.hoisted(() => {
   /** A window that keeps what it is sent, and finishes loading when the test says so. */
   class FakeWindow {
     private static made = 0;
+    /** Run while the next window is being made, as the message loop that Electron may run inside its constructor would. */
+    static whileMade: (() => void) | null = null;
+    static readonly instances: FakeWindow[] = [];
     readonly sent: Array<{ channel: string; payload: unknown }> = [];
     private readonly listeners = new Map<string, () => void>();
     private readonly windowListeners = new Map<string, () => void>();
@@ -27,13 +30,21 @@ const electron = vi.hoisted(() => {
         this.sent.push({ channel, payload });
       },
     };
+    constructor() {
+      FakeWindow.instances.push(this);
+      const during = FakeWindow.whileMade;
+      FakeWindow.whileMade = null;
+      during?.();
+    }
     on(event: string, listener: () => void): void {
       this.windowListeners.set(event, listener);
     }
     isDestroyed(): boolean {
       return this.destroyed;
     }
-    destroy(): void {}
+    destroy(): void {
+      this.destroyed = true;
+    }
     /** The process of its page dies. */
     crash(): void {
       const listener = this.listeners.get('render-process-gone') as
@@ -79,6 +90,28 @@ function setup() {
     manager.get(role) as unknown as InstanceType<typeof electron.FakeWindow>;
   return { manager, logger, windowOf };
 }
+
+describe('a window that is asked for while it is being made', () => {
+  it('is one window: the one registered first stays, and the other is destroyed', () => {
+    const { manager, windowOf } = setup();
+    const before = electron.FakeWindow.instances.length;
+    let inner: unknown;
+    electron.FakeWindow.whileMade = () => {
+      inner = manager.ensure('assistant');
+    };
+    const outer = manager.ensure('assistant');
+    expect(outer).toBe(inner);
+    expect(manager.get('assistant')).toBe(inner);
+    const made = electron.FakeWindow.instances.slice(before);
+    expect(made.filter((win) => !win.isDestroyed())).toEqual([inner]);
+    expect(made).toHaveLength(2);
+    windowOf('assistant').finishLoading();
+    manager.send('assistant', 'assistant:hide', { reason: 'api' });
+    expect(windowOf('assistant').sent).toEqual([
+      { channel: 'assistant:hide', payload: { reason: 'api' } },
+    ]);
+  });
+});
 
 describe('what the windows are sent when the settings change', () => {
   it('is, for each window that reads the settings, the part of them that it is given, and for none but the settings window the whole; the other windows are sent nothing', () => {
