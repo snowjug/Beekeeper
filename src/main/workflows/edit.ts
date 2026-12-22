@@ -58,14 +58,22 @@ function argumentsOf(schema: z.ZodType | undefined): {
 const numberOr = (value: unknown): number | undefined =>
   typeof value === 'number' && Math.abs(value) < Number.MAX_SAFE_INTEGER ? value : undefined;
 
+/** Whether the argument `key` of a tool takes a few lines of text: its own schema refuses no line break. */
+function takesLines(schema: z.ZodType | undefined, key: string): boolean {
+  const property =
+    schema instanceof z.ZodObject ? (schema.shape[key] as z.ZodType | undefined) : undefined;
+  return property?.safeParse('a\nb').success ?? false;
+}
+
 /** The field of a literal argument, as its schema describes it; nothing for what is not a text, a number or a switch. */
-function fieldOf(key: string, value: ArgNode, schema: unknown): EditField | null {
+function fieldOf(key: string, value: ArgNode, schema: unknown, lines: boolean): EditField | null {
   const node = isObject(schema) ? schema : {};
   if (typeof value === 'string') {
     const choices = Array.isArray(node['enum']) ? node['enum'] : [];
     const options = choices.filter((one): one is string => typeof one === 'string');
-    return options.includes(value)
-      ? { key, type: 'choice', value, options }
+    if (options.includes(value)) return { key, type: 'choice', value, options };
+    return lines || value.includes('\n')
+      ? { key, type: 'text', value, multiline: true }
       : { key, type: 'text', value };
   }
   if (typeof value === 'number') {
@@ -88,7 +96,8 @@ export function editStepsOf(workflow: Workflow, deps: EditDeps): readonly EditSt
   const review = resolved.ok ? reviewWorkflow(workflow, resolved.values, deps.describe) : null;
   const labels = new Map(workflow.params.map((param) => [param.name, param.label]));
   return workflow.steps.map((step, index) => {
-    const { properties } = argumentsOf(deps.schemaOf(step.tool));
+    const schema = deps.schemaOf(step.tool);
+    const { properties } = argumentsOf(schema);
     const fields: EditField[] = [];
     const asks: string[] = [];
     for (const [key, value] of Object.entries(step.args)) {
@@ -96,7 +105,7 @@ export function editStepsOf(workflow: Workflow, deps: EditDeps): readonly EditSt
         asks.push(labels.get(value.param) ?? value.param);
         continue;
       }
-      const field = fieldOf(key, value, properties[key]);
+      const field = fieldOf(key, value, properties[key], takesLines(schema, key));
       if (field !== null) fields.push(field);
     }
     return { words: review?.steps[index]?.said ?? '', fields, asks };

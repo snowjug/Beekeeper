@@ -230,6 +230,8 @@ export const RECORD_REFUSAL_WORDS: Readonly<Record<WorkflowRecordRefusal, string
   'not-recording': 'There is no recording to review.',
   nothing:
     'Nothing that a workflow can do was noticed: open a program, or change the volume, the brightness or dark mode, while you record.',
+  unresolved:
+    'No installed app could be found just now for the programs that you opened, so nothing was kept. The recording waits: review it again in a moment, or discard it.',
   'not-runnable': 'A recorded step cannot run in a workflow, so nothing was kept.',
   'too-long':
     'What was recorded is too long to confirm in the windows of Windows, so nothing was kept.',
@@ -356,6 +358,8 @@ export function changeRefusalWords(
       return `Something went wrong, so ${notDone}.`;
     case 'phrase-kept':
       return `${change === 'clear' ? 'The workflows were deleted' : 'The workflow was deleted'}, but the file of the voice commands cannot be written right now, so a voice command may still be on this PC. Beekeeper takes it away once the file can be written, at the latest when it next starts.`;
+    case 'trigger-kept':
+      return `${change === 'clear' ? 'The workflows were deleted' : 'The workflow was deleted'}, but the file of the triggers cannot be written right now, so what a workflow was offered at (a folder, say) may still be on this PC. Beekeeper takes it away once the file can be written, at the latest when it next starts.`;
   }
 }
 

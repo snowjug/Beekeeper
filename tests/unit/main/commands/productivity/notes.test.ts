@@ -191,6 +191,16 @@ describe('listing and searching notes', () => {
     },
   );
 
+  // c-cor 192853 F3: the note search took the whole sentence, so the step before it never ran.
+  it('only guesses at a search of the notes where something else is to be done first', () => {
+    const h = createHarness();
+    const match = notesCommand.match(
+      normalizeInput('show me the recipe then find milk in my notes'),
+      h.parseContext(),
+    );
+    expect(match?.score ?? 0).toBeLessThan(0.9);
+  });
+
   it('still searches for words with "then" in them, which come after the word "notes"', () => {
     const h = createHarness();
     const match = notesCommand.match(

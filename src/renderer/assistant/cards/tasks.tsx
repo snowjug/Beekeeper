@@ -487,13 +487,13 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
       {task.warning === undefined ? null : (
         <p
           role="alert"
-          className="mt-2 rounded-control bg-warning/15 px-3 py-2 text-[12.5px] text-warning-text"
+          className="mt-2 rounded-control bg-warning/15 px-3 py-2 text-[12.5px] text-warning-text [overflow-wrap:anywhere]"
         >
           {task.warning}
         </p>
       )}
       {task.notice === undefined ? null : (
-        <p className="mt-1.5 text-[12px] text-fg-faint">{task.notice}</p>
+        <p className="mt-1.5 text-[12px] text-fg-faint [overflow-wrap:anywhere]">{task.notice}</p>
       )}
       {task.told === undefined ? null : (
         <p className="mt-1.5 text-[12px] text-fg-muted">

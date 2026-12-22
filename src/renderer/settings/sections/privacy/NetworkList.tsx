@@ -118,6 +118,11 @@ export const NETWORK_USES: readonly NetworkUse[] = [
     text: 'If Windows keeps your Documents or Desktop folder on a file server (a \\\\server\\share path), a task that looks for files, after you allowed files for it, makes Windows ask that server for the names in the folder and for the file it opens, with the sign-in that Windows adds. "Keep questions on this PC" does not keep that away.',
   },
   {
+    icon: 'folder',
+    title: 'Exporting or importing a workflow',
+    text: 'If you choose a place on a network share or a mapped network drive in the window of Windows, Windows carries the file of the workflow (its steps and what they were given, as plain text) over your network to or from that server, with the sign-in that Windows adds; a folder that a service such as OneDrive synchronises is uploaded by it. Exporting works in a private session too.',
+  },
+  {
     icon: 'refresh',
     title: 'Update check',
     text: 'Beekeeper asks GitHub Releases whether a newer version exists. Turn off auto-update under Updates to stop background checks.',

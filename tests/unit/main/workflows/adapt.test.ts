@@ -65,4 +65,16 @@ describe('the task that a workflow is handed over as', () => {
     });
     expect(adaptInstruction(long, describeStep)).toEqual({ ok: false, reason: 'too-long' });
   });
+
+  it('counts the words as the task that takes them does, so that none of an approved task is cut (c-cor 175930 F5)', () => {
+    // Each of these letters is two units to the task: 500 are as long as a note may be.
+    const wide = '𠮷'.repeat(MAX_INSTRUCTION_CHARS / 4);
+    const long = workflowOf(1, (draft) => {
+      draft['steps'] = [
+        step('s1', 'add_note', { text: wide }),
+        step('s2', 'add_note', { text: wide }),
+      ];
+    });
+    expect(adaptInstruction(long, describeStep)).toEqual({ ok: false, reason: 'too-long' });
+  });
 });

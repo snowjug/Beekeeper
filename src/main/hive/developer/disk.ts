@@ -4,7 +4,7 @@
  * the handle that was opened. A change is written only to a new file, which is then put in place with one call (`ProjectMoves`). The reader (`project.ts`) is what decides what is read and changed.
  */
 import { lstat, open, opendir, readlink, realpath, unlink } from 'node:fs/promises';
-import type { BigIntStats } from 'node:fs';
+import { realpathSync, type BigIntStats } from 'node:fs';
 
 /**
  * What Windows says of a file or a folder that Node does not: whether it is kept out of sight and whether all of its bytes are on this PC. Handed in by `app.ts` from the adapter of the system
@@ -63,6 +63,8 @@ export interface ProjectDisk extends ProjectMoves {
   facts(path: string): Promise<Facts | null>;
   /** The path with every link followed. It opens what the links lead to: only for a path that was looked at and found to have none. */
   realpath(path: string): Promise<string>;
+  /** The same, answered at once: nothing else happens between the answer and what is done with it. Throws where it cannot be told. */
+  realpathNow(path: string): string;
   /** Where the link at the path leads, as it is written, read and never opened; null when it is no link, undefined when nothing is there. A failure to ask rejects. */
   linkTarget(path: string): Promise<string | null | undefined>;
   /** The volume of a folder, as the handle of an opened one tells it (`Facts.volume`). Rejects where it cannot be opened. */
@@ -99,12 +101,21 @@ export interface NodeProjectFs {
   lstat: (path: string, options: { bigint: true }) => Promise<BigIntStats>;
   readlink: (path: string) => Promise<string>;
   realpath: (path: string) => Promise<string>;
+  realpathSync: (path: string) => string;
   opendir: (path: string) => Promise<AsyncIterable<{ name: string }>>;
   open: (path: string, flags: 'r' | 'wx+') => Promise<NodeProjectHandle>;
   unlink: (path: string) => Promise<void>;
 }
 
-const NODE: NodeProjectFs = { lstat, readlink, realpath, opendir, open, unlink };
+const NODE: NodeProjectFs = {
+  lstat,
+  readlink,
+  realpath,
+  realpathSync: (path) => realpathSync.native(path),
+  opendir,
+  open,
+  unlink,
+};
 
 /** A disk that changes nothing: what is read by it (a document that is summarized) has no move to make. */
 const NO_MOVES: ProjectMoves = {
@@ -165,6 +176,7 @@ export function createNodeProjectDisk(
     },
 
     realpath: (path) => node.realpath(path),
+    realpathNow: (path) => node.realpathSync(path),
 
     async volumeOf(path) {
       const handle = await node.open(path, 'r');

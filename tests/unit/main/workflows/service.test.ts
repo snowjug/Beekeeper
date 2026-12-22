@@ -197,6 +197,8 @@ function world(
     isPrivate: () => mode.isPrivate,
   });
   const modeChanged = vi.fn(() => realStore.modeChanged());
+  /** The folders of triggers that cannot be watched now. */
+  const unwatched = new Set<string>();
   const saving: { override: (() => Promise<SaveOutcome>) | null } = { override: null };
   const store = {
     view: () => realStore.view(),
@@ -302,6 +304,7 @@ function world(
       programs.next === null
         ? Promise.reject(new Error('no list'))
         : Promise.resolve(programs.next),
+    unwatched: (path) => unwatched.has(path),
     reads: (words) => own.has(words.toLowerCase()),
     notice,
     logger,
@@ -341,6 +344,7 @@ function world(
     offers,
     triggers,
     armTriggers,
+    unwatched,
     folder,
     programs,
     recorder,
@@ -1108,6 +1112,30 @@ describe('putting back what the last run of a workflow changed', () => {
       ok: false,
       reason: 'missing',
     });
+  });
+
+  it('tells the page once the question is answered that the changes are being put back, and when that is over (c-cor 092836 F2)', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    let done: () => void = () => undefined;
+    w.undo.gate = new Promise((resolve) => (done = resolve));
+    const before = w.windows.opened.length;
+    const asked = w.service.undoRun(id, 'settings');
+    await flush();
+    expect(w.service.view().puttingBack).toBe(false);
+
+    w.changed.mockClear();
+    w.windows.press(before, true);
+    await flush();
+    expect(w.changed).toHaveBeenCalled();
+    expect(w.service.view().puttingBack).toBe(true);
+    w.changed.mockClear();
+    done();
+    await asked;
+    expect(w.changed).toHaveBeenCalled();
+    expect(w.service.view().puttingBack).toBe(false);
   });
 
   it('asks in a native window over the settings window, with how many changes there are and the name of the workflow as data, and puts back what that task changed, and only it, on a yes', async () => {
@@ -2031,6 +2059,27 @@ describe('recording what the user does (LE-01, LE-02)', () => {
     expect(w.store.list()).toHaveLength(0);
   });
 
+  it('keeps a recording whose programs no app could be found for now, to be reviewed again, and says what was left out of one that is kept (c-wire 183321 F2)', async () => {
+    const w = world();
+    w.recorder.recorded = [];
+    w.recorder.unresolved = 1;
+    await w.recorder.begin();
+    await expect(w.service.reviewRecording()).resolves.toEqual({
+      ok: false,
+      reason: 'unresolved',
+    });
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.recorder.current).not.toBeNull();
+
+    w.recorder.recorded = CALLS;
+    const answer = w.service.reviewRecording();
+    await flush();
+    await press(w, true);
+    await expect(answer).resolves.toMatchObject({ ok: true });
+    expect(shown(w).replace(/\n/g, ' ')).toContain('1 program that you opened was left out');
+    expect(w.recorder.current).toBeNull();
+  });
+
   it('says that there is nothing to keep, or no recording at all, and asks no window then', async () => {
     const w = world();
     await expect(w.service.reviewRecording()).resolves.toEqual({
@@ -2043,6 +2092,26 @@ describe('recording what the user does (LE-01, LE-02)', () => {
     expect(w.windows.opened).toHaveLength(0);
     expect(w.recorder.current).toBeNull();
   });
+
+  it.each([
+    ['a stop', (w: ReturnType<typeof world>) => void w.service.stopped()],
+    ['Settings closed', (w: ReturnType<typeof world>) => w.service.settingsGone()],
+  ])(
+    'opens no window about a recording when %s comes while its last looks are made (c-cor 175930 F2)',
+    async (_what, come) => {
+      const w = world();
+      w.recorder.recorded = CALLS;
+      await w.recorder.begin();
+      let looked: () => void = () => undefined;
+      w.recorder.wait = new Promise<void>((resolve) => (looked = resolve));
+      const answer = w.service.reviewRecording();
+      come(w);
+      looked();
+      await expect(answer).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(w.recorder.current).toMatchObject({ state: 'ended' });
+    },
+  );
 
   it('throws the recording away when workflows are switched off or a private session begins', async () => {
     const w = world();
@@ -2367,7 +2436,7 @@ describe('drafting a workflow from words (LE-05)', () => {
     w.model.deaf = true;
     const answer = w.service.draft(SAID);
     await flush();
-    w.service.abandonDraft();
+    w.service.settingsGone();
     expect(w.model.requests[0]?.signal.aborted).toBe(true);
     held.open();
     await flush();
@@ -3594,6 +3663,22 @@ describe('the voice command of a workflow (LE-06)', () => {
     expect(loggedText(w.logger)).toContain('could not be taken away');
   });
 
+  it.each(['locked', 'unsaved'] as const)(
+    'still deletes the workflow when the file of the triggers is %s, and says that what it was offered at is left (c-cor 175930 F7)',
+    async (how) => {
+      const w = world();
+      const id = await w.keep(1);
+      await w.service.setTrigger(id, { kind: 'program', program: 'winword.exe' });
+      w.triggers[how] = true;
+
+      const deleted = w.service.delete(id, w.service.view().revision, 'settings');
+      await flush();
+      w.windows.press(0, true);
+      await expect(deleted).resolves.toEqual({ ok: false, reason: 'trigger-kept' });
+      expect(w.store.get(id)).toBeNull();
+    },
+  );
+
   it('says that phrases are left when all workflows are deleted and the phrases do not reach the disk', async () => {
     const w = world();
     const id = await w.keep(1);
@@ -3736,6 +3821,7 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     expect(w.service.view().workflows[0]?.trigger).toEqual({
       kind: 'program',
       words: 'when winword.exe opens a window',
+      program: 'winword.exe',
     });
     expect(w.triggers.file.triggers).toEqual({ [id]: PROGRAM });
     expect(w.armTriggers).toHaveBeenCalledTimes(1);
@@ -3762,6 +3848,12 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
       words: 'when a new file is in “Downloads”',
     });
     expect(JSON.stringify(view)).not.toContain('Users');
+    w.unwatched.add(FOLDER);
+    expect(w.service.view().workflows[0]?.trigger).toEqual({
+      kind: 'folder',
+      words: 'when a new file is in “Downloads”',
+      unwatched: true,
+    });
   });
 
   it('keeps nothing when no folder is chosen, and opens one window of the folders at a time', async () => {
@@ -3784,6 +3876,34 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     w.folder.next = FOLDER;
     await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({ ok: true });
   });
+
+  it.each([
+    ['a stop', (w: ReturnType<typeof world>) => void w.service.stopped()],
+    ['Settings closed', (w: ReturnType<typeof world>) => w.service.settingsGone()],
+    [
+      'a private session, though it has ended again,',
+      (w: ReturnType<typeof world>) => {
+        w.mode.isPrivate = true;
+        w.service.modeChanged();
+        w.mode.isPrivate = false;
+      },
+    ],
+  ])(
+    'keeps no trigger when %s comes while its folder is chosen, and no other window opens beside it (c-cor 175930 F3)',
+    async (_what, come) => {
+      const w = world();
+      const id = await w.keep(1);
+      let choose: (folder: string | null) => void = () => undefined;
+      w.folder.wait = new Promise((resolve) => (choose = resolve));
+      const answer = w.service.chooseTriggerFolder(id);
+      await flush();
+      expect(w.confirmer.busy).toBe(true);
+      come(w);
+      choose(FOLDER);
+      await expect(answer).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.triggers.file.triggers).toEqual({});
+    },
+  );
 
   it.each([
     ['came from a file', (draft: Record<string, unknown>) => void (draft['source'] = 'imported')],

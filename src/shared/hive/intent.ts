@@ -354,6 +354,14 @@ export function wantsAction(text: string): boolean {
   return SEQUENCE.test(text.toLowerCase()) && words.some((_, at) => isStep(words, at));
 }
 
+/** Whether something to be done follows a "then": "show the recipe then find milk", and not "find back then in my notes". */
+export function stepFollows(text: string): boolean {
+  const lower = text.toLowerCase();
+  return [...lower.matchAll(STEPS_APART)].some((apart) =>
+    isStep(withoutFiller(wordsOf(lower.slice(apart.index + apart[0].length))), 0),
+  );
+}
+
 /**
  * Whether a request says one thing and then another: there are words on both sides of a "then" ("open Notepad then
  * Word"), or a request to do something has a verb of its own after an "and" ("open Notepad and launch Word"). A command

@@ -245,4 +245,64 @@ test.describe('Translate here', () => {
       model.close();
     }
   });
+
+  test('keeps the bar on the screen and off the translations when every row of the screen is taken', async () => {
+    const model = await startModel(marked);
+    // A long name, as local models have: with its notice the bar needs a second row.
+    const name = 'qwen2.5-14b-instruct-q4_k_m-translation-tuned';
+    const launched = await launchApp({
+      settings: {
+        ai: {
+          llmProviders: [{ id: 'test', label: 'Test model', baseUrl: model.url, model: name }],
+        },
+      },
+    });
+    try {
+      const { width, height } = await launched.app.evaluate(
+        ({ screen }) => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds,
+      );
+      // A word every 30 px down the middle of the screen, where the bar stands: no place for it is free. And words to
+      // both sides of its two lowest rows, so that a bar that grows wider finds translations beside it.
+      const middle = Math.round(width / 2);
+      const rows = Math.floor((height - 12) / 30);
+      const word = (x: number, row: number): ScreenText => ({
+        id: `word-${x}-${row}`,
+        text: 'More',
+        x,
+        baseline: 30 + 30 * row,
+        size: 22,
+      });
+      const words = Array.from({ length: rows }, (_, row) => word(middle - 30, row));
+      for (const [row, start] of [
+        [rows - 2, middle - 550],
+        [rows - 1, middle - 505],
+      ] as const) {
+        for (let x = start; x < middle + 550; x += 90) {
+          if (x >= 10 && x + 60 < width && Math.abs(x + 26 - middle) >= 100) {
+            words.push(word(x, row));
+          }
+        }
+      }
+      const screenshot = await renderScreen(launched.app, words);
+      const page = await openCircleWithScreen(launched.app, screenshot);
+      await page.keyboard.down('Shift');
+      await page.mouse.move(2, 4);
+      await page.mouse.down();
+      await page.mouse.move(width - 2, height - 1, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+      await expect(page.getByTestId('circle-text')).toContainText('More', { timeout: 30_000 });
+
+      await page.getByRole('button', { name: 'Translate here' }).click();
+      const bar = page.getByRole('group', { name: 'Translation' });
+      // What the bar must cover is left to the results and counted: it is then wider, and placed again.
+      await expect(bar).toContainText('only in Results', { timeout: 30_000 });
+      await expect.poll(() => drawnOn(page)).toMatchObject({ overlapping: [], outside: [] });
+      const place = (await bar.boundingBox())!;
+      expect(place.y + place.height).toBeLessThanOrEqual(height);
+    } finally {
+      await launched.close();
+      model.close();
+    }
+  });
 });
