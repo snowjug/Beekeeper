@@ -1986,7 +1986,9 @@ descriptions and not from a Windows: this section is where the table of `src/sha
 3. **The eleven that should always run.** On a PC that is up, Remote Procedure Call, RPC Endpoint Mapper, DCOM Server Process Launcher, Windows Event Log, Windows Management Instrumentation, Task Scheduler, User Profile Service,
    Power, Plug and Play, Cryptographic Services and Base Filtering Engine (`RpcSs`, `RpcEptMapper`, `DcomLaunch`, `EventLog`, `Winmgmt`, `Schedule`, `ProfSvc`, `Power`, `PlugPlay`, `CryptSvc`, `BFE`) are running, and the check says
    nothing of them. **On a PC where one of them is not running** the check says "Parts of Windows that should always be running are not", with what it is for and "If this PC has only just started, wait a few minutes and ask
-   again": write down which one, and the Windows version, for the table.
+   again": write down which one, and the Windows version, for the table. **One that is set to Disabled and still runs** is told as set to Disabled and not as not running: on the test PC, as administrator,
+   `sc.exe config CryptSvc start= disabled` (Cryptographic Services keeps running), ask `which services failed`, check that the answer says "A part of Windows that should always be running is set to Disabled", and put it back
+   with `sc.exe config CryptSvc start= auto`. With a part that is stopped as well, the words are "are not running or are set to Disabled".
 4. **A service that is stopped and starts by itself.** On the test PC, as administrator: `Stop-Service Spooler` (its start stays Automatic). Ask `why won't my printer print`: "A service that starts by itself is not running": Print
    Spooler is "stopped; starts by itself", with what it is for and that restarting the PC starts it again. Put it back: `Start-Service Spooler`.
 5. **Disabled.** `sc.exe config Spooler start= disabled` and `sc.exe stop Spooler`, ask again: "A service of Windows is set to Disabled", as a **note** ("Some people set Print Spooler to Disabled on purpose, so that may be no
