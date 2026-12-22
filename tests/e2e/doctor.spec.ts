@@ -43,11 +43,16 @@ test.describe('the PC doctor page', () => {
       await expect(page.getByText(/^\d{1,3}% \(.+ of .+\)$/)).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText(/ free of /)).toBeVisible();
 
-      // The check starts Windows PowerShell twice, which takes a while the first time.
+      // The check starts Windows PowerShell three times, which takes a while the first time.
       await page.getByRole('button', { name: 'Check now' }).click();
       await expect(page.getByText(/Checked at /)).toBeVisible({ timeout: 120_000 });
       await expect(page.getByText('Memory in use', { exact: true })).toBeVisible();
-      await expect(page.getByText(/Could not read:/)).toHaveCount(0);
+      // A virtual PC has no counters of a graphics processor, which is said (DO-02); nothing else may be unread.
+      await expect(
+        page.getByText(
+          /Could not read: (?!the graphics processor \(it is not available on this PC\)\.$)/,
+        ),
+      ).toHaveCount(0);
     } finally {
       await launched.close();
     }
