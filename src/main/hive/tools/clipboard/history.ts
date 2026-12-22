@@ -25,6 +25,7 @@ import {
   type ClipboardKind,
 } from '@shared/hive/tools/clipboard/item';
 import type { ClipboardClearResult, ClipboardStatus } from '@shared/hive/tools/clipboard/status';
+import { sameProgram } from '@shared/hive/tools/windows/program';
 import type { ClipboardProbe, ClipboardStorage, ClipboardText, Every, StorageLoad } from './ports';
 
 /** How often the clipboard is looked at while the history is on. A copy that is replaced within this time is missed. */
@@ -125,7 +126,18 @@ export interface ClipboardHistory {
   refresh(): void;
   /** For this long, a change of the clipboard is where the history begins again, and no copy: one that was asked for in a private session may land after it. */
   hush(ms: number): void;
+  /** A copy that was asked of a program and has not come yet, however late it comes: it is not recorded (until the deadline). */
+  disown(copy: OwedCopy): void;
   dispose(): void;
+}
+
+/** A copy that Ctrl+C asked of a program: the clipboard stood at `before` when it was pressed. */
+export interface OwedCopy {
+  pid: number;
+  /** The program, as the name of its file; null when it could not be told. */
+  app: string | null;
+  before: number;
+  until: number;
 }
 
 export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHistory {
@@ -163,8 +175,30 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
   let started = false;
   /** Until when a change of the clipboard is where the history begins again (`hush`). */
   let quietUntil = 0;
+  /** The copies that are not recorded when they come (`disown`). */
+  let owed: OwedCopy[] = [];
 
   const recording = (): boolean => deps.policy().enabled && !deps.isPrivate();
+
+  /**
+   * Whether the clipboard holds one of the copies that are owed: made since its keys by its program, which is told once, or by a program that cannot be told (it is left out too, and the copy is still
+   * awaited).
+   */
+  function isOwed(sequence: number): boolean {
+    owed = owed.filter((copy) => deps.now() < copy.until);
+    if (owed.length === 0) return false;
+    const owner = deps.probe.owner();
+    const index = owed.findIndex(
+      (copy) =>
+        sequence !== copy.before &&
+        (owner === null ||
+          owner.pid === copy.pid ||
+          (copy.app !== null && sameProgram(copy.app, owner.app))),
+    );
+    if (index < 0) return false;
+    if (owner !== null) owed.splice(index, 1);
+    return true;
+  }
 
   const persisting = (): boolean => {
     const policy = deps.policy();
@@ -333,9 +367,18 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       // While it is hushed, and at the first look after that, the clipboard as it stands is the new beginning.
       baseline = deps.now() < quietUntil;
       lastSequence = sequence;
+      // A copy that was owed and is part of the new beginning has come.
+      isOwed(sequence);
       return;
     }
     if (sequence === lastSequence) return;
+    if (isOwed(sequence)) {
+      lastSequence = sequence;
+      logger.debug(
+        'The clipboard history did not keep a copy that was asked for in a private session',
+      );
+      return;
+    }
     await capture(sequence, ticket);
   }
 
@@ -569,6 +612,10 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     hush(ms) {
       quietUntil = Math.max(quietUntil, deps.now() + ms);
       baseline = true;
+    },
+
+    disown(copy) {
+      owed.push(copy);
     },
 
     dispose() {
