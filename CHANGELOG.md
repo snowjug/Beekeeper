@@ -867,6 +867,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **An emergency stop holds back the offers of workflows after a restart also when their file was held by another program** when you stopped.
 - **A change of the time zone moves the offers of workflows to the new local time,** without a restart.
 - **A time of a workflow, or the hold of an emergency stop, that could not be saved is not called saved when it is asked for again.**
+- **The names and descriptions of workflows keep a readable width in a small window:** the buttons of a row go beneath them when the two do not fit side by side.
 - **What came of a press on the Workflows page is in sight where you pressed:** a history that was not deleted by its button, a draft or recording by its form or panel, a warning of a deletion with the focus on
   it; the placeholders of its fields are easier to read.
 - **A clear says when a copy of your notes or history that was left behind cannot be removed.** A copy that the end of Beekeeper could not put in place is taken away at the next start and after every save; until
