@@ -40,6 +40,8 @@ export interface FileChangesDeps extends Places {
   hold: () => HoldReason | null;
   /** The rules of the user for sorting Downloads, as they are right now: asked when a plan is made, for the strategy of the rules. Without it the user has none. */
   rules?: () => readonly DownloadRule[];
+  /** Whether a folder is the folder of downloads, which the rules are for: it may have been moved to a directory of another name. Without it, the one whose directory is called Downloads. */
+  isDownloads?: (root: string) => boolean;
   /**
    * What is done and what was done, for the audit log, in numbers and the name of the folder, never a name of a file. `begin` is asked before the first change, and `false` is that it could not
    * be written: then nothing is changed. `by` is who asked: `user` for the user's own words, or the owner of the task.
@@ -225,6 +227,9 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       .roots()
       .find((candidate) => win32.basename(candidate).toLowerCase() === folder.toLowerCase());
 
+  const isDownloads =
+    deps.isDownloads ?? ((root: string) => win32.basename(root).toLowerCase() === 'downloads');
+
   /**
    * Looks at the folder, makes the plan in it and keeps it for its owner when it moves something. A disk that throws is a folder that cannot be read. `origin` is where the request was made,
    * taken before anything was awaited: a plan that was begun in a private session that has ended by the time that it is made is dropped, and is neither kept nor shown, since a plan that
@@ -296,7 +301,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       const rules = request.strategy === 'rules' ? (deps.rules?.() ?? []) : [];
       if (request.strategy === 'rules') {
         if (rules.length === 0) return { ok: false, reason: 'no-rules' };
-        if (request.folder.toLowerCase() !== 'downloads') {
+        if (!isDownloads(root)) {
           return { ok: false, reason: 'rules-elsewhere' };
         }
       }
@@ -329,6 +334,7 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           root,
           deps.rules?.() ?? [],
           signal,
+          isDownloads(root),
         );
         if (survey === 'stopped' || survey === 'unreadable') return { ok: false, reason: survey };
         return { ok: true, survey };
