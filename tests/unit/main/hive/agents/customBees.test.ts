@@ -9,7 +9,7 @@ import {
 } from '@shared/hive/agents/custom';
 import { BUILTIN_ROLES, type AgentRole } from '@shared/hive/agents/roles';
 import { delegateArgs, delegateManyArgs } from '@main/hive/agents/delegate';
-import { asks, says, textOf, agentWorld, type WorldOptions } from './support/world';
+import { asks, call, says, textOf, agentWorld, type WorldOptions } from './support/world';
 import { queenWorld } from './support/queen';
 
 // AG-14: the bees that the user made, as the Queen and the runtime of the bees have them: the real gate, runner, commands, planner, manager and runtime, a model that is a script and a PC that is a fake.
@@ -151,6 +151,47 @@ describe('the bees of the user, as the Queen is given them', () => {
     const actors = new Set(w.audit.recent(200).map((entry) => entry.actor));
     expect(actors.has('bk3j9x')).toBe(true);
     expect(JSON.stringify(w.audit.recent(200))).not.toContain('Zq7prompt');
+  });
+
+  it('are in the audit log by their id alone: the name of a bee, which is the user’s own word, is not written to the disk, not even in the line that says what the part of the task was', async () => {
+    // A plain name: a name that has the shape of a secret is made a label by the log, and would not show what was written.
+    const w = queenWorld({
+      settings: { ai: { customBees: [bee({ name: 'Standup' })] } },
+      turns: [
+        asks('delegate', { bee: 'bk3j9x', note: 'Write it down.' }),
+        asks('add_note', { text: 'Milk' }),
+        says('Written.'),
+        says('Your note is saved.'),
+      ],
+    });
+
+    const view = await w.say('Write my note');
+
+    expect(view.state).toBe('succeeded');
+    const entries = w.audit.recent(200);
+    const child = entries.filter((entry) => entry.actor === 'bk3j9x');
+    expect(child.find((entry) => entry.type === 'task' && entry.note === 'started')?.summary).toBe(
+      'A part of the task, handed to a bee that the user made',
+    );
+    expect(JSON.stringify(entries)).not.toContain('Standup');
+  });
+
+  it('are asked about by their name on the screen, and the log of the question and its answer knows them by their id alone', async () => {
+    const w = queenWorld({
+      settings: { ai: { customBees: [bee({ name: 'Standup', kits: ['launch'] })] } },
+      turns: [
+        asks('delegate', { bee: 'bk3j9x', note: 'Open notepad.' }),
+        asks('open_app', { name: 'notepad' }),
+        says('Opened.'),
+        says('Notepad is open.'),
+      ],
+    });
+
+    await w.say('Open my notepad');
+
+    expect(w.approvals.asked[0]?.prompt.title ?? '').toContain('Standup (custom bee):');
+    expect(w.audit.recent(200).some((entry) => entry.type === 'approval')).toBe(true);
+    expect(JSON.stringify(w.audit.recent(200))).not.toContain('Standup');
   });
 
   it('are refused when the Queen asks for one that is not there (taken away, or never made), and nobody is asked, nothing begins and the refusal says nothing of what was sent', async () => {
@@ -564,6 +605,24 @@ describe('the budget of a bee of the user', () => {
     await w.delegate(w.ask('bk3j9x', 'Write two notes'), w.root.signal);
 
     expect(spy(w, 'notes.add').mock.calls).toHaveLength(1);
+  });
+
+  it('counts the tools that it asks for and not the turns: a bee that may take one step does one thing when a model asks for two tools in one turn', async () => {
+    const w = agentWorld({
+      roles: [...BUILTIN_ROLES, role({ kits: ['notes'], maxSteps: 1 })],
+      turns: [
+        [
+          call('add_note', { text: 'one' }, 'first'),
+          call('add_note', { text: 'two' }, 'second'),
+          { type: 'done', reason: 'tool-calls' },
+        ],
+        says('Done.'),
+      ],
+    });
+
+    await w.delegate(w.ask('bk3j9x', 'Write two notes'), w.root.signal);
+
+    expect(spy(w, 'notes.add').mock.calls).toEqual([['one']]);
   });
 });
 

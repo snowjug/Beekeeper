@@ -5,6 +5,7 @@ import {
   wantsDoctor,
   wantsErrorExplained,
   wantsEvents,
+  wantsServices,
   wantsStartup,
 } from '@shared/hive/doctor/intent';
 import { property, TROUBLE } from '../../../support/property';
@@ -477,5 +478,97 @@ describe('a request to be told what an error code means', () => {
     const text = random.text(0, 60, TROUBLE);
     expect(() => wantsErrorExplained(text)).not.toThrow();
     expect(typeof wantsErrorExplained(text)).toBe('boolean');
+  });
+});
+
+// DO-09: the services of Windows, asked about outright or through what runs on them.
+describe('a request about the services of Windows', () => {
+  it.each([
+    'which services failed',
+    'which services are not running',
+    'what services are stopped',
+    'check my services',
+    'list the stopped services',
+    'show me the windows services that failed',
+    'a service stopped unexpectedly',
+    'is the print spooler running',
+    'the print spooler keeps stopping',
+    'a stopped print spooler',
+    'a stuck print queue',
+    'dns client service is stopped',
+    'windows search is not working',
+    'wlan autoconfig service is missing',
+    // Printing, updates, sound and Bluetooth: what runs on a service of this PC.
+    "why won't my printer print",
+    'my printer is not printing',
+    "i can't print anything",
+    'the print queue is stuck',
+    'my printer is offline',
+    'windows update is stuck',
+    'windows update keeps failing',
+    "windows update won't install",
+    'why is windows update not working',
+    'why is there no sound',
+    'my sound is not working',
+    'the audio stopped working on my pc',
+    "i can't hear anything",
+    'bluetooth is not working',
+    "my bluetooth won't connect",
+    'bluetooth keeps disconnecting',
+    'my pc clock is wrong',
+  ])('is for the doctor: %j', (text) => {
+    expect(wantsServices(text), text).toBe(true);
+    expect(wantsDoctor(text), text).toBe(true);
+  });
+
+  it.each([
+    // An order, a plain question, and a look-up.
+    'open services',
+    'restart the print spooler',
+    'restart the print spooler service that stopped',
+    'start the windows update service',
+    'start the windows update service that is not running',
+    'please stop the print spooler it keeps failing',
+    'turn on bluetooth',
+    'run windows update',
+    'check windows for updates',
+    'install windows updates',
+    'print this document',
+    'what is a service',
+    'what is the print spooler',
+    'play some music',
+    // Another device than this PC.
+    'my phone bluetooth is not working',
+    'the tv has no sound',
+    'my iphone will not update',
+    // Words that have nothing to do with it.
+    'customer reviews are good',
+    'the printer is out of ink',
+    'i do not need to print this',
+    'turn the sound up',
+    'my printer is on the desk',
+    // A trouble that is said far from the part of Windows that it could be about is about something else.
+    'the printer is next to the window in the long hall and it is stuck',
+    'a long service at the church',
+    '',
+    '   ',
+  ])('is not one for the doctor: %j', (text) => {
+    expect(wantsServices(text), text).toBe(false);
+  });
+
+  it('is not taken for a request by a long text that has a word of it, or by a request that is about a virus', () => {
+    const long =
+      'my printer is not printing and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsServices(long)).toBe(false);
+    expect(wantsServices('my printer is not printing')).toBe(true);
+    expect(wantsServices('a virus stopped my services')).toBe(false);
+    expect(wantsServices('which services stopped')).toBe(true);
+  });
+
+  property('never throws, whatever is said', (random) => {
+    const text = random.text(0, 60, TROUBLE);
+    expect(() => wantsServices(text)).not.toThrow();
+    expect(typeof wantsServices(text)).toBe('boolean');
   });
 });

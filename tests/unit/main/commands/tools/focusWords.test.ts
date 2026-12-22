@@ -123,4 +123,36 @@ describe('words that are about something else', () => {
     expect(parseFocus('extend focus by a bit')).toBeNull();
     expect(parseFocus('do not disturb for lunch')).toBeNull();
   });
+
+  it.each([
+    'focus for -25 minutes',
+    'extend focus by -10 minutes',
+    'start focus mode for -5 minutes',
+    'start a -25 minute focus session',
+    'do not disturb for -1 hour',
+    'focus for - 25 minutes',
+    'focus for about -25 minutes',
+    'focus for \u221225 minutes',
+    'focus for \u201325 minutes',
+    'focus for \u201425 minutes',
+    'add -10 minutes to focus',
+    'focus for 25 - 30 minutes',
+  ])('does not turn a time with a sign in front of it into the time without it: "%s"', (words) => {
+    expect(parseFocus(words)).toBeNull();
+  });
+
+  it('still reads a hyphen between a number and its unit as a space, as in "25-minute", and in "twenty-five minutes"', () => {
+    expect(parseFocus('start a 25-minute focus session')).toEqual({
+      action: 'start',
+      durationMs: 25 * MINUTE,
+    });
+    expect(parseFocus('extend focus by 10-minutes')).toEqual({
+      action: 'extend',
+      durationMs: 10 * MINUTE,
+    });
+    expect(parseFocus('focus for twenty-five minutes')).toEqual({
+      action: 'start',
+      durationMs: 25 * MINUTE,
+    });
+  });
 });

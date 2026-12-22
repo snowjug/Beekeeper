@@ -45,6 +45,14 @@ export class Toolbox {
     return this.offered(scope).map((tool) => tool.name);
   }
 
+  /**
+   * The name of every tool that the toolbox has, offered now or not: a family that is switched off, the tools of the screen when no task has asked for them, a tool that only a bee is offered
+   * (the Queen's box holds it, hidden, while the bees help). What was done by a step that was taken is found among them long after the tool was put away; what a model may call is `names`.
+   */
+  registered(): string[] {
+    return [...this.byName.keys()];
+  }
+
   definitions(scope: ToolScope = {}): ChatToolSpec[] {
     return this.offered(scope).map((tool) => toolDefinition(tool));
   }

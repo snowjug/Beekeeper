@@ -1567,6 +1567,15 @@ default level "Ask every time", Settings > Memory off until step 6. The PC must 
 9. Press Esc twice while a page is being read (use a slow site, or a page of your own that takes its time): the card says "Stopped" and the connection is closed.
 10. Ask step 1 and leave the question open. In Settings > AI switch **Let tasks read web pages** off, go back and allow the question: nothing is read, the step says that it did not work (the card says
     that reading web pages is switched off), and the audit log has no connection to the site. Switch it on again.
+11. (A name with an address that leads nowhere.) On a PC where IPv6 is on but does not reach the internet (an IPv6 address on the adapter and no route out, which some networks do), ask step 1 for a
+    site that has both kinds of address (`example.com` does): the page is read, a few seconds later at most (the address that does not answer has 3 seconds), and not "could not be reached". The audit log has the one
+    entry as before. With the cable of the PC out, the task says that the site could not be reached and nothing is left running.
+12. (Letters.) Put a text file of your own that Windows PowerShell 5.1 wrote (`"café 中文" | Out-File x.txt`, which is UTF-16 with a mark) where a site serves it as `text/plain` with no `charset`, and ask to read it: the words are
+    `café 中文`, and not boxes or `ÿþc`. Put a page of your own that has `<!-- <meta charset=windows-1252> --><meta charset=utf-8><p>café</p>` and a JSON file that holds `"<meta charset=windows-1252>"` and `café`: the words are right in both.
+13. (What a browser does not show.) Put `<p>Seen</p><dialog>Dialog words</dialog><details><summary>More</summary>Folded words</details><textarea><b>literal</b></textarea>` in a page of your own and ask what it says: the
+    answer has `Seen`, `More` and `<b>literal</b>`, and not the words of the dialog or of the folded details. Then the same page with `<dialog open>` and `<details open>`: now they are given.
+14. (A card number in a title.) With Settings > Guardian > **Hide passwords and card numbers from tasks** on, give a page of your own whose `<title>` is 182 letters and then ` 4111 1111 1111 1111`: the answer has no
+    digit of the number (it may end in a part of `[card number hidden]`). With the switch off the title is cut at 200 characters as before.
 
 ### AG-08: The Guardian Bee gives each step a second look
 
@@ -1607,13 +1616,18 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 5. Switch **Save conversation history** off: a notice says that the record is off; run a task: it shows right now, and when it is over it is not added to the table. Switch it on again and run one: it is.
 6. Press **Clear the record** (and **Yes, clear it**): the table and the list are gone, the tasks that ended under **Right now** are gone too (a task that still runs stays), and "Nothing recorded yet" is
    back. Run a task, then press **Clear history** in Settings > Privacy: the text of the row says that it deletes the saved conversations "and how 1 task went", and after it the table of the Hive is empty
-   and so are the tasks that ended under **Right now**.
+   and so are the tasks that ended under **Right now**. Switch **Save conversation history** off, run a task and let it end: nothing is recorded, but **Clear the record** here and **Clear history** in
+   Settings > Privacy are both on, the row of Privacy says "and 1 ended task that Settings > Hive lists", and pressing either empties the list under **Right now**; with nothing recorded and nothing listed both are off.
 7. Start a private session (the lock button of the bar, or Settings > Guardian > **Private session**) and run a task with the Hive page open: a notice says that a private session is on and nothing is
    kept, and the task is shown as "A private task" with how it stands, with no request, no bees and no steps. When the session ends, the task is not in the table and not under **Right now**. Then start a
    task that hands parts to bees, switch the private session on while it runs, and let it hand over another part: the page shows it as "A private task" from then on, and it is not kept when it ends.
 8. Ask a task a question that makes it ask you one (`open a file for me`, with a name that it has to ask for): under **Right now** the step says "Asked you a question" and not the question, which the card
    in the bar has. Close Settings and open it again while a task runs: the page shows the task at once. Quit Beekeeper and start it again: the table is empty (it is kept in memory only; there is no file in
    `%APPDATA%\Beekeeper` for it).
+9. (Long words, and the keyboard.) Make a bee of your own with a name of 24 letters and no space (`Abcdefghijklmnopqrstuvwx`), and in light mode (Settings > General > Theme) run a task that hands it a part: under
+   **Right now** its cell shows the whole name broken over two lines, with the mark in front of it, and the cells next to it are not covered. Press Tab through the cells: the ring of the focus is violet, as everywhere in
+   Beekeeper, and can be seen on the light card (it was amber, which can hardly be seen). Settings > Privacy open in one window of Settings while a task ends in the bar: **Clear history** is on at once (with **Save
+   conversation history** off it says "and 1 ended task that Settings > Hive lists"), without leaving the page.
 
 ### AG-14: Bees of your own
 
@@ -1948,6 +1962,66 @@ the reading of the approvals is held to a real Windows.**
       `npm run verify:windows` holds the same without a server: under Windows PowerShell 5.1 the real Startup folders of this account are looked at exactly when they are plain folders on the drive of Windows with no link in their
       path, a share that is not there, a drive of another letter and a path through a junction are refused in under two seconds (a lookup of a server that is not there takes longer), and the cache of names does not hold the name
       that was made up. **What a real share, a real mapped drive and a real link of a Windows do (that no connection is made, that `Get-SmbConnection` stays as it was) is for you to say; this step is where that is held to Windows.**
+
+### DO-09: Windows service diagnostics
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner), and a **test PC or a virtual machine** for the steps that stop or change a service (they are put back at the
+end of each). The check asks about **thirty-two services of Windows by name**, never any other, and reads, for each, whether it runs, how it is set to start and which of the others it needs directly, and, from the System log,
+what the Service Control Manager recorded of trouble with them in the last 7 days (ids 7000, 7001, 7009, 7011, 7023, 7024, 7031 and 7034). It does not use WMI, starts, stops and changes nothing, and sends nothing to anyone.
+A request is one for the doctor when it says that something that runs in the background does not work or asks which services failed (`which services failed`, `windows update is stuck`, `why won't my printer print`, `why is there no sound`,
+`bluetooth is not working`); `restart the print spooler` (an order) and `my phone's bluetooth is not working` (another device) are not. **In a Windows PowerShell window never type `sc`: there it is `Set-Content`, and
+`sc qc Spooler` writes a file called `qc`. Type `sc.exe`.** **Which value of each record holds the name of the service, which start type each service has by default and which services need which are taken from public
+descriptions and not from a Windows: this section is where the table of `src/shared/hive/doctor/services.ts` is held to a real one.**
+
+1. Ask `which services failed`. Guardian asks the usual question for looking at the PC ("Let Beekeeper look at the programs, startup items, services, network and error log ..."): press **Allow**. The step "Check the services of
+   Windows on this PC" ends, and the answer is headed "Services check". On a PC where nothing is wrong it says "nothing wrong with the services that I look at" (and not "nothing looks wrong"), lists each of the
+   thirty-two services (`sv.rpcss: Remote Procedure Call (RPC): running; starts by itself`, `sv.wuauserv: Windows Update: stopped; starts when it is needed`, and so on, with `sv.log` for the log) and ends with "Not read
+   by this check: any service that is not in its list ...". Compare each line with `Get-Service RpcSs,wuauserv,Spooler,Audiosrv | Format-Table Name,Status,StartType` and with `sc.exe qc Spooler` (START_TYPE), and with
+   `services.msc` (Startup type: Automatic, Automatic (Delayed Start), Manual, Disabled): the words are "starts by itself", "starts a little after startup", "starts when it is needed" and "set to Disabled". Write down every
+   service whose line does not fit, and every default that is not the one of your Windows: the table is to be changed to what Windows does.
+2. **Stopped is no fault.** Windows Update (`wuauserv`) is usually stopped when it has nothing to do. Ask `windows update is stuck`: the answer lists the services of updates, tells Windows Update as "stopped; starts when it is
+   needed" (or "running" while it works) and makes no finding of it, and says that only the services of one part of Windows (updates) and the parts that should always run were judged.
+3. **The eleven that should always run.** On a PC that is up, Remote Procedure Call, RPC Endpoint Mapper, DCOM Server Process Launcher, Windows Event Log, Windows Management Instrumentation, Task Scheduler, User Profile Service,
+   Power, Plug and Play, Cryptographic Services and Base Filtering Engine (`RpcSs`, `RpcEptMapper`, `DcomLaunch`, `EventLog`, `Winmgmt`, `Schedule`, `ProfSvc`, `Power`, `PlugPlay`, `CryptSvc`, `BFE`) are running, and the check says
+   nothing of them. **On a PC where one of them is not running** the check says "Parts of Windows that should always be running are not", with what it is for and "If this PC has only just started, wait a few minutes and ask
+   again": write down which one, and the Windows version, for the table.
+4. **A service that is stopped and starts by itself.** On the test PC, as administrator: `Stop-Service Spooler` (its start stays Automatic). Ask `why won't my printer print`: "A service that starts by itself is not running": Print
+   Spooler is "stopped; starts by itself", with what it is for and that restarting the PC starts it again. Put it back: `Start-Service Spooler`.
+5. **Disabled.** `sc.exe config Spooler start= disabled` and `sc.exe stop Spooler`, ask again: "A service of Windows is set to Disabled", as a **note** ("Some people set Print Spooler to Disabled on purpose, so that may be no
+   fault"), and the evidence says "stopped; set to Disabled". Do the same with `wuauserv` (a **warning**: "No updates are found or installed without it"). With the spooler **running** and then set to Disabled
+   (`sc.exe config Spooler start= disabled` while it runs) the answer says "set to Disabled, and it is still running now": the state and the start are two things. Put them back (`sc.exe config Spooler start= auto`, `sc.exe start
+Spooler`; `sc.exe config wuauserv start= demand`).
+6. **A service that needs a service that is Disabled.** `sc.exe config AudioEndpointBuilder start= disabled`, ask `why is there no sound`: besides the note for the one that is Disabled, "Windows Audio needs Windows Audio Endpoint
+   Builder, which is set to Disabled", and it says that what a service needs that is not in the list was not looked at. Compare with `sc.exe qc Audiosrv` (DEPENDENCIES). Put it back (`sc.exe config AudioEndpointBuilder start= auto`).
+7. **WMI is not asked, and nothing is started.** On the test PC: `Stop-Service Winmgmt -Force` (it stops its dependents), ask `which services failed`: the answer says "Parts of Windows that should always be running are not:
+   Windows Management Instrumentation", "It is stopped", and afterwards `(Get-Service Winmgmt).Status` still says **Stopped**: the check did not start it (asking WMI would have). Start it again (`Start-Service Winmgmt`).
+   For more proof enable **Applications and Services Logs > Microsoft > Windows > WMI-Activity > Operational** in Event Viewer, ask again and look: no operation is from the helper.
+8. **Trouble that Windows recorded.** On the test PC end the spooler as a crash does: `taskkill /f /im spoolsv.exe`. The Service Control Manager writes event **7031** (or **7034** when no recovery action is set) in the System
+   log: "The Print Spooler service terminated unexpectedly". Ask `why won't my printer print`: "Windows recorded trouble with Print Spooler" with "1 report that it ended unexpectedly, on 1 day; the last was N minutes ago", a
+   warning, and "These are what Windows wrote down in the past, not proof that a service is failing now". Compare in Event Viewer (System, source **Service Control Manager**): the same record. Repeat three times on the same day:
+   "3 reports ... on 1 day", still a warning: **a problem comes only with records on three days or more** (a day counts once, whatever the records of it). Records of **7000** ("The X service failed to start"), **7001**, **7009**
+   ("A timeout was reached ... while waiting for the X service to connect") and **7011** ("A timeout (30000 milliseconds) was reached while waiting for a transaction response from the X service") are counted
+   too: where your PC has some (filter the System log by those ids and by Critical, Error and Warning), ask `which services failed` and compare each with what the check says. **7009 and 7011 hold the name of the service in the
+   second value and the time in the first**: write down a record that the check does not match to the service that Event Viewer shows (and what the name in the record is).
+9. **Another display language.** The name in a record is the one that is shown in Windows (Print Spooler, Windows Update): in a Windows with another display language the records and `services.msc` use that language, and the
+   check must still match them (it reads the display names of the table from the PC itself). Repeat step 8 on a PC in another language, and write down any record that is told as "names that are not in my list".
+10. **Names that match nothing.** Records of services that are not in the table (a program of another maker whose service ended unexpectedly) are counted and never named: ask `which services failed` (every part) and the answer says
+    "Windows recorded, in the last 7 days, N reports of trouble with services that are not in my list ... I do not name them". Compare N with the records of Event Viewer for the same ids and levels, less the ones of the
+    thirty-two. For a part of Windows that is asked about (`why is there no sound`) they are not told.
+11. **A PC that has no such service.** On a PC with no Wi-Fi (a desktop, a virtual machine) `Get-Service WlanSvc` says "Cannot find any service with service name 'WlanSvc'": the evidence says "WLAN AutoConfig: not on this PC" and
+    no finding is made of it.
+12. **A log with more records than were read.** Run the helper by hand with a small limit (`powershell -NoProfile -ExecutionPolicy Bypass -File resources\scripts\doctor-services.ps1 -Days 7 -MaxPerId 10`): an id that has ten records or
+    more says `"cut":true`, and in the app the counts of that id are told as "at least". A System log that is very big (a server) ends the check in well under a minute: if an id was not reached in the time that the check has,
+    the answer says "Could not read: the system log (it took too long)" first, and what was read stands.
+13. **Nothing was changed, nothing was sent.** Run `Get-Service | Sort-Object Name | Format-Table Name,Status,StartType > before.txt`, ask `which services failed`, run it again into `after.txt` and compare (`fc before.txt
+after.txt`): no service differs because of the check. With Process Monitor (filter: Process Name is powershell.exe, Operation is RegSetValue, RegCreateKey or RegDeleteValue) no value is written, the keys
+    `HKLM\SYSTEM\CurrentControlSet\Services\<name>` of the thirty-two are opened for reading only, and there is no network traffic of the helper. The answer holds no path, no account (LocalSystem, NT AUTHORITY\...) and no
+    name of a service that is not in the table.
+14. Settings > Guardian > Audit log (Refresh): the entry reads "Check the services of Windows on this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing was
+    read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only), and `my phone's bluetooth is not working`
+    and `restart the print spooler` do not make it.
+15. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: every service of the table is told or absent, the start types are those of `Get-Service`, the eleven that should always run do, the reply holds no
+    path and no account, and no part is unread. The small helpers (the state and the start type of a service) are asked the same cases under 5.1 as under PowerShell 7.
 
 ### DO-10: Explain system errors in simple language
 
@@ -2644,7 +2718,9 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
    `center this window`: each lands where the words say on the monitor that the window is on, the halves and the thirds fill the screen without a gap between them, and none goes under the taskbar.
 4. State. `maximize this window` (the window is maximized: its title bar shows the button that restores it), `minimize this window` (it goes to the taskbar), and then `restore this window`: the bar says that the window is
    not on the screen any more, since a window that is minimized is not in the list of what can be seen. Bring Notepad back by hand, open the bar and say `minimize everything`: every window of the programs goes to the
-   taskbar (the taskbar, the desktop and Beekeeper's own windows do not), and `put my windows back` brings them back as they were.
+   taskbar (the taskbar, the desktop and Beekeeper's own windows do not), and `put my windows back` brings them back as they were. Maximizing, minimizing and restoring make Windows give the window the focus, and the
+   bar hides when it loses it: the bar stays up all the same (it holds its hiding back while the window settles and for 400 ms after), the card can be read and **Put them back** can be clicked; write down whether the bar
+   had the focus back a moment after (it takes it back when it lost it, so that a click on another window hides it as it always did), and that a click elsewhere hides it as before when no window was changed.
 5. Which window is "this". Click the empty desktop and open the bar: `snap this window left` moves nothing and says that it cannot arrange that window (or that the window is not on the screen). With Beekeeper's Settings window in
    front, open the bar and say the same: it moves nothing and says that it does not know which window you mean. Open Notepad, click it, open the bar, then click on the bar itself and say it again: the bar does not take itself for "this window".
 6. Tiles. With Notepad, File Explorer and the browser open: `tile my windows` puts them in a grid (two on the top row and one under them across the whole width), `put notepad and file explorer side by side` gives each
@@ -2653,11 +2729,15 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
 7. Programs by name. `maximize notepad`, `put chrome and notepad side by side` (use the program names that you have), and `put notepad and excel side by side` with no Excel open: the card says that it found no window of excel to
    arrange, and the others are arranged. Two windows of the same program: the one on top moves and the other does not.
 8. Monitors (two monitors). `move this window to my other monitor`: the window lands on the other monitor at the same relative place and size (a window that is half of one monitor is half of the other), at both scalings; again: it
-   goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one.
+   goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one. `move this window to the left monitor` and `to the right monitor`: the window goes to
+   the monitor that lies on that side (by where the monitors are in Settings > System > Display, not by their number), and when the window is on the monitor that is furthest that way the card says "There is no monitor that way" and
+   nothing moves (it does not go round to the other end: `next monitor` does). `to my second monitor` and `to my last monitor` go to the second and the last of the monitors from the left, whichever monitor the window is on.
+   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way.
 9. Putting back. After any arrangement press **Put them back** (or say `put my windows back`): every window is back where it was and as it was (a maximized window maximized again). Do it again: "There is no arrangement to put back". Arrange
    two windows, move one of them by hand, and put back: the one that was not moved goes back, the other stays, and the card says so. A bare `undo` right after an arrangement does the same; after a question about something else it does not.
-10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The other
-    windows of a `tile my windows` are arranged all the same.
+10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The bar
+    does not say "Done." and does not close by itself (it stays up for the card to be read; it says the same words aloud). The other windows of a `tile my windows` are arranged all the same, and then it says "Done." as it does when
+    a window moved.
 11. A window that keeps its own size. Open Calculator (a program of the Store, which Windows shows in a frame of its own: it is told by the window inside the frame, as the screen tools tell it) and `snap this window to the left third`: write down whether it stayed where it was put; if it did not the card says that it did not stay where it was put, and `put my windows back` puts it
     where it was. The Settings app, which has a minimum size and is a program of the Store too, is the other window to try.
 12. A window that cannot be sized. In the Calculator (it has no frame to drag), `snap this window right`: it moves to the right and keeps its size, inside the screen.
@@ -2670,7 +2750,9 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
 15. Read-only mode (GU-10) on: `snap this window left` and `put my windows back` say that Read-only mode is on and nothing moves. A private session (GU-14): arrange, end the session, `put my windows back` says that there is nothing to put back.
     Switch **Arrange my windows** off after an arrangement and on again: the same.
 16. Scaling. On a monitor at 150%, `snap this window to the left half` and measure (a screenshot, or Snipping Tool's ruler) where the visible frame ends: on the middle line of the monitor to the pixel, and on the left edge. Move a window by
-    hand from a monitor at 100% to one at 150% and `snap this window left`: it lands in the left half of the monitor that it is on now.
+    hand from a monitor at 100% to one at 150% and `snap this window left`: it lands in the left half of the monitor that it is on now. Monitors of two scalings (a laptop at 150% and an external monitor at 100%, and the other way
+    round, by making the other one the main monitor in Settings > System > Display): each monitor's place and size are its own in pixels (the size of its resolution, and its place as Windows shows it), `snap this window left`
+    on each lands on the half of the work area of that monitor to the pixel, and `move this window to my other monitor` keeps the relative place and size. Write down any window that lands off the work area or at the wrong size.
 17. A window on its own desktop or full screen. Put a video full screen (F11) and `snap this window left`: it is not arranged (a window that fills the screen with no title is not one that can be told) or it is arranged and
     comes back; write down what the bar said, and whether the video went on playing.
 
@@ -2723,7 +2805,8 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
    two seconds, and when you bring that one back it stays too. A window that was put away before the focus began is the person's: minimize a Notepad window yourself, start a focus, and bring it back: it is not minimized
    again (the same for a window that a program hides in the tray and shows again, if you have one in the list, such as Slack or Teams).
 5. Whole names. Replace `notepad` in the list by `note` and start a focus: Notepad is NOT minimized (a part of a name is not a name). Type `Notepad.exe` instead: it is (the ending and the capitals do not count). With Word
-   open, name `word`: Word is not minimized; name `winword`: it is. Name `explorer`: the windows of File Explorer go to the taskbar, and the taskbar and the desktop do not.
+   open, name `word`: Word is not minimized; name `winword`: it is. Name `explorer`: the windows of File Explorer go to the taskbar, and the taskbar and the desktop do not. A name is the whole name of the program, with its
+   punctuation: with Notepad++ open as well (if you have it), `notepad` minimizes Notepad and leaves Notepad++ alone, and `notepad++` the other way round; the same for `code` and `Code - Insiders`.
 6. A window that has no button in the taskbar. With `notepad` in the list, open Notepad, choose File > Open (a dialog that Notepad owns, with no button of its own in the taskbar) and leave it open, and say `focus for 5 minutes`
    in the bar: the dialog is not minimized, and Notepad is not left blocked behind a window that cannot be found. Close the dialog and wait ten seconds: write down whether Notepad goes to the taskbar then.
 7. A program that runs as administrator. Start Notepad as administrator, name `notepad`, and start a focus: the window is not minimized (Windows does not let a program with less rights do it; it is tried at three

@@ -41,6 +41,8 @@ export function CustomBeesCard() {
   const bees = ai.customBees;
   const failure = useSettingsStore((state) => state.saveFailures['ai.customBees']);
   const [open, setOpen] = useState<Open | null>(null);
+  // Which control the words of the latest refusal belong to: the form says its own beside its buttons, and the list says those of its switches and its Remove buttons, with the form open or not.
+  const [origin, setOrigin] = useState<'form' | 'list'>('list');
   const goBack = useRef<string | null>(null);
   const full = bees.length >= MAX_CUSTOM_BEES;
   const helping = ai.agentEnabled && ai.agentTeamEnabled;
@@ -70,6 +72,7 @@ export function CustomBeesCard() {
   };
 
   const saveBee = (bee: CustomBee): Promise<SaveResult> => {
+    setOrigin('form');
     const list = latest();
     const existing = list.find((one) => one.id === bee.id);
     if (existing === undefined && list.length >= MAX_CUSTOM_BEES) {
@@ -84,10 +87,12 @@ export function CustomBeesCard() {
   };
 
   const setEnabled = (id: string, enabled: boolean): void => {
+    setOrigin('list');
     void saveList(latest().map((one) => (one.id === id ? { ...one, enabled } : one)));
   };
 
   const remove = async (id: string): Promise<void> => {
+    setOrigin('list');
     await saveList(latest().filter((one) => one.id !== id));
   };
 
@@ -163,7 +168,7 @@ export function CustomBeesCard() {
             Add a bee
           </Button>
         </SettingRow>
-        {open === null && failure !== undefined ? (
+        {failure !== undefined && (open === null || origin === 'list') ? (
           <div className="px-4 py-3">
             <InlineNotice tone="danger">{failure}</InlineNotice>
           </div>

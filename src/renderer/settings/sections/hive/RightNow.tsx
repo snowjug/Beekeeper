@@ -32,7 +32,7 @@ const MARKS: Readonly<Record<Exclude<CellState, 'working'>, { icon: IconName; to
 
 function Pulse() {
   return (
-    <span aria-hidden className="flex h-4 w-4 items-center justify-center">
+    <span aria-hidden className="flex h-4 w-4 shrink-0 items-center justify-center">
       <span className="h-2 w-2 rounded-full bg-accent motion-safe:animate-pulse" />
     </span>
   );
@@ -42,7 +42,7 @@ function CellMark({ state }: { state: CellState }) {
   if (state === 'working') return <Pulse />;
   const { icon, tone } = MARKS[state];
   return (
-    <span aria-hidden className={`flex h-4 w-4 items-center justify-center ${tone}`}>
+    <span aria-hidden className={`flex h-4 w-4 shrink-0 items-center justify-center ${tone}`}>
       <Icon name={icon} size={13} />
     </span>
   );
@@ -52,8 +52,8 @@ const STEP_MARKS: Readonly<
   Record<Exclude<StepState, 'running'>, { icon: IconName; tone: string }>
 > = {
   done: { icon: 'check', tone: 'text-success' },
-  refused: { icon: 'shield', tone: 'text-accent-text' },
-  denied: { icon: 'shield', tone: 'text-accent-text' },
+  refused: { icon: 'shield', tone: 'text-warning-text' },
+  denied: { icon: 'shield', tone: 'text-warning-text' },
   declined: { icon: 'close', tone: 'text-fg-muted' },
   stopped: { icon: 'stop', tone: 'text-fg-muted' },
   failed: { icon: 'warning', tone: 'text-danger' },
@@ -98,7 +98,7 @@ const TOLD: Readonly<Record<TaskState, string>> = {
 const when = (at: number): string => formatWhen(new Date(at).toISOString());
 
 const CELL =
-  'flex w-full flex-col gap-0.5 rounded-control px-2.5 py-1.5 text-left text-[12.5px] text-fg transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent aria-pressed:bg-accent/15 aria-pressed:ring-1 aria-pressed:ring-accent/60';
+  'flex w-full min-w-0 flex-col gap-0.5 rounded-control px-2.5 py-1.5 text-left text-[12.5px] text-fg transition-colors hover:bg-raised focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[color:var(--bk-focus)] aria-pressed:bg-accent/15 aria-pressed:ring-1 aria-pressed:ring-accent/60';
 
 function Cell({
   cell,
@@ -111,11 +111,11 @@ function Cell({
 }) {
   const tokens = tokensText(cell.usage);
   return (
-    <li>
+    <li className="min-w-0">
       <button type="button" aria-pressed={chosen} className={CELL} onClick={onChoose}>
-        <span className="flex items-center gap-1.5">
+        <span className="flex min-w-0 items-center gap-1.5">
           <CellMark state={cell.state} />
-          <span className="font-medium">{cell.name}</span>
+          <span className="min-w-0 font-medium [overflow-wrap:anywhere]">{cell.name}</span>
           <span className="sr-only">: {CELL_WORDS[cell.state]}, </span>
         </span>
         <span className="text-fg-muted tabular-nums">
@@ -213,7 +213,9 @@ function TaskDetail({ task, onInteract }: { task: PublicLiveTask; onInteract: ()
               ? `Started ${when(task.startedAt)}`
               : `Took ${durationText(task.endedAt - task.startedAt)}`}
           </span>
-          {task.model === undefined ? null : <span>Model: {task.model}</span>}
+          {task.model === undefined ? null : (
+            <span className="min-w-0 [overflow-wrap:anywhere]">Model: {task.model}</span>
+          )}
           {task.usingScreen === true ? <span>Using the screen</span> : null}
         </p>
         <p role="status" aria-label="Task status" className="sr-only">
@@ -221,7 +223,7 @@ function TaskDetail({ task, onInteract }: { task: PublicLiveTask; onInteract: ()
         </p>
       </div>
       <ul aria-label="Agents of this task" className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
-        <li>
+        <li className="min-w-0">
           <button
             type="button"
             aria-pressed={agent === null}

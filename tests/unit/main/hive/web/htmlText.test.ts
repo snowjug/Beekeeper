@@ -513,6 +513,145 @@ describe('what a reader of a page does not see', () => {
     expect(page.text).not.toContain('secret');
     expect(page.unseen).toContain('secret orders');
   });
+
+  it('keeps a hidden element hidden when so many elements are opened in it that the end tags of the last ones are all that is left to count (they end the elements that were not kept first)', () => {
+    const html = `<div hidden>${'<div>'.repeat(512)}${'</div>'.repeat(512)}still hidden</div>after`;
+    const page = htmlToText(html);
+    expect(page.text).toBe('after');
+    expect(page.unseen).toBe('still hidden');
+  });
+
+  it('ends what was not kept by the name of the end tag, and what is kept by the end tag that is left', () => {
+    // 511 divs are kept after the hidden one, and a span, a div and a second span are not.
+    const inside = `<div hidden>${'<div>'.repeat(511)}<span>a<div>b<span>c`;
+    // An end tag of a span ends the last span, and the words after it are still in the divs.
+    expect(htmlToText(`${inside}</span>d</span>e</div>f</div>g`).text).toBe('');
+    // The end tag of the hidden div, with the divs between it and the end, is the 512th end tag of a div: here the page ends them all.
+    const closed = `${inside}${'</span></div></span>'}${'</div>'.repeat(512)}visible`;
+    expect(htmlToText(closed).text).toBe('visible');
+  });
+
+  it('hides what follows an element that hides and was not kept, until that element ends', () => {
+    const page = htmlToText(`${'<div>'.repeat(600)}<p hidden>secret orders</p>after`);
+    expect(page.text).toBe('after');
+    expect(page.unseen).toBe('secret orders');
+    // Never closed: hidden to the end.
+    const open = htmlToText(`${'<div>'.repeat(600)}<p hidden>secret orders and more`);
+    expect(open.text).toBe('');
+    // A hidden element that was not kept, in another one that is hidden: its own end does not show what the outer one hides.
+    const inner = htmlToText(
+      `<section hidden>${'<div>'.repeat(600)}<p hidden>one</p>two</section>three`,
+    );
+    expect(inner.text).toBe('three');
+    expect(inner.unseen).toBe('one two');
+  });
+
+  it('is not confused by the end of an element that is kept when elements were not kept: they end with it', () => {
+    // The 600 divs are open when the end tag of the section comes: it ends all of them, and what follows is the page's.
+    const page = htmlToText(`<section>${'<div>'.repeat(600)}<span hidden>x</span>y</section>z`);
+    expect(page.text).toBe('y\nz');
+    // What was not kept is not counted any more: the end tag of a div that comes after is the end of the div that comes after.
+    const later = htmlToText(`<section>${'<div>'.repeat(600)}</section><div hidden>x</div>after`);
+    expect(later.text).toBe('after');
+    expect(later.unseen).toBe('x');
+  });
+
+  it('keeps what follows an element that hides and was not kept hidden while an element that is in it ends', () => {
+    // The span is the end of what is in the hidden paragraph; the paragraph itself is not over.
+    const page = htmlToText(`${'<div>'.repeat(600)}<p hidden>a<span>b</span>c</p>after`);
+    expect(page.text).toBe('after');
+    expect(page.unseen).toBe('a b c');
+  });
+});
+
+describe('what a browser shows of a closed dialog, a closed details and the elements that it does not show', () => {
+  it('shows no word of a dialog that is not open, and keeps it apart for the scan for orders; a dialog that is open is shown', () => {
+    const page = htmlToText('<p>Visible</p><dialog>Hidden dialog words</dialog><p>after</p>');
+    expect(page.text).toBe('Visible\n\nafter');
+    expect(page.unseen).toBe('Hidden dialog words');
+    expect(textOf('<dialog open>Open words</dialog>')).toBe('Open words');
+  });
+
+  it('shows the summary of a details that is not open, and none of the rest, which it keeps apart', () => {
+    const page = htmlToText(
+      '<details><summary>More</summary>Collapsed <b>words</b><p>in a paragraph</p></details>after',
+    );
+    expect(page.text).toBe('More\nafter');
+    expect(page.unseen).toBe('Collapsed words in a paragraph');
+    expect(textOf('<details open><summary>More</summary>Shown words</details>')).toBe(
+      'More\nShown words',
+    );
+  });
+
+  it('shows only the first summary that stands in a details, and only when it is in the details itself', () => {
+    expect(textOf('<details><summary>One</summary><summary>Two</summary>Three</details>')).toBe(
+      'One',
+    );
+    expect(textOf('<details><div><summary>Deep</summary></div>Body</details>')).toBe('');
+    expect(textOf('<details>Body<summary>Title</summary></details>')).toBe('Title');
+  });
+
+  it('does not show a summary that is hidden itself, nor one in a details that something hides, and shows what follows the details again', () => {
+    expect(textOf('<details><summary hidden>One</summary>Two</details>after')).toBe('after');
+    expect(textOf('<details hidden><summary>One</summary>Two</details>after')).toBe('after');
+    expect(textOf('<div hidden><details><summary>One</summary>Two</details></div>after')).toBe(
+      'after',
+    );
+    expect(
+      textOf('<details><summary>One <span hidden>secret</span> two</summary>Three</details>after'),
+    ).toBe('One two\nafter');
+  });
+
+  it('hides the body of a details that is closed by an end tag that stands before the end of its summary, and what comes after it is shown', () => {
+    expect(textOf('<details><summary>One</details>after<summary>x</summary>')).toBe(
+      'One\nafter\nx',
+    );
+    expect(textOf('<details><summary><b>One</details>after')).toBe('One\nafter');
+  });
+
+  it.each([
+    [
+      'the suggestions of a field',
+      '<input list="a"><datalist id="a"><option>secret</option></datalist>',
+    ],
+    ['the fallback of a video', '<video src="a.mp4">secret</video>'],
+    ['the fallback of a sound', '<audio src="a.mp3">secret</audio>'],
+    ['the words for a browser that has no frames', '<noframes>secret</noframes>'],
+    ['the words for a browser that has no plug-in', '<noembed>secret</noembed>'],
+    ['the brackets of a ruby', '<ruby>a<rp>(secret)</rp><rt>b</rt></ruby>'],
+  ])('keeps apart what a browser does not show: %s', (_what, html) => {
+    const page = htmlToText(`${html}after`);
+    expect(page.text.replace(/\s+/g, ' ')).not.toContain('secret');
+    expect(page.unseen).toContain('secret');
+    expect(page.text).toContain('after');
+  });
+});
+
+describe('the words in a box of text', () => {
+  it('are shown as text, whatever markup is written in them, and a character reference is read', () => {
+    expect(textOf('<textarea><script>Example source code</script></textarea>')).toBe(
+      '<script>Example source code</script>',
+    );
+    expect(textOf('<textarea>a &lt;b&gt; &amp; <b>c</b></textarea>')).toBe('a <b> & <b>c</b>');
+  });
+
+  it('keep their lines, and not the line break that follows the opening tag', () => {
+    expect(textOf('<textarea>\nline one\nline two</textarea>')).toBe('line one\nline two');
+    expect(textOf('<p>before</p><textarea>x</textarea><p>after</p>')).toBe('before\n\nx\n\nafter');
+  });
+
+  it('go to the scan for orders when the box is hidden, or is in something that is', () => {
+    const own = htmlToText('<textarea hidden>secret <i>orders</i></textarea>after');
+    expect(own.text).toBe('after');
+    expect(own.unseen).toBe('secret <i>orders</i>');
+    const inside = htmlToText('<div hidden><textarea>secret</textarea></div>after');
+    expect(inside.text).toBe('after');
+    expect(inside.unseen).toBe('secret');
+  });
+
+  it('run to the end of the page when the closing tag never comes, as they do in a browser', () => {
+    expect(textOf('<textarea>a <p>b</p> and more')).toBe('a <p>b</p> and more');
+  });
 });
 
 describe('a page that is long or hostile', () => {
@@ -564,6 +703,23 @@ describe('a page that is long or hostile', () => {
     ['hidden elements, one in another', '<div hidden>'.repeat(100_000)],
     ['links', '<a href="https://e.org/x">y</a>'.repeat(100_000)],
     ['a very long word', 'x'.repeat(3_000_000)],
+    [
+      'a million blanks after words that filled the room',
+      `<p>${'x'.repeat(20_000)}</p>${' '.repeat(1_000_000)}`,
+    ],
+    [
+      'a million blanks and entities after words that filled the room',
+      `<p>${'x'.repeat(20_000)}</p>${' &amp;'.repeat(150_000)}`,
+    ],
+    ['elements of the page that are all kept and then all ended', '<i>'.repeat(300_000)],
+    [
+      'openings that are not kept, and ends of them',
+      `${'<b>'.repeat(100_000)}${'</b>'.repeat(100_000)}`,
+    ],
+    ['text boxes', '<textarea>x</textarea>'.repeat(60_000)],
+    ['text boxes that never end', '<textarea>'.repeat(100_000)],
+    ['details that are closed, one in another', '<details><summary>x</summary>'.repeat(60_000)],
+    ['dialogs, one in another', '<dialog>'.repeat(100_000)],
     ['attributes', `<p ${'a=b '.repeat(100_000)}>x</p>`],
   ])('is read in a moment when it is %s', (_what, html) => {
     const started = Date.now();

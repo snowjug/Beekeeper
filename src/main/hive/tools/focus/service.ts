@@ -33,6 +33,8 @@ export const TICK_MS = 2_000;
 const MINUTE = 60_000;
 /** The last minute is told of when the focus is longer than this. */
 const WARN_ONLY_ABOVE_MS = 2 * MINUTE;
+/** How far the end that was told may be from the end that is before it is told again: a clock that is set moves it by more, and two reads of the clocks a moment apart by less. */
+const END_SHIFT_MS = 1_000;
 
 export interface FocusPolicy {
   /** The switch of Settings > Tools. */
@@ -152,6 +154,8 @@ export function createFocus(deps: FocusDeps): Focus {
   const endListeners = new Set<(ended: Ended) => void>();
   let session: Session | null = null;
   let hold: Hold | null = null;
+  /** The end that was last told to the listeners: a countdown that is shown counts down to it, so it is told again when the end moves. */
+  let toldEnd: number | null = null;
 
   const refusal = (): FocusRefusal | null => {
     const policy = deps.policy();
@@ -178,6 +182,7 @@ export function createFocus(deps: FocusDeps): Focus {
 
   function emit(): void {
     const now = status();
+    toldEnd = now.active ? now.endsAt : null;
     for (const listener of changeListeners) {
       try {
         listener(now);
@@ -279,6 +284,8 @@ export function createFocus(deps: FocusDeps): Focus {
       mine.warned = true;
       if (!mine.private) deps.notifier.notify({ ...oneMinuteLeftWords(), kind: 'own' });
     }
+    // The end as the clock of the PC reads it moves when that clock is set back or forward: what was told of it is told again, so that a countdown that is shown does not count down to an end that is not.
+    if (toldEnd !== null && Math.abs(statusOf(mine).endsAt - toldEnd) > END_SHIFT_MS) emit();
     if (mine.keeper !== undefined && mine.keeping !== 'stopped' && !mine.busy) {
       mine.busy = true;
       void keep(mine, mine.keeper);

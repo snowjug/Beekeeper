@@ -16,7 +16,7 @@ export interface NoticeProps {
 const TONES: Record<NoticeTone, { box: string; icon: IconName }> = {
   info: { box: 'bg-sunken text-fg-muted', icon: 'info' },
   good: { box: 'bg-success/12 text-success', icon: 'check' },
-  warn: { box: 'bg-accent/15 text-accent-text', icon: 'warning' },
+  warn: { box: 'bg-warning/15 text-warning-text', icon: 'warning' },
   bad: { box: 'bg-danger/12 text-danger', icon: 'error' },
 };
 

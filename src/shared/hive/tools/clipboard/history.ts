@@ -46,6 +46,31 @@ export function addItem(
   return { items: kept, item };
 }
 
+/**
+ * What was kept on the disk, put under what is in memory (the file was read after copies were already kept): a text that is in both is kept once, as the item in memory with the id that it has and the
+ * pin of either, and no more are kept than the limit allows, the oldest that is not pinned going first. Neither list is changed.
+ */
+export function mergeKept(
+  memory: readonly ClipboardItem[],
+  disk: readonly ClipboardItem[],
+  limits: Limits = CLIPBOARD_LIMITS,
+): ClipboardItem[] {
+  const pinnedOnDisk = new Set(disk.filter((entry) => entry.pinned).map((entry) => entry.text));
+  const inMemory = new Set(memory.map((entry) => entry.text));
+  const kept = [
+    ...memory.map((entry) =>
+      !entry.pinned && pinnedOnDisk.has(entry.text) ? { ...entry, pinned: true } : entry,
+    ),
+    ...disk.filter((entry) => !inMemory.has(entry.text)),
+  ];
+  while (kept.length > limits.items) {
+    const oldest = kept.findLastIndex((entry) => !entry.pinned);
+    if (oldest < 0) break;
+    kept.splice(oldest, 1);
+  }
+  return kept;
+}
+
 /** What was copied more than a day ago is dropped, and a pinned item after a week. The very same list when nothing is. */
 export function expireItems(
   items: readonly ClipboardItem[],

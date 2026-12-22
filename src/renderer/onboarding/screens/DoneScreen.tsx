@@ -19,7 +19,7 @@ const SETTLE_MS = 2800;
 const TONE_ICON: Record<SummaryTone, { icon: IconName; color: string }> = {
   good: { icon: 'check', color: 'text-success' },
   neutral: { icon: 'minus', color: 'text-fg-faint' },
-  warn: { icon: 'warning', color: 'text-accent-text' },
+  warn: { icon: 'warning', color: 'text-warning-text' },
 };
 
 const TRY_THESE: ReadonlyArray<{ icon: IconName; label: string }> = [

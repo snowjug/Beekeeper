@@ -68,7 +68,7 @@ const TONE_ICON: Record<ToastTone, IconName> = {
 const TONE_COLOR: Record<ToastTone, string> = {
   info: 'text-accent-text',
   success: 'text-success',
-  warning: 'text-accent-text',
+  warning: 'text-warning-text',
   error: 'text-danger',
 };
 

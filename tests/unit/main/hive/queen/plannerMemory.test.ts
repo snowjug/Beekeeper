@@ -281,6 +281,73 @@ describe('a task whose model was given the memories', () => {
     expect(world.task.taints).toHaveLength(1);
   });
 
+  // c-wire F1: what the request holds is the answer of the model that answered, but the refusal of a page is for every request of which any model was given the memories.
+  it('marks the request as one that was given them when a provider was and failed, and a fallback that was not answered: the page is refused for the whole request', async () => {
+    const world = setup(
+      [
+        [
+          provider(LOCAL),
+          memory(true, LOCAL),
+          { type: 'fallback', from: LOCAL, to: CLOUD, reason: 'server' },
+          provider(CLOUD),
+          memory(false, CLOUD),
+          call('calculate', {}),
+          done,
+        ],
+        [provider(CLOUD), memory(false, CLOUD), text('Done.'), done],
+      ],
+      { memory: () => BLOCK },
+    );
+
+    await world.start();
+
+    expect(world.task.tree.memoryGiven).toBe(true);
+    // What the conversation was made from is the block of a turn that was given it and taken as an answer: this one was not.
+    expect(world.task.tree.memoryBlock).toBeNull();
+    expect(world.requests[1]?.memoryDerived).toBeUndefined();
+  });
+
+  it('marks the request the moment that a provider is given them, and not when the turn is over: a model that is still being answered counts', async () => {
+    const released = (() => {
+      let open: () => void = () => undefined;
+      const wait = new Promise<void>((resolve) => {
+        open = resolve;
+      });
+      return { wait, open };
+    })();
+    const seen: boolean[] = [];
+    const world = setup([[text('never used')]], { memory: () => BLOCK });
+    const model = {
+      async *run(): AsyncGenerator<RunEvent> {
+        yield provider(LOCAL);
+        yield memory(true, LOCAL);
+        seen.push(world.task.tree.memoryGiven);
+        await released.wait;
+        yield text('Done.');
+        yield done;
+      },
+    };
+    // The model of the planner is the one made here, which stops after the memories were given.
+    const running = runPlan(
+      {
+        model,
+        toolbox: new Toolbox([tool('calculate')]),
+        runTool: vi.fn(() => Promise.resolve(outcome())),
+        newId: () => 'id-1',
+        logger: createFakeLogger(),
+      },
+      world.task as unknown as GuardTask,
+      { system: 'SYSTEM', instruction: 'text my sister', memory: () => BLOCK },
+      control(),
+      () => undefined,
+    );
+    await vi.waitFor(() => expect(world.task.tree.memoryGiven).toBe(true));
+    expect(seen).toEqual([true]);
+    expect(world.task.tree.memoryBlock).toBeNull();
+    released.open();
+    await running;
+  });
+
   it('says which provider was given them and whether it is on this PC, so that the card can say where they went', async () => {
     const world = setup([[provider(LOCAL), memory(true, LOCAL), text('Done.'), done]], {
       memory: () => BLOCK,

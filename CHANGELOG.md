@@ -422,6 +422,20 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
   check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
   request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
+- **The PC doctor can look at the services of Windows (DO-09).** When you say that something that runs in the background does not work (`which services failed`, `windows update is stuck`, `why won't my
+printer print`, `why is there no sound`, `bluetooth is not working`), an eighth tool, `check_services`, reads, for a closed list of thirty-two services of Windows (the ones that updates, the network,
+  sound, printing, security, the system and devices depend on) and never any other, whether each runs and how it is set to start (by itself, a little after startup, when it is needed, or Disabled: a
+  service that is set to Disabled and still runs is told as both), which of the others in the list it needs directly, and how many times in the last 7 days the Service Control Manager recorded in the
+  System log that one of them did not start, did not answer in time or ended unexpectedly. The model chooses the part of Windows (`updates`, `network`, `sound`, `printing`, `security`, `system`,
+  `devices` or all of them) from that closed list and cannot name a service. Six findings: a part of Windows that should always run is not running (eleven of them, whatever the part asked about), a
+  service that is set to start by itself is not running, services set to Disabled (a warning for Windows Update, Wi-Fi, sound and the firewall; a note where people do it on purpose, such as printing,
+  another antivirus and Bluetooth; nothing for what is turned off to save the disk), a service that needs another that is set to Disabled, and what Windows recorded of a service of the list (a warning
+  on one day, a problem on three days or more, a day counted once whatever the kinds of record, "at least" when the log was cut or not read in full) and, when every part is asked about, of names that
+  are in no list. A service that starts when it is needed and is stopped is told as normal and never as a fault, the log is told as the past and never as proof, and what could not be read comes first.
+  Nothing is started, stopped or changed and no fix is offered: the answer says that the Services app has the switch and that it asks for an administrator. WMI is not used, because asking WMI can start the
+  very service that is being checked: the states come from the Service Control Manager one name at a time, and the start types and the services that each needs from the registry, read only. No name of a
+  service that is not in the list is read, counted or told, and no command or account of a service. The tool is the Queen's alone and a look at this PC for Guardian (What runs on this PC). See DO-09 in
+  `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes and a real PowerShell 7 that is not Windows, and which record of the Service Control Manager holds the name of the service, and in which value, has not been compared with a Windows.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
@@ -641,6 +655,59 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 
 ### Fixed
 
+- **The Hive page keeps long names in their cells, its keyboard focus can be seen, and Privacy follows the tasks that end (UX-11, AG-15, AG-16).** The name of a bee of 24 letters and a model identifier of 100 characters ran
+  out of their cell and their card, over the cell next to it; they break where they must now, and the mark keeps its size. The focus of a cell is drawn in the colour that is made for the focus (which has contrast in both themes),
+  and not in amber, which was 1.8 to 1 on the light card. **Clear history** in Settings > Privacy asked for its counts once, when the page was opened, so a task that ended while the page stayed open left the button off until
+  the page was opened again; it is told of every change of the Hive now. The words under **How tasks went** no longer say it backwards: it is turning off Save conversation history that stops new records.
+- **Reading a page (AG-03) is held to what a browser shows, reaches a site whose first address leads nowhere, and reads the letters that the page has.** An element that hides stays hidden until its own end tag when more than 512
+  elements are opened in it (the end tags of the last ones ended it too early and showed what it hid), and what a browser does not show though nothing on the page hides it is given to no model (it is only checked for orders): a
+  dialog that is not open, what is folded in a `details` that is not open (its summary is shown), the suggestions of a field, the brackets of a ruby, the fallback of a video or a sound and the words for a browser with no frames. A box of
+  text is read as text, as a browser does, so that an example of a tag in it is no longer dropped. A page of a million blanks after the words that filled the room no longer takes seconds to read. The connection tries the other addresses of a name,
+  at most four, the two kinds taking turns, when one of them leads nowhere (an IPv6 route that is broken is no reason for a site that has an address of IPv4 not to be read), the certificate being checked for each, and a stop that comes as the
+  look-up ends is no longer lost: no connection is made. The letters of a page are read from the byte order mark first, so that what Windows PowerShell wrote as UTF-16 is read, and, for a page of HTML only, from a `<meta>` among its first 1024
+  bytes that is not in a comment, a script, a title or the value of an attribute: JSON that holds an example of a tag, or a comment, no longer turns `café` into `cafÃ©`.
+- **No page is read once a model was given the memories, even when the turn that it was given them in failed; the title of a page hides what it should; and a page that the Scout read is in how tasks ended (AG-03, ME-04).** The mark that
+  keeps a page from being read is made when a provider is given the memories, and not when its turn is over (a local model that fails and a cloud model that answers without them, or a bee that is still being answered, no longer
+  leave it open). The title of a page and the words of a picture are cut to 200 characters after the card numbers and keys in them were hidden, and not before, which left 14 digits of a card number that stood across the cut.
+  And the record of how a task ended, which finds the tools of a step among those that the Queen's box has, finds `fetch_page` when the Scout read the page (the box does not offer it to the Queen while the bees help): the tool and the kind
+  of work, web, are kept as for any other.
+- **A bee of your own does no more than its steps say, and the log knows it by its id (AG-14).** A bee that may take one step could do two things when the model asked for two tools in one turn: the limit of
+  calls was twice the number of steps. It is the number of steps now, and a call beyond it is skipped. The name of a bee was written to the audit log on the disk, in the line that says what part of the task was
+  handed to it; the line is the same for every bee of yours now, and the log knows a bee by its id alone, as the page says. And while the form of a bee is open, the words of a refusal of a switch or of Remove
+  are said beside the list, where they were hidden until the form was closed. A key that fits in a name (an access key id, a token of 20 letters) is refused there too, as it is in the line and the instructions: the name goes
+  to the models as they do.
+- **A password with a bracket in front of it, and the `Authorization` of a JSON text, are hidden (GU-07).** A value that began with a bracket (`password: [demo]Pr1vatePart`) was taken for a value that was hidden
+  already, and was kept whole, and so was a credential whose value is in quotes in JSON (`{"Authorization":"Bearer abc"}`). What is left as it is now is a value that is a label of what was hidden
+  (`[password hidden]`) and nothing else, and the words that say that there is no value, bare or in brackets (`[REDACTED]`, `required`, `removed`); a value that only begins with a bracket, or holds a label and more (a
+  key that was hidden inside a password), is hidden to its end.
+- **"Clear history" and "Clear the record" erase the text of the tasks that ended in two cases where they did not (AG-15, AG-16).** When the rows of the history were deleted and only the copy that the end of the program
+  leaves could not be, the clear told the error and left the requests and the steps that **Right now** lists (the last ten tasks that ended); the tasks are let go of now, as the rows are, and the error is still
+  told. And with **Save conversation history** off, a task that ended was listed with its request and steps but nothing was recorded, so that both buttons were switched off and nothing in Settings could erase it:
+  they stay on while an ended task is listed, and the row of Privacy says "and 1 ended task that Settings > Hive lists". A task that has just ended is also in the list that the history is told about (it was
+  missing for a quarter of a second).
+- **Windows go to the monitor that the words name, on monitors of any scaling (TO-10).** "Move this window to the left monitor", "the right monitor", "my second monitor" and "my last monitor" all went to the next or
+  the previous one, which wrap round: from the right-hand monitor "right" went to the left-hand one. Left and right now go to the monitor that lies on that side (by where the monitors are, so one above or below is not a
+  side) and say "There is no monitor that way" when there is none, and nothing moves; second and last are the second and the last of the monitors from the left, whichever monitor the window is on; "next" and "other" still
+  go round. On a laptop at 150% with a monitor at 100% beside it the monitors were all taken at the scaling of the main one, so that a window could land off the work area or at the wrong size: each monitor is taken at its own scaling now.
+- **A program that a workspace or focus mode picks is the program of exactly that name, and the names that people know apps by find their windows (TO-10, TO-11, TO-16).** A workspace placing the windows of what it started took
+  "code" for "Code - Insiders" and "vscode" and "word" for "1password"; focus mode took "notepad" for "notepad++" and "msteams" for "ms-teams", with every mark taken out of both names. The name of a program is the whole
+  name of its file now (case, a ".exe" after it and spaces around it aside), and a name with no letter or digit is the name of none. What you say in the bar keeps the looser words (a beginning, an end, a word of the title),
+  and "put notepad and file explorer side by side" now arranges File Explorer too: a window of Explorer is titled by its folder, so the name that people know it by ("file explorer", "files", "explorer") is looked for among
+  the programs of the table of known apps first.
+- **Arranging windows says "Done." only when a window moved, and the bar stays up while a window takes the focus (TO-10).** The commands said "Done." and closed the bar by themselves even when every window was refused (a
+  program that runs as administrator) or could not be moved, though the card said "I could not arrange the windows"; they now say what the card says and the bar stays for it to be read. Maximizing, minimizing, restoring and
+  putting a window back make Windows give that window the focus, and the bar, which hides when it loses it, was gone before its answer could be read or **Put them back** used: it holds its hiding back while the
+  window settles (and for 0.4 s after), and takes the focus back when it lost it.
+- **What the clipboard history kept on the disk is read before anything is written over it (TO-04).** A private session that began while the file was being read, and a file that could not be opened when Beekeeper started,
+  left the history in memory without what was kept, and the next copy wrote that over the file: what you had kept (pinned items too) was gone for good. Nothing is written now until the file has been read, found not to
+  be there, or removed; a read that a private session dropped is made again when the session ends, and one that could not be made after half a minute, and what was copied meanwhile is put above what the file holds. Settings
+  says that the history is not on its disk yet while the file cannot be read. A copy from a program that you forbade while its text was being read is not kept, and a card number that was copied from a table, a PDF or a mail (in cells
+  apart by a tab, a line break, several or non-breaking spaces, or a dash of any kind: an en dash, a minus, a non-breaking hyphen) is held back as one written with plain spaces.
+- **Focus mode takes no time with a minus sign, and the countdown follows a clock that was set (TO-16).** "Focus for -25 minutes" started 25 minutes, and "extend focus by -10 minutes" added ten; a time with a sign in front
+  of it is no time now. When the clock of the PC was set back or forward, the chip went on counting down to the end that it had been told, which was not the end any more; the end that is, is told again.
+- **A window that gives its handle to another program while Beekeeper waits for it is not touched (TO-10).** Between two calls to Windows there are waits (400 to 500 milliseconds for a window to settle, a second and a half for
+  a program to answer), and a window that was closed in one could have its handle given to a window of another program, which was then looked at and moved or put back. Who the window is is asked again before every look at it and
+  every call that changes it, and a window that is not the one that was asked about is left alone and told as gone or not the same.
 - **Turning off the suggestions in the bar voids what was offered (ME-14).** An offer that the bar had been given could still be taken by the main process after the switch was turned off (and was still good when it was turned
   on again): the time that it was shown could be kept, and an answer could be taken. The switch (and Guardian's read-only mode) is looked at when the bar says that it drew the card and when the user answers, and again
   right before the file is put in place; turning the switch off or on lets the offer go. The history of a Hindi request that opened an app that you kept now has its summary in Hindi too.
@@ -707,6 +774,11 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   contradicted: when a page of Microsoft came and Windows says that the internet is not reached, it says that the two do not agree. What the doctor offered (the name of a program,
   the ids and start times of its processes) is let go when its time is over, a newer reading voids it, the doctor is switched off or the fix is done, and not only marked as over;
   and the Doctor page and PRIVACY.md say that what the answer of a task says of it stays with the finished task, in memory only, as any answer does.
+- **The window that asks before a workflow runs shows the text that the step is given, to the tab.** It showed each text with the characters that no reader sees taken out, and took out the joiners that the gate keeps as well (the
+  half-space of Persian, the joiner of an emoji of several or of a conjunct of India, the selector of a picture), so that the text that you confirmed was not the text that a step of low risk was given when Beekeeper asks only for risky
+  steps or runs on its own; it also showed a tab as a blank and left off the blanks at the ends of a line, so that two notes that are kept apart were one window. It shows what the gate keeps now, and a text that its lines show as another
+  is written out once more after them, between quotes and with its tabs and line breaks as escapes ("The same text, with its tabs and blanks written out"): what a step says and carries, what a model copied, and the name of a workflow, in
+  the window that asks to run it and in the one that asks to delete it.
 - What you forgot, or switched off, is not sent to a model afterwards, and that holds for a task that is under way. Forgetting a memory,
   forgetting all of them, starting afresh, switching Memory off or beginning a private session now holds for the very next request of the
   task. Before, a model on this PC that was slow to fail could hand the task to a model in the cloud with the memories as they were when the

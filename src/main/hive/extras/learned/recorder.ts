@@ -23,7 +23,7 @@ export interface OutcomeRecorderDeps {
   record: (outcome: Outcome, ticket: number) => Promise<unknown>;
   /** What is taken when a task is admitted: the epoch of what is learned. */
   ticket: () => number;
-  /** The names of the tools that the toolbox knows now. */
+  /** The names of the tools that the toolbox has, whether they are offered now or not: a step that a bee took is of a tool that the Queen is not offered, and the tools of the screen are put away when the task is over. */
   toolNames: () => readonly string[];
   logger: Logger;
   now?: () => number;

@@ -15,7 +15,7 @@ const ENTRY_LIMIT = 30;
 const TONE_CLASS: Record<EntryView['tone'], string> = {
   neutral: 'text-fg',
   success: 'text-success',
-  warning: 'text-accent-text',
+  warning: 'text-warning-text',
   danger: 'text-danger',
 };
 

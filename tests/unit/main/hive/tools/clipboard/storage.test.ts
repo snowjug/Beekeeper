@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ClipboardItem } from '@shared/hive/tools/clipboard/item';
+import { LOAD_RETRY_MS } from '@main/hive/tools/clipboard/history';
 import { historyWorld, HOUR, NOW, notepad } from './support';
 
 const kept = (text: string, at: number, extra: Partial<ClipboardItem> = {}): ClipboardItem => ({
@@ -147,6 +148,276 @@ describe('keeping the history over a restart', () => {
     // A history that is not kept has nothing to say of the disk.
     world.policy.keepOnDisk = false;
     expect(world.history.status().saveProblem).toBe(false);
+  });
+});
+
+describe('what is kept on the disk is read before anything is written over it', () => {
+  /** A history that keeps its list on the disk, which holds one pinned item from an earlier run that the test has not let be read yet. */
+  function holdingOldFile(
+    old: ClipboardItem[] = [kept('pinned long ago', NOW - HOUR, { pinned: true })],
+  ) {
+    const world = historyWorld({ storage: true, policy: { keepOnDisk: true }, start: false });
+    if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
+    world.storage.loadResult = { state: 'ready', items: old };
+    return { world, storage: world.storage };
+  }
+
+  const everyWriteHolds = (written: ClipboardItem[][], text: string): void => {
+    expect(written.length).toBeGreaterThan(0);
+    for (const items of written) expect(items.map((item) => item.text)).toContain(text);
+  };
+
+  it('does not write over what was kept when a private session drops the read of it: it is read again when the session ends, and every write holds it', async () => {
+    const { world, storage } = holdingOldFile();
+    let release: () => void = () => undefined;
+    storage.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.history.refresh();
+    expect(storage.loads).toBe(1);
+    world.flags.private = true;
+    world.history.refresh();
+    release();
+    // Nothing is read while the session lasts, and it is read again when the session ends.
+    expect(storage.loads).toBe(1);
+    world.flags.private = false;
+    world.history.refresh();
+    expect(storage.loads).toBe(2);
+    await world.baseline();
+    await world.copyAndPoll('new public copy');
+    everyWriteHolds(storage.saved, 'pinned long ago');
+    expect(world.texts()).toEqual(['pinned long ago', 'new public copy']);
+  });
+
+  it('does not read the file after a private session when the list is not kept on the disk', async () => {
+    const world = historyWorld({ storage: true, start: false });
+    if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
+    world.history.refresh();
+    world.flags.private = true;
+    world.history.refresh();
+    world.flags.private = false;
+    world.history.refresh();
+    await world.baseline();
+    expect(world.storage.loads).toBe(0);
+  });
+
+  it('does not read the file again once it was read, however long the history goes on', async () => {
+    const { world, storage } = holdingOldFile();
+    world.history.refresh();
+    await world.baseline();
+    expect(storage.loads).toBe(1);
+    world.clock.now += 5 * LOAD_RETRY_MS;
+    await world.copyAndPoll('one');
+    await world.copyAndPoll('two');
+    expect(storage.loads).toBe(1);
+  });
+
+  it('writes after a file that could not be opened was removed: there is nothing left that a write could replace', async () => {
+    const { world, storage } = holdingOldFile();
+    storage.loadResult = { state: 'damaged' };
+    world.history.refresh();
+    await world.baseline();
+    await world.copyAndPoll('after the damaged file');
+    expect(storage.saved.at(-1)?.map((item) => item.text)).toEqual(['after the damaged file']);
+  });
+
+  it('writes after the file was found not to be there', async () => {
+    const { world, storage } = holdingOldFile();
+    storage.loadResult = { state: 'absent' };
+    world.history.refresh();
+    await world.baseline();
+    await world.copyAndPoll('the first copy');
+    expect(storage.saved.at(-1)?.map((item) => item.text)).toEqual(['the first copy']);
+  });
+
+  it('takes a read that fails as one that could not be made: nothing is written, and the history goes on', async () => {
+    const { world, storage } = holdingOldFile();
+    storage.load = () => Promise.reject(new Error('The file is locked.'));
+    world.history.refresh();
+    await world.baseline();
+    await world.copyAndPoll('copied while the file was locked');
+    expect(storage.saved).toEqual([]);
+    expect(world.history.status().saveProblem).toBe(true);
+    expect(world.texts()).toEqual(['copied while the file was locked']);
+  });
+
+  it('does not take what was read for the list of a history that was switched off in the meantime, even when nothing told it so', async () => {
+    const { world, storage } = holdingOldFile();
+    let release: () => void = () => undefined;
+    storage.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.history.refresh();
+    world.policy.enabled = false;
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    world.policy.enabled = true;
+    expect(world.texts()).toEqual([]);
+  });
+
+  it('writes after the list was kept on the disk again: what is in memory is written, and what comes after it', async () => {
+    const { world, storage } = holdingOldFile();
+    world.policy.keepOnDisk = false;
+    world.history.refresh();
+    await world.baseline();
+    await world.copyAndPoll('in memory');
+    world.policy.keepOnDisk = true;
+    world.history.refresh();
+    await world.copyAndPoll('after the switch');
+    expect(storage.saved.at(-1)?.map((item) => item.text)).toEqual([
+      'after the switch',
+      'in memory',
+    ]);
+  });
+
+  it('writes nothing while what was kept could not be read, and says so', async () => {
+    const { world, storage } = holdingOldFile();
+    storage.loadResult = { state: 'unavailable' };
+    world.history.refresh();
+    await world.baseline();
+    await world.copyAndPoll('copied while the file could not be read');
+    expect(storage.saved).toEqual([]);
+    expect(world.history.status().saveProblem).toBe(true);
+    // The history goes on in memory: what is copied is kept until the program ends.
+    expect(world.texts()).toEqual(['copied while the file could not be read']);
+  });
+
+  it('reads it again after a while, puts it under what was copied meanwhile, and writes both: nothing that was kept is lost', async () => {
+    const { world, storage } = holdingOldFile();
+    storage.loadResult = { state: 'unavailable' };
+    world.history.refresh();
+    await world.baseline();
+    await world.copyAndPoll('copied while the file could not be read');
+    storage.loadResult = { state: 'ready', items: [kept('kept before', NOW - HOUR)] };
+    world.clock.now += LOAD_RETRY_MS;
+    await world.copyAndPoll('copied after');
+    expect(world.texts()).toEqual([
+      'copied after',
+      'copied while the file could not be read',
+      'kept before',
+    ]);
+    everyWriteHolds(storage.saved, 'kept before');
+    expect(storage.saved.at(-1)?.map((item) => item.text)).toEqual([
+      'copied after',
+      'copied while the file could not be read',
+      'kept before',
+    ]);
+    expect(world.history.status().saveProblem).toBe(false);
+  });
+
+  it('does not read the file at every look while it cannot be read: one try for each time that has gone by', async () => {
+    const { world, storage } = holdingOldFile();
+    storage.loadResult = { state: 'unavailable' };
+    world.history.refresh();
+    await world.baseline();
+    expect(storage.loads).toBe(1);
+    world.clock.now += LOAD_RETRY_MS - 1;
+    await world.copyAndPoll('one');
+    await world.copyAndPoll('two');
+    expect(storage.loads).toBe(1);
+    world.clock.now += 1;
+    await world.copyAndPoll('three');
+    expect(storage.loads).toBe(2);
+    await world.copyAndPoll('four');
+    expect(storage.loads).toBe(2);
+  });
+
+  it('keeps a text that is in memory and in the file once, with the pin of either, and no more than the history may hold', async () => {
+    const { world, storage } = holdingOldFile();
+    storage.loadResult = { state: 'unavailable' };
+    world.history.refresh();
+    await world.baseline();
+    await world.copyAndPoll('same text');
+    storage.loadResult = {
+      state: 'ready',
+      items: [
+        kept('same text', NOW - HOUR, { pinned: true }),
+        kept('only on the disk', NOW - HOUR),
+      ],
+    };
+    world.clock.now += LOAD_RETRY_MS;
+    await world.history.poll();
+    expect(world.texts()).toEqual(['same text', 'only on the disk']);
+    const listing = world.history.list();
+    expect(listing.ok && listing.value.entries[0]?.pinned).toBe(true);
+  });
+
+  it('writes again once the history was cleared, though what was kept could not be read: it was removed, and there is nothing left to read first', async () => {
+    const { world, storage } = holdingOldFile();
+    storage.loadResult = { state: 'unavailable' };
+    world.history.refresh();
+    await world.baseline();
+    expect(world.history.status().saveProblem).toBe(true);
+    await world.history.clear();
+    // What could not be read is no more: there is nothing on the disk that is not written.
+    expect(world.history.status().saveProblem).toBe(false);
+    // Where the clipboard stands after a clear is where the history begins again.
+    await world.history.poll();
+    await world.copyAndPoll('copied after the clear');
+    expect(storage.saved.at(-1)?.map((item) => item.text)).toEqual(['copied after the clear']);
+  });
+
+  it('does not ask for the file again while the first read of it is under way, however long it takes', async () => {
+    const { world, storage } = holdingOldFile();
+    let release: () => void = () => undefined;
+    storage.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.history.refresh();
+    expect(storage.loads).toBe(1);
+    world.clock.now += 3 * LOAD_RETRY_MS;
+    const looking = world.history.poll();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(storage.loads).toBe(1);
+    release();
+    await looking;
+    expect(storage.loads).toBe(1);
+    expect(world.texts()).toEqual(['pinned long ago']);
+  });
+
+  it('says nothing of the disk for an item that is removed while what was kept could not be read: nothing of it was written', async () => {
+    const { world, storage } = holdingOldFile();
+    storage.loadResult = { state: 'unavailable' };
+    world.history.refresh();
+    await world.baseline();
+    await world.copyAndPoll('one');
+    world.history.list();
+    expect(await world.history.remove({ number: 1 })).toMatchObject({ ok: true, onDisk: true });
+    expect(storage.saved).toEqual([]);
+    expect(storage.flushes).toBe(0);
+  });
+
+  it('drops what was being read when the user stopped keeping the list on the disk, and does not bring it back when they ask for it again', async () => {
+    const { world, storage } = holdingOldFile();
+    let release: () => void = () => undefined;
+    storage.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.history.refresh();
+    world.policy.keepOnDisk = false;
+    world.history.refresh();
+    world.policy.keepOnDisk = true;
+    world.history.refresh();
+    // The history does not wait for a read that was dropped: it looks at the clipboard at once.
+    await world.baseline();
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(world.texts()).toEqual([]);
+    expect(storage.saved.at(-1)).toEqual([]);
+  });
+
+  it('puts what is in the file under what is in memory when it is read after the history was switched on again', async () => {
+    const { world, storage } = holdingOldFile();
+    world.history.refresh();
+    await world.baseline();
+    world.policy.enabled = false;
+    world.history.refresh();
+    world.policy.enabled = true;
+    storage.loadResult = { state: 'ready', items: [kept('written since', NOW - HOUR)] };
+    world.history.refresh();
+    await world.baseline();
+    expect(world.texts()).toEqual(['written since']);
+    expect(storage.loads).toBe(2);
   });
 });
 

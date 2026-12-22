@@ -266,7 +266,11 @@ export function wantsDoctor(text: string): boolean {
   if (ASKS.some((pattern) => pattern.test(flat))) return true;
   if (RESOURCE_COMPLAINTS.some((pattern) => pattern.test(flat))) return true;
   return (
-    troubleOf(spoken) || networkTroubleOf(flat) || eventsTroubleOf(flat) || startupTroubleOf(flat)
+    troubleOf(spoken) ||
+    networkTroubleOf(flat) ||
+    eventsTroubleOf(flat) ||
+    startupTroubleOf(flat) ||
+    servicesTroubleOf(flat)
   );
 }
 
@@ -309,6 +313,79 @@ export function wantsStartup(text: string): boolean {
 function startupTroubleOf(flat: string): boolean {
   if (ANOTHER_DEVICE.test(flat)) return false;
   return STARTUP_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/**
+ * The other device is meant, for the requests of the services: the list of `ANOTHER_DEVICE` without the printer, which a PC prints to and whose queue (the Print Spooler) is on this PC.
+ */
+const OTHER_DEVICE =
+  /\b(?:phone|iphone|android|tablet|ipad|tv|television|xbox|playstation|ps5|kindle|alexa)\b/;
+
+/** An order to do something with a service or a program ("restart the print spooler", "open services") is no complaint: its verb comes first, and the router of the Queen has it. */
+const SERVICE_ORDER =
+  /^(?:(?:please|hey|ok|okay|just|can you|could you|would you|will you|i want you to|i would like you to|beekeeper) )*(?:open|launch|start|run|restart|stop|kill|disable|enable|turn|set|configure|install|uninstall|play|go to|reset)\b/;
+
+/** How a service, or what it does, is said to be doing badly. */
+const SERVICE_TROUBLE =
+  "stopped|stops|stopping|failed|fails|failing|crashed|crashes|crashing|disabled|not running|(?:isn't|aren't|wasn't|weren't) running|broken|stuck|hung|hanging|frozen|missing|terminated|unexpectedly|not starting|not working|(?:isn't|aren't|wasn't) working|(?:won't|wont|will not|doesn't|does not|didn't|did not|can't|cant|cannot|can not|couldn't) (?:start|run|work|install|update|connect|print)";
+
+/** What a person asks of a service that is not a trouble: whether it runs. */
+const SERVICE_STATE = `${SERVICE_TROUBLE}|running|started|enabled`;
+
+/** The services that people name, by what Windows calls them or by what they do. A name that is also a word of everyday speech ("bits") is not here. */
+const SERVICE_NAMES =
+  'print spooler|spooler|windows update service|windows audio|audio service|audio endpoint builder|wlan autoconfig|wlan service|dns client|dhcp client|background intelligent transfer|windows installer service|windows search|windows firewall service|windows time service|windows defender service|bluetooth support service|security center|sysmain|superfetch|workstation service|network location awareness';
+
+/**
+ * The words that fit a part of Windows that a service runs: after the subject ("windows update is stuck") or, for a few words, before it ("no sound"). The window is the same as for a
+ * connection that is said to be slow: a trouble that is said far from its subject is about something else.
+ */
+function near(subject: string, trouble: string): RegExp {
+  return new RegExp(
+    `\\b(?:${subject})\\b(?: \\S+){0,${MAX_WORDS_AFTER.toString()}} (?:${trouble})(?![\\w'])|\\b(?:${trouble})(?![\\w'])(?: \\S+){0,${MAX_WORDS_BEFORE.toString()}} (?:${subject})\\b`,
+  );
+}
+
+/** What is asked of the services outright, and what is said of the parts of Windows that run on them: printing, updates, sound, Bluetooth and the clock of this PC. */
+const SERVICE_ASKS: readonly RegExp[] = [
+  /\b(?:check|list|show|find|scan|look at|looking at|diagnose|inspect|analy[sz]e|review) (?:me )?(?:(?:all|any|my|the|this|our|windows|pc|computer|system|stopped|failed|disabled|running|which|what) ){0,3}services\b/,
+  near('services?', SERVICE_STATE),
+  near(SERVICE_NAMES, SERVICE_STATE),
+  near(
+    'printer|printing|print jobs?|print queue',
+    "stuck|hung|frozen|hanging|offline|not responding|not working|(?:isn't|aren't|wasn't) working|(?:won't|wont|will not|doesn't|does not|can't|cant|cannot|can not) work|errors?",
+  ),
+  /\b(?:won't|wont|will not|can't|cant|cannot|can not|couldn't|unable to|doesn't|does not|didn't|isn't)(?: \S+){0,2} (?:print|printing|printed)\b|\bnot (?:printing|printed)\b/,
+  near(
+    'windows updates?|updating windows',
+    `${SERVICE_TROUBLE}|keeps|error|errors|loop|looping|forever|0%`,
+  ),
+  /\b(?:no|lost|lose|losing) (?:the |my |any )?(?:sound|audio)\b/,
+  near(
+    'sound|audio|speakers?|headphones?|microphone|mic',
+    "not working|stopped working|isn't working|aren't working|doesn't work|won't work|gone|dead|cut out",
+  ),
+  /\b(?:can't|cant|cannot|can not|couldn't) hear (?:anything|any sound|a thing)\b/,
+  near(
+    'bluetooth',
+    `${SERVICE_TROUBLE}|disconnecting|disconnects|disappeared|gone|greyed out|grayed out|not showing|not connecting|not found`,
+  ),
+  /\b(?:pc|computer|laptop|windows|system) (?:clock|time)(?: \S+){0,3} (?:wrong|off|incorrect|not (?:right|correct|syncing|updating)|drifting)\b/,
+];
+
+/**
+ * Whether the request is about the services of Windows (DO-09): which have failed or stopped, whether one runs, or a part of Windows that runs on one and does not work (a printer that does
+ * not print, Windows Update that is stuck, no sound, Bluetooth that does not connect). A request about another device (a phone's Bluetooth, the sound of a TV), an order (restart the print
+ * spooler, open services) and a text that only has the word in some other use are not.
+ */
+export function wantsServices(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && servicesTroubleOf(asked.flat);
+}
+
+function servicesTroubleOf(flat: string): boolean {
+  if (OTHER_DEVICE.test(flat) || SERVICE_ORDER.test(flat)) return false;
+  return SERVICE_ASKS.some((pattern) => pattern.test(flat));
 }
 
 /**

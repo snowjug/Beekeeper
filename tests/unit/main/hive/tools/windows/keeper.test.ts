@@ -44,13 +44,48 @@ describe('which windows focus minimizes', () => {
     }
   });
 
-  it('takes no window for one of a program whose name has no letter or digit, though the file of a window is as bare as that', async () => {
-    const world = windowsWorld([listed('1', '---.exe'), listed('2', 'slack.exe')], {
-      hideMinimized: true,
-    });
-    const keeper = world.arranger.keeper(['...', 'slack']);
+  it('takes no window for one of a program whose name has no letter or digit, though the file of a window has that very name', async () => {
+    const world = windowsWorld(
+      [listed('1', '....exe'), listed('2', '+++.exe'), listed('3', 'slack.exe')],
+      { hideMinimized: true },
+    );
+    const keeper = world.arranger.keeper(['...', '+++', 'slack']);
     expect(await keeper.tick(world.signal)).toEqual({ ok: true, minimized: 1, letGo: 0 });
-    expect(minimizedIds(world)).toEqual(['2']);
+    expect(minimizedIds(world)).toEqual(['3']);
+  });
+
+  it('takes a program by its whole name, with its punctuation and its digits: focus for "notepad" does not minimize "notepad++" or "notepad2"', async () => {
+    const world = windowsWorld(
+      [
+        listed('1', 'notepad++.exe'),
+        listed('2', 'notepad.exe'),
+        listed('3', 'notepad2.exe'),
+        listed('4', 'Notepad.EXE'),
+      ],
+      { hideMinimized: true },
+    );
+    const keeper = world.arranger.keeper(['notepad']);
+    expect(await keeper.tick(world.signal)).toEqual({ ok: true, minimized: 2, letGo: 0 });
+    expect(minimizedIds(world)).toEqual(['2', '4']);
+    for (const id of ['1', '3']) {
+      expect(world.placer.standings.get(id)?.state, id).toBe('normal');
+    }
+  });
+
+  it('takes "msteams" for no program that is called "ms-teams", and "ms-teams" for that program', async () => {
+    const world = windowsWorld([listed('1', 'ms-teams.exe')], { hideMinimized: true });
+    expect(await world.arranger.keeper(['msteams']).tick(world.signal)).toEqual({
+      ok: true,
+      minimized: 0,
+      letGo: 0,
+    });
+    expect(world.placer.placed).toEqual([]);
+    expect(await world.arranger.keeper(['ms-teams']).tick(world.signal)).toEqual({
+      ok: true,
+      minimized: 1,
+      letGo: 0,
+    });
+    expect(minimizedIds(world)).toEqual(['1']);
   });
 
   it('keeps out of the way a program that is called in letters that are not Latin, and takes a name that differs by an accent for another program', async () => {
@@ -63,6 +98,13 @@ describe('which windows focus minimizes', () => {
     // "caf" is no "café": an accent is a letter, and is not taken from a name to make it another.
     expect(minimizedIds(world)).toEqual(['1', '3']);
     expect(world.placer.standings.get('2')?.state).toBe('normal');
+  });
+
+  it('takes letters that are written whole and letters that are written with a mark after them for the same program', async () => {
+    const world = windowsWorld([listed('1', 'caf\u00e9.exe')], { hideMinimized: true });
+    const keeper = world.arranger.keeper(['cafe\u0301']);
+    expect(await keeper.tick(world.signal)).toEqual({ ok: true, minimized: 1, letGo: 0 });
+    expect(minimizedIds(world)).toEqual(['1']);
   });
 
   it('does not minimize a window that has no button in the taskbar, such as a dialog that its program owns: nobody could bring it back, and its owner is blocked while it is there', async () => {
@@ -512,8 +554,11 @@ describe('the windows that were put away before, or by the person', () => {
     const wanted = world.probe.lastWanted;
     expect(wanted?.('slack.exe')).toBe(true);
     expect(wanted?.('SLACK.EXE')).toBe(true);
-    expect(wanted?.('microsoft-teams.exe')).toBe(true);
+    expect(wanted?.('Microsoft Teams.exe')).toBe(true);
+    // A program is told by its whole name, punctuation included: "microsoft-teams" is another program than "Microsoft Teams".
+    expect(wanted?.('microsoft-teams.exe')).toBe(false);
     expect(wanted?.('slackbot.exe')).toBe(false);
+    expect(wanted?.('slack++.exe')).toBe(false);
     expect(wanted?.('notepad.exe')).toBe(false);
   });
 });

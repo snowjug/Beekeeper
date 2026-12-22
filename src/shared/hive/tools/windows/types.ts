@@ -66,18 +66,28 @@ export type Snap = (typeof SNAPS)[number];
 export const TILES = ['side-by-side', 'stacked', 'grid', 'cascade'] as const;
 export type Tile = (typeof TILES)[number];
 
+/**
+ * The monitor that a window is moved to, in the order of the monitors from the left, then from the top: the one after it or before it (round again at the end), the one on its left or on its right
+ * (none when there is none on that side: it never goes round), the second of all, or the last of all.
+ */
+export type MonitorTarget = 'next' | 'previous' | 'left' | 'right' | 'second' | 'last';
+
 /** What is to be done to the windows that were named (or to the one that is meant). */
 export type Operation =
   | { kind: 'snap'; where: Snap }
   | { kind: 'state'; state: 'maximize' | 'minimize' | 'restore' }
-  | { kind: 'monitor'; to: 'next' | 'previous' }
+  | { kind: 'monitor'; to: MonitorTarget }
   | { kind: 'tile'; how: Tile };
 
 /** Which windows the request is about. */
 export type Subject =
   /** The window that was in front when the bar was opened. */
   | { kind: 'this' }
-  /** The windows of programs that were named, the one on top of each. `byProgram`: the names are those of programs, as the windows have them, and a title is not looked in. */
+  /**
+   * The windows of programs that were named, the one on top of each. `byProgram`: the names are those of programs, and a window is the window of a program only when the name of its file is that name (case, a ".exe"
+   * and the spaces around it aside, and nothing else left out: "word" is not "winword", "notepad" is not "notepad++"); a title is not looked in. Without it the names are words that a person said: the app that a word is
+   * the known name of comes first ("file explorer" is explorer), and the rest are looked for more loosely.
+   */
   | { kind: 'apps'; names: readonly string[]; byProgram?: boolean }
   /** Every window that can be arranged on the monitor of the one in front, up to a limit. */
   | { kind: 'all' };
@@ -101,7 +111,9 @@ export type LayoutFailure =
   /** More windows than this layout can give a place that is useful. */
   | 'too-many'
   /** The layout needs another monitor and there is none. */
-  | 'one-monitor';
+  | 'one-monitor'
+  /** A window is to go to the monitor on its left or on its right, and none is on that side of the monitor that it is on. */
+  | 'no-monitor-that-way';
 
 export type LayoutPlan =
   { ok: true; moves: readonly Move[] } | { ok: false; reason: LayoutFailure };

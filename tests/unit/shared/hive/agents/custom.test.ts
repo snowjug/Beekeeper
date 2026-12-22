@@ -116,6 +116,17 @@ describe('what a bee that the user made may be', () => {
     expect(accepted(bee({ purpose: 'Tells me when my password is old.' }))).toBe(true);
   });
 
+  it('has no name that is a key: the name goes to the models too, and a key fits in 24 letters', () => {
+    // Made here, so that no literal that looks like a secret is committed.
+    const accessKeyId = ['AKIA', 'IOSFODNN7EXAMPLE'].join('');
+    const token = ['sk', 'abcdefghijklmnop'].join('-');
+    for (const name of [accessKeyId, token]) {
+      expect(accepted(bee({ name })), name).toBe(false);
+    }
+    expect(accepted(bee({ name: 'Password check' }))).toBe(true);
+    expect(accepted(bee({ name: 'Task-key 2' }))).toBe(true);
+  });
+
   it('has between one and eight steps', () => {
     for (const maxSteps of [0, 9, 1.5, -1, Number.NaN]) {
       expect(accepted(bee({ maxSteps })), String(maxSteps)).toBe(false);
@@ -322,15 +333,15 @@ describe('the role that a bee is compiled into', () => {
     });
   });
 
-  it('has a budget made of its steps, never above what the built-in bees are given: twice the steps in tool calls and at most three minutes', () => {
+  it('has a budget made of its steps, never above what the built-in bees are given: as many tool calls as steps, 45 seconds for each step and at most three minutes', () => {
     expect(role({ maxSteps: 3 }).budget).toEqual({
       maxSteps: 3,
-      maxToolCalls: 6,
+      maxToolCalls: 3,
       maxMillis: 135_000,
     });
     expect(role({ maxSteps: 8 }).budget).toEqual({
       maxSteps: 8,
-      maxToolCalls: 16,
+      maxToolCalls: 8,
       maxMillis: 180_000,
     });
     expect(role().mode).toBe('fast');

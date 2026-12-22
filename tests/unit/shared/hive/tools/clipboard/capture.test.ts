@@ -98,12 +98,41 @@ describe('decideCapture: what is worth keeping of a copy', () => {
       ],
       ['written in full-width digits', '４１１１１１１１１１１１１１１１'],
       ['with characters inside its groups that cannot be seen', '41\u200b11 1111 11\u200d11 1111'],
+      ['in four cells that a tab apart', '4111\t1111\t1111\t1111'],
+      ['in groups wrapped across two lines', '4111 1111\n1111 1111'],
+      ['in four lines of their own', '4111\n1111\n1111\n1111'],
+      ['in groups apart by several spaces', '4111  1111  1111  1111'],
+      ['in groups apart by non-breaking spaces', '4111\u00a01111\u00a01111\u00a01111'],
+      ['in groups apart by non-breaking hyphens', '4111\u20111111\u20111111\u20111111'],
+      ['in groups apart by en dashes', '4111\u20131111\u20131111\u20131111'],
+      ['in groups apart by a dash with a space on each side', '4111 - 1111 - 1111 - 1111'],
+      ['of Amex, in cells that a tab apart', '3782\t822463\t10005'],
     ])('is not kept when it is %s', (_name, text) => {
       expect(skipped({ text })).toBe('secret');
     });
 
     it.each([
+      ['hyphen', '\u2010'],
+      ['non-breaking hyphen', '\u2011'],
+      ['figure dash', '\u2012'],
+      ['en dash', '\u2013'],
+      ['em dash', '\u2014'],
+      ['horizontal bar', '\u2015'],
+      ['minus sign', '\u2212'],
+      ['small em dash', '\ufe58'],
+      ['small hyphen-minus', '\ufe63'],
+      ['full-width hyphen-minus', '\uff0d'],
+    ])(
+      'is not kept when its groups are apart by a %s, whether it has blanks around it or not',
+      (_name, dash) => {
+        expect(skipped({ text: `4111${dash}1111${dash}1111${dash}1111` })).toBe('secret');
+        expect(skipped({ text: `4111 ${dash} 1111 ${dash} 1111 ${dash} 1111` })).toBe('secret');
+      },
+    );
+
+    it.each([
       ['a number that fails the check that card numbers pass', '4111 1111 1111 1112'],
+      ['the same, in cells that a tab apart', '4111\t1111\t1111\t1112'],
       ['a number of 20 digits that passes the check', '41110000000000000008'],
       ['a number of 20 digits that begins with a card number', '41110000000000000011'],
       ['a number of 20 digits that ends in a card number', '12344111111111111111'],
@@ -111,7 +140,9 @@ describe('decideCapture: what is worth keeping of a copy', () => {
       ['a number of 12 digits that passes the check', '411100000008'],
       ['a phone number', '+1 415 555 0132'],
       ['two dates', '2026-12-21 2026-12-22'],
+      ['a range of dates', '2026-12-21 - 2026-12-22'],
       ['an amount', 'Total: 1,234,567.89'],
+      ['a table of small numbers', '12\t34\t56\t78\n90\t12\t34\t56'],
       ['a card number with a letter inside', '4111 1111 a111 1111'],
     ])('is not mistaken for %s', (_name, text) => {
       expect(skipped({ text })).toBe('kept');
