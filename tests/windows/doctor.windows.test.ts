@@ -514,8 +514,9 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'changed' });
       expect(approval()).toBe('none');
     } finally {
+      // One of the two may be gone already, which Windows PowerShell reports by ending with 1 however quiet it is told to be: what is gone is checked below.
       shell(
-        `Remove-ItemProperty -Path '${RUN}' -Name '${name}' -ErrorAction SilentlyContinue; Remove-ItemProperty -Path '${APPROVED}' -Name '${name}' -ErrorAction SilentlyContinue`,
+        `Remove-ItemProperty -Path '${RUN}' -Name '${name}' -ErrorAction SilentlyContinue; Remove-ItemProperty -Path '${APPROVED}' -Name '${name}' -ErrorAction SilentlyContinue; exit 0`,
       );
     }
     // Both values are gone.
@@ -642,7 +643,8 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       program,
       [
         '-e',
-        `const held = Buffer.alloc(${bytes.toString()}, 1); process.stdout.write('held'); setTimeout(() => held[0], 600000)`,
+        // In pieces: one buffer of many gigabytes is more than the runtime makes.
+        `const held = []; for (let left = ${bytes.toString()}; left > 0; left -= 2 ** 29) held.push(Buffer.alloc(Math.min(left, 2 ** 29), 1)); process.stdout.write('held'); setTimeout(() => held.length, 600000)`,
       ],
       { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
     );
@@ -663,12 +665,12 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
   }
 
   it('[DO-06] names a program that holds a lot of memory, with what it holds, and that it has no window', async () => {
-    const held = await holder(400 * 1024 ** 2);
+    const held = await holder(GIB);
     try {
       const reading = await collectors.programs(signal);
       if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
       const found = reading.data.programs.find((use) => use.name === held.name);
-      expect(found?.workingSetBytes).toBeGreaterThan(350 * 1024 ** 2);
+      expect(found?.workingSetBytes).toBeGreaterThan(0.9 * GIB);
       expect(found?.hasWindow).toBe(false);
       expect(found?.members.map((member) => member.pid)).toEqual([held.pid]);
     } finally {
@@ -678,7 +680,8 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
 
   // DO-13 and DO-14: a fix that is carried out on a program of our own, and measured again from the real counters.
   it('[DO-13] [DO-14] ends a program of its own with the fix helper, and measures again that the memory in use came down', async () => {
-    const BYTES = GIB;
+    // Enough that letting it go is more than the noise of the figure, whatever memory the PC has: the judgement needs three points (c-win 111125 F3).
+    const BYTES = Math.max(GIB, Math.ceil(totalmem() * 0.06));
     const held = await holder(BYTES);
     try {
       const before = await collectors.health(signal);

@@ -159,7 +159,9 @@ describe('a report of what the doctor found', () => {
         },
       });
       const store: ReportStore = {
-        folder: () => disk.folder(),
+        // What Guardian is shown is a Documents folder as a user has one: the temporary folder of a Windows lies under AppData, by a short name (RUNNER~1), and Guardian lets
+        // nothing be written there.
+        folder: () => FOLDER,
         save: (name, text_, guard) => {
           const saving = disk.save(name, text_, guard);
           // A stop ends the task before the write is over: it is waited for here.

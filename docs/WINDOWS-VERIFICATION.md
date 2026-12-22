@@ -1854,7 +1854,7 @@ the task appears. With the doctor off it is answered in words, as before.
 
 ### DO-06: Identify resource-intensive applications
 
-`npm run verify:windows` runs a copy of a runtime under a name of its own that holds 400 MB and checks that the reading names it, with what it holds and that it has no window.
+`npm run verify:windows` runs a copy of a runtime under a name of its own that holds 1 GB and checks that the reading names it, with what it holds and that it has no window.
 
 Set-up: open a browser with many tabs, or any program that holds a few gigabytes, and leave Task Manager on the Processes tab.
 
