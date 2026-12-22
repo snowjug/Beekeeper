@@ -25,7 +25,7 @@ import { earlierRequests } from '../../ai/prompt';
 import type { ChatRunner } from '../../ai/chatRunner';
 import { allCommands } from '../../commands';
 import type { CommandServices, CommandSettings } from '../../commands/types';
-import type { DesktopPort, EngineStart, ScreenTextPort } from '../drive/ports';
+import type { DesktopPort, EngineStart, PictureCover, ScreenTextPort } from '../drive/ports';
 import type { WindowProbe } from '../drive/windows';
 import type { WindowReader } from '../ui/reader';
 import { sleep } from '../drive/sleep';
@@ -76,6 +76,8 @@ export interface QueenDeps {
      * first, so that Guardian can scan them. A picture whose words cannot be read goes as unchecked.
      */
     screenText: ScreenTextPort;
+    /** Paints over a picture of the screen what its words show of passwords and card numbers, while they are hidden from what tasks read (GU-07). Without it such a picture goes to no model. */
+    cover?: PictureCover;
     /**
      * Reads what is in a window (its controls and the words in view) through the operating system, for the tools that read
      * a window, point at one of its controls and wait for it to change. They are shown with the other screen tools, once the
@@ -258,6 +260,9 @@ export function createQueen(deps: QueenDeps): Queen {
               titleCut: window.titleCut,
             }),
           sleep: deps.drive.sleep ?? sleep,
+          // While passwords and card numbers are hidden from what tasks read, they are painted over on the pictures too (GU-07).
+          hideSecrets: () => deps.settings().guardian.hideSecrets,
+          ...(deps.drive.cover === undefined ? {} : { cover: deps.drive.cover }),
           // The screen may be taken only while the user allows it: Settings' switch and "Your screen" in Guardian. It
           // is asked again inside every step, because a task that was allowed once goes on after the user took it back.
           mayCapture: screenAllowed,

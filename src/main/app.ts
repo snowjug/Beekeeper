@@ -14,6 +14,7 @@ import {
   safeStorage,
   screen,
   shell,
+  type Display,
 } from 'electron';
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
@@ -42,9 +43,11 @@ import { createUiBridge } from './assistant/uiBridge';
 import { createOcrService } from './capture/ocr';
 import { resolveOcrAssets } from './capture/ocr-assets';
 import { withIdleRelease } from './capture/ocrIdle';
+import { createPictureCover } from './capture/coverPicture';
 import { createScreenText } from './capture/screenText';
 import { CaptureStore } from './capture/store';
 import { captureDisplay, loadScreenGrabber, nativeSize } from './capture/screen';
+import { captureExcluding } from './capture/exclude';
 import { createCircleActions } from './circle/actions';
 import { CircleService } from './circle/service';
 import { CircleWindowController } from './circle/windowController';
@@ -75,7 +78,10 @@ import { createDiskFileOps } from './hive/tools/files/changes/disk';
 import { fileChangesAudit } from './hive/tools/files/changes/auditNotes';
 import { emptyJournal, parseJournalFile } from './hive/tools/files/changes/journal';
 import type { JournalFile } from './hive/tools/files/changes/types';
+import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { createDoctor } from './doctor';
+import { registerDoctorHandlers } from './doctor/handlers';
+import { createLiveSampler } from './doctor/live';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
@@ -139,7 +145,7 @@ import { createClipboardForeground } from './system/clipboardForeground';
 import { createDiskSealedFiles } from './system/clipboardFiles';
 import { createLazyClipboardProbe } from './system/clipboardProbe';
 import { createElectronClipboardText } from './system/clipboardText.electron';
-import { createLazyDrivePort } from './system/drives';
+import { createLazyDrivePort, createLazyFixedDrives } from './system/drives';
 import { createLazyFileFlagsPort } from './system/fileFlags';
 import { createFolderPicker } from './system/folderDialog';
 import { createLazyHandlerPort } from './system/handlers';
@@ -148,6 +154,7 @@ import { createElectronMonitors } from './system/monitors.electron';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
 import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
+import { createElectronTrash } from './system/trash.electron';
 import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { trackScreenUse } from './screenIndicator';
@@ -350,6 +357,26 @@ export function bootstrap(mainDir: string): AppContext {
   // The assistant bar and the listening glow are on screen when a command asks for a screenshot:
   // take them off for the capture and bring the bar back afterwards.
   const SCREEN_SETTLE_MS = 70;
+  // What the user takes of the screen (a screenshot, Capture Studio, Circle to Search) has the windows of the programs that are never touched blacked out while Settings > Guardian says so (GU-06).
+  const captureWindows = createLazyWindowProbe({
+    selfPid: process.pid,
+    ownImages: () => [process.execPath],
+  });
+  const takePicture = (display: Display) =>
+    captureExcluding(
+      {
+        enabled: () => settings.get().guardian.coverInCaptures,
+        windows: (signal) => captureWindows.visible(signal),
+        excluded: (window) =>
+          isOffLimits(settings.get().guardian, {
+            app: window.app ?? undefined,
+            title: window.title,
+            titleCut: window.titleCut,
+          }),
+      },
+      () => screen.dipToScreenRect(null, display.bounds),
+      () => captureDisplay(display, screen.getAllDisplays(), logger),
+    );
   const captureWithoutOverlays = async (): Promise<{
     png: Buffer;
     width: number;
@@ -360,7 +387,7 @@ export function bootstrap(mainDir: string): AppContext {
     try {
       // DWM needs a frame or two before the hidden windows are gone from the desktop composition.
       if (barHidden || glowHidden) await new Promise((done) => setTimeout(done, SCREEN_SETTLE_MS));
-      const capture = await captureDisplay(displayUnderCursor(), screen.getAllDisplays(), logger);
+      const capture = await takePicture(displayUnderCursor());
       return { png: capture.image.toPNG(), width: capture.width, height: capture.height };
     } finally {
       assistant.resume();
@@ -563,6 +590,7 @@ export function bootstrap(mainDir: string): AppContext {
     windows,
     service: circleService,
     logger,
+    capture: takePicture,
     clearScreen: () => {
       const hadBar = assistant.hideImmediately();
       const hadGlow = edgeGlow.hideImmediately();
@@ -827,7 +855,10 @@ export function bootstrap(mainDir: string): AppContext {
     protectedPaths: () => protectedRoots,
     programsOf,
     // The Guardian Bee: a second look at a step before anyone is asked, by a quick language model that can only say no. Off until the user says so (Settings > AI), asked at every step.
-    reviewer: createStepReviewer({ model: chat }),
+    reviewer: createStepReviewer({
+      model: chat,
+      hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
+    }),
     reviewMode: () => settings.get().ai.guardianReview,
     reviewRequired: () => settings.get().ai.guardianReviewRequired,
     logger,
@@ -870,8 +901,18 @@ export function bootstrap(mainDir: string): AppContext {
     selfPids: () => [process.pid, ...app.getAppMetrics().map((metric) => metric.pid)],
     selfName: basename(process.execPath, '.exe'),
     newId: randomUUID,
+    documents: () => app.getPath('documents'),
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
+  registerDoctorHandlers({
+    router,
+    enabled: () => settings.get().doctor.enabled,
+    allowed: () => settings.get().guardian.diagnosticsAccess !== 'deny',
+    sample: createLiveSampler(),
+    look: (signal) => doctor.service.look(signal),
+    logger,
+  });
   // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
   // port, an address of the public internet only), follows no redirect, sends no cookie and reads text only; each page is asked about with the whole address in the question. A stop ends a read that is
   // under way: it is made with the signal of the task.
@@ -979,6 +1020,12 @@ export function bootstrap(mainDir: string): AppContext {
         const timer = setInterval(run, ms);
         timer.unref();
         return () => clearInterval(timer);
+      },
+      // Finding and removing copies (Settings > Tools, off until the user turns it on): hashes read from the disk, the Recycle Bin of Windows (which Electron never passes over), fixed drives only.
+      copies: {
+        hashes: createDiskHashes(),
+        trash: createElectronTrash(),
+        isFixed: createLazyFixedDrives(),
       },
     },
     // The smart clipboard history (Settings > Tools, off until the user turns it on). It asks Windows about the clipboard without opening it (who put a copy there, and whether the program says that it is not to be
@@ -1112,6 +1159,7 @@ export function bootstrap(mainDir: string): AppContext {
       // The words on a picture of the screen, read on this PC: their text for the model, and where each of them is, by
       // which a step is judged besides what the model says it does.
       screenText: createScreenText(ocr),
+      cover: createPictureCover(),
       // What is in a window (its controls and the words in view), asked of Windows UI Automation by a helper script that is
       // run with the signal of the task, for the tools that read a window and point at one of its controls.
       windowReader: createWindowReader({

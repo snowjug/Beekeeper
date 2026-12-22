@@ -9,21 +9,27 @@
  * in (the names, never a command) and whether Windows has them on, advises, and offers to turn off the entries of the user's own list that start a program of a closed table (a fix that
  * `apply_fix` takes up by its id, like any other: the user is asked, and what is told after is what was verified). `check_services` reads whether each of a closed table of the services of
  * Windows runs and how it is set to start, and how often the Service Control Manager recorded trouble with one of them: it names no service that is not in the table, starts, stops and
- * changes nothing, and its one argument is a part of Windows from a closed list.
+ * changes nothing, and its one argument is a part of Windows from a closed list. `save_report` writes what was checked for the request and the fixes that were carried out to a new file in the
+ * user's Documents, after Guardian has asked (a `file.write`), and never in a private session.
  */
+import { win32 } from 'node:path';
 import { z } from 'zod';
 import type { CommandResult, TextCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import {
   describeApplied,
   describeDiagnosis,
   describeNoCheck,
+  describeNoReport,
   describeNotRead,
   describeNotReadCrashes,
   describeNotReadServices,
   describeNotReadStartup,
   describeNotTested,
   describeRefusal,
+  type CheckSubject,
 } from '@shared/hive/doctor/describe';
+import type { Diagnosis } from '@shared/hive/doctor/findings';
 import { FIX_KINDS, FIX_SPECS, guardedProgram } from '@shared/hive/doctor/fixes';
 import {
   asksWhatUses,
@@ -40,6 +46,8 @@ import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { ToolFamily } from '../tools/family';
 import { defineTool, type HiveTool } from '../tools/types';
 import { effectKey, taskScope } from './proposals';
+import type { ReportStore } from './ports';
+import { buildReport, reportName } from './report';
 import type { DoctorService } from './service';
 
 export const CHECK_TOOL = 'check_pc';
@@ -51,6 +59,7 @@ export const STARTUP_TOOL = 'check_startup';
 export const EXPLAIN_TOOL = 'explain_error';
 export const SERVICES_TOOL = 'check_services';
 export const CRASHES_TOOL = 'check_crashes';
+export const REPORT_TOOL = 'save_report';
 
 /** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
 const FIX_ID = /^f\d{1,4}$/;
@@ -61,20 +70,30 @@ export interface DoctorToolsDeps {
   enabled: () => boolean;
   /** Whether the user switched on the internet checks, asked at every look-up too: the tool that asks the internet is there only while it is. Off when not given. */
   internetChecks?: () => boolean;
+  /** Where a saved report goes; without it there is no tool that saves one. */
+  reports?: ReportStore;
 }
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
 const CheckSlots = z.object({ scope: z.string().min(1) }).strict();
-/** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The check of the system log is given nothing either: the places, the days and what is read are fixed. */
-const NetworkSlots = z.object({}).strict();
-const EventsSlots = z.object({}).strict();
-const CrashesSlots = z.object({}).strict();
+/**
+ * The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The checks of the logs are given nothing either: the places, the days and
+ * what is read are fixed. The scope, when there is one, is the request that asked, for which what is found may be kept for a report.
+ */
+const NetworkSlots = z.object({ scope: z.string().min(1).optional() }).strict();
+const EventsSlots = NetworkSlots;
+const CrashesSlots = NetworkSlots;
 /** The code that the user wrote, as a short text: what is made of it (a code of the table or nothing) is decided by code, and no word of it is told again. */
 const ErrorCode = z.string().min(1).max(160);
 const ExplainSlots = z.object({ code: ErrorCode }).strict();
 /** The part of Windows that a check of the services is about: a word of a closed list, and never the name of a service. */
 const SERVICE_PARTS = ['all', ...SERVICE_TOPICS] as const;
-const ServicesSlots = z.object({ topic: z.enum(SERVICE_PARTS) }).strict();
+const ServicesSlots = z
+  .object({ topic: z.enum(SERVICE_PARTS), scope: z.string().min(1).optional() })
+  .strict();
+const ReportSlots = z
+  .object({ scope: z.string().min(1), name: z.string().regex(/^Beekeeper report [0-9 -]+\.md$/) })
+  .strict();
 const ApplySlots = z
   .object({
     scope: z.string().min(1),
@@ -104,9 +123,22 @@ function whyNotOffered(status: ProposalStatus): ApplyRefusal {
 }
 
 export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
-  const { service, enabled } = deps;
+  const { service, enabled, reports } = deps;
   /** The internet checks are on: asked at every use, and off when the caller did not say. */
   const internetOn = (): boolean => deps.internetChecks?.() === true;
+  /** Whether the request that asked for a report is private, by its scope: asked again when the file is written. */
+  const privacy = new Map<string, () => boolean>();
+  /** What a check found is kept for the request, for a report that the user may save. */
+  const keep = (
+    scope: string | undefined,
+    subject: CheckSubject,
+    topic: string,
+    diagnosis: Diagnosis,
+  ): void => {
+    if (scope !== undefined) {
+      service.noteCheck(scope, { subject, topic, at: diagnosis.takenAt, diagnosis });
+    }
+  };
 
   const checkPc = defineTool({
     name: CHECK_TOOL,
@@ -147,7 +179,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-network',
         forgetting: service.forgetting,
-        slots: {},
+        slots: { scope: taskScope(ctx.taskId) },
         gate: { kind: 'system.inspect', summary: "Check this PC's network connection" },
         observationChars: 3000,
       };
@@ -168,7 +200,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-internet',
         forgetting: service.forgetting,
-        slots: {},
+        slots: { scope: taskScope(ctx.taskId) },
         // What it tells includes what the check of the network tells (the adapters, what Windows says of the connection, the proxy), so it is a look at this PC for Guardian, held to the
         // same permission (c-adv F1): "Never" refuses it and "Ask" asks, once for the task. Nothing of the task goes to the internet (the words that it asks are fixed and are said in the
         // question), so the internet is the user's own switch of the doctor and not a second question here. What the audit log says is fixed.
@@ -197,7 +229,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-events',
         forgetting: service.forgetting,
-        slots: {},
+        slots: { scope: taskScope(ctx.taskId) },
         gate: { kind: 'system.inspect', summary: 'Check the system log of this PC' },
         observationChars: 3500,
       };
@@ -241,7 +273,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-services',
         forgetting: service.forgetting,
-        slots: { topic: topic ?? 'all' },
+        slots: { topic: topic ?? 'all', scope: taskScope(ctx.taskId) },
         gate: { kind: 'system.inspect', summary: 'Check the services of Windows on this PC' },
         // The findings and the states of the services that were asked about, and what was not read at the end (a test holds the longest answer to this).
         observationChars: 11_000,
@@ -263,7 +295,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-crashes',
         forgetting: service.forgetting,
-        slots: {},
+        slots: { scope: taskScope(ctx.taskId) },
         gate: {
           kind: 'system.inspect',
           summary: 'Check which programs crashed or froze on this PC',
@@ -272,6 +304,53 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       };
     },
   });
+
+  // A report is offered only where there is a folder to keep it in.
+  const saveReport =
+    reports === undefined
+      ? undefined
+      : defineTool({
+          name: REPORT_TOOL,
+          description:
+            'Save a diagnostic report of what the doctor found for this request: the checks that were made and the fixes that were carried out, as a file in the folder Documents\\Beekeeper\\Reports of this PC, for the user to keep or to send to someone who helps them. Use it when the user asks for a report, or to save or write down what was found; make the checks first. It takes no arguments: it writes what was checked, in the words of the doctor, and nothing that you write. The file holds names of programs and services of this PC. The user is asked before it is written.',
+          args: z.object({}).strict(),
+          plan: (_args, ctx) => {
+            if (ctx.taskId === undefined) {
+              return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+            }
+            if (!enabled()) return { ok: false, message: describeNoReport('off') };
+            if (ctx.isPrivate?.() === true)
+              return { ok: false, message: describeNoReport('private') };
+            const scope = taskScope(ctx.taskId);
+            const kept = service.reportOf(scope);
+            if (kept.checks.length === 0 && kept.fixes.length === 0) {
+              return { ok: false, message: describeNoReport('empty') };
+            }
+            const name = reportName(ctx.now.getTime());
+            const folder = reports.folder();
+            if (ctx.isPrivate !== undefined) privacy.set(scope, ctx.isPrivate);
+            // Where it goes is said when it is not only this PC: a folder on a network drive, or one that OneDrive syncs.
+            const elsewhere = folder.startsWith('\\\\')
+              ? ' Your Documents folder is on a network drive, so the report goes there.'
+              : /onedrive/i.test(folder)
+                ? ' Your Documents folder is synced with OneDrive, so the report goes there too.'
+                : '';
+            return {
+              ok: true,
+              command: 'doctor-report',
+              slots: { scope, name },
+              gate: {
+                kind: 'file.write',
+                summary: 'Save a diagnostic report in your Documents folder',
+                detail: `Documents\\Beekeeper\\Reports\\${name}: what was checked for this request, with names of programs and services of this PC.${elsewhere}`,
+                detailIsWhole: true,
+                audit: 'Save a diagnostic report',
+                target: { path: win32.join(folder, name) },
+              },
+              observationChars: 600,
+            };
+          },
+        });
 
   const explain = defineTool({
     name: EXPLAIN_TOOL,
@@ -354,6 +433,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       const { scope } = CheckSlots.parse(slots);
       const result = await service.diagnose(scope, ctx.signal);
       if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+      keep(scope, 'pc', '', result.diagnosis);
       const said = describeDiagnosis(result.diagnosis);
       return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
     }),
@@ -362,9 +442,10 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       703,
       'Check the network',
       async (slots, ctx): Promise<CommandResult> => {
-        NetworkSlots.parse(slots);
+        const { scope } = NetworkSlots.parse(slots);
         const result = await service.diagnoseNetwork(ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        keep(scope, 'network', '', result.diagnosis);
         const said = describeDiagnosis(result.diagnosis, 'network');
         // What it did not look at is said at its end, so that nobody tells the user that the internet works on what only Windows knows.
         const text = `${said.text}\n\n${describeNotTested(internetOn())}`;
@@ -376,9 +457,10 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       704,
       'Test the internet',
       async (slots, ctx): Promise<CommandResult> => {
-        NetworkSlots.parse(slots);
+        const { scope } = NetworkSlots.parse(slots);
         const result = await service.diagnoseInternet(ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        keep(scope, 'internet', '', result.diagnosis);
         const said = describeDiagnosis(result.diagnosis, 'internet');
         return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
       },
@@ -388,9 +470,10 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       705,
       'Check the system log',
       async (slots, ctx): Promise<CommandResult> => {
-        EventsSlots.parse(slots);
+        const { scope } = EventsSlots.parse(slots);
         const result = await service.diagnoseEvents(ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        keep(scope, 'log', '', result.diagnosis);
         const said = describeDiagnosis(result.diagnosis, 'log');
         // What it did not read is said at its end, so that nobody tells the user that nothing crashed on what is the past and a short list of events.
         const text = `${said.text}\n\n${describeNotRead()}`;
@@ -405,6 +488,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         const { scope } = CheckSlots.parse(slots);
         const result = await service.diagnoseStartup(scope, ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        keep(scope, 'startup', '', result.diagnosis);
         const said = describeDiagnosis(result.diagnosis, 'startup');
         // What it did not read is said at its end, so that nobody tells the user that nothing else starts with Windows on a part of the places that Windows has.
         const text = `${said.text}\n\n${describeNotReadStartup()}`;
@@ -426,9 +510,10 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       708,
       'Check the services of Windows',
       async (slots, ctx): Promise<CommandResult> => {
-        const { topic } = ServicesSlots.parse(slots);
+        const { topic, scope } = ServicesSlots.parse(slots);
         const result = await service.diagnoseServices(topic, ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        keep(scope, 'services', topic, result.diagnosis);
         const said = describeDiagnosis(result.diagnosis, 'services');
         // What it did not read, and what a stopped service means, are said at its end, so that nobody tells the user that a service that is not in the list is fine, or that a service that is stopped is broken.
         const text = `${said.text}\n\n${describeNotReadServices(topic)}`;
@@ -440,9 +525,10 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       709,
       'Check which programs crashed',
       async (slots, ctx): Promise<CommandResult> => {
-        CrashesSlots.parse(slots);
+        const { scope } = CrashesSlots.parse(slots);
         const result = await service.diagnoseCrashes(ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        keep(scope, 'crashes', '', result.diagnosis);
         const said = describeDiagnosis(result.diagnosis, 'crashes');
         const text = `${said.text}\n\n${describeNotReadCrashes()}`;
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
@@ -468,6 +554,11 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       if (!result.ok) return notDone(ctx, describeRefusal(result.refusal, result.status));
       const { fix } = result;
       const said = describeApplied(fix);
+      service.noteFix(asked.scope, {
+        title: fix.proposal.title,
+        at: ctx.now.getTime(),
+        text: said.text,
+      });
       const done = fix.completion === 'confirmed' || fix.completion === 'already';
       return {
         cards: [words(ctx, said.text)],
@@ -479,6 +570,42 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       };
     }),
   ];
+  if (reports !== undefined) {
+    modules.push(
+      hidden(
+        'doctor-report',
+        710,
+        'Save a diagnostic report',
+        async (slots, ctx): Promise<CommandResult> => {
+          const { scope, name } = ReportSlots.parse(slots);
+          if (!enabled()) return notDone(ctx, describeNoReport('off'));
+          // A request that was told something in a private session after the question was put saves nothing.
+          const isPrivate = privacy.get(scope);
+          privacy.delete(scope);
+          if (isPrivate?.() === true) return notDone(ctx, describeNoReport('private'));
+          const kept = service.reportOf(scope);
+          if (kept.checks.length === 0 && kept.fixes.length === 0) {
+            return notDone(ctx, describeNoReport('forgotten'));
+          }
+          if (ctx.beforeHandoff !== undefined && !(await ctx.beforeHandoff())) {
+            return notDone(ctx, describeRefusal('not-allowed'));
+          }
+          try {
+            await reports.save(name, buildReport(kept, ctx.now.getTime()));
+          } catch (error) {
+            ctx.logger.warn('A diagnostic report could not be written', failureForLog(error));
+            return notDone(ctx, describeNoReport('failed'));
+          }
+          // The full path holds the name of the account of the user: the model is told the folder as Windows shows it.
+          return {
+            cards: [words(ctx, `Saved the report "${name}" in Documents\\Beekeeper\\Reports.`)],
+            speech: 'I saved the report in your Documents folder.',
+            stepNote: 'report saved',
+          };
+        },
+      ),
+    );
+  }
 
   return {
     id: 'doctor',
@@ -492,6 +619,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       checkServices,
       checkCrashes,
       explain,
+      ...(saveReport === undefined ? [] : [saveReport]),
     ] as HiveTool[],
     modules,
     // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools. So is a code that Windows showed,

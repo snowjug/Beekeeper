@@ -32,9 +32,12 @@ import {
   sampleForecast,
 } from '../commands/helpers';
 import { createMemoryFs } from '../system/support';
-import { done, text } from '../hive/tools/support/queenHarness';
+import { buildQueen, done, text } from '../hive/tools/support/queenHarness';
 import { queenFor } from '../hive/doctor/queenSupport';
 import { setup as doctorWorld } from '../hive/doctor/support';
+import { FakeDisk, fakeDrives } from '../hive/developer/support/fakeDisk';
+import { createProjectReader } from '@main/hive/developer/project';
+import { createDeveloperTools } from '@main/hive/developer/tools';
 
 /** The same object, with every function of it writing its name in `calls` before it does what it did. */
 function recording<T extends object>(target: T, name: string, calls: string[]): T {
@@ -1217,6 +1220,61 @@ describe('a request for the Queen', () => {
       expect(claims).toHaveBeenCalledWith('what is using my memory', 'system-info');
       expect(result.cards.map((card) => card.kind)).toContain('sysinfo');
       expect(effects).toContain('system.getSystemInfo');
+    });
+  });
+
+  describe('a file search that names the project', () => {
+    const ROOT = 'D:\\code\\app';
+    const asked = async (request: string, developer = true) => {
+      const disk = new FakeDisk();
+      disk.file(`${ROOT}\\src\\main.ts`, 'hello();\n');
+      const built: ReturnType<typeof buildQueen> = buildQueen({
+        families: [
+          createDeveloperTools({
+            reader: createProjectReader({
+              disk,
+              drives: fakeDrives(),
+              protectedRoots: () => [],
+              profile: () => undefined,
+            }),
+            enabled: () => built.settings.ai.agentDeveloper,
+            folder: () => built.settings.ai.developerFolder,
+            hide: () => false,
+            permitted: () => true,
+          }),
+        ],
+        settings: { ai: { agentDeveloper: developer, developerFolder: ROOT } },
+        turns: [[text('It is in src.'), done]],
+      });
+      const { service } = setup({ queen: built.queen.port });
+      const result = await service.submit(request, 'text');
+      await built.queen.manager.idle();
+      return { result, built };
+    };
+
+    // c-wire F1: the command that finds files is sure of these words, and it searches the folders of the user (or says that file search is off), so the project folder was never looked at.
+    it.each([
+      'find files in my project',
+      'find my project files',
+      'search for files named main in this repo',
+      "find my project's readme file",
+    ])('"%s" is a task of the Queen while the project folder is read', async (request) => {
+      const { result, built } = await asked(request);
+      expect(result.speech).toBe('On it.');
+      expect(built.queen.manager.list()).toHaveLength(1);
+      expect(built.requests[0]?.tools?.map((tool) => tool.name)).toContain('project_search');
+    });
+
+    it('is left to the command while the project folder is not read, and so is a file about a project that is not code', async () => {
+      for (const [request, developer] of [
+        ['find files in my project', false],
+        ['find my project report files', true],
+        ['find files in my project management folder', true],
+      ] as const) {
+        const { result, built } = await asked(request, developer);
+        expect(built.queen.manager.list(), request).toHaveLength(0);
+        expect(result.speech, request).not.toBe('On it.');
+      }
     });
   });
 

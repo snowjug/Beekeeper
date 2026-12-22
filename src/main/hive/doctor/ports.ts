@@ -49,6 +49,14 @@ export interface DoctorCollectors {
   crashes(signal: AbortSignal): Promise<Reading<CrashesReading>>;
 }
 
+/** Where a saved diagnostic report goes (DO-15): a folder of the user, on the disk of this PC or wherever their documents are kept. */
+export interface ReportStore {
+  /** The folder of the reports, as a full path. */
+  folder(): string;
+  /** Writes a new report with this name, or with a number after it when there is one of that name already: it never replaces a file. Returns the full path of what it wrote. */
+  save(name: string, text: string): Promise<string>;
+}
+
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */
 export interface ProgramPolicy {
   /** The program is never offered for closing and never closed: Windows itself, security, the shell, Beekeeper. */

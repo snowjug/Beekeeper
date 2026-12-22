@@ -100,7 +100,27 @@ export interface ScreenWord {
   y: number;
   width: number;
   height: number;
+  /** Which line of the picture it was read on, when the reading tells. */
+  line?: number;
 }
+
+/** A place of a picture, in its pixels. */
+export interface Box {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/**
+ * Paints the boxes over a picture (a PNG in base64) of the size that its words were read at, opaque: null when the picture is not of that size or cannot be painted, and then it goes to no model.
+ * Handed in by `app.ts` (it needs Electron).
+ */
+export type PictureCover = (
+  png: string,
+  size: { width: number; height: number },
+  boxes: readonly Box[],
+) => Promise<string | null>;
 
 /** The words of a picture where they are, and how big the picture is, in pixels. */
 export interface ScreenReading {

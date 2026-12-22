@@ -1,0 +1,190 @@
+import { describe, expect, it } from 'vitest';
+import type { FileKindName } from '@shared/hive/tools/fileKinds';
+import { scanForCopies, type ScanEnv } from '@main/hive/tools/files/duplicates/scan';
+import { DAY, DOWNLOADS, KB, NOW, OWN_DATA } from '../../support/changesHarness';
+import { FakeOps } from '../../support/fakeOps';
+import { Relinked } from '../../support/relinkedOps';
+
+const signal = new AbortController().signal;
+const OLD = NOW - DAY;
+
+const env = (ops: FakeOps, over: Partial<ScanEnv> = {}): ScanEnv => ({
+  ops,
+  places: { roots: () => [DOWNLOADS], protectedPaths: () => [OWN_DATA] },
+  now: NOW,
+  ...over,
+});
+
+async function scan(ops: FakeOps, over: Partial<ScanEnv> = {}, kinds: FileKindName[] = []) {
+  const found = await scanForCopies(env(ops, over), DOWNLOADS, DOWNLOADS, kinds, signal);
+  if (found === 'stopped' || found === 'unreadable') throw new Error(found);
+  return { ...found, names: found.files.map((file) => file.path.slice(DOWNLOADS.length + 1)) };
+}
+
+/** A disk with a file of each path, each old and of one kilobyte. */
+function disk(...paths: string[]): FakeOps {
+  const ops = new FakeOps();
+  ops.folder(DOWNLOADS);
+  for (const path of paths) ops.file(`${DOWNLOADS}\\${path}`, KB, OLD);
+  return ops;
+}
+
+describe('the files that a search for copies looks at', () => {
+  it('are those of the folder and of its folders, level by level', async () => {
+    const found = await scan(disk('a.pdf', 'Sub\\b.pdf', 'Sub\\Deeper\\c.pdf', 'z.pdf'));
+    expect(found.names).toEqual(['a.pdf', 'z.pdf', 'Sub\\b.pdf', 'Sub\\Deeper\\c.pdf']);
+    expect(found).toMatchObject({ complete: true, left: {} });
+    expect(found.files[0]?.was).toMatchObject({ sizeBytes: KB, modifiedAt: OLD });
+  });
+
+  it('leave out what is out of sight, not on this PC, half downloaded, changed a moment ago, a second name, a shortcut, a system file or empty', async () => {
+    const ops = disk('a.pdf');
+    ops.file(`${DOWNLOADS}\\hidden.pdf`, KB, OLD, { hidden: true });
+    ops.file(`${DOWNLOADS}\\.env`, KB, OLD);
+    ops.file(`${DOWNLOADS}\\cloud.pdf`, KB, OLD, { placeholder: true });
+    ops.file(`${DOWNLOADS}\\film.mp4.crdownload`, KB, OLD);
+    ops.file(`${DOWNLOADS}\\new.pdf`, KB, NOW - 1000);
+    ops.file(`${DOWNLOADS}\\twice.pdf`, KB, OLD, { links: 2 });
+    ops.file(`${DOWNLOADS}\\App.lnk`, KB, OLD);
+    ops.file(`${DOWNLOADS}\\Site.url`, KB, OLD);
+    ops.file(`${DOWNLOADS}\\desktop.ini`, KB, OLD);
+    ops.file(`${DOWNLOADS}\\Thumbs.db`, KB, OLD);
+    ops.file(`${DOWNLOADS}\\empty.txt`, 0, OLD);
+    ops.link(`${DOWNLOADS}\\elsewhere.pdf`, 'C:\\other\\x.pdf');
+    const found = await scan(ops);
+    expect(found.names).toEqual(['a.pdf']);
+    expect(found.left).toEqual({
+      hidden: 2,
+      placeholder: 1,
+      downloading: 1,
+      recent: 1,
+      linked: 1,
+      shortcut: 4,
+      empty: 1,
+      link: 1,
+    });
+  });
+
+  it('never follow a link to another folder, and leave a hidden folder and one whose name begins with a dot', async () => {
+    const ops = disk('a.pdf', 'Secret\\s.pdf', '.cache\\c.pdf');
+    ops.file('C:\\Users\\me\\Documents\\only.pdf', KB, OLD);
+    ops.link(`${DOWNLOADS}\\Docs`, 'C:\\Users\\me\\Documents');
+    ops.hiddenFolders.add(ops.key(`${DOWNLOADS}\\Secret`));
+    const found = await scan(ops);
+    expect(found.names).toEqual(['a.pdf']);
+    expect(found.left).toEqual({ link: 1, hidden: 2 });
+  });
+
+  it('leave a folder whose name the shell would read as another, with all that is in it', async () => {
+    const found = await scan(disk('Backup\\a.pdf', 'Backup.\\a.pdf', 'Old \\b.pdf'));
+    expect(found.names).toEqual(['Backup\\a.pdf']);
+    expect(found.left).toEqual({ name: 2 });
+  });
+
+  it('leave a program, a project, a game and a saved web page where they are, but not the folder that was asked for', async () => {
+    const found = await scan(
+      disk(
+        'package.json',
+        'top.pdf',
+        'app\\package.json',
+        'app\\logo.png',
+        'tool\\tool.dll',
+        'tool\\icon.png',
+        'repo\\.git\\config',
+        'repo\\readme.txt',
+        'node_modules\\x\\readme.txt',
+        'My Games\\save.dat',
+        'WindowsPowerShell\\script.ps1',
+        'news.htm',
+        'news_files\\style.css',
+        'holiday_files\\photo.jpg',
+      ),
+    );
+    expect(found.names).toEqual([
+      'news.htm',
+      'package.json',
+      'top.pdf',
+      'holiday_files\\photo.jpg',
+    ]);
+    expect(found.left).toEqual({ program: 7 });
+  });
+
+  it('are of the kinds that were asked for, when some were', async () => {
+    const found = await scan(disk('a.jpg', 'b.pdf', 'c.png', 'd'), {}, ['image']);
+    expect(found.names).toEqual(['a.jpg', 'c.png']);
+  });
+
+  it('leave a protected folder', async () => {
+    const ops = disk('a.pdf');
+    ops.file('C:\\Users\\me\\Downloads\\Kept\\secret.pdf', KB, OLD);
+    const found = await scan(ops, {
+      places: {
+        roots: () => [DOWNLOADS],
+        protectedPaths: () => [`${DOWNLOADS}\\Kept`],
+      },
+    });
+    expect(found.names).toEqual(['a.pdf']);
+    expect(found.left).toEqual({ protected: 1 });
+  });
+
+  it('stop at a depth and at a number of names and at the end of the time, and say that not everything was looked at', async () => {
+    const deep = await scan(disk('a.pdf', 'b\\c\\d.pdf'), { maxDepth: 1 });
+    expect(deep.names).toEqual(['a.pdf']);
+    expect(deep).toMatchObject({ complete: false, left: { deep: 1 } });
+    const many = await scan(disk('a.pdf', 'b.pdf', 'c.pdf'), { maxLooked: 2 });
+    expect(many.names).toEqual(['a.pdf', 'b.pdf']);
+    expect(many.complete).toBe(false);
+    const late = await scan(disk('a.pdf', 'Sub\\b.pdf'), { expired: () => true });
+    expect(late).toMatchObject({ names: [], complete: false });
+  });
+
+  it('say that the folder cannot be read, and go on past a folder of it that cannot', async () => {
+    const ops = disk('a.pdf', 'Sub\\b.pdf');
+    ops.unreadable.add(ops.key(`${DOWNLOADS}\\Sub`));
+    expect((await scan(ops)).left).toEqual({ unreadable: 1 });
+    ops.unreadable.add(ops.key(DOWNLOADS));
+    expect(await scanForCopies(env(ops), DOWNLOADS, DOWNLOADS, [], signal)).toBe('unreadable');
+  });
+
+  it('list no folder that was replaced by a link after it was found, and look at nothing in one replaced while it was looked through', async () => {
+    const calls: string[] = [];
+    const relinked = (swapAt: string): Relinked => {
+      const ops = new Relinked();
+      for (const path of ['Sub\\a.pdf', 'Sub\\b.pdf', 'z.pdf']) {
+        ops.file(`${DOWNLOADS}\\${path}`, KB, OLD);
+      }
+      ops.onCall = (call, path) => {
+        if (call === 'facts' && path === `${DOWNLOADS}\\${swapAt}`) {
+          ops.junction(`${DOWNLOADS}\\Sub`, `${OWN_DATA}\\Sub`);
+        }
+        calls.push(`${call} ${path.slice(DOWNLOADS.length + 1)}`);
+      };
+      return ops;
+    };
+    const before = await scan(relinked('z.pdf'));
+    expect(before).toMatchObject({ names: ['z.pdf'], complete: false, left: { link: 1 } });
+    expect(calls.filter((call) => call.startsWith('names Sub'))).toEqual([]);
+    expect(calls.filter((call) => call.startsWith('facts Sub\\'))).toEqual([]);
+    calls.length = 0;
+    const during = await scan(relinked('Sub\\a.pdf'));
+    expect(during).toMatchObject({ complete: false, left: { link: 1 } });
+    expect(calls).not.toContain('facts Sub\\b.pdf');
+  });
+
+  it('stop at the end of the time in the middle of a folder', async () => {
+    let asked = 0;
+    const found = await scan(disk('a.pdf', 'b.pdf', 'c.pdf'), {
+      expired: () => (asked += 1) > 2,
+    });
+    expect(found).toMatchObject({ names: ['a.pdf'], complete: false });
+  });
+
+  it('end at a stop', async () => {
+    const stop = new AbortController();
+    const ops = disk('a.pdf', 'b.pdf');
+    ops.onCall = (call) => {
+      if (call === 'facts') stop.abort();
+    };
+    expect(await scanForCopies(env(ops), DOWNLOADS, DOWNLOADS, [], stop.signal)).toBe('stopped');
+  });
+});

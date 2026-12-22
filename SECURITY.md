@@ -718,8 +718,9 @@ architecture is built around "renderers cannot do anything the main process has 
   is part of an order is still found; the hiding comes before the text is cut, so a number that stands across the cut is
   not half shown; the audit log says how many of what were hidden and never what they were (and nothing at all of it in a
   private session). The text on the screen and in the files is not changed, a request that you typed is yours and is not
-  touched, e-mail addresses and phone numbers are left as they are (a task needs them), and a picture of the screen is
-  not covered: what it shows goes to the model as it does without the switch. It finds only what has a shape that it knows, so
+  touched, e-mail addresses and phone numbers are left as they are (a task needs them). On the pictures of the screen that a task takes, every word of a line in which such a value was read (by OCR on this PC)
+  is painted over, opaque, before the picture is sent; a picture whose words cannot be read, or that cannot be painted, goes to no model and nothing is clicked on it; and the Guardian Bee is told no such value
+  from the step that it looks at. A picture that you circle and ask about goes as you chose it, and a switch that is turned on while a task runs covers what comes after, not what the task has seen. It finds only what has a shape that it knows, and OCR can miss or misread a word, so
   it is a help and not a promise: a password that has no name beside it is not found.
 - **A task can read the files of one project folder, which may be hostile (AG-07).** With **Let tasks read a project folder** on (Settings > AI, off until you switch it on) and a folder chosen, the tools `project_list`,
   `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is changed or run. A project that was cloned or downloaded can
@@ -734,7 +735,8 @@ architecture is built around "renderers cannot do anything the main process has 
   read at most 400 lines of a file of 512 KB or less, a stop ends either, and a disk that does not answer is not waited for past the time. What is not seen (zero-width and direction characters) is taken out of a file
   before it is searched or read, and with **Hide passwords and card numbers from tasks** on, the whole file is then masked before it is cut into lines or searched. **The text of a file is
   data:** it is given to the model in a block of a file, scanned for orders like all that is read, and the request is tainted from the first read (`project-files`), so that every step that changes something asks, a look-up
-  on the internet asks and says that it sends what it looks up, and what the Developer Bee found is not handed, by name, to a bee that goes on the internet. The audit log says "Read a file of the project", never its name or
+  on the internet asks and says that it sends what it looks up, and what the Developer Bee found is not handed, by name, to a bee that goes on the internet (the planner's own note for a bee is not checked
+  for where its words came from). The audit log says "Read a file of the project", never its name or
   what was searched for. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
 - **A task can read a web page, at an address that is shown whole and checked twice (AG-03).** With **Let tasks read web pages** on
@@ -914,6 +916,16 @@ architecture is built around "renderers cannot do anything the main process has 
   account of the PC, so a name from it is data: it is inside the reply that the model is told as data, nothing is offered from it, and the words say that it is what Windows recorded in the past. The tool `check_crashes`
   takes no argument, is the same step kind (`system.inspect`) and permission as the other looks of the doctor, the Queen's alone, and what it told is forgotten as theirs is. **What this does not promise:** which value
   of each record holds what has been taken from the public descriptions of the records and has not been checked on Windows.
+- **A saved diagnostic report is a new file that Guardian asked about, written from what the checks found and nothing else (DO-15).** The tool `save_report` takes no argument: the text of the file is made by
+  `src/main/hive/doctor/report.ts` from the checks and fixes of the request that the doctor keeps in memory (as long as what it finds is kept), each in a fenced block longer than any run of backticks in it, so that a
+  program name cannot become Markdown, and never a word of a model. The name is fixed (`Beekeeper report <date> <time>.md`), the folder is `Documents\Beekeeper\Reports`, the file is opened so that it never replaces
+  one, and nothing is written when `Beekeeper` or `Reports` there is a link. It is a `file.write` for Guardian (asked, refused in read-only and "Suggest only" mode), is refused in a private session and when the
+  doctor is off, is the Queen's alone, and the model is told the folder as Windows shows it and not its full path (which holds the account name). **What this does not promise:** the check for a link and the write are
+  two steps, so software running as the same user that swaps the folder between them is not caught, and a Documents folder that is redirected to OneDrive or a network share puts the file there.
+- **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only. The figures that are
+  read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while
+  the doctor is off or Guardian's permission for what runs on this PC is Never, asked again when a check is back; with Ask the user's click is the yes. Nothing is stored, audited or sent. The emergency stop ends a
+  check as it ends a task's (Esc in the bar, or Settings > Guardian > Stop now).
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -1012,6 +1024,10 @@ architecture is built around "renderers cannot do anything the main process has 
   will not measure, or whose process it will not name, is one that the list would leave out: no list is told then):
   the windows are asked about before the picture is taken and again after it, a window on a monitor that the picture
   does not show does not count, and the picture that comes back after a step is dropped on the same grounds.
+  The pictures that you take yourself (screenshots, Capture Studio, Circle to Search) are not dropped: with **Black out sensitive programs** on (off until you say), what is seen of such a window, and of a window
+  whose program cannot be named, is painted over on this PC, and where Windows cannot say which windows are there no picture is taken. A part that an ordinary window above it covers is not in the picture and
+  is not painted; one under a window that lets clicks through or stays on top is painted, since such a window may be see-through. An ordinary window that is see-through above one would still hide it from this,
+  and a window that opens and closes between the two listings would not be seen.
   The words on every picture that reaches the model (that of a look, and the one that comes back after a step) are
   read on this PC first, all of them, and scanned for instructions like any other text; a picture whose words cannot
   be read, or are more than can be checked, is handed over as unchecked and the task then asks before every change.
@@ -1289,8 +1305,8 @@ architecture is built around "renderers cannot do anything the main process has 
   or takes a file that was changed since for one that is back already, since finding the file cannot say whether it was renamed. That is the one case where a file goes by a name that is not its own: when Windows answers the call that never replaces (no flag at all) as a name that is
   taken (183, 80) or with no access (5), which is how a rename onto the same name in other letters is said to be answered on a path in its long form, the file goes to a name of its own in its folder (`.beekeeper-case-`,
   eight hex digits made from where the file is, and its ending: a dot, so that nothing of this engine takes it up) and from there to the new letters, each call with no flag, so that nothing is replaced or copied; the last word
-  (read-only mode, the stop) is asked before each call that takes the file on, and when the second call is not made, for whatever reason, the file is put back under the name that it had, which no last word holds back, and which is tried
-  again after a moment when a program has the file. When the way back cannot be made either, the file is left under the name of the wait and the engine says so: the move stays in the record as one that may have been made, the card says
+  (read-only mode, the stop) is asked before each call that takes the file on, and when the second call is not made, for whatever reason, the file is put back under the name that it had, which no last word holds back, at once, with
+  nothing awaited since the calls before it, and again after a moment (a program that scans it holds it) by the engine, which looks at the folder and the file again before each try. When the way back cannot be made either, the file is left under the name of the wait and the engine says so: the move stays in the record as one that may have been made, the card says
   where the file is, and "undo" puts it back. Because the name comes from the file's place and not from chance, the undo finds it there after a failure of the PC between the two calls as well, and takes only the very file (by its
   identity), only to a place that is free, and only through a folder that is still the one that was changed (looked at right before the call, as before every move: a folder that was moved away, made a link or found to be protected
   keeps the file where it waits and the move in the record, and so does the one more try that the engine makes when the other files are done). The undo of a renaming does not follow a record that says something else than the engine wrote: both names must be names of the changed folder, a name that
@@ -1299,6 +1315,17 @@ architecture is built around "renderers cannot do anything the main process has 
   bar itself with what was not understood, so that its words are not given to a model. **What it does not do** is what sorting does not (no watching, no other drive, no contents), and it makes no check that a program is
   not writing to a file beyond the name and the date of change that sorting uses; and the call that makes the rename is by path, so a folder that is replaced in the few milliseconds between the look and the call is not
   caught. Nothing here has been run on Windows; that a rename that only changes the case of the letters is made by the one call that never replaces, or else by the way through a name of its own, is believed and is a manual check.
+- **Everyday tools (HiveTools): finding and removing duplicate files.** It is off until you turn on its own switch (Settings > Tools > Find duplicate files), since it takes files away. It looks through one of the four folders
+  (`src/main/hive/tools/files/duplicates/`): a file is a copy only when another of the same size has the same SHA-256, and a search reads at most 4 GiB and ends after 90 seconds, in the middle of a folder or of a file. It leaves links and junctions (never followed),
+  protected places, hidden, system and cloud-only files (never read), files with a second name, shortcuts, partial downloads, a name that the shell would read as another (a dot or a space at its end) with all below it, and the folders
+  whose files are used where they lie (a program, a project, saved games, saved web pages, PowerShell modules). By default it offers only copies that are named as copies or lie next to the file that stays; every removal is listed, at
+  most 100 at once, and nothing happens without a click (read-only mode, the switch and the permission to use files refuse it). A folder is listed, and a file in it looked at, only while it is still a plain folder of the searched
+  one; a file is read only while that holds and it is still the file that was found, in the search and again before it goes, so that a folder replaced by a link is not read through. Before each file goes, both it and the one that stays are read again and must hold the bytes of the search,
+  and must still be the files that were found, in folders that are still plain folders of the folder that was searched; the last word (the stop, read-only mode) is asked right before the call. It runs one at a time with every other
+  change of files, so that two removals of opposite choices can never both take one of a pair. Only a fixed drive is looked at, and the file is handed to Electron's `shell.trashItem`, which stops an item that the shell would delete
+  for good (a bin that is off, a file that does not fit) instead of deleting it: nothing here deletes a file in any other way. No tool of a model can find or remove a file, and no name, content or hash leaves the PC. **What it does
+  not cover:** a file may be swapped for another in the few milliseconds between the last look and the call (it then goes to the bin, from which it can be restored); that Windows never deletes for good what `trashItem` is given has
+  not been seen on Windows and is a manual check.
 - **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
   is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked
   **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,

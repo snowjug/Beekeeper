@@ -8,13 +8,26 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Your own screenshots can black out sensitive programs (GU-06).** With **Black out sensitive programs** in Settings > Guardian (off), screenshots, Capture Studio and Circle to Search paint over what is seen of
+  the windows of password managers, terminals and programs you set to never, and take no picture when Windows cannot say which windows are open. Never run on Windows.
+- **Passwords and card numbers are painted over on the pictures a task takes (GU-07).** With **Hide passwords and card numbers from tasks** on, every word of a line of a screen picture in which one was read is blacked
+  out before the picture goes to a model; a picture that cannot be checked is not sent, and nothing is clicked on it. The Guardian Bee is no longer told such values either. What the reading misses or misreads stays; a
+  picture that you circle and ask about is not changed. Never run on Windows.
 - **The tray shows when a task is working your screen (GU-02).** While a task works the screen, the tray icon carries a red dot, its hover text says "using your screen" and its menu starts with **Stop the task that
   is using your screen**, beside the line that the card of the task already shows. Never run on Windows.
 - **The Developer Bee reads a project folder (AG-07, read-only, off by default).** A new switch in Settings > AI, **Let tasks read a project folder**, and a folder that you choose with the folder window of Windows: a task
   may then list, read and search its files, so that you can ask where something is done in your code or what a function does. The Developer Bee does it while the bees help, the Queen herself when they are off; it asks once
   for a task, as for any look at your files. Nothing is changed or run. Files that hold keys or passwords by their name, installed and built files, version-control folders, links and hidden or online-only files are not
-  read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and nothing that was found is handed to a bee that goes on the internet. Editing files,
+  read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
+  internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
   Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+- **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
+  duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
+  the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for
+  good (a fixed drive of this PC only). By default only copies that are named as copies ("(2)", "- Copy") or lie next to the kept file are offered; "remove all duplicate files in downloads" includes the rest.
+  Programs, projects, games, saved web pages, links, hidden, system and cloud-only files and names that Windows would read as another are left alone. "Undo" afterwards points to the Recycle Bin. There is no tool for
+  tasks. Never run on Windows.
+
 - **The program you were in, told to tasks (VI-12, off by default).** A switch in Settings > AI > Using the screen, **Tell tasks which program you were in**: when the bar is opened, Beekeeper notes which program
   had the keys, and the model that plans a task is told its name from a short list of common programs ("Notepad", "Google Chrome", "File Explorer"), never a window's title or anything in it. It needs **Let tasks use
   the screen** on, Guardian's **Your screen** set to Always and no private session; a command line, a password manager, the desktop, the taskbar, a program that Beekeeper does not know and a window that a Guardian
@@ -459,6 +472,15 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
   check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
   request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
+- **The health of your PC on the Doctor page (UX-14, DO-01).** While the PC doctor is on, Settings > Doctor shows **Health now**: how busy the processors are, the memory in use, the free room on the drive of
+  Windows and the time since it started, read again every two seconds while the page is open, and **Check now**, which runs the same check as a task's and lists what looks wrong with the figures, without
+  offering to change anything. Nothing is kept or sent. It is refused when Guardian's permission for what runs on this PC is Never. Also fixed: the check of the processor said that no program stands out when
+  the list of programs could not be read; it now says that which programs use it could not be read. See UX-14 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor can save a diagnostic report (DO-15).** When you say `save a diagnostic report` (or `write a report of what you found`), the doctor writes what it checked for that request, and the
+  fixes it carried out, to a new file in `Documents\Beekeeper\Reports`, after Guardian has asked (it is a file that is written, so read-only mode and "Suggest only" refuse it). The report has the
+  findings and the evidence in the same plain words as the answer, in blocks that nothing in them is read as Markdown, and says that it is a record and no proof. It holds names of programs and services
+  of your PC, so look at it before you send it to anyone; Beekeeper never sends or deletes it. Nothing is saved in a private session, and a request that has nothing checked (or whose findings were forgotten)
+  says so. The Queen's alone. See DO-15 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and Linux, not on Windows.
 - **The PC doctor can look at the programs that crashed or froze (DO-05).** When a program keeps crashing, freezing or closing by itself (`chrome keeps crashing`, `why does word keep closing`,
   `which programs crashed`), a ninth tool, `check_crashes`, reads what Windows recorded in its Application log in the last 7 days: for each program, by the name of its file, how often it crashed or
   stopped responding, on how many days, and for a crash the code of the exception, which is explained from the table of codes. A program that did it three times or more is told (a problem when it
@@ -820,6 +842,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **The question of a task about sorting or renaming shows all of it.** Guardian's question holds 600 characters and cuts the middle of what is longer, and the task's question was written for 1,900: a renaming
   padded with steps that change nothing could hide the one that does. The steps of a renaming are all in the question or there is no question and nothing is done, the examples and folders are only as many as fit,
   and names and words are written so that they cannot add to the question.
+- **Nothing waits between the calls that take a file back.** The call that moves files waited and tried again to put a stranded file back, without looking at the folder: a folder replaced by a link during the wait had a file of
+  another place renamed. The adapter tries once, at once; every later try is the engine's, which looks at the folder and the file again first.
 - **A file that waits under its temporary name is taken back only through the folder that was changed.** The recovery of a case-only rename that was cut off moved the file without looking at the folder again, so a
   folder that had been moved into a protected place, with a link put where it was, had the file renamed there. It is looked at as before every move; when it is not as it was, the file stays where it waits and the move
   stays in the record for another undo.

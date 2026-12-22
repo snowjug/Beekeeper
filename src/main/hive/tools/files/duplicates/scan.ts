@@ -1,0 +1,224 @@
+/**
+ * The files of one folder of the user that a search for copies may look at: the plain files of it and of its folders, each once. Left where they are, and not looked at for copies: what is
+ * out of sight or a system's, a link or a junction (never followed), what is not all on this PC, a file with a second name, one that changed a moment ago or is being downloaded, an empty
+ * file, a shortcut, a name that Windows would take for another (the shell drops a dot or a space at the end of a name, so that another file would be removed), a protected place, and the
+ * folders whose files are used where they lie: a program or a project, saved games, saved web pages and the modules of PowerShell.
+ */
+import { win32 } from 'node:path';
+import { kindOfFileName, type FileKindName } from '@shared/hive/tools/fileKinds';
+import { folderStays, protectedFolder, samePath, type Places } from '../changes/guard';
+import { nameProblem, pathFits } from '../changes/names';
+import { whyLeft } from '../changes/organize';
+import type { FileOpsPort } from '../changes/ports';
+import type { FileFacts, SkipReason } from '../changes/types';
+import type { DuplicateCandidate } from './group';
+
+export const MAX_LOOKED = 20_000;
+export const MAX_DEPTH = 8;
+
+export type LeftAlone =
+  | 'hidden'
+  | 'link'
+  | 'downloading'
+  | 'placeholder'
+  | 'linked'
+  | 'recent'
+  | 'name'
+  | 'unreadable'
+  | 'empty'
+  | 'shortcut'
+  | 'program'
+  | 'protected'
+  | 'deep';
+
+export interface Scan {
+  files: DuplicateCandidate[];
+  /** What was left out, and how many of each: files and folders alike. */
+  left: Partial<Record<LeftAlone, number>>;
+  /** Whether every folder was looked through: not when there were too many names, or the time ran out. */
+  complete: boolean;
+}
+
+export interface ScanEnv {
+  ops: FileOpsPort;
+  places: Places;
+  now: number;
+  maxLooked?: number;
+  maxDepth?: number;
+  /** Whether the time of the search is up. */
+  expired?: () => boolean;
+}
+
+/** A folder that has one of these is a program's or a project's: its files are used where they are. */
+const PROJECT_MARKS: ReadonlySet<string> = new Set([
+  '.git',
+  '.svn',
+  '.hg',
+  'package.json',
+  'cargo.toml',
+  'pyproject.toml',
+  'go.mod',
+  'pom.xml',
+  'build.gradle',
+  'build.gradle.kts',
+  'cmakelists.txt',
+  'makefile',
+]);
+const PROGRAM_FILES = /\.(?:dll|sln|csproj|vbproj|vcxproj|psd1|psm1)$/;
+/** Folders that are left for their name: what programs and games keep, and what PowerShell loads. */
+const USED_IN_PLACE: ReadonlySet<string> = new Set([
+  'node_modules',
+  'venv',
+  'site-packages',
+  '__pycache__',
+  'my games',
+  'saved games',
+  'powershell',
+  'windowspowershell',
+]);
+const SHORTCUT = /\.(?:lnk|url)$/i;
+/** What Windows puts into folders for itself. */
+const SYSTEM_FILES: ReadonlySet<string> = new Set(['desktop.ini', 'thumbs.db']);
+
+const LEFT: Partial<Record<SkipReason, LeftAlone>> = {
+  link: 'link',
+  hidden: 'hidden',
+  downloading: 'downloading',
+  placeholder: 'placeholder',
+  linked: 'linked',
+  recent: 'recent',
+  name: 'name',
+  unreadable: 'unreadable',
+};
+
+const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
+
+/** The names in lower case of a folder that is a program or a project, by what is in it. */
+const usedInPlace = (names: ReadonlySet<string>): boolean =>
+  [...names].some((name) => PROJECT_MARKS.has(name) || PROGRAM_FILES.test(name));
+
+/** Whether a folder holds the pictures and scripts of a web page that was saved next to it ("page_files" by "page.htm"). */
+function savedPage(name: string, siblings: ReadonlySet<string>): boolean {
+  const stem = /^(.+)[_.-]files$/i.exec(name)?.[1]?.toLowerCase();
+  return stem !== undefined && (siblings.has(`${stem}.htm`) || siblings.has(`${stem}.html`));
+}
+
+export async function scanForCopies(
+  env: ScanEnv,
+  root: string,
+  rootReal: string,
+  kinds: readonly FileKindName[],
+  signal: AbortSignal,
+): Promise<Scan | 'stopped' | 'unreadable'> {
+  const maxLooked = env.maxLooked ?? MAX_LOOKED;
+  const maxDepth = env.maxDepth ?? MAX_DEPTH;
+  const left: Scan['left'] = {};
+  const count = (why: LeftAlone): void => {
+    left[why] = (left[why] ?? 0) + 1;
+  };
+  const files: DuplicateCandidate[] = [];
+  const seen = new Set<string>();
+  let looked = 0;
+  let complete = true;
+
+  /** Why the files of a folder are not looked at, or null when they are. */
+  const folderLeft = async (
+    name: string,
+    path: string,
+    facts: FileFacts,
+    siblings: ReadonlySet<string>,
+    depth: number,
+  ): Promise<LeftAlone | null> => {
+    if (facts.hidden || name.startsWith('.')) return 'hidden';
+    if (nameProblem(name) !== null || !pathFits(path)) return 'name';
+    if (USED_IN_PLACE.has(name.toLowerCase()) || savedPage(name, siblings)) return 'program';
+    if (depth >= maxDepth) return 'deep';
+    return (await protectedFolder(env.ops, env.places, root, rootReal, path)) ? 'protected' : null;
+  };
+
+  /** Whether the way from the searched folder to this one is still plain folders: a folder replaced by a link since it was seen is not listed, and nothing in it is looked at. */
+  const stillPlain = async (folder: string): Promise<boolean> => {
+    const real = await env.ops.realpath(root);
+    if (real === null || !samePath(real, rootReal)) return false;
+    let path = root;
+    for (const part of win32.relative(root, folder).split('\\')) {
+      if (part === '') continue;
+      path = win32.join(path, part);
+      if ((await env.ops.facts(path))?.kind !== 'folder') return false;
+    }
+    return true;
+  };
+
+  // The folders are looked through level by level: a folder that is found goes to the end of the line.
+  const folders = [{ path: root, depth: 0 }];
+  for (const { path, depth } of folders) {
+    if (signal.aborted) return 'stopped';
+    if (looked >= maxLooked || env.expired?.() === true) {
+      complete = false;
+      break;
+    }
+    // The folder is looked at again as it is now: one that was replaced by a link since it was found would be listed where the link leads.
+    if (!(await folderStays(env.ops, env.places, root, rootReal, path))) {
+      if (depth === 0) return 'unreadable';
+      count('link');
+      complete = false;
+      continue;
+    }
+    const names = await env.ops.names(path);
+    if (names === null) {
+      if (depth === 0) return 'unreadable';
+      count('unreadable');
+      continue;
+    }
+    const siblings = new Set(names.map((name) => name.toLowerCase()));
+    // The folder of the user's own choosing is looked at whatever is in it.
+    if (depth > 0 && usedInPlace(siblings)) {
+      count('program');
+      continue;
+    }
+    for (const name of [...names].sort(byName)) {
+      if (signal.aborted) return 'stopped';
+      if (looked >= maxLooked || env.expired?.() === true) {
+        complete = false;
+        break;
+      }
+      looked += 1;
+      if (!(await stillPlain(path))) {
+        count('link');
+        complete = false;
+        break;
+      }
+      const child = win32.join(path, name);
+      const facts = await env.ops.facts(child);
+      if (facts?.kind === 'folder') {
+        const why = await folderLeft(name, child, facts, siblings, depth);
+        if (why === null) folders.push({ path: child, depth: depth + 1 });
+        else count(why);
+        if (why === 'deep') complete = false;
+        continue;
+      }
+      const why = whyLeft(name, facts, env.now);
+      if (why !== null || facts === null) {
+        count((why === null ? undefined : LEFT[why]) ?? 'unreadable');
+      } else if (!pathFits(child)) {
+        count('name');
+      } else if (SHORTCUT.test(name) || SYSTEM_FILES.has(name.toLowerCase())) {
+        count('shortcut');
+      } else if (facts.sizeBytes === 0) {
+        count('empty');
+      } else {
+        const kind = kindOfFileName(name);
+        const asked = kinds.length === 0 || (kind !== null && kinds.includes(kind));
+        // A file that was found a second time (by another path) is the same file, and is counted once.
+        if (asked && !seen.has(facts.id)) {
+          seen.add(facts.id);
+          files.push({
+            path: child,
+            was: { id: facts.id, sizeBytes: facts.sizeBytes, modifiedAt: facts.modifiedAt },
+          });
+        }
+      }
+    }
+  }
+  return { files, left, complete };
+}

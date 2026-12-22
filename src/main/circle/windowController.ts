@@ -2,7 +2,7 @@ import { nativeImage, screen, type BrowserWindow, type Display } from 'electron'
 import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { CircleSession, ToastEvent } from '@shared/ipc/types';
-import { captureDisplay } from '../capture/screen';
+import { captureDisplay, type ScreenCapture } from '../capture/screen';
 import type { WindowManager } from '../windows/manager';
 import { displayUnderCursor } from '../windows/assistantController';
 import type { CircleCapture, CircleService } from './service';
@@ -22,6 +22,8 @@ export interface CircleWindowDeps {
   cancelOnBlur?: boolean;
   /** Destroy the idle overlay window after this long (it costs about 35 MB). Default 2 minutes. */
   idleDestroyMs?: number;
+  /** Takes the picture of the display (`app.ts` blacks out what Settings > Guardian says to); the whole display as it is when it is left out. */
+  capture?: (display: Display) => Promise<ScreenCapture>;
 }
 
 /** The renderer must confirm that the frozen frame is decoded before the overlay is shown. */
@@ -98,7 +100,10 @@ export class CircleWindowController {
       this.preload();
       const display = displayUnderCursor();
       if (this.deps.clearScreen()) await new Promise((done) => setTimeout(done, SCREEN_SETTLE_MS));
-      const capture = await captureDisplay(display, screen.getAllDisplays(), this.deps.logger);
+      const take =
+        this.deps.capture ??
+        ((at: Display) => captureDisplay(at, screen.getAllDisplays(), this.deps.logger));
+      const capture = await take(display);
       const session = this.deps.service.register({
         image: capture.image,
         width: capture.width,

@@ -178,11 +178,34 @@ describe('Guardian page: what agents read', () => {
     expect(description).toHaveTextContent(
       /e-mail addresses and phone numbers are left as they are/,
     );
-    expect(description).toHaveTextContent(/A picture of the screen is not covered/);
+    expect(description).toHaveTextContent(
+      /On a picture of the screen that a task takes, the lines where one was read are painted over/,
+    );
+    expect(description).toHaveTextContent(/what the reading misses or misreads stays on it/);
 
     await user.click(toggle);
 
     expect(h.inputsOf('settings:update')).toEqual([{ guardian: { hideSecrets: true } }]);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    h.stop();
+  });
+});
+
+describe('Guardian page: pictures you take', () => {
+  it('starts off, says what is painted over and that no picture is taken where that cannot be told, and is saved as that setting alone', async () => {
+    const user = userEvent.setup();
+    const h = await startController({ section: 'guardian' });
+    renderWithController(<GuardianSection />, h.controller);
+
+    const toggle = screen.getByRole('switch', { name: 'Black out sensitive programs' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    const description = screen.getByText(/paint over the windows of the programs/);
+    expect(description).toHaveTextContent(/Screenshots, Capture Studio and Circle to Search/);
+    expect(description).toHaveTextContent(/no picture is taken/);
+
+    await user.click(toggle);
+
+    expect(h.inputsOf('settings:update')).toEqual([{ guardian: { coverInCaptures: true } }]);
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
     h.stop();
   });

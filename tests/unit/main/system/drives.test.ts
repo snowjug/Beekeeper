@@ -3,6 +3,7 @@ import {
   bindWin32Drives,
   createDrivePort,
   createLazyDrivePort,
+  createLazyFixedDrives,
   type Win32Drives,
 } from '@main/system/drives';
 import type { KoffiLike } from '@main/system/win32';
@@ -19,6 +20,37 @@ function windows(types: Record<string, number>): Win32Drives & { roots: string[]
     },
   };
 }
+
+describe('whether a path is on a fixed drive', () => {
+  const load = (type: number) => () =>
+    Promise.resolve({
+      load: () => ({ func: () => () => type }),
+    } as unknown as KoffiLike);
+
+  it.each([
+    [3, true],
+    [2, false],
+    [5, false],
+    [6, false],
+    [4, false],
+    [0, false],
+  ])('says %s only for type %s', async (type, fixed) => {
+    const isFixed = createLazyFixedDrives({ platform: 'win32', load: load(type) });
+    expect(await isFixed('C:\\Users\\me\\Downloads')).toBe(fixed);
+  });
+
+  it('is not said where nothing can be told: off Windows, without the module, and for a path without a drive', async () => {
+    expect(await createLazyFixedDrives({ platform: 'linux' })('C:\\x')).toBe(false);
+    const missing = createLazyFixedDrives({
+      platform: 'win32',
+      load: () => Promise.reject(new Error('no module')),
+    });
+    expect(await missing('C:\\x')).toBe(false);
+    expect(await createLazyFixedDrives({ platform: 'win32', load: load(3) })('Users\\me')).toBe(
+      false,
+    );
+  });
+});
 
 describe('the kind of a drive', () => {
   it.each([

@@ -24,6 +24,7 @@ describe('guardian settings', () => {
       autonomy: 'ask',
       readOnly: false,
       hideSecrets: false,
+      coverInCaptures: false,
       screenAccess: 'ask',
       clipboardAccess: 'deny',
       fileAccess: 'ask',

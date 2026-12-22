@@ -152,9 +152,18 @@ export function GuardianSection() {
       <SettingsGroup title="What agents read">
         <ToggleRow
           label="Hide passwords and card numbers from tasks"
-          description="What a task reads (the words on your screen, a file, a note, what another bee found) has its passwords, card numbers, keys and ID numbers replaced by a label such as “[card number hidden]” before any language model sees it. Your screen and your files are not changed, and e-mail addresses and phone numbers are left as they are. A picture of the screen is not covered: what it shows goes to the model as it did. Off, a task reads everything as it always did."
+          description="What a task reads (the words on your screen, a file, a note, what another bee found) has its passwords, card numbers, keys and ID numbers replaced by a label such as “[card number hidden]” before any language model sees it. Your screen and your files are not changed, and e-mail addresses and phone numbers are left as they are. On a picture of the screen that a task takes, the lines where one was read are painted over before the picture is sent, and a picture that cannot be checked is not sent; what the reading misses or misreads stays on it. Off, a task reads everything as it always did."
           checked={guardian.hideSecrets}
           onChange={(on) => setGuardian('hideSecrets', on)}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Pictures you take">
+        <ToggleRow
+          label="Black out sensitive programs"
+          description="Screenshots, Capture Studio and Circle to Search paint over the windows of the programs that are never touched: password managers and terminals, and those that your rules below say never. What another window covers is not in the picture. If Windows cannot say which windows are open, no picture is taken. Tasks never see these windows, with this switch or without it."
+          checked={guardian.coverInCaptures}
+          onChange={(on) => setGuardian('coverInCaptures', on)}
         />
       </SettingsGroup>
 

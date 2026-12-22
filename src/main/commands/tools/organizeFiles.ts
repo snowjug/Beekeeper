@@ -11,6 +11,7 @@ import {
   undoneCard,
 } from '../../hive/tools/files/changes/present';
 import type { PlanKind } from '../../hive/tools/files/changes/types';
+import { recycleBinCard } from '../../hive/tools/files/duplicates/present';
 import type { FileChangesService } from '../../hive/tools/services';
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -129,16 +130,17 @@ export const organizeFilesCommand = defineCommand<OrganizeSlots>({
 /** The card that asks which folder, with a button for each: `ask` is what the button says for a folder. */
 export function whichFolderCard(
   ctx: RunContext,
-  changes: FileChangesService,
+  changes: Pick<FileChangesService, 'folders'>,
   title = 'Which folder should I sort?',
   ask: (name: string) => string = (name) => `organize my ${name}`,
+  detail = `I can sort ${changes.folders().join(', ')}.`,
 ) {
   return {
     ...statusCard(ctx, {
       tone: 'neutral',
       icon: 'app',
       title,
-      detail: `I can sort ${changes.folders().join(', ')}.`,
+      detail,
     }),
     actions: changes.folders().map((name) => ({
       type: 'command' as const,
@@ -177,7 +179,7 @@ const BARE_UNDO = /^(?:please\s+)?undo(?:\s+(?:that|it|this))?$/;
 const FOLLOW_UP_MS = 30 * 60 * 1000;
 
 /** What the answer right before this one was about, when it was about sorting, renaming or putting back, and recent: only then does a bare "undo" mean a change of files. */
-function followed(ctx: ParseContext): { kind: PlanKind | undefined } | null {
+function followed(ctx: ParseContext): { kind: PlanKind | undefined; copies?: true } | null {
   const last = ctx.turns.at(-1);
   if (last === undefined || ctx.now.getTime() - last.at > FOLLOW_UP_MS) return null;
   switch (last.commandId) {
@@ -187,6 +189,8 @@ function followed(ctx: ParseContext): { kind: PlanKind | undefined } | null {
       return { kind: 'rename' };
     case 'undo-file-changes':
       return { kind: undefined };
+    case 'find-duplicates':
+      return { kind: undefined, copies: true };
     default:
       return null;
   }
@@ -202,6 +206,8 @@ function kindOfWords(text: string): PlanKind | undefined {
 interface UndoSlots {
   /** The change that the words are about: nothing is put back when the last change is not of this kind. */
   kind?: PlanKind;
+  /** The words came right after a search for copies: they are about what that did, and about no older change. */
+  copies?: true;
 }
 
 const CHANGED_WORDS: Readonly<Record<PlanKind, string>> = {
@@ -230,7 +236,13 @@ export const undoFileChangesCommand = defineCommand<UndoSlots>({
     if (BARE_UNDO.test(input.text)) {
       const after = followed(ctx);
       if (after !== null) {
-        return { slots: after.kind === undefined ? {} : { kind: after.kind }, score: 0.97 };
+        return {
+          slots: {
+            ...(after.kind === undefined ? {} : { kind: after.kind }),
+            ...(after.copies === undefined ? {} : { copies: after.copies }),
+          },
+          score: 0.97,
+        };
       }
     }
     return null;
@@ -238,6 +250,28 @@ export const undoFileChangesCommand = defineCommand<UndoSlots>({
 
   run(slots, ctx) {
     const changes = ctx.services.tools?.changes;
+    // Copies that went to the Recycle Bin are put back from there: an older sorting or renaming is not what an "undo" after that is about.
+    const removedAt = ctx.services.tools?.duplicates?.lastRemoval() ?? null;
+    if (
+      slots.kind === undefined &&
+      removedAt !== null &&
+      removedAt >= (changes?.lastChange()?.at ?? 0)
+    ) {
+      return { cards: [recycleBinCard(ctx)], speech: 'Those files are in the Recycle Bin.' };
+    }
+    if (slots.copies === true) {
+      return {
+        cards: [
+          statusCard(ctx, {
+            tone: 'neutral',
+            icon: 'info',
+            title: 'There is nothing to undo',
+            detail: 'No copy was removed.',
+          }),
+        ],
+        speech: 'There is nothing to undo.',
+      };
+    }
     if (changes === undefined) return { cards: [heldCard(ctx, 'off')] };
     const held = changes.unavailable();
     if (held !== null) return { cards: [heldCard(ctx, held)] };

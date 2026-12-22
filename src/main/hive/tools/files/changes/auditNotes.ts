@@ -23,11 +23,13 @@ const BEGINNING: Readonly<Record<AuditNote['what'], string>> = {
   organize: 'Sorting',
   rename: 'Renaming',
   undo: 'Putting back',
+  remove: 'Recycling',
 };
 const ENDING: Readonly<Record<AuditNote['what'], string>> = {
   organize: 'Moved',
   rename: 'Renamed',
   undo: 'Put back',
+  remove: 'Recycled',
 };
 
 /**
@@ -47,7 +49,7 @@ export function fileChangesAudit(deps: FileChangesAuditDeps): (note: AuditNote) 
     const base = {
       type: note.phase === 'begin' ? ('system' as const) : ('result' as const),
       actor: note.by === 'user' ? 'user' : 'queen',
-      kind: 'file.move',
+      kind: note.what === 'remove' ? 'file.delete' : 'file.move',
       ...(note.phase === 'end' ? { outcome: 'ok' as const } : {}),
     };
     try {
