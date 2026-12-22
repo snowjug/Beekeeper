@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Param } from '@shared/hive/workflow';
@@ -49,6 +49,7 @@ import {
   makeView,
   renderWithController,
   startController,
+  toastTitles,
   type Handlers,
 } from './support';
 
@@ -421,9 +422,10 @@ describe('Workflows page: Run', () => {
     h.stop();
   });
 
-  it('brings the words of a refusal into view, for the row can be at the foot of the window, and leaves the focus where it is (c-ui 055353 F1)', async () => {
+  it('brings the words of a refusal into view, for the row can be at the foot of the window, and leaves the focus where it is, without scrolling away from them (c-ui 055353 F1)', async () => {
     const user = userEvent.setup();
     const shown: string[] = [];
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
     Element.prototype.scrollIntoView = function (this: Element): void {
       shown.push(this.textContent ?? '');
     };
@@ -436,7 +438,9 @@ describe('Workflows page: Run', () => {
       await user.click(runButton('Workflow 1'));
       await screen.findByText(RUN_REFUSAL_WORDS.busy as string);
       expect(shown).toContain(RUN_REFUSAL_WORDS.busy);
-      await waitFor(() => expect(runButton('Workflow 1')).toHaveFocus());
+      await waitFor(() => expect(focus.mock.lastCall).toEqual([{ preventScroll: true }]));
+      expect(focus.mock.contexts.at(-1)).toBe(runButton('Workflow 1'));
+      expect(runButton('Workflow 1')).toHaveFocus();
       h.stop();
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
@@ -688,21 +692,24 @@ describe('Workflows page: Delete', () => {
     },
   );
 
-  it('keeps the warning of a deletion whose outcome is not known when the row that was pressed is gone (c-adv 214847 F4)', async () => {
-    const user = userEvent.setup();
-    const h = await mount({
-      main: view({ workflows: [workflow(1)] }),
-      handlers: changing(() => {
-        h.view.view = view({ revision: 2 });
-        return { ok: false, reason: 'unknown' };
-      }),
-    });
-    await screen.findByText('Workflow 1');
-    await user.click(deleteButton('Workflow 1'));
-    await screen.findByText(/No workflow is kept yet/);
-    expect(screen.getAllByText(changeRefusalWords('delete', 'unknown') as string)).toHaveLength(1);
-    h.stop();
-  });
+  it.each(['unknown', 'phrase-kept'] as const)(
+    'keeps the warning of a deletion that came to %s when the row that was pressed is gone (c-adv 214847 F4, c-win 095501 F2)',
+    async (reason) => {
+      const user = userEvent.setup();
+      const h = await mount({
+        main: view({ workflows: [workflow(1)] }),
+        handlers: changing(() => {
+          h.view.view = view({ revision: 2 });
+          return { ok: false, reason };
+        }),
+      });
+      await screen.findByText('Workflow 1');
+      await user.click(deleteButton('Workflow 1'));
+      await screen.findByText(/No workflow is kept yet/);
+      expect(screen.getAllByText(changeRefusalWords('delete', reason) as string)).toHaveLength(1);
+      h.stop();
+    },
+  );
 
   it('does not ask for the list again after a failure that says nothing of it', async () => {
     const user = userEvent.setup();
@@ -800,7 +807,7 @@ describe('Workflows page: Delete all', () => {
   });
 
   it.each(WORKFLOW_CHANGE_REFUSALS.filter((reason) => reason !== 'declined'))(
-    'says in words, above the list and under none of the workflows, why nothing was deleted when the answer is %s',
+    'says in words, above the button that asked and under none of the workflows, why nothing was deleted when the answer is %s',
     async (reason) => {
       const user = userEvent.setup();
       const h = await mount({
@@ -811,7 +818,12 @@ describe('Workflows page: Delete all', () => {
       await user.click(screen.getByRole('button', { name: DELETE_ALL }));
       const found = await screen.findByText(changeRefusalWords('clear', reason) as string);
       expect(found.closest('li')).toBeNull();
-      expect(screen.getByRole('button', { name: DELETE_ALL })).toBeEnabled();
+      // After the list, which may be long, and before the button (c-ui c9ccbd2 F2).
+      const list = screen.getByRole('list', { name: 'Your workflows' });
+      const button = screen.getByRole('button', { name: DELETE_ALL });
+      expect(list.compareDocumentPosition(found) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(found.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(button).toBeEnabled();
       h.stop();
     },
   );
@@ -1466,6 +1478,8 @@ describe('Workflows page: the words of a change that was not made', () => {
     expect(changeRefusalWords('clear', 'not-needed')).toBe('There is no workflow to delete.');
     expect(changeRefusalWords('repair', 'not-needed')).toContain('nothing to repair');
     expect(changeRefusalWords('startFresh', 'not-needed')).toContain('not damaged');
+    expect(changeRefusalWords('delete', 'phrase-kept')).toContain('The workflow was deleted, but');
+    expect(changeRefusalWords('clear', 'phrase-kept')).toContain('The workflows were deleted, but');
   });
 
   it('says what was not done, and of what, in the words of the history for its two changes, and in the words of the list for the four of the workflows', () => {
@@ -1654,8 +1668,12 @@ describe('Workflows page: the words of a transfer', () => {
     expect(EXPORT_REFUSAL_WORDS.declined).toBeNull();
     expect(IMPORT_REFUSAL_WORDS.declined).toBeNull();
     for (const [reason, words] of Object.entries(EXPORT_REFUSAL_WORDS)) {
-      if (reason !== 'declined') expect(words, reason).toMatch(/nothing was exported/);
+      // A file that was put in place and that the disk did not confirm is `failed` as well: it is not said that nothing was exported (c-win 074035 F1).
+      if (reason !== 'declined' && reason !== 'failed') {
+        expect(words, reason).toMatch(/nothing was exported/);
+      }
     }
+    expect(EXPORT_REFUSAL_WORDS.failed).toMatch(/not known that it was kept\. Check the file/);
     for (const [reason, words] of Object.entries(IMPORT_REFUSAL_WORDS)) {
       if (reason === 'declined' || reason === 'unknown') continue;
       expect(words, reason).toMatch(/nothing was imported|Delete one, then import this again/);
@@ -1919,6 +1937,58 @@ describe('Workflows page: Undo', () => {
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
     await user.keyboard('{Escape}');
     expect(h.inputsOf('guardian:stop')).toHaveLength(2);
+    h.stop();
+  });
+
+  it('keeps Esc ending what is being put back after the page was left for another one, and takes no Esc for a stop once it has ended', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { undoable: 1 })] }),
+      handlers: {
+        ...undoing(async () => {
+          await held.promise;
+          return { ok: true, undone: 0, left: 1, stopped: true };
+        }),
+        'guardian:stop': () => ({ cancelled: 1, incomplete: false, durationMs: 1 }),
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(undoButton('Workflow 1'));
+    await screen.findByRole('button', { name: 'Stop' });
+    cleanup();
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(1);
+    await act(async () => {
+      held.open();
+      await held.promise;
+    });
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('says that not everything could be stopped when a stop from this page says so', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { undoable: 1 })] }),
+      handlers: {
+        ...undoing(async () => {
+          await held.promise;
+          return { ok: true, undone: 0, left: 1, stopped: true };
+        }),
+        'guardian:stop': () => ({ cancelled: 0, incomplete: true, durationMs: 1 }),
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(undoButton('Workflow 1'));
+    await user.click(await screen.findByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(toastTitles()).toContain('Not everything could be stopped'));
+    await act(async () => {
+      held.open();
+      await held.promise;
+    });
     h.stop();
   });
 
@@ -2309,6 +2379,27 @@ describe('Workflows page: a new workflow from words (LE-05)', () => {
     h.stop();
   });
 
+  it('keeps what was typed while a draft was being kept: only what was sent is taken out of the field', async () => {
+    const user = userEvent.setup();
+    let answer: (value: WorkflowDraftAnswer) => void = () => undefined;
+    const h = await mount({
+      handlers: drafting(() => new Promise<WorkflowDraftAnswer>((resolve) => (answer = resolve))),
+    });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.type(field(), 'open notepad');
+    await user.click(draftButton());
+    // The model has answered, and the window and the disk are waited for: the field can be typed in again.
+    await user.type(field(), ' and mail');
+    await act(async () => {
+      answer({ ok: true, id: 'wf-000001', kept: 'saved' });
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByText(IMPORT_KEPT_WORDS.saved)).toBeInTheDocument();
+    expect(field()).toHaveValue('open notepad and mail');
+    h.stop();
+  });
+
   it.each(WORKFLOW_DRAFT_REFUSALS.filter((reason) => reason !== 'declined'))(
     'says why nothing was kept (%s), and keeps what was written',
     async (reason) => {
@@ -2362,11 +2453,14 @@ describe('Workflows page: a new workflow from words (LE-05)', () => {
     // The Escape that ends the composition of a character is the input method's.
     fireEvent.keyDown(window, { key: 'Escape', isComposing: true });
     expect(h.inputsOf('guardian:stop')).toHaveLength(2);
+    // Esc that is taken for the stop says so, so that it does not also leave full screen.
+    expect(fireEvent.keyDown(window, { key: 'Escape' })).toBe(false);
+    expect(h.inputsOf('guardian:stop')).toHaveLength(3);
 
     h.emit('workflows:changed', view({ workflows: [workflow(1)] }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
     await user.keyboard('{Escape}');
-    expect(h.inputsOf('guardian:stop')).toHaveLength(2);
+    expect(h.inputsOf('guardian:stop')).toHaveLength(3);
     expect(runButton('Workflow 1')).toBeEnabled();
     h.stop();
   });

@@ -1667,6 +1667,7 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
 8. Begin a private session: **Import** is off and **Export** is on, and the file is written. Press Export, and say `stop` while the save window is open (Windows keeps a window of this kind on the screen: write down whether it stays):
    whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
    confirmation opens, and nothing is kept.
+9. `npm run verify:windows` writes an export on the real file system: over a read-only file, under a name of 255 characters, and over a file that another program holds for a moment. The windows of Windows are not in it.
 
 ### LE-13: A workflow with values
 
@@ -1722,6 +1723,16 @@ Set-up: **Keep tasks as workflows, and run them** on, and a model that can call 
 5. Start a private session: **Draft it…** is off.
 6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
 7. None of this has been seen on Windows or with a real model: the tests use a fake one.
+
+### LE-10: A step that did not work is tried once more
+
+Set-up: **Keep tasks as workflows, and run them** on. Save this as `dim.workflow.json` and import it (**Import a workflow…**):
+`{"format":"beekeeper-workflow","version":1,"name":"Dim","steps":[{"id":"dim","tool":"set_brightness","args":{"action":"set","percent":40},"maxRisk":"low"}]}`
+
+1. On a PC whose screen has no brightness that Windows can set (a desktop PC with a separate monitor), run it: the card shows the step, and about two seconds later the step again, and the answer is
+   `Step 1 did not work, even on a second try, so the rest of the workflow was not run.` On a PC with a brightness that Windows can set, the step runs once.
+2. Run it again and press **Cancel** on the card (or say `stop`) during the two seconds: the step is not tried again, and the answer says that it was stopped.
+3. None of this has been seen on Windows: the tests use a fake tool that fails.
 
 ### LE-07: A workflow offered at its time
 
@@ -1924,6 +1935,9 @@ checks on the real file system that a junction, a hidden file and a file with tw
 6. Ask again, and while the permission question waits, switch **Let tasks read a project folder** off (or **Remove folder**): the step is refused and nothing of the project is shown. Press **Remove
    folder**, close Beekeeper and start it again: the folder is gone.
 7. Ask about a large project (tens of thousands of files): the search answers within a few seconds and says that there is more, and Esc stops it.
+8. Switch **Let tasks change files of that folder** on and ask `in my project, change the price in src\price.ts to 2`: a window of Windows opens over the bar with the lines marked `-` and `+`. Press Cancel: the file
+   is unchanged. Ask again and go on to **Allow**: the file has the new lines, its line breaks as before (check in an editor that shows them). Ask to make a new file `src\notes.txt`, and then to make it again: the
+   second says that there is a file of that name. Ask to change `.env`: refused. Press Esc while the window is open: it closes and nothing changes.
 
 ### AG-04: The Vision Bee looks at the screen
 
@@ -2184,18 +2198,19 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
 
 ### DO-08: Startup application analysis
 
-Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads **five places** and nothing else: the Run keys of the registry (your
-account, all accounts, and all accounts for 32-bit programs) and the two Startup folders (`shell:startup` and `shell:common startup`), each with the key of approvals that Task Manager keeps
-(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`). Reading changes nothing, and a Startup folder is listed only when it is a plain folder on the drive of Windows (step 20); the one change that the doctor makes is the **fix** of steps 11 to 18 (turning off one entry of the Run key of your own account). A request about what starts with Windows or a PC that is slow to start is taken as
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads **six places** and nothing else: the Run keys of the registry (your
+account, all accounts, and all accounts for 32-bit programs), the two Startup folders (`shell:startup` and `shell:common startup`), each with the key of approvals that Task Manager keeps
+(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`), and the startup switches of the apps from the Microsoft Store
+(`HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\<package>\<task>`, value `State`). Reading changes nothing, and a Startup folder is listed only when it is a plain folder on the drive of Windows (step 20); the one change that the doctor makes is the **fix** of steps 11 to 18 (turning off one entry of the Run key of your own account). A request about what starts with Windows or a PC that is slow to start is taken as
 a task: "What programs start with Windows", "what are my startup programs", "my PC takes forever to boot"; "start Notepad", "start my pc" and "photoshop takes forever to start" are not requests of the doctor.
-**Which first byte of an approval means what, and which entries Task Manager lists besides these five places, is Windows' to say, and PowerShell 7 here could not tell: this section is where
-the reading of the approvals is held to a real Windows.**
+**Which first byte of an approval means what, which `State` of an app means what, and which entries Task Manager lists besides these places, is Windows' to say, and PowerShell 7 here could not tell: this section is where
+the reading is held to a real Windows.**
 
 1. Open Task Manager > **Startup apps** and write down every entry with its **Status** and **Startup type** (Registry, Startup folder, or neither). Ask `what programs start with windows`. Guardian asks the usual
    question for looking at the PC: press **Allow**. The step "Check what starts with Windows on this PC" ends, and the answer is headed "Startup check". "What starts with Windows now" lists the **Enabled** entries
-   whose startup type is Registry or Startup folder (by the file name of their program, or by their name when the program cannot be told), and not the **Disabled** ones; "Programs that start with Windows" counts all of them
+   whose startup type is Registry or Startup folder (by the file name of their program, or by their name when the program cannot be told) and the apps from the Microsoft Store (by their name), and not the **Disabled** ones; "Programs that start with Windows" counts all of them
    ("N entries: X on, Y off"). Write down every difference: an entry that Task Manager lists as Enabled and the check calls "not known" is an approval whose first byte the table does not know (write down the
-   bytes from `regedit`), and an entry of another kind (a Store app, a scheduled task) is not in the check, which says so ("Not read by this check: scheduled tasks and services ...").
+   bytes from `regedit`), an app that Task Manager lists and the check does not is one whose switch Windows has not noted, and an entry of another kind (a scheduled task) is not in the check, which says so ("Not read by this check: scheduled tasks and services ...").
 2. In Task Manager right-click an entry that comes from the registry > **Disable**, ask again: it is in the count as "off" and not in the list. Enable it again and ask: on. In `regedit`
    (`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`) the value of that entry begins with **03** when it is disabled and **02** when it is enabled. Do the same in Settings > Apps > Startup
    (it may write **06** and **07**: write down what it writes) and compare.
@@ -2210,12 +2225,12 @@ the reading of the approvals is held to a real Windows.**
    argument or the command: compare one entry that has a long command in `regedit` with what the answer says of it. Remove what you added.
 6. Many programs: on a test PC add twelve values to the Run key (`BkTest1` to `BkTest12`, each `/d "C:\Windows\notepad.exe"`) and ask: a note "Many programs start with Windows" with "12 programs start when you sign
    in"; at twenty it is a warning. Remove them (`reg delete ... /v BkTest1 /f`, and so on).
-7. A standard account (not an administrator) gets the same answer, with all five places read and no "Could not read" line (the machine keys of the Run keys can be read by anyone; if one cannot, say which, and it is
+7. A standard account (not an administrator) gets the same answer, with all six places read and no "Could not read" line (the machine keys of the Run keys can be read by anyone; if one cannot, say which, and it is
    told as "the programs that start with Windows (Windows did not allow it)" and never as empty).
 8. Settings > Guardian > Audit log (Refresh): the entry reads "Check what starts with Windows on this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing
    was read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only).
-9. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: all five places are read (none unread, none cut), the reply holds the fields of an entry and no more, and a program is a file name and
-   never a path. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
+9. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: all six places are read (none unread, none cut), the reply holds the fields of an entry and no more, a program is a file name and
+   never a path, a package made for the test with a startup task that is on is listed as on, and so is a file made for the test in the Startup folder of the account. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
 10. The check does not say that the PC will start faster, and does not measure the start: sign out and in with a stopwatch, before and after you turn off what it suggested, and write down the times; the doctor
     does not claim them.
 11. **The offer.** Make an entry of your own that the table knows, with a harmless program: copy Notepad to a name that the table knows (`copy C:\Windows\System32\notepad.exe "%LOCALAPPDATA%\Temp\Spotify.exe"`) and,
@@ -3187,6 +3202,21 @@ below that need no person (they leave a line of the check on the clipboard).
     off, `show my clipboard history` and `delete number 1`: the card says that the file could not be removed and that the item is still in it, and the bar stays. Let go of the file, `show my clipboard history` and
     `delete number 1` again: the card is the plain one, and the folder holds no file.
 
+### TO-05: Rewrite, summarize and translate clipboard content
+
+Set-up: the packaged app on a Windows 11 PC with **Rewrite and translate what I copied** switched on in Settings > Tools (it is off at a fresh install: look first that `summarize my clipboard` says "Rewriting what you copy is off"), and a model
+on this PC set up under Settings > AI (Ollama with a small model, for example `llama3.2`). Nothing of this was run on Windows when it was written. `npm run verify:windows` checks over the real clipboard that a copy of a running program is read
+and one that is marked as private is not (the model is a stand-in), and the end-to-end tests translate a copy with a stand-in model server.
+
+1. Copy a rude sentence in Notepad and keep Notepad open. Type `make what I copied more polite`: a card "Rewritten to be polite" shows the new wording as plain text, and under it "By …, on this PC. Your clipboard is unchanged." Paste in Notepad: it is still your sentence. Press the card's Copy button and paste: it is the new wording.
+2. `translate my clipboard into Hindi`, `fix the grammar of my clipboard` and `summarize my clipboard` each give a card of their own. `translate my clipboard` asks which language; `translate my clipboard into Klingon` says that it cannot, and names the languages. Say `copy that` right after an answer: the clipboard holds the answer. History holds your words and that it was done, nothing of the text or the answer.
+3. With **Remember what I copy** on and a few copies kept, type `show my clipboard history`, then `translate clipboard item 2 into French` and `summarize item 1`: each card is about that item. `summarize item 1` without the list shown just before is not taken for this.
+4. Left alone: copy a password with the copy button of your password manager and type `summarize my clipboard`: "That copy is left alone". Copy a key (`sk-` followed by 32 letters and digits) in Notepad and ask again: the same. Copy text in Notepad, close Notepad and ask: "I cannot tell where that was copied from" (write down if it answers instead). Copy a picture and ask: "There is no text on the clipboard".
+5. A dictation paste: copy a password with your password manager, dictate a sentence into Notepad (the paste puts your earlier copy back) and type `summarize my clipboard`: a password that looks like one is left alone. Write down what happens with a passphrase of plain words.
+6. Rewrite a sentence that holds `https://example.com`: the address is as it was, and nothing in the card can be clicked.
+7. The cloud (needs a cloud model): with **Let a cloud model read what you ask about** on and the cloud model preferred, `summarize my clipboard` asks "Send what you copied to a model in the cloud?", naming the model, the number of characters and the beginning of the text; the audit log has nothing of it before the press. Press **Send and summarize**: the answer says "in the cloud". With the switch off, or with "Keep questions on this PC" on, a model on this PC answers, or the card says that the cloud one is not allowed.
+8. Read-only mode (GU-10) on: a model on this PC still answers, a cloud model is refused. In a private session (GU-14) the audit log has no words for it; otherwise it has "Giving N characters of what was copied to … on this PC" and no word of the text.
+
 ### TO-10: Window management and arrangement
 
 Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on in Settings > Tools (it is off at a fresh install). Notepad, File Explorer and a browser open; for steps 8 and 16 a second monitor
@@ -3335,13 +3365,11 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
 18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
     that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
     minimized again: a program of the Store may change its window when it is minimized).
-19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar: `put notepad and chrome side by side, then
-start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
-20. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
+19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
     `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
     they hold with no full path of a file. Say `put my windows back`: both go back. While focus is on, ask `first tell me the time, then start focus for 1 minute`: the task says that focus is on already and the end does not move (`start focus for 1 minute`
     on its own is the bar's command, which starts focus again from now). Turn **Arrange my windows** off and ask for another arrangement: the task says that it cannot.
-21. A rule added while a task's focus is on. With `notepad` in the focus list and no rule for it, ask `first tell me the time, then start focus for 10 minutes` and allow it: Notepad is minimized. Then in Settings > Guardian add a rule
+20. A rule added while a task's focus is on. With `notepad` in the focus list and no rule for it, ask `first tell me the time, then start focus for 10 minutes` and allow it: Notepad is minimized. Then in Settings > Guardian add a rule
     for `notepad` set to Never touch, and open a new Notepad window: it stays where it is, for as long as you wait. Say `start focus for 10 minutes` on its own (your own command, which the rules are not for): Notepad is minimized again.
 
 ### UX-10: The dashboard

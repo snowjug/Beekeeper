@@ -6,11 +6,11 @@ param(
 . ([System.IO.Path]::Combine($PSScriptRoot, '_common.ps1'))
 . ([System.IO.Path]::Combine($PSScriptRoot, '_doctor.ps1'))
 
-# What starts when the user signs in to Windows, from the five places that Task Manager (Startup apps) and Settings (Apps > Startup) show (see $script:StartupSources in _doctor.ps1):
-# the Run keys of the account, of all accounts and of all accounts for 32-bit programs, and the two Startup folders. For each entry it says its name (when that is a short one), the program
-# that its command starts (the file name, when that is certain: see Get-StartupProgram) and whether Windows has it on or off (the approval that Task Manager keeps). It reads nothing else
-# that starts with Windows (not the scheduled tasks, the services, the apps of the Microsoft Store, the entries that a policy sets, RunOnce, or another user's), and says so by being
-# silent about them: the doctor tells that at the end of what it says.
+# What starts when the user signs in to Windows, from the places that Task Manager (Startup apps) and Settings (Apps > Startup) show (see $script:StartupSources in _doctor.ps1): the Run keys
+# of the account, of all accounts and of all accounts for 32-bit programs, the two Startup folders, and the startup switches of the apps from the Microsoft Store. For each entry it says its
+# name (when that is a short one), the program that its command starts (the file name, when that is certain: see Get-StartupProgram) and whether Windows has it on or off (the approval that
+# Task Manager keeps, or the state of the app). It reads nothing else that starts with Windows (not the scheduled tasks, the services, the entries that a policy sets, RunOnce, or another
+# user's), and says so by being silent about them: the doctor tells that at the end of what it says.
 #
 # A Startup folder is listed only when it is a plain folder on the drive that Windows is on (see Test-LocalFolder in _doctor.ps1): one that is redirected to another computer, is on a drive of another
 # letter or is reached through a link is not looked at, because the doctor uses the network for the internet checks that the user turned on and for nothing else. It is told as a source that was not
@@ -66,18 +66,21 @@ try {
         & $tell (Get-GapCode $_.Exception)
         continue
       }
-      # What Windows keeps of whether they are on. When that cannot be read, the entries are told with a state that is not known: not as on, and not as off.
+      # What Windows keeps of whether they are on. When that cannot be read, the entries are told with a state that is not known: not as on, and not as off. An app from the Microsoft Store
+      # keeps its own state in its entry.
       $approvals = $null
-      try {
-        $approvals = Read-StartupApprovals $source
-      } catch {
-        & $tell (Get-GapCode $_.Exception)
+      if ($source.Kind -ne 'packaged') {
+        try {
+          $approvals = Read-StartupApprovals $source
+        } catch {
+          & $tell (Get-GapCode $_.Exception)
+        }
       }
+      $more = $source.Kind -eq 'packaged' -and $script:PackagedRefused
       $taken = 0
       foreach ($entry in $entries) {
         if ($taken -ge $MaxPerSource) {
-          $cut.Add([string]$source.Id)
-          & $tell 'partial'
+          $more = $true
           break
         }
         $taken++
@@ -87,7 +90,9 @@ try {
         $program = $null
         if ($source.Kind -eq 'run') { $program = Get-StartupProgram $entry.Command }
         $state = 'unknown'
-        if ($null -ne $approvals) {
+        if ($source.Kind -eq 'packaged') {
+          $state = [string]$entry.State
+        } elseif ($null -ne $approvals) {
           $state = 'on'
           if ($approvals.ContainsKey($raw)) { $state = ConvertTo-ApprovalState $approvals[$raw] }
         }
@@ -102,6 +107,10 @@ try {
           if ($null -ne $made) { $pinJson = $made }
         }
         $items.Add('{"source":"' + [string]$source.Id + '","name":' + $nameJson + ',"program":' + $programJson + ',"state":"' + $state + '","pin":' + $pinJson + '}')
+      }
+      if ($more) {
+        $cut.Add([string]$source.Id)
+        & $tell 'partial'
       }
     }
   }

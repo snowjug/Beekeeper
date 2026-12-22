@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ConfirmCard } from '@shared/cards';
 import { createConfirmationApprovals } from '@main/guardian/approvals';
+import type { ApprovalAnswer, ApprovalPrompt } from '@main/guardian/gate';
 import { CONFIRM_TTL_MS, createConfirmationService } from '@main/services/confirmation';
 import { FakeClock } from '../commands/productivity/fakes';
 
@@ -19,16 +20,32 @@ function setup() {
     onSettled: (event) => settled.push(`${event.action}:${event.status}`),
   });
   const presented: ConfirmCard[] = [];
+  const native = vi.fn((_prompt: ApprovalPrompt) => ({
+    answer: Promise.resolve<ApprovalAnswer>('approved'),
+    cancel: vi.fn(),
+  }));
   const approvals = createConfirmationApprovals({
     confirmations,
     present: (card) => presented.push(card),
+    native,
   });
-  return { clock, confirmations, approvals, presented, settled };
+  return { clock, confirmations, approvals, presented, settled, native };
 }
 
 const prompt = { title: 'Click "Send"', detail: 'Sends it.', confirmLabel: 'Allow', danger: true };
 
 describe('approvals through the confirmation service', () => {
+  it('asks in the window of Windows, with no card on the bar, a step that has lines to show', async () => {
+    const { approvals, presented, native, confirmations } = setup();
+    const asked = { ...prompt, preview: ['- a', '+ b'] };
+
+    await expect(approvals.ask(asked).answer).resolves.toBe('approved');
+
+    expect(native).toHaveBeenCalledWith(asked);
+    expect(presented).toEqual([]);
+    expect(confirmations.pendingCount()).toBe(0);
+  });
+
   it('shows an agent-action card with the prompt on it', () => {
     const { approvals, presented, confirmations } = setup();
     approvals.ask(prompt);

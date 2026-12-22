@@ -44,9 +44,9 @@ export interface UsageStore {
 export interface UsageMeterDeps {
   store: UsageStore;
   /**
-   * A file of its own for what could not be written to the file of the count (see `UsageMeter.record`), kept as the file of the count is kept: it holds what is owed, and nothing else. The end of the program cannot
-   * write to a file that a program holds, so what is kept only in memory is lost with it, and the next start would spend what was spent again; what is in this file is counted again at the next start (it is written to the
-   * file of the count then, and taken away). A meter that is not given one loses it at the end, as it did.
+   * A file of its own for what the file of the count does not have on the disk (see `UsageMeter.record`), kept as the file of the count is kept: it holds what is owed or still being written, and nothing else. The end of
+   * the program cannot write to a file that a program holds, so what is kept only in memory is lost with it, and the next start would spend what was spent again; what is in this file is counted again at the next start (it
+   * is written to the file of the count then, and taken away). A meter that is not given one loses it at the end, as it did.
    */
   leftover?: UsageStore;
   now?: () => number;
@@ -175,7 +175,7 @@ export class UsageMeter {
   private readonly promised = new Set<Reservation>();
   /** What was counted and could not be kept because the file was held by a program, by month and provider: it is in the summary and in the limit, and it is written, once, as soon as the file can be written. */
   private readonly unsaved = new Map<string, Unsaved>();
-  /** What was owed and is in the document of the count now, but is not known to be on the disk: the file of its own keeps it until it is, as a program that holds the file at the rename would otherwise lose it. */
+  /** What is in the document of the count (new counts, and what was owed) but is not known to be on the disk: the file of its own keeps it until it is, as a program that holds the file at the rename would otherwise lose it. */
   private readonly moving = new Set<readonly Unsaved[]>();
   /** Looks again, by itself, at whether what could not be kept can be written now. */
   private readonly retry: Backoff;
@@ -198,7 +198,8 @@ export class UsageMeter {
    * Adds one request to this month's counts for a provider. A count that cannot be kept because the file is held by a program (`StoreLockedError`) is not lost: it is kept here (and in a file of its own, `leftover`, so that
    * the end of the program, which cannot write to the file that is held, does not lose it: the next start counts it; the file of its own keeps it until the file of the count has it on the disk), it counts at once in
    * what the summary says and in the limit, and it is written as soon as the file can be written (by the next use of the meter, or by a look of its own: after a second, then as late again each time,
-   * to half a minute), and written once. The reservation of the request that is counted is let go as usual: this count stands in its place, and keeping both would count the request twice (c-sec 5551e57 F3).
+   * to half a minute), and written once. A count that the store takes is in the file of its own as well until it is on the disk: a program may let the file be read and not be replaced, and then only the
+   * write fails, later. The reservation of the request that is counted is let go as usual: this count stands in its place, and keeping both would count the request twice (c-sec 5551e57 F3).
    * A model in the cloud is not let in meanwhile when a limit is set (`assertRoom`). A failure of the store that is not the lock is not kept, and is told.
    */
   record(info: ProviderInfo, tokens: { inputTokens: number; outputTokens: number }): void {
@@ -218,8 +219,9 @@ export class UsageMeter {
     };
     // What an earlier run left is taken before anything is written to the file of its own, which would otherwise lose it.
     this.absorb();
+    const batch = [...this.unsaved.values(), entry];
     try {
-      this.write([...this.unsaved.values(), entry]);
+      this.write(batch);
     } catch (error) {
       if (!(error instanceof StoreLockedError)) throw error;
       this.keep(entry);
@@ -230,7 +232,7 @@ export class UsageMeter {
       this.retry.arm();
       return;
     }
-    this.move();
+    this.move(batch);
   }
 
   /**
@@ -414,13 +416,14 @@ export class UsageMeter {
     this.absorb();
     if (this.unsaved.size > 0) {
       if (this.deps.store.isReady?.() === false) return false;
+      const batch = [...this.unsaved.values()];
       try {
-        this.write([...this.unsaved.values()]);
+        this.write(batch);
       } catch (error) {
         if (error instanceof StoreLockedError) return false;
         throw error;
       }
-      this.move();
+      this.move(batch);
     } else if (this.moving.size > 0) {
       this.confirm();
     }
@@ -428,11 +431,11 @@ export class UsageMeter {
   }
 
   /**
-   * What was owed is in the document of the count now. The file of its own keeps it until the document is on the disk (`confirm`), so that a write that does not reach the disk does not lose it: the next start counts it,
-   * and counts it twice if the document did reach the disk after all, which holds the limit the more.
+   * What was written (what was owed, and the request that was just counted) is in the document of the count now. The file of its own keeps it until the document is on the disk (`confirm`), so that a write that does
+   * not reach the disk does not lose it: the next start counts it, and counts it twice if the document did reach the disk after all, which holds the limit the more.
    */
-  private move(): void {
-    if (this.unsaved.size > 0) this.moving.add([...this.unsaved.values()]);
+  private move(written: readonly Unsaved[]): void {
+    this.moving.add(written);
     this.unsaved.clear();
     this.confirm();
   }
@@ -449,6 +452,8 @@ export class UsageMeter {
       this.paid(batches);
       return;
     }
+    // Until then they are in memory only, and the end of the program cannot write to a file that a program holds.
+    this.mirror();
     void saved.then(
       (onDisk) => {
         if (onDisk) this.paid(batches);

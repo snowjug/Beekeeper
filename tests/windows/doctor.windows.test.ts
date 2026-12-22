@@ -373,6 +373,69 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     }
   }, 180_000);
 
+  /** Runs a command of the test itself in Windows PowerShell and gives what it printed. */
+  function shell(script: string): string {
+    const done = spawnSync(WINDOWS_POWERSHELL, [...WINDOWS_POWERSHELL_FLAGS, '-Command', script], {
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    if (done.status !== 0) {
+      throw new Error(`PowerShell ended with ${String(done.status)}: ${done.stderr}${done.stdout}`);
+    }
+    return done.stdout.trim();
+  }
+
+  // DO-08: a file of our own in the Startup folder of this account, made for the test and removed after. It holds nothing, so nothing would start if it were left behind.
+  it('[DO-08] lists a shortcut in the Startup folder of this account by its name, with no program, as on', async () => {
+    const folder = join(
+      process.env['APPDATA'] ?? '',
+      'Microsoft',
+      'Windows',
+      'Start Menu',
+      'Programs',
+      'Startup',
+    );
+    const name = `BkTest${randomUUID().slice(0, 8)}.lnk`;
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), '');
+    try {
+      const reading = await collectors.startup(signal);
+      if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+      expect(reading.data.items).toContainEqual({
+        source: 'folder-user',
+        name,
+        program: null,
+        state: 'on',
+        identity: null,
+      });
+    } finally {
+      rmSync(join(folder, name), { force: true });
+    }
+  }, 180_000);
+
+  // DO-08: the startup switches of the apps from the Microsoft Store are keys of this account; a package of our own is made for the test and removed after.
+  it('[DO-08] reads the startup switch of an app from the Microsoft Store: a package of its own with a task that is on is listed as on, by the name of the package', async () => {
+    const tag = `Probe${randomUUID().slice(0, 8)}`;
+    const key = `HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\BkTest.${tag}_0000000000000`;
+    try {
+      shell(
+        `New-Item -Path '${key}\\Task' -Force | Out-Null; New-ItemProperty -Path '${key}\\Task' -Name State -PropertyType DWord -Value 2 | Out-Null`,
+      );
+      const reading = await collectors.startup(signal);
+      if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+      expect(reading.data.items).toContainEqual({
+        source: 'packaged',
+        name: tag,
+        program: null,
+        state: 'on',
+        identity: null,
+      });
+    } finally {
+      shell(`Remove-Item -Path '${key}' -Recurse -Force -ErrorAction SilentlyContinue; exit 0`);
+    }
+    expect(shell(`Test-Path -Path '${key}'`)).toBe('False');
+  }, 180_000);
+
   // c-docs F1 (P0): the check lists a Startup folder only when it is a plain folder on the drive of Windows, so that a folder that Windows has redirected to another computer cannot make this PC contact it. The folders of this
   // account are only read for their names (nothing is changed), and the cases below are made of throw-away folders of our own and of names that are not there; nothing is asked of a real share.
   it('[DO-08] looks into a Startup folder only when it is a plain folder on the drive of Windows, under Windows PowerShell 5.1: a share, a drive of another letter and a path through a link are not looked at, quickly and with no name looked up', () => {
@@ -484,19 +547,6 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     const APPROVED =
       'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
     const hexName = Buffer.from(name, 'utf8').toString('hex');
-    const shell = (script: string): string => {
-      const done = spawnSync(
-        WINDOWS_POWERSHELL,
-        [...WINDOWS_POWERSHELL_FLAGS, '-Command', script],
-        { encoding: 'utf8', timeout: 60_000 },
-      );
-      if (done.status !== 0) {
-        throw new Error(
-          `PowerShell ended with ${String(done.status)}: ${done.stderr}${done.stdout}`,
-        );
-      }
-      return done.stdout.trim();
-    };
     /** The approval as the key of approvals has it, as hex; none when there is no value. */
     const approval = (): string =>
       shell(

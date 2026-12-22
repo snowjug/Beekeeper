@@ -1,7 +1,6 @@
 import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb } from '../text';
-import { asksThisPc } from '../lib/thisPc';
 import { defineCommand } from '../types';
 import { browserFailure, spoken, tidyQuery } from './cards';
 
@@ -96,6 +95,7 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
   group: 'apps-web',
   title: 'Search the web',
   icon: 'search',
+  sendsWords: true,
   examples: [
     'Search for cats',
     'Google best pizza',
@@ -106,8 +106,6 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
   ],
 
   match(input) {
-    // A search of the user's own things on this PC is never the web's.
-    if (asksThisPc(input.text)) return null;
     let parsed = parseSearch(input.text);
     if (parsed === null) {
       // "serach for cats": forgive a typo in the verb, with less confidence.

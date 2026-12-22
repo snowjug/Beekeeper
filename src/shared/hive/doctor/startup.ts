@@ -13,7 +13,33 @@ export const SOURCE_NAMES: Readonly<Record<StartupSource, string>> = {
   'run-machine32': 'the startup list of all accounts for 32-bit programs',
   'folder-user': 'your Startup folder',
   'folder-common': 'the Startup folder of all accounts',
+  packaged: 'the startup list of the apps from the Microsoft Store',
 };
+
+/**
+ * The apps from the Microsoft Store that a person knows by another name than that of their package (the part of the package family name before "_", in lower case), and the program
+ * of the table below that each is, when it is one. Another app is told as the last part of its package name.
+ */
+const PACKAGED_APPS: ReadonlyMap<string, { label: string; program?: string }> = new Map([
+  ['spotifyab.spotifymusic', { label: 'Spotify', program: 'spotify' }],
+  ['microsoft.skypeapp', { label: 'Skype', program: 'skype' }],
+  ['microsoftteams', { label: 'Microsoft Teams' }],
+  ['msteams', { label: 'Microsoft Teams' }],
+  ['microsoft.windowsterminal', { label: 'Windows Terminal' }],
+  ['microsoft.yourphone', { label: 'Phone Link' }],
+  ['microsoft.gamingapp', { label: 'Xbox' }],
+  ['5319275a.whatsappdesktop', { label: 'WhatsApp' }],
+  ['91750d7e.slack', { label: 'Slack' }],
+  ['microsoft.outlookforwindows', { label: 'Outlook' }],
+  ['microsoft.powerautomatedesktop', { label: 'Power Automate' }],
+]);
+
+/** What an app from the Microsoft Store is called, from the name of its package, and the program of the table that it is, when it is one of those. */
+export function packagedApp(packageName: string): { label: string; program: string | null } {
+  const known = PACKAGED_APPS.get(packageName.toLowerCase());
+  if (known !== undefined) return { label: known.label, program: known.program ?? null };
+  return { label: packageName.slice(packageName.lastIndexOf('.') + 1), program: null };
+}
 
 export interface KnownStartup {
   /** The image name of the program, in lower case and without ".exe": what an entry that starts it is known by. */

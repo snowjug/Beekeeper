@@ -334,13 +334,17 @@ export interface CrashesReading {
   gaps: Gap[];
 }
 
-/** Where the programs that start with Windows are read from: the Run keys (of the account, of all accounts, and of all accounts for 32-bit programs) and the two Startup folders. */
+/**
+ * Where the programs that start with Windows are read from: the Run keys (of the account, of all accounts, and of all accounts for 32-bit programs), the two Startup folders, and the startup
+ * switches of the apps from the Microsoft Store (`packaged`).
+ */
 export const STARTUP_SOURCES = [
   'run-user',
   'run-machine',
   'run-machine32',
   'folder-user',
   'folder-common',
+  'packaged',
 ] as const;
 export type StartupSource = (typeof STARTUP_SOURCES)[number];
 

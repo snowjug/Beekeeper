@@ -931,6 +931,55 @@ describe('a step that needs the human', () => {
     });
   });
 
+  describe('a step that writes lines of a file', () => {
+    const write = (preview: string[]): GateRequest => ({
+      kind: 'file.write',
+      summary: 'Change a file of your project shop',
+      preview,
+      target: { path: 'C:\\code\\shop\\price.ts' },
+    });
+
+    it('is asked about with every line that would be written, as it is', async () => {
+      const { guardian, approvals } = setup();
+      approvals.autoAnswer = 'declined';
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+      const preview = ['- const price = 1;', '+ const price = 2;', '+ \tconst family = "' + FAMILY];
+
+      await task.authorize(write(preview));
+
+      expect(approvals.asked[0]?.prompt.preview).toEqual(preview);
+    });
+
+    it.each([
+      ['a mark that turns the direction of the text', '+ if (admin) {\u202e'],
+      ['a zero-width space', '+ const a\u200b = 1;'],
+      ['a line break of its own', '+ a();\nb();'],
+      ['an escape', '+ \u001b[31m'],
+    ])('is not asked about when a line has %s', async (_what, line) => {
+      const { guardian, approvals } = setup();
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+
+      const result = await task.authorize(write(['- a', line]));
+
+      expect(result).toMatchObject({ status: 'denied', decision: { code: 'unseen-text' } });
+      expect(approvals.asked).toEqual([]);
+    });
+
+    it.each([
+      ['more lines than a question shows', Array.from({ length: 101 }, () => '+ x')],
+      ['a line longer than it shows', [`+ ${'x'.repeat(201)}`]],
+      ['no line at all', []],
+    ])('is refused with %s', async (_what, preview) => {
+      const { guardian, approvals } = setup();
+      const task = guardian.beginTask({ taskId: 't', actor: 'queen' });
+
+      const result = await task.authorize(write(preview));
+
+      expect(result).toMatchObject({ status: 'denied', decision: { code: 'invalid-request' } });
+      expect(approvals.asked).toEqual([]);
+    });
+  });
+
   // p5 delta code review, #10 (P1): the question cut the middle of a long text to fit under what Guardian itself says (600 characters in all), and a note of 980 characters with an address in the middle was saved
   // when the user clicked Allow on a question that did not show it. A step that says that its detail is the whole of what it does (a note) is not asked about when the question cannot show it whole: it is not done.
   describe('a step whose detail is all of what it does', () => {

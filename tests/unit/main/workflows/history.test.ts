@@ -1246,6 +1246,43 @@ describe('WorkflowHistory: clearing it', () => {
     expect(world.changes).toEqual([]);
   });
 
+  it('does not put the file in place when a stop came while it waited, or before its turn, and goes on for what is asked after (c-sec 075450 F1)', async () => {
+    const world = setup();
+    await keep(world, 1);
+    const before = world.file.stored;
+    const hold = gate();
+    world.file.held = hold.promise;
+    const clearing = world.history.clear();
+    await flush();
+    world.history.stopped();
+    hold.open();
+    expect(await clearing).toEqual({ outcome: 'failed' });
+    expect(world.file.stored).toBe(before);
+    world.file.held = null;
+
+    const queued = world.history.clear();
+    world.history.stopped();
+    expect(await queued).toEqual({ outcome: 'failed' });
+    expect(world.file.stored).toBe(before);
+
+    world.file.load_ = damagedLoad('parse');
+    const starting = world.history.startFresh();
+    world.history.stopped();
+    expect(await starting).toEqual({ outcome: 'failed' });
+    expect(world.file.freshened).toBe(0);
+    world.file.load_ = null;
+
+    expect(await record(world, 2)).toBe('recorded');
+    expect(await world.history.clear()).toEqual({ outcome: 'cleared' });
+  });
+
+  it('answers a clear that a stop reached before its turn as not made, of an empty history too', async () => {
+    const world = setup();
+    const asked = world.history.clear();
+    world.history.stopped();
+    expect(await asked).toEqual({ outcome: 'failed' });
+  });
+
   it('is for what is kept, and a run that begins after it is kept', async () => {
     const world = setup();
     await keep(world, 1);

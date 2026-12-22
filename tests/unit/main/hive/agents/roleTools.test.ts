@@ -197,6 +197,7 @@ function world() {
     }),
     enabled: () => true,
     folder: () => PROJECT,
+    editable: () => false,
     hide: () => true,
     permitted: () => true,
   });

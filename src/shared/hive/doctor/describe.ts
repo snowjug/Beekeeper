@@ -249,12 +249,12 @@ export function describeNoCheck(reason: 'off' | 'stopped' | 'internet-off'): str
 }
 
 /**
- * What a check of the startup entries did not read, for the model that tells the user: the scheduled tasks and the services that start with Windows, the apps of the Microsoft Store that
- * start with it (the new Teams is one), the entries that a policy sets, and the entries of other accounts. Said at the end of the check, so that a model does not say that nothing starts
- * with Windows, or that a program cannot start, on what is a part of the places that Windows has.
+ * What a check of the startup entries did not read, for the model that tells the user: the scheduled tasks and the services that start with Windows, the entries that a policy sets, and the
+ * entries of other accounts. Said at the end of the check, so that a model does not say that nothing starts with Windows, or that a program cannot start, on what is a part of the places
+ * that Windows has.
  */
 export function describeNotReadStartup(): string {
-  return 'Not read by this check: scheduled tasks and services that start with Windows, apps of the Microsoft Store that start with it, entries that a policy sets, and the entries of other accounts. Only the startup lists of this account and of all accounts and the two Startup folders were read, and of each entry only its name, the program that it starts when that is certain, and whether it is on. A program that is not listed may still start in one of the ways that were not read.';
+  return 'Not read by this check: scheduled tasks and services that start with Windows, entries that a policy sets, and the entries of other accounts. Only the startup lists of this account and of all accounts, the two Startup folders and the startup switches of the apps from the Microsoft Store (as far as Windows has noted them for this account) were read, and of each entry only its name, the program that it starts when that is certain, and whether it is on. A program that is not listed may still start in one of the ways that were not read.';
 }
 
 /**

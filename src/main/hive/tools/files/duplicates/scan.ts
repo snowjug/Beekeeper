@@ -166,15 +166,20 @@ export async function scanForCopies(
     return true;
   };
 
-  /** Whether a folder between the searched one and this one was hidden, or given up to the cloud, since this one was found: nothing under it is listed then. */
+  /**
+   * Whether a folder between the searched one and this one is not a plain folder any more (a link put in its place, or gone), or was hidden or given up to the cloud, since this one was
+   * found: nothing under it is listed then. It is the last look before the listing, so it checks all of it.
+   */
   const unseenAbove = async (folder: string): Promise<LeftAlone | null> => {
     let path = root;
     for (const part of win32.relative(root, win32.dirname(folder)).split('\\')) {
       if (part === '') continue;
       path = win32.join(path, part);
       const facts = await env.ops.facts(path);
-      if (facts?.placeholder === true) return 'placeholder';
-      if (facts?.hidden === true) return 'hidden';
+      if (facts === null) return 'unreadable';
+      if (facts.kind !== 'folder') return 'link';
+      if (facts.placeholder) return 'placeholder';
+      if (facts.hidden) return 'hidden';
     }
     return null;
   };
@@ -212,6 +217,7 @@ export async function scanForCopies(
       const unseen = here.hidden ? 'hidden' : await unseenAbove(path);
       if (unseen !== null) {
         count(unseen);
+        if (unseen === 'link' || unseen === 'unreadable') complete = false;
         continue;
       }
     } else if (here?.kind !== 'folder') {

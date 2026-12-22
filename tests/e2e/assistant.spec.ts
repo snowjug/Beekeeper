@@ -1,4 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, launchApp, openAssistant, test } from './fixtures';
@@ -18,6 +20,62 @@ test.describe('assistant bar', () => {
     const calc = page.locator('[data-card-kind="calc"]');
     await expect(calc).toBeVisible();
     await expect(calc).toContainText('360');
+  });
+
+  test('[TO-05] translates what was copied with a model on this PC, and changes the clipboard only on Copy', async () => {
+    const copied = 'The meeting is moved to Friday. Please tell the team.';
+    const answer = 'बैठक शुक्रवार को होगी। कृपया टीम को बताएँ।';
+    // A language-model server on this PC, as Ollama is one: it keeps what it was asked and answers with one translation.
+    const asked: Array<{ messages: Array<{ role: string; content: string }>; tools?: unknown }> =
+      [];
+    const server = createServer((request, response) => {
+      let body = '';
+      request.setEncoding('utf8');
+      request.on('data', (part: string) => (body += part));
+      request.on('end', () => {
+        asked.push(JSON.parse(body) as (typeof asked)[number]);
+        response.writeHead(200, { 'content-type': 'text/event-stream' });
+        for (const choice of [
+          { index: 0, delta: { content: answer } },
+          { index: 0, delta: {}, finish_reason: 'stop' },
+        ]) {
+          response.write(`data: ${JSON.stringify({ choices: [choice] })}\n\n`);
+        }
+        response.end('data: [DONE]\n\n');
+      });
+    });
+    await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+    const { port } = server.address() as AddressInfo;
+    const provider = { id: 'e2e', label: 'E2E model', model: 'e2e-model' };
+    const launched = await launchApp({
+      settings: {
+        tools: { clipboardAi: true },
+        ai: { llmProviders: [{ ...provider, baseUrl: `http://127.0.0.1:${port}/v1` }] },
+      },
+    });
+    const clipboardText = () => launched.app.evaluate(({ clipboard }) => clipboard.readText());
+    try {
+      await launched.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), copied);
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill('translate my clipboard into Hindi');
+      await input.press('Enter');
+      const card = page.getByRole('region', { name: 'Translated into Hindi' });
+      await expect(card).toContainText(answer);
+      await expect(card).toContainText('on this PC');
+      expect(await clipboardText()).toBe(copied);
+      expect(asked).toHaveLength(1);
+      expect(asked[0]?.tools).toBeUndefined();
+      expect(asked[0]?.messages.at(-1)).toEqual({
+        role: 'user',
+        content: JSON.stringify({ text: copied }),
+      });
+      await card.getByRole('button', { name: 'Copy' }).click();
+      await expect.poll(clipboardText).toBe(answer);
+    } finally {
+      await launched.close();
+      server.close();
+    }
   });
 
   test('[UX-15] the History says how the task of a saved request went, and can show the tasks alone', async () => {

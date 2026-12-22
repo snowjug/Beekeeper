@@ -29,7 +29,14 @@ import {
 } from '@shared/guardian/policy';
 import { undoSentence } from '@shared/guardian/rollback';
 import { REVIEW_REASONS, type ReviewMode, type ReviewReason } from '@shared/guardian/review';
-import { asAsked, askedLine, askedLineEnds, onOneLine, singleLine } from '@shared/guardian/text';
+import {
+  asAsked,
+  askedLine,
+  askedLineEnds,
+  hasUnseen,
+  onOneLine,
+  singleLine,
+} from '@shared/guardian/text';
 import { canonicalJson } from '@shared/hive/workflow';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { AuditSink } from './audit';
@@ -65,6 +72,8 @@ export interface GateRequest {
   detail?: string;
   /** The detail is the whole of what the step does (the text of a note): see `GateRequestSchema`. */
   detailIsWhole?: true;
+  /** What the step writes, line by line, shown whole under the question: see `GateRequestSchema`. */
+  preview?: string[];
   /** The tool holds what it takes to put the step back, as it read the state before the step: see `GateRequestSchema`. */
   undoable?: true;
   /** The highest risk that the step may be decided at (a step of a workflow): see `GateRequestSchema`. */
@@ -77,6 +86,8 @@ export interface GateRequest {
 export interface ApprovalPrompt {
   title: string;
   detail?: string;
+  /** What the step writes, line by line: the card shows it as it is. */
+  preview?: readonly string[];
   confirmLabel: string;
   danger: boolean;
   /** Seconds the user may still cancel after clicking (power steps). */
@@ -245,6 +256,9 @@ const COUNTDOWN_KINDS: ReadonlySet<string> = new Set([
 const POWER_COUNTDOWN_SECONDS = 10;
 /** How much of what is said under a question is shown. */
 const DETAIL_CHARS = 600;
+/** The control characters that a preview line may not hold (a tab is shown as it is). */
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/u;
 const STOPPED = Symbol('stopped');
 
 function randomNonce(): string {
@@ -351,6 +365,10 @@ function cannotShowWhole(
   action: ActionRequest,
   decision: Decision,
 ): 'unseen-text' | 'too-long-to-show' | null {
+  // What is written is shown line by line as it is: a character that is not seen would be written without being shown.
+  if (action.preview?.some((line) => hasUnseen(line) || CONTROL.test(line)) === true) {
+    return 'unseen-text';
+  }
   if (action.detail === undefined || action.detailIsWhole !== true) return null;
   const written = onOneLine(action.detail);
   if (askedLineEnds(action.detail, roomFor(decision, undoLineOf(action))) === written) return null;
@@ -385,6 +403,7 @@ function promptFor(action: ActionRequest, decision: Decision, agent?: string): A
     // The words of the step are cut to the room of a title, and the name of the bee is put in front of what is left: it never takes room from them.
     title: who(askedLine(action.summary, 140)),
     detail: askedLine(detail, DETAIL_CHARS),
+    ...(action.preview === undefined ? {} : { preview: action.preview }),
     confirmLabel: 'Allow',
     danger: decision.risk === 'high' || decision.risk === 'critical',
     ...(COUNTDOWN_KINDS.has(action.kind) ? { countdownSeconds: POWER_COUNTDOWN_SECONDS } : {}),
@@ -675,6 +694,8 @@ class Task implements GuardTask {
       risk: decision.risk,
       summary: action.summary,
       ...(action.detail === undefined ? {} : { detail: action.detail }),
+      // The Guardian Bee sees what would be written as the user does.
+      ...(action.preview === undefined ? {} : { preview: action.preview.join('\n') }),
       request,
       tainted: this.tainted,
       ...(this.tree.memoryBlock === null ? {} : { derived: this.tree.memoryBlock }),

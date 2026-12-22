@@ -25,6 +25,10 @@ export interface PhraseDocument {
   isReady?(): boolean;
   /** Writes what was changed, and says whether it is on the disk. */
   flush?(): Promise<boolean>;
+  /** Takes away the copy that the end of the program may have left, and throws when it cannot be taken away. */
+  assertNoExitSnapshot?(what: string, change?: 'clear' | 'delete'): void;
+  /** Tells when a file that could not be read has been read. */
+  onRecovered?(listener: () => void): () => void;
 }
 
 export class WorkflowPhrases {
@@ -61,21 +65,49 @@ export class WorkflowPhrases {
     return this.written();
   }
 
-  /** Takes the phrase of the workflow `id` away, if it has one, and says whether that is on the disk. Throws `StoreLockedError` while the file cannot be read, for what it holds is not known. */
+  /**
+   * Takes the phrase of the workflow `id` away, and says whether that is done: it is on the disk and no copy that holds it is left. It is written again when the phrase is gone already, for a removal that did
+   * not reach the disk. Throws `StoreLockedError` while the file cannot be read, for what it holds is not known.
+   */
   async remove(id: string): Promise<boolean> {
     if (this.document.isReady?.() === false) throw new StoreLockedError();
-    if (this.of(id) === null) return true;
-    this.document.update((file) => {
-      const phrases = { ...file.phrases };
-      delete phrases[id];
-      return { version: 1, phrases };
-    });
-    return this.written();
+    if (this.of(id) !== null) this.drop((other) => other !== id);
+    return this.gone();
   }
 
   async clear(): Promise<boolean> {
     this.document.update(() => emptyPhraseFile());
-    return this.written();
+    return this.gone();
+  }
+
+  /** Whether any workflow has a phrase. */
+  any(): boolean {
+    return Object.keys(this.document.get().phrases).length > 0;
+  }
+
+  /** Takes away the phrases of the workflows that `kept` says are not kept, and says whether that is done; nothing while the file cannot be read. */
+  async prune(kept: (id: string) => boolean): Promise<boolean> {
+    if (this.document.isReady?.() === false) return false;
+    if (Object.keys(this.document.get().phrases).every((id) => kept(id))) return true;
+    this.drop(kept);
+    return this.gone();
+  }
+
+  private drop(keep: (id: string) => boolean): void {
+    this.document.update((file) => ({
+      version: 1,
+      phrases: Object.fromEntries(Object.entries(file.phrases).filter(([id]) => keep(id))),
+    }));
+  }
+
+  private async gone(): Promise<boolean> {
+    if (!(await this.written())) return false;
+    try {
+      this.document.assertNoExitSnapshot?.('voice commands', 'delete');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private async written(): Promise<boolean> {

@@ -68,6 +68,7 @@ import { createGuardianCore } from './guardian';
 import { registerGuardianHandlers } from './guardian/handlers';
 import { createApprovalPresenter, declineWhenBarHides } from './guardian/approvalPresenter';
 import { createConfirmationApprovals } from './guardian/approvals';
+import { createWriteApproval } from './workflows/writeApproval';
 import { Guardian } from './guardian/gate';
 import { hideSensitive } from './guardian/mask';
 import { wirePrivateSession } from './guardian/privateEffects';
@@ -85,6 +86,7 @@ import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { summaryAudit } from './hive/tools/files/summaries/auditNotes';
 import { createSummaryModels } from './hive/tools/files/summaries/models';
+import { writingAudit } from './hive/tools/clipboard/writingAudit';
 import { createDoctor } from './doctor';
 import { registerDoctorHandlers } from './doctor/handlers';
 import { createHistoryStore } from './doctor/historyStore';
@@ -459,8 +461,7 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => UsageFileSchema.parse(raw),
     logger,
   });
-  // What was counted while a program held `usage.json`, and could not be written to it, is kept here as well, so that the end of the program does not lose it and the next start counts it. Nothing is made
-  // on the disk until a count could not be written.
+  // What is counted is kept here as well until `usage.json` has it on the disk, so that a program that holds that file, or the end of the program, does not lose it: the next start counts it.
   const usageLeftover = new JsonStore<UsageFile>({
     filePath: join(paths.userData, 'usage.unsaved.json'),
     defaults: emptyUsageFile,
@@ -591,6 +592,10 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   privateSession.onChange(() => workflows.modeChanged());
+  // A draft of a workflow is for the page that asked for it, which the user can close while the model is asked.
+  windows.onGone((role) => {
+    if (role === 'settings') workflows.settingsGone();
+  });
   // Esc and "stop" close the window in which a workflow is being confirmed, as they stop everything else; a stop of the user's also passes the offers, and an emergency stop holds them back (LE-07).
   stop.register({
     id: STOP_OPERATIONS.workflows,
@@ -973,6 +978,15 @@ export function bootstrap(mainDir: string): AppContext {
         assistant,
         send: (card) => windows.send('assistant', 'guardian:approval', { card }),
       }),
+      // A step that writes lines (a file of the project) is confirmed in a window of Windows, over the bar.
+      native: createWriteApproval({
+        confirm: (pages) => workflows.confirm(pages, 'assistant'),
+        abort: () => workflows.abortConfirm(),
+        present: () => {
+          if (!assistant.isVisible()) assistant.show({ listen: false, source: 'api' });
+          assistant.setPinned(true);
+        },
+      }),
     }),
     privateMode: () => privateSession.isOn(),
     protectedPaths: () => protectedRoots,
@@ -1079,6 +1093,12 @@ export function bootstrap(mainDir: string): AppContext {
   });
   privateSession.onChange(() => doctorTrends.modeChanged());
   if (!doctorSwitches(settings.get().doctor).history) void doctorTrends.forget();
+  // What is older than it is kept is taken out of the file at the start, every hour and when a private session ends, also while no look is made (Guardian's Never, a lock, sleep).
+  void doctorTrends.expire();
+  setInterval(() => void doctorTrends.expire(), 60 * 60_000).unref();
+  privateSession.onChange((on) => {
+    if (!on) void doctorTrends.expire();
+  });
   // The PC doctor: off until the user turns it on in Settings > Doctor. It reads the PC with helper scripts and offers fixes, which the Queen's tools put to the user through
   // the gate. Esc and the switch end what it is doing, and it never touches Windows, its security, the shell's own process or Beekeeper (what the commands already keep).
   const doctor = createDoctor({
@@ -1343,6 +1363,15 @@ export function bootstrap(mainDir: string): AppContext {
         logger,
       }),
     },
+    // Summarizing, rewriting and translating what was copied (Settings > Tools, off until the user turns it on): the same models as a summary of a document, with the same question before the cloud.
+    writing: {
+      models: createSummaryModels({ chat }),
+      audit: writingAudit({
+        append: (record) => guardianCore.audit().append(record),
+        isPrivate: () => privateSession.isOn(),
+        logger,
+      }),
+    },
   });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();
@@ -1381,6 +1410,7 @@ export function bootstrap(mainDir: string): AppContext {
     folder: () => settings.get().ai.developerFolder,
     hide: () => settings.get().guardian.hideSecrets,
     permitted: () => settings.get().guardian.fileAccess !== 'deny',
+    editable: () => settings.get().ai.agentDeveloperEdits,
   });
   // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
   const queenWindows = createLazyWindowProbe({
@@ -1489,7 +1519,7 @@ export function bootstrap(mainDir: string): AppContext {
     store: pluginStore,
     folder: pluginsFolder,
     enabled: () => settings.get().ai.agentPlugins,
-    confirm: workflows.confirmInSettings,
+    confirm: (pages) => workflows.confirm(pages, 'settings'),
     saved: () => pluginPins.flush(),
     openFolder: async () => {
       await mkdir(pluginsFolder, { recursive: true });

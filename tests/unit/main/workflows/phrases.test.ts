@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PHRASE_REFUSED_WORDS, phraseResult } from '@main/workflows/phraseCard';
-import { emptyPhraseFile, PhraseFileSchema } from '@main/workflows/phrases';
+import { emptyPhraseFile, PhraseFileSchema, WorkflowPhrases } from '@main/workflows/phrases';
+import { fakePhrases } from './support';
 
 describe('what the bar shows when a phrase was said', () => {
   const card = { id: 'card-1', createdAt: 1 };
@@ -29,6 +30,38 @@ describe('what the bar shows when a phrase was said', () => {
       detail: PHRASE_REFUSED_WORDS.private,
     });
     expect(result.speech).toBe(PHRASE_REFUSED_WORDS.private);
+  });
+});
+
+describe('taking phrases away (c-win 095501 F2, c-adv 100416 F3 and F4)', () => {
+  const kept = (): boolean => true;
+  const made = () => {
+    const held = fakePhrases();
+    held.file = { version: 1, phrases: { 'wf-000001': 'start my day' } };
+    return { held, phrases: new WorkflowPhrases(held.document) };
+  };
+
+  it('is done only when it is on the disk and no copy of it is left, and is tried again when it is asked again', async () => {
+    const { held, phrases } = made();
+    held.unsaved = true;
+    await expect(phrases.remove('wf-000001')).resolves.toBe(false);
+    await expect(phrases.remove('wf-000001')).resolves.toBe(false);
+    held.unsaved = false;
+    held.exitCopy = true;
+    await expect(phrases.remove('wf-000001')).resolves.toBe(false);
+    await expect(phrases.clear()).resolves.toBe(false);
+    held.exitCopy = false;
+    await expect(phrases.remove('wf-000001')).resolves.toBe(true);
+  });
+
+  it('takes away the phrases of the workflows that are not kept, and nothing while the file cannot be read', async () => {
+    const { held, phrases } = made();
+    await phrases.set('wf-000002', 'begin the evening routine', kept);
+    held.locked = true;
+    await expect(phrases.prune(() => false)).resolves.toBe(false);
+    held.locked = false;
+    await expect(phrases.prune((id) => id === 'wf-000002')).resolves.toBe(true);
+    expect(held.file.phrases).toEqual({ 'wf-000002': 'begin the evening routine' });
   });
 });
 

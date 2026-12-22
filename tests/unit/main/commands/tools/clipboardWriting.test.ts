@@ -1,0 +1,197 @@
+/**
+ * The words that ask for what was copied to be summarized, rewritten, proofread or translated (TO-05), and what the command answers.
+ */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { ProviderInfo } from '@shared/ai/providers';
+import type { Card, ConversationTurn, TextCard } from '@shared/cards';
+import { allCommands, createCommandEngine } from '@main/commands';
+import { clipboardWritingCommand } from '@main/commands/tools/clipboardWriting';
+import type { ConfirmRequest } from '@main/commands/types';
+import type {
+  ClipboardWriting,
+  PreparedWriting,
+  Written,
+} from '@main/hive/tools/clipboard/writing';
+import { createFakeServices, matchOf, parseContext, runContext, turn } from '../helpers';
+
+const engine = createCommandEngine({ modules: allCommands });
+const idFor = (text: string, turns: readonly ConversationTurn[] = []): string | null =>
+  engine.parse(text, parseContext(turns))?.command.id ?? null;
+const slotsFor = (text: string, turns: readonly ConversationTurn[] = []) =>
+  matchOf(clipboardWritingCommand, text, parseContext(turns))?.slots ?? null;
+const LIST = [turn('clipboard-history', 'show my clipboard history')];
+
+const MODEL: ProviderInfo = {
+  id: 'pc',
+  label: 'Ollama llama3',
+  kind: 'openai-compatible',
+  model: 'llama3',
+  local: true,
+  tier: 'fast',
+  capabilities: [],
+  price: null,
+};
+
+function world(options: { local?: boolean } = {}) {
+  const model = options.local === false ? { ...MODEL, label: 'Azure', local: false } : MODEL;
+  const ran: PreparedWriting[] = [];
+  const written: Written = {
+    ok: true,
+    text: 'बैठक **शुक्रवार** को है।\nधन्यवाद',
+    model,
+    cutInput: false,
+    cutAnswer: false,
+    newAddress: false,
+  };
+  const writing: ClipboardWriting = {
+    unavailable: () => null,
+    prepare: (task, source) =>
+      Promise.resolve({
+        ok: true,
+        prepared: {
+          task,
+          source,
+          text: 'The meeting is moved to Friday.',
+          cut: false,
+          model,
+          private: false,
+          session: 0,
+        },
+      }),
+    run: (prepared) => {
+      ran.push(prepared);
+      return Promise.resolve(written);
+    },
+    endPrivateSession: () => undefined,
+  };
+  const services = createFakeServices(allCommands, {
+    tools: {
+      files: {
+        unavailable: () => null,
+        roots: () => [],
+        search: () => Promise.reject(new Error('not used')),
+        open: () => Promise.reject(new Error('not used')),
+        reveal: () => Promise.reject(new Error('not used')),
+      },
+      writing,
+    },
+  });
+  const run = (text: string) => {
+    const match = matchOf(clipboardWritingCommand, text, parseContext());
+    if (match === null) throw new Error(`not understood: ${text}`);
+    return clipboardWritingCommand.run(match.slots, runContext({ services }));
+  };
+  const asked = (): ConfirmRequest[] =>
+    (services.confirm.request as unknown as { mock: { calls: ConfirmRequest[][] } }).mock.calls.map(
+      ([request]) => request as ConfirmRequest,
+    );
+  return { ran, run, asked };
+}
+
+const textCard = (card: Card | undefined): TextCard => {
+  if (card?.kind !== 'text') throw new Error('not a text card');
+  return card;
+};
+
+describe('the words that ask for what was copied', () => {
+  it.each([
+    ['summarize my clipboard', { kind: 'summarize' }],
+    ['Give me a summary of the copied text', { kind: 'summarize' }],
+    ['can you summarize what I just copied?', { kind: 'summarize' }],
+    ['rewrite my clipboard', { kind: 'rewrite', tone: null }],
+    ['rewrite what I copied to be more polite', { kind: 'rewrite', tone: 'polite' }],
+    ['reword my clipboard more formally', { kind: 'rewrite', tone: 'formal' }],
+    ['make my clipboard sound friendlier', { kind: 'rewrite', tone: 'friendly' }],
+    ['shorten my clipboard', { kind: 'rewrite', tone: 'shorter' }],
+    ['fix the grammar of my clipboard', { kind: 'proofread' }],
+    ['proofread what I copied', { kind: 'proofread' }],
+    ['translate my clipboard into Hindi', { kind: 'translate', to: 'hi' }],
+    ['translate what I copied to French', { kind: 'translate', to: 'fr' }],
+    ['translate the copied text in spanish', { kind: 'translate', to: 'es' }],
+  ] as const)('reads "%s"', (text, task) => {
+    expect(idFor(text)).toBe('clipboard-writing');
+    expect(slotsFor(text)).toEqual({ kind: 'task', task, source: { kind: 'current' } });
+  });
+
+  it('takes an item of the list by its number, a bare one only right after the list', () => {
+    expect(slotsFor('translate clipboard item 2 into Tamil')).toMatchObject({
+      source: { kind: 'item', number: 2 },
+    });
+    expect(slotsFor('summarize item 3', LIST)).toMatchObject({
+      source: { kind: 'item', number: 3 },
+    });
+    expect(idFor('summarize item 3')).not.toBe('clipboard-writing');
+  });
+
+  it.each([
+    'summarize this',
+    'translate this into hindi',
+    'translate hello into french',
+    'summarize my clipboard history',
+    'show my clipboard history',
+    'rewrite my resume',
+    'summarize budget.docx',
+    'make my screen brighter',
+  ])('leaves "%s" to the others', (text) => {
+    expect(idFor(text)).not.toBe('clipboard-writing');
+  });
+
+  it('asks which language, or says that one cannot be translated into', async () => {
+    const [missing] = (await world().run('translate my clipboard')).cards;
+    expect(missing).toMatchObject({ kind: 'status', title: 'Which language?' });
+    const [unknown] = (await world().run('translate my clipboard into klingon')).cards;
+    expect(unknown).toMatchObject({ kind: 'status', title: 'I cannot translate into klingon' });
+  });
+});
+
+describe('the words that the checklist of TO-05 says to type', () => {
+  const doc = readFileSync(join(process.cwd(), 'docs', 'WINDOWS-VERIFICATION.md'), 'utf8');
+  const start = doc.indexOf('### TO-05:');
+  const section = doc.slice(start, doc.indexOf('\n### ', start + 5));
+  const spans = [...section.matchAll(/`([^`\n]+)`/g)]
+    .map((match) => match[1] ?? '')
+    .filter((span) => /^(?:summari[sz]e|make|translate|fix)\b/.test(span));
+
+  it('are all this command, a bare item number after the list', () => {
+    expect(spans.length).toBeGreaterThan(5);
+    for (const span of spans) {
+      const bareItem = /\bitem\b/.test(span) && !span.includes('clipboard');
+      expect(idFor(span, bareItem ? LIST : []), span).toBe('clipboard-writing');
+    }
+  });
+});
+
+describe('what the command answers', () => {
+  it('shows the answer of a model on this PC as plain text that can be copied', async () => {
+    const w = world();
+    const result = await w.run('translate my clipboard into Hindi');
+    const card = textCard(result.cards[0]);
+    expect(card).toMatchObject({
+      title: 'Translated into Hindi',
+      plain: true,
+      inertLinks: true,
+      copyText: card.markdown,
+      summary: 'Translated what you copied',
+    });
+    expect(card.sensitive).toBeUndefined();
+    expect(card.footnote).toBe('By Ollama llama3, on this PC. Your clipboard is unchanged.');
+    expect(result.speech).toBe('Here is the translation.');
+    expect(w.asked()).toEqual([]);
+  });
+
+  it('asks before the text goes to a model in the cloud, shows what would be sent, and answers when it was said yes', async () => {
+    const w = world({ local: false });
+    const result = await w.run('proofread my clipboard');
+    const [request] = w.asked();
+    expect(request).toMatchObject({ action: 'send-to-cloud', confirmLabel: 'Send and proofread' });
+    expect(request?.detail).toContain('31 characters');
+    expect(request?.detail).toContain('“The meeting is moved to Friday.”');
+    expect(result.cards[0]).toMatchObject({ kind: 'confirm', sensitive: true });
+    expect(w.ran).toEqual([]);
+    await request?.run(new AbortController().signal);
+    expect(w.ran).toHaveLength(1);
+    expect(textCard(request?.outcome?.()).footnote).toContain('in the cloud');
+  });
+});

@@ -27,6 +27,10 @@ const LABELS: Readonly<Record<HiddenKind, string>> = {
   id: '[ID number hidden]',
 };
 
+/** Whether a text holds a label that stands for a value that was hidden: written to a file, it would take the place of the value. */
+export const hasHiddenLabel = (text: string): boolean =>
+  Object.values(LABELS).some((label) => text.includes(label));
+
 const NAMES: Readonly<Record<HiddenKind, readonly [string, string]>> = {
   card: ['card number', 'card numbers'],
   password: ['password', 'passwords'],

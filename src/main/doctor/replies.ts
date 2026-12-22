@@ -60,6 +60,7 @@ import {
 } from '@shared/hive/doctor/readings';
 import { SERVICES, SERVICE_FAILURES, failureOf, serviceNamed } from '@shared/hive/doctor/services';
 import { normalStopCode } from '@shared/hive/doctor/stopcodes';
+import { packagedApp } from '@shared/hive/doctor/startup';
 import { entryName, programName, startupProgramName } from '@shared/hive/doctor/text';
 import type { CloseOutcome, StartupOffRequest, StartupOutcome } from '../hive/doctor/ports';
 
@@ -745,7 +746,8 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
     const taken = (count.get(row.source) ?? 0) + 1;
     if (taken > MAX_STARTUP_PER_SOURCE) return invalid('startup');
     count.set(row.source, taken);
-    if (row.program !== null && row.source.startsWith('folder-')) return invalid('startup');
+    // Nothing is made of the command of a file of a Startup folder, and an app from the Microsoft Store has none.
+    if (row.program !== null && !row.source.startsWith('run-')) return invalid('startup');
     // An identity is for an entry of the user's own list that is on, whose program is told and whose name is the one that it is the identity of: anywhere else it is a script that is wrong.
     if (
       row.pin !== null &&
@@ -757,10 +759,17 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
     ) {
       return invalid('startup');
     }
-    const name = entryName(row.name);
+    // An app from the Microsoft Store is told by the name that a person knows it by, from the name of its package.
+    const packaged = row.source === 'packaged' && row.name !== null ? packagedApp(row.name) : null;
+    const name = entryName(packaged === null ? row.name : packaged.label);
     // The script has taken the ending off the program already: the name is held to what it is, as it is (see `startupProgramName`), and an entry whose program is none has no identity,
     // since nothing is ever offered for it.
-    const program = row.program === null ? null : startupProgramName(row.program);
+    const program =
+      packaged !== null
+        ? packaged.program
+        : row.program === null
+          ? null
+          : startupProgramName(row.program);
     if (row.name !== null) {
       // A name that is told is told once for a source: Windows has no two entries of a name that differs only in case.
       const seen = perSource.get(row.source) ?? new Set<string>();

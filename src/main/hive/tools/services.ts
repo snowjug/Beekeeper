@@ -8,6 +8,7 @@ import type { FileToolsService } from './files/service';
 import type { Summaries } from './files/summaries/engine';
 import type { UniversalSearch } from './search/service';
 import type { ClipboardHistory } from './clipboard/history';
+import type { ClipboardWriting } from './clipboard/writing';
 import type { Focus } from './focus/service';
 import type { WindowArranger } from './windows/service';
 import type { Workspaces } from './workspaces/service';
@@ -42,6 +43,8 @@ export interface ToolsServices {
   search?: UniversalSearch;
   /** The smart clipboard history (TO-04); absent where the PC cannot be asked about its clipboard: the commands then say that the history is off. */
   clipboard?: ClipboardHistory;
+  /** Summarizing, rewriting and translating what was copied (TO-05); absent where the PC gives no clipboard or no model: the command says that it is off. */
+  writing?: ClipboardWriting;
   /** Arranging windows (TO-10); absent where the PC cannot be asked about its windows: the commands then say that it is off. */
   windows?: WindowArranger;
   /** Workspaces (TO-11); absent in a build that keeps no document: the commands then say that they are off. */
