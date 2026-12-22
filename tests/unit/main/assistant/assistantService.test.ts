@@ -17,7 +17,8 @@ import {
   type MemoryPort,
   type QueenPort,
 } from '@main/assistant/assistantService';
-import type { ConfirmRequest } from '@main/commands/types';
+import type { ConfirmationService, ConfirmRequest } from '@main/commands/types';
+import { createConfirmationService } from '@main/services/confirmation';
 import type { MemoryAnswer } from '@main/memory/assistant';
 import type { StopResult } from '@main/guardian/stop';
 import type { MemoryRequest } from '@main/memory/grammar';
@@ -85,12 +86,15 @@ function setup(
     historyChanged?: () => void;
     /** Told when the turns of the conversation change (LV-14). */
     conversationChanged?: () => void;
+    /** The confirmations that are asked for, in place of the fake ones. */
+    confirm?: ConfirmationService;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const historyNote = vi.fn((_id: string, _task: HistoryTask | null) => true);
   const base = createFakeServices([], {
     history: { add: historyAdd, noteTask: historyNote, list: () => [], clear: () => 0 },
+    ...(options.confirm === undefined ? {} : { confirm: options.confirm }),
     ...(options.system === undefined ? {} : { system: createFakeSystem(options.system) }),
     ...(options.forecast === undefined ? {} : { weather: { forecast: options.forecast } }),
     ...(options.tasks === undefined ? {} : { tasks: { current: options.tasks } }),
@@ -400,6 +404,34 @@ describe('AssistantService.submit', () => {
       built.service.noteSettled('confirm-1', card);
       over(built.service);
       expect(built.historyNote.mock.calls).toEqual([['history-1', { state: 'done', steps: 2 }]]);
+    });
+
+    // c-wire 221031 F1: the yes may come after other requests, and the row still says how the task went.
+    it('writes how a task that a yes started went beside its request, though another request came first', async () => {
+      const built = setup({
+        queen: queen(),
+        confirm: { request: (asked) => confirmations.request(asked) },
+      });
+      const { service } = built;
+      const confirmations = createConfirmationService({
+        logger: createFakeLogger(),
+        onSettled: (event) => {
+          if (event.status === 'executed' && event.card !== undefined) {
+            service.noteSettled(event.confirmId, event.card);
+          }
+        },
+      });
+      built.historyAdd.mockImplementationOnce((entry) => ({ id: 'history-7', ...entry }));
+      const offered = await service.submit(
+        'look through my documents for the payslip and send it to sam',
+        'text',
+      );
+      await service.submit('what time is it', 'text');
+      const [question] = offered.cards;
+      if (question?.kind !== 'confirm') throw new Error('no question');
+      await confirmations.confirm(question.confirmId);
+      over(service);
+      expect(built.historyNote.mock.calls).toEqual([['history-7', { state: 'done', steps: 2 }]]);
     });
 
     it('has its row written when the task was over before the row was saved', async () => {

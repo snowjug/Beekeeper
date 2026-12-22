@@ -110,6 +110,8 @@ export interface AssistantServiceDeps {
 }
 
 const MAX_TURNS = 5;
+/** The most questions about a task whose rows are kept until they are answered. */
+const MAX_OFFERS = 20;
 const SUMMARY_LENGTH = 120;
 /** A text between double quotes, straight or curly: what a person means to be used as it is written. */
 const QUOTED_TEXT = /["\u201c\u201d][^"\u201c\u201d]+["\u201c\u201d]/;
@@ -213,10 +215,10 @@ export class AssistantService {
     confirmIds: ReadonlySet<string>;
     run: AbortController;
     generation: number;
-    /** The history epoch of the request (see `historyEpoch`): a task that its yes starts is written beside its row under it. */
-    epoch: number;
     row: string | null;
   } | null = null;
+  /** The rows of the requests whose task waits for the user's yes, by the question (`offerTask`): the yes may come after other requests. */
+  private readonly offered = new Map<string, TaskRow>();
   /** The answers that are being written, by their cards: the row of the request is known only when its turn is made, after the answer has begun. */
   private readonly writing = new Map<string, AnswerOwner>();
   /** Grows each time what was said so far is forgotten: a request that began before that is not part of what follows. */
@@ -271,18 +273,14 @@ export class AssistantService {
    * the newest request: nothing is taken once another request has begun, also one that is not over yet, nor for a request that was forgotten or deleted from the history since.
    */
   noteSettled(confirmId: string, card: Card): void {
+    // A task that a yes started is written beside its request, as one that starts at once is, also when other requests came between.
+    const row = this.offered.get(confirmId);
+    this.offered.delete(confirmId);
+    if (row !== undefined && card.kind === 'task') this.taskRows.started(card.task.id, row);
     const asked = this.asked;
     if (asked === null || !asked.confirmIds.has(confirmId)) return;
     if (this.abort !== asked.run || this.generation !== asked.generation) return;
     this.noteAnswer([card], asked.row);
-    // A task that the yes started is written beside its request, as one that starts at once is.
-    if (card.kind === 'task' && asked.row !== null) {
-      this.taskRows.started(card.task.id, {
-        id: asked.row,
-        generation: asked.generation,
-        epoch: asked.epoch,
-      });
-    }
   }
 
   private noteAnswer(cards: readonly Card[], row: string | null): void {
@@ -610,6 +608,13 @@ export class AssistantService {
     if (saved !== null && task !== undefined) {
       this.taskRows.started(task.id, { id: saved.id, generation, epoch: historyEpoch });
     }
+    for (const card of result.cards) {
+      if (saved === null || card.kind !== 'confirm' || card.action !== 'start-task') continue;
+      this.offered.set(card.confirmId, { id: saved.id, generation, epoch: historyEpoch });
+      // A question that was never answered is let go once there are many.
+      const [oldest] = this.offered.keys();
+      if (this.offered.size > MAX_OFFERS && oldest !== undefined) this.offered.delete(oldest);
+    }
     // Kept for after a restart only when the switch was on when the request was made, is on now and was not switched off in between.
     const keep =
       saved !== null &&
@@ -642,13 +647,7 @@ export class AssistantService {
         const confirmIds = result.cards.flatMap((card) =>
           card.kind === 'confirm' ? [card.confirmId] : [],
         );
-        this.asked = {
-          confirmIds: new Set(confirmIds),
-          run: controller,
-          generation,
-          epoch: historyEpoch,
-          row,
-        };
+        this.asked = { confirmIds: new Set(confirmIds), run: controller, generation, row };
       }
     }
 
