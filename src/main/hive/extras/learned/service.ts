@@ -217,10 +217,11 @@ export class LearnedService {
    */
   async prefer(request: PreferRequest): Promise<LearnedResult> {
     switch (request.op) {
+      // What the user decides of an app changes what may be started by itself: it holds from the moment it is asked for, as a forget does, also for a program that is being started.
       case 'use':
       case 'decline':
         return resultOf(
-          await this.store.edit((file) => {
+          await this.store.forgetSome((file) => {
             const named = candidatesFor(usageOf(file), request.subject).find(
               (one) => one.key === request.key && one.kind === request.kind,
             );
@@ -249,7 +250,7 @@ export class LearnedService {
         );
       case 'forget':
         return resultOf(
-          await this.store.edit((file) => {
+          await this.store.forgetSome((file) => {
             const prefs = withoutPref(file.prefs, request.id);
             return prefs === null
               ? { kind: 'refuse', reason: 'not-found' }

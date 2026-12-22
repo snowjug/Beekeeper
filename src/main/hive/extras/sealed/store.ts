@@ -98,6 +98,8 @@ export class SealedStore<T> {
   private sessions = 0;
   /** How many changes were asked for and are not over. */
   private pending = 0;
+  /** How many of them take something out. */
+  private takingOut = 0;
   private seen: { enabled: boolean; isPrivate: boolean } | null = null;
   private problem: SealedProblem | null = null;
 
@@ -193,12 +195,13 @@ export class SealedStore<T> {
   }
 
   /**
-   * The user's own change that takes something out of the document (a forget of a part of it, or of one thing in it): made as `edit` is and, as forgetting all is, from the moment that it is
-   * asked for and not from its turn. What was begun before it (a task that has not ended, an app that is being started) is not recorded after it, and so cannot bring back what was forgotten.
+   * The user's own change that takes something out of the document (a forget of a part of it, or of one thing in it, or a "no" to what was to be done by itself): made as `edit`
+   * is and, as forgetting all is, from the moment that it is asked for and not from its turn. What was begun before it (a task that has not ended, an app that is being
+   * started) is not recorded after it, and so cannot bring back what was forgotten, and what is kept is not acted on while it is under way (`forgetting`).
    */
   forgetSome<R>(change: Change<T, R>): Promise<SealedResult<R>> {
     this.invalidations += 1;
-    return this.edit(change);
+    return this.taking(this.edit(change));
   }
 
   /** Forgets all of it in one write: the document with nothing in it takes the place of the file. A document that was never written has nothing to forget, and no file is made for it. */
@@ -207,9 +210,23 @@ export class SealedStore<T> {
     this.invalidations += 1;
     // Asked in a private session, it is refused as it is asked for, as an edit is.
     if (this.deps.isPrivate()) return Promise.resolve(refused('private'));
-    return this.locked(async () => {
-      if (this.deps.isPrivate()) return refused('private');
-      return this.erase(() => !this.deps.isPrivate());
+    return this.taking(
+      this.locked(async () => {
+        if (this.deps.isPrivate()) return refused('private');
+        return this.erase(() => !this.deps.isPrivate());
+      }),
+    );
+  }
+
+  /** Whether something is being taken out: the file may still hold it, and it is not to be done by itself meanwhile. */
+  get forgetting(): boolean {
+    return this.takingOut > 0;
+  }
+
+  private taking<R>(change: Promise<R>): Promise<R> {
+    this.takingOut += 1;
+    return change.finally(() => {
+      this.takingOut -= 1;
     });
   }
 
