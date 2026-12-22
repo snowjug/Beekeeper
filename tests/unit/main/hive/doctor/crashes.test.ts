@@ -40,8 +40,12 @@ describe('the programs that crashed or froze', () => {
     expect(found?.evidence).toEqual(['ap.log', 'ap.crash.1']);
     expect(book.get('ap.crash.1')).toMatchObject({
       label: 'chrome crashing',
-      value: '3 crashes on 1 day, the last 1 hour ago',
+      value: '3 crashes on 1 day, the last 1 hour ago, code 0xc0000005',
     });
+    // c-adv 062706 F9: the code of a program that crashed only once is kept too.
+    expect(run(reading([group({ count: 1 })])).book.get('ap.crash.1')?.value).toContain(
+      '0xc0000005',
+    );
   });
 
   it('puts the counts and the days of one program under several codes and cases together, and is a problem on three days', () => {
@@ -88,6 +92,15 @@ describe('the programs that crashed or froze', () => {
     ).toBeUndefined();
   });
 
+  // c-docs 070835 F2, c-cor 075205 F2: only programs that the evidence has are said to be in it.
+  it('does not say that programs that the evidence does not have are in it', () => {
+    const programs = Array.from({ length: 11 }, (_, n) => `p${(n + 10).toString()}`);
+    const { findings, book } = run(reading(programs.map((program) => group({ program }))));
+    const summary = rule(findings, 'ap-crashes')?.summary ?? '';
+    expect(summary).toContain('7 more are in the evidence, and 1 others are not listed.');
+    expect(book.records().filter((record) => record.id !== 'ap.log')).toHaveLength(10);
+  });
+
   it('counts a program with no plain name, and never tells it as a program', () => {
     const { findings, book } = run(reading([group({ program: null, count: 30 })]));
     expect(findings).toEqual([]);
@@ -107,6 +120,10 @@ describe('the programs that crashed or froze', () => {
     expect(findings).toEqual([]);
     expect(book.records()).toEqual([]);
     expect(run(null).findings).toEqual([]);
+    // c-adv 062706 F7: a query that did not answer, with no gap said, is a part that was not read.
+    expect(withCutCrashes(reading([], { unread: true })).gaps).toEqual([
+      { part: 'application-log', code: 'failed' },
+    ]);
   });
 
   it('has a rule of the list for every finding, and words that fit and hold no missing value', () => {

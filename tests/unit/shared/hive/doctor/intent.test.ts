@@ -254,8 +254,15 @@ describe('a long request that is about the connection', () => {
     'connection is really slow today',
     'my connection to the internet keeps cutting out',
     'the internet connection is unstable',
+    'my wifi connection to the internet is down',
   ])('is about the connection: %s', (text) => {
     expect(wantsNetwork(text)).toBe(true);
+  });
+
+  // c-adv 062706 F4: the request is taken for the doctor as its tools are found, clause by clause.
+  it('is taken for the doctor when only one clause of it is about another device', () => {
+    expect(wantsDoctor('my phone works but the wifi on this computer keeps dropping')).toBe(true);
+    expect(wantsDoctor('my phone has no internet')).toBe(false);
   });
 
   it.each([
@@ -267,6 +274,8 @@ describe('a long request that is about the connection', () => {
     'the database connection is broken',
     'my bluetooth connection is dead',
     'the connection to the server is down',
+    'the network connection to the server is down',
+    'my wifi connection to the meeting is down',
   ])('is not about the connection: %s', (text) => {
     expect(wantsNetwork(text)).toBe(false);
   });
@@ -505,6 +514,7 @@ describe('a request to be told what an error code means', () => {
     'What does error 0x80070005 mean? It happened three times.',
     'Can you explain this hex error code 0x80070005?',
     'What does ERROR_VIRUS_INFECTED mean?',
+    'explain error_virus_infected',
   ])('is for an explanation, whatever words happen to be in it: %s', (text) => {
     expect(wantsErrorExplained(text)).toBe(true);
   });
@@ -547,6 +557,11 @@ describe('a request about programs that crash or freeze', () => {
     'my browser closes by itself',
     'check for crashed apps',
     'what apps keep crashing',
+    // c-adv 062706 F5, c-wire 064014 F2: a program that no list names, as the checklist of Windows asks about one.
+    'notepad keeps crashing',
+    'why does acrobat keep freezing',
+    'why does rundll32 keep crashing',
+    'rundll32.exe keeps crashing',
   ])('is for the doctor: %s', (text) => {
     expect(wantsCrashes(text)).toBe(true);
     expect(wantsDoctor(text)).toBe(true);
@@ -556,6 +571,8 @@ describe('a request about programs that crash or freeze', () => {
     'my phone apps keep crashing',
     'the stock market keeps crashing',
     'why does the shop keep closing early',
+    'why does my car keep crashing',
+    'the lake keeps freezing',
     'sign up for the crash course in excel',
     'open chrome',
     'close the word document',

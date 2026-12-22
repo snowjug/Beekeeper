@@ -18,7 +18,6 @@ import { describeFallback, type RunEvent } from '../../ai/fallback';
 import type { RunHooks, RunOptions } from '../../ai/chatRunner';
 import type { GuardTask } from '../../guardian/gate';
 import { forTheName } from '../../guardian/record';
-import { ASK_USER } from '../tools/askUser';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
 import { scopeOf, type Toolbox } from '../tools/toolbox';
 import type { Forget } from '../tools/types';
@@ -793,8 +792,9 @@ export async function runPlan(
       emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
       if (['failed', 'refused', 'denied', 'declined'].includes(outcome.status)) growCareful();
       messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
-      // What a later step says may repeat what an earlier one found (a sum of its figures, a tool that the model made up): it expires with it. What the user answered is theirs.
-      const lasts = outcome.forget ?? (call.name === ASK_USER ? undefined : forgettable.carried());
+      // What a later step says may repeat what an earlier one found (a sum of its figures, a tool that the model made up): it expires with it, unless what it holds is all accounted for.
+      const lasts =
+        outcome.forget ?? (outcome.accounted === true ? undefined : forgettable.carried());
       if (lasts !== undefined) {
         forgettable.add(messages.length - 1, lasts, forgottenWords(outcome.status));
       }

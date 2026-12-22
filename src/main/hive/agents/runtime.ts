@@ -245,6 +245,7 @@ function together(outcomes: readonly StepOutcome[]): StepOutcome {
     cards: [],
     ...(outcomes.some((one) => one.mayHaveActed === true) ? { mayHaveActed: true } : {}),
     ...(forget === undefined ? {} : { forget }),
+    ...(outcomes.every((one) => one.accounted === true) ? { accounted: true as const } : {}),
   };
 }
 
@@ -651,6 +652,8 @@ export class AgentRuntime {
 
     run.emit({ type: 'agent-started', id, role: role.id, name: role.name });
     let result: PlanResult;
+    // Whether the bee's planner came to an end, and so says itself what of what it holds expires.
+    let ran = false;
     // What an earlier bee said that is not kept for long is cleared from this bee's conversation when it is due, and from its own answer. So is the note, when the conversation that wrote
     // it held something that expires: it may repeat it.
     const handed = anyForget(carried, ...part.inputs.map((found) => found.forget));
@@ -701,6 +704,7 @@ export class AgentRuntime {
         control,
         emit,
       );
+      ran = true;
     } catch (error) {
       this.deps.logger.error('A bee ended with an error', failureForLog(error));
       result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
@@ -710,8 +714,9 @@ export class AgentRuntime {
       child.cancel('ui');
     }
     counted.childCalls += result.toolCalls;
-    // Its answer is not kept for longer than what it was made from, whether it was handed to it or found by it.
-    const forget = anyForget(handed, result.forget);
+    // Its answer is not kept for longer than what it was made from, whether it was handed to it or found by it. The bee's planner holds what it was handed until it cleared it, and its
+    // answer was made after that; one that ended with an error says nothing of it, so what was handed stands.
+    const forget = ran ? result.forget : handed;
     // What it said is kept for the Queen to pass on by name: what a bee that was stopped had not finished saying is not.
     if (result.state !== 'cancelled') {
       counted.context.put({
@@ -735,7 +740,11 @@ export class AgentRuntime {
       );
     }
     run.emit({ type: 'agent-finished', id, state: stateOf(result) });
-    const answered = this.answerOf(run, role, id, result, steps, acted);
+    const answered = {
+      ...this.answerOf(run, role, id, result, steps, acted),
+      // What the bee holds of what expires is all in `forget`: the Queen does not add what her own conversation holds.
+      accounted: true as const,
+    };
     return forget === undefined ? answered : { ...answered, forget };
   }
 

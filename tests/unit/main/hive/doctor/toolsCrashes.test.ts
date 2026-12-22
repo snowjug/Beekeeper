@@ -28,6 +28,8 @@ describe('a program that keeps crashing or freezing', () => {
       'which programs crashed',
       'outlook is not responding',
       'check for crashed apps',
+      // c-docs 070835 F1: the requests of the Windows checklist, step 9.
+      'why does rundll32 keep crashing',
     ]) {
       expect(on.queen.port.takes(request), request).toBe(true);
     }

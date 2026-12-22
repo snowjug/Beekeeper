@@ -586,8 +586,9 @@ function Read-WatchedEvents {
       break
     }
     $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int]$id; Level = [int[]]@(1, 2, 3); StartTime = $Since }
-    # A row of the crashes names the log that it is about; every other row is of the System log.
+    # A row of the crashes names the log that it is about, and the levels when the record is written at another (a hang is Information); every other row is of the System log.
     if ($null -ne $Watch.Log) { $filter.LogName = [string]$Watch.Log }
+    if ($null -ne $Watch.Levels) { $filter.Level = [int[]]$Watch.Levels }
     try {
       # Each record is kept as it comes: a query that fails part way has still told what it gave before.
       Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop | ForEach-Object { $all.Add($_) }
@@ -1119,7 +1120,8 @@ function Get-CrashGroups {
     try { $id = [int]$record.Id } catch { continue }
     if (-not $Kinds.ContainsKey($id)) { continue }
     $returned[[string]$id] = [int]$returned[[string]$id] + 1
-    if ($null -eq (ConvertTo-LevelWord $record.Level)) { continue }
+    # Windows writes a hang (Application Hang) as Information, which of the other records is never counted.
+    if (($null -eq (ConvertTo-LevelWord $record.Level)) -and -not ([string]$Kinds[$id] -eq 'hang' -and [string]$record.Level -eq '4')) { continue }
     $when = $null
     try { $when = $record.TimeCreated } catch { continue }
     if ($when -isnot [DateTime]) { continue }
