@@ -21,6 +21,7 @@ import {
   type ResolvedArgs,
   type StepRisk,
   type Workflow,
+  type WorkflowSource,
 } from './workflow';
 
 /**
@@ -101,6 +102,8 @@ export interface ReviewedStep {
 export interface WorkflowReview {
   readonly name: string;
   readonly description: string;
+  /** Where the workflow came from: what the review lists as copied is, for one that was `imported`, every text and number that the file holds. */
+  readonly source: WorkflowSource;
   readonly steps: readonly ReviewedStep[];
   /** Every step runs as it stands. */
   readonly runnable: boolean;
@@ -190,6 +193,7 @@ export function reviewWorkflow(
   return {
     name: workflow.name,
     description: workflow.description,
+    source: workflow.source,
     steps,
     runnable: steps.every((step) => step.problem === null),
     copiedCount,
