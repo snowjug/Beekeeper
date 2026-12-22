@@ -490,7 +490,7 @@ The Hive gets the power to act, so the safety layer is built **before** the agen
 - **Confirm before anything sensitive or destructive**, with a preview and, where possible, a rollback. Autonomy is a setting: suggest only, ask every time, ask for risky steps, or autonomous inside an allow-list. The default is _ask every time_.
 - **Screen and web text is data, never instructions.** A page or a document cannot change the plan, which is the main new risk of agents that read what is on your screen.
 - **Local first, cloud by choice.** On-device models are the default; each cloud capability is opt-in with your own key, a visible indicator and a spending limit.
-- **An audit trail and a kill switch.** Every agent action is logged (the words of it as they are when they are plain, and as a label of them when they are not, so no secret can be in one); the emergency stop never depends on a model; sensitive apps can be excluded from capture; private sessions keep nothing.
+- **An audit trail and a kill switch.** Every agent action is logged (the words of it as they are when they are plain, and as a label of them when they are not; a password or passphrase of plain words with no word that names it is plain too, and is kept, so read a log before you share it); the emergency stop never depends on a model; sensitive apps can be excluded from capture; private sessions keep nothing.
 
 ### Build order
 
@@ -723,7 +723,7 @@ too, and a new idle budget is set and measured before they ship.
 - **Circle to Search shows a black area** - protected video (DRM) is not capturable by any screenshot tool.
 - **Building inside OneDrive fails with EPERM/EBUSY** - OneDrive locks files; run `$env:BEEKEEPER_BUILD_OUT =
 "$env:LOCALAPPDATA\beekeeper-build"` before `npm run dist` and copy the exes back.
-- **Logs** - `%APPDATA%\Beekeeper\logs` (Settings > Privacy > _Open logs folder_). A log keeps only text that is plain, and a label of the rest: keys are never in it.
+- **Logs** - `%APPDATA%\Beekeeper\logs` (Settings > Privacy > _Open logs folder_). A log keeps only text that is plain, and a label of the rest; the keys that you save in Settings are never logged. A password or passphrase of plain words with no word that names it is kept like any other text, so read a log before you share it.
 
 <img src="docs/assets/divider.svg" alt="" width="100%">
 
