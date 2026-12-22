@@ -75,7 +75,7 @@ export function trendRules(trends: Trends, at: number, book: EvidenceBook): Rule
         rule: 'trend-disk',
         severity: 'warning',
         title: 'The drive of Windows is filling up',
-        summary: `It lost ${formatBytes(drive.lostBytes)} over ${drive.days.toString()} days of records. At that rate the ${formatBytes(drive.freeBytes)} that are free are gone in about ${roughly(drive.fullInDays)}. Windows Settings > System > Storage shows what takes the room.`,
+        summary: `It lost ${formatBytes(drive.lostBytes)} over ${drive.days.toString()} days of records, usually about ${formatBytes(drive.perDayBytes)} a day. At that rate the ${formatBytes(drive.freeBytes)} that are free are gone in about ${roughly(drive.fullInDays)}. Windows Settings > System > Storage shows what takes the room.`,
         spoken: `The drive of Windows is filling up: at this rate it is full in about ${roughly(drive.fullInDays)}.`,
         evidence: [record],
       },

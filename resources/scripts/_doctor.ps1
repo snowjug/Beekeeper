@@ -875,7 +875,12 @@ function Get-PackagedTaskStates {
       continue
     }
     foreach ($task in $tasks) {
-      if ($opened -ge $script:MaxPackagedKeys) { $script:PackagedRefused = $true; break }
+      # A task that is past the cap is not read: its package is not called off for it (c-cor 181818 F3).
+      if ($opened -ge $script:MaxPackagedKeys) {
+        $script:PackagedRefused = $true
+        $states.Add([pscustomobject]@{ Family = [string]$family; State = $null })
+        break
+      }
       $opened++
       try {
         $sub = Open-StartupKey $Hive "$Path\$family\$task"
