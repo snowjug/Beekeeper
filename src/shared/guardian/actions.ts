@@ -139,6 +139,8 @@ export const ACTION_CATALOG = {
   'message.send': { risk: 'high', label: 'Send a message', scope: 'system' },
   'note.clear': { risk: 'high', label: 'Delete all notes', scope: 'system' },
   'system.setting': { risk: 'high', label: 'Change a Windows setting', scope: 'system' },
+  // The command that the user wrote for their project (AG-07c): it runs code with their rights, so it is asked about at every level.
+  'code.run': { risk: 'high', label: 'Run a command of your project', scope: 'system' },
   'power.lock': { risk: 'high', label: 'Lock the PC', scope: 'system' },
 
   'app.forceClose': { risk: 'critical', label: 'Force an app to close' },

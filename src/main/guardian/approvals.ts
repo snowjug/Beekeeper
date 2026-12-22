@@ -3,8 +3,8 @@
  * the same card, the same Allow and Cancel buttons, the same IPC for the answer. What the card says
  * comes from Guardian's fixed sentences and the tool's own summary, never from raw model text.
  *
- * A step that writes lines of a file is asked about in a window of Windows instead (`native`): what it
- * writes can run as a program later, and the answer to a card comes from a page.
+ * A step that writes lines of a file, or runs the command of a project, is asked about in a window of Windows instead (`native`): what it writes or runs can run with the user's rights, and the answer to
+ * a card comes from a page.
  */
 import type { ConfirmCard } from '@shared/cards';
 import type { ConfirmRequest } from '../commands/types';
