@@ -539,13 +539,15 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   that say why the bar's sorting and renaming are no tool of a task said that a task did them with tools of its own, when none was made yet; they name the three tools that a task has for it now.
 - **A rename that only changes the case of the letters has a way to Windows that does not depend on one answer.** The call that moves files without replacing any (no flag) was the only call, and a review said that
   Windows answers it for a name in other letters (`Photo.PNG` to `photo.png`) as a name that is taken (or, on a path in its long form, with no access), which would have left the headline example "rename my files to
-  lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-` and eight hex
-  digits) and from there to the new letters, the last word is asked before each call, and the file is put back under the name that it had when the second call is not made. It was not seen on Windows: the check is in
-  `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4).
+  lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-`, eight hex
+  digits made from where the file is, and its ending) and from there to the new letters, the last word is asked before each call, and the file is put back under the name that it had when the second call is not made
+  (tried again after a moment when a program has it). When it cannot be put back either, the card says where it is, and "undo" puts it back, as it does after the PC lost power between the two calls. The undo of such a
+  rename no longer takes a file that was changed since for one that is back under its old name, and a try that renamed nothing no longer pushes the oldest change out of the twenty that the record keeps. None of this was
+  seen on Windows: the check is in `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4).
 - **The Undo button of a sorting or a renaming goes to that undo, text in quotes keeps its letters through the Hindi rewriting, and a name with a numbering keeps the steps in order.** The button said a bare "undo", which
   goes to whatever was done last (a window arranged since, for one) and to nothing after another question; it says "undo the sorting" or "undo the renaming". A request such as `rename my files in downloads: add
-"दिन" at the end` was rewritten by the Hindi pipeline, which drops quotes and translates what is in them, and was then said not to be understood: a request that has a text in quotes is read as it was said
-  first. "to "Trip" and number them then lowercase" was read as lowercase first and the numbering after it (`Trip 1.jpg`): the name and the numbering are one step where they stand, steps apart from each other are
+"दिन" at the end` was rewritten by the Hindi pipeline, which drops quotes and translates what is in them, and was then said not to be understood: a request for a renaming that has a text in quotes is read as it
+  was said (any other request is read as the pipeline rewrites it, so that a quoted label does not keep a Hindi time from being read). "to "Trip" and number them then lowercase" was read as lowercase first and the numbering after it (`Trip 1.jpg`): the name and the numbering are one step where they stand, steps apart from each other are
   not taken, and a "then" or an "and" after a comma is read as the one that it is.
 - **Undoing a sorting or a renaming is for the change that moved something, is kept 30 days, and can be finished.** A change whose every file the disk refused no longer stands in front of the one
   before it (the undo asked about 0 files, and the earlier sorting could not be reached). A record older than 30 days is no longer offered for undo, and is deleted when Beekeeper starts and every six hours

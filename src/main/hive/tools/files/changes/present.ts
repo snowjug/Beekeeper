@@ -5,6 +5,7 @@
 import type { Card, CardAction, TextCard } from '@shared/cards';
 import { RULES_GROUP_TITLE } from '@shared/hive/tools/downloadRules';
 import type { RenameStep } from '@shared/hive/tools/fileRename';
+import { WAITING_PREFIX } from '@shared/hive/tools/waitingName';
 import { statusCard } from '../../../../commands/lib/status';
 import type { RunContext } from '../../../../commands/types';
 import { codeSpan, shownText } from '../present';
@@ -482,6 +483,11 @@ const DONE_WORDS: Readonly<Record<PlanKind, DoneWords>> = {
   },
 };
 
+/** Files that a rename of the letters left in their folder under the name that they wait under (`waitingPathOf`): neither at their old name nor at their new one. */
+function underTheName(count: number): string {
+  return `${plural(count, 'file')} ${count === 1 ? 'is' : 'are'} left in ${count === 1 ? 'its' : 'their'} folder under a temporary name that begins with ${WAITING_PREFIX}`;
+}
+
 /** What was done, or why nothing was. */
 export function appliedCard(
   ctx: RunContext,
@@ -540,6 +546,7 @@ export function appliedCard(
     }
   }
   const { moved, skipped, failed, stoppedBy, undoable } = outcome;
+  const stranded = outcome.stranded ?? 0;
   const stopped =
     stoppedBy === null
       ? ''
@@ -548,17 +555,20 @@ export function appliedCard(
         : `Changes were turned off, so I stopped after ${String(moved)} of ${String(total)}.`;
   const rest = [
     skipped > 0 && stoppedBy === null ? words.stayed(skipped) : '',
-    failed > 0 ? words.couldNot(failed) : '',
+    failed - stranded > 0 ? words.couldNot(failed - stranded) : '',
+    stranded > 0
+      ? `${underTheName(stranded)}: ${undoable ? `say "undo" to put ${stranded === 1 ? 'its old name' : 'their old names'} back` : `rename ${stranded === 1 ? 'it' : 'them'} back by hand (the ending of the name is kept)`}.`
+      : '',
   ];
   const detail = [moved > 0 ? (undoable ? words.undoHint : words.noUndo) : '', ...rest, stopped]
     .filter((part) => part !== '')
     .join(' ');
   return statusCard(ctx, {
-    tone: moved === 0 || !undoable ? 'warning' : 'success',
+    tone: moved === 0 || !undoable || stranded > 0 ? 'warning' : 'success',
     icon: 'check',
     title: moved === 0 ? words.noFile : words.done(moved),
     ...(detail === '' ? {} : { detail }),
-    ...(moved > 0 && undoable ? { actions: [UNDO[kind]] } : {}),
+    ...((moved > 0 || stranded > 0) && undoable ? { actions: [UNDO[kind]] } : {}),
   });
 }
 
@@ -614,9 +624,14 @@ export function undoneCard(ctx: RunContext, outcome: UndoOutcome): Card {
     }
   }
   const { restored, left, stoppedBy } = outcome;
+  const stranded = outcome.stranded ?? 0;
+  const stayed = left - stranded;
   const detail = [
-    left > 0
-      ? `${plural(left, 'file')} stayed where ${left === 1 ? 'it is' : 'they are'}: changed since, not there any more, or the old place is taken.`
+    stayed > 0
+      ? `${plural(stayed, 'file')} stayed where ${stayed === 1 ? 'it is' : 'they are'}: changed since, not there any more, or the old place is taken.`
+      : '',
+    stranded > 0
+      ? `${underTheName(stranded)}: say "undo" again to put ${stranded === 1 ? 'it' : 'them'} back.`
       : '',
     stoppedBy === null ? '' : 'I stopped early: say "undo" again to put back the rest.',
   ]

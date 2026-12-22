@@ -103,6 +103,11 @@ export interface CommandModule<S = unknown> {
   readonly examples: readonly string[];
   /** Tie-breaker when two commands score the same (higher wins). Default 0. */
   readonly priority?: number;
+  /**
+   * The command takes text that is in quotes letter for letter (a name for files, say). A request that has some, and that the Hindi rewriting changes (which drops the quotes and translates what is
+   * in them), is read as it was said when this command matches it, and as it was rewritten when any other does.
+   */
+  readonly readsQuotedText?: true;
   /** Pure function: decide whether the input is for this command and extract slots. */
   match(input: NormalizedInput, ctx: ParseContext): CommandMatch<S> | null;
   run(slots: S, ctx: RunContext): Promise<CommandResult> | CommandResult;

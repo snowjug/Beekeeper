@@ -114,6 +114,12 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   const copy = (value: UndoBatch): UndoBatch => structuredClone(value);
   /** Whether what was forgotten is not on the disk yet, because the write failed: the next call writes it, though there is nothing more to forget. */
   let unsaved = false;
+  /**
+   * The changes that this program began and that have not said what they came to: each is a change under way, whose moves are all `planned` until the disk says otherwise, and which is kept
+   * whatever it comes to (a cut-off change is a record to put back from). It does not count against the most that is kept until it is done: a try at a locked file begins as a change that
+   * may have moved everything, and must not push the last real change out of the places that it has before it is known to have moved nothing.
+   */
+  const underWay = new Set<string>();
 
   /**
    * What is worth keeping of a record: nothing that is older than it is kept, the last twenty changes that have something to take back, and the last twenty that have none (a change that moved
@@ -122,9 +128,11 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   const keeping = (entries: readonly UndoBatch[]): UndoBatch[] => {
     const limit = deps.now() - KEEP_MS;
     const fresh = entries.filter((entry) => entry.at >= limit);
+    const settled = fresh.filter((entry) => !underWay.has(entry.id));
     const keep = new Set([
-      ...fresh.filter(undoable).slice(-MAX_BATCHES),
-      ...fresh.filter((entry) => !undoable(entry)).slice(-MAX_BATCHES),
+      ...fresh.filter((entry) => underWay.has(entry.id)),
+      ...settled.filter(undoable).slice(-MAX_BATCHES),
+      ...settled.filter((entry) => !undoable(entry)).slice(-MAX_BATCHES),
     ]);
     return fresh.filter((entry) => keep.has(entry));
   };
@@ -138,6 +146,8 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
       inMemory.set(value.id, copy(value));
       return true;
     }
+    // A change that says that it is done is counted from here on (before it is written, so that what it comes to is what is made room for).
+    if (value.state !== 'applying') underWay.delete(value.id);
     try {
       deps.storage.update((file) => {
         const at = file.batches.findIndex((entry) => entry.id === value.id);
@@ -161,7 +171,21 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
       // A change that was admitted in a private session that has ended since, and was only now begun, is no record of any session that there is: it is not begun, and nothing of it is kept.
       if (origin.private && origin.ended !== ended) return false;
       if (origin.private || deps.isPrivate()) privateIds.add(value.id);
-      return write(value);
+      else underWay.add(value.id);
+      const written = await write(value);
+      if (!written) {
+        // Nothing is moved for a change that could not be begun: it is not under way, and what the store holds of it in memory is taken out of it, so that no later write puts it on the disk
+        // as a change to put back, and "undo" does not offer it.
+        underWay.delete(value.id);
+        try {
+          deps.storage.update((file) => {
+            file.batches = file.batches.filter((entry) => entry.id !== value.id);
+          });
+        } catch {
+          // The store cannot be written at all, so that there is nothing in it to take out.
+        }
+      }
+      return written;
     },
 
     save: write,
