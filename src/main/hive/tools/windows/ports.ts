@@ -71,6 +71,8 @@ export interface WindowPlacerPort {
   unmark(window: WindowKey): void;
   /** Whether the window of a key is there and is the one that it names (its process, and its mark when it has one). Never throws. */
   isThere(window: WindowKey): boolean;
+  /** The caption of the window of a key as it is now, and whether it was cut; null when it cannot be told (the window is gone or another one, or has no caption that can be read). Never throws. */
+  titleOf(window: WindowKey): { title: string; titleCut: boolean } | null;
   /**
    * Puts a window where `target` says and says how it stands after. A window that is minimized or maximized is restored first when it is given a place. Nothing is asked of Windows
    * after the signal is aborted. `mayChange`, when it is given, is asked right before each call that changes the window, after any wait that came before it, and no such call is made once it says no. Never rejects.

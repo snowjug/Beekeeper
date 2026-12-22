@@ -1558,17 +1558,17 @@ Beekeeper opens, and only Windows shows how it looks, how large it is and what i
 3. Press Enter: nothing is kept (Settings > Workflows lists none). Do it again and press Esc: nothing is kept. Again, and close the window by its box: nothing is kept. In all three the card says nothing.
 4. Again, and press **Save workflow**: the card says that it was kept (and has no button any more), and Settings > Workflows lists it, with its name, `2 steps`, `kept from a task` and how long ago. Ask for the
    same task again and keep it: the card says that it was kept, and the list still has one workflow, not two.
-5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then read what is on my screen`: a step that works the screen is not one): the window says that `1 step of the task cannot be in a
+5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then list my notes`: listing the notes is not one of the tools of a workflow): the window says that `1 step of the task cannot be in a
 workflow, and was left out.`
-6. Turn the switch off while the window is open (from the Settings window, which the window of Windows blocks: use `stop` by voice, or the tray, instead, and write down which of them closes it): the window closes by itself
-   and nothing is kept.
+6. Leave the Settings window open on Workflows and press **Keep as a workflow** on the card of a task that is not kept yet: the window of Windows belongs to the bar, so Settings can still be used. Turn **Keep tasks as workflows, and run them** off there:
+   the window closes by itself and nothing is kept. Turn it on again, open the window once more and say `stop`: it closes and nothing is kept.
 
 ### LE-03: Running a workflow, and what a long one looks like
 
 1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
    that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
-2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. If Guardian asks for a step (a volume change under **ask for risky steps**), the question
-   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
+2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. With Guardian at **Ask for risky steps** (Settings > Guardian) no further question is
+   asked for the volume, which is a low risk; set **Ask every time** and run it again: Guardian asks before each step that changes something, with its usual question. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
    the bar comes up with the task, **Pause** and **Cancel**, does not listen, and stays when you click elsewhere; Esc still closes it and stops the run.
 3. While the window is open, ask the bar for another task, and press **Keep as a workflow** on a card: the bar says that a window is open already, and no second window opens. Say `stop`: the window closes by itself and
    nothing runs.
@@ -1927,6 +1927,19 @@ can be shown pictures. Nothing here can be run without Windows and the screen en
 3. While the bee looks, move the mouse: the task is held and says that you took over, and goes on only when you press Resume.
 4. With **Let tasks use the screen** off, or with only a model that cannot be shown pictures, ask again: no Vision Bee is handed the part.
 
+### AG-17: Plug-ins of agent tools
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Unit tests cover the manifest, the pins, the question and the request with fakes; the window of Windows and the
+request on the internet are what only a person sees.
+
+1. **Let tasks use plug-ins** is off. Switch it on: a **Plug-ins folder** row appears. Press **Open folder**: File Explorer opens it. Make a folder `weather` in it with the `plugin.json` of
+   [docs/PLUGINS.md](PLUGINS.md), its host changed to a real public API that you may ask (`api.open-meteo.com` with a fixed address is enough), and press **Look again**: it says "Not approved yet".
+2. Press **Approve…**: a window of Windows opens over Settings with the whole manifest, page after page, each line of the file marked with `|`; Cancel is the default button and Esc cancels. Cancel: nothing changes.
+   Press **Approve…** again and go on to **Approve**: it says "Approved".
+3. Ask the bar `use the weather plug-in for London`: the question shows the whole address; say no once (nothing is sent), then yes: the answer is shown, and the card says it came from the site.
+4. Change one letter of the description in `plugin.json`, press **Look again**: "Changed since you approved it"; asking again says that there is no such tool. Approve it again.
+5. Ask again, and while the question waits press **Remove approval**: the request is not sent. Switch **Let tasks use plug-ins** off: a task has no plug-in tool.
+
 ## HiveDoctor
 
 The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its
@@ -1936,6 +1949,16 @@ Processes tab sorted by Memory) to compare its figures with what Beekeeper says.
 force, and checks that a window of a process that began at another moment is left alone; what only a person can look at is below. A complaint or a question about the PC (`my computer
 is slow`, `why is my pc so slow`, `what is using all my memory`) is no order, so the planner would not take it; while the doctor is on it is taken as a task all the same, and the card of
 the task appears. With the doctor off it is answered in words, as before.
+
+### DO-02: CPU, memory, GPU and disk analysis
+
+`npm run verify:windows` runs the helper of the drives and the graphics processor: the drive of Windows is measured, and the graphics processor is measured or said to be one that could not be (a virtual PC has
+none of its counters). The processors, memory and drive room are checked with DO-06. On a PC with a graphics card:
+
+Set-up: Settings > Doctor on.
+
+1. Start a game, a video or a 3D demo that keeps the graphics processor busy, then ask `my pc is slow`: when Task Manager > Performance shows the GPU at 90% or more, the answer notes it and names the program.
+2. Copy a very large folder (or run a full virus scan) and ask again while the drive is at 100% in Task Manager: a note says which drive was busy. Stop it and ask again: nothing is said of the drive.
 
 ### DO-06: Identify resource-intensive applications
 
@@ -2363,8 +2386,10 @@ computer is slow, find out why`) and no other bee has `explain_error`: only the 
 
 ### DO-15: Generate detailed diagnostic reports
 
-Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script, nothing of it in `npm run verify:windows`), from what the checks of
-the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents, and how it treats a junction there, have not been tried on Windows.**
+`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction. The rest needs the app:
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script), from what the checks of
+the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents has not been tried on Windows.**
 
 1. Ask `my pc is slow, check it and save a diagnostic report`. Guardian asks to look at the PC, then "Save a diagnostic report in your Documents folder" with the name `Documents\Beekeeper\Reports\Beekeeper report
 <date> <time>.md` and no path of your account. Allow: the answer says where it was saved. Open it in Notepad: a heading, when it was made, that it is a record and no proof, the check with its findings and its Evidence
@@ -2392,6 +2417,8 @@ Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no
 5. Turn the doctor off: the Health now group is gone.
 
 ### DO-16: What the doctor remembers
+
+`npm run verify:windows` writes a kind of problem and a fix that helped, sealed, into a folder of its own, reads them back and forgets them (the key is not sealed by Windows there). The rest needs the app:
 
 Set-up: Settings > Doctor on and **Remember what the doctor finds** on. A problem that a check finds with a warning or worse is what is noted; to make one, fill a test drive until less than 10% is free, or start enough
 programs to use most of the memory.

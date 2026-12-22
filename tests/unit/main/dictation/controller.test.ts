@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { DictationStart, DictationStatus, TranscribeResult } from '@shared/ipc/types';
 import { applySettingsPatch, DEFAULT_SETTINGS, type SettingsPatch } from '@shared/settings';
-import { DictationController, resolveLanguage } from '@main/dictation/controller';
+import { DEFAULT_TIMINGS, DictationController, resolveLanguage } from '@main/dictation/controller';
 import { MESSAGES } from '@main/dictation/messages';
 import type { DictationPill, Win32Services } from '@main/dictation/types';
 import type { WindowRef } from '@main/system/foreground';
-import type { InjectOutcome } from '@main/system/inputInjector';
+import { createInputInjector, type InjectOutcome } from '@main/system/inputInjector';
 import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const NOTEPAD: WindowRef = { handle: 100, pid: 2000 };
@@ -47,6 +47,9 @@ function setup(options: Options = {}) {
   const switchMicrophoneOff = (): void => {
     settings = applySettingsPatch(settings, { voice: { microphoneAllowed: false } });
   };
+  const switchMicrophoneOn = (): void => {
+    settings = applySettingsPatch(settings, { voice: { microphoneAllowed: true } });
+  };
 
   const order: string[] = [];
   const statuses: DictationStatus[] = [];
@@ -79,7 +82,10 @@ function setup(options: Options = {}) {
     (_text: string, _options?: { shouldContinue?: () => boolean }): Promise<InjectOutcome> =>
       Promise.resolve(options.typeOutcome ?? OK),
   );
-  const pasteText = vi.fn((_text: string): Promise<InjectOutcome> => Promise.resolve(OK));
+  const pasteText = vi.fn(
+    (_text: string, _options?: { shouldContinue?: () => boolean }): Promise<InjectOutcome> =>
+      Promise.resolve(OK),
+  );
   const blocksInput = vi.fn(() => elevated);
   const services: Win32Services | null =
     options.services === undefined
@@ -141,6 +147,7 @@ function setup(options: Options = {}) {
     services,
     settings,
     switchMicrophoneOff,
+    switchMicrophoneOn,
     order,
     statuses,
     starts,
@@ -434,7 +441,15 @@ describe('finishing a dictation', () => {
     const harness = setup({ patch: { dictation: { method: 'paste' } } });
     await startListening(harness);
     await harness.controller.submit(speech());
-    expect(harness.pasteText).toHaveBeenCalledWith('Hello, world');
+    expect(harness.pasteText).toHaveBeenCalledWith(
+      'Hello, world',
+      // Nothing is pasted once the focus moves or the microphone is switched off.
+      expect.objectContaining({}),
+    );
+    const mayContinue = harness.pasteText.mock.calls[0]?.[1]?.shouldContinue;
+    expect(mayContinue?.()).toBe(true);
+    harness.setForeground({ handle: 5, pid: 1 });
+    expect(mayContinue?.()).toBe(false);
     expect(harness.typeText).not.toHaveBeenCalled();
   });
 
@@ -582,12 +597,150 @@ describe('cancelling', () => {
     const mayContinue = typing.typeText.mock.calls[0]?.[1]?.shouldContinue;
     expect(mayContinue?.()).toBe(true);
     typing.switchMicrophoneOff();
+    // The switch is enough: the guard reads it, also before the controller is told.
+    expect(mayContinue?.()).toBe(false);
     typing.controller.cancel('mic-off');
+    expect(mayContinue?.()).toBe(false);
+    // Switched on again at once: what was stopped stays stopped.
+    typing.switchMicrophoneOn();
     expect(mayContinue?.()).toBe(false);
     finish({ status: 'failed', reason: 'interrupted', typed: 3 });
     await submitted;
     expect(typing.writeText).not.toHaveBeenCalled();
   });
+
+  it('types no more of what is under way when the program ends', async () => {
+    const harness = setup();
+    harness.typeText.mockReturnValue(new Promise<InjectOutcome>(() => undefined));
+    await startListening(harness);
+    void harness.controller.submit(speech());
+    await settle();
+    const mayContinue = harness.typeText.mock.calls[0]?.[1]?.shouldContinue;
+    expect(mayContinue?.()).toBe(true);
+    harness.controller.dispose();
+    expect(mayContinue?.()).toBe(false);
+  });
+
+  // c-docs 124849 F1: a paste waits for the clipboard before Ctrl+V: a microphone switched off in that wait still pasted.
+  it.each([
+    ['its place in the clipboard is being saved', 'snapshot'],
+    ['the text is being put on the clipboard', 'write'],
+  ])(
+    'pastes nothing once the microphone is switched off while %s, and leaves the clipboard as it was',
+    async (_what, waits) => {
+      let release: () => void = () => undefined;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let clipboard = 'what the user copied';
+      const written: string[] = [];
+      const pasted = vi.fn((count: number) => count);
+      const injector = createInputInjector({
+        win32: { sendInput: pasted, getAsyncKeyState: () => 0 },
+        clipboard: {
+          readText: () => Promise.resolve(clipboard),
+          writeText: async (text) => {
+            written.push(text);
+            clipboard = text;
+            if (waits === 'write') await held;
+          },
+          snapshot: async () => {
+            if (waits === 'snapshot') await held;
+            return clipboard;
+          },
+          restore: (snapshot) => {
+            clipboard = String(snapshot);
+            return Promise.resolve();
+          },
+        },
+      });
+      const harness = setup({
+        patch: { dictation: { method: 'paste' } },
+        services: {
+          foreground: {
+            current: () => NOTEPAD,
+            caretRect: () => null,
+            windowRect: () => null,
+            blocksInput: () => false,
+          },
+          injector,
+        },
+      });
+      await startListening(harness);
+      const submitted = harness.controller.submit(speech());
+      await settle();
+      harness.switchMicrophoneOff();
+      harness.controller.cancel('mic-off');
+      release();
+
+      await expect(submitted).resolves.toEqual({ ok: false, message: 'Cancelled.' });
+      expect(pasted).not.toHaveBeenCalled();
+      expect(clipboard).toBe('what the user copied');
+      // While the clipboard was being saved, the text had not been put there yet, and it is not put there after.
+      expect(written).toHaveLength(waits === 'snapshot' ? 0 : 1);
+      injector.dispose();
+    },
+  );
+
+  // c-adv 132639 F1, c-cor 134014 F1: the watchdog gave up on a dictation whose injector was still waiting; the switch of the microphone no longer reached it, and it typed or pasted when it came back.
+  it.each(['type', 'paste'] as const)(
+    'types no more of a dictation that took too long, however late the %s comes back, and whether or not the microphone was switched off then',
+    async (method) => {
+      for (const switchedOff of [false, true]) {
+        let release: () => void = () => undefined;
+        const held = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const sent = vi.fn((count: number) => count);
+        const written: string[] = [];
+        const injector = createInputInjector({
+          win32: { sendInput: sent, getAsyncKeyState: () => 0 },
+          clipboard: {
+            readText: () => Promise.resolve(''),
+            writeText: (text) => {
+              written.push(text);
+              return Promise.resolve();
+            },
+            snapshot: async () => {
+              await held;
+              return '';
+            },
+            restore: () => Promise.resolve(),
+          },
+          sleep: () => held,
+        });
+        const harness = setup({
+          patch: { dictation: { method } },
+          transcript: 'a'.repeat(100),
+          services: {
+            foreground: {
+              current: () => NOTEPAD,
+              caretRect: () => null,
+              windowRect: () => null,
+              blocksInput: () => false,
+            },
+            injector,
+          },
+        });
+        await startListening(harness);
+        const submitted = harness.controller.submit(speech());
+        await vi.advanceTimersByTimeAsync(DEFAULT_TIMINGS.typeMs + 1);
+        expect(harness.controller.phase).toBe('idle');
+        const before = sent.mock.calls.length;
+        if (switchedOff) {
+          harness.switchMicrophoneOff();
+          harness.controller.cancel('mic-off');
+        }
+
+        release();
+        await submitted;
+
+        expect(sent.mock.calls.length, `switched off: ${String(switchedOff)}`).toBe(before);
+        expect(written).toEqual([]);
+        injector.dispose();
+      }
+    },
+  );
 
   it('cannot cancel what is already being typed', async () => {
     const harness = setup();

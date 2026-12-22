@@ -39,17 +39,34 @@ export function documentKind(name: string): DocumentKind | null {
 }
 
 export type Extracted =
-  { ok: true; text: string } | { ok: false; why: 'binary' | 'unreadable' | 'empty' };
+  | { ok: true; text: string; /** Words of the document were left out. */ cut?: true }
+  | { ok: false; why: 'binary' | 'unreadable' | 'empty' };
 
 /** The most that one part of a ZIP may be once it is inflated: a part larger than this is a bomb, or a document larger than is summarized. */
 export const MAX_PART_BYTES = 8 * 1024 * 1024;
 /** The most of the slides of one presentation that are read. */
-const MAX_SLIDES = 500;
+export const MAX_SLIDES = 500;
 /** The most of the words of a web page that are taken: more than is ever given to a model. */
 const MAX_TEXT_CHARS = 200_000;
 
-/** Text of the bytes: the encoding by its mark, else UTF-8, else the code page of Western Windows. Null for what is not text (it has a zero in it). */
-function decode(bytes: Buffer): string | null {
+/** UTF-8 bytes without the start of a character that the end of what was read cut off. */
+function withoutPartialCharacter(bytes: Buffer): Buffer {
+  for (let back = 1; back <= 3 && back <= bytes.length; back += 1) {
+    const byte = bytes[bytes.length - back] ?? 0;
+    if (byte < 0x80) return bytes;
+    if (byte >= 0xc0) {
+      const length = byte >= 0xf0 ? 4 : byte >= 0xe0 ? 3 : 2;
+      return length > back ? bytes.subarray(0, bytes.length - back) : bytes;
+    }
+  }
+  return bytes;
+}
+
+/**
+ * Text of the bytes: the encoding by its mark, else UTF-8, else the code page of Western Windows. Null for what is not text (it has a zero in it). `cut` says that the bytes are only the first
+ * of the file, which may end inside a character.
+ */
+function decode(bytes: Buffer, cut: boolean): string | null {
   if (bytes[0] === 0xff && bytes[1] === 0xfe) return bytes.toString('utf16le', 2);
   if (bytes[0] === 0xfe && bytes[1] === 0xff) {
     const swapped = Buffer.from(bytes.subarray(2, bytes.length - ((bytes.length - 2) % 2)));
@@ -59,7 +76,9 @@ function decode(bytes: Buffer): string | null {
     bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? bytes.subarray(3) : bytes;
   if (body.includes(0)) return null;
   try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(body);
+    return new TextDecoder('utf-8', { fatal: true }).decode(
+      cut ? withoutPartialCharacter(body) : body,
+    );
   } catch {
     return new TextDecoder('windows-1252').decode(body);
   }
@@ -80,7 +99,9 @@ function unescape(text: string): string {
     if (name.startsWith('#')) {
       const code =
         name[1] === 'x' || name[1] === 'X' ? parseInt(name.slice(2), 16) : Number(name.slice(1));
-      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : whole;
+      return code > 0 && code <= 0x10ffff && (code < 0xd800 || code > 0xdfff)
+        ? String.fromCodePoint(code)
+        : whole;
     }
     return NAMED[name.toLowerCase()] ?? whole;
   });
@@ -89,14 +110,25 @@ function unescape(text: string): string {
 /** What is taken out of an OpenDocument's text before its markup: what was deleted while changes were tracked, and the comments. */
 const NOT_TEXT = ['text:tracked-changes', 'office:annotation'] as const;
 
-/** The XML without the whole of each element of a name (they do not hold one another), in one pass. */
+/** The XML without the whole of each element of exactly this name (they do not hold one another), an empty one as its tag alone, in one pass. */
 function without(xml: string, name: string): string {
   let out = '';
   let at = 0;
   while (at < xml.length) {
     const open = xml.indexOf(`<${name}`, at);
     if (open === -1) break;
+    // Another element whose name begins with this one (an annotation's end mark) is not one of it.
+    if (!/[\s/>]/.test(xml[open + name.length + 1] ?? '')) {
+      out += xml.slice(at, open + 1);
+      at = open + 1;
+      continue;
+    }
     out += xml.slice(at, open);
+    const end = xml.indexOf('>', open);
+    if (end !== -1 && xml[end - 1] === '/') {
+      at = end + 1;
+      continue;
+    }
     const close = xml.indexOf(`</${name}>`, open);
     at = close === -1 ? xml.length : close + name.length + 3;
   }
@@ -125,37 +157,79 @@ function part(bytes: Buffer, entries: readonly ZipEntry[], name: string): string
   return content === null ? null : content.toString('utf8');
 }
 
-function zipText(kind: 'word' | 'slides' | 'open-document', bytes: Buffer): string | null {
+const SLIDE = /^ppt\/slides\/slide(\d{1,6})\.xml$/;
+
+/** The parts of the slides in the order of the presentation, as its list of slides and their relationships say, or null when they do not say it. */
+function slideOrder(bytes: Buffer, entries: readonly ZipEntry[]): string[] | null {
+  const presentation = part(bytes, entries, 'ppt/presentation.xml');
+  const relations = part(bytes, entries, 'ppt/_rels/presentation.xml.rels');
+  if (presentation === null || relations === null) return null;
+  const targets = new Map<string, string>();
+  for (const [tag] of relations.matchAll(/<Relationship\b[^<>]*>/g)) {
+    const id = /\sId="([^"]*)"/.exec(tag)?.[1];
+    const target = /\sTarget="([^"]*)"/.exec(tag)?.[1];
+    if (id !== undefined && target !== undefined) {
+      targets.set(id, target.startsWith('/') ? target.slice(1) : `ppt/${target}`);
+    }
+  }
+  const listed = [
+    ...presentation.matchAll(/<(?:[\w.-]+:)?sldId\b[^<>]*?\s[\w.-]+:id="([^"<>]*)"/g),
+  ].map((match) => targets.get(match[1] ?? ''));
+  const parts = listed.filter((name): name is string => name?.startsWith('ppt/slides/') === true);
+  return parts.length === 0 ? null : parts;
+}
+
+/** The slides, numbered by their place in the presentation, or by the number of their part when it does not say their order. */
+function slidesText(bytes: Buffer, entries: readonly ZipEntry[]): ZipText | null {
+  const order = slideOrder(bytes, entries);
+  const slides =
+    order === null
+      ? entries
+          .map((entry) => SLIDE.exec(entry.name))
+          .filter((match): match is RegExpExecArray => match !== null)
+          .map((match): [string, number] => [match[0], Number(match[1])])
+          .sort((a, b) => a[1] - b[1])
+      : order.map((name, index): [string, number] => [name, index + 1]);
+  const texts: string[] = [];
+  let taken = 0;
+  let cut = slides.length > MAX_SLIDES;
+  for (const [name, number] of slides.slice(0, MAX_SLIDES)) {
+    const xml = part(bytes, entries, name);
+    if (xml === null) return null;
+    // What all the slides take is bounded as one part is.
+    taken += xml.length;
+    if (taken > MAX_PART_BYTES) {
+      cut = true;
+      break;
+    }
+    texts.push(`Slide ${String(number)}:\n${runsText(xml, 'a')}`);
+  }
+  return { raw: texts.join('\n'), cut };
+}
+
+/** The words of a package and whether some of them were left out. */
+interface ZipText {
+  raw: string;
+  cut: boolean;
+}
+
+function zipText(kind: 'word' | 'slides' | 'open-document', bytes: Buffer): ZipText | null {
   const entries = zipEntries(bytes);
   if (entries === null) return null;
   if (kind === 'word') {
     const xml = part(bytes, entries, 'word/document.xml');
-    return xml === null ? null : runsText(xml, 'w');
+    return xml === null ? null : { raw: runsText(xml, 'w'), cut: false };
   }
-  if (kind === 'slides') {
-    const slides = entries
-      .map((entry) => /^ppt\/slides\/slide(\d{1,6})\.xml$/.exec(entry.name))
-      .filter((match): match is RegExpExecArray => match !== null)
-      .sort((a, b) => Number(a[1]) - Number(b[1]))
-      .slice(0, MAX_SLIDES);
-    const texts: string[] = [];
-    let taken = 0;
-    for (const [name, number] of slides) {
-      const xml = part(bytes, entries, name);
-      if (xml === null) return null;
-      // What all the slides take is bounded as one part is.
-      taken += xml.length;
-      if (taken > MAX_PART_BYTES) break;
-      texts.push(`Slide ${number ?? ''}:\n${runsText(xml, 'a')}`);
-    }
-    return texts.join('\n');
-  }
+  if (kind === 'slides') return slidesText(bytes, entries);
   const xml = part(bytes, entries, 'content.xml');
   if (xml === null) return null;
   const body = NOT_TEXT.reduce(without, xml);
-  return unescape(
-    body.replace(/<\/text:(?:p|h)>|<text:line-break\s*\/>/g, '\n').replace(/<[^<>]*>/g, ''),
-  );
+  return {
+    raw: unescape(
+      body.replace(/<\/text:(?:p|h)>|<text:line-break\s*\/>/g, '\n').replace(/<[^<>]*>/g, ''),
+    ),
+    cut: false,
+  };
 }
 
 /** Blank lines and spaces that say nothing, taken out. */
@@ -166,16 +240,21 @@ const tidy = (text: string): string =>
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
-export function extractText(kind: DocumentKind, bytes: Buffer): Extracted {
+/** `cut` says that the bytes are only the first of the file. */
+export function extractText(kind: DocumentKind, bytes: Buffer, cut = false): Extracted {
   let raw: string | null;
+  let left = false;
   if (kind === 'text' || kind === 'html') {
-    raw = decode(bytes);
+    raw = decode(bytes, cut);
     if (raw === null) return { ok: false, why: 'binary' };
     if (kind === 'html') raw = htmlToText(raw, { maxChars: MAX_TEXT_CHARS }).text;
   } else {
-    raw = zipText(kind, bytes);
-    if (raw === null) return { ok: false, why: 'unreadable' };
+    const taken = zipText(kind, bytes);
+    if (taken === null) return { ok: false, why: 'unreadable' };
+    raw = taken.raw;
+    left = taken.cut;
   }
   const text = tidy(raw);
-  return text === '' ? { ok: false, why: 'empty' } : { ok: true, text };
+  if (text === '') return { ok: false, why: 'empty' };
+  return left ? { ok: true, text, cut: true } : { ok: true, text };
 }

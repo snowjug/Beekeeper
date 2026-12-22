@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import {
@@ -92,6 +92,7 @@ import { createLiveSampler } from './doctor/live';
 import { createDoctorMonitor } from './doctor/monitor';
 import { createNoticeStore } from './doctor/noticeStore';
 import { createTrendStore } from './doctor/trendStore';
+import { pruneExpired } from './hive/doctor/recurrence';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
@@ -124,6 +125,7 @@ import { registerDeveloperHandlers } from './hive/developer/handlers';
 import { createProjectReader } from './hive/developer/project';
 import { createDeveloperTools } from './hive/developer/tools';
 import { createPluginFiles } from './hive/plugins/files';
+import { registerPluginHandlers } from './hive/plugins/handlers';
 import { createPluginStore, emptyPins, parsePinsFile, type PinsFile } from './hive/plugins/store';
 import { createPluginTools } from './hive/plugins/tools';
 import { createWindowReader } from './hive/ui/reader';
@@ -1057,9 +1059,13 @@ export function bootstrap(mainDir: string): AppContext {
     secret: safeStorage,
     enabled: () => doctorSwitches(settings.get().doctor).remember,
     isPrivate: () => privateSession.isOn(),
+    changed: () => windows.send('settings', 'doctor:memoryChanged', {}),
     logger,
   });
   privateSession.onChange(() => doctorHistory.modeChanged());
+  // What is older than it is kept is taken out of the file at the start and every few hours, also while the switch is off.
+  void pruneExpired(doctorHistory, Date.now());
+  setInterval(() => void pruneExpired(doctorHistory, Date.now()), 6 * 60 * 60_000).unref();
   // How busy this PC is over time (DO-11), off until "Keep a history of how busy this PC is" is on: ten-minute numbers only, sealed, and nothing of a private session. While it
   // is off, what was kept is removed, also what a run that ended early could not remove.
   const doctorTrends = createTrendStore({
@@ -1084,6 +1090,7 @@ export function bootstrap(mainDir: string): AppContext {
     selfName: basename(process.execPath, '.exe'),
     newId: randomUUID,
     documents: () => app.getPath('documents'),
+    drives: createLazyDrivePort(),
     privateNow: () => privateSession.isOn(),
     mayChange: () => !isGuideOnly(settings.get().guardian),
     history: doctorHistory,
@@ -1143,8 +1150,9 @@ export function bootstrap(mainDir: string): AppContext {
     parse: parsePinsFile,
     logger,
   });
+  const pluginsFolder = join(paths.userData, 'plugins');
   const pluginStore = createPluginStore({
-    files: createPluginFiles(join(paths.userData, 'plugins')),
+    files: createPluginFiles(pluginsFolder),
     pins: pluginPins,
     logger,
   });
@@ -1324,6 +1332,8 @@ export function bootstrap(mainDir: string): AppContext {
       disk: createNodeProjectDisk(createLazyFileFlagsPort()),
       protectedPaths: () => protectedRoots,
       isLocal: (path) => fileOps.isLocal(path),
+      // Where a path really is, without following a link to another PC.
+      resolve: (path) => fileOps.realpath(path),
       models: createSummaryModels({ chat }),
       isPrivate: () => privateSession.isOn(),
       nonce: () => randomBytes(8).toString('hex'),
@@ -1472,6 +1482,19 @@ export function bootstrap(mainDir: string): AppContext {
     reader: projectReader,
     settings,
     pickFolder: createFolderPicker(() => windows.get('settings')),
+    notSaved: NOT_SAVED,
+  });
+  registerPluginHandlers({
+    router,
+    store: pluginStore,
+    folder: pluginsFolder,
+    enabled: () => settings.get().ai.agentPlugins,
+    confirm: workflows.confirmInSettings,
+    saved: () => pluginPins.flush(),
+    openFolder: async () => {
+      await mkdir(pluginsFolder, { recursive: true });
+      return (await shell.openPath(pluginsFolder)) === '';
+    },
     notSaved: NOT_SAVED,
   });
   // The tray shows that a task is working the screen (GU-02), beside what the card of the task says, and has an item that stops it.
@@ -1632,6 +1655,13 @@ export function bootstrap(mainDir: string): AppContext {
     // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
     if (previous.doctor.internetChecks && !next.doctor.internetChecks)
       doctor.service.stopInternet();
+    // Never for what runs on this PC: what is under way stops, and what was read is let go, so that no model is given it (c-sec 105748 F1).
+    if (
+      previous.guardian.diagnosticsAccess !== 'deny' &&
+      next.guardian.diagnosticsAccess === 'deny'
+    ) {
+      doctor.service.revoke();
+    }
     // The notices or the history of the doctor turned, or the permission for what runs on this PC did: what is under way is worthless, and it begins again or stops.
     const trendsWere = doctorSwitches(previous.doctor).history;
     const trendsAre = doctorSwitches(next.doctor).history;
@@ -1743,6 +1773,13 @@ export function bootstrap(mainDir: string): AppContext {
     flush: flushStores,
     logger,
   });
+  const queenTasks = {
+    active: () => {
+      const status = queen?.manager.status() ?? null;
+      return status !== null && isTaskStatusActive(status);
+    },
+    idle: () => queen?.manager.idle() ?? Promise.resolve(),
+  };
   app.on('before-quit', (event) => {
     if (leaving) return;
     leaving = true;
@@ -1758,13 +1795,12 @@ export function bootstrap(mainDir: string): AppContext {
         engine: (quit) => holdQuitForEngine(screenEngine, quit, logger),
         stores: [
           conversationKeeper,
-          storeAtQuit(learned, {
-            active: () => {
-              const status = queen?.manager.status() ?? null;
-              return status !== null && isTaskStatusActive(status);
-            },
-            idle: () => queen?.manager.idle() ?? Promise.resolve(),
-          }),
+          storeAtQuit(learned, queenTasks),
+          // What the doctor remembers of a task is written when the task ends, which the stop above brings about.
+          storeAtQuit(
+            { busy: () => doctorHistory.busy, idle: () => doctorHistory.idle() },
+            queenTasks,
+          ),
         ],
         quit: () => app.quit(),
         logger,

@@ -78,6 +78,12 @@ export function pruned(history: DoctorHistory, now: number): DoctorHistory {
   };
 }
 
+/** Whether something in the history is older than it is kept. */
+export function hasExpired(history: DoctorHistory, now: number): boolean {
+  const first = firstDayWithin(now, HISTORY_LIMITS.keepDays);
+  return [...history.seen, ...history.helped].some((entry) => entry.day < first);
+}
+
 /** The history with these kinds of problem noted for today, or null when each was noted today already. */
 export function withSeen(
   history: DoctorHistory,
@@ -162,6 +168,8 @@ export const RULE_LABELS: Record<RuleId, string> = {
   'trend-memory': 'Memory often almost full',
   'trend-cpu': 'The processor often busy',
   'trend-disk': 'The drive of Windows filling up',
+  'disk-busy': 'A drive very busy',
+  'gpu-busy': 'The graphics processor very busy',
 };
 
 export interface RememberedProblem {

@@ -75,7 +75,7 @@ export interface SearchResults {
 export interface SearchPorts {
   notes: Pick<NotesService, 'list' | 'assertReadable'>;
   timers: Pick<TimersService, 'list' | 'assertReadable'>;
-  history: Pick<HistoryService, 'list'>;
+  history: Pick<HistoryService, 'list' | 'assertReadable'>;
   apps: AppSearch;
 }
 
@@ -95,7 +95,7 @@ export interface UniversalSearch {
 
 export interface UniversalSearchDeps {
   settings: () => Settings;
-  files: Pick<FileToolsService, 'search'>;
+  files: Pick<FileToolsService, 'search' | 'unavailable'>;
   workspaces?: Pick<Workspaces, 'list' | 'ready'>;
   clipboard?: Pick<ClipboardHistory, 'unavailable'>;
   timeoutMs?: number;
@@ -154,15 +154,18 @@ export function createUniversalSearch(deps: UniversalSearchDeps): UniversalSearc
         partial: false,
         skipped: [],
       };
-      const wanted = new Set(chosen());
+      const began = new Set(chosen());
       const skip = (source: SearchSource, why: SkipWhy): void => {
+        results.skipped = results.skipped.filter((skipped) => skipped.source !== source);
         results.skipped.push({ source, why });
       };
-      for (const source of SEARCH_SOURCES) if (!wanted.has(source)) skip(source, 'not-chosen');
-      if (words.length === 0) return results;
 
-      const look = async (source: SearchSource, run: () => void | Promise<void>): Promise<void> => {
-        if (!wanted.has(source)) return;
+      const look = async (
+        source: SearchSource,
+        from: ReadonlySet<SearchSource>,
+        run: () => void | Promise<void>,
+      ): Promise<void> => {
+        if (!from.has(source)) return;
         try {
           await run();
         } catch {
@@ -180,81 +183,109 @@ export function createUniversalSearch(deps: UniversalSearchDeps): UniversalSearc
         }
       };
 
-      await Promise.all([
-        look('files', async () => {
-          const late = AbortSignal.timeout(timeoutMs);
-          const asked: FileQuery = { words, kinds: [], extensions: [], include: 'both' };
-          try {
-            const attempt = await deps.files.search(
-              asked,
-              SEARCH_LIMIT,
-              AbortSignal.any([signal, late]),
-            );
+      // The places that take their time first: what they gave is shown only while they may still be looked at.
+      if (words.length > 0) {
+        await Promise.all([
+          look('files', began, async () => {
+            const late = AbortSignal.timeout(timeoutMs);
+            const asked: FileQuery = { words, kinds: [], extensions: [], include: 'both' };
+            const search = deps.files.search(asked, SEARCH_LIMIT, AbortSignal.any([signal, late]));
+            // A read of the disk that does not come back is not waited for past the time (a little more, for what an ended search gives).
+            const attempt = await within(search, timeoutMs + Math.ceil(timeoutMs / 10));
+            if (attempt === 'slow') return skip('files', 'slow');
             if (!attempt.ok) return skip('files', attempt.reason === 'denied' ? 'denied' : 'off');
-            results.files = attempt.value.found.slice(0, SEARCH_LIMIT);
-            results.partial = attempt.value.truncated || late.aborted;
-          } catch (error) {
-            if (!late.aborted) throw error;
-            skip('files', 'slow');
-          }
-        }),
-        look('notes', () => {
-          if (!readable('notes', ports.notes)) return;
-          results.notes = ports.notes
-            .list(undefined, MAX_NOTES_LOOKED)
-            .notes.filter((note) => holds(note.text, words))
-            .slice(0, SEARCH_LIMIT)
-            .map((note) => note.text);
-        }),
-        look('reminders', () => {
-          if (!readable('reminders', ports.timers)) return;
-          results.reminders = ports.timers
-            .list()
-            .filter((record) => holds(record.label, words))
-            .slice(0, SEARCH_LIMIT)
-            .map(({ label, endsAt }) => ({ label, endsAt }));
-        }),
-        look('history', () => {
-          const seen = new Set<string>();
-          for (const entry of ports.history.list(undefined, MAX_HISTORY_LOOKED)) {
-            if (results.history.length === SEARCH_LIMIT) break;
-            const command = entry.commandId ?? '';
-            const kept = HISTORY_OF[command];
-            if (NEVER_FROM_HISTORY.has(command) || (kept !== undefined && !wanted.has(kept))) {
-              continue;
+            const { found, searched, truncated } = attempt.value;
+            // No folder was looked in (none is there, or Windows keeps them out of sight): that is not "nothing found".
+            if (searched.length === 0 && found.length === 0) return skip('files', 'failed');
+            results.files = found.slice(0, SEARCH_LIMIT);
+            results.partial = truncated || late.aborted;
+          }),
+          look('apps', began, async () => {
+            const found = await within(
+              ports.apps.findApps(words.join(' '), SEARCH_LIMIT),
+              timeoutMs,
+            );
+            if (found === 'slow') return skip('apps', 'slow');
+            results.apps = found
+              .filter((match) => match.score >= APP_SCORE)
+              .slice(0, SEARCH_LIMIT)
+              .map((match) => match.app.name);
+          }),
+        ]);
+      }
+
+      // A switch or a permission taken back meanwhile: the rest is looked at as they are now, and what was taken back is dropped.
+      const still = new Set(chosen().filter((source) => began.has(source)));
+      const filesHeld = deps.files.unavailable();
+      if (still.has('files') && filesHeld !== null) {
+        still.delete('files');
+        skip('files', filesHeld === 'denied' ? 'denied' : 'off');
+      }
+      if (!still.has('files')) {
+        results.files = [];
+        results.partial = false;
+      }
+      if (!still.has('apps')) results.apps = [];
+      for (const source of SEARCH_SOURCES) {
+        if (!began.has(source)) skip(source, 'not-chosen');
+        else if (!still.has(source) && !results.skipped.some((s) => s.source === source)) {
+          skip(source, 'off');
+        }
+      }
+
+      if (words.length > 0) {
+        await Promise.all([
+          look('notes', still, () => {
+            if (!readable('notes', ports.notes)) return;
+            results.notes = ports.notes
+              .list(undefined, MAX_NOTES_LOOKED)
+              .notes.filter((note) => holds(note.text, words))
+              .slice(0, SEARCH_LIMIT)
+              .map((note) => note.text);
+          }),
+          look('reminders', still, () => {
+            if (!readable('reminders', ports.timers)) return;
+            results.reminders = ports.timers
+              .list()
+              .filter((record) => holds(record.label, words))
+              .slice(0, SEARCH_LIMIT)
+              .map(({ label, endsAt }) => ({ label, endsAt }));
+          }),
+          look('history', still, () => {
+            if (!readable('history', ports.history)) return;
+            const seen = new Set<string>();
+            for (const entry of ports.history.list(undefined, MAX_HISTORY_LOOKED)) {
+              if (results.history.length === SEARCH_LIMIT) break;
+              const command = entry.commandId ?? '';
+              const kept = HISTORY_OF[command];
+              if (NEVER_FROM_HISTORY.has(command) || (kept !== undefined && !still.has(kept))) {
+                continue;
+              }
+              const key = folded(entry.text).trim();
+              if (seen.has(key) || !holds(entry.text, words)) continue;
+              seen.add(key);
+              results.history.push(entry.text);
             }
-            const key = folded(entry.text).trim();
-            if (seen.has(key) || !holds(entry.text, words)) continue;
-            seen.add(key);
-            results.history.push(entry.text);
-          }
-        }),
-        look('apps', async () => {
-          const found = await within(ports.apps.findApps(words.join(' '), SEARCH_LIMIT), timeoutMs);
-          if (found === 'slow') return skip('apps', 'slow');
-          results.apps = found
-            .filter((match) => match.score >= APP_SCORE)
-            .slice(0, SEARCH_LIMIT)
-            .map((match) => match.app.name);
-        }),
-        look('workspaces', () => {
-          const { workspaces } = deps;
-          if (workspaces === undefined || !deps.settings().tools.workspaces) {
-            return skip('workspaces', 'off');
-          }
-          if (!workspaces.ready()) return skip('workspaces', 'locked');
-          results.workspaces = workspaces
-            .list()
-            .filter((workspace) => holds(workspace.name, words))
-            .slice(0, SEARCH_LIMIT)
-            .map((workspace) => workspace.name);
-        }),
-        look('clipboard', () => {
-          const why = deps.clipboard === undefined ? 'off' : deps.clipboard.unavailable();
-          if (why !== null) return skip('clipboard', why);
-          results.clipboard = true;
-        }),
-      ]);
+          }),
+          look('workspaces', still, () => {
+            const { workspaces } = deps;
+            if (workspaces === undefined || !deps.settings().tools.workspaces) {
+              return skip('workspaces', 'off');
+            }
+            if (!workspaces.ready()) return skip('workspaces', 'locked');
+            results.workspaces = workspaces
+              .list()
+              .filter((workspace) => holds(workspace.name, words))
+              .slice(0, SEARCH_LIMIT)
+              .map((workspace) => workspace.name);
+          }),
+          look('clipboard', still, () => {
+            const why = deps.clipboard === undefined ? 'off' : deps.clipboard.unavailable();
+            if (why !== null) return skip('clipboard', why);
+            results.clipboard = true;
+          }),
+        ]);
+      }
       results.skipped.sort(
         (a, b) => SEARCH_SOURCES.indexOf(a.source) - SEARCH_SOURCES.indexOf(b.source),
       );

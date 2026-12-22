@@ -48,6 +48,8 @@ export interface ProgramTarget {
   kind: 'programs';
   name: string;
   members: ReadonlyArray<{ readonly pid: number; readonly startedAt: number }>;
+  /** The program has more processes than one fix takes up: what is told after says so. */
+  more?: true;
 }
 
 /**

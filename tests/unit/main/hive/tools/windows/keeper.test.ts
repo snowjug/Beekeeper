@@ -3,6 +3,7 @@
  * decides which windows may be touched (the same rules as for arranging them), looks at the switch and at read-only mode again before each window, and never writes anything down to put back.
  */
 import { describe, expect, it } from 'vitest';
+import { isOffLimits } from '@shared/guardian/policy';
 import { pickablePrograms } from '@shared/hive/tools/focus/model';
 import { listed, SELF_PID, windowsWorld, type WindowsWorld } from './support';
 
@@ -641,5 +642,26 @@ describe('the marks on the windows that focus remembers', () => {
     await pending;
     await settle();
     expect(world.placer.marks.size).toBe(0);
+  });
+});
+
+describe('the keeper of a task, held to a rule for a title (c-adv 125109 F1)', () => {
+  it('leaves a window whose title came to be forbidden after it was listed', async () => {
+    const world = windowsWorld([listed('1', 'slack.exe', undefined, { title: 'Slack - lunch' })], {
+      hideMinimized: true,
+    });
+    const rules = [{ app: 'slack', title: 'payroll', access: 'never' as const }];
+    const keeper = world.arranger.keeper(
+      ['slack'],
+      (window) => !isOffLimits({ appRules: rules }, window),
+    );
+    const read = world.placer.read.bind(world.placer);
+    world.placer.read = async (key) => {
+      const standing = await read(key);
+      world.placer.titleSource = () => ({ title: 'Slack - payroll' });
+      return standing;
+    };
+    expect(await keeper.tick(world.signal)).toMatchObject({ ok: true, minimized: 0 });
+    expect(world.placer.placed).toEqual([]);
   });
 });

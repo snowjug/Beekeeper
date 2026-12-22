@@ -141,7 +141,8 @@ export type SnapshotOutcome =
 /** A window as the rules for apps of Guardian are asked about it. */
 export interface RuledWindow {
   app: string;
-  title: string;
+  /** Undefined when the caption cannot be read: a rule for a title then holds. */
+  title: string | undefined;
   titleCut?: boolean | undefined;
 }
 
@@ -399,6 +400,17 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     batches = kept;
   };
 
+  /** Whether the rules that a request carries keep it from this window as it is titled now, right before it is changed: a title can change after the window was listed (a tab of a browser), and one that cannot be read is not known. */
+  const keptNow = (
+    mayTouch: MayTouch | undefined,
+    key: WindowKey,
+    app: string | null | undefined,
+  ): boolean => {
+    if (mayTouch === undefined || app === null || app === undefined) return false;
+    const caption = deps.placer.titleOf(key);
+    return !mayTouch({ app, title: caption?.title, titleCut: caption?.titleCut });
+  };
+
   /** The standing of a window, or null when it is gone. */
   async function standingOf(window: ProbedWindow): Promise<Standing | null> {
     return deps.placer.read({ id: window.id, pid: window.pid });
@@ -567,9 +579,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         results.push({ app, result: 'stopped' });
         continue;
       }
-      // And the rules for apps, which may have changed while the windows before this one were moved, and which the placer asks again after every wait of its own.
-      const shown = probed.get(move.window.id);
-      const mayChange = (): boolean => !keptFrom(mayTouch, shown);
+      // And the rules for apps, which may have changed while the windows before this one were moved, and the title of the window with them; the placer asks again after every wait of its own.
+      const mayChange = (): boolean => !keptNow(mayTouch, key, probed.get(move.window.id)?.app);
       if (!mayChange()) {
         results.push({ app, result: 'blocked' });
         continue;
@@ -773,8 +784,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
           // The last word before Windows is asked to change a window: the switch, read-only mode and a stop are looked at again.
           const stopped = refusal() ?? (signal.aborted ? 'stopped' : null);
           if (stopped !== null) return { ok: false, reason: stopped };
-          // And the rules for apps, which may have changed while the windows before this one were minimized.
-          const mayChange = (): boolean => !keptFrom(mayTouch, window);
+          // And the rules for apps, which may have changed while the windows before this one were minimized, and the title of the window with them.
+          const mayChange = (): boolean => !keptNow(mayTouch, key, window.app);
           if (!mayChange()) continue;
           tried += 1;
           // Quietly: what focus does on its own takes the keys from nobody.

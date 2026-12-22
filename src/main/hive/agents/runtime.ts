@@ -469,11 +469,15 @@ export class AgentRuntime {
     // The Memory Bee is given the memories and nothing else: with none that match, there is nothing for it to say, and no model is asked.
     if (role.id === 'memory' && (await memoryOf(run.memory, this.deps.logger)) === undefined) {
       if (signal.aborted) return stopped(role.name);
-      return outcome(
-        'done',
-        `${role.name}: nothing to say`,
-        'Nothing that Beekeeper remembers matches this request, so the Memory Bee had nothing to say.',
-      );
+      return {
+        ...outcome(
+          'done',
+          `${role.name}: nothing to say`,
+          'Nothing that Beekeeper remembers matches this request, so the Memory Bee had nothing to say.',
+        ),
+        // Fixed words: nothing of it expires, so it does not make what a sibling cleared expire again (c-cor 094732 F4).
+        accounted: true as const,
+      };
     }
     return {
       role,

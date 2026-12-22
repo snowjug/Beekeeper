@@ -4,7 +4,7 @@
  * not touch. Nothing here reads the PC, asks a model or changes anything.
  */
 import type { EvidenceBook } from '@shared/hive/doctor/evidence';
-import type { ProposalDraft } from '@shared/hive/doctor/fixes';
+import type { ProgramTarget, ProposalDraft } from '@shared/hive/doctor/fixes';
 import type { Finding, Severity } from '@shared/hive/doctor/findings';
 import {
   MAX_MEMBERS,
@@ -62,22 +62,12 @@ function ranked(
 const processes = (count: number): string =>
   `${count.toString()} ${count === 1 ? 'process' : 'processes'}`;
 
-/** Records a program, under an id that is its own. */
-export function citeProgram(book: EvidenceBook, use: ProgramUse, at: number): string {
-  const memory = finite(use.workingSetBytes)
-    ? formatBytes(use.workingSetBytes)
-    : 'memory not known';
-  const processor = finite(use.cpuPercent)
-    ? `, ${formatPercent(use.cpuPercent)} of the processors`
-    : '';
-  const record = {
-    kind: 'program' as const,
-    label: use.name,
-    value: `${memory} in ${processes(use.count)}${processor}`,
-    at,
-  };
-  const base = `prog.${slug(use.name)}`;
-  // Two names can be made the same id (a space and a dash): the second one gets a number.
+/** Records under the id `base`, or with a number after it when another record holds that: two names can be made the same id (a space and a dash). */
+export function citeUnder(
+  book: EvidenceBook,
+  base: string,
+  record: Omit<Parameters<EvidenceBook['cite']>[0], 'id'>,
+): string {
   for (let attempt = 1; ; attempt += 1) {
     const id = attempt === 1 ? base : `${base}-${attempt.toString()}`;
     const known = book.get(id);
@@ -86,6 +76,38 @@ export function citeProgram(book: EvidenceBook, use: ProgramUse, at: number): st
     }
   }
 }
+
+/** Records a program, under an id that is its own. */
+export function citeProgram(book: EvidenceBook, use: ProgramUse, at: number): string {
+  const memory = finite(use.workingSetBytes)
+    ? formatBytes(use.workingSetBytes)
+    : 'memory not known';
+  const processor = finite(use.cpuPercent)
+    ? `, ${formatPercent(use.cpuPercent)} of the processors`
+    : '';
+  return citeUnder(book, `prog.${slug(use.name)}`, {
+    kind: 'program',
+    label: use.name,
+    value: `${memory} in ${processes(use.count)}${processor}`,
+    at,
+  });
+}
+
+/** Said of a program with more processes than one fix takes up (c-cor 155537 F3). */
+const tooMany = (use: ProgramUse): string[] =>
+  use.membersCut
+    ? [`It has more processes than one fix takes up (${MAX_MEMBERS.toString()}), so some may stay.`]
+    : [];
+
+const targetOf = (
+  use: ProgramUse,
+  members: Array<{ pid: number; startedAt: number }>,
+): ProgramTarget => ({
+  kind: 'programs',
+  name: use.name,
+  members,
+  ...(use.membersCut ? { more: true } : {}),
+});
 
 /** The processes of a program that a fix may be asked to close, or null when the program is not one to offer for closing. */
 function closable(
@@ -170,8 +192,9 @@ function memoryRule(input: AnalysisInput, memoryId: string): RuleOutput | null {
         `Asks ${pick.use.name} to close, the way the X button of its window does.`,
         `Memory in use would come down by about ${formatBytes(pick.bytes)}.`,
         'Anything in it that is not saved may be lost.',
+        ...tooMany(pick.use),
       ],
-      target: { kind: 'programs', name: pick.use.name, members: pick.members },
+      target: targetOf(pick.use, pick.members),
       evidence: [memoryId, citeProgram(input.book, pick.use, input.programs?.at ?? at)],
       expect: {
         settleMs: THRESHOLDS.settleMs,
@@ -246,8 +269,9 @@ function cpuRule(input: AnalysisInput, cpuId: string): RuleOutput | null {
         `Asks ${pick.use.name} to close, the way the X button of its window does.`,
         `It uses ${formatPercent(pick.share)} of the processor, and that would stop.`,
         'Anything in it that is not saved may be lost.',
+        ...tooMany(pick.use),
       ],
-      target: { kind: 'programs', name: pick.use.name, members: pick.members },
+      target: targetOf(pick.use, pick.members),
       evidence: [cpuId, citeProgram(input.book, pick.use, input.programs?.at ?? at)],
       expect: {
         settleMs: THRESHOLDS.settleMs,

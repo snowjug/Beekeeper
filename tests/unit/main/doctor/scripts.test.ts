@@ -33,6 +33,7 @@ import { KNOWN_STARTUP } from '@shared/hive/doctor/startup';
 import { programName } from '@shared/hive/doctor/text';
 import { analyzeEvents } from '@main/hive/doctor/eventlog';
 import {
+  parseActivity,
   parseBackground,
   parseCrashes,
   parseEvents,
@@ -62,6 +63,7 @@ const DOCTOR_SCRIPTS = [
   'doctor-startup.ps1',
   'doctor-startup-off.ps1',
   'doctor-background.ps1',
+  'doctor-activity.ps1',
 ];
 
 describe('the scripts of the doctor, as text', () => {
@@ -97,6 +99,7 @@ describe('the scripts of the doctor, as text', () => {
       'doctor-startup.ps1',
       'doctor-startup-off.ps1',
       'doctor-background.ps1',
+      'doctor-activity.ps1',
     ]) {
       const code = readFileSync(join(SCRIPTS, file), 'utf8');
       expect(code, file).not.toMatch(/\$_\.Exception\.Message|\$_\.ToString\(\)|\$Error\[/);
@@ -116,6 +119,7 @@ describe('the scripts of the doctor, as text', () => {
     expect(paramsOf('doctor-programs.ps1')).toEqual(['SampleMs', 'SkipPid']);
     // What runs in the background is told only which process to leave out: the folders and the signature are its own business.
     expect(paramsOf('doctor-background.ps1')).toEqual(['SkipPid']);
+    expect(paramsOf('doctor-activity.ps1')).toEqual(['SampleMs']);
     // The runner adds the folder of what is compiled by itself, to the scripts that compile a helper.
     expect(paramsOf('doctor-close.ps1')).toEqual(['CacheDir', 'Mode', 'Targets', 'WaitMs']);
     // What the network helper reads is its own business: it is handed nothing to look at, so that no word of a model or of a task can name what it reads. It is told one thing, whether to
@@ -941,6 +945,81 @@ function Get-Rows {
     }, 240_000);
   });
 
+  describe('doctor-activity.ps1, over rows that a case says', () => {
+    const rows = (gpu = 'rows'): string => `
+$script:disk = 0
+$script:gpu = 0
+function Get-Rows {
+  param([string]$Query, [string]$Scope = 'root\\cimv2')
+  if ($Query -like '*Win32_PerfRawData_PerfDisk_PhysicalDisk*') {
+    $more = [uint64]$script:disk
+    $script:disk++
+    return , @(
+      @{ Name = '0 C: D:'; PercentIdleTime = [uint64](1000 + 100 * $more); PercentIdleTime_Base = [uint64](5000 + 10000 * $more) },
+      @{ Name = '1'; PercentIdleTime = [uint64](1000 + 9000 * $more); PercentIdleTime_Base = [uint64](5000 + 10000 * $more) }
+    )
+  }
+  if ($Query -like '*Win32_PerfRawData_GPUPerformanceCounters_GPUEngine*') {
+    if ('${gpu}' -eq 'denied') { throw [System.UnauthorizedAccessException]::new('C:\\Users\\ana\\secret') }
+    if ('${gpu}' -eq 'none') { return , @() }
+    $more = [uint64]$script:gpu
+    $script:gpu++
+    $at = [uint64](100000000 + 10000000 * $more)
+    $engine = 'luid_0x00000000_0x0000C50E_phys_0_eng_'
+    return , @(
+      @{ Name = 'pid_1000_' + $engine + '0_engtype_3D'; UtilizationPercentage = [uint64](6000000 * $more); Timestamp_Sys100NS = $at },
+      @{ Name = 'pid_2000_' + $engine + '0_engtype_3D'; UtilizationPercentage = [uint64](3500000 * $more); Timestamp_Sys100NS = $at },
+      @{ Name = 'pid_1000_' + $engine + '1_engtype_3D'; UtilizationPercentage = [uint64](5000000 * $more); Timestamp_Sys100NS = $at },
+      @{ Name = 'pid_3000_' + $engine + '0_engtype_3D'; UtilizationPercentage = [uint64](999999999 - 999999999 * $more); Timestamp_Sys100NS = $at }
+    )
+  }
+  throw 'an unexpected query'
+}
+function Get-ProgramOf { param([int]$Id, [long]$Started) if ($Id -eq 1000) { return 'game' }; return $null }
+`;
+    const run = (gpu?: string): Record<string, unknown> => {
+      const copy = withRows(rows(gpu));
+      const ran = pwsh(['-File', join(copy, 'doctor-activity.ps1'), '-SampleMs', '200']);
+      expect(ran.stdout).not.toContain('secret');
+      return dataOf(ran) as Record<string, unknown>;
+    };
+
+    it('says how busy each physical drive was by its own base, and the busiest engine of the graphics processor with its programs', () => {
+      const data = run();
+
+      expect(data).toMatchObject({
+        windowMs: 1000,
+        disks: [
+          { disk: 0, drives: ['C:', 'D:'], busyPercent: 99 },
+          { disk: 1, drives: [], busyPercent: 10 },
+        ],
+        // Engine 0 has 60% and 35%; engine 1 of the same type has 50% and is not added to it; a counter that went back says nothing.
+        gpu: { percent: 95, programs: [{ name: 'game', percent: 60 }] },
+        gaps: [],
+      });
+      expect(parseActivity(data, Date.now())).toMatchObject({ status: 'ok' });
+    }, 120_000);
+
+    it('says by one word what could not be measured, and nothing of it is a zero', () => {
+      expect(run('denied')).toMatchObject({ gpu: null, gaps: [{ part: 'gpu', code: 'denied' }] });
+      expect(run('none')).toMatchObject({
+        gpu: null,
+        gaps: [{ part: 'gpu', code: 'unavailable' }],
+      });
+    }, 120_000);
+
+    it('names no program that began after the first sample, whose id may be another one that was given again', () => {
+      const shared = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+      const own = ['Get-StartMs', 'Get-ProgramOf']
+        .map((name) => new RegExp(`^function ${name}[\\s\\S]*?^}`, 'm').exec(shared)?.[0] ?? '')
+        .join('\n');
+      const asked = command(
+        `$script:Epoch = [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)\n${own.replace(/\r/g, '')}\n[Console]::Out.Write([string](Get-ProgramOf $PID 0) + '|' + [string](Get-ProgramOf $PID ([long]::MaxValue)))`,
+      );
+      expect(asked.stdout.trim()).toBe('|pwsh');
+    }, 120_000);
+  });
+
   describe('doctor-programs.ps1, over rows that a case says', () => {
     const rows = (pids: readonly number[], fail = ''): string => `
 $script:calls = 0
@@ -1110,11 +1189,45 @@ function Get-Rows {
         (found) => `${found[1] ?? ''}: ${(found[2] ?? '').trim()}`,
       );
       expect(calls).toEqual([
-        'Ping: $script:FirstGateway 4 1000',
         'Dns: $script:ProbeHost 5000',
+        'Ping: $way 4 1000',
         'Web: $script:ProbeUrl $script:ProbePage 5000',
       ]);
     });
+
+    // c-cor 170352 F2.
+    it('asks the router of the way that Windows uses, and none when that way goes through none of the real adapters', () => {
+      const ran = command(
+        [
+          `$gateways = @{ 5 = 'home'; 9 = 'other' }`,
+          `function Get-BestInterfaceIndex { param($Address) if ($Address -eq '203.0.113.7') { return 9 }; if ($Address -eq '0.0.0.0') { return 5 }; return 22 }`,
+          `$found = @((Get-RouterOfRoute '203.0.113.7' $gateways), (Get-RouterOfRoute $null $gateways), [string](Get-RouterOfRoute '198.51.100.1' $gateways))`,
+          `[Console]::Out.Write($found -join ',')`,
+        ].join('; '),
+      );
+      expect(ran.stdout.trim()).toBe('other,home,');
+    }, 120_000);
+
+    // c-win 192342 F3.
+    it('asks for the page by the address of the name only when it did not come by the name and no proxy is used', () => {
+      const ran = command(
+        [
+          `$q = [string][char]34`,
+          `function said($word) { return '{' + $q + 'result' + $q + ':' + $q + $word + $q + '}' }`,
+          `function Invoke-WebProbe { param($Url, $Expected, $TimeoutMs, $HostName) [Console]::Error.WriteLine($Url + ' by ' + $HostName); return (said 'ok') }`,
+          `function Test-NoProxy { param($Url) return $true }`,
+          `$first = Get-PageByAddress (said 'timeout') '192.0.2.1'`,
+          `$second = Get-PageByAddress (said 'portal') '192.0.2.1'`,
+          `function Test-NoProxy { param($Url) return $false }`,
+          `$third = Get-PageByAddress (said 'timeout') '192.0.2.1'`,
+          `[Console]::Out.Write(($first + $second + $third).Replace($q, ''))`,
+        ].join('; '),
+      );
+      expect(ran.stdout.trim()).toBe('{result:ok}{result:portal}{result:timeout}');
+      // Asked once: the page that another came of, and the one that a proxy would be asked for, are not asked again.
+      expect(ran.stderr.match(/by /g)).toHaveLength(1);
+      expect(ran.stderr).toContain(`http://192.0.2.1/connecttest.txt by ${INTERNET_CHECK_HOST}`);
+    }, 120_000);
 
     it('asks a router that is the machine itself, says how many answered, and never more than it was told to ask', () => {
       const ran = command(
@@ -2058,8 +2171,9 @@ function Test-LocalFolder { param([string]$Path) return $true }
 $says = [ordered]@{}
 try { $list = Get-StartupFolderFiles '${startup}' 40; $says.locked = @($list).Count } catch { $says.locked = Get-GapCode $_.Exception }
 try { $list = Get-StartupFolderFiles '${join(elsewhere, 'nowhere')}' 40; $says.missing = @($list).Count } catch { $says.missing = Get-GapCode $_.Exception }
+try { $list = Get-StartupFolderFiles '' 40; $says.none = @($list).Count } catch { $says.none = Get-GapCode $_.Exception }
 [Console]::Out.Write(($says | ConvertTo-Json -Compress))`);
-          expect(JSON.parse(ran.stdout)).toEqual({ locked: 'denied', missing: 0 });
+          expect(JSON.parse(ran.stdout)).toEqual({ locked: 'denied', missing: 0, none: 'failed' });
         } finally {
           chmodSync(parent, 0o700);
           rmSync(parent, { recursive: true, force: true });
@@ -2853,6 +2967,22 @@ function Write-StartupApproval {
             // Never answers within the time that the helper is given.
             setTimeout(() => response.writeHead(200).end(PAGE), 8000).unref();
             break;
+          case '/trickle': {
+            // Answers at once and then sends the page a byte at a time, each well within the time that one read is given.
+            response.writeHead(200);
+            let sent = 0;
+            const next = (): void => {
+              if (response.destroyed || sent >= PAGE.length) return void response.end();
+              response.write(PAGE.charAt(sent));
+              sent += 1;
+              setTimeout(next, 250).unref();
+            };
+            next();
+            break;
+          }
+          case '/sign-in':
+            response.writeHead(511).end('sign in first');
+            break;
           default:
             response.writeHead(200).end(PAGE);
         }
@@ -2894,6 +3024,18 @@ function Write-StartupApproval {
       expect(answers[at('/error')]).toEqual({ result: 'failed', ms: null });
       expect(answers[nobody]).toEqual({ result: 'failed', ms: null });
       expect(answers[at('/slow')]).toEqual({ result: 'timeout', ms: null });
+    }, 120_000);
+
+    // c-cor 170352 F1, F3.
+    it('gives the whole page one time, headers and body, and takes "network authentication required" for a sign-in page', async () => {
+      const at = (path: string): string => `http://127.0.0.1:${port.toString()}${path}`;
+      const started = Date.now();
+      const answers = await fetchEach([at('/trickle'), at('/sign-in')], 1000);
+
+      expect(answers[at('/trickle')]).toEqual({ result: 'timeout', ms: null });
+      expect(answers[at('/sign-in')]).toMatchObject({ result: 'portal' });
+      // The page would take more than five seconds to come: the helper did not wait for it.
+      expect(Date.now() - started).toBeLessThan(60_000);
     }, 120_000);
 
     it('asks as itself and as no user: a plain GET, no credentials, no cookie, and no more than it asks', async () => {
@@ -3001,6 +3143,46 @@ ${more}`);
       expect(ran.stdout.trim()).toBe(
         'C:\\Users\\ana\\AppData\\Local\\Temp;C:\\Windows\\Temp|C:\\Users\\ana\\Downloads',
       );
+    }, 120_000);
+
+    // c-cor 105851 F3: the value of the registry is kept unexpanded.
+    it('expands a moved Downloads folder, and leaves out one that names a variable that is not set', () => {
+      const downloads = (value: string): string => {
+        const ran = command(
+          [
+            `$env:USERPROFILE = 'C:\\Users\\ana'`,
+            `function Get-ItemProperty { param($LiteralPath, $Name, $ErrorAction) return [pscustomobject]@{ $Name = '${value}' } }`,
+            '$roots = Get-UnusualRoots',
+            "[Console]::Out.Write(($roots.downloads -join ';'))",
+          ].join('; '),
+        );
+        return ran.stdout.trim();
+      };
+      expect(downloads('%USERPROFILE%\\OneDrive\\Downloads')).toBe(
+        'C:\\Users\\ana\\OneDrive\\Downloads;C:\\Users\\ana\\Downloads',
+      );
+      expect(downloads('%NoSuchVariable%\\Downloads')).toBe('C:\\Users\\ana\\Downloads');
+    }, 120_000);
+
+    // c-adv 120211 F4: a file that could not be read was told as one with no signature.
+    it('says unknown, and not absent, of a file that it could not read', () => {
+      const ran = command(
+        `[Console]::Out.Write((Get-SignatureState '${join(folder, 'gone.exe')}'))`,
+      );
+      expect(ran.stdout.trim()).toBe('unknown');
+    }, 120_000);
+
+    // c-cor 105851 F4: past the cap, one with no signature is not left out for one with a signature.
+    it('keeps the programs with no signature when there are more than the list holds', () => {
+      const many = Array.from({ length: 41 }, (_unused, index) =>
+        running(`signed${index.toString()}`, `${AT}\\Temp\\a\\signed${index.toString()}.exe`),
+      );
+      const copy = windows([...many, running('late', `${AT}\\Temp\\unsigned\\late.exe`)].join(','));
+      const data = dataOf(run(copy)) as { programs: Array<{ name: string }>; cut: boolean };
+
+      expect(data.cut).toBe(true);
+      expect(data.programs).toHaveLength(40);
+      expect(data.programs.map((one) => one.name)).toContain('late');
     }, 120_000);
   });
 });

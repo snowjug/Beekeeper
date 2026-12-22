@@ -21,6 +21,7 @@ function world(over: Partial<ReadDeps> = {}): { disk: FakeDisk; deps: ReadDeps }
     roots: () => [DOWNLOADS],
     protectedPaths: () => [`${DOWNLOADS}\\Kept`],
     isLocal: () => Promise.resolve(true),
+    resolve: (path) => disk.realpath(path).catch(() => null),
     ...over,
   };
   return { disk, deps };
@@ -80,6 +81,27 @@ describe('the bytes of a document that was found', () => {
     ] as const) {
       expect(await read(deps, `${DOWNLOADS}\\${name}`), name).toEqual({ ok: false, why });
     }
+  });
+
+  it('are not read through a folder of the user that was made a link into a protected place, or to another PC', async () => {
+    const kept = 'C:\\Users\\me\\AppData\\Roaming\\Beekeeper';
+    const { disk, deps } = world({ protectedPaths: () => [kept] });
+    disk.file(`${kept}\\Work\\notes.txt`, 'private');
+    disk.remove(DOWNLOADS);
+    disk.link(DOWNLOADS, kept);
+    expect(await read(deps)).toEqual({ ok: false, why: 'outside' });
+    expect(disk.calls.filter((call) => call.startsWith('open'))).toEqual([]);
+
+    // A link that leads to another PC: the disk of the app says so without following it, and nothing through it is asked.
+    const away = world({ resolve: () => Promise.resolve(null) });
+    expect(await read(away.deps)).toEqual({ ok: false, why: 'outside' });
+    expect(away.disk.calls).toEqual([]);
+    const share = world({
+      isLocal: (path) => Promise.resolve(!path.startsWith('\\\\')),
+      resolve: () => Promise.resolve('\\\\server\\share'),
+    });
+    expect(await read(share.deps)).toEqual({ ok: false, why: 'outside' });
+    expect(share.disk.calls).toEqual([]);
   });
 
   it('are not read through a link on the way, however it leads', async () => {

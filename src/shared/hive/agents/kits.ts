@@ -143,7 +143,7 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
       'message.send',
       'app.close',
     ],
-    words: 'working the screen',
+    words: 'looking at the screen and working it',
   },
   look: {
     tools: ['use_screen', 'look_at_screen'],

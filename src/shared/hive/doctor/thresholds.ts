@@ -51,6 +51,8 @@ export const THRESHOLDS = {
    * `anyMs` and once in `kindMs` for one kind of problem.
    */
   notices: { everyMs: 60_000, streak: 3, anyMs: DAY * 1000, kindMs: 7 * DAY * 1000 },
+  /** How busy a physical drive or the graphics processor must be, in percent over the moment measured (DO-02): a note, since a moment does not say that it is always so. */
+  activity: { drive: 90, gpu: 90 },
   /** How long an offer of a fix stays good. */
   offerMs: 30 * 60_000,
   /**
