@@ -402,8 +402,13 @@ describe('AssistantService.submit', () => {
       const card = question?.outcome?.();
       if (card === undefined) throw new Error('no card');
       built.service.noteSettled('confirm-1', card);
+      // c-cor 224320 F1: the row says that the task is under way until it is over, also after a restart meanwhile.
+      expect(built.historyNote.mock.calls).toEqual([['history-1', { state: 'running', steps: 0 }]]);
       over(built.service);
-      expect(built.historyNote.mock.calls).toEqual([['history-1', { state: 'done', steps: 2 }]]);
+      expect(built.historyNote.mock.calls.at(-1)).toEqual([
+        'history-1',
+        { state: 'done', steps: 2 },
+      ]);
     });
 
     // c-wire 221031 F1: the yes may come after other requests, and the row still says how the task went.
@@ -431,7 +436,10 @@ describe('AssistantService.submit', () => {
       if (question?.kind !== 'confirm') throw new Error('no question');
       await confirmations.confirm(question.confirmId);
       over(service);
-      expect(built.historyNote.mock.calls).toEqual([['history-7', { state: 'done', steps: 2 }]]);
+      expect(built.historyNote.mock.calls).toEqual([
+        ['history-7', { state: 'running', steps: 0 }],
+        ['history-7', { state: 'done', steps: 2 }],
+      ]);
     });
 
     it('has its row written when the task was over before the row was saved', async () => {
