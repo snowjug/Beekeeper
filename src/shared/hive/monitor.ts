@@ -4,7 +4,8 @@
  * and what it tells (that a bee was asked, for how long, how it ended, what it cost) is all that it tells. A record is made by `recordOf` and checked through a strict schema, and nothing that is not one is made.
  */
 import { z } from 'zod';
-import { BUILTIN_ROLES, ROLE_IDS, type AgentId } from './agents/roles';
+import { CUSTOM_ID } from './agents/custom';
+import { BUILTIN_ROLES, ROLE_IDS } from './agents/roles';
 import {
   AGENT_STATES,
   isTaskFinished,
@@ -16,7 +17,8 @@ import {
 
 /** What the Queen herself is called among the roles. */
 export const QUEEN = 'queen' as const;
-export type StatsRole = typeof QUEEN | AgentId;
+/** The Queen, a built-in bee, or a bee that the user made (by its id). */
+export type StatsRole = string;
 
 /** How many records the history keeps: the newest. */
 export const MAX_RECORDS = 200;
@@ -45,7 +47,8 @@ export const UsageSchema = z
 
 const AgentRecordSchema = z
   .object({
-    role: z.enum(ROLE_IDS),
+    // A built-in bee, or one that the user made (a b and five letters or digits: an id and no word of theirs).
+    role: z.union([z.enum(ROLE_IDS), z.string().regex(CUSTOM_ID)]),
     state: z.enum(AGENT_STATES),
     steps: count,
     ms: z.number().int().min(0).max(MAX_MS),
@@ -167,10 +170,11 @@ export interface RoleStats {
   usage: AgentUsage;
 }
 
+/** What a bee is called in the figures: fixed words for the Queen and the built-in bees, and for a bee that the user made (its name is theirs, and is not kept here: the page names it from the settings). */
 const nameOf = (role: StatsRole): string =>
   role === QUEEN
     ? 'Queen'
-    : (BUILTIN_ROLES.find((candidate) => candidate.id === role)?.name ?? role);
+    : (BUILTIN_ROLES.find((candidate) => candidate.id === role)?.name ?? 'A bee of your own');
 
 const fresh = (role: StatsRole): RoleStats => ({
   role,
@@ -214,7 +218,10 @@ export function statsOf(records: readonly TaskHistoryRecord[]): RoleStats[] {
       bee.usage = addUsage(bee.usage, agent.usage);
     }
   }
-  const order: StatsRole[] = [QUEEN, ...ROLE_IDS];
+  // The Queen, the built-in bees in their order, and then every other that took a part (the bees of the user, one that was removed since too) by id.
+  const known: StatsRole[] = [QUEEN, ...ROLE_IDS];
+  const others = [...byRole.keys()].filter((role) => !known.includes(role)).sort();
+  const order: StatsRole[] = [...known, ...others];
   return order.flatMap((role) => {
     const found = byRole.get(role);
     return found === undefined ? [] : [found];

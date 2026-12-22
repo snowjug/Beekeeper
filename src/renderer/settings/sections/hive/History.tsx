@@ -6,9 +6,10 @@ import {
   type TaskHistoryRecord,
 } from '@shared/hive/monitor';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
+import { useView } from '../../context';
 import { formatWhen } from '../../lib/audit';
 import { formatPercent, pluralize } from '../../lib/format';
-import { costText, durationText, tokensText } from '../../lib/hive';
+import { costText, durationText, roleName, tokensText } from '../../lib/hive';
 import { ConfirmButton } from '../../ui/ConfirmButton';
 import { TaskPill } from './RightNow';
 
@@ -16,12 +17,12 @@ const NONE = '—';
 
 const COLUMNS = ['Who', 'Taken', 'Finished well', 'Average time', 'Steps', 'Tokens', 'Cost'];
 
-function RoleRow({ stats }: { stats: RoleStats }) {
+function RoleRow({ stats, name }: { stats: RoleStats; name: string }) {
   const rate = successRate(stats);
   return (
     <tr className="border-t border-line align-top">
       <th scope="row" className="px-3 py-2 text-left font-medium text-fg">
-        {stats.name}
+        {name}
       </th>
       <td className="px-3 py-2">
         {pluralize(stats.tasks, stats.role === 'queen' ? 'task' : 'part')}
@@ -35,8 +36,9 @@ function RoleRow({ stats }: { stats: RoleStats }) {
   );
 }
 
-/** How each role did over every task that is kept: the Queen over each task, a bee over each part that it took. */
+/** How each role did over every task that is kept: the Queen over each task, a bee over each part that it took. A bee that the user made is named from their settings, as the record keeps no name. */
 function RolesTable({ roles }: { roles: readonly RoleStats[] }) {
+  const { ai } = useView();
   return (
     <div className="overflow-x-auto px-1 py-1">
       <table className="w-full min-w-[560px] border-collapse text-[12.5px] text-fg-muted tabular-nums">
@@ -52,7 +54,7 @@ function RolesTable({ roles }: { roles: readonly RoleStats[] }) {
         </thead>
         <tbody>
           {roles.map((stats) => (
-            <RoleRow key={stats.role} stats={stats} />
+            <RoleRow key={stats.role} stats={stats} name={roleName(stats, ai.customBees)} />
           ))}
         </tbody>
       </table>

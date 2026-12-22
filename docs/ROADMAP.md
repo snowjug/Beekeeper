@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **85** built, **21** with a foundation, **32** planned.
+**179 requirements** in 11 pillars: **41** shipped, **86** built, **21** with a foundation, **31** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -43,11 +43,11 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        7 |             5 |          5 |      17 |
 | HiveTools                    |          4 |        7 |             3 |          5 |      19 |
-| The Hive                     |          0 |       13 |             1 |          3 |      17 |
+| The Hive                     |          0 |       14 |             1 |          2 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        5 |             2 |          3 |      25 |
-| **All pillars**              |     **41** |   **85** |        **21** |     **32** | **179** |
+| **All pillars**              |     **41** |   **86** |        **21** |     **31** | **179** |
 
 <!-- snapshot:end -->
 
@@ -217,7 +217,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | AG-11 | Parallel execution of independent tasks                                  |   🧪   | The Queen hands two or three parts to bees that only look things up, to work at the same time (delegate_many); a bee that changes things on this PC works alone. They share the task's steps. Fakes only.            |
 | AG-12 | Shared task context                                                      |   🧪   | One typed context per task: each bee's answer is written to it and the Queen has a later bee read the ones she names. Bounded, in memory, gone with the task. Fakes only, never run on Windows.                      |
 | AG-13 | Agent-specific permissions                                               |   🧪   | Each bee has a role: only the tools of its kits, a risk ceiling, the permissions it needs, the internet or not. Guardian holds it to them for every step and logs refusals. Fakes only, never run on Windows.        |
-| AG-14 | Custom user-created agents                                               |   🔜   | A role, a prompt, a tool list, a permission set.                                                                                                                                                                     |
+| AG-14 | Custom user-created agents                                               |   🧪   | Up to six bees of your own (Settings > AI): a name, a line, your words and tools. Their power is made from the tools in code, and one that reads this PC never gets the internet, browser or mail. Off by default.   |
 | AG-15 | Live agent activity monitoring                                           |   🧪   | The Hive page (Settings > Hive) shows the task that runs, live: the Queen and each bee as cells to choose for their steps, how each stands and what it used. Told 4 times a second at most; none of a private task.  |
 | AG-16 | Agent performance and execution history                                  |   🧪   | Per role, over the tasks of this session: how many, how well, how long, steps, tokens and cost (as Settings > AI counts them). Numbers only, in memory, newest 200, follows the history switch; cleared there.       |
 | AG-17 | Extensible plugin ecosystem                                              |   🔜   | Plug-in commands are on the 1.x roadmap; they become agent tools.                                                                                                                                                    |

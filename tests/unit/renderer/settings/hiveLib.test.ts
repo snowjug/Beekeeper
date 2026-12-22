@@ -6,12 +6,44 @@ import {
   durationText,
   offsetText,
   pickTask,
+  roleName,
   stepsOf,
   tokensText,
   usageText,
 } from '@renderer/settings/lib/hive';
 
 // AG-15, UX-11: the words and the choices of the page of the Hive, as pure functions.
+
+describe('what a role is called in the figures of the history', () => {
+  const mine = [
+    { id: 'bk3j9x', name: 'Standup' },
+    { id: 'bk3j9y', name: 'Umbrella' },
+  ];
+
+  it('is the fixed words of the Queen and of each built-in bee, whatever bees the user made', () => {
+    expect(roleName({ role: 'queen', name: 'Queen' }, mine)).toBe('Queen');
+    expect(roleName({ role: 'scout', name: 'Scout Bee' }, mine)).toBe('Scout Bee');
+    expect(roleName({ role: 'worker', name: 'Worker Bee' }, [])).toBe('Worker Bee');
+  });
+
+  it('is the name that the user gave to a bee that is still theirs, said as the cards say it, and not a name that a bee of theirs was given once', () => {
+    expect(roleName({ role: 'bk3j9x', name: 'A bee of your own' }, mine)).toBe(
+      'Standup (custom bee)',
+    );
+    expect(roleName({ role: 'bk3j9y', name: 'A bee of your own' }, mine)).toBe(
+      'Umbrella (custom bee)',
+    );
+  });
+
+  it('says that a bee was removed when its id is no longer among the bees of the user, and puts no name of another in its place', () => {
+    expect(roleName({ role: 'bk3j9z', name: 'A bee of your own' }, mine)).toBe(
+      'A bee that was removed',
+    );
+    expect(roleName({ role: 'bk3j9x', name: 'A bee of your own' }, [])).toBe(
+      'A bee that was removed',
+    );
+  });
+});
 
 const usage = (extra: Partial<NonNullable<LiveAgent['usage']>> = {}) => ({
   requests: 2,

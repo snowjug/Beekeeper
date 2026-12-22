@@ -15,6 +15,7 @@ import {
   toolNamesOf,
   type AgentRole,
 } from '@shared/hive/agents/roles';
+import { customRolesOf } from '@shared/hive/agents/custom';
 import { BEE_FIRST_TOOLS } from '@shared/hive/agents/kits';
 import type { Workflow } from '@shared/hive/workflow';
 import type { RunInput } from '@shared/hive/workflowHistory';
@@ -296,25 +297,31 @@ export function createQueen(deps: QueenDeps): Queen {
   // Whether a tool is offered right now: as its family says, to the Queen and to a bee alike, so that a switch in Settings takes effect on the very next call.
   const offered = (tool: HiveTool, scope: ToolScope): boolean =>
     familyOfTool.get(tool.name)?.visible?.(tool, scope) ?? true;
-  // The bees that she may hand a part of a task to: every role that has tools to work with (or none to need: the Memory Bee, and only where there is a memory to read).
-  const beeRoles = BUILTIN_ROLES.filter((role) => {
+  // The built-in bees that she may hand a part of a task to: every role that has tools to work with (or none to need: the Memory Bee, and only where there is a memory to read).
+  const builtinBees = BUILTIN_ROLES.filter((role) => {
     if (role.id === 'memory') return deps.memory !== undefined;
     const names = toolNamesOf(role);
     return names.length === 0 || names.some((name) => beeTools.some((tool) => tool.name === name));
   });
+  // Every bee that there can be: the built-in ones, and the bees that the user made and switched on (AG-14), as the settings say it at this moment. A bee of the user is made again from its record
+  // each time that the bees are asked for (see `compileCustomBee`), so a bee that was added, changed, switched off or taken away is so for the very next call, and nothing of an old one is kept.
+  const beeRoles = (): AgentRole[] => [
+    ...builtinBees,
+    ...customRolesOf(deps.settings().ai.customBees),
+  ];
   // The bees that can be asked for at this moment: one whose tools are all switched off is not told to her, and is refused when she asks for it all the same.
   const beesNow = (): AgentRole[] =>
-    beeRoles.filter((role) => {
+    beeRoles().filter((role) => {
       const names = toolNamesOf(role);
       return (
         names.length === 0 ||
         beeTools.some((tool) => names.includes(tool.name) && offered(tool, {}))
       );
     });
-  const team = beeRoles.length === 0 ? null : delegateTool(beeRoles);
-  // Two or three parts at the same time, for the bees that look and change nothing: the tool is there only when there is such a bee.
-  const alongside = beeRoles.filter(mayRunBeside);
-  const teamAtOnce = alongside.length === 0 ? null : delegateManyTool(alongside);
+  const team = delegateTool(beeRoles);
+  // Two or three parts at the same time, for the bees that look and change nothing: the tool is shown only while there is such a bee.
+  const alongside = (): AgentRole[] => beeRoles().filter(mayRunBeside);
+  const teamAtOnce = delegateManyTool(alongside);
   // She hands parts over only while she plans tasks and the user let the bees help: asked at every look-up, so that the switch takes effect on the very next call.
   const teamOn = (): boolean => {
     const { ai } = deps.settings();
@@ -332,15 +339,16 @@ export function createQueen(deps: QueenDeps): Queen {
       ...fileTools.tools,
       ...(screen?.tools ?? []),
       askUserTool,
-      ...(team === null ? [] : [team]),
-      ...(teamAtOnce === null ? [] : [teamAtOnce]),
+      team,
+      teamAtOnce,
       ...families.flatMap((family) => family.tools),
     ],
     {
       // The tools for the screen are the way out when no other tool can do a step: they are not even shown until
       // the task has asked for them (use_screen) and the user allowed it.
       visible: (tool, scope) => {
-        if (tool.name === DELEGATE || tool.name === DELEGATE_MANY) return teamOn();
+        if (tool.name === DELEGATE) return teamOn() && beeRoles().length > 0;
+        if (tool.name === DELEGATE_MANY) return teamOn() && alongside().length > 0;
         if (familyOfTool.has(tool.name)) {
           if (BEE_FIRST_TOOLS.includes(tool.name) && beeHasIt(tool.name)) return false;
           return offered(tool, scope);
@@ -388,27 +396,24 @@ export function createQueen(deps: QueenDeps): Queen {
 
   // A bee has the tools of its role and a runner of its own over them: the executor holds the toolbox that it was made with, so a bee that was only shown fewer tools could still call the
   // others. The tools of a bee are the commands and the file tools that its kits name; what the families of others bring, and the screen, are in no bee's kit.
-  const agents =
-    team === null
-      ? undefined
-      : new AgentRuntime({
-          gate: deps.guardian,
-          model: deps.chat,
-          kit: (role) => {
-            const names = new Set(toolNamesOf(role));
-            const tools = beeTools.filter((tool) => names.has(tool.name));
-            // A role whose tools are not there, or are all switched off now, cannot be had.
-            if (names.size > 0 && !tools.some((tool) => offered(tool, {}))) return null;
-            const bag = new Toolbox(tools, { visible: offered });
-            return { toolbox: bag, runTool: runnerFor(bag) };
-          },
-          roles: () => beeRoles,
-          enabled: teamOn,
-          thinking: () => deps.settings().ai.agentMode,
-          newId: deps.newId,
-          now: clock,
-          logger: deps.logger,
-        });
+  const agents = new AgentRuntime({
+    gate: deps.guardian,
+    model: deps.chat,
+    kit: (role) => {
+      const names = new Set(toolNamesOf(role));
+      const tools = beeTools.filter((tool) => names.has(tool.name));
+      // A role whose tools are not there, or are all switched off now, cannot be had.
+      if (names.size > 0 && !tools.some((tool) => offered(tool, {}))) return null;
+      const bag = new Toolbox(tools, { visible: offered });
+      return { toolbox: bag, runTool: runnerFor(bag) };
+    },
+    roles: beeRoles,
+    enabled: teamOn,
+    thinking: () => deps.settings().ai.agentMode,
+    newId: deps.newId,
+    now: clock,
+    logger: deps.logger,
+  });
 
   const manager = new TaskManager({
     gate: deps.guardian,
@@ -439,7 +444,7 @@ export function createQueen(deps: QueenDeps): Queen {
     now: () => clock().getTime(),
     isPrivate: deps.isPrivate,
     ...(deps.memory === undefined ? {} : { memory: deps.memory }),
-    ...(agents === undefined ? {} : { agents }),
+    agents,
     ...(deps.activity === undefined ? {} : { activity: deps.activity }),
     ...(deps.workflows === undefined
       ? {}
