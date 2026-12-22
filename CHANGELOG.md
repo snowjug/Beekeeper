@@ -683,6 +683,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **The PC doctor's answers and limits, after review (DO-01 to DO-10).** A System log that was cut off at the limit of an event is no longer an all-clear; a part of Windows that is set to Disabled and still runs
+  is said to be set to Disabled, not to be "not running"; a log query that fails part way keeps the records it gave; the internet check is offered for a long complaint and only when what you say is about this
+  PC's own internet connection (a phone that works no longer hides it, and a database or Bluetooth "connection" no longer offers it); a fix you said no to is not asked about again when a check that could not
+  read it gives it a new number; and what the doctor found, once forgotten, is not sent to the next AI provider of a fallback or carried on in the note that hands a part to a bee.
 - **A file that another program holds does not make a delete or a cancel say that there is nothing.** "Clear all my notes", "delete my last note" and "cancel my alarm" (timer, reminder) took the empty list that stands for a file that cannot be read for the truth: they answered
   that there was nothing to delete or to cancel while everything was on the disk, and the alarms that you had asked to cancel rang after the program let go. They now say that the file is in use and that nothing was deleted or cancelled (and how many were, when the file was
   taken in the middle of several).

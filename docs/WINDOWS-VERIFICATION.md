@@ -1873,8 +1873,8 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
    Kernel-Processor-Power 37; WindowsUpdateClient 20, 31; disk 15, "the device is not ready for access yet", is not in it: it is what a boot, a card reader or an optical drive writes, and no sign of
    a drive that retries). For each id and level that is there, the check counts the same number (the count of the check is "N reports"; for the retries and the
    processor held back it goes by days). A PC with a hundred of Kernel-Processor-Power 37 on one day is told nothing, and one with two days of them gets a note, "The firmware held the
-   processor below its full speed". Disk 51 ("an error during a paging operation") is one of the signs of a failing drive and is told with disk 7, 11 and 52 as "an error while Windows read or wrote
-   its paging file". The log is asked once for each id (at most 1000 records of each), so a week of one noisy id of a provider does not hide an older, rarer one of the same provider: on a PC that
+   processor below its full speed". Disk 51 ("an error during a paging operation", which is any read or write that goes through memory and not only the paging file) is one of the signs of a failing drive and is told with
+   disk 7, 11 and 52 as "a read or write of the drive that failed". The log is asked once for each id (at most 1000 records of each), so a week of one noisy id of a provider does not hide an older, rarer one of the same provider: on a PC that
    has both a hundred and more of disk 153 and one disk 7 from the first day of the week, Event Viewer shows the 7 and so does the check.
 5. Ask on a PC with a very big System log (a server, or a PC that was never cleared): the check ends in well under a minute; if a provider took too long it is said ("Could not read: the system log (it
    took too long)") and what was read is told, and the area of that provider is not called quiet. When one provider of an area could not be read and another of it did count something
@@ -2016,7 +2016,9 @@ descriptions and not from a Windows: this section is where the table of `src/sha
 3. **The eleven that should always run.** On a PC that is up, Remote Procedure Call, RPC Endpoint Mapper, DCOM Server Process Launcher, Windows Event Log, Windows Management Instrumentation, Task Scheduler, User Profile Service,
    Power, Plug and Play, Cryptographic Services and Base Filtering Engine (`RpcSs`, `RpcEptMapper`, `DcomLaunch`, `EventLog`, `Winmgmt`, `Schedule`, `ProfSvc`, `Power`, `PlugPlay`, `CryptSvc`, `BFE`) are running, and the check says
    nothing of them. **On a PC where one of them is not running** the check says "Parts of Windows that should always be running are not", with what it is for and "If this PC has only just started, wait a few minutes and ask
-   again": write down which one, and the Windows version, for the table.
+   again": write down which one, and the Windows version, for the table. **One that is set to Disabled and still runs** is told as set to Disabled and not as not running: on the test PC, as administrator,
+   `sc.exe config CryptSvc start= disabled` (Cryptographic Services keeps running), ask `which services failed`, check that the answer says "A part of Windows that should always be running is set to Disabled", and put it back
+   with `sc.exe config CryptSvc start= auto`. With a part that is stopped as well, the words are "are not running or are set to Disabled".
 4. **A service that is stopped and starts by itself.** On the test PC, as administrator: `Stop-Service Spooler` (its start stays Automatic). Ask `why won't my printer print`: "A service that starts by itself is not running": Print
    Spooler is "stopped; starts by itself", with what it is for and that restarting the PC starts it again. Put it back: `Start-Service Spooler`.
 5. **Disabled.** `sc.exe config Spooler start= disabled` and `sc.exe stop Spooler`, ask again: "A service of Windows is set to Disabled", as a **note** ("Some people set Print Spooler to Disabled on purpose, so that may be no

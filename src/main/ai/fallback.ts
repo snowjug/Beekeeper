@@ -120,10 +120,12 @@ function carriesMemory(request: ChatRequest): boolean {
  * is sent as it is.
  */
 export function requestForProvider(request: ChatRequest, withMemory: boolean): ChatRequest {
-  if (!('memory' in request) && !('memoryDerived' in request)) return request;
+  if (!('memory' in request) && !('memoryDerived' in request) && !('refresh' in request))
+    return request;
   const made: ChatRequest = { ...request };
   delete made.memory;
   delete made.memoryDerived;
+  delete made.refresh;
   const block = memoryOf(request);
   if (!withMemory || block === undefined) return made;
   const after = request.messages.findIndex((message) => message.role === 'system') + 1;
@@ -267,9 +269,12 @@ export async function* streamWithFallback(
       // memories may go to it is asked of the filter, for this provider, and what another provider was sent says nothing. The
       // conversation is asked about once more, for the answer may have changed since the provider was let in: then the run ends.
       if (!conversationMayGoTo(info)) throw keptOutOfMemories(info);
-      const carries = carriesMemory(request);
-      const included = carries && mayGive(options.memory, info, memoryOf(request), logger);
-      const sent = requestForProvider(request, included);
+      // A provider that was tried first took its time: what was forgotten in it is taken out before this one is asked.
+      const now =
+        request.refresh === undefined ? request : { ...request, messages: request.refresh() };
+      const carries = carriesMemory(now);
+      const included = carries && mayGive(options.memory, info, memoryOf(now), logger);
+      const sent = requestForProvider(now, included);
       // What a provider is counted for, and what is held back for it while it is asked, is what it is sent, which was not known when it
       // was let in: the limit is looked at for it now. A provider that it keeps out is kept out as one that `allow` keeps out: nothing was
       // sent to it, it is not announced and it is not one of the attempts, so that no switch is announced to it either.
