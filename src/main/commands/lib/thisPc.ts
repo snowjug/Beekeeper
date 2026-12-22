@@ -102,10 +102,15 @@ const MY_OWN_IN_HINDI =
   /(?:^|\s)(?:mere|meri|apne|apni|मेरे|मेरी|अपने|अपनी|(?:is|iss|इस)(?=\s+(?:pc|computer|laptop|कंप्यूटर|कम्प्यूटर|लैपटॉप|पीसी)\s))\s+(?:pc|computer|laptop|files?|documents?|downloads?|desktop|photos?|pictures?|folders?|notes?|कंप्यूटर|कम्प्यूटर|लैपटॉप|पीसी|फ\u093c?ाइल\S*|डॉक्यूमेंट\S*|डाक्यूमेंट\S*|डाउनलोड\S*|डेस्कटॉप|फ\u093c?ोटो\S*|फ\u093c?ोल्डर\S*|नोट्स)\s+(?:mein|me|main|mai|par|pe|में|पर|पे)(?=\s|$)/;
 
 // A search that other words come before ("maybe search my pc for ...", "i want you to quickly look in my downloads"), unless they ask how it is done.
+/** A question of how or why that comes before the verb of looking ("tell me how to search my pc"): a "show me how" is one too. */
+const HOW_OR_WHY = String.raw`^(?:(?!\b(?:search|serach|look|lookup|find|locate)\b|\b(?:show|get)(?:\s+me)?\b(?!\s+(?:how|why|the\s+(?:best\s+)?way)\b)).)*\b(?:how|why|ways?)\b`;
+const ASKS_HOW = new RegExp(HOW_OR_WHY);
 /** A question ("where can i find drivers on my computer", "tell me how to search my pc") is the web's. */
-const ASKING =
-  /^(?:how|why|what|when|where|who|which|whether|is|are|does|do|did|should)\b|^(?:(?!\b(?:search|serach|look|lookup|find|locate)\b).)*\b(?:how|why|ways?)\b/;
-const VERBS_WITHIN = String.raw`\b(?:search(?:\s+for)?|serach|look(?:\s+(?:for|up))?|lookup|find|locate)\b`;
+const ASKING = new RegExp(
+  String.raw`^(?:how|why|what|when|where|who|which|whether|is|are|does|do|did|should)\b|${HOW_OR_WHY}`,
+);
+/** The verbs of looking; "show" and "get" count with "me" or before "the", "my", "this" ("can i get netflix on my laptop" asks for no lookup). */
+const VERBS_WITHIN = String.raw`\b(?:search(?:\s+for)?|serach|look(?:\s+(?:for|up))?|lookup|find|locate|show\s+me|get\s+me|(?:show|get)(?=\s+(?:the|my|that|this|all)\b))\b`;
 /** The same, unless a question of how follows ("search for how to ..."). */
 const VERB_WITHIN = String.raw`${VERBS_WITHIN}(?!\s+(?:for\s+)?${GENERAL})`;
 const LOOK_WITHIN = String.raw`\b(?:search|serach|look)\s+(?:through\s+|in\s+|on\s+)?`;
@@ -172,6 +177,13 @@ function namesMyThings(text: string): boolean {
   return !ASKING.test(plain) && MY_THINGS_LATER.test(plain);
 }
 
+/** A lookup in the user's own places that other words come before, a question too ("where can i find the lease in my documents"), unless it asks how or why. */
+function looksInMine(text: string): boolean {
+  const plain = maskQuotes(text);
+  if (WEB_FIRST.test(plain) || ASKS_HOW.test(plain)) return false;
+  return MY_OWN_LATER.test(plain) || MY_THINGS_LATER.test(plain);
+}
+
 /** The words with "search" that was typed wrong ("serach") written right, as the web search reads them too; else the words as they are. */
 export function spelled(text: string): string {
   const fixed = matchLeadingVerb(text, ['search']);
@@ -191,7 +203,7 @@ export function asksThisPc(text: string): boolean {
 export function keepsWords(text: string): boolean {
   if (asksThisPc(text) || MY_OWN_IN_HINDI.test(maskQuotes(text))) return true;
   return [text, ...partsOf(text)].some((part) => {
-    if (namesMyThings(part) || namesMyThings(spelled(part))) return true;
+    if (namesMyThings(part) || namesMyThings(spelled(part)) || looksInMine(part)) return true;
     const plain = maskQuotes(part);
     return PLAYING.test(plain) && (ON_THIS_PC.test(plain) || IN_MY_THINGS.test(plain));
   });

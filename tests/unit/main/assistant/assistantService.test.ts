@@ -1465,6 +1465,22 @@ describe('a request for the Queen', () => {
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();
   });
 
+  // c-sec 175539 F1, F2: a question or "show me" after other words is still a lookup of the user's own things.
+  it.each([
+    'where can i find the lease in my documents',
+    'where can i find the tax return on my computer',
+    'maybe show me the lease in my documents',
+    'maybe get me the payslip from my downloads',
+  ])('keeps "%s" from the web, the models and the Queen', async (text) => {
+    const { port, start } = queen();
+    const { stream, streamer } = modelOnThisPc();
+    const built = setup({ queen: port, streamer });
+    await built.service.submit(text, 'text');
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(stream).not.toHaveBeenCalled();
+  });
+
   // c-adv 175302 F3 (P0): words of the query that read as a second step, in quotes or not, make no task of a lookup.
   it.each([
     'look through my notes for "copy and send"',
