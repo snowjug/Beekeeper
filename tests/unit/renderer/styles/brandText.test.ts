@@ -1,38 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-
-const read = (name: string): string =>
-  readFileSync(join(process.cwd(), 'src/renderer/styles', name), 'utf8');
-const TOKENS = read('tokens.css');
-const INDEX = read('index.css');
-
-/** The custom properties that a block of the tokens sets, by name. */
-function declarations(selector: string): Map<string, string> {
-  const start = TOKENS.indexOf(`${selector} {`);
-  if (start < 0) throw new Error(`The tokens have no block for ${selector}.`);
-  const body = TOKENS.slice(start, TOKENS.indexOf('\n}', start));
-  const found = new Map<string, string>();
-  for (const match of body.matchAll(/(--[\w-]+):\s*([^;]+);/g)) {
-    found.set(match[1] ?? '', (match[2] ?? '').trim());
-  }
-  return found;
-}
-
-const ROOT = declarations(':root');
-const DARK = declarations(":root,\n[data-theme='dark']");
-const LIGHT = declarations("[data-theme='light']");
-
-/** A colour of a theme as a hex, through the `var()` that names another property of the root. */
-function colourOf(theme: Map<string, string>, name: string): string {
-  let value = theme.get(name) ?? ROOT.get(name) ?? '';
-  while (value.startsWith('var(')) {
-    const next = value.slice(4, -1);
-    value = theme.get(next) ?? ROOT.get(next) ?? '';
-  }
-  if (!/^#[0-9a-f]{6}$/i.test(value)) throw new Error(`${name} is not a hex colour: ${value}`);
-  return value;
-}
+import { colourOf, DARK, INDEX, LIGHT, ROOT } from './tokens';
 
 const channels = (hex: string): [number, number, number] => {
   const n = Number.parseInt(hex.slice(1), 16);
