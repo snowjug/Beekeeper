@@ -32,8 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **127** built, **3** with a foundation, **8** planned.
-**179 requirements** in 11 pillars: **41** shipped, **127** built, **4** with a foundation, **7** planned.
+**179 requirements** in 11 pillars: **41** shipped, **128** built, **3** with a foundation, **7** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -48,8 +47,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveGuardian                 |          6 |       12 |             0 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |       10 |             0 |          0 |      25 |
-| **All pillars**              |     **41** |  **127** |         **3** |      **8** | **179** |
-| **All pillars**              |     **41** |  **127** |         **4** |      **7** | **179** |
+| **All pillars**              |     **41** |  **128** |         **3** |      **7** | **179** |
 
 <!-- snapshot:end -->
 
