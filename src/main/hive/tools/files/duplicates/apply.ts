@@ -1,10 +1,9 @@
 /**
- * Moving the copies of a plan to the Recycle Bin, one at a time. Each is looked at again as it is then: the file to go and the one that stays are still the files that were found (a file
- * that was since given up to the cloud is not even read), they still hold the same bytes, their folders are still the folders of the sorted one (no link was put in the place of one), and
- * only then, after the last word, is the file handed to Windows. What Windows cannot put in the Recycle Bin it does not delete.
+ * Moving the copies of a plan to the Recycle Bin, one at a time. Each is looked at again as it is then: the file to go and the one that stays are read only while their folders are still the
+ * folders of the sorted one (no link was put in the place of one) and they are still the files that were found (a file that was since given up to the cloud is not even read), they still
+ * hold the same bytes, and only then, after they are looked at once more and after the last word, is the file handed to Windows. What Windows cannot put in the Recycle Bin it does not delete.
  */
-import { win32 } from 'node:path';
-import { checkRoot, folderStaysInside, sameFile, samePath, type Places } from '../changes/guard';
+import { fileFolderStays, sameFile, type Places } from '../changes/guard';
 import type { HoldReason } from '../changes/engine';
 import type { FileOpsPort } from '../changes/ports';
 import type { DuplicateCandidate, HashPort } from './group';
@@ -48,25 +47,22 @@ export async function removeCopies(
   };
   const still = async (file: DuplicateCandidate): Promise<boolean> =>
     sameFile(await ops.facts(file.path), file.was);
-  const inFolder = async (file: DuplicateCandidate): Promise<boolean> => {
-    const folder = win32.dirname(file.path);
-    return samePath(folder, plan.root)
-      ? (await checkRoot(ops, env.places, plan.root, plan.rootReal)).ok
-      : folderStaysInside(ops, env.places, plan.root, plan.rootReal, folder);
-  };
+  const inFolder = (file: DuplicateCandidate): Promise<boolean> =>
+    fileFolderStays(ops, env.places, plan.root, plan.rootReal, file.path);
+  /**
+   * The hash of a file, read only while its folder and the file are still what the search found: a folder replaced by a link would have the file behind it read (one of a protected place,
+   * it may be), and reading a file that is only in the cloud since brings it here.
+   */
+  const read = async (file: DuplicateCandidate): Promise<string | null> =>
+    (await inFolder(file)) && (await still(file)) ? hashes.hash(file.path, null, signal) : null;
 
   for (const set of plan.sets) {
     for (const extra of set.remove) {
       if (interrupted()) return done;
-      // Not read when it is no longer the file that was found: reading a file that is only in the cloud brings it here.
-      if (!(await still(extra)) || !(await still(set.keeper))) {
-        done.changed += 1;
-        continue;
-      }
-      const read = await hashes.hash(extra.path, null, signal);
-      const kept = await hashes.hash(set.keeper.path, null, signal);
+      const gone = await read(extra);
+      const kept = gone === set.hash ? await read(set.keeper) : null;
       if (interrupted()) return done;
-      if (read !== set.hash || kept !== set.hash) {
+      if (gone !== set.hash || kept !== set.hash) {
         done.changed += 1;
         continue;
       }

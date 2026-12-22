@@ -4,7 +4,7 @@
  */
 import { win32 } from 'node:path';
 import type { DuplicateRequest, DuplicateScope, KeepPolicy } from '@shared/hive/tools/duplicates';
-import { samePath } from '../changes/guard';
+import { fileFolderStays, sameFile, samePath } from '../changes/guard';
 import { findSets, type DuplicateCandidate, type HashPort } from './group';
 import { keeperOf, looksLikeCopy } from './keeper';
 import { scanForCopies, type Scan, type ScanEnv } from './scan';
@@ -76,7 +76,20 @@ export async function makeDuplicatePlan(
     signal,
   );
   if (scan === 'stopped' || scan === 'unreadable') return scan;
-  const grouping = await findSets(scan.files, env.hashes, signal, {
+  // A file is read only while its folder is still a plain folder of the searched one and it is still the file that the walk found: a folder replaced by a link since would have the file behind
+  // it read (one of a protected place, it may be), and reading a file that has been given up to the cloud since brings it here.
+  const walked = new Map(scan.files.map((file) => [file.path, file.was]));
+  const hashes: HashPort = {
+    hash: async (path, limit, at) => {
+      const was = walked.get(path);
+      const still =
+        was !== undefined &&
+        (await fileFolderStays(env.ops, env.places, root, rootReal, path)) &&
+        sameFile(await env.ops.facts(path), was);
+      return still ? env.hashes.hash(path, limit, at) : null;
+    },
+  };
+  const grouping = await findSets(scan.files, hashes, signal, {
     expired,
     ...(env.maxHashedBytes === undefined ? {} : { maxHashedBytes: env.maxHashedBytes }),
     ...(env.partialBytes === undefined ? {} : { partialBytes: env.partialBytes }),

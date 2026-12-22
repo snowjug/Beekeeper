@@ -213,19 +213,21 @@ describe('the removal of the copies', () => {
     expect(reads).toBe(0);
   });
 
-  it('removes nothing through a folder that was made a link since the search', async () => {
+  /** A search and removal over a disk on which a folder can be made a link, with every file read by the hash written down. */
+  function relinkedCopies(files: readonly string[]) {
     const ops = new Relinked();
     const world = copiesWorld();
-    const deps = { ...world.deps, ops };
-    for (const [path, content] of [
-      [at('a.txt'), 'twin bytes'],
-      [at('Sub\\a (1).txt'), 'twin bytes'],
-    ] as const) {
-      ops.file(path, content.length, NOW - DAY);
-    }
+    for (const path of files) ops.file(at(path), 'twin bytes'.length, NOW - DAY);
+    const reads: string[] = [];
     const copies = createDuplicates({
-      ...deps,
-      hashes: { hash: () => Promise.resolve('twin bytes') },
+      ...world.deps,
+      ops,
+      hashes: {
+        hash: (path) => {
+          reads.push(path.slice(DOWNLOADS.length + 1));
+          return Promise.resolve('twin bytes');
+        },
+      },
       trash: {
         trash: (path) => {
           world.bin.push(path);
@@ -233,14 +235,40 @@ describe('the removal of the copies', () => {
         },
       },
     });
+    return { ops, world, copies, reads };
+  }
+
+  it.each([
+    ['the folder of the copy', ['a.txt', 'Sub\\a (1).txt'], []],
+    ['the folder of the file that stays', ['Sub\\a.txt', 'a (1).txt'], ['a (1).txt']],
+  ])(
+    'reads nothing through %s once it is a link to a protected place, and removes nothing',
+    async (_what, files, readAfter) => {
+      const { ops, world, copies, reads } = relinkedCopies(files);
+      const outcome = await copies.find({ ...REQUEST, scope: 'all' }, 'user', signal);
+      if (!outcome.ok) throw new Error(outcome.reason);
+      expect(outcome.plan.removals).toBe(1);
+      reads.length = 0;
+      ops.junction(`${DOWNLOADS}\\Sub`, `${OWN_DATA}\\Sub`);
+      expect(await copies.apply(outcome.plan.id, 'user', signal)).toMatchObject({
+        removed: 0,
+        changed: 1,
+      });
+      expect(reads).toEqual(readAfter);
+      expect(world.bin).toEqual([]);
+    },
+  );
+
+  it('reads nothing through a folder that was made a link while the folder was being looked through', async () => {
+    const { ops, copies, reads } = relinkedCopies(['a (1).txt', 'Sub\\a.txt']);
+    ops.onCall = (call, path) => {
+      if (call === 'facts' && path === at('Sub\\a.txt')) {
+        ops.junction(`${DOWNLOADS}\\Sub`, `${OWN_DATA}\\Sub`);
+      }
+    };
     const outcome = await copies.find({ ...REQUEST, scope: 'all' }, 'user', signal);
-    if (!outcome.ok) throw new Error(outcome.reason);
-    ops.junction(`${DOWNLOADS}\\Sub`, `${OWN_DATA}\\Sub`);
-    expect(await copies.apply(outcome.plan.id, 'user', signal)).toMatchObject({
-      removed: 0,
-      changed: 1,
-    });
-    expect(world.bin).toEqual([]);
+    expect(outcome).toMatchObject({ ok: true, plan: { removals: 0, unreadable: 1 } });
+    expect(reads).toEqual(['a (1).txt']);
   });
 
   it('counts what Windows would not put in the Recycle Bin, and never takes it another way', async () => {
