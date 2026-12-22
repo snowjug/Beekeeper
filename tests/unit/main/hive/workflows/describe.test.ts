@@ -1,7 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { RISKS, riskRank } from '@shared/guardian/actions';
-import { parseWorkflow, type ResolvedArgs, type Workflow } from '@shared/hive/workflow';
+import {
+  parseWorkflow,
+  resolveParams,
+  type ResolvedArgs,
+  type Workflow,
+} from '@shared/hive/workflow';
 import {
   isWorkflowTool,
   reviewWorkflow,
@@ -810,6 +815,65 @@ describe('what a review shows of a value determines the value', () => {
       );
       expect(review.runnable).toBe(true);
       expect(runConfirmation(review)).toEqual({ ok: false, reason: 'too-long' });
+    });
+  });
+});
+
+// c-cor 201401 F3 [P1] and c-sec 192847 F1 [P1], through the real tools and the real review: what the user confirms in the window of Windows is the text that the notes service keeps, to the tab and to the blanks at the
+// ends of a line (the window showed a tab as a blank, and a line without the blanks at its ends). A joiner that the gate lets through is in no workflow: the format refuses every character that no reader sees.
+describe('the window of Windows shows the note that the step saves', () => {
+  const windowFor = (text: string): string => {
+    const parsed = parseWorkflow({
+      format: 'beekeeper-workflow',
+      version: 1,
+      name: 'Notes',
+      source: 'written',
+      steps: [{ id: 's1', tool: 'add_note', args: { text }, maxRisk: 'low' }],
+    });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems));
+    const review = reviewWorkflow(parsed.workflow, {}, describeWith());
+    expect(review.runnable).toBe(true);
+    const confirmation = runConfirmation(review);
+    if (!confirmation.ok) throw new Error(confirmation.reason);
+    return confirmation.pages.map((page) => page.detail).join('\n');
+  };
+
+  it.each([
+    ['a tab and a blank', 'name\tvalue', 'name value'],
+    ['a blank at the end of a line', 'one \ntwo', 'one\ntwo'],
+    ['an indent on the second line', 'one\ntwo', 'one\n  two'],
+  ])('is two windows for two notes that differ in %s', (_what, first, second) => {
+    expect(windowFor(first)).not.toBe(windowFor(second));
+  });
+
+  it('is one window for two texts that the notes service keeps as one note: it takes the blanks off the ends of a note', () => {
+    expect(windowFor('  note ')).toBe(windowFor('note'));
+  });
+
+  it('cannot be made two windows by a joiner that the gate keeps: a workflow does not hold one, in a text of a step or in a value that it is given', () => {
+    const persian = 'می\u200cخواهم';
+    expect(
+      parseWorkflow({
+        format: 'beekeeper-workflow',
+        version: 1,
+        name: 'Notes',
+        source: 'written',
+        steps: [{ id: 's1', tool: 'add_note', args: { text: persian }, maxRisk: 'low' }],
+      }),
+    ).toMatchObject({ ok: false, problems: [{ code: 'bad-text' }] });
+
+    const parsed = parseWorkflow({
+      format: 'beekeeper-workflow',
+      version: 1,
+      name: 'Notes',
+      source: 'written',
+      params: [{ name: 'what', label: 'What', type: 'text', default: 'x' }],
+      steps: [{ id: 's1', tool: 'add_note', args: { text: { param: 'what' } }, maxRisk: 'low' }],
+    });
+    if (!parsed.ok) throw new Error(JSON.stringify(parsed.problems));
+    expect(resolveParams(parsed.workflow, { what: persian })).toEqual({
+      ok: false,
+      problems: [{ param: 'what', code: 'bad-text' }],
     });
   });
 });
