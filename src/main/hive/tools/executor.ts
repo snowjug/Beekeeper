@@ -28,7 +28,7 @@ import { watchReadOnly } from '../../assistant/readOnlyServices';
 import { guardServices } from './guarded';
 import { observationOf } from './observation';
 import type { HandedOver, HandlerPort } from './ports';
-import type { Toolbox } from './toolbox';
+import { scopeOf, type Toolbox } from './toolbox';
 import { describeArgsProblem, type ToolPlan, type ToolUndo } from './types';
 
 export type StepStatus = 'done' | 'refused' | 'denied' | 'declined' | 'stopped' | 'failed';
@@ -457,7 +457,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
 
   return async (call, task) => {
     const name = call.name;
-    const scope = { taskId: task.taskId };
+    const scope = scopeOf(task);
     // Where the step begins is what a receipt of it is held to, whatever has become of the private session by the time that it is done.
     const origin = deps.rollback?.origin();
     const tool = deps.toolbox.get(name, scope);

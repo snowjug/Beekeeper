@@ -367,7 +367,8 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   slow (the router, the lookup, the page), each with its evidence (`net.router`, `net.lookup`, `net.fetch`) and what to try. A router that answers no ping but carries the traffic is
   told as that, and is no finding. Microsoft sees this PC's internet address and the time, as it does for Windows itself; no cookie, no sign-in, nothing of yours is sent, no other
   address is ever asked, and the page is not shown or kept. The tool is held to the same permission as the check of the network ("What runs on this PC": Never refuses it, Ask asks once for the task), is gone on the very next call when you switch the checks off (and ends
-  one that is under way), and the check of the network never makes them. See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
+  one that is under way), and the check of the network never makes them. It is there only for a request about the connection (what you say to the request, or a saved workflow that you run): no other
+  request can ask the internet, whatever was allowed before (review c-sec 170311 F1). See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
   real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
 - **The check of the system log keeps what it read when its time runs out or a query fails (DO-05, review c-cor F1).** A drive that had a bad block was told as nothing when a later id of the same provider could not
   be asked in time, because the whole provider was thrown away. Now what was read of the ids that were reached is told, the provider is named as one that was not read in full (with the word for why: it took too

@@ -19,7 +19,7 @@ import type { RunHooks, RunOptions } from '../../ai/chatRunner';
 import type { GuardTask } from '../../guardian/gate';
 import { forTheName } from '../../guardian/record';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
-import type { Toolbox } from '../tools/toolbox';
+import { scopeOf, type Toolbox } from '../tools/toolbox';
 import {
   CHECK_REQUEST,
   CHECK_REQUEST_AFTER_UNSEEN_STEP,
@@ -470,7 +470,7 @@ export async function runPlan(
         // asked for again every turn: what a task may use can change with what it has done.
         {
           messages: [...messages],
-          tools: deps.toolbox.definitions({ taskId: task.taskId }),
+          tools: deps.toolbox.definitions(scopeOf(task)),
           toolChoice: 'auto',
           ...(memories === undefined ? {} : { memory: memories }),
           ...(behind === undefined ? {} : { memoryDerived: behind }),

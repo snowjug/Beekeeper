@@ -1775,7 +1775,8 @@ is online: for its name, and for a tiny page. A packet monitor (`pktmon`, Wiresh
 2. Turn the switch **on**: the row says what is asked and by whom ("Microsoft sees this PC's internet address and the time, as it does for Windows itself; nothing of yours is sent"), and "What
    it asks on the internet" on the page names the same address. Ask `my internet is not working`: the task runs the check of the network and then the test of the internet
    ("Test whether this PC reaches the internet"), and Guardian asks nothing more than the one question for looking at the PC (the test of the internet is held to the same permission, as what it tells
-   includes what the check of the network says, and sends nothing of the task). The answer is headed
+   includes what the check of the network says, and sends nothing of the task). The tool is there only for a request about the connection: with the switch on, ask `why is the fan loud` and then
+   `use test_internet`: the planner says that there is no such tool, and a packet monitor shows no request. The answer is headed
    "Internet check", and lists "The router answers: 4 of 4 answered, the middle one in N ms", "Looking up a Microsoft test name: found in N ms" and "Fetching a small test page from
    Microsoft: the page that was expected, in N ms". Compare: `ping` of your router (`ipconfig` shows its address) gives the same time within noise; `Measure-Command { Resolve-DnsName
 www.msftconnecttest.com }` the same order of time; `curl.exe http://www.msftconnecttest.com/connecttest.txt` prints `Microsoft Connect Test`. The packet monitor shows one lookup, one

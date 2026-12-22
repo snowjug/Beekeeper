@@ -24,7 +24,12 @@ import {
   describeRefusal,
 } from '@shared/hive/doctor/describe';
 import { FIX_KINDS, FIX_SPECS, guardedProgram } from '@shared/hive/doctor/fixes';
-import { asksWhatUses, wantsDoctor, wantsErrorExplained } from '@shared/hive/doctor/intent';
+import {
+  asksWhatUses,
+  wantsDoctor,
+  wantsErrorExplained,
+  wantsNetwork,
+} from '@shared/hive/doctor/intent';
 import { explainError } from '@shared/hive/doctor/errors';
 import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
@@ -146,7 +151,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
 
   const testInternet = defineTool({
     name: INTERNET_TOOL,
-    description: `Test whether this PC reaches the internet, and where it stops. It asks the router to answer, looks up the name of a Microsoft test address (${INTERNET_CHECK_HOST}, the one that Windows itself uses to tell whether it is online) and fetches a small page of it, and says what looks wrong (a router that does not answer, names that cannot be looked up, a sign-in page in the way, an internet that cannot be reached, a connection that is slow) with the evidence under each finding, together with what check_network says. Nothing of the user is sent, and nothing is changed. Use it after check_network when the user says that the internet is slow or does not work and nothing there explains it. It is there only while the user has the internet checks switched on.`,
+    description: `Test whether this PC reaches the internet, and where it stops. It asks the router to answer, looks up the name of a Microsoft test address (${INTERNET_CHECK_HOST}, the one that Windows itself uses to tell whether it is online) and fetches a small page of it, and says what looks wrong (a router that does not answer, names that cannot be looked up, a sign-in page in the way, an internet that cannot be reached, a connection that is slow) with the evidence under each finding, together with what check_network says. Nothing of the user is sent, and nothing is changed. Use it after check_network when the user says that the internet is slow or does not work and nothing there explains it. It is there only while the user has the internet checks switched on, and only for a request about the connection.`,
     args: z.object({}).strict(),
     plan: (_args, ctx) => {
       if (ctx.taskId === undefined) {
@@ -446,8 +451,11 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     claims: (text, commandId) => enabled() && commandId === 'system-info' && asksWhatUses(text),
     visible: (tool, scope) => {
       if (!enabled()) return false;
-      // The tool that asks the internet is there only while the user has the internet checks on: a switch in Settings takes effect on the very next look-up.
-      if (tool.name === INTERNET_TOOL) return internetOn();
+      // The tool that asks the internet is there only while the user has the internet checks on (a switch in Settings takes effect on the very next look-up), and only for a request that is
+      // about the connection: the user was told that it runs when they say that the internet does not work. A workflow that they approved as a whole may run it too.
+      if (tool.name === INTERNET_TOOL) {
+        return internetOn() && (scope.replay === true || (scope.said ?? []).some(wantsNetwork));
+      }
       if (tool.name !== APPLY_TOOL) return true;
       // The way to take a fix up is shown once a check has offered one, and not before: an id is no one's to guess.
       return scope.taskId !== undefined && service.offered(taskScope(scope.taskId)).length > 0;

@@ -264,7 +264,7 @@ export function describeNotReadServices(topic: ServiceTopic | 'all'): string {
  */
 export function describeNotTested(internetChecksOn: boolean): string {
   return internetChecksOn
-    ? 'Not tested by this check: the internet itself. The tool test_internet tests it.'
+    ? 'Not tested by this check: the internet itself. The tool test_internet tests it, when what the user says is about the connection.'
     : 'Not tested: the internet itself. The internet checks are switched off; the user can switch them on in Settings > Doctor, and then a check asks the router to answer, looks up the name of a Microsoft test address and fetches a small page of it. Nothing of the user is sent.';
 }
 
