@@ -75,10 +75,13 @@ export function CardShell({
       {actions.length > 0 ? (
         <footer className="flex flex-wrap gap-2 px-4 pb-3.5">
           {actions.map((action) => (
+            // A label wider than the card (a reminder names its item) takes more lines rather than losing its end.
             <Button
               key={`${action.type}-${action.label}`}
               size="sm"
               variant="secondary"
+              wrap
+              className="max-w-full"
               onClick={() => void controller.runAction(action)}
             >
               {action.label}
