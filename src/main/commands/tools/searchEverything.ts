@@ -4,6 +4,7 @@
  */
 import type { CardAction } from '@shared/cards';
 import { hasDevanagari } from '@shared/speech/text';
+import { saysWorkspace } from '@shared/hive/tools/workspaces/names';
 import { resultCards, resultsSpeech } from '../../hive/tools/search/present';
 import { searchWords } from '../../hive/tools/search/service';
 import { createCommandEngine } from '../engine';
@@ -118,9 +119,24 @@ function appButton(ctx: RunContext, name: string): CardAction | null {
 function workspaceButton(ctx: RunContext, name: string): CardAction | null {
   const text = `start my ${name.toLowerCase()} workspace`;
   const intent = routed(ctx, text);
+  const slots = intent?.slots as { action?: string; name?: string } | undefined;
+  // A name that the words would be read as another one's ("workspace writing" as "writing workspace") gets no button.
   const meant =
-    intent?.command.id === 'workspace' && (intent.slots as { action?: string }).action === 'start';
+    intent?.command.id === 'workspace' &&
+    slots?.action === 'start' &&
+    slots.name !== undefined &&
+    saysWorkspace(slots.name, name);
   return meant ? button(`Start ${name}`, text) : null;
+}
+
+/** A search of the clipboard history for the very words that were looked for: in quotes, as words like "thanks" would else be dropped as politeness. */
+function clipboardButton(ctx: RunContext, query: string): CardAction | null {
+  const text = `search my clipboard history for ${query.includes('"') ? query : `"${query}"`}`;
+  const intent = routed(ctx, text);
+  const meant =
+    intent?.command.id === 'clipboard-history' &&
+    (intent.slots as { query?: string }).query === query;
+  return meant ? button('Search clipboard history', text) : null;
 }
 
 export const searchEverythingCommand = defineCommand<{
@@ -201,7 +217,7 @@ export const searchEverythingCommand = defineCommand<{
         {
           app: (name) => appButton(ctx, name),
           workspace: (name) => workspaceButton(ctx, name),
-          clipboard: button('Search clipboard history', `search my clipboard history for ${query}`),
+          clipboard: clipboardButton(ctx, query),
         },
         rest === true,
       ),

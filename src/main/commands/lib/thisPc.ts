@@ -71,20 +71,35 @@ const WEB_FIRST =
 /** A place on the web said at the end, outside quotes: "search everything for cats on youtube" is a request for the web. */
 const WEB_AT_END =
   /\s(?:on|in|using|with|via|through)\s+(?:the\s+)?(?:web|internet|google|bing|youtube)$|\s\S+\s+online$/;
+/** A later part that does something with what was found ("and open it", "to read it", "then look them up"): the search is of this PC, whatever place the request names. */
+const THEN_DOES =
+  /^(?:(?:in\s+order\s+)?to\s+)?(?:open|play|watch|stream|send|e-?mail|share|show|save|copy|read|view|print|post|upload|delete|check|use|find|search|look|youtube|google|bing|summari[sz]e)\b|\b(?:it|them|that\s+one|this\s+one)\b/;
 /** A search of the user's own folders or of what Beekeeper keeps. */
 const MY_THINGS_FIRST = new RegExp(String.raw`${LOOK_IN}(?:${OWN_THINGS})(?=[\s,;.]|$)`);
 const IN_MY_THINGS = new RegExp(String.raw`${PLACE}${OWN_THINGS}(?=[\s,;.]|$)`);
 /** What the video command starts with: "watch the video on my pc on youtube" is not for the web either. */
 const PLAYING = /^(?:play|watch|put\s+on|stream)\b/;
 
+/**
+ * Whether a search of everything is for the web: its first clause ends by naming it, or the whole request does and no later part acts on what is found ("salt and pepper on youtube" is a
+ * search of the web, "payroll and open it on youtube" is not).
+ */
+function namesTheWeb(plain: string, first: string): boolean {
+  if (WEB_AT_END.test(first)) return true;
+  if (!WEB_AT_END.test(plain)) return false;
+  return !partsOf(plain)
+    .slice(1)
+    .some((part) => THEN_DOES.test(part));
+}
+
 function namesThisPc(text: string): boolean {
   const plain = maskQuotes(text);
   if (MY_OWN.test(plain)) return true;
   if (WEB_FIRST.test(plain)) return false;
   if (SEARCHING.test(plain) && !QUESTION.test(plain) && ON_THIS_PC.test(plain)) return true;
-  const parts = clausesOf(plain);
-  if (EVERY_PLACE.test(plain)) return !WEB_AT_END.test(parts[0] ?? plain);
-  return parts.some((part) => EVERYWHERE_AT_END.test(part));
+  const clauses = clausesOf(plain);
+  if (EVERY_PLACE.test(plain)) return !namesTheWeb(plain, clauses[0] ?? plain);
+  return clauses.some((clause) => EVERYWHERE_AT_END.test(clause));
 }
 
 function namesMyThings(text: string): boolean {
@@ -102,7 +117,11 @@ export function spelled(text: string): string {
 
 /** Whether the words (lower case, as the commands read them) ask for a search of this PC, also with a verb that was typed wrong, in any part of them: it is answered here, never by the web or a task. */
 export function asksThisPc(text: string): boolean {
-  return [text, ...partsOf(text)].some((part) => namesThisPc(part) || namesThisPc(spelled(part)));
+  // The first part is the start of the whole, and is read with what follows it (a place on the web said at the end).
+  const whole = text.replace(LEADING, '');
+  return [whole, ...partsOf(whole).slice(1)].some(
+    (part) => namesThisPc(part) || namesThisPc(spelled(part)),
+  );
 }
 
 /** Whether no command that sends words out may take them: a search of this PC, one that says which of the user's own things it looks in, or a video or a sound on this PC. */
