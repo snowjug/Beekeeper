@@ -129,8 +129,8 @@ const EVERYWHERE_LATER = new RegExp(String.raw`${VERB_WITHIN}\s+.+\s+everywhere$
  * a "one", "the files", what it says), and then only how or to whom. "me" or "to sam" alone are not what was found, and words that go on say something else ("tell me it will rain", "email sam
  * that I will be late", "show me the files in my music"), so that such a request is not a task and its words about the user's own things stay here.
  */
-const WHOM = String.raw`(?:me|us|him|her|them|(?:the|my|our)\s+\S+(?:\s+\S+)?|\S+)`;
-const HOW = String.raw`(?:(?:to|with)\s+${WHOM}|for\s+me|please|too|as\s+well|now|later|again|aloud|out(?:\s+loud)?|up|off|by\s+(?:e-?mail|mail|message)|(?:in|into)\s+(?:(?:a|an|the|my)\s+)?(?:folder|zip|list|table|note|e-?mail|file|english|french|german|spanish|hindi)|as\s+(?:a|an)\s+(?:list|table|note|file|pdf|zip|summary|e-?mail))`;
+const WHOM = String.raw`(?:me|us|him|her|them|(?:the|a|an|my|our)\s+\S+(?:\s+\S+)?|\S+)`;
+const HOW = String.raw`(?:(?:to|with)\s+${WHOM}|for\s+me|please|too|as\s+well|now|later|again|aloud|out(?:\s+loud)?|up|off|by\s+(?:e-?mail|mail|message)|(?:in|into)\s+(?:(?:a|an|the|my)\s+)?(?:folder|zip|list|table|note|e-?mail|file|english|french|german|spanish|hindi|notepad|word|excel|powerpoint|outlook|paint|browser|chrome|edge)|as\s+(?:a|an)\s+(?:list|table|note|file|pdf|zip|summary|e-?mail))`;
 const THINGS = String.raw`(?:results?|files?|documents?|docs?|pdfs?)`;
 const WHICH = String.raw`(?:(?:newest|latest|oldest|first|last|second|third|biggest|largest|smallest|other|same|top|most\s+recent)\s+)?`;
 const REFERENCE = String.raw`(?:it|them|this|that|these|those|ones?|(?:this|that)\s+one|(?:these|those)\s+(?:ones|${THINGS})|(?:one|all|each|both|some|any)\s+of\s+(?:it|them|these|those)|the\s+${THINGS}|the\s+${WHICH}ones?(?:\s+(?:from|about)\s+(?:(?:the|my|our)\s+)?\S+(?:\s+\S+)?|\s+(?:that|which)\s+\S+(?:\s+\S+){0,2})?|(?:what\s+(?:it|they)\s+(?:says?|contains?|means?)|what(?:'s|\s+is|\s+are)\s+(?:in|inside)\s+(?:it|them)|what\s+(?:you\s+)?(?:found|find))(?:\s+(?:about|for)\s+(?:(?:the|my|our)\s+)?\S+(?:\s+\S+)?)?)`;
