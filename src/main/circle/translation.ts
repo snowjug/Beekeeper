@@ -111,8 +111,10 @@ function piecesWith(texts: readonly string[], value: string): number[] {
     if (chain.size === 0) continue;
     const rest = value.slice(end);
     texts.forEach((text, index) => {
-      if (text.startsWith(rest)) found.push(index, ...chain);
-      else if (text !== '' && rest.startsWith(text)) {
+      if (text.startsWith(rest)) {
+        // A piece that ends a chain only with itself holds no more than a half of the value.
+        if ([...chain].some((at) => at !== index)) found.push(index, ...chain);
+      } else if (text !== '' && rest.startsWith(text)) {
         const next = chains[end + text.length]!;
         for (const at of [...chain, index]) next.add(at);
       }
@@ -121,19 +123,26 @@ function piecesWith(texts: readonly string[], value: string): number[] {
   return found;
 }
 
-/** The words of the pieces, one that ends in a hyphen put together with the next, each with the pieces that it is in. */
-function brokenWords(pieces: readonly string[]): Array<{ text: string; pieces: number[] }> {
-  const words: Array<{ text: string; pieces: number[] }> = [];
-  pieces.forEach((piece, index) => {
-    for (const word of wordsOf(piece)) {
-      const last = words.at(-1);
-      if (last && BROKEN_VALUE.test(last.text)) {
-        last.text += word;
-        last.pieces.push(index);
-      } else words.push({ text: word, pieces: [index] });
-    }
-  });
-  return words;
+/** A word of a piece: whether a line broke after it, and its parts between marks, without hyphens. */
+interface Word {
+  index: number;
+  broken: boolean;
+  parts: string[];
+}
+
+/**
+ * The pieces that hold a value that is short without its hyphens, too short to look for inside words: as a whole part of
+ * a word, or as the two parts that a line broke it in, in whatever order.
+ */
+function piecesWithShort(words: readonly Word[], value: string): number[] {
+  const holding = (part: string) => words.filter((word) => word.parts.includes(part));
+  const found = holding(value);
+  for (let at = 1; at < value.length; at += 1) {
+    const starts = holding(value.slice(0, at)).filter((word) => word.broken);
+    const ends = holding(value.slice(at));
+    if (starts.length > 0 && ends.length > 0) found.push(...starts, ...ends);
+  }
+  return found.map((word) => word.index);
 }
 
 /**
@@ -170,15 +179,15 @@ export function sensitivePieces(
   pieces.forEach((text, index) => {
     if (wordsOf(text).some(isHidden)) found.add(index);
   });
-  // A value that is short without its hyphens is looked for as a whole part of a word, broken words put together.
-  for (const word of brokenWords(pieces)) {
-    if (
-      unbroken(word.text)
-        .split(BETWEEN)
-        .some((part) => short.has(part))
-    ) {
-      for (const index of word.pieces) found.add(index);
-    }
+  const words = pieces.flatMap((piece, index) =>
+    wordsOf(piece).map((word) => ({
+      index,
+      broken: BROKEN_VALUE.test(word),
+      parts: unbroken(word).split(BETWEEN),
+    })),
+  );
+  for (const value of short) {
+    for (const index of piecesWithShort(words, value)) found.add(index);
   }
   return found;
 }
