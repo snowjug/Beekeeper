@@ -2874,6 +2874,22 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
 17. The picker. In Settings > Tools > Focus press **Choose from open programs**: the programs that have a window are listed by name (in lower case, without .exe, each once) with a button for each, and the one that you press is added.
     With **Arrange my windows** off it says to turn it on.
 
+### UX-17: Accent color
+
+Set-up: the packaged app on a Windows 11 PC, with the theme **System** at first. Nothing of this was run on Windows when it was written. There is nothing for `npm run verify:windows` to check: it is all what is on the screen.
+
+1. Nothing changes until you choose. A fresh install is honey, as before: Settings, the bar, the switches and the buttons look as they did.
+2. Choosing. In Settings > General > Appearance, **Accent color**, choose **Green**: the switches, the chosen segment, the links, the ring of the focus (Tab through the page) and the buttons of Settings turn green at once; open the bar: the
+   same green. Choose **Honey** again: everything is as at first. Arrow keys move through the colors, and Narrator says each name and which one is chosen.
+3. Your own color. Choose **Custom**, type `#ff00aa` and press Tab: every window follows. Type `blue`: the field says what to type and nothing changes. Type `#fff`: it is written as `#ffffff`, the text on the buttons and the knob of a
+   switch that is on are dark, and nothing is lost in white.
+4. Both themes. With a color chosen, switch Theme to Light and Dark (and set System and change the scheme of Windows): the shades change and the text stays readable in both (check a selected button, a link, a switch and the battery card).
+5. Warnings stay amber. With Blue chosen, turn on **Read-only mode** in Settings > Guardian and say `snap this window left`: the card that says that read-only mode is on is amber with a lock, not blue.
+6. The other windows. Capture Studio (Alt+Shift+S), Circle to Search (Alt+Shift+C), dictation (Alt+Shift+D), the welcome tour (Settings > General > Replay) and a pinned screenshot use the chosen color; change the color with a pin open and
+   with a screenshot under way: the pin follows.
+7. Over a restart. Quit and start again: the color is the one that you chose (a window that is made on demand may show honey for a moment before it is told the color: write down if you see it).
+8. High contrast. Turn on a Windows contrast theme: the names of the colors and the check mark of the chosen one can be seen in Settings.
+
 ## HiveGuardian: action previews and rollback
 
 ### GU-18: Action previews and supported rollback mechanisms

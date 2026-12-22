@@ -2,6 +2,7 @@ import type { MutableRefObject } from 'react';
 import type { Bridge } from '@shared/ipc/bridge';
 import type { DictationAbortReason, DictationStart, DictationStatus } from '@shared/ipc/types';
 import { earconLength, Earcons, type EarconKind } from '@renderer/assistant/voice/earcons';
+import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
 import { MicError, openMic as openRealMic, type MicSession } from '@renderer/lib/voice/mic';
 import { smoothTowards } from '@renderer/motion/math';
 import { Recording } from './recorder';
@@ -57,6 +58,8 @@ function abortReasonFor(error: unknown): DictationAbortReason {
 export class DictationPillController {
   /** Smoothed microphone level 0..1 for the waveform and the orb. */
   readonly levelRef: MutableRefObject<number> = { current: 0 };
+  /** Paints the newest of the looks (the theme and the accent) that the pill is told. */
+  private readonly keepLook = createLookKeeper();
 
   private readonly store: typeof usePillStore;
   private readonly openMic: (deviceId: string) => Promise<MicSession>;
@@ -83,6 +86,8 @@ export class DictationPillController {
   /** Subscribes to the main process and announces that the page is ready. */
   start(): () => void {
     const { bridge } = this.deps;
+    // The theme of the first paint, before any event or start says what it is: it is set before anything is listened to, so that it never paints over what was told.
+    applyTheme(systemTheme());
     const offs = [
       bridge.on('dictation:start', (payload) => {
         void this.begin(payload);
@@ -92,9 +97,8 @@ export class DictationPillController {
         else this.teardown();
       }),
       bridge.on('dictation:status', (status) => this.onStatus(status)),
-      bridge.on('theme:changed', ({ theme }) => applyTheme(theme)),
+      bridge.on('theme:changed', (look) => void this.keepLook(look)),
     ];
-    applyTheme(systemTheme());
     void bridge.invoke('dictation:ready').catch(() => undefined);
     return () => {
       for (const off of offs) off();
@@ -120,7 +124,7 @@ export class DictationPillController {
   private async begin(payload: DictationStart): Promise<void> {
     this.teardown();
     const generation = this.generation;
-    applyTheme(payload.theme);
+    this.keepLook(lookOf(payload));
     this.earconsOn = payload.earcons;
     this.opening = true;
     this.store.getState().begin({ language: payload.language, hotkey: payload.hotkey });

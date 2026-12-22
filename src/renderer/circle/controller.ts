@@ -1,5 +1,6 @@
 import { AdaptiveSpeaker, type TextSpeaker } from '@renderer/assistant/voice/adaptive';
 import { showToast } from '@renderer/components/Toast';
+import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
 import type { Rect } from '@shared/geometry';
 import type { Bridge } from '@shared/ipc/bridge';
 import type { OcrResultDto, SmartActionDto } from '@shared/ipc/types';
@@ -24,6 +25,8 @@ function newStreamId(): string {
  * unit tests.
  */
 export class CircleController {
+  /** Paints the newest of the looks (the theme and the accent) that the overlay is told. */
+  private readonly keepLook = createLookKeeper();
   private ocrRequest = 0;
   private ocrTimer: number | null = null;
   private exitTimer: number | null = null;
@@ -45,9 +48,7 @@ export class CircleController {
       bridge.on('circle:cancel', () => this.beginExit()),
       bridge.on('circle:aiChunk', (event) => this.onAiChunk(event)),
       bridge.on('settings:changed', (settings) => store.getState().setSettings(settings)),
-      bridge.on('theme:changed', ({ theme }) => {
-        document.documentElement.dataset['theme'] = theme;
-      }),
+      bridge.on('theme:changed', (look) => void this.keepLook(look)),
     ];
     const [settings, info, pending] = await Promise.all([
       bridge.invoke('settings:get'),
@@ -55,7 +56,7 @@ export class CircleController {
       bridge.invoke('circle:getSession'),
     ]);
     store.getState().setSettings(settings);
-    document.documentElement.dataset['theme'] = info.theme;
+    this.keepLook(lookOf(info));
     if (pending && !store.getState().session) void this.onSession(pending);
     return () => {
       for (const off of offs) off();

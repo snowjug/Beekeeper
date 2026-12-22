@@ -22,6 +22,7 @@
   --color-accent: var(--bk-accent);
   --color-accent-text: var(--bk-accent-text);
   --color-accent-contrast: var(--bk-accent-contrast);
+  --color-accent-knob: var(--bk-accent-knob);
   --color-warning: var(--bk-warning);
   --color-warning-text: var(--bk-warning-text);
   --color-danger: var(--bk-danger);

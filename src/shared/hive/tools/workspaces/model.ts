@@ -8,10 +8,12 @@ import { parseSafeExternalUrl } from '@shared/url';
 import { SNAPS, type Snap } from '../windows/types';
 import { MAX_PROGRAM_NAME, ProgramNameSchema, seenAsOneLine } from '../windows/program';
 import { PLACE_WORDS } from '../windows/words';
+import { MAX_NAME, workspaceKey } from './names';
+import { SAYABLE_NAME_RULE, isSayable } from './sayable';
 
+export { MAX_NAME, workspaceKey };
 export const MAX_WORKSPACES = 20;
 export const MAX_ITEMS = 8;
-export const MAX_NAME = 40;
 export const MAX_APP = MAX_PROGRAM_NAME;
 export const MAX_PATH = 400;
 export const MAX_URL = 2000;
@@ -24,12 +26,16 @@ export const WORKSPACES_SWITCH_LABEL = 'Start workspaces';
 
 const seen = seenAsOneLine;
 
-const workspaceName = z
+/** What a file may hold as the name of a workspace: one line of plain text. A workspace that was kept before names had to be sayable keeps its name, so that what the person has is not dropped. */
+const storedName = z
   .string()
   .trim()
   .min(1)
   .max(MAX_NAME)
   .refine(seen, { message: 'a name is one line of plain text' });
+
+/** What a name may be when it is given (Settings, the capture of the bar): a name that the words of the bar read back, so that the workspace can be started by its name. */
+const workspaceName = storedName.refine(isSayable, { message: SAYABLE_NAME_RULE });
 
 const appName = ProgramNameSchema;
 
@@ -69,29 +75,28 @@ export type WorkspaceItem = z.infer<typeof WorkspaceItemSchema>;
 
 const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export const WorkspaceSchema = z
-  .object({
-    /** Names the workspace for as long as it is kept: a name can be changed, and the words that start it are not an id. */
-    id: z.string().regex(ID),
-    name: workspaceName,
-    items: z.array(WorkspaceItemSchema).min(1).max(MAX_ITEMS),
-  })
-  .strict();
+const workspaceOf = <Name extends z.ZodType<string>>(name: Name) =>
+  z
+    .object({
+      /** Names the workspace for as long as it is kept: a name can be changed, and the words that start it are not an id. */
+      id: z.string().regex(ID),
+      name,
+      items: z.array(WorkspaceItemSchema).min(1).max(MAX_ITEMS),
+    })
+    .strict();
+
+/** A workspace as it is given and kept now: under a name that can be said to start it. */
+export const WorkspaceSchema = workspaceOf(workspaceName);
 
 export type Workspace = z.infer<typeof WorkspaceSchema>;
 
-/**
- * What tells one name from another: the same words in lower case with one space between them, and a letter that is written in two ways (an "é", or an "e" and an accent) as one.
- * "My writing" and "my  Writing" are one name; "my writing" and "mywriting" are two.
- */
-export function workspaceKey(name: string): string {
-  return name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
-}
+/** A workspace as a file may hold it: under any name that is one line of plain text (see `storedName`). */
+const StoredWorkspaceSchema = workspaceOf(storedName);
 
 export const WorkspacesFileSchema = z
   .object({
     version: z.literal(1),
-    workspaces: z.array(WorkspaceSchema).max(MAX_WORKSPACES),
+    workspaces: z.array(StoredWorkspaceSchema).max(MAX_WORKSPACES),
   })
   .strict()
   .superRefine((file, context) => {

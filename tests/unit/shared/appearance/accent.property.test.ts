@@ -144,6 +144,19 @@ property(
 );
 
 property(
+  'the full colour of the text holds on a mark of any accent, in both themes: it is the colour of a marked word of a search (`bg-accent/25`)',
+  (random) => {
+    const base = hexOf(random);
+    const text = { dark: '#f5f5f7', light: '#1b1b1f' } as const;
+    for (const theme of THEMES) {
+      const mark = paintedOver(deriveAccent(base, theme).accent, 0.25, SURFACES[theme]);
+      const ratio = contrastRatio(text[theme], mark);
+      if (ratio < 4.5) throw new Error(`${base} in the ${theme} theme: ${ratio.toFixed(2)}:1`);
+    }
+  },
+);
+
+property(
   'a colour is never moved against the theme: up in the dark one and down in the light one',
   (random) => {
     const base = hexOf(random);

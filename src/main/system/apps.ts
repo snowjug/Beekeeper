@@ -1,8 +1,8 @@
 import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
-import { displayNameFor } from './appAliases';
+import { aliasesRunningAs, displayNameFor, type AppAlias } from './appAliases';
 import { AppIndex } from './appIndex';
-import { rankApps } from './appRanking';
+import { MIN_APP_SCORE, compareMatches, rankApps, scoreForProgram } from './appRanking';
 import { programOfShortcutTarget, startsWhatItIsTold } from './appPrograms';
 import { isUriTarget, locateBuiltin } from './builtinApps';
 import { toSystemError, type ExecFileFn, type SpawnDetachedFn, type SystemPaths } from './exec';
@@ -22,7 +22,10 @@ import {
   type SystemApi,
 } from './types';
 
-export type AppsApi = Pick<SystemApi, 'findApps' | 'launchApp' | 'findOpenApps' | 'closeApp'> & {
+export type AppsApi = Pick<
+  SystemApi,
+  'findApps' | 'findAppsByProgram' | 'launchApp' | 'findOpenApps' | 'closeApp'
+> & {
   /** Rescans the Start menu in the background-friendly way; resolves with the number of indexed apps. */
   refreshApps(): Promise<number>;
 };
@@ -96,6 +99,19 @@ function isProcessGone(error: unknown): boolean {
 const identityOf = (process: ProcessIdentity): string =>
   `${process.pid}:${process.name.toLowerCase()}`;
 
+/** "WINWORD.EXE", " Winword " and "winword" name one program: the name of its file in lower case, without ".exe". */
+const programKey = (text: string): string =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/\.exe$/, '');
+
+/** What a shortcut starts, as `leadOfShortcut` tells it. */
+interface Lead {
+  program: string | null;
+  opaque: boolean;
+}
+
 export function createAppsApi(options: AppsApiOptions): AppsApi {
   const { runner, exec, spawnDetached, fs, paths, logger, selfPid, readShortcut, programForFile } =
     options;
@@ -134,9 +150,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
    * host) is the program that it is, and is told apart as `opaque`: the arguments of a shortcut are not read, so what it
    * starts is not known either.
    */
-  async function leadOfShortcut(
-    path: string,
-  ): Promise<{ program: string | null; opaque: boolean }> {
+  async function leadOfShortcut(path: string): Promise<Lead> {
     const notKnown = { program: null, opaque: false };
     if (readShortcut === undefined) return notKnown;
     let target: string | null;
@@ -162,6 +176,54 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     if (readShortcut === undefined || match.app.kind !== 'shortcut') return match;
     const { program, opaque } = await leadOfShortcut(match.app.target);
     return { ...match, app: { ...match.app, program, ...(opaque ? { opaque: true } : {}) } };
+  }
+
+  /**
+   * What each shortcut of the list starts, kept for as long as the shortcut is in the list that was scanned (a scan makes new entries, which are read again): the Start menu is read once for all the programs that
+   * are asked about, and not once for each.
+   */
+  const leads = new WeakMap<InstalledApp, Promise<Lead>>();
+
+  function leadOfListed(app: InstalledApp): Promise<Lead> {
+    let lead = leads.get(app);
+    if (lead === undefined) {
+      lead = leadOfShortcut(app.target);
+      leads.set(app, lead);
+    }
+    return lead;
+  }
+
+  /**
+   * Whether an app of the list starts this program, told by what it starts and never by what it is called: a shortcut by where it leads (one that starts whatever its arguments say tells nothing), a built-in app by the
+   * program that its entry says shows its windows, and a packaged app, whose program is not read, by the programs that its name stands for (`aliases` are the ones whose apps show their windows as the program).
+   */
+  async function starts(
+    app: InstalledApp,
+    program: string,
+    aliases: readonly AppAlias[],
+  ): Promise<boolean> {
+    switch (app.kind) {
+      case 'shortcut': {
+        const lead = await leadOfListed(app);
+        return lead.program === program && !lead.opaque;
+      }
+      case 'builtin':
+        return app.program === program;
+      case 'uwp':
+        return aliases.some((alias) => alias.names.includes(app.key));
+    }
+  }
+
+  /** The apps of the list that start a program, the one that its own name fits best first (and none that nothing says it starts). */
+  async function appsStarting(program: string, limit: number): Promise<AppMatch[]> {
+    const aliases = aliasesRunningAs(program);
+    const matches: AppMatch[] = [];
+    for (const app of await index.snapshot()) {
+      if (await starts(app, program, aliases)) {
+        matches.push({ app, score: Math.max(MIN_APP_SCORE, scoreForProgram(program, app)) });
+      }
+    }
+    return matches.sort(compareMatches).slice(0, limit);
   }
 
   /**
@@ -345,6 +407,23 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         matches = rankApps(text, await index.snapshot(), limit);
       }
       return Promise.all(matches.map(withProgram));
+    },
+
+    async findAppsByProgram(program, limit = 5): Promise<AppMatch[]> {
+      const wanted = programKey(program);
+      if (wanted === '' || wanted.length > MAX_QUERY_LENGTH) return [];
+      const most = Math.max(1, Math.min(limit, 25));
+      let matches = await appsStarting(wanted, most);
+      // The packaged apps are listed after the others: they are waited for only when nothing else starts the program.
+      if (matches.length === 0) {
+        await index.waitForUwp(uwpWaitMs);
+        matches = await appsStarting(wanted, most);
+      }
+      // As `findApps` does, each shortcut is read again as it is handed out: one that leads somewhere else by now is left out.
+      const handed = await Promise.all(matches.map(withProgram));
+      return handed.filter(
+        ({ app }) => app.kind !== 'shortcut' || (app.program === wanted && app.opaque !== true),
+      );
     },
 
     async launchApp(app, signal, lastLook) {

@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **87** built, **21** with a foundation, **30** planned.
+**179 requirements** in 11 pillars: **41** shipped, **88** built, **20** with a foundation, **30** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -46,8 +46,8 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | The Hive                     |          0 |       14 |             1 |          2 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        5 |             2 |          3 |      25 |
-| **All pillars**              |     **41** |   **87** |        **21** |     **30** | **179** |
+| Desktop experience and UI/UX |         15 |        6 |             1 |          3 |      25 |
+| **All pillars**              |     **41** |   **88** |        **20** |     **30** | **179** |
 
 <!-- snapshot:end -->
 
@@ -281,7 +281,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | UX-14 | System health dashboard                    |   🔜   | See DO-01.                                                                                                                                                                                                                                                  |
 | UX-15 | Unified conversation and task history      |   🟡   | A searchable history of requests; tasks join it with HiveDrive.                                                                                                                                                                                             |
 | UX-16 | Light and dark themes                      |   ✅   | System, light or dark.                                                                                                                                                                                                                                      |
-| UX-17 | Customizable appearance and accent colors  |   🟡   | The theme choice exists; accent colors do not.                                                                                                                                                                                                              |
+| UX-17 | Customizable appearance and accent colors  |   🧪   | Settings > General > Accent color: eight colors or your own #rrggbb, at once in every window; warnings stay amber; contrast worked out per theme. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#ux-17-accent-color)).                  |
 | UX-18 | Smooth and meaningful microinteractions    |   ✅   | Spring physics and transform-only 60 fps animation.                                                                                                                                                                                                         |
 | UX-19 | System tray integration                    |   ✅   | Animated states, light and dark icons, the full menu.                                                                                                                                                                                                       |
 | UX-20 | Native notifications                       |   ✅   | Timers, updates and screenshots use Windows notifications.                                                                                                                                                                                                  |
