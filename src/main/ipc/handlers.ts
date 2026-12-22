@@ -23,6 +23,8 @@ export const NOT_SAVED =
 /** Said to the page when what it asked to clear is in a file that another program has open, which cannot be read: nothing of it was deleted. Nothing of the file is in it. */
 const NOT_CLEARED =
   'Beekeeper could not clear that: the file that holds it is in use by another program, so nothing was deleted. Try again in a moment.';
+const NOT_DELETED =
+  'Beekeeper could not delete that: the file that holds it is in use by another program, so nothing was deleted. Try again in a moment.';
 
 /** Said to the page when the history was cleared but the file on this PC does not hold that yet (a write that failed is tried again by Beekeeper): what was cleared may come back if Beekeeper closes now. */
 const CLEARED_NOT_SAVED =
@@ -32,11 +34,11 @@ const CLEARED_NOT_SAVED =
  * Makes a clear that was refused because the file that holds what is to be cleared cannot be read (a program has it open) an error that says that nothing was deleted: the page shows the
  * words of an error, and what it is told is "cleared" only when it was (c-cor aa44e55 F6).
  */
-function clearing<T>(clear: () => T): T {
+function clearing<T>(clear: () => T, refused = NOT_CLEARED): T {
   try {
     return clear();
   } catch (error) {
-    if (error instanceof StoreLockedError) throw new Error(NOT_CLEARED);
+    if (error instanceof StoreLockedError) throw new Error(refused);
     throw error;
   }
 }
@@ -271,7 +273,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
         ctx.assistantService.forgetHistory(ids);
         requestsChanged();
       },
-      () => clearing(() => ctx.history.remove(ids)),
+      () => clearing(() => ctx.history.remove(ids), NOT_DELETED),
     );
     // It is said to be deleted when the file says so: a write that failed is tried again by the store, and the page does not claim a deletion until then.
     return { removed, saved: await ctx.history.flush() };

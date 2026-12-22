@@ -132,7 +132,7 @@ export function HistoryPanel() {
         </div>
       ) : null}
 
-      <p role="status" aria-live="polite" className="mx-2 mb-1 text-[12px] text-fg-faint">
+      <p role="status" aria-live="polite" className="mx-2 mb-1 text-[12px] text-fg-muted">
         {said === null ? count : `${said} ${count}`}
       </p>
 

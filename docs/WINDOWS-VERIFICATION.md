@@ -1361,8 +1361,9 @@ of step 6 under "Manual checks".
    after more than half an hour, or the next day. Open the History of the bar: the day is a heading ("Today"), the three close requests are under one line that says their times and "3 requests", and the later one is alone.
 2. Press the trash button at the right of that line (for a screen reader: "Delete these 3 requests"). The line says "Delete the 3 requests of this conversation?" and the focus is on **Keep**. Press **Keep**: the question goes
    and the focus is back on the trash button. Press it again and press **Delete**: the focus is on the list of requests, and the status line says "Deleted 3 requests." and how many are left.
-3. Open `%APPDATA%\Beekeeper\history.json` in Notepad: the words of the three requests are not in it, and there is no `history.json.tmp` and no `history.json.exit.tmp` beside it. (If another program has the file open,
-   the bar says that nothing was deleted, and the requests are there when that program lets go.)
+3. Open `%APPDATA%\Beekeeper\history.json` in Notepad: the words of the three requests are not in it, and there is no `history.json.tmp` and no `history.json.exit.tmp` beside it. (A program that holds the file so that it
+   cannot be replaced lets the requests go from the list, and the bar says that the file on this PC has not been updated yet; Beekeeper writes it when the program lets go. When the file cannot be read at all, because a
+   program held it for itself when Beekeeper started, the bar says that it could not delete them and nothing is deleted.)
 4. Ask a follow-up that needs the earlier request after deleting it (`what is the weather` and delete it, then `and in Paris?`; or say `copy that` after deleting the last request): it is not understood from the deleted
    request, and "copy that" has nothing to copy. Deleting an older request leaves the answer of the last one to copy.
 5. Make a request that takes a while (`what is the weather in Paris` with the network off, or any question to a model), and press **Clear** and confirm while it is still being answered: when its answer comes it is not in the History.

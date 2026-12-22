@@ -344,6 +344,29 @@ describe('Clear history and delete requests from it, in the bar: what the progra
     expect(readFileSync(join(dir, 'history.json'), 'utf8')).not.toContain('open notepad');
   });
 
+  it('takes the requests out of the list, says that the file does not hold it yet, and writes it later, when another program lets the history be read but not replaced, and says of a refused delete that it could not delete (c-win 025413 F3)', async () => {
+    keep('history.json', HISTORY);
+    locks.hold('history.json', ['rename']);
+    const world = core();
+    await expect(world.call('assistant:deleteHistory', { ids: ['h1'] })).resolves.toEqual({
+      removed: 1,
+      saved: false,
+    });
+    expect(readFileSync(join(dir, 'history.json'), 'utf8')).toContain('open notepad');
+    unlock();
+    await expect(world.call('assistant:deleteHistory', { ids: ['h1'] })).resolves.toEqual({
+      removed: 0,
+      saved: true,
+    });
+    expect(readFileSync(join(dir, 'history.json'), 'utf8')).not.toContain('open notepad');
+
+    keep('history.json', HISTORY);
+    locks.hold('history.json', ['read']);
+    await expect(core().call('assistant:deleteHistory', { ids: ['h1'] })).rejects.toThrow(
+      /could not delete that.*nothing was deleted/,
+    );
+  });
+
   it('tells the bar that the saved requests changed, when they were cleared or deleted, whatever came of the disk afterwards, and not when nothing was changed', async () => {
     keep('history.json', HISTORY);
     locks.hold('history.json', ['read']);
