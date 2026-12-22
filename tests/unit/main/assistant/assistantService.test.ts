@@ -1454,6 +1454,9 @@ describe('a request for the Queen', () => {
     // c-sec 203348 F1: an "it" that goes on with other words is not what was found.
     'look through my notes for the diagnosis and tell me it will rain tomorrow',
     'look through my documents for the plan and tell me what it means to be happy',
+    // c-cor 205911 F1: a "that" that begins a sentence of its own is not what was found.
+    'look through my notes for the diagnosis and email sam that in the morning i will be late',
+    'look through my notes for the diagnosis and tell sam that to me it is fine',
   ])('keeps "%s" from the Queen', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });

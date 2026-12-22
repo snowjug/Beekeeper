@@ -78,6 +78,12 @@ export async function makeRenamePlan(
   // What the earlier parts of this renaming did: those files are left, and a numbering goes on after them.
   const done = doneBefore(digest);
   let start = done.next;
+  // A move that was only planned was made when the file under the name that it was to give is its file, whether or not the selection takes that name.
+  for (const [name, { id, pending }] of done.names) {
+    if (signal.aborted) return 'stopped';
+    if (pending === null || pending <= start) continue;
+    if ((await ops.facts(win32.join(root, name)))?.id === id) start = pending;
+  }
   // What is looked at on the disk is counted in the names that the selection takes: the others cost nothing, so that a file that is asked for is found wherever its name sorts.
   let looked = 0;
   let checked = 0;
@@ -96,7 +102,6 @@ export async function makeRenamePlan(
     const facts = await ops.facts(win32.join(root, name));
     // A file that was renamed is known by its identity. A move that was only planned was made when the file under the name that it was to give is its file.
     if (facts !== null && (done.ids.has(facts.id) || given?.id === facts.id)) {
-      if (given?.id === facts.id && given.pending !== null) start = Math.max(start, given.pending);
       skips.push({ name, why: 'done' });
       continue;
     }
