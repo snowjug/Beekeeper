@@ -149,20 +149,36 @@ describe('the files that a search for copies looks at', () => {
     expect(listed).toEqual([DOWNLOADS]);
   });
 
-  it('look again right before a folder is listed whether it is only in the cloud, the folder that was asked for too', async () => {
-    const ops = disk('Sub\\a.pdf', 'z.pdf');
+  it('look again right before a folder is listed whether it is only in the cloud or hidden since it was found', async () => {
+    const changed = async (flag: 'cloudFolders' | 'hiddenFolders') => {
+      const ops = disk('Sub\\a.pdf', 'z.pdf');
+      const listed: string[] = [];
+      ops.onCall = (call, path) => {
+        if (call === 'names') listed.push(path);
+        // Changed after it was found, while it waits to be looked through.
+        if (call === 'facts' && path === `${DOWNLOADS}\\z.pdf`) {
+          ops[flag].add(ops.key(`${DOWNLOADS}\\Sub`));
+        }
+      };
+      const found = await scan(ops);
+      expect(listed).toEqual([DOWNLOADS]);
+      return found;
+    };
+    expect(await changed('cloudFolders')).toMatchObject({
+      names: ['z.pdf'],
+      left: { placeholder: 1 },
+    });
+    expect(await changed('hiddenFolders')).toMatchObject({
+      names: ['z.pdf'],
+      left: { hidden: 1 },
+    });
+    // The folder that was asked for is not fetched either.
+    const ops = disk('a.pdf');
+    ops.cloudFolders.add(ops.key(DOWNLOADS));
     const listed: string[] = [];
     ops.onCall = (call, path) => {
       if (call === 'names') listed.push(path);
-      // Given up to the cloud after it was found, while it waits to be looked through.
-      if (call === 'facts' && path === `${DOWNLOADS}\\z.pdf`) {
-        ops.cloudFolders.add(ops.key(`${DOWNLOADS}\\Sub`));
-      }
     };
-    expect(await scan(ops)).toMatchObject({ names: ['z.pdf'], left: { placeholder: 1 } });
-    expect(listed).toEqual([DOWNLOADS]);
-    ops.cloudFolders.add(ops.key(DOWNLOADS));
-    listed.length = 0;
     expect(await scan(ops)).toMatchObject({ names: [], left: { placeholder: 1 } });
     expect(listed).toEqual([]);
   });

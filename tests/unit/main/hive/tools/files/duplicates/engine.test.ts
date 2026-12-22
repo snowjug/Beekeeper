@@ -115,6 +115,21 @@ describe('a search for copies', () => {
     expect(await copies.find(REQUEST, 'user', signal)).toEqual({ ok: false, reason: 'protected' });
   });
 
+  it('does not so much as resolve a folder that is on a network drive', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    world.ops.remote.add('c:');
+    const looks: string[] = [];
+    world.ops.onCall = (call, path) => {
+      if (path.startsWith(DOWNLOADS)) looks.push(call);
+    };
+    expect(await world.copies.find(REQUEST, 'user', signal)).toEqual({
+      ok: false,
+      reason: 'not-local',
+    });
+    expect(looks).toEqual([]);
+  });
+
   it('writes what nobody has asked for nowhere: the search itself has no line in the log', async () => {
     const world = copiesWorld();
     downloads(world);

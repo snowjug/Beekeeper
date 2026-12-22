@@ -134,6 +134,8 @@ export async function checkRoot(
   expectedReal: string | null,
 ): Promise<{ ok: true; real: string } | { ok: false; refusal: RootRefusal }> {
   if (await isProtected(ops, places, root)) return { ok: false, refusal: 'protected' };
+  // A folder on a network drive is not so much as looked for (asking where it really is would already reach the share): the drive of the path is asked first.
+  if (!(await ops.isLocal(root))) return { ok: false, refusal: 'not-local' };
   const real = await ops.realpath(root);
   if (real === null) return { ok: false, refusal: 'unreadable' };
   if (expectedReal !== null && !samePath(real, expectedReal))
