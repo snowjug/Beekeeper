@@ -15,6 +15,7 @@ import {
   type PalettePart,
   type PaletteSettingsPage,
 } from '@shared/hive/tools/palette';
+import { saysWorkspace } from '@shared/hive/tools/workspaces/names';
 import { isOpenablePath } from '../fileTools';
 import { shownText } from '../files/present';
 import type { FileToolsService } from '../files/service';
@@ -26,7 +27,7 @@ const MOST_PAGES = 3;
 const MOST_WORKSPACES = 3;
 const MOST_APPS = 4;
 const MOST_FILES = 5;
-/** An app is listed only when its name is this close to the words. */
+/** An app is listed when its name is this close to the words (a typo), or has words that begin with each of them ("notep"). */
 const APP_SCORE = 0.75;
 /** The most that apps, and files, are waited for. */
 export const PALETTE_SLOW_MS = 1_500;
@@ -85,12 +86,6 @@ const beginsAll = (words: readonly string[], text: string): boolean => {
 /** The best first; of the same worth, in the order in which they were given. */
 const best = <T extends { worth: number }>(found: readonly T[], most: number): T[] =>
   [...found].sort((a, b) => b.worth - a.worth).slice(0, most);
-
-/** The name that the words of "start my <name> workspace" were read as is this workspace's, as the command looks a name up. */
-const sameName = (said: string, name: string): boolean => {
-  const kept = name.normalize('NFKC').toLowerCase();
-  return kept === said || kept === `my ${said}` || kept === `the ${said}`;
-};
 
 export function createPalette(deps: PaletteDeps): Palette {
   const timeoutMs = deps.timeoutMs ?? PALETTE_SLOW_MS;
@@ -155,7 +150,7 @@ export function createPalette(deps: PaletteDeps): Palette {
       const read = deps.routes(text);
       const slots = read?.slots as { action?: string; name?: string } | undefined;
       if (read?.commandId !== 'workspace' || slots?.action !== 'start') continue;
-      if (slots.name === undefined || !sameName(slots.name, workspace.name)) continue;
+      if (slots.name === undefined || !saysWorkspace(slots.name, workspace.name)) continue;
       found.push({
         id: `workspace:${workspace.id}`,
         kind: 'workspace',
@@ -171,7 +166,7 @@ export function createPalette(deps: PaletteDeps): Palette {
       const found = await within(deps.apps.findApps(words.join(' '), MOST_APPS), timeoutMs);
       if (found === 'slow') return [];
       return found
-        .filter((match) => match.score >= APP_SCORE)
+        .filter((match) => match.score >= APP_SCORE || beginsAll(words, match.app.name))
         .slice(0, MOST_APPS)
         .flatMap((match): PaletteItem[] => {
           const name = match.app.name;
@@ -226,8 +221,9 @@ export function createPalette(deps: PaletteDeps): Palette {
         return {
           id: `file:${ref}`,
           kind: 'file',
-          title: shownText(file.name),
-          folder: shownText(file.folder, 80),
+          // Whole: two names that begin alike may differ only at their ends.
+          title: shownText(file.name, 255),
+          folder: shownText(file.folder, 260),
           ref,
           action,
         };

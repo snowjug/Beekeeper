@@ -204,6 +204,46 @@ describe('the palette', () => {
     expect(fake.inputsOf('assistant:submit')).toEqual([{ text: 'open paint', source: 'chip' }]);
   });
 
+  it('never runs a row that is not shown: Enter sends what is in the field', async () => {
+    const { fake, field, user } = await bar();
+    await user.type(field, 'priv');
+    await allRows();
+    await user.keyboard('{ArrowDown}');
+    act(() => useAssistantStore.getState().setView('history'));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.type(field, '{Enter}');
+    expect(fake.inputsOf('window:openSettings')).toEqual([]);
+    expect(fake.inputsOf('assistant:submit')).toEqual([expect.objectContaining({ text: 'priv' })]);
+  });
+
+  it('takes its rows away when the program says that what they name may no longer be listed', async () => {
+    const { fake, field, user } = await bar();
+    await user.type(field, 'bud');
+    await allRows();
+    act(() => fake.emit('palette:forget', null));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.queryByText('budget.xlsx')).toBeNull();
+  });
+
+  it('keeps the end of a long name, and shows the whole name of the row that is picked', async () => {
+    const start = 'Q3 board report on the merger of the northern and southern offices, final';
+    const titles = [`${start} APPROVED.docx`, `${start} DRAFT.docx`];
+    const items = titles.map((title, index): PaletteItem => {
+      const ref = `r${index}`;
+      return { id: `file:${ref}`, kind: 'file', title, folder: 'Documents', ref, action: 'open' };
+    });
+    const { field, user } = await bar({ 'palette:query': () => ({ items }) });
+    await user.type(field, 'board');
+    const rows = await screen.findAllByRole('option', {}, WAIT);
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(
+      titles.map((title) => `${title}, Open · Documents`),
+    );
+    // The end is a piece of its own, which the row never cuts.
+    expect(screen.getByText(/final DRAFT\.docx$/)).not.toHaveClass('truncate');
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByText(titles[0] as string)).toBeInTheDocument();
+  });
+
   it('ignores a key that is held down, and takes the list away with the bar', async () => {
     const { fake, controller, field, user } = await bar();
     await user.type(field, 'priv');

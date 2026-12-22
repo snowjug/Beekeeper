@@ -9,7 +9,7 @@ import {
   type PalettePart,
 } from '@shared/hive/tools/palette';
 import type { Bridge } from '@shared/ipc/bridge';
-import type { useAssistantStore } from '../store';
+import { shownPalette, type useAssistantStore } from '../store';
 
 /** How long the field rests before the quick rows, and the slow ones (apps and files), are asked for. */
 export const PALETTE_QUICK_MS = 120;
@@ -72,8 +72,9 @@ export class PaletteDriver {
   }
 
   private current() {
-    const { palette, input } = this.store.getState();
-    return palette !== null && palette.text === input && palette.items.length > 0 ? palette : null;
+    const state = this.store.getState();
+    const rows = shownPalette(state);
+    return rows !== null && rows.text === state.input ? rows : null;
   }
 
   private stop(): void {

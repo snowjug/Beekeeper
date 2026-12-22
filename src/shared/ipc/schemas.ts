@@ -27,7 +27,7 @@ import { historyEventSchemas, historyInvokeSchemas } from './areas/history.contr
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { liveEventSchemas, liveInvokeSchemas } from './areas/live.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
-import { paletteInvokeSchemas } from './areas/palette.contract';
+import { paletteEventSchemas, paletteInvokeSchemas } from './areas/palette.contract';
 import { pluginsInvokeSchemas } from './areas/plugins.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
@@ -332,6 +332,7 @@ export const eventSchemas = {
   ...historyEventSchemas,
   ...workflowsEventSchemas,
   ...focusEventSchemas,
+  ...paletteEventSchemas,
   ...workspacesEventSchemas,
   ...liveEventSchemas,
   ...doctorEventSchemas,

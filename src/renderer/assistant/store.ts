@@ -130,6 +130,22 @@ export interface AssistantActions {
   reset: () => void;
 }
 
+/**
+ * The rows of the palette that are on the screen, or null: while the palette is on, the bar is on its home, and it neither listens nor works. What a key or a click runs is only
+ * ever one of these.
+ */
+export function shownPalette(state: AssistantState): PaletteView | null {
+  const { palette, input, settings, listening, live, pending, view } = state;
+  const away =
+    settings?.tools.palette !== true ||
+    listening ||
+    live !== null ||
+    pending ||
+    view !== 'home' ||
+    input === '';
+  return away || palette === null || palette.items.length === 0 ? null : palette;
+}
+
 const MAX_CARDS = 12;
 
 /** What the cap must not push out: a task that goes on, and a question that still waits for the user's answer. */

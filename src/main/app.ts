@@ -1377,6 +1377,7 @@ export function bootstrap(mainDir: string): AppContext {
       apps: system,
       newId: randomUUID,
       isPrivate: () => privateSession.isOn(),
+      forget: () => windows.broadcast('palette:forget', null),
     },
     // Summarizing, rewriting and translating what was copied (Settings > Tools, off until the user turns it on): the same models as a summary of a document, with the same question before the cloud.
     writing: {
