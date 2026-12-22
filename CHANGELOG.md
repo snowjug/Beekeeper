@@ -849,6 +849,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   with the next read; a deletion could be answered as off the disk while a later write that was to remove it was still to come or had failed; and what was copied while the file could not be read was never written after it was
   read. What was deleted (or unpinned) is now taken out of what is read, the answer waits for the write that holds it, the recovered list is written, at most five pins are kept after it, and **Clear now** is offered while the
   file may still hold copies.
+- **A deletion from the clipboard history is not confirmed while the old file is still there, and a copy keeps its time (TO-04).** With "Keep it when Beekeeper closes" off, "delete number 3" answered that the item was deleted
+  while a file that could not be removed still held it; the removal is now tried again, and the card says when it fails. A pin that was taken off because more than five came together (the file was read late) could make a copy
+  that was days old look just copied, and keep it for longer than a week: it keeps the time of the copy now.
 - **Focus mode takes no time with a minus sign, and the countdown follows a clock that was set (TO-16).** "Focus for -25 minutes" started 25 minutes, and "extend focus by -10 minutes" added ten; a time with a sign in front
   of it is no time now. When the clock of the PC was set back or forward, the chip went on counting down to the end that it had been told, which was not the end any more; the end that is, is told again.
 - **A window that gives its handle to another program while Beekeeper waits for it is not touched (TO-10).** Between two calls to Windows there are waits (400 to 500 milliseconds for a window to settle, a second and a half for
