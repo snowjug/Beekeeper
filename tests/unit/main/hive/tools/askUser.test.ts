@@ -31,6 +31,8 @@ describe('asking the user', () => {
       summary: 'Asked: What is Priya’s e-mail address?',
       observation: 'The user answered: "priya@example.com"',
       cards: [],
+      // The answer is the user's own words: nothing that was read is in it.
+      accounted: true,
     });
   });
 

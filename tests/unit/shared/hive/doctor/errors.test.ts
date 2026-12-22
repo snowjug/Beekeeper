@@ -179,6 +179,16 @@ describe('what is made of the words of a user', () => {
     ['error 5 on the display during the event', { kind: 'value', value: 5, decimal: true }],
     ['event 7 on the disk, Kernel-Power was fine', { kind: 'event', provider: 'disk', id: 7 }],
     ['the disk 153 event', { kind: 'event', provider: 'disk', id: 153 }],
+    // c-adv 062706 F6, c-cor 060012 F4, c-win 061031 F1: the provider beside the event, not one that stands further off.
+    [
+      'Explain Kernel-Power event 41 after a disk error',
+      { kind: 'event', provider: 'Microsoft-Windows-Kernel-Power', id: 41 },
+    ],
+    ['Explain disk event 7; display is fine', { kind: 'event', provider: 'disk', id: 7 }],
+    [
+      'What does Kernel-Power event 41 mean? The disk is fine.',
+      { kind: 'event', provider: 'Microsoft-Windows-Kernel-Power', id: 41 },
+    ],
   ])('reads %j as what it asks about', (text, query) => {
     expect(parseErrorQuery(text)).toEqual(query);
   });
@@ -190,6 +200,15 @@ describe('what is made of the words of a user', () => {
       value: 0x7e,
       decimal: false,
     });
+  });
+
+  // c-cor 060012 F3: eight digits that the words call a stop code are one too, and other eight digits are a number.
+  it.each([
+    ['what does stop code 00000133 mean', 0x133],
+    ['what is bugcheck 00000050', 0x50],
+  ])('reads %j as a stop code written in eight digits', (text, value) => {
+    expect(parseErrorQuery(text)).toEqual({ kind: 'value', value, decimal: false });
+    expect(parseErrorQuery('my order number is 00000133')).toBeNull();
   });
 
   // c-adv 021735 F4 and c-win 005623 F2: a facility that is not the kernel's is not a status of the kernel, and a fail-fast stop is not proof of damaged memory.

@@ -11,6 +11,8 @@ export const FORGOTTEN_RESULT =
 export const FORGOTTEN_SAID = '(removed: it may repeat what has been forgotten)';
 /** The name that a call of a tool that does not exist is given when it is cleared. */
 export const FORGOTTEN_CALL = 'removed_call';
+/** The start of the id that a call is given when it is cleared. */
+export const REMOVED_ID = 'removed_id_';
 
 /** What stands in the conversation in the place of a step that is forgotten: how the step ended stays, so that a "no" is still a "no", and nothing that it said does. */
 export function forgottenWords(status: StepStatus): string {
@@ -28,10 +30,24 @@ export function forgottenWords(status: StepStatus): string {
   }
 }
 
-/** What is due when any of these is, or nothing when there is nothing to forget. */
+/** Each predicate that was made of others, with the ones that it is made of. */
+const SOURCES = new WeakMap<Forget, ReadonlySet<Forget>>();
+
+/**
+ * What is due when any of these is, or nothing when there is nothing to forget. What is made of others asks each of the predicates under them once, however often they were put
+ * together: a conversation puts them together at every step, and asking them as they were nested would take twice as long with each step.
+ */
 export function anyForget(...forgets: ReadonlyArray<Forget | undefined>): Forget | undefined {
-  const some = forgets.filter((forget): forget is Forget => forget !== undefined);
-  return some.length === 0 ? undefined : () => some.some((due) => due());
+  const sources = new Set<Forget>();
+  for (const forget of forgets) {
+    if (forget === undefined) continue;
+    for (const source of SOURCES.get(forget) ?? [forget]) sources.add(source);
+  }
+  const [first] = sources;
+  if (sources.size <= 1) return first;
+  const due = (): boolean => [...sources].some((source) => source());
+  SOURCES.set(due, sources);
+  return due;
 }
 
 export class Forgettable {
@@ -49,7 +65,7 @@ export class Forgettable {
 
   /**
    * Takes out of the conversation what is due, and what the model said after it until now. A call that the model made of a tool that does not exist (`isTool` says no) loses its name as
-   * well: it may be a word of what is forgotten.
+   * well, and every call after it loses its id, which is the model's to choose: either may be a word of what is forgotten.
    */
   apply(messages: ChatMessage[], isTool: (name: string) => boolean = () => true): void {
     let first = Number.POSITIVE_INFINITY;
@@ -62,8 +78,15 @@ export class Forgettable {
       }
       first = Math.min(first, item.at);
     }
+    // The calls that were given an id of ours, by the id that they had: their answers are given the same.
+    const renamed = new Map<string, string>();
     for (let at = first + 1; at < messages.length; at += 1) {
       const message = messages[at];
+      if (message?.role === 'tool') {
+        const id = renamed.get(message.toolCallId);
+        if (id !== undefined) messages[at] = { ...message, toolCallId: id };
+        continue;
+      }
       if (message?.role !== 'assistant') continue;
       messages[at] = {
         role: 'assistant',
@@ -71,11 +94,16 @@ export class Forgettable {
         ...(message.toolCalls === undefined
           ? {}
           : {
-              toolCalls: message.toolCalls.map((call) => ({
-                ...call,
-                name: isTool(call.name) ? call.name : FORGOTTEN_CALL,
-                arguments: '{}',
-              })),
+              toolCalls: message.toolCalls.map((call, index) => {
+                const id = `${REMOVED_ID}${at.toString()}_${index.toString()}`;
+                renamed.set(call.id, id);
+                return {
+                  ...call,
+                  id,
+                  name: isTool(call.name) ? call.name : FORGOTTEN_CALL,
+                  arguments: '{}',
+                };
+              }),
             }),
       };
     }

@@ -496,7 +496,7 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 - **The PC doctor can look at the programs that crashed or froze (DO-05).** When a program keeps crashing, freezing or closing by itself (`chrome keeps crashing`, `why does word keep closing`,
   `which programs crashed`), a ninth tool, `check_crashes`, reads what Windows recorded in its Application log in the last 7 days: for each program, by the name of its file, how often it crashed or
   stopped responding, on how many days, and for a crash the code of the exception, which is explained from the table of codes. A program that did it three times or more is told (a problem when it
-  happened on three days or more), and many programs failing are told as such. Only the name and the code of a record are read, never a path, a version or any text; any program can write to that log,
+  happened on three days or more), and many programs failing are told as such. The evidence lists the ten that failed most, with each code; the others are counted. Only the name and the code of a record are read, never a path, a version or any text; any program can write to that log,
   so a name is data, nothing is offered, and nothing is changed. Under the same permission as the other looks of the doctor, forgotten as they are, and the Queen's alone. See DO-05 in
   `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7 that is not Windows, and which value of a record holds what has not been checked on Windows.
 - **The PC doctor can look at the services of Windows (DO-09).** When you say that something that runs in the background does not work (`which services failed`, `windows update is stuck`, `why won't my
@@ -504,8 +504,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   sound, printing, security, the system and devices depend on) and never any other, whether each runs and how it is set to start (by itself, a little after startup, when it is needed, or Disabled: a
   service that is set to Disabled and still runs is told as both), which of the others in the list it needs directly, and how many times in the last 7 days the Service Control Manager recorded in the
   System log that one of them did not start, did not answer in time or ended unexpectedly. The model chooses the part of Windows (`updates`, `network`, `sound`, `printing`, `security`, `system`,
-  `devices` or all of them) from that closed list and cannot name a service. Six findings: a part of Windows that should always run is not running (eleven of them, whatever the part asked about), a
-  service that is set to start by itself is not running, services set to Disabled (a warning for Windows Update, Wi-Fi, sound and the firewall; a note where people do it on purpose, such as printing,
+  `devices` or all of them) from that closed list and cannot name a service. Six findings: a part of Windows that should always run is not running or is paused (eleven of them, whatever the part asked about),
+  a service that is set to start by itself (also a little after startup) is not running or is paused, services set to Disabled (a warning for Windows Update, Wi-Fi, sound and the firewall; a note where people do it on purpose, such as printing,
   another antivirus and Bluetooth; nothing for what is turned off to save the disk), a service that needs another that is set to Disabled, and what Windows recorded of a service of the list (a warning
   on one day, a problem on three days or more, a day counted once whatever the kinds of record, "at least" when the log was cut or not read in full) and, when every part is asked about, of names that
   are in no list. A service that starts when it is needed and is stopped is told as normal and never as a fault, the log is told as the past and never as proof, and what could not be read comes first.

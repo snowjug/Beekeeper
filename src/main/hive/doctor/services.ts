@@ -57,10 +57,16 @@ const SHOWN = 3;
 
 /** How many kinds of report of one service are told: the ones that came most often. */
 const SHOWN_KINDS = 3;
+/** How many services beyond the ones that are told have a record of their reports of their own (a test holds the longest answer to what a model is given). */
+const DETAILED = 10;
 
 /** What an administrator does to change a start that is set to Disabled: the doctor changes no service. */
 const CHANGE_START =
   'To change a start that is set to Disabled you need an administrator: open Services (type services in the Start menu), double-click the service and choose another Startup type.';
+
+/** How a paused service is made to work again. */
+const RESUME =
+  'A paused service does no work until it is resumed: in the Services app, right-click it and choose Resume (you need an administrator).';
 
 /** Where the details of what Windows recorded are. */
 const WHERE_LOGGED =
@@ -217,19 +223,22 @@ export function analyzeServices(input: ServicesInput): RuleOutput[] {
     outputs.push({ finding, drafts: [] });
   };
 
-  // What should always be running, whatever was asked about: a part of Windows that is not running spoils what any of the others do.
+  // What should always be running, whatever was asked about: a part of Windows that is not running spoils what any of the others do. A paused one does no work either (c-win 042453 F1).
   const core = readOf(ALWAYS_SERVICES).filter(
-    ({ item }) => item.start === 'disabled' || item.state === 'stopped',
+    ({ item }) => item.start === 'disabled' || item.state === 'stopped' || item.state === 'paused',
   );
   if (core.length > 0) {
     const waits = core.some(({ item }) => item.start !== 'disabled');
     const disabled = core.some(({ item }) => item.start === 'disabled');
+    const paused = core.some(({ item }) => item.state === 'paused');
     const names = namesOf(core.map(({ known }) => known.label));
     const one = core.length === 1;
     const parts = one ? 'A part' : 'Parts';
     const are = one ? 'is' : 'are';
     // A part that is set to Disabled and still runs is not a part that is down: it is what Windows will do at the next start.
-    const down = core.filter(({ item }) => item.state === 'stopped').length;
+    const down = core.filter(
+      ({ item }) => item.state === 'stopped' || item.state === 'paused',
+    ).length;
     const off =
       down === core.length
         ? `${are} not`
@@ -248,6 +257,7 @@ export function analyzeServices(input: ServicesInput): RuleOutput[] {
           ? 'If this PC has only just started, wait a few minutes and ask again: some parts start a little after the rest. Restarting the PC starts the parts that are set to start by itself.'
           : '',
         disabled ? CHANGE_START : '',
+        paused ? RESUME : '',
       ]
         .filter((part) => part !== '')
         .join(' '),
@@ -348,10 +358,30 @@ export function analyzeServices(input: ServicesInput): RuleOutput[] {
       return `${one.known.label}: ${kinds}, on ${least}${days(one.days)}; the last was ${formatAgo((at - one.lastAt) / 1000)}.`;
     });
     const more = troubles.length - lines.length;
-    if (more > 0)
+    // What the summary does not tell one by one is in the evidence, one record for each service (c-adv 044324 F5), for at most this many: the others are counted.
+    const detailed = troubles.slice(SHOWN, SHOWN + DETAILED).map((one) => {
+      const kinds = one.parts
+        .slice(0, 2)
+        .map((part) => `${part.count.toString()} that it ${part.words}`)
+        .join(', ');
+      return book.cite({
+        id: `sv.log.${one.known.name.toLowerCase()}`,
+        kind: 'service',
+        label: `${one.known.label}: what Windows recorded`,
+        value: `${kinds}, on ${least}${days(one.days)}; the last ${formatAgo((at - one.lastAt) / 1000)}`,
+        at,
+      });
+    });
+    if (more > 0) {
+      const unlisted = more - detailed.length;
       lines.push(
-        `${more.toString()} more ${more === 1 ? 'service has' : 'services have'} reports as well: ${more === 1 ? 'it is' : 'they are'} in the evidence.`,
+        `${more.toString()} more ${more === 1 ? 'service has' : 'services have'} reports as well: ${
+          unlisted === 0
+            ? `${more === 1 ? 'it is' : 'they are'} in the evidence.`
+            : `${detailed.length.toString()} are in the evidence and ${unlisted.toString()} are not listed.`
+        }`,
       );
+    }
     const labels = troubles.map((one) => one.known.label);
     add({
       id: 'sv-failures',
@@ -370,7 +400,11 @@ export function analyzeServices(input: ServicesInput): RuleOutput[] {
         .filter((part) => part !== '')
         .join(' '),
       spoken: `Windows recorded trouble ${window} with ${namesOf(labels.map(spoken))}. That is a record of the past, and not proof that it is failing now.`,
-      evidence: [...cited(...troubles.map((one) => one.known)), ...(logId === null ? [] : [logId])],
+      evidence: [
+        ...cited(...troubles.map((one) => one.known)),
+        ...detailed,
+        ...(logId === null ? [] : [logId]),
+      ],
     });
   }
 
@@ -420,22 +454,48 @@ export function analyzeServices(input: ServicesInput): RuleOutput[] {
     });
   }
 
-  // A service that starts by itself and is not running: not the ones that start when they are needed, nor those that start a little after startup, nor those that are stopped on purpose.
-  const stopped = readOf(scope).filter(
-    ({ known, item }) =>
-      item.start === 'auto' && item.state === 'stopped' && !known.always && !known.stopOk,
-  );
+  // A service that starts by itself (a little after startup too: c-win 042453 F2) and is not running, or one that is paused and does no work (F1). Not the ones that start when they are
+  // needed, nor those that are stopped on purpose.
+  const stopped = readOf(scope).filter(({ known, item }) => {
+    if (known.always) return false;
+    if (item.state === 'paused') return item.start !== 'disabled';
+    const starts = item.start === 'auto' || item.start === 'delayed';
+    return item.state === 'stopped' && starts && !known.stopOk;
+  });
   if (stopped.length > 0) {
+    const one = stopped.length === 1;
+    const paused = stopped.filter(({ item }) => item.state === 'paused');
+    const down = stopped.filter(({ item }) => item.state === 'stopped');
+    const downNames = namesOf(down.map(({ known }) => known.label));
+    const pausedNames = namesOf(paused.map(({ known }) => known.label));
+    const them = one ? 'it' : 'them';
     add({
       id: 'sv-stopped',
       rule: 'sv-stopped',
       severity: 'warning',
       title:
-        stopped.length === 1
-          ? 'A service that starts by itself is not running'
-          : 'Services that start by themselves are not running',
-      summary: `Set to start by itself, and not running: ${namesOf(stopped.map(({ known }) => known.label))}. ${sentencesOf(stopped)} ${stopped.length === 1 ? 'It' : 'They'} may still be starting, may have ended, or may have been stopped by someone. Restarting the PC starts ${stopped.length === 1 ? 'it' : 'them'} again; Event Viewer (Windows Logs, System) may say why ${stopped.length === 1 ? 'it' : 'they'} ended.`,
-      spoken: `${namesOf(stopped.map(({ known }) => spoken(known.label)))} ${stopped.length === 1 ? 'starts' : 'start'} by itself, and ${stopped.length === 1 ? 'is' : 'are'} not running now. Restarting the PC starts ${stopped.length === 1 ? 'it' : 'them'} again.`,
+        down.length === 0
+          ? one
+            ? 'A service is paused'
+            : 'Services are paused'
+          : one
+            ? 'A service that starts by itself is not running'
+            : 'Services that start by themselves are not running',
+      summary: [
+        down.length > 0 ? `Set to start by itself, and not running: ${downNames}.` : '',
+        paused.length > 0 ? `Paused, so doing no work: ${pausedNames}.` : '',
+        sentencesOf(stopped),
+        down.length > 0
+          ? `${down.length === 1 ? 'It' : 'They'} may still be starting, may have ended, or may have been stopped by someone. Restarting the PC starts ${down.length === 1 ? 'it' : 'them'} again; Event Viewer (Windows Logs, System) may say why ${down.length === 1 ? 'it' : 'they'} ended.`
+          : '',
+        paused.length > 0 ? RESUME : '',
+      ]
+        .filter((part) => part !== '')
+        .join(' '),
+      spoken:
+        down.length === 0
+          ? `${namesOf(paused.map(({ known }) => spoken(known.label)))} ${one ? 'is' : 'are'} paused, so ${one ? 'it does' : 'they do'} no work. You can resume ${them} in the Services app.`
+          : `${namesOf(down.map(({ known }) => spoken(known.label)))} ${down.length === 1 ? 'starts' : 'start'} by itself, and ${down.length === 1 ? 'is' : 'are'} not running now. Restarting the PC starts ${down.length === 1 ? 'it' : 'them'} again.`,
       evidence: cited(...stopped.map(({ known }) => known)),
     });
   }

@@ -2024,10 +2024,11 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
 8. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: no provider is left unread, every group is of a pair of the table, and what it prints holds no path, no message and no
    name. The small helpers (the level, the stop code at the very beginning of a value, the lines for one provider, the one query and its "no events found" that is no failure) are asked the same cases under
    5.1 as under PowerShell 7.
-9. **Programs that crashed or froze (the Application log).** Make a program crash a few times (a test program that divides by zero, or `rundll32.exe` given a DLL that fails; Event Viewer > Windows Logs >
-   Application then shows **Application Error**, id 1000) and hang once (Application Hang, id 1002). Ask `why does <that program> keep crashing`: the answer is headed "Crash check", names the program without
-   ".exe", with the number of crashes and days and, when Windows gave a code such as `c0000005`, the code and what it means. Compare the number with Event Viewer. **Which value of the record holds the name and
-   the code is from public descriptions and is to be confirmed here**: the first value of both records is the file name, the seventh value of 1000 the code.
+9. **Programs that crashed or froze (the Application log).** First switch Settings > Doctor back on and set **What runs on this PC** back to Ask (step 7 changed both). Make a program crash a few times (a test program
+   that divides by zero, or `rundll32.exe` given a DLL that fails; Event Viewer > Windows Logs > Application then shows **Application Error**, id 1000) and hang once (Application Hang, id 1002). Ask
+   `which programs crashed`, and `why does <that program> keep crashing` (`why does rundll32 keep crashing`): the answer is headed "Crash check", names the program without ".exe", with the number of crashes and days and, when
+   Windows gave a code such as `c0000005`, the code and what it means. Compare the number with Event Viewer. **Which value of the record holds the name and the code is from public descriptions and is to be confirmed
+   here**: the first value of both records is the file name, the seventh value of 1000 the code.
 10. Ask `which programs crashed` on a PC where nothing did: "no program that keeps crashing or freezing", and it says that it read only what Windows recorded. Set **What runs on this PC** to **Never**: "Not allowed".
 11. `npm run verify:windows` runs `doctor-crashes.ps1` under Windows PowerShell 5.1: both queries are answered (or one gap is said), and what it prints holds no path and no text of a record.
 

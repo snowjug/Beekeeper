@@ -200,7 +200,7 @@ describe('a part of Windows that should always run', () => {
   });
 
   it('is not a finding while it is starting, stopping or when its state is not known', () => {
-    for (const state of ['pending', 'paused', 'unknown'] as const) {
+    for (const state of ['pending', 'unknown'] as const) {
       expect(run(reading({ EventLog: { state } })).findings, state).toEqual([]);
     }
   });
@@ -234,7 +234,7 @@ describe('a part of Windows that should always run', () => {
 });
 
 describe('a service that is set to start by itself and is not running', () => {
-  it('is a warning, but not a service that starts when it is needed, one that starts a little after startup, or one that is stopped on purpose or that another antivirus may have turned off', () => {
+  it('is a warning, delayed starts too, but not a service that starts when it is needed, or one that is stopped on purpose or that another antivirus may have turned off', () => {
     const { findings } = run(
       reading({
         Dnscache: { start: 'auto', state: 'stopped' },
@@ -250,12 +250,27 @@ describe('a service that is set to start by itself and is not running', () => {
     const found = rule(findings, 'sv-stopped');
     expect(found?.severity).toBe('warning');
     expect(found?.summary).toContain('DNS Client');
+    // c-win 042453 F2: a delayed start that has stopped has failed or was stopped, as an automatic one.
+    expect(found?.summary).toContain('Security Center');
     expect(found?.summary).not.toMatch(
-      /Windows Update|Windows Search|Microsoft Defender|Security Center|SysMain|Telemetry|Bluetooth/,
+      /Windows Update|Windows Search|Microsoft Defender Antivirus Service|SysMain|Telemetry|Bluetooth/,
     );
-    expect(found?.evidence).toEqual(['sv.dnscache']);
+    expect([...(found?.evidence ?? [])].sort()).toEqual(['sv.dnscache', 'sv.wscsvc']);
     // A service that is set to start by itself and is still starting is not stopped.
     expect(run(reading({ Dnscache: { start: 'auto', state: 'pending' } })).findings).toEqual([]);
+  });
+
+  // c-win 042453 F1: a paused service does no work, whatever its start, and says how to resume it.
+  it('is a warning when a service is paused, and says how to resume it', () => {
+    const { findings } = run(reading({ Spooler: { start: 'manual', state: 'paused' } }));
+    const found = rule(findings, 'sv-stopped');
+    expect(found?.title).toBe('A service is paused');
+    expect(found?.summary).toContain('Print Spooler');
+    expect(found?.summary).toContain('choose Resume');
+    expect(found?.spoken).toContain('paused');
+    expect(
+      rule(run(reading({ EventLog: { state: 'paused' } })).findings, 'sv-core')?.summary,
+    ).toContain('choose Resume');
   });
 });
 
@@ -681,7 +696,8 @@ describe('what the Service Control Manager wrote of a service', () => {
     expect(rule(more, 'sv-failures')?.summary).toContain(
       '1 more service has reports as well: it is in the evidence.',
     );
-    expect(rule(more, 'sv-failures')?.evidence).toHaveLength(5);
+    // The fourth has a record of its own reports, besides the four states and the count of the log (c-adv 044324 F5).
+    expect(rule(more, 'sv-failures')?.evidence).toHaveLength(6);
     const most = run(
       reading(
         {},
@@ -695,6 +711,25 @@ describe('what the Service Control Manager wrote of a service', () => {
     expect(rule(most, 'sv-failures')?.summary).toContain(
       '2 more services have reports as well: they are in the evidence.',
     );
+  });
+
+  // c-adv 044324 F5: what is said to be in the evidence is there, with its counts and its time.
+  it('records what Windows logged for each service that the summary only counts, and cites it', () => {
+    const { book, findings } = run(
+      reading(
+        {},
+        {
+          failures: ['wuauserv', 'BITS', 'Spooler', 'Audiosrv'].map((name, index) =>
+            failure(name, 7000, 40 - index, [dayNumber(1)]),
+          ),
+        },
+      ),
+    );
+    const found = rule(findings, 'sv-failures');
+    expect(found?.evidence).toContain('sv.log.audiosrv');
+    expect(book.get('sv.log.audiosrv')?.value).toContain('37');
+    expect(book.get('sv.log.audiosrv')?.label).toContain('Windows Audio');
+    expect(book.get('sv.log.wuauserv')).toBeUndefined();
   });
 
   it('counts a report that has no day as one on a day, and never as none', () => {

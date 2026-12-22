@@ -1453,6 +1453,20 @@ function Rec($id, $level, $hoursAgo, $values) {
       });
     }, 120_000);
 
+    // c-wire 064014 F1: Windows writes a hang as Information (level 4), which the query for it asks for and the count takes.
+    it('counts a freeze that Windows wrote as Information', () => {
+      const ran = crashesRun(
+        withLog(`
+  if ($FilterHashtable.Id -eq 1002) {
+    Rec 1002 4 1 @('notepad.exe') | Where-Object { $FilterHashtable.Level -contains $_.Level }
+  }`),
+      );
+      expect(readingOf(ran)).toMatchObject({
+        status: 'ok',
+        data: { unread: false, groups: [{ kind: 'hang', program: 'notepad', count: 1 }] },
+      });
+    }, 120_000);
+
     it('tells forty programs one by one and counts the rest, says when a query reached its limit, and keeps what was read when the other query fails', () => {
       const many = crashesRun(
         withLog(`
@@ -1526,6 +1540,24 @@ function Read-WatchedEvents {
           ],
           windowDays: 7,
         },
+      });
+    }, 120_000);
+
+    // c-adv 044324 F3: a query that fails after it gave a record loses neither the record nor the states that were read.
+    it('keeps a record that a query gave before it failed, and the states that were read', () => {
+      const copy = withRows(`
+function Test-WindowsHere { return $true }
+function Get-ServiceFacts { param([string]$Name) [pscustomobject]@{ Name = $Name; DisplayName = $Name; State = 'running'; Start = 'auto'; Needs = @(); NeedsGroups = $false } }
+function Get-WinEvent {
+  [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+  if ($FilterHashtable.Id -eq 7000) {
+    [pscustomobject]@{ Id = 7000; Level = 2; TimeCreated = (Get-Date).AddHours(-1); Properties = @([pscustomobject]@{ Value = 'wuauserv' }) }
+    throw [System.InvalidOperationException]::new('query failed')
+  }
+}`);
+      expect(readingOf(servicesRun(copy))).toMatchObject({
+        status: 'ok',
+        data: { unread: ['failures'], failures: [{ service: 'wuauserv', id: 7000, count: 1 }] },
       });
     }, 120_000);
 

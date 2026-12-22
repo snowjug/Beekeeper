@@ -102,9 +102,11 @@ describe('what the doctor found, in a task that goes on', () => {
       expect(tools?.[1]?.content).toContain('The user said no');
       const said = messages?.filter((message) => message.role === 'assistant');
       expect(said?.map((message) => message.content)).toEqual(['', FORGOTTEN_SAID]);
+      // The call that came after what was forgotten keeps its name, and is given an id of ours, which its answer has too.
       expect(said?.[1]?.role === 'assistant' ? said[1].toolCalls : undefined).toEqual([
-        { id: 'b', name: 'apply_fix', arguments: '{}' },
+        { id: 'removed_id_4_0', name: 'apply_fix', arguments: '{}' },
       ]);
+      expect(tools?.[1]?.toolCallId).toBe('removed_id_4_0');
     },
   );
 
@@ -404,6 +406,63 @@ describe('a part of the task handed to a bee with what another bee found', () =>
   });
 });
 
+// c-adv 062706 F1 F2: what the model chose (the names of the fields that it sent, the id of a call) is forgotten with what was found, and what the user answered is not.
+describe('what the model wrote of a call after what was found', () => {
+  it.each([
+    ['half an hour after the check', (world: Setup) => world.clock.advance(31 * MINUTE)],
+    [
+      'when the doctor was switched off',
+      (world: Setup, built: ReturnType<typeof queenFor>) => {
+        world.state.enabled = false;
+        built.settings.doctor.enabled = false;
+      },
+    ],
+  ])('is not sent again %s: the refusal of bad fields and the id of a call', async (_, happens) => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('ask_user', { question: 'Continue?', chrome_9842: true }, 'b'), done],
+      [call('calculate', { expression: '1 + 1' }, 'chrome_7721'), done],
+      [call('ask_user', { question: 'Continue?' }, 'c'), done],
+      [text('Done.'), done],
+    ]);
+    built.queen.manager.onChange((view) => {
+      if (view.question === undefined) return;
+      happens(s, built);
+      built.queen.manager.answer(view.id, view.questionId ?? 0, 'yes please');
+    });
+    await run(built);
+    const last = JSON.stringify(built.requests[4]?.messages);
+    expect(last).not.toContain('chrome_9842');
+    expect(last).not.toContain('chrome_7721');
+    expect(last).toContain('yes please');
+  });
+});
+
+// c-adv 062706 F3 and c-cor 060012 F2: what a bee did after its note was cleared is its own, and reaches the Queen.
+describe('a bee whose note was cleared while it worked', () => {
+  it('gives the Queen what it did after, which is not forgotten with the note', async () => {
+    const pc = setup();
+    const w = queenWorld({
+      families: [createDoctorTools({ service: pc.service, enabled: () => true })],
+      turns: [
+        asks('check_pc', {}),
+        asks('delegate', { bee: 'worker', note: 'Chrome uses 9.8 GB. Also do the sum.' }),
+        () => {
+          pc.clock.advance(31 * MINUTE);
+          return asks('calculate', { expression: '1 + 1' });
+        },
+        asks('calculate', { expression: '2 + 2' }),
+        says('The fresh calculation result is 4.'),
+        says('Done.'),
+      ],
+    });
+    await w.say('My computer is slow. Check it, and calculate 2 + 2.');
+    expect(after(w.requests[4]?.messages)).not.toContain('Chrome uses 9.8 GB');
+    expect(after(w.requests[5]?.messages)).toContain('The fresh calculation result is 4.');
+  });
+});
+
 describe('what is forgotten', () => {
   const tool = (content: string): ChatMessage => ({ role: 'tool', toolCallId: 'a', content });
   const said = (content: string): ChatMessage => ({
@@ -412,7 +471,7 @@ describe('what is forgotten', () => {
     toolCalls: [{ id: 'b', name: 'ask_user', arguments: '{"question":"Chrome?"}' }],
   });
 
-  it('is the message that is due and what the model said after it, once: the calls keep their names, and what was said before stays', () => {
+  it('is the message that is due and what the model said after it, once: the calls after it keep their names and lose their ids, and what was said before stays', () => {
     let due = false;
     const forgettable = new Forgettable();
     const messages: ChatMessage[] = [
@@ -433,17 +492,36 @@ describe('what is forgotten', () => {
     expect(messages[3]).toEqual({
       role: 'assistant',
       content: '',
-      toolCalls: [{ id: 'b', name: 'ask_user', arguments: '{}' }],
+      toolCalls: [{ id: 'removed_id_3_0', name: 'ask_user', arguments: '{}' }],
     });
     expect(messages[4]).toEqual({
       role: 'assistant',
       content: FORGOTTEN_SAID,
-      toolCalls: [{ id: 'b', name: 'ask_user', arguments: '{}' }],
+      toolCalls: [{ id: 'removed_id_4_0', name: 'ask_user', arguments: '{}' }],
     });
     // What the model says after it was cleared is its own again.
     messages.push(said('Fine.'));
     forgettable.apply(messages);
     expect(messages.at(-1)).toEqual(said('Fine.'));
+  });
+
+  // c-cor 060012 F1: what is carried on from step to step asks each thing once, however many steps there were.
+  it('asks each of the things that expire once, however often what was carried on was put together', () => {
+    let asked = 0;
+    const forgettable = new Forgettable();
+    const messages: ChatMessage[] = [tool('found')];
+    forgettable.add(0, () => {
+      asked += 1;
+      return false;
+    });
+    for (let step = 1; step <= 30; step += 1) {
+      const carried = forgettable.carried();
+      messages.push(tool(`step ${step.toString()}`));
+      if (carried !== undefined) forgettable.add(step, carried);
+    }
+    asked = 0;
+    forgettable.apply(messages);
+    expect(asked).toBeLessThanOrEqual(31);
   });
 
   it('keeps how the step ended in the words that stand in its place, and nothing that it said', () => {
