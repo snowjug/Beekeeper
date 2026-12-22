@@ -183,6 +183,18 @@ architecture is built around "renderers cannot do anything the main process has 
   again right before the file is put in place (`record(change, ticket, also)`), so that a write that waits for the disk across the switch is refused (c-cor F2). The page lists what was noticed and offers **Show suggestions
   again** (`learned:forget` with `suggestions`), which, as every forget of a part, voids what was begun before it. What is limited: it says that something was noticed about apps, which is a little (a shoulder-surfer learns that
   Beekeeper learns how apps are opened); and it is not run on Windows (see ME-14 in `docs/WINDOWS-VERIFICATION.md`).
+- **Deleting a request from the history reaches what the program holds in memory, is told as done only when the file holds it, and the grouping and the search are the page's own.** (ME-03, ME-09.)
+  `assistant:deleteHistory` is a channel for the `assistant` window only (Settings has the clear of all of them), with a strict schema: 1 to 200 names of 1 to 200 characters, and nothing else in the message. The handler
+  takes the names out of the history (`HistoryServiceImpl.remove`: it needs a file that can be read, as a clear does, and it takes away the copy that the end of the program could not put in place, also when none of the
+  names matched, so that a retry after a copy was left is not "0 deleted" while the copy is on the disk, and the error then says that the requests are gone and when the copy goes), makes
+  `AssistantService.forgetHistory` drop the turns that were made for those rows (a turn carries `historyId`; the text of the earlier turns is what a model is given as the earlier requests) and the last answer, and answers
+  `{ removed, saved }`, where `saved` is what `JsonStore.flush()` says; the page says "Deleted" only when it is true. A clear of the history forgets the conversation as well (the turns, the last answer, the generation),
+  also when it says that a copy is left (the history was cleared then) and not when the file could not be read (nothing was). `submit` takes its generation before its first await, and the save to the history is
+  guarded by it, so that a request that began before a clear or the end of a private session is not saved or remembered after it. The conversations are worked out in the page from the whole list (200) and only
+  then searched and filtered, and a delete of a conversation sends the names of all of its requests as they were drawn (the id of a conversation is a name for the page, and is never sent); what the main process is
+  sent are names and never words, and the words of a search are never sent at all. The words that matched are marked as pieces of the text that React puts in as text (`markWords`: no `innerHTML`, no pattern made of the
+  words of the user; a test puts `<img onerror>` in a request). What is limited: an answer that is still being written when the row of its request is deleted sets the last answer when it ends; and what a backup or a
+  synchronisation already copied of `history.json` is not reached. Not run on Windows (see ME-03 and ME-09 in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**

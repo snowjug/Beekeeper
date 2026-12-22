@@ -1282,6 +1282,41 @@ and read again after the program is made again, on the real file system of Windo
    runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
 7. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
 
+### ME-03: Remember previous conversations
+
+What is built (on a narrow reading of the row: the saved requests, as conversations; restoring one after a restart is LV-14): with **Save conversation history** on (Settings > Privacy, as it always was), the History of the bar
+groups the saved requests by day and, in a day, by conversation, which is the requests with no more than half an hour between them, worked out when the list is drawn from the whole list of 200 and kept nowhere. A request,
+or all the requests of a conversation (the trash button of its line asks first), can be deleted; the page says "Deleted" only when `history.json` holds it, and the requests are taken out of the last five exchanges that Beekeeper
+keeps in memory too, as **Clear** does. `npm run verify:windows` runs one check that a delete is written over `history.json` on the real file system of Windows and that no temporary file is left, and lists the manual check
+of step 6 under "Manual checks".
+
+1. Settings > Privacy: switch **Save conversation history** on. In the bar ask `what time is it`, `open notepad` and `calculate 2 + 2` one after the other within a few minutes (close Notepad), and `what is the weather`
+   after more than half an hour, or the next day. Open the History of the bar: the day is a heading ("Today"), the three close requests are under one line that says their times and "3 requests", and the later one is alone.
+2. Press the trash button at the right of that line (for a screen reader: "Delete these 3 requests"). The line says "Delete the 3 requests of this conversation?" and the focus is on **Keep**. Press **Keep**: the question goes
+   and the focus is back on the trash button. Press it again and press **Delete**: the focus is on the list of requests, and the status line says "Deleted 3 requests." and how many are left.
+3. Open `%APPDATA%\Beekeeper\history.json` in Notepad: the words of the three requests are not in it, and there is no `history.json.tmp` and no `history.json.exit.tmp` beside it. (If another program has the file open,
+   the bar says that nothing was deleted, and the requests are there when that program lets go.)
+4. Ask a follow-up that needs the earlier request after deleting it (`what is the weather` and delete it, then `and in Paris?`; or say `copy that` after deleting the last request): it is not understood from the deleted
+   request, and "copy that" has nothing to copy.
+5. Make a request that takes a while (`what is the weather in Paris` with the network off, or any question to a model), and press **Clear** and confirm while it is still being answered: when its answer comes it is not in the History.
+6. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-03 (the groups, the delete and the screen reader in the packaged app): do it as its text says.
+
+### ME-09: Searchable personal memory timeline
+
+What is built (the same narrow reading: a timeline of the saved requests; tasks in the same list are UX-15, and nothing from the memory is in the bar): the History of the bar is searched on the page, over the whole list, by every
+word that you type (in the request or the first line of its answer, in any case), and the words that matched are marked in the text as plain letters. **Typed**, **Voice** and **Circle** (with **All**) show only the requests that
+were made that way, when more than one way was used; a conversation is what it was whatever is shown, and its line says "2 of 4 requests" when some are hidden. The status line, which a screen reader reads, says how many
+requests and conversations are shown.
+
+1. In the History of the bar, press Tab to the search box (**Search history**) and type `note`: the requests that have `note` in them (also `Notepad`, in any case) are listed with those letters marked, and the status line
+   under the filter says how many requests there are. Type `zzz`: "Nothing matches your search." and "No requests."
+2. Clear the box and press **Voice**: only what was said is listed; a conversation that holds other requests says how many of its requests are shown ("2 of 4 requests"), and deleting it asks about all of them and says how
+   many are hidden by the filter. Press **All**.
+3. Type `<b>bold</b>` and `<img src=x onerror=alert(1)>` as requests in the bar, and look for them in the History: they are the letters that were typed, and nothing is bold or loaded.
+4. With the keyboard: Tab through a row: the buttons that run it again, copy it and delete it show when the row has the focus. Enter on the delete button deletes that one request only, and the focus is on the list.
+5. With Narrator: the day is a heading, a conversation is a line with its times and count, and the count under the filter is read when the search or the filter changes (and not the whole list).
+6. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-09: do it as its text says.
+
 ### ME-08: Contextual memory retrieval during execution
 
 Needs what typing in a window needs (see "HiveDrive: working the screen" and DR-02), because the task types a greeting in Notepad: a model that can use tools **and** see pictures, **Plan tasks**
