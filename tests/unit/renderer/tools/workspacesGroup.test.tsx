@@ -328,7 +328,7 @@ describe('Settings > Tools > Workspaces', () => {
     h.stop();
   });
 
-  it('deletes a workspace after a second press, by its id, and says whether the file has it', async () => {
+  it('deletes a workspace after a second press, by its id, and says so when the file has it', async () => {
     const user = userEvent.setup();
     let kept = [writing];
     const { h } = await mount({
@@ -336,7 +336,7 @@ describe('Settings > Tools > Workspaces', () => {
         'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk: true }),
         'workspaces:delete': (): WorkspaceDeleteResult => {
           kept = [];
-          return { ok: true, onDisk: false };
+          return { ok: true, onDisk: true };
         },
       },
     });
@@ -345,7 +345,51 @@ describe('Settings > Tools > Workspaces', () => {
     await user.click(screen.getByRole('button', { name: 'Yes, delete it' }));
     await waitFor(() => expect(h.inputsOf('workspaces:delete')).toEqual([{ id: ID }]));
     expect(await screen.findByText('No workspaces yet')).toBeInTheDocument();
-    expect(toastTitles()).toContain('Deleted the Writing workspace');
+    expect(useToastStore.getState().toasts).toEqual([
+      expect.objectContaining({ title: 'Deleted the Writing workspace', tone: 'success' }),
+    ]);
+    expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument();
+    h.stop();
+  });
+
+  it('does not say that a workspace was deleted when the file still has it: it says that it is gone from the list only and may come back, and lets it be tried again', async () => {
+    const user = userEvent.setup();
+    let kept = [writing];
+    let onDisk = true;
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk }),
+        'workspaces:delete': (): WorkspaceDeleteResult => {
+          kept = [];
+          onDisk = false;
+          return { ok: true, onDisk: false };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, delete it' }));
+    expect(await screen.findByText('Your latest change is only in memory')).toBeInTheDocument();
+    expect(screen.getByText('No workspaces yet')).toBeInTheDocument();
+    const [toast, ...others] = useToastStore.getState().toasts;
+    expect(others).toEqual([]);
+    expect(toast).toMatchObject({
+      title: 'Removed the Writing workspace from the list, but not from the disk',
+      tone: 'warning',
+    });
+    expect(toast?.message).toMatch(/may come back when Beekeeper starts again/);
+    expect(toast?.message).toMatch(/Try again/);
+    // A sentence of this length is not gone in the time of a plain notice.
+    expect(toast?.durationMs).toBeGreaterThan(4000);
+    expect(toastTitles().some((title) => /deleted/i.test(title))).toBe(false);
+
+    // The file can be written now: asking again writes it, and nothing is said to be in memory any more.
+    onDisk = true;
+    const asked = h.inputsOf('workspaces:list').length;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument(),
+    );
+    expect(h.inputsOf('workspaces:list').length).toBeGreaterThan(asked);
     h.stop();
   });
 

@@ -85,6 +85,10 @@ const REASONS: Readonly<Record<Extract<WorkspaceSaveResult, { ok: false }>['reas
 const NOT_ON_DISK =
   'The file that holds your workspaces could not be written yet, so it will be gone if Beekeeper closes before it can. Beekeeper keeps trying.';
 
+/** What is said of a deletion that the file does not have yet: the workspace is gone from the list and not from the file, which is what Beekeeper reads when it starts. */
+const DELETE_NOT_ON_DISK =
+  'The file that holds your workspaces could not be written yet, so it may come back when Beekeeper starts again. Beekeeper keeps trying, and Try again on this page asks it to now.';
+
 let nextKey = 0;
 const blankItem = (kind: Kind = 'app'): DraftItem => ({
   key: (nextKey += 1),
@@ -340,10 +344,14 @@ export function WorkspacesGroup() {
     if (result === undefined) return;
     if (!result.ok) {
       showToast({ title: REASONS[result.reason], tone: 'error' });
+    } else if (result.onDisk) {
+      showToast({ title: `Deleted the ${workspace.name} workspace`, tone: 'success' });
     } else {
       showToast({
-        title: `Deleted the ${workspace.name} workspace`,
-        tone: result.onDisk ? 'success' : 'warning',
+        title: `Removed the ${workspace.name} workspace from the list, but not from the disk`,
+        message: DELETE_NOT_ON_DISK,
+        tone: 'warning',
+        durationMs: 8000,
       });
     }
     reload();
