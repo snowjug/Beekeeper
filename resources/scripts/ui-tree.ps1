@@ -434,9 +434,8 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
         if ($script:secretUnread) { $partial = $true }
       } elseif ($kind -eq 'ControlType.Pane') {
         # A classic edit box that Windows gives no edit control for is a pane whose name is the words that it holds, a password box's included: it cannot be told from one that holds a secret, so it is taken
-        # for one, and so is a pane whose class cannot be read.
-        try { $secret = [string]$info.get_ClassName() -match 'edit|textbox|memo' } catch { $secret = $true }
-        if ($secret) { $partial = $true }
+        # for one, and so is a pane whose class cannot be read, which is a step that failed. A box that is left out whole is none, as an edit box that holds a secret is none.
+        try { $secret = [string]$info.get_ClassName() -match 'edit|textbox|memo' } catch { $secret = $true; $partial = $true }
       }
       if (-not $offscreen) {
         $rect = $info.BoundingRectangle

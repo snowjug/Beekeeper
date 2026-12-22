@@ -131,6 +131,11 @@ describe('ui-tree.ps1', () => {
       CODE.indexOf('$controls.Add('),
     );
     expect(CODE).toContain('if ($script:secretUnread) { $partial = $true }');
+    // A classic edit box that is a pane is left out as a secret box is, and is no failed step: only a class that cannot be read is one (c-wire 123812 F1).
+    expect(CODE).toContain(
+      "try { $secret = [string]$info.get_ClassName() -match 'edit|textbox|memo' } catch { $secret = $true; $partial = $true }",
+    );
+    expect(CODE).not.toContain('if ($secret) { $partial = $true }');
     expect(CODE).toMatch(
       /if \(\$secret\) \{\s*\$name = ''\s*\} else \{\s*\$idText = Get-RuntimeId \$child/,
     );
