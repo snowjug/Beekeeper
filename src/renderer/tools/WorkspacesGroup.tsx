@@ -29,6 +29,7 @@ import { useController, useView } from '@renderer/settings/context';
 import { ConfirmButton } from '@renderer/settings/ui/ConfirmButton';
 import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { useToolsSwitch } from './useToolsSwitch';
+import { ReadError } from './ReadError';
 
 const INPUT_CLASS =
   'h-9 min-w-0 rounded-control border border-line bg-sunken px-3 text-[14px] text-fg placeholder:text-fg-faint disabled:opacity-50';
@@ -285,16 +286,42 @@ export function WorkspacesGroup() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [failed, setFailed] = useState(false);
   const nameField = useRef<HTMLInputElement>(null);
+  const newButton = useRef<HTMLButtonElement>(null);
+  const reads = useRef(0);
+  const retried = useRef(false);
 
+  // Only the last read that was asked for is heard: an older answer, or an older failure, that comes after a newer one is not the state of the page.
   const reload = useCallback((): void => {
-    controller.bridge
-      .invoke('workspaces:list')
-      .then(setListing)
-      .catch((error: unknown) => controller.report('workspaces:list', error));
+    reads.current += 1;
+    const mine = reads.current;
+    setReading(true);
+    controller.bridge.invoke('workspaces:list').then(
+      (next) => {
+        if (mine !== reads.current) return;
+        setListing(next);
+        setFailed(false);
+        setReading(false);
+      },
+      (error: unknown) => {
+        if (mine !== reads.current) return;
+        setFailed(true);
+        setReading(false);
+        controller.report('workspaces:list', error);
+      },
+    );
   }, [controller]);
 
   useEffect(reload, [reload]);
+
+  // The button of "Try again" is gone when the answer comes: the focus goes to the button that the group can be used by.
+  useEffect(() => {
+    if (!retried.current || failed || reading || listing === null) return;
+    retried.current = false;
+    newButton.current?.focus();
+  }, [failed, reading, listing]);
 
   const save = async (): Promise<void> => {
     if (draft === null || busy) return;
@@ -380,7 +407,7 @@ export function WorkspacesGroup() {
         onChange={start.change}
         below={start.notice}
       />
-      {listing?.ready === true && !listing.onDisk ? (
+      {!failed && listing?.ready === true && !listing.onDisk ? (
         <SettingRow
           label="Your latest change is only in memory"
           status={<StatusPill tone="warning">Not on the disk</StatusPill>}
@@ -391,7 +418,17 @@ export function WorkspacesGroup() {
           </Button>
         </SettingRow>
       ) : null}
-      {listing === null ? (
+      {failed ? (
+        <ReadError
+          title="Beekeeper could not ask for your workspaces just now."
+          description="Nothing here can be added or changed until it can."
+          retrying={reading}
+          onRetry={() => {
+            retried.current = true;
+            reload();
+          }}
+        />
+      ) : listing === null ? (
         <SettingRow label="Looking at your workspaces..." />
       ) : !listing.ready ? (
         <SettingRow
@@ -445,10 +482,11 @@ export function WorkspacesGroup() {
       {draft === null ? (
         <SettingRow label="Add a workspace">
           <Button
+            ref={newButton}
             size="sm"
             variant="secondary"
             icon="plus"
-            disabled={listing === null || !listing.ready}
+            disabled={failed || listing === null || !listing.ready}
             onClick={() => {
               setProblem(null);
               setDraft({ name: '', items: [blankItem()] });
