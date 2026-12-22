@@ -18,12 +18,17 @@ import { cpus, hostname, networkInterfaces, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '@shared/logger';
+import { ERRORS } from '@shared/hive/doctor/errors';
 import { SERVICES } from '@shared/hive/doctor/services';
+import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
+import { judge } from '@shared/hive/doctor/verify';
 import { createCollectors } from '@main/doctor/collectors';
 import { createFixPorts } from '@main/doctor/fixes';
 import { createLiveSampler } from '@main/doctor/live';
 import { createSampler } from '@main/doctor/monitor';
 import { createProgramPolicy } from '@main/doctor/policy';
+import { taskScope } from '@main/hive/doctor/proposals';
+import { createDoctorService } from '@main/hive/doctor/service';
 import { defaultExecFile } from '@main/system/exec';
 import { createPowerShellRunner } from '@main/system/powershell';
 import { HELPER_EXPECTATIONS, runHelperCases } from '../unit/support/doctorScriptDriver';
@@ -624,4 +629,128 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     expect(health.systemDrive?.totalBytes).toBeGreaterThan(GIB);
     expect(health.uptimeSeconds).toBeGreaterThan(0);
   });
+
+  /** A copy of the runtime of this test under a name of its own, holding `bytes` of memory until it is ended. */
+  async function holder(
+    bytes: number,
+  ): Promise<{ name: string; pid: number; stop: () => Promise<void> }> {
+    const folder = mkdtempSync(join(tmpdir(), 'beekeeper-hold-'));
+    const name = `bkhold${randomUUID().slice(0, 8)}`;
+    const program = join(folder, `${name}.exe`);
+    copyFileSync(process.execPath, program);
+    const child = spawn(
+      program,
+      [
+        '-e',
+        `const held = Buffer.alloc(${bytes.toString()}, 1); process.stdout.write('held'); setTimeout(() => held[0], 600000)`,
+      ],
+      { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
+    );
+    const ended = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    await new Promise<void>((resolve, reject) => {
+      child.stdout.once('data', () => resolve());
+      child.once('exit', () => reject(new Error('the holder ended at once')));
+    });
+    return {
+      name,
+      pid: child.pid ?? 0,
+      stop: async () => {
+        child.kill();
+        await ended;
+        rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+      },
+    };
+  }
+
+  it('[DO-06] names a program that holds a lot of memory, with what it holds, and that it has no window', async () => {
+    const held = await holder(400 * 1024 ** 2);
+    try {
+      const reading = await collectors.programs(signal);
+      if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+      const found = reading.data.programs.find((use) => use.name === held.name);
+      expect(found?.workingSetBytes).toBeGreaterThan(350 * 1024 ** 2);
+      expect(found?.hasWindow).toBe(false);
+      expect(found?.members.map((member) => member.pid)).toEqual([held.pid]);
+    } finally {
+      await held.stop();
+    }
+  }, 180_000);
+
+  // DO-13 and DO-14: a fix that is carried out on a program of our own, and measured again from the real counters.
+  it('[DO-13] [DO-14] ends a program of its own with the fix helper, and measures again that the memory in use came down', async () => {
+    const BYTES = GIB;
+    const held = await holder(BYTES);
+    try {
+      const before = await collectors.health(signal);
+      if (before.status !== 'ok' || before.data.memory === null) throw new Error('no reading');
+      const startedAtOfHeld = await startedAt(held.pid);
+      const outcome = await fixes.closePrograms(
+        {
+          name: held.name,
+          members: [{ pid: held.pid, startedAt: startedAtOfHeld }],
+          mode: 'force',
+        },
+        signal,
+      );
+      expect(outcome.status).toBe('closed');
+      await new Promise((resolve) => setTimeout(resolve, THRESHOLDS.settleMs));
+      const after = await collectors.health(signal);
+      if (after.status !== 'ok' || after.data.memory === null) throw new Error('no reading');
+      const verified = judge(
+        {
+          settleMs: THRESHOLDS.settleMs,
+          symptom: {
+            metric: 'memory-used-percent',
+            before: before.data.memory.usedPercent,
+            expected: (BYTES / before.data.memory.totalBytes) * 100,
+            noise: THRESHOLDS.noise['memory-used-percent'],
+          },
+        },
+        { completion: 'confirmed', after: after.data.memory.usedPercent, guardAfter: null },
+      );
+      expect(verified.outcome).toBe('improved');
+    } finally {
+      await held.stop();
+    }
+  }, 240_000);
+
+  // DO-10: the table of the errors is written by hand: a number that Windows does not know would be an invented one.
+  it('[DO-10] explains only system error numbers that Windows knows', () => {
+    const codes = ERRORS.filter((entry) => entry.space === 'win32').map((entry) => entry.code);
+    const done = spawnSync(
+      WINDOWS_POWERSHELL,
+      [
+        ...WINDOWS_POWERSHELL_FLAGS,
+        '-Command',
+        `@(${codes.join(',')}) | ForEach-Object { if ((New-Object System.ComponentModel.Win32Exception -ArgumentList $_).Message -like 'Unknown error*') { $_ } }`,
+      ],
+      { encoding: 'utf8', timeout: 90_000 },
+    );
+    expect(done.status, done.stderr).toBe(0);
+    expect(codes.length).toBeGreaterThan(50);
+    expect(done.stdout.trim()).toBe('');
+  }, 120_000);
+
+  it('[DO-12] every finding of a check of the real PC stands on records that are in it', async () => {
+    const service = createDoctorService({
+      collectors,
+      fixes,
+      policy,
+      enabled: () => true,
+      now: Date.now,
+      sleep: (milliseconds) => new Promise((resolve) => setTimeout(resolve, milliseconds)),
+      newId: randomUUID,
+      logger: silentLogger,
+    });
+    const result = await service.diagnose(taskScope(randomUUID()), signal);
+    if (!result.ok) throw new Error(result.reason);
+    const { evidence, findings } = result.diagnosis;
+    const known = new Set(evidence.map((record) => record.id));
+    expect(evidence.length).toBeGreaterThan(3);
+    for (const finding of findings) {
+      expect(finding.evidence.length, finding.id).toBeGreaterThan(0);
+      for (const id of finding.evidence) expect(known.has(id), `${finding.id}: ${id}`).toBe(true);
+    }
+    service.cancelAll();
+  }, 180_000);
 });
