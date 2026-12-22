@@ -3,6 +3,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { matchesName, parseFileQuery } from '@shared/hive/tools/fileQuery';
 import { allCommands, createCommandEngine } from '@main/commands';
+import type { RenameWords } from '@main/commands/tools/renameWords';
+import { newNameOf } from '@main/hive/tools/files/changes/rename';
 import { NOW, parseContext } from '../helpers';
 
 /**
@@ -72,6 +74,22 @@ describe('what the checklist says of a bare "undo"', () => {
         }
       }
     }
+  });
+});
+
+describe('the names that the checklist says the words of a renaming make', () => {
+  it.each([
+    ['add " - Zürich" at the end', 'Holiday Notes - Zürich.TXT'],
+    ['add "2026 " at the start', '2026 Holiday Notes.TXT'],
+    ['add " दिन" at the end', 'Holiday Notes दिन.TXT'],
+  ])('%s makes %s', (words, expected) => {
+    const checklist = section('TO-07');
+    expect(checklist).toContain(words);
+    expect(checklist).toContain(`\`${expected}\``);
+    const parsed = engine.parse(`rename my files in downloads: ${words}`, parseContext());
+    const slots = parsed?.slots as RenameWords | undefined;
+    if (slots?.ok !== true) throw new Error('not taken');
+    expect(newNameOf('Holiday Notes.TXT', slots.steps, { index: 0, modifiedAt: 0 })).toBe(expected);
   });
 });
 
