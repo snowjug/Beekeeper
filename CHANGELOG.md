@@ -878,6 +878,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **Triggers of workflows are written when Beekeeper or Windows ends;** a deletion that could not take a trigger off the disk says so, and it is taken off later.
 - **A watched folder that was unavailable is watched again by itself,** changing a program trigger keeps its program, and no longer offers the workflow for a window that was already open.
 - **A new file of OneDrive counts for a folder trigger, and opening a folder in File Explorer is recorded** (and offers its trigger); a recording does not begin when the windows that are put away cannot be told.
+- **A long provider name wraps** in the warning and notice of a task and in the answer about a selection, **a note that was not deleted is said aloud to be in use,** a confirmation that goes on with your words says so, and
+  the Workflows page says when changes are being put back rather than that a window waits.
 - **An answer that is read aloud is no longer stopped by its own echo after the app was busy for a moment:** what the microphone hears is judged against what sounded when it was heard.
 - **What came of a press on the Workflows page is in sight where you pressed:** a history that was not deleted by its button, a draft or recording by its form or panel, a warning of a deletion with the focus on
   it; the placeholders of its fields are easier to read.
