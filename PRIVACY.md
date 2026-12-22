@@ -266,7 +266,8 @@ model and the number of characters, never the name of the file or a word of it (
 
 Search everything (Settings > Tools > Search everything, one switch for each place, all off until you turn them on) looks, when you ask for it in the bar, in the places that are on: the names of your files (only while
 "Look for files and folders" is on too), your notes, the names of your reminders and timers, the requests of your history, the names of your installed apps and of your workspaces. The clipboard history is not read by it:
-a button searches it in its own way. Nothing is indexed or kept, nothing leaves the PC, the results are not copied by "copy that", and the history holds what you asked and "Searched your things". Tasks cannot use it.
+a button searches it in its own way. Nothing is indexed or kept, nothing leaves the PC, the results are not copied by "copy that", and the history holds what you asked and "Searched your things". Tasks cannot use it,
+and a request that names this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") is never sent to a search engine or a website, whatever else it says.
 
 A task (tasks with several steps, when you have switched them on) can sort and rename files too, with the same switch and only after you say yes. **Planning it tells the model that plans the task what the plan comes to, before you are
 asked:** the name of the folder, how many files would go into how many folders or get other names, the names of those folders (the ones of your rules for Downloads among them), the first names of the files (up to four of each folder,

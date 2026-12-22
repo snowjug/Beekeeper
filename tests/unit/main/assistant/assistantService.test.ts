@@ -1369,6 +1369,39 @@ describe('a request for the Queen', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  // c-wire 135738 F1 (P0): a search of this PC never opens the browser, whatever else it says, and is not handed to the Queen, whose tools could search the web.
+  it.each([
+    'search for payroll everywhere and open it',
+    'search my pc for payroll and open it on youtube',
+    'search everything for payroll and open it on youtube',
+    'search for payroll everywhere then delete it',
+    'search for payroll everywhere and show it to me',
+    'search for payroll on my pc',
+    'search my pc payroll',
+  ])('keeps "%s" on this PC', async (text) => {
+    const { port, start } = queen();
+    const built = setup({ queen: port });
+    const result = await built.service.submit(text, 'text');
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    // The fake of the search knows no places: the card says to choose some.
+    expect(result.cards[0]).toMatchObject({ title: 'Choose where I may search' });
+  });
+
+  it('keeps words that name this PC from the web and from the models when the command cannot take them apart', async () => {
+    const { stream, streamer } = modelOnThisPc();
+    const built = setup({ streamer });
+    for (const text of [
+      'look through my computer and tell me what is big',
+      'serach my pc for "online PRIVATE"',
+      'search my pc about the lease',
+    ]) {
+      await built.service.submit(text, 'text');
+    }
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+    expect(stream).not.toHaveBeenCalled();
+  });
+
   // c-wire F2 (P1): "what is using my memory" fits `system-info` at a sure score and was answered by it with the figure of the whole PC, so that the doctor's tools were never reached by the
   // question that DO-06 is for. With the doctor on, the question of which program uses the PC is the Queen's; a question of a figure stays with the command.
   describe('a question of which program uses the PC', () => {

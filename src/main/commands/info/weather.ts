@@ -176,6 +176,7 @@ export const weatherCommand = defineCommand<WeatherSlots>({
   group: 'info',
   title: 'Weather',
   icon: 'weather',
+  sendsWords: true,
   examples: [
     "What's the weather?",
     'Weather in Paris',

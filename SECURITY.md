@@ -1425,7 +1425,8 @@ architecture is built around "renderers cannot do anything the main process has 
   the clipboard history) need that too; the policy is in one service (`src/main/hive/tools/search/`), so nothing that asks it can look further. It reads what is there at the moment and keeps nothing. The clipboard history is
   never read by it (only offered as a button), a store that cannot be read is named and not reported as empty, and the history gives no request that was about notes or reminders while those places are off. Every name,
   note and request is shown as text that cannot be opened by a click, a button is made only when the command of its words would take it as meant, and the card is never what "copy that" takes. No tool of a task reaches it.
-  Words that name this PC ("search my pc for ...", "... everywhere") are never taken by the web search or the answer that opens the browser, whatever they hold.
+  Words that name this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") are never taken by a command that sends words to the internet (the web and video searches, the dictionary,
+  the weather, websites) nor by the answer that opens the browser, whatever else they hold, and such a search is not handed to a task, whose tools could search the web for them.
 - **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
   is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked
   **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,
