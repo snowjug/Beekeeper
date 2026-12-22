@@ -254,6 +254,10 @@ export type ConfirmAction =
   | 'file-changes'
   /** What the clipboard history kept is forgotten (all of it, the files too); the card says how many items. */
   | 'clipboard-history'
+  /** A workspace is started, or one that is kept is replaced by the windows that are open; the card says which, and what it opens or holds. */
+  | 'workspace'
+  /** A workspace that is kept is deleted: what Beekeeper kept of the user's own words is forgotten. */
+  | 'workspace-delete'
   /** A step that an agent wants to take; Guardian asks before it runs. */
   | 'agent-action';
 
@@ -391,6 +395,8 @@ export interface ConversationTurn {
   slots?: unknown;
   /** Context returned by the command (see CommandResult.context). */
   context?: Record<string, unknown>;
+  /** The row of the history that was made for the request, when one was: deleting the row takes the turn out of the context (ME-03). */
+  historyId?: string;
 }
 
 /** Persisted history row (last 200 interactions). */

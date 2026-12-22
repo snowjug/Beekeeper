@@ -91,17 +91,20 @@ function setup(places: readonly NamedFolder[] = PLACES, existing?: FakeFiles) {
   });
   const logger = createFakeLogger();
   let clock = 1_800_000_000_000;
+  // Whether a private task is under way, as the listener of the tasks says it.
+  const held = { on: false };
   const counters = new UsageCounters({
     store,
     places: () => places,
     logger,
     now: () => (clock += 1_000),
+    privateTask: () => held.on,
   });
   const settle = async (): Promise<void> => {
     await store.idle();
     await flush();
   };
-  return { counters, store, files, mode, logger, settle };
+  return { counters, store, files, mode, logger, settle, held };
 }
 
 describe('UsageCounters: counting', () => {
@@ -195,6 +198,33 @@ describe('UsageCounters: counting', () => {
     counters.appOpened(ticket, app('Notes').app);
     await settle();
     expect(store.view().value.apps).toEqual([]);
+  });
+
+  it('counts nothing while a private task is under way, whatever the session is now, and counts again when it is over (c-sec F1)', async () => {
+    const { counters, store, files, held, settle } = setup();
+    held.on = true;
+    counters.appOpened(counters.begin(), app('Notes').app);
+    counters.folderUsed(counters.begin(), 'C:\\Users\\Me\\Documents\\A');
+    await settle();
+    expect(files.stored.size).toBe(0);
+    held.on = false;
+    counters.folderUsed(counters.begin(), 'C:\\Users\\Me\\Documents\\A');
+    counters.appOpened(counters.begin(), app('Notes').app);
+    await settle();
+    expect(store.view().value.folders).toHaveLength(1);
+    expect(store.view().value.apps).toHaveLength(1);
+  });
+
+  it('counts nothing for a thing that was begun while a private task was under way, though the task is over when the count is asked for', async () => {
+    const { counters, store, files, held, settle } = setup();
+    held.on = true;
+    const ticket = counters.begin();
+    held.on = false;
+    counters.folderUsed(ticket, 'C:\\Users\\Me\\Documents\\A');
+    counters.appOpened(ticket, app('Notes').app);
+    await settle();
+    expect(files.stored.size).toBe(0);
+    expect(store.view().value.folders).toEqual([]);
   });
 
   it('does not count a name that may not be kept, and says nothing of it in the log', async () => {
@@ -370,6 +400,21 @@ describe('UsageCounters: the app that the user said to open for some words (ME-0
     expect(counters.preferred('code', [app('Code Blocks'), app('Visual Studio')])).toBeNull();
     // Another kind of app with the same name is another app.
     expect(counters.preferred('code', [app('Visual Studio Code', 'uwp')])).toBeNull();
+  });
+
+  it('gives none when two programs among the choices are the app that is kept (they share its key and kind): there is no telling which one was kept, and the question is asked (c-cor F2)', async () => {
+    const { counters, store } = setup();
+    await kept(store, [on()]);
+    const twin: AppMatch = {
+      app: { ...app('Visual Studio Code').app, target: 'C:\\Other\\Visual Studio Code.lnk' },
+      score: 0.8,
+    };
+    expect(counters.preferred('code', [...offered, twin])).toBeNull();
+    expect(counters.preferred('code', [twin, ...offered])).toBeNull();
+    // The same name of another kind is another app, and does not make the one that is kept two.
+    expect(counters.preferred('code', [app('Visual Studio Code', 'uwp'), offered[2]!])).toBe(
+      offered[2],
+    );
   });
 
   it('gives none while learning is off or a private session is on (nothing that was learned is used there), and when what was learned cannot be had', async () => {

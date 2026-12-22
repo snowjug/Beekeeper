@@ -77,6 +77,8 @@ function setup(
     recording?: () => ((run: RunInput) => void) | null;
     /** Whether a task that begins keeps what it did for the draft of a workflow (the switch of the workflows, as the app gives it). */
     capture?: boolean;
+    /** What the history of the tasks of the Queen gives when one is admitted (AG-16). */
+    activity?: { recording: () => ((view: TaskView) => void) | null };
   } = {},
 ) {
   const clock = { now: 5_000_000 };
@@ -126,6 +128,7 @@ function setup(
     now: () => clock.now,
     isPrivate: () => session.on,
     ...(options.capture === undefined ? {} : { capture: () => options.capture === true }),
+    ...(options.activity === undefined ? {} : { activity: options.activity }),
     ...(options.workflows === false
       ? {}
       : {
@@ -164,6 +167,19 @@ const lastView = (views: readonly TaskView[]): TaskView => {
   if (view === undefined) throw new Error('no view was sent');
   return view;
 };
+
+describe('a run of a workflow, and the history of the tasks of the Queen (AG-16)', () => {
+  it('is no task of the Queen: the history is not asked for it, and is given nothing when it is over', async () => {
+    const recording = vi.fn(() => vi.fn());
+    const { manager, held, heldAt } = setup({ activity: { recording } });
+    const started = manager.startWorkflow(approved(workflowOf(['a'])));
+    expect(started.ok).toBe(true);
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    heldAt(0).release();
+    await manager.idle();
+    expect(recording).not.toHaveBeenCalled();
+  });
+});
 
 describe('a run of a workflow', () => {
   it('runs the steps of the approved snapshot one after the other through the tool runner, shows each on the card, and ends in fixed words', async () => {

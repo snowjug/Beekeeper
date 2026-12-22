@@ -138,7 +138,7 @@ architecture is built around "renderers cannot do anything the main process has 
   `beforeHandoff`) is neither counted nor given its choices in another order, so that what a task opens cannot move what the user is shown, and a model cannot learn what the user prefers from the order of what
   comes back. What is counted is read for one thing (`arrange`): the choices of a question, the app that was opened at least twice and most often first, the order of the rest kept; nothing is added, taken away,
   opened or chosen; nothing is read of the files while learning is off. A count is made under the ticket of the store as a record of a task is, so that a private session, a turned switch or a forget between the
-  start and the count makes it stale and it is not made. A press of a button of the question is the app that the question offered, as it offered it (its record is in the context of the turn, and it is launched through
+  start and the count makes it stale and it is not made. A private task stays private when the session is over and goes on with its next step then, when no signal of the session says anything of it: the listener of the tasks (`PrivateTasks`) says when one has not ended, and `begin` gives a ticket that no epoch has while it is so, so that nothing is counted (c-sec F1). A press of a button of the question is the app that the question offered, as it offered it (its record is in the context of the turn, and it is launched through
   the list of installed apps, which refuses what it does not hold), and it is never looked for again by words: the ranking loses an article and may find other apps first, so an app that is gone, or that has a twin of
   the same key, opens nothing and says so. What a path is, file or folder, is asked of the disk when it is shown and is never remembered from a search, so that the name of a file cannot be kept as a folder.
   `learned:forgetItem` (one app, and the words that it was picked for, or one folder) is answered for the Settings window only, with a payload that the router checks (the kind of app, one of the four places, one to six
@@ -169,6 +169,20 @@ architecture is built around "renderers cannot do anything the main process has 
   the memory (a file that the user asked Beekeeper to keep, and that these functions never import) is read by a tidying, by a recorded task or by the timer (a test counts the calls). The memories that use nearly the same words
   are compared by the Settings window on the list that it shows, and nothing of that is kept or sent. What is limited: a month is a UTC month; a leftover older copy of the file (another program holds it open) holds what was
   tidied away, encrypted, until it can be removed, and the page says so while it stands. Not run on Windows (see ME-13 in `docs/WINDOWS-VERIFICATION.md`).
+- **The pointing out in the bar says nothing of what was learned, decides nothing, and is voided by the switch, a forget and a private session.** (ME-14, its own switch `memory.suggestions`, off by default, and it needs
+  `memory.learn`.) The bar asks (`suggestions:next`), says that it drew the card (`suggestions:shown`) and says what the user pressed (`suggestions:answer`): three channels for the `assistant` window only, with strict
+  schemas (an id of letters, digits, `-` and `_`, 80 at most, and one of three answers). What `next` gives is an id and a kind: no app, no word, no number, so nothing that was learned is on the screen (a task that reads the
+  screen, or somebody who sees it, learns nothing) and the card is fixed words (`suggestWords.ts`). `SuggestService` decides everything: the switch, learning, no private session, Guardian not in read-only mode, no task of
+  the Queen under way (`port.active()`), and `dueNow` (something noticed and not decided, by the same function that the page suggests by; never; a wait; one in a day; three in a week; a time later than tomorrow, or a wait
+  longer than 31 days, is not believed, so that a clock that was ahead cannot silence it for ever). There is one offer at a time, bound to the epoch of the store when it was made (a forget, a turned switch or a private
+  session that came and went voids it), made synchronously (no await between the check and the reservation), given again until the bar says that it drew it, kept as drawn once (the rule is asked again in the turn of the
+  store, so what the user decided meanwhile is not pointed out), and answered once (taken before anything waits, only after `shown`). The bar draws the card only after `shown` said ok, so a card on the screen has its time
+  kept; if the time cannot be kept (the disk, a forget, a private session) nothing is drawn and the offer is let go. There is no timer: a late click of the user is theirs. Look at it opens Settings > Memory through the
+  main process and changes nothing; Not now, Not again and Look at it write only the bookkeeping (`suggestions` of the document: at most three times, a count of 0 to 3, a date, a flag: no word) as a `record` of the sealed
+  store. Turning `memory.suggestions` off or on (`SuggestService.switched`, from `settings.onChange`) lets the offer go, and `shown` and `answer` look at the switch and at read-only mode, and the store asks the same word
+  again right before the file is put in place (`record(change, ticket, also)`), so that a write that waits for the disk across the switch is refused (c-cor F2). The page lists what was noticed and offers **Show suggestions
+  again** (`learned:forget` with `suggestions`), which, as every forget of a part, voids what was begun before it. What is limited: it says that something was noticed about apps, which is a little (a shoulder-surfer learns that
+  Beekeeper learns how apps are opened); and it is not run on Windows (see ME-14 in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
@@ -1192,6 +1206,28 @@ architecture is built around "renderers cannot do anything the main process has 
   apps (as no direct command does: they are the words of the user); a task will arrange windows with a tool that names them and asks Guardian for its own step (`window.arrange`, low, asked like any step that
   changes something), which is not built. What it does not do: it does not close, focus, type into or click a window, it does not see a window of another desktop or a minimized one (it lists the windows that can be
   seen), and it does not move a window that Windows keeps from being moved. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): workspaces.** A workspace is a name for at most 8 items that open together: a program (by name, with an optional place for its window), a file (by a full path of a drive) and a web page
+  (https only, no name and password in it). It has its own switch (Settings > Tools > Start workspaces, off), not the one of arranging windows, and is ended by one service
+  (`src/main/hive/tools/workspaces/service.ts`) that the bar and the page of Settings end in, which looks at the switch and at read-only mode again right before each item is opened, gives every call the signal of a
+  supervisor that is ended the moment either turns (as the windows service does: c-sec 202915 F1), and tells what it did not reach. A start is asked about first, and the yes carries what the question showed: the
+  workspace as it was and a counter that moves whenever the switch or the mode forbade workspaces and whenever a private session began or ended, so that a workspace that was edited since, or a question from before the
+  switch went off and on, opens nothing (`changed`). What a program is opened by is its name: the installed app that comes to it is found right before it is started by the rules of "open <app>" (a shortcut that leads to
+  that program wins, else the one app that the name clearly is; two that it comes to equally, or none, open nothing), and never a path or a command line, and the services of a command put the guard of read-only mode's last look over
+  the call of `launchApp` (replacing the caller's own), so the service asks its own look right before the call as well and hands the supervised signal on. This is not frozen at the question: an app that was
+  installed between the question and the yes can change which app a name comes to, within those rules. A file is opened by the files tool (inside the user's folders, kinds that are not programs, the switch of "Look for files",
+  Guardian's permission, read-only mode, and a last word asked as the last thing before it is handed over: that tool checks its own gate first and then awaits the caller's word, so a word that took real time could see the
+  switch revoked meanwhile (a known gap of that tool, which is not reachable here: the service's word resolves in the same tick)), and a page by the browser of the user after the address is checked again. Nothing is ever closed. The windows are found by the program that was started (a title is never
+  looked in), the top window of each program only, and are put back by one undo; a program that already had a window may be given its top window, not necessarily a new one (a launch returns no process). Making a workspace
+  of the open windows reads only the program and the frame of each (never a title), needs both switches, and is refused in a private session and when one begins or ends while it looks. The list is `workspaces.json`
+  (versioned, checked by a strict schema on every read, written atomically by the store of documents; a file that cannot be read locks the list and is never written over, one that is not valid is put aside); the page of
+  Settings is the only window that may list, keep or delete (`workspaces:*`, settings role), each call is validated again by the service, an id is made and never taken from a call, and names are one line of plain text with no
+  character that cannot be seen. Deleting from the bar asks first, deleting from Settings does not, and both work in read-only mode and while the switch is off (what a person asks to forget can be forgotten). What it does not
+  do: it does not close or focus a window, type or click, run a command line or a script, or open a file outside the user's folders; Beekeeper's guard for apps and its never-touch list are for tasks, not for the words of the
+  user in the bar, and a task will not start a workspace in one step (it will open the items one by one with their own tools, each asked of Guardian), which is not built. The words "open … workspace" are taken by
+  this command whatever the switch says, so that they are not taken from opening an app: when the switch is off, or no workspace is called so, they are handed to the other commands exactly as the engine would
+  have chosen without this one (so "open citrix workspace" opens the app), after the check of read-only mode that was made for the words as a start; this adds no authority, since what runs then is the command
+  that would have run. A compromised assistant window can submit a request and
+  press a confirm button as it can for every question of the bar. Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.
@@ -1290,6 +1326,27 @@ architecture is built around "renderers cannot do anything the main process has 
   call is made at a time, whichever of the two tools: nobody is handed a part while others work on theirs. Each bee is a task of its own for Guardian (its own id, its own limits, a copy
   of the permissions, the tree of the request: one question to the user at a time, taint and privacy for all), a stop reaches each, a bee that fails does not take down the others, and the
   step of the Queen tells how each went in words of ours. The time of the task stops counting only while every bee that works waits for the user, and starts again as soon as one goes on.
+- **What the page of the Hive is shown is projected by hand in one place, and what is kept of a task is numbers (AG-15, AG-16, UX-11).** `liveOf` (`src/shared/hive/activity.ts`) makes what
+  Settings > Hive is told of each task, copied field by field and never spread from a view. A task that is private is no more than `{ private: true, id: 'private', state }` (not its id, its words, its
+  steps, its bees, its times or what it used); a task is private when it began in a private session, when the user spoke to it in one (`hearInPrivate`) and when a part of it was handed to a bee in one,
+  which Guardian makes of the whole request in the tree that the task shares with its bees (`TaskManager.privateRun` asks the tree whenever the task is shown, kept or told of, so that it stays so after the
+  session ends). A task that is not private is what its card in the bar shows: the request cut to 300 characters, the newest 100 steps with the line that each wrote (which can hold words of the
+  request or of what a tool touched, such as a file name or a search), the bees and what they used; not what a model said with its tool calls, the question that the task asked (a step that asked one is told
+  as "Asked you a question", for its line holds the question), the answer or the detail of a step. The projection is explicit because the schemas of the router (`out<T>()`) only type what is returned and do not
+  check it. `hive:activity`, `hive:clearActivity`, `hive:kept` (a number, for the words of "Clear history" in Settings > Privacy, which is not sent the tasks) and the event `hive:activityChanged` are for the
+  Settings window alone (the bar, which steers a task, is not given them, and Settings is not given `hive:control`, `hive:amend`, `hive:answer` or `hive:tasks`). The monitor
+  (`src/main/hive/monitor/monitor.ts`) sends only while the Settings window is loaded, at most four times a second and always the newest snapshot, each with a number that grows so that the page drops one
+  that comes late; the preload does not keep what comes before the page of the Hive listens (`keepsBacklog`), since the page asks for the picture when it opens and an older one may hold what has been made
+  private or cleared since. The history (`src/main/hive/monitor/activity.ts`) is in memory and nowhere else: the newest 200 tasks that are over, each made by `recordOf` and checked through a strict schema
+  (`src/shared/hive/monitor.ts`) that has a place for numbers and the closed words of the states and for none of the request, the answer, a step, the name of a tool or of a file, so that the history is never
+  a second copy of what a task held. A task is recorded only if it was admitted while "Save conversation history" was on and no private session was, and only if nothing has happened since that makes the
+  record one of what was not to be kept: a private session that began or ended, the switch turned and a clear each void every task that was admitted before them (a ticket bound to counters of each, as
+  `WorkflowHistory` does for its runs; a change that was told and cannot be said to be either is counted as one). The manager does not offer a private task for a record, and a run of a workflow is never
+  recorded. Turning the switch off stops new records and does not erase those that are kept. "Clear the record" and "Clear history" (Settings > Privacy and the history of the bar) erase them, let go of the
+  tasks that ended that the bar and the page list (`TaskManager.forgetFinished`, with what was kept of them for the draft of a workflow), and are never refused (the conversation history is cleared first, and
+  when it cannot be, nothing of the Hive is). What the counts are: the meter's own count of each attempt, by the Queen's planner and by each bee, added to a picodollar as the meter adds (so they equal what
+  Settings > AI says); the checks of Guardian Bee are not attributed to a task, and a cost is an estimate at the prices that the user entered. What it does not do: the times are how long a task or a part took and
+  not how long it was busy, a page that is left open shows what it was told last, and the Settings window holds the live view in memory for as long as its page is open.
 
 ## Dependencies
 

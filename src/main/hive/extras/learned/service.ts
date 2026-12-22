@@ -29,7 +29,14 @@ import {
   tidyDue,
   type TidyDone,
 } from '@shared/hive/extras/tidy';
-import { noSuggestions } from '@shared/hive/extras/suggest';
+import {
+  dueNow,
+  noSuggestions,
+  withAnswer,
+  withShown,
+  type NotDue,
+  type SuggestionAnswer,
+} from '@shared/hive/extras/suggest';
 import { noUsage, withoutApp, withoutFolder } from '@shared/hive/extras/usage';
 import type { SealedRefusal, SealedResult, SealedStore } from '../sealed/store';
 
@@ -129,6 +136,10 @@ function refusalOfMemory(reason: string): LearnedRefusal {
       return 'memory-refused';
   }
 }
+
+/** What a look at whether Beekeeper may point out that it noticed something comes to: it may, with the ticket that what follows is bound to, or why it may not. */
+export type SuggestionCheck =
+  { ok: true; ticket: number } | { ok: false; why: NotDue | 'off' | 'private' | 'unavailable' };
 
 export class LearnedService {
   /** The tidying that is under way: whoever asks for another meanwhile is given this one. */
@@ -330,6 +341,65 @@ export class LearnedService {
     return result.leftover === true
       ? { ok: true, did: result.result, leftover: true }
       : { ok: true, did: result.result };
+  }
+
+  /**
+   * Whether Beekeeper may point out now that it noticed something about apps (ME-14), and the ticket that the offer is bound to. Nothing is read while learning is off or in a private session, and
+   * nothing but the document of what was learned is read at all: not the memory that the user asked Beekeeper to keep, and not the browser. Nothing is written.
+   */
+  suggestionDue(): SuggestionCheck {
+    const mode = this.store.mode();
+    if (!mode.enabled) return { ok: false, why: 'off' };
+    if (mode.private) return { ok: false, why: 'private' };
+    const view = this.store.view();
+    if (view.state !== 'ready' && view.state !== 'absent') return { ok: false, why: 'unavailable' };
+    const file = view.value;
+    const due = dueNow(usageOf(file), file.prefs, file.suggestions, this.now());
+    return due === true ? { ok: true, ticket: this.store.epoch } : { ok: false, why: due };
+  }
+
+  /**
+   * The card was shown: the time is kept, so that it does not come too often. It is the program's own bookkeeping, as recording is (refused while learning is off and in a private session, and
+   * when the ticket is stale, or `also` says no: the switch of the pointing out, which this knows nothing of), and it is made only when pointing out is still due in the turn of the change: what
+   * the user decided in the meantime is not pointed out.
+   */
+  async recordShown(ticket: number, also?: () => boolean): Promise<LearnedResult> {
+    return resultOf(
+      await this.store.record(
+        (file) => {
+          const now = this.now();
+          if (dueNow(usageOf(file), file.prefs, file.suggestions, now) !== true) {
+            return { kind: 'refuse', reason: 'stale' };
+          }
+          return {
+            kind: 'write',
+            next: { ...file, suggestions: withShown(file.suggestions, now) },
+            result: undefined,
+          };
+        },
+        ticket,
+        also,
+      ),
+    );
+  }
+
+  /** What the user answered to the card (ME-14): the program's own bookkeeping as `recordShown` is, bound to the same ticket. It changes nothing that was learned or decided. */
+  async recordAnswer(
+    answer: SuggestionAnswer,
+    ticket: number,
+    also?: () => boolean,
+  ): Promise<LearnedResult> {
+    return resultOf(
+      await this.store.record(
+        (file) => ({
+          kind: 'write',
+          next: { ...file, suggestions: withAnswer(file.suggestions, answer, this.now()) },
+          result: undefined,
+        }),
+        ticket,
+        also,
+      ),
+    );
   }
 
   /** Forgets one app or one folder that is counted, and, as `forget` does, voids what was begun before it. A thing that is not counted any more (it was forgotten somewhere else) is told as `not-found`. */

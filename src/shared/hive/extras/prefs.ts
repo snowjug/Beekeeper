@@ -27,7 +27,7 @@ import {
 export const PREF_LIMITS = {
   /** How many decisions of the user are kept: the next new one is refused, and the user is told to forget one. */
   decisions: 50,
-  /** How many preferences a window is shown. */
+  /** How many preferences that are only suggested a window is shown: what the user decided is all shown. */
   shown: 30,
   /** How many apps a decision for some words may be changed to: the ones that the words were picked for. */
   candidates: 6,
@@ -246,8 +246,8 @@ export function undecidedApps(parts: Counted, prefs: readonly PrefState[]): AppS
 }
 
 /**
- * What the page is shown: what is suggested first, then what the user kept, then what they said no to, each in the same order whatever the order of what was counted was, and no more than a
- * window shows. A preference that the user kept is shown whether or not what it was derived from is still counted.
+ * What the page is shown: what is suggested first (no more than a window shows), then what the user kept, then what they said no to (all of it), each in the same order whatever the order of what was
+ * counted was. A preference that the user kept is shown whether or not what it was derived from is still counted.
  */
 export function prefsViewOf(
   parts: Counted,
@@ -296,7 +296,8 @@ export function prefsViewOf(
     }
   }
   decided.sort((a, b) => compare(a.order, b.order));
-  return [...suggested, ...decided.map((one) => one.view)].slice(0, PREF_LIMITS.shown);
+  // Only what is suggested is cut to a window: what the user decided is all shown, for it is applied (a kept app is opened without asking) and can be changed or forgotten only where it is shown.
+  return [...suggested.slice(0, PREF_LIMITS.shown), ...decided.map((one) => one.view)];
 }
 
 /** The decisions with this one put first, in the place of the one for the same words that was there; 'full' when it is a new one and the user already kept as many as are kept. */

@@ -222,6 +222,33 @@ describe('programs that are named', () => {
     expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'chrome' }], missing: ['chr'] });
   });
 
+  it('looks at the names of programs only, and not at the titles of windows, when it is told that the names are those of programs', async () => {
+    const world = windowsWorld([
+      listed('1', 'notepad', undefined, { title: 'My word list - Notepad' }),
+      listed('2', 'winword'),
+    ]);
+    const request = (byProgram: boolean): ArrangeRequest => ({
+      operation: { kind: 'snap', where: 'left' },
+      subject: { kind: 'apps', names: ['word'], ...(byProgram ? { byProgram: true } : {}) },
+    });
+    // By the words of a person, a title is in it: the window of the program that holds the word in its title is the one on top.
+    await world.arranger.arrange(request(false), world.signal);
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['1']);
+    world.placer.placed.length = 0;
+    // By the name of a program, the window of notepad is not the window of word, whatever its title says.
+    const outcome = await world.arranger.arrange(request(true), world.signal);
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'winword', result: 'moved' }] });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['2']);
+    const none = await world.arranger.arrange(
+      {
+        operation: { kind: 'snap', where: 'left' },
+        subject: { kind: 'apps', names: ['list'], byProgram: true },
+      },
+      world.signal,
+    );
+    expect(none).toEqual({ ok: false, reason: 'no-windows' });
+  });
+
   it.each([
     ['the whole name of a program', 'chrome', 'chrome.exe', 'New tab', true],
     [
@@ -738,6 +765,48 @@ describe('putting the windows back', () => {
     expect(await world.arranger.undo(world.signal)).toEqual({ ok: false, reason: 'nothing' });
   });
 
+  it('puts back as one what was arranged by requests that said that they belong together, and keeps a request that does not belong to them as its own', async () => {
+    const world = threeWindows();
+    const group = Symbol('one start');
+    const snap = (name: string): ArrangeRequest => ({
+      operation: { kind: 'snap', where: 'left' },
+      subject: { kind: 'apps', names: [name], byProgram: true },
+    });
+    await world.arranger.arrange(snap('chrome'), world.signal, { group });
+    await world.arranger.arrange(snap('notepad'), world.signal, { group });
+    await world.arranger.arrange(snap('code'), world.signal);
+    expect(await world.arranger.undo(world.signal)).toEqual({
+      ok: true,
+      windows: [{ app: 'code', result: 'restored' }],
+    });
+    expect(await world.arranger.undo(world.signal)).toEqual({
+      ok: true,
+      windows: [
+        { app: 'notepad', result: 'restored' },
+        { app: 'chrome', result: 'restored' },
+      ],
+    });
+    expect(world.arranger.hasUndo()).toBe(false);
+  });
+
+  it('starts a batch of its own for a request of the group when another request came between', async () => {
+    const world = threeWindows();
+    const group = Symbol('one start');
+    const snap = (name: string): ArrangeRequest => ({
+      operation: { kind: 'snap', where: 'left' },
+      subject: { kind: 'apps', names: [name], byProgram: true },
+    });
+    await world.arranger.arrange(snap('chrome'), world.signal, { group });
+    await world.arranger.arrange(snap('code'), world.signal);
+    await world.arranger.arrange(snap('notepad'), world.signal, { group });
+    const undone: string[][] = [];
+    for (let again = 0; again < 3; again += 1) {
+      const outcome = await world.arranger.undo(world.signal);
+      if (outcome.ok) undone.push(outcome.windows.map((window) => window.app));
+    }
+    expect(undone).toEqual([['notepad'], ['code'], ['chrome']]);
+  });
+
   it('leaves a window alone that was moved by somebody else since, closed since, or changed state since', async () => {
     const world = threeWindows();
     await world.arranger.arrange(
@@ -1186,5 +1255,94 @@ describe('a switch or a mode that turns while windows are being moved', () => {
     hold.release();
     expect(await pending).toMatchObject({ ok: true, undoable: false });
     expect(world.arranger.hasUndo()).toBe(false);
+  });
+});
+
+describe('the windows as they stand', () => {
+  it('are the windows that can be arranged, the one on top first, with the program of each and where its frame is', async () => {
+    const world = windowsWorld(
+      [
+        listed('1', 'chrome.exe', { x: 50, y: 50, width: 1000, height: 700 }),
+        listed('2', 'notepad.exe', { x: 200, y: 200, width: 600, height: 400 }),
+        listed('3', 'code.exe', { x: 300, y: 100, width: 900, height: 800 }),
+      ],
+      { monitors: [FULL, RIGHT] },
+    );
+    const outcome = await world.arranger.snapshot(world.signal);
+    expect(outcome).toEqual({
+      ok: true,
+      windows: [
+        { app: 'chrome.exe', frame: { x: 50, y: 50, width: 1000, height: 700 } },
+        { app: 'notepad.exe', frame: { x: 200, y: 200, width: 600, height: 400 } },
+        { app: 'code.exe', frame: { x: 300, y: 100, width: 900, height: 800 } },
+      ],
+      monitors: [FULL, RIGHT],
+    });
+    expect(world.placer.placeCalls).toBe(0);
+  });
+
+  it('leave out what cannot be arranged, and what cannot be looked at', async () => {
+    const world = windowsWorld([
+      listed('1', 'beekeeper.exe', undefined, { own: true }),
+      listed('2', null),
+      listed('3', 'tiny.exe', { x: 0, y: 0, width: 50, height: 20 }),
+      listed('4', 'taskbar.exe', { x: 0, y: 1040, width: 1920, height: 40 }, { title: '' }),
+      listed('5', 'gone.exe'),
+      listed('6', 'notepad.exe'),
+    ]);
+    world.placer.standings.delete('5');
+    const outcome = await world.arranger.snapshot(world.signal);
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'notepad.exe' }] });
+  });
+
+  it('never carry the title of a window out of the service', async () => {
+    const world = windowsWorld([
+      listed('1', 'word.exe', undefined, { title: 'Secret plan.docx - Word' }),
+    ]);
+    const outcome = await world.arranger.snapshot(world.signal);
+    expect(outcome.ok).toBe(true);
+    expect(JSON.stringify(outcome)).not.toContain('Secret');
+    expect(JSON.stringify(outcome)).not.toContain('docx');
+  });
+
+  it('are told while read-only mode is on, which changes nothing, and not while the switch is off', async () => {
+    const world = windowsWorld([listed('1', 'word.exe')]);
+    world.policy.readOnly = true;
+    expect(await world.arranger.snapshot(world.signal)).toMatchObject({ ok: true });
+    world.policy.enabled = false;
+    expect(await world.arranger.snapshot(world.signal)).toEqual({ ok: false, reason: 'off' });
+  });
+
+  it('cannot be had when the windows cannot be looked at, when there are none, or after a stop', async () => {
+    const world = windowsWorld([listed('1', 'word.exe')]);
+    world.screen.windows = null;
+    expect(await world.arranger.snapshot(world.signal)).toEqual({
+      ok: false,
+      reason: 'cannot-look',
+    });
+    world.screen.windows = [];
+    expect(await world.arranger.snapshot(world.signal)).toEqual({
+      ok: false,
+      reason: 'no-windows',
+    });
+    const stopped = new AbortController();
+    stopped.abort();
+    expect(await world.arranger.snapshot(stopped.signal)).toEqual({
+      ok: false,
+      reason: 'stopped',
+    });
+  });
+
+  it('are not told when the switch is turned off while they are being looked at', async () => {
+    const world = windowsWorld([listed('1', 'word.exe')]);
+    let release: () => void = () => undefined;
+    world.probe.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = world.arranger.snapshot(world.signal);
+    await new Promise((resolve) => setImmediate(resolve));
+    world.policy.enabled = false;
+    release();
+    expect(await pending).toEqual({ ok: false, reason: 'off' });
   });
 });

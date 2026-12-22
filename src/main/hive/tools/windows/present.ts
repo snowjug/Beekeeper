@@ -3,7 +3,8 @@
  * says what was done or why not is ours.
  */
 import type { Card, CardAction } from '@shared/cards';
-import type { Operation, Snap } from '@shared/hive/tools/windows/types';
+import type { Operation } from '@shared/hive/tools/windows/types';
+import { PLACE_WORDS, TILE_WORDS } from '@shared/hive/tools/windows/words';
 import { statusCard } from '../../../commands/lib/status';
 import type { RunContext } from '../../../commands/types';
 import type {
@@ -14,30 +15,6 @@ import type {
   UndoResult,
   WindowResult,
 } from './service';
-
-const PLACE_WORDS: Readonly<Record<Snap, string>> = {
-  left: 'the left half',
-  right: 'the right half',
-  top: 'the top half',
-  bottom: 'the bottom half',
-  'top-left': 'the top left corner',
-  'top-right': 'the top right corner',
-  'bottom-left': 'the bottom left corner',
-  'bottom-right': 'the bottom right corner',
-  'left-third': 'the left third',
-  'middle-third': 'the middle third',
-  'right-third': 'the right third',
-  'left-two-thirds': 'the left two thirds',
-  'right-two-thirds': 'the right two thirds',
-  center: 'the center',
-};
-
-const TILE_WORDS = {
-  'side-by-side': 'side by side',
-  stacked: 'one above the other',
-  grid: 'in a grid',
-  cascade: 'in a cascade',
-} as const;
 
 /** "notepad", "chrome and notepad", "chrome, code and notepad", and "5 windows" when there are many. */
 export function namesOf(apps: readonly string[]): string {

@@ -645,6 +645,78 @@ describe('what a bee is told of the request', () => {
   });
 });
 
+// AG-16: what the requests of a bee to a model came to goes on to the task with the name of the bee, as numbers, so that the monitor can tell what each bee used.
+describe('what the requests of the bees to the models came to', () => {
+  const usageEvents = (events: readonly { type: string }[]) =>
+    events.filter((event) => event.type === 'usage');
+
+  it('is passed on with the name of the bee that asked, and the Queen is not told it as her own', async () => {
+    const w = agentWorld({
+      turns: [
+        {
+          counted: [{ inputTokens: 50, outputTokens: 5, costUsd: 0.01 }],
+          events: says('Paris is warm.'),
+        },
+      ],
+    });
+
+    await w.delegate(w.ask('scout', 'Find the weather in Paris'), w.root.signal);
+
+    expect(usageEvents(w.events)).toEqual([
+      {
+        type: 'usage',
+        agent: 'scout-1',
+        usage: {
+          requests: 1,
+          inputTokens: 50,
+          outputTokens: 5,
+          costUsd: 0.01,
+          unpricedRequests: 0,
+        },
+      },
+    ]);
+  });
+
+  it('is told for each bee that works at the same time, each with its own name', async () => {
+    const w = agentWorld({
+      turns: perBee({
+        scout: [
+          { counted: [{ inputTokens: 10, outputTokens: 1, costUsd: 0 }], events: says('Warm.') },
+        ],
+        memory: [
+          { counted: [{ inputTokens: 30, outputTokens: 3, costUsd: null }], events: says('Tea.') },
+        ],
+      }),
+      memory: 'The user likes tea.',
+    });
+
+    await w.many(
+      w.askMany([
+        { bee: 'scout', note: 'Find the weather in Paris' },
+        { bee: 'memory', note: 'Recall my drink' },
+      ]),
+      w.root.signal,
+    );
+
+    const told = usageEvents(w.events) as unknown as Array<{
+      agent: string;
+      usage: { inputTokens: number; unpricedRequests: number };
+    }>;
+    expect(
+      told.map((one) => [one.agent, one.usage.inputTokens, one.usage.unpricedRequests]).sort(),
+    ).toEqual([
+      ['memory-1', 30, 1],
+      ['scout-1', 10, 0],
+    ]);
+  });
+
+  it('is told nothing for a bee whose request failed before anything was counted', async () => {
+    const w = agentWorld({ turns: [new AiError('unconfigured', 'The model is not ready.')] });
+    await w.delegate(w.ask('scout', 'Find the weather in Paris'), w.root.signal);
+    expect(usageEvents(w.events)).toEqual([]);
+  });
+});
+
 describe('a bee that may have changed the screen', () => {
   it('says so to the Queen, who then looks again: the answer of a bee is not evidence', async () => {
     const w = agentWorld({

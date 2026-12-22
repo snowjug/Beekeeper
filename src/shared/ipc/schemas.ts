@@ -14,11 +14,14 @@ import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
+import { historyInvokeSchemas } from './areas/history.contract';
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
+import { suggestionsInvokeSchemas } from './areas/suggestions.contract';
 import { workflowsEventSchemas, workflowsInvokeSchemas } from './areas/workflows.contract';
+import { workspacesInvokeSchemas } from './areas/workspaces.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
 import type {
   AiTestResult,
@@ -82,6 +85,7 @@ export const SETTINGS_PAGES = [
   'ai',
   'memory',
   'workflows',
+  'hive',
   'privacy',
   'doctor',
   'guardian',
@@ -110,8 +114,11 @@ export const invokeSchemas = {
   ...driveInvokeSchemas,
   ...memoryInvokeSchemas,
   ...learnedInvokeSchemas,
+  ...suggestionsInvokeSchemas,
+  ...historyInvokeSchemas,
   ...workflowsInvokeSchemas,
   ...clipboardInvokeSchemas,
+  ...workspacesInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({

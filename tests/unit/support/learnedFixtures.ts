@@ -5,7 +5,15 @@
 import type { LearnedFile, Outcome } from '@shared/hive/extras/learned';
 import { emptyLearned } from '@shared/hive/extras/learned';
 import type { Rollup } from '@shared/hive/extras/tidy';
-import type { AppUse, Choice, FolderUse } from '@shared/hive/extras/usage';
+import {
+  noUsage,
+  withAppOpened,
+  withChoice,
+  type AppUse,
+  type Choice,
+  type FolderUse,
+  type UsageParts,
+} from '@shared/hive/extras/usage';
 
 export const HOUR = 3_600_000;
 export const DAY = 24 * HOUR;
@@ -69,7 +77,7 @@ export function rollup(month: string, changes: Partial<Rollup> = {}): Rollup {
 
 /**
  * One old task, one stale app with its pick, one fresh app with a recent and an old pick, one stale folder and one fresh, and what the user decided of the stale app: the newest record is
- * `REF`. Tidied as of `NOW` it folds 1 task, forgets 1 app, 1 pick and 1 folder, and keeps the decision.
+ * `REF`. Tidied as of `NOW` it folds 1 task, forgets 1 app, 2 picks (the one of the app and an old one of the app that is kept) and 1 folder, and keeps the decision.
  */
 export function mixed(): LearnedFile {
   return {
@@ -95,4 +103,33 @@ export function mixed(): LearnedFile {
       },
     ],
   };
+}
+
+export const CODE = {
+  key: 'visual studio code',
+  name: 'Visual Studio Code',
+  kind: 'shortcut',
+} as const;
+export const BLOCKS = { key: 'code blocks', name: 'Code Blocks', kind: 'shortcut' } as const;
+
+/** Counters in which the words were answered `times` times with this app (opened, and picked, each time): ME-07 suggests the app from three. */
+export function answeredWords(
+  times: number,
+  words = 'code',
+  app: { key: string; name: string; kind: string } = CODE,
+): UsageParts {
+  let parts = noUsage();
+  for (let n = 0; n < times; n += 1) {
+    const opened = withAppOpened(parts, app, NOW + n);
+    if (opened === null) throw new Error('not counted');
+    const chosen = withChoice(opened, words, app, NOW + n);
+    if (chosen === null) throw new Error('not counted');
+    parts = chosen;
+  }
+  return parts;
+}
+
+/** A document in which one app is suggested for some words and nothing is decided or was said of suggestions. */
+export function noticed(): LearnedFile {
+  return { ...emptyLearned(), ...answeredWords(3) };
 }

@@ -20,6 +20,7 @@ import {
 import { MAX_LLM_PROVIDERS } from '@shared/ai/settings';
 import { failureForLog } from '@shared/failure';
 import { singleLine } from '@shared/guardian/text';
+import { addUsage } from '@shared/hive/monitor';
 import type { AgentMode } from '@shared/hive/settings';
 import type { Workflow } from '@shared/hive/workflow';
 import type { RunInput } from '@shared/hive/workflowHistory';
@@ -172,6 +173,11 @@ export interface TaskManagerDeps {
     recording?: () => ((run: RunInput) => void) | null;
   };
   /**
+   * The history of the tasks of the Queen (AG-16): `recording` is asked when a task of the Queen is admitted (not the run of a workflow), and gives nothing when no record is to be kept of it (the history is
+   * off, or a private session is on), or what is to be called, once, with the last view of the task when it is over, unless it became private on the way. What either does or throws is of no concern to the task.
+   */
+  activity?: { recording: () => ((view: TaskView) => void) | null };
+  /**
    * The runtime of the bees, when the Queen may hand parts of a task to them: it makes the handlers of `delegate` and `delegate_many` for each task of the Queen (see
    * `AgentRuntime.handlersFor`). Without it the Queen has no such tools of her own to answer, and no task has a bee.
    */
@@ -209,6 +215,8 @@ interface Run {
   said: string[];
   /** The tools that the task asked for, in order, with the arguments as the model wrote them and how each went: what a workflow is drafted from when the task has succeeded and was not private. */
   calls: RecordedCall[];
+  /** What the history gave for this task when it was admitted, to be called with its last view when it is over (see `TaskManagerDeps.activity`). */
+  record: ((view: TaskView) => void) | null;
   /**
    * Whether this task keeps what it did and was told for the draft of a workflow. It was true when the task was admitted only if workflows were on, and it is latched false by a change of the switch
    * or of the private session (`captureChanged`): a task that was admitted while workflows were off, or that a change overlapped, keeps nothing.
@@ -322,6 +330,25 @@ export class TaskManager {
     return [...(this.active === null ? [] : [snapshot(this.active.view)]), ...this.finished];
   }
 
+  /** The task that runs and the ones that ended lately, newest first, as copies, each with whether it is private (a task that ended and was private is not kept): what the monitor looks at. */
+  overview(): Array<{ view: TaskView; isPrivate: boolean }> {
+    return [
+      ...(this.active === null
+        ? []
+        : [{ view: snapshot(this.active.view), isPrivate: this.privateRun(this.active) }]),
+      ...this.finished.map((view) => ({ view: snapshot(view), isPrivate: false })),
+    ];
+  }
+
+  /**
+   * Lets go of the tasks that ended (the list that the bar and the page of the Hive show, with the request and the steps of each) and of what was kept of them for the draft of a workflow: "Clear
+   * history" is for these as well. The task that runs is not touched, and ends as any other, to be kept as any other.
+   */
+  forgetFinished(): void {
+    this.finished.length = 0;
+    this.records.clear();
+  }
+
   /** Called with the whole view after every change, and with whether the task is private. A listener that throws is ignored. */
   onChange(listener: (view: TaskView, info: TaskViewInfo) => void): () => void {
     this.listeners.add(listener);
@@ -396,6 +423,7 @@ export class TaskManager {
       task,
       kind: spec.kind,
       isPrivate: this.deps.isPrivate(),
+      record: spec.kind === 'queen' ? this.recordingForTask() : null,
       waiters: [],
       amendments: [],
       amendLog: [],
@@ -978,6 +1006,17 @@ export class TaskManager {
         }
         break;
       }
+      case 'usage': {
+        // What the requests to the models came to, as numbers: the Queen's own on the task, a bee's on the bee (one that is not there is no one's). A new count is made each time, so that a view that was told
+        // before is not changed by what comes after it.
+        if (event.agent === undefined) {
+          view.usage = addUsage(view.usage, event.usage);
+        } else {
+          const bee = view.agents?.find((candidate) => candidate.id === event.agent);
+          if (bee !== undefined) bee.usage = addUsage(bee.usage, event.usage);
+        }
+        break;
+      }
     }
     // What is true of the task: text that looked like orders was read, and the memories were given to a model (that taints it as well). Each is
     // said when it is true, whichever came first.
@@ -1007,8 +1046,11 @@ export class TaskManager {
     }
     this.tick(run);
     this.active = null;
-    this.lastEnded = run.isPrivate ? null : taskStatusOf(view);
-    if (!run.isPrivate) {
+    // The history is given the end of the task, once, and nothing of a task that is private (it is not kept). It is given before the listeners are told, so that a page that is told sees the record.
+    const isPrivate = this.privateRun(run);
+    if (!isPrivate && run.record !== null) this.giveToHistory(run.record, snapshot(view));
+    this.lastEnded = isPrivate ? null : taskStatusOf(view);
+    if (!isPrivate) {
       const keeps = run.kind === 'queen' && run.captures && result.state === 'succeeded';
       if (keeps) view.saveable = true;
       this.finished.unshift(snapshot(view));
@@ -1026,6 +1068,24 @@ export class TaskManager {
       }
     }
     this.emit(run);
+  }
+
+  /** What the history gives for a task of the Queen that is admitted now: what to call when it is over, or nothing. It never throws. */
+  private recordingForTask(): ((view: TaskView) => void) | null {
+    try {
+      return this.deps.activity?.recording() ?? null;
+    } catch (error) {
+      this.deps.logger.warn('The history of the tasks could not be asked', failureForLog(error));
+      return null;
+    }
+  }
+
+  private giveToHistory(record: (view: TaskView) => void, view: TaskView): void {
+    try {
+      record(view);
+    } catch (error) {
+      this.deps.logger.warn('The history of the tasks could not keep a task', failureForLog(error));
+    }
   }
 
   /** What the tool that a task asked for was given and how it went, for `Run.calls`: the arguments as the model wrote them, none when they are more than a workflow could hold. */
@@ -1056,7 +1116,17 @@ export class TaskManager {
   }
 
   private emit(run: Run): void {
-    this.tell(snapshot(run.view), run.isPrivate);
+    this.tell(snapshot(run.view), this.privateRun(run));
+  }
+
+  /**
+   * Whether the task is private, as it is now: it began in a private session, or the user said something to it in one (`hearInPrivate`), or a part of it was handed to a bee in one, which makes the
+   * whole request private for Guardian (the tree that the task shares with its bees). It stays so when the session ends while the task goes on, and everything that looks at tasks asks it here: what is
+   * shown of the task, what is kept of it when it ends and what the listeners are told.
+   */
+  private privateRun(run: Run): boolean {
+    if (!run.isPrivate && run.task.tree.isPrivate) run.isPrivate = true;
+    return run.isPrivate;
   }
 
   /** Tells the listeners of a view of a task, as it is now. One that fails is logged and does not keep the others from being told. */

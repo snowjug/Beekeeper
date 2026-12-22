@@ -15,8 +15,13 @@ function hindiActions(actions: CardAction[] | undefined): CardAction[] | undefin
   return actions?.map((action) => ({ ...action, label: hindiOf(action.label) }));
 }
 
-/** Translates the fixed texts of a card (titles, details, button labels); data fields stay. */
+/** Translates the fixed texts of a card (titles, details, button labels) and the line that the history keeps in place of it (`summary`); data fields stay. */
 function localizeCard(card: Card): Card {
+  const localized = localizeFixedTexts(card);
+  return card.summary === undefined ? localized : { ...localized, summary: hindiOf(card.summary) };
+}
+
+function localizeFixedTexts(card: Card): Card {
   const actions = hindiActions(card.actions);
   const withActions = <T extends Card>(next: T): T =>
     actions === undefined ? next : { ...next, actions };

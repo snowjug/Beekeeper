@@ -8,13 +8,14 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import type { Picture } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import type { AgentId } from '@shared/hive/agents/roles';
-import type { AgentState } from '@shared/hive/task';
+import { addUsage, emptyUsage } from '@shared/hive/monitor';
+import type { AgentState, AgentUsage } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
 import type { ChatMessage, ChatPart, ChatRequest, FinishReason, ToolCall } from '../../ai/chat';
 import { describeFailure } from '../../ai/errors';
 import { AiError } from '../../ai/errors';
 import { describeFallback, type RunEvent } from '../../ai/fallback';
-import type { RunOptions } from '../../ai/chatRunner';
+import type { RunHooks, RunOptions } from '../../ai/chatRunner';
 import type { GuardTask } from '../../guardian/gate';
 import { forTheName } from '../../guardian/record';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
@@ -28,7 +29,12 @@ import {
 } from './check';
 
 export interface PlannerModel {
-  run(request: ChatRequest, signal: AbortSignal, options?: RunOptions): AsyncGenerator<RunEvent>;
+  run(
+    request: ChatRequest,
+    signal: AbortSignal,
+    options?: RunOptions,
+    hooks?: RunHooks,
+  ): AsyncGenerator<RunEvent>;
 }
 
 export interface PlanBudget {
@@ -83,6 +89,11 @@ export type PlanEvent =
    */
   | { type: 'step-started'; id: string; tool: string; agent?: string; check?: true }
   | { type: 'step-finished'; id: string; tool: string; outcome: StepOutcome; agent?: string }
+  /**
+   * What a request to a model came to (AG-16), as numbers: told when the request is over, whichever way it ended, and only when the meter counted something for it. The runtime of the bees says
+   * which bee it was for when it passes it on (`agent`); the planner of the Queen says none.
+   */
+  | { type: 'usage'; usage: AgentUsage; agent?: string }
   /** A bee was handed a part of the task (told by the runtime of the bees, never by the planner). */
   | { type: 'agent-started'; id: string; role: AgentId; name: string }
   | { type: 'agent-finished'; id: string; state: AgentState }
@@ -162,39 +173,56 @@ async function collectTurn(
   memoriesGiven: (info: ProviderInfo) => void,
 ): Promise<Turn> {
   const turn: Turn = { text: '', calls: [], finish: null, fromMemories: false };
-  for await (const event of deps.model.run(request, signal, options)) {
-    switch (event.type) {
-      case 'text':
-        turn.text += event.delta;
-        break;
-      case 'tool-call':
-        turn.calls.push(event.call);
-        break;
-      case 'provider':
-        // A provider that is asked after another one failed answers alone: nothing that the one before it was given is in its answer.
-        turn.fromMemories = false;
-        emit({ type: 'model', model: event.info.model });
-        break;
-      case 'memory':
-        // At once, and not when the turn is over: a turn that fails after the provider was given them was still given them.
-        if (event.included) {
-          turn.fromMemories = true;
-          memoriesGiven(event.info);
-        }
-        break;
-      case 'fallback':
-        emit({ type: 'notice', text: describeFallback(event) });
-        break;
-      case 'done':
-        turn.finish = event.reason;
-        break;
-      case 'usage':
-      case 'withheld':
-      case 'attempt-failed':
-        break;
+  // What the meter counts for the request, provider by provider, is added up and told when the request is over: one that fails after it was counted still cost what it cost.
+  let used: AgentUsage = emptyUsage();
+  const hooks: RunHooks = {
+    counted: (counted) => {
+      used = addUsage(used, {
+        requests: 1,
+        inputTokens: counted.inputTokens,
+        outputTokens: counted.outputTokens,
+        costUsd: counted.costUsd ?? 0,
+        unpricedRequests: counted.costUsd === null ? 1 : 0,
+      });
+    },
+  };
+  try {
+    for await (const event of deps.model.run(request, signal, options, hooks)) {
+      switch (event.type) {
+        case 'text':
+          turn.text += event.delta;
+          break;
+        case 'tool-call':
+          turn.calls.push(event.call);
+          break;
+        case 'provider':
+          // A provider that is asked after another one failed answers alone: nothing that the one before it was given is in its answer.
+          turn.fromMemories = false;
+          emit({ type: 'model', model: event.info.model });
+          break;
+        case 'memory':
+          // At once, and not when the turn is over: a turn that fails after the provider was given them was still given them.
+          if (event.included) {
+            turn.fromMemories = true;
+            memoriesGiven(event.info);
+          }
+          break;
+        case 'fallback':
+          emit({ type: 'notice', text: describeFallback(event) });
+          break;
+        case 'done':
+          turn.finish = event.reason;
+          break;
+        case 'usage':
+        case 'withheld':
+        case 'attempt-failed':
+          break;
+      }
     }
+    return turn;
+  } finally {
+    if (used.requests > 0) emit({ type: 'usage', usage: used });
   }
-  return turn;
 }
 
 /** The same value with the properties of every object in order: the order that a model wrote them in is no difference. */

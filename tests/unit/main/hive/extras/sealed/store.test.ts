@@ -526,6 +526,32 @@ describe('SealedStore: the epoch, which says that what was begun is not recorded
     expect(file.stored).toBeNull();
   });
 
+  it('asks the extra word of the one who records, at its turn and right before the file is put in place, and refuses as stale when it says no (c-cor F2)', async () => {
+    const { store, file } = setup();
+    const word = { good: true };
+    // At its turn.
+    word.good = false;
+    expect(await store.record(bump, undefined, () => word.good)).toEqual({
+      ok: false,
+      reason: 'stale',
+    });
+    expect(file.stored).toBeNull();
+    // While the write waits.
+    word.good = true;
+    const hold = gate();
+    file.held = hold.promise;
+    const waiting = store.record(bump, undefined, () => word.good);
+    await flush();
+    word.good = false;
+    hold.open();
+    expect(await waiting).toEqual({ ok: false, reason: 'stale' });
+    expect(file.stored).toBeNull();
+    // And when it says yes, it is made as it always was.
+    file.held = null;
+    word.good = true;
+    expect(await store.record(bump, undefined, () => word.good)).toEqual({ ok: true, result: 1 });
+  });
+
   it('does not refuse a record that has no ticket for anything but the mode', async () => {
     const { store } = setup();
     store.modeChanged();

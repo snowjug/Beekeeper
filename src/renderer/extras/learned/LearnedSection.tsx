@@ -8,12 +8,15 @@ import { LearnedBody } from './LearnedBody';
 import { EXPIRE_DAYS } from './words';
 
 /** One switch of what is learned: it shows what the app has, and says next to the switch when the change could not be saved to the disk. */
-function useLearnSwitch(): { change: (on: boolean) => void; notice: ReactNode } {
+function useLearnSwitch(field: 'learn' | 'suggestions'): {
+  change: (on: boolean) => void;
+  notice: ReactNode;
+} {
   const controller = useController();
-  const problem = useSettingsStore((state) => state.saveFailures['memory.learn']);
+  const problem = useSettingsStore((state) => state.saveFailures[`memory.${field}`]);
   return {
     change: (on) => {
-      void controller.save(patchOf('memory', 'learn', on));
+      void controller.save(patchOf('memory', field, on));
     },
     notice:
       problem === undefined ? undefined : <InlineNotice tone="danger">{problem}</InlineNotice>,
@@ -48,16 +51,24 @@ function LearnedList() {
  */
 export function LearnedSection() {
   const { memory } = useView();
-  const learn = useLearnSwitch();
+  const learn = useLearnSwitch('learn');
+  const suggest = useLearnSwitch('suggestions');
   return (
     <>
       <SettingsGroup>
         <ToggleRow
           label="Learn from how I use Beekeeper"
-          description={`Beekeeper keeps a short record of how each task ended (the kinds of work, the steps, whether it worked and how long it took), counts how often you open each app, which app you pick when it asks which one you meant and which of your folders hold the files that it opens for you. Once a day it folds the records of old tasks into totals for their month and forgets the counts of apps and folders that you did not use for ${EXPIRE_DAYS} days, and it lists what it did. It never keeps what you asked or what anything said, and none of it leaves this PC.`}
+          description={`Beekeeper keeps a short record of how each task ended (the kinds of work, the steps, whether it worked and how long it took), counts how often you open each app, which app you pick when it asks which one you meant and which of your folders hold the files that it opens for you. Once a day it folds the records of old tasks into totals for their month and forgets the counts of apps and folders that you used more than ${EXPIRE_DAYS} days before the latest thing that it counted, and it lists what it did. It never keeps what you asked or what anything said, and none of it leaves this PC.`}
           checked={memory.learn}
           onChange={learn.change}
           below={learn.notice}
+        />
+        <ToggleRow
+          label="Suggest things based on what Beekeeper learned"
+          description="Now and then, when the bar is open and you are not doing anything, Beekeeper says that it noticed something about how you open apps, and where you decide what to do with it. It says nothing of what it noticed (no app, no word, no number), keeps no word of it and changes nothing by itself. It comes at most once a day, never while a task runs, in a private session or in read-only mode, and not at all while learning is off."
+          checked={memory.suggestions}
+          onChange={suggest.change}
+          below={suggest.notice}
         />
       </SettingsGroup>
       <LearnedList key={memory.learn ? 'on' : 'off'} />

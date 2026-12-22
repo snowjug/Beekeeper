@@ -244,7 +244,8 @@ export function consolidate(
     const rollups = folded.rollups.filter((rollup) => monthIndex(rollup.month) >= floor);
     did.folded = old.length;
     did.apps = file.apps.length - apps.length;
-    did.picks = ofKept.length - choices.length;
+    // Every pick that goes: the old ones of the apps that are kept, and all of those of an app that is forgotten (its words are forgotten with it).
+    did.picks = file.choices.length - choices.length;
     did.folders = file.folders.length - folders.length;
     did.months = folded.dropped + (folded.rollups.length - rollups.length);
     if (did.folded + did.apps + did.picks + did.folders + did.months > 0) {

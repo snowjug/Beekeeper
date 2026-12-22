@@ -8,12 +8,15 @@ import { CLIPBOARD_INVOKE } from './areas/clipboard.channels';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
 import { DRIVE_EVENTS, DRIVE_INVOKE } from './areas/drive.channels';
 import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from './areas/guardian.channels';
-import { HIVE_EVENTS, HIVE_INVOKE } from './areas/hive.channels';
+import { HIVE_EVENTS, HIVE_INVOKE, HIVE_PICTURE_EVENTS } from './areas/hive.channels';
+import { HISTORY_INVOKE } from './areas/history.channels';
 import { LEARNED_EVENTS, LEARNED_INVOKE } from './areas/learned.channels';
 import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
+import { SUGGESTIONS_INVOKE } from './areas/suggestions.channels';
 import { WORKFLOWS_EVENTS, WORKFLOWS_INVOKE } from './areas/workflows.channels';
+import { WORKSPACES_INVOKE } from './areas/workspaces.channels';
 
 type Roles = readonly WindowRole[];
 
@@ -43,8 +46,11 @@ export const INVOKE_CHANNELS = {
   ...DRIVE_INVOKE,
   ...MEMORY_INVOKE,
   ...LEARNED_INVOKE,
+  ...SUGGESTIONS_INVOKE,
+  ...HISTORY_INVOKE,
   ...WORKFLOWS_INVOKE,
   ...CLIPBOARD_INVOKE,
+  ...WORKSPACES_INVOKE,
 
   // app
   'app:info': ALL,
@@ -188,4 +194,14 @@ export function canInvoke(role: WindowRole, channel: string): channel is InvokeC
 
 export function canReceive(role: WindowRole, channel: string): channel is EventChannel {
   return isEventChannel(channel) && (EVENT_CHANNELS[channel] as Roles).includes(role);
+}
+
+const PICTURE_EVENTS: ReadonlySet<string> = new Set<string>(HIVE_PICTURE_EVENTS);
+
+/**
+ * Whether what comes on an event before any page listens is kept for the first page that does (the preload does so, so that a hotkey pressed while a page starts is not lost). It is not for an event
+ * that tells a whole picture, which the page asks for when it opens: an older picture that was kept may hold what has been made private or cleared since, and would be shown for a moment.
+ */
+export function keepsBacklog(channel: string): boolean {
+  return !PICTURE_EVENTS.has(channel);
 }
