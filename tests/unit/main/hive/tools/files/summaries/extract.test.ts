@@ -121,6 +121,16 @@ describe('the words of an Office file', () => {
     });
   });
 
+  it('keep the words after a comment whose end tag has a blank, and after an empty element with a ">" in a value', () => {
+    const content =
+      '<office:text><text:tracked-changes a="x>y"/>' +
+      '<text:p><office:annotation><text:p>A comment.</text:p></office:annotation >Kept.</text:p></office:text>';
+    expect(text(zipOf([{ name: 'content.xml', content }]), 'open-document')).toEqual({
+      ok: true,
+      text: 'Kept.',
+    });
+  });
+
   it('leave what names no character as it was written', () => {
     const body = paragraph('a &#xD800; &#55296; &#65; b');
     const file = zipOf([{ name: 'word/document.xml', content: wordXml(body) }]);
