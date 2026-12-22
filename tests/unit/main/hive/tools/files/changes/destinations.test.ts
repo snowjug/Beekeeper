@@ -153,6 +153,40 @@ describe('a folder that files would be lost to sight in: hidden, or only in the 
     expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\report.pdf`);
   });
 
+  it.each([1, 2, 3, 4, 5, 6])(
+    'takes no file when a look finds that it was made a link to a protected place (its look %i of it)',
+    async (at) => {
+      const ops = new Relinked();
+      const world = changesWorld({ ops });
+      const source = `${DOWNLOADS}\\report.pdf`;
+      const documents = `${DOWNLOADS}\\Documents`;
+      const id = ops.file(source, KB, NOW - DAY);
+      ops.folder(documents);
+      const plan = await planFor(world);
+      let looks = 0;
+      let linked = false;
+      ops.onCall = (call, path) => {
+        if (call === 'facts' && path === documents && ++looks === at) {
+          ops.junction(documents, `${OWN_DATA}\\Documents`);
+          linked = true;
+        }
+      };
+      const outcome = await world.changes.apply(plan.id, 'user', world.signal);
+      expect(outcome).toMatchObject(linked ? { moved: 0 } : { moved: 1 });
+      expect(ops.pathOf(id)).toBe(linked ? source : `${documents}\\report.pdf`);
+    },
+  );
+
+  it('that is in one that was given up to the cloud after the plan is not made, and takes no file', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, OCTOBER);
+    world.ops.folder(`${DOWNLOADS}\\Documents`);
+    const plan = await planFor(world, 'kind-and-month');
+    world.ops.cloudFolders.add(world.ops.key(`${DOWNLOADS}\\Documents`));
+    expect(await world.changes.apply(plan.id, 'user', world.signal)).toMatchObject({ moved: 0 });
+    expect(world.ops.log).toEqual([]);
+  });
+
   it('that cannot be made takes no file, which is said to have failed and why, not to have changed', async () => {
     const world = changesWorld();
     world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
