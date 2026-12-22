@@ -85,7 +85,8 @@ export type Subject =
   | { kind: 'this' }
   /**
    * The windows of programs that were named, the one on top of each. `byProgram`: the names are those of programs, and a window is the window of a program only when the name of its file is that name (case, a ".exe"
-   * and the spaces around it aside, and nothing else left out: "word" is not "winword", "notepad" is not "notepad++"); a title is not looked in. Without it the names are words that a person said, and are looked for more loosely.
+   * and the spaces around it aside, and nothing else left out: "word" is not "winword", "notepad" is not "notepad++"); a title is not looked in. Without it the names are words that a person said: the app that a word is
+   * the known name of comes first ("file explorer" is explorer), and the rest are looked for more loosely.
    */
   | { kind: 'apps'; names: readonly string[]; byProgram?: boolean }
   /** Every window that can be arranged on the monitor of the one in front, up to a limit. */

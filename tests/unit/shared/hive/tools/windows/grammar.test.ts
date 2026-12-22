@@ -164,6 +164,7 @@ describe('the words that tile windows', () => {
       ['visual studio code', 'chrome'],
       'side-by-side',
     ],
+    ['put notepad and file explorer side by side', ['notepad', 'file explorer'], 'side-by-side'],
   ])('"%s" names the programs', (words, names, how) => {
     expect(request(parseArrange(words))).toEqual({
       operation: { kind: 'tile', how },

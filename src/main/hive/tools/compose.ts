@@ -92,6 +92,8 @@ export interface WindowsDeps {
   placer: WindowPlacerPort;
   monitors: MonitorsPort;
   selfPid: number;
+  /** The programs of the app that a word is the known name of ("file explorer" is explorer): the table of the PC. Without it a name is looked for by the looser words only. */
+  knownPrograms?: WindowArrangerDeps['knownPrograms'];
   now?: () => number;
   logger?: Logger;
 }
@@ -192,6 +194,9 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
             return { enabled: settings.tools.windows, readOnly: settings.guardian.readOnly };
           },
           selfPid: deps.windows.selfPid,
+          ...(deps.windows.knownPrograms === undefined
+            ? {}
+            : { knownPrograms: deps.windows.knownPrograms }),
           now: deps.windows.now ?? Date.now,
           ...(deps.windows.logger === undefined ? {} : { logger: deps.windows.logger }),
         });

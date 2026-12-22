@@ -10,6 +10,7 @@ import {
   type WindowArranger,
   type WindowsPolicy,
 } from '@main/hive/tools/windows/service';
+import { programsOfKnownApp } from '@main/system/appAliases';
 import type { Monitor, Rect, Target } from '@shared/hive/tools/windows/types';
 
 export const SELF_PID = 4242;
@@ -177,6 +178,8 @@ export function windowsWorld(
     policy?: Partial<WindowsPolicy>;
     hideMinimized?: boolean;
     notShown?: boolean;
+    /** The table of the names that people know apps by: the PC's own by default; `null`: none. */
+    knownPrograms?: ((name: string) => readonly string[]) | null;
   } = {},
 ): WindowsWorld {
   const placer = new FakePlacer();
@@ -224,6 +227,9 @@ export function windowsWorld(
     monitors: () => monitors.list,
     policy: () => policy,
     selfPid: SELF_PID,
+    ...(options.knownPrograms === null
+      ? {}
+      : { knownPrograms: options.knownPrograms ?? programsOfKnownApp }),
     now: () => clock.now,
   });
   return {

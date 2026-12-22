@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Card, ConversationTurn, StatusCard } from '@shared/cards';
 import type { Monitor } from '@shared/hive/tools/windows/types';
 import { allCommands, createCommandEngine } from '@main/commands';
+import type { ProbedWindow } from '@main/hive/drive/windows';
 import { createFakeServices, NOW, parseContext, runContext, turn } from '../helpers';
 import {
   FULL,
@@ -21,9 +22,9 @@ const status = (card: Card | undefined): StatusCard => {
 };
 
 /** Chrome in front, notepad and code behind it, and the commands of the bar over the service that arranges them. */
-function world(options: { off?: boolean; monitors?: Monitor[] } = {}) {
+function world(options: { off?: boolean; monitors?: Monitor[]; windows?: ProbedWindow[] } = {}) {
   const held: WindowsWorld = windowsWorld(
-    [
+    options.windows ?? [
       listed('1', 'chrome', { x: 50, y: 50, width: 1000, height: 700 }),
       listed('2', 'notepad', { x: 200, y: 200, width: 600, height: 400 }),
       listed('3', 'code', { x: 300, y: 100, width: 900, height: 800 }),
@@ -140,6 +141,22 @@ describe('arranging windows from the bar', () => {
     const w = world();
     const card = status((await w.say('put chrome and excel side by side')).cards[0]);
     expect(card.detail).toContain('no window of excel to arrange');
+  });
+
+  it('puts notepad and file explorer side by side, as the guide says: the window of File Explorer is told by its program, and its title is only the folder that it shows', async () => {
+    const w = world({
+      windows: [
+        listed('1', 'notepad'),
+        listed('2', 'explorer.exe', undefined, { title: 'Downloads' }),
+      ],
+    });
+    const card = status((await w.say('put notepad and file explorer side by side')).cards[0]);
+    expect(card.title).toBe('Put notepad and explorer side by side');
+    expect(card.tone).toBe('success');
+    expect(w.placer.placed).toEqual([
+      { id: '1', target: { rect: { x: 0, y: 0, width: 960, height: 1040 } } },
+      { id: '2', target: { rect: { x: 960, y: 0, width: 960, height: 1040 } } },
+    ]);
   });
 
   it('moves the window to the monitor on a side, and says that there is none, and moves nothing, when it is on the last one that way', async () => {
