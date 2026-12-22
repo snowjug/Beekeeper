@@ -124,6 +124,7 @@ describe('the bees', () => {
       memory: true,
       doctor: true,
       developer: true,
+      vision: false,
     });
   });
 
@@ -133,6 +134,7 @@ describe('the bees', () => {
     expect(mayRunBeside({ kits: ['web', 'timers'] })).toBe(false);
     expect(mayRunBeside({ kits: ['notes'] })).toBe(false);
     expect(mayRunBeside({ kits: ['web', 'screen'] })).toBe(false);
+    expect(mayRunBeside({ kits: ['web', 'look'] })).toBe(false);
     expect(mayRunBeside({ kits: ['window'] })).toBe(false);
     for (const role of BUILTIN_ROLES.filter((one) => mayRunBeside(one))) {
       for (const kind of limitsOf(role).kinds ?? []) {

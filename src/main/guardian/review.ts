@@ -26,6 +26,8 @@ export interface StepReview {
   /** The words of the step, as the question would put them. */
   summary: string;
   detail?: string;
+  /** What the step writes, the lines that the question shows: the bee is given all of them, for it cannot refuse what it did not see. */
+  preview?: string;
   /** What the user asked for (and said since), as they said it. */
   request: string;
   /** Something that was read has given the request orders. */

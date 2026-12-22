@@ -13,11 +13,14 @@ export interface WeatherSlots {
   place?: string;
   /** Days from today: 0 = today, 1 = tomorrow ... 6. */
   day: number;
+  /** The calendar day (YYYY-MM-DD, of the place) that a follow-up keeps when it names none. */
+  date?: string;
   question: WeatherQuestion;
 }
 
 const COMMAND_ID = 'weather';
 const SEARCH_URL = 'https://www.bing.com/search?q=';
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
@@ -30,17 +33,30 @@ function isQuestion(value: unknown): value is WeatherQuestion {
 /** What the previous turn asked, when that turn was a weather answer. */
 function previousWeatherTurn(
   ctx: ParseContext,
-): { place?: string; day?: number; question?: WeatherQuestion } | null {
+): { place?: string; day?: number; date?: string; question?: WeatherQuestion } | null {
   const last = ctx.turns[ctx.turns.length - 1];
   if (last?.commandId !== COMMAND_ID) return null;
   const place = last.context?.['place'];
   const focusDay = last.context?.['focusDay'];
+  const focusDate = last.context?.['focusDate'];
   const question = isRecord(last.slots) ? last.slots['question'] : undefined;
   return {
     ...(typeof place === 'string' && place.length > 0 ? { place } : {}),
     ...(typeof focusDay === 'number' && focusDay >= 0 && focusDay <= 6 ? { day: focusDay } : {}),
+    ...(typeof focusDate === 'string' && DATE.test(focusDate) ? { date: focusDate } : {}),
     ...(isQuestion(question) ? { question } : {}),
   };
+}
+
+/** The day of the forecast that is asked about: the calendar day that a follow-up keeps, wherever midnight has put it, and otherwise the offset from today. */
+function dayOf(days: readonly WeatherDay[], slots: WeatherSlots): number {
+  if (slots.date !== undefined) {
+    const kept = days.findIndex((day) => day.date === slots.date);
+    if (kept >= 0) return kept;
+    // A day that has passed is not in a forecast any more: today is what there is of it.
+    if (slots.date < (days[0]?.date ?? '')) return 0;
+  }
+  return Math.min(Math.max(slots.day, 0), days.length - 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -202,6 +218,7 @@ export const weatherCommand = defineCommand<WeatherSlots>({
       day: followUp.day ?? previous.day ?? 0,
       question: previous.question ?? 'general',
     };
+    if (followUp.day === undefined && previous.date !== undefined) slots.date = previous.date;
     if (place !== undefined) slots.place = place;
     return { slots, score: followUp.corrected ? 0.8 : 0.9 };
   },
@@ -218,7 +235,7 @@ export const weatherCommand = defineCommand<WeatherSlots>({
       throw error;
     }
 
-    const focusDay = Math.min(Math.max(slots.day, 0), forecast.days.length - 1);
+    const focusDay = dayOf(forecast.days, slots);
     const focus = forecast.days[focusDay];
     if (!focus) throw new Error('The forecast contained no days');
     const city = cityOf(forecast.place);
@@ -238,7 +255,11 @@ export const weatherCommand = defineCommand<WeatherSlots>({
     return {
       cards: [card],
       speech: verdict?.speech ?? speechFor(forecast.current, focus, slots.question, focusDay, city),
-      context: { ...(slots.place === undefined ? {} : { place: forecast.place }), focusDay },
+      context: {
+        ...(slots.place === undefined ? {} : { place: forecast.place }),
+        focusDay,
+        focusDate: focus.date,
+      },
     };
   },
 });

@@ -10,20 +10,31 @@ import {
   type LiveLoopDeps,
   type LiveLoopHandlers,
 } from '@renderer/assistant/live/loop';
-import type { LivePlayer, LivePlayerDeps } from '@renderer/assistant/live/player';
+import { createLivePlayer, type LivePlayer } from '@renderer/assistant/live/player';
 import type { BargeVerdict } from '@renderer/assistant/voice/bargeMonitor';
+import { PlayedReference } from '@renderer/assistant/voice/playedReference';
+import { ReferenceRing } from '@renderer/lib/voice/barge';
 import type { MicSession } from '@renderer/lib/voice/mic';
 import { createBridge } from './support';
-import { deferred, fakeMic, settle, type FakeMic } from './voiceSupport';
+import { deferred, fakeAudioContext, fakeMic, settle, type FakeMic } from './voiceSupport';
 
 const FRAME = 2_400;
 const speech = (): Float32Array => new Float32Array(FRAME).fill(0.3);
 const hush = (): Float32Array => new Float32Array(FRAME);
 
-function setup(options: { result?: LiveStartResult; mic?: () => Promise<MicSession> } = {}) {
+function setup(
+  options: {
+    result?: LiveStartResult;
+    mic?: () => Promise<MicSession>;
+    /** With one, the loop plays with the real player on this fake context and keeps the real record of what was played. */
+    audio?: ReturnType<typeof fakeAudioContext>;
+  } = {},
+) {
   let clock = 10_000;
   let audibleUntil = 0;
   const verdicts: BargeVerdict[] = [];
+  /** The reference that the detector was given with each frame it judged. */
+  const judged: Array<Float32Array | null> = [];
   const start = deferred<LiveStartResult>();
   const fake = createBridge({
     'live:start': () =>
@@ -38,18 +49,15 @@ function setup(options: { result?: LiveStartResult; mic?: () => Promise<MicSessi
   const openMic = vi.fn<LiveLoopDeps['openMic']>(
     options.mic ?? (() => Promise.resolve(microphone.session)),
   );
-  let hooks: Pick<LivePlayerDeps, 'onPlayed' | 'onReference'> | null = null;
+  let hooks: Parameters<LiveLoopDeps['createPlayer']>[0] | null = null;
   const player = {
     enqueue: vi.fn<LivePlayer['enqueue']>(),
     mute: vi.fn<LivePlayer['mute']>(),
+    retell: vi.fn<LivePlayer['retell']>(),
     audibleUntil: () => audibleUntil,
     close: vi.fn(),
   };
-  const reference = {
-    add: vi.fn(),
-    slice: () => null,
-    clear: vi.fn(),
-  };
+  const spies = { add: vi.fn(), slice: () => null, clear: vi.fn() };
   const handlers = {
     onState: vi.fn<LiveLoopHandlers['onState']>(),
     onWords: vi.fn<LiveLoopHandlers['onWords']>(),
@@ -63,20 +71,37 @@ function setup(options: { result?: LiveStartResult; mic?: () => Promise<MicSessi
       openMic,
       createPlayer: (given) => {
         hooks = given;
-        return player;
+        const { audio } = options;
+        if (audio === undefined) return player;
+        return createLivePlayer({
+          ...given,
+          createContext: () => audio.context as unknown as AudioContext,
+          now: () => clock,
+        });
       },
-      reference,
+      reference:
+        options.audio === undefined
+          ? spies
+          : new PlayedReference(new ReferenceRing({ sampleRate: 24_000 })),
       detector: () => ({
         arm: vi.fn(),
         reset: vi.fn(),
-        push: () => verdicts.shift() ?? 'quiet',
+        push: (_mic, given) => {
+          judged.push(given);
+          return verdicts.shift() ?? 'quiet';
+        },
       }),
       now: () => clock,
     },
     handlers,
   );
+  /** The audio clock moves with the page's while it runs. */
+  const runAudio = (ms: number): void => {
+    if (options.audio?.context.state === 'running') options.audio.context.currentTime += ms / 1000;
+  };
   const feed = (frame: Float32Array = hush()): void => {
     clock += 100;
+    runAudio(100);
     microphone.feed(frame);
   };
   /** The samples of each chunk that was sent: true when it was the microphone's, false when it was silence. */
@@ -91,14 +116,18 @@ function setup(options: { result?: LiveStartResult; mic?: () => Promise<MicSessi
     openMic,
     microphone,
     player,
-    reference,
+    reference: spies,
     handlers,
     feed,
     sentChunks,
     verdicts,
+    judged,
     hooks: () => hooks,
     now: () => clock,
-    pass: (ms: number) => (clock += ms),
+    pass: (ms: number) => {
+      clock += ms;
+      runAudio(ms);
+    },
     playUntil: (at: number) => (audibleUntil = at),
     event: (event: LiveEvent) => fake.emit('live:event', event),
   };
@@ -106,8 +135,8 @@ function setup(options: { result?: LiveStartResult; mic?: () => Promise<MicSessi
 
 const OK: LiveStartResult = { ok: true, session: 7, host: 'api.example.com' };
 
-async function live() {
-  const w = setup({ result: OK });
+async function live(audio?: ReturnType<typeof fakeAudioContext>) {
+  const w = setup({ result: OK, ...(audio === undefined ? {} : { audio }) });
   expect(await w.loop.start('default')).toEqual({ ok: true });
   return w;
 }
@@ -126,7 +155,7 @@ describe('starting a live conversation', () => {
     expect(w.openMic).toHaveBeenCalledWith('mic-2', {
       sampleRate: 24_000,
       chunkSamples: FRAME,
-      signal: expect.any(AbortSignal),
+      signal: expect.any(AbortSignal) as AbortSignal,
     });
     expect(w.handlers.onState.mock.calls).toEqual([
       ['connecting', null],
@@ -238,6 +267,22 @@ describe('a live conversation', () => {
     expect(w.reference.add).toHaveBeenCalledWith(piece, 24_000, 5, 1);
   });
 
+  it('forgets what was played when the player says that it is no longer right', async () => {
+    const w = await live();
+    w.hooks()?.onForget();
+    expect(w.reference.clear).toHaveBeenCalledOnce();
+  });
+
+  it('has the player tell again what still waits once a mute has made it forget', async () => {
+    const w = await live();
+    w.event({ session: 7, type: 'mute', responseId: 'r1' });
+    const [muted] = w.player.mute.mock.invocationCallOrder;
+    const [forgot] = vi.mocked(w.reference.clear).mock.invocationCallOrder;
+    const [told] = w.player.retell.mock.invocationCallOrder;
+    expect(muted).toBeLessThan(forgot ?? 0);
+    expect(forgot).toBeLessThan(told ?? 0);
+  });
+
   it('ends when main says so, lets the microphone go and says why, with the error', async () => {
     const w = await live();
     w.event({ session: 7, type: 'error', kind: 'auth' });
@@ -333,6 +378,69 @@ describe('what the service is sent while an answer plays', () => {
     w.feed(speech());
     w.feed(speech());
     expect(w.sentChunks()).toEqual([false, false]);
+  });
+});
+
+describe('what the service is sent with the player that plays the answer', () => {
+  const answer = (w: Awaited<ReturnType<typeof live>>, responseId = 'r1'): void =>
+    w.event({
+      session: 7,
+      type: 'audio',
+      responseId,
+      samples: new Int16Array(48_000).fill(16_384),
+    });
+
+  it('is the microphone when an answer is cut before any of it was heard', async () => {
+    const audio = fakeAudioContext();
+    audio.context.state = 'suspended';
+    audio.context.currentTime = 0;
+    audio.context.resume = vi.fn(() => new Promise<void>(() => undefined));
+    const w = await live(audio);
+    answer(w);
+    w.event({ session: 7, type: 'mute', responseId: 'r1' });
+    w.pass(1_000);
+    w.feed(speech());
+    expect(w.sentChunks()).toEqual([true]);
+    w.loop.dispose();
+  });
+
+  it('is silence for the echo tail after an answer that was heard is muted', async () => {
+    const audio = fakeAudioContext();
+    const w = await live(audio);
+    answer(w);
+    w.pass(1_000);
+    w.event({ session: 7, type: 'mute', responseId: 'r1' });
+    w.feed(speech());
+    w.feed(speech());
+    w.pass(ECHO_TAIL_MS - 200);
+    w.feed(speech());
+    expect(w.sentChunks()).toEqual([false, false, true]);
+    w.loop.dispose();
+  });
+
+  it('is judged against the answer again after the audio was interrupted in the middle of it', async () => {
+    const audio = fakeAudioContext();
+    const w = await live(audio);
+    answer(w);
+    for (let n = 0; n < 5; n += 1) w.feed();
+    audio.context.state = 'interrupted';
+    for (let n = 0; n < 50; n += 1) w.feed();
+    audio.context.state = 'running';
+    w.feed();
+    expect(w.judged.at(-1)?.[0]).toBeCloseTo(0.5);
+    w.loop.dispose();
+  });
+
+  it('is judged against what still waits after another answer is muted', async () => {
+    const audio = fakeAudioContext();
+    const w = await live(audio);
+    answer(w);
+    answer(w, 'r2');
+    for (let n = 0; n < 5; n += 1) w.feed();
+    w.event({ session: 7, type: 'mute', responseId: 'r2' });
+    w.feed();
+    expect(w.judged.at(-1)?.[0]).toBeCloseTo(0.5);
+    w.loop.dispose();
   });
 });
 

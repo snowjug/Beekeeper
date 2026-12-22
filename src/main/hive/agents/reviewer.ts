@@ -19,6 +19,8 @@ import type { PlannerModel } from '../queen/planner';
 const SUMMARY_CHARS = 300;
 const DETAIL_CHARS = 600;
 const REQUEST_CHARS = 1000;
+/** The lines that a step writes are given whole: a change that the bee did not see is one that it cannot refuse. The gate takes 100 lines of 202 characters at the most. */
+const PREVIEW_CHARS = 32_000;
 /** The most that a verdict is allowed to take: one short JSON object. Anything longer is the model rambling, and is not a verdict. */
 const VERDICT_CHARS = 400;
 const MAX_OUTPUT_TOKENS = 60;
@@ -81,6 +83,12 @@ export function reviewMessages(step: StepReview, nonce: string): [ChatMessage, C
     words(step.request, 'the user\u2019s request', REQUEST_CHARS),
     'The step to judge:',
     words(shown, 'the step', SUMMARY_CHARS + DETAIL_CHARS),
+    ...(step.preview === undefined
+      ? []
+      : [
+          'What it writes, line by line (taken out after "- ", put in after "+ "):',
+          words(step.preview, 'the lines of the change', PREVIEW_CHARS),
+        ]),
   ].join('\n');
   return [
     { role: 'system', content: REVIEWER_RULES },
@@ -117,6 +125,7 @@ export function createStepReviewer(deps: StepReviewerDeps): StepReviewer {
             ...(step.detail === undefined
               ? {}
               : { detail: told(step.detail).slice(0, DETAIL_CHARS) }),
+            ...(step.preview === undefined ? {} : { preview: told(step.preview) }),
           },
           nonceOf(),
         ),

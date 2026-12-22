@@ -2,12 +2,15 @@ import type { AnswerCard, Card, CommandResult, ConversationTurn, TaskCard } from
 import { failureForLog } from '@shared/failure';
 import { ACTION_CATALOG } from '@shared/guardian/actions';
 import { inSeveralSteps } from '@shared/hive/intent';
+import { CONTEXT_KEEP_MS } from '@shared/hive/extras/context';
 import { isTaskStatusActive, taskCardOf, type TaskView } from '@shared/hive/task';
 import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
+import { asksThisPc } from '../commands/lib/thisPc';
+import { normalizeInput } from '../commands/text';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
 import { incompleteStopNotice } from '../guardian/stopReport';
@@ -89,6 +92,8 @@ export interface AssistantServiceDeps {
    */
   memory?: MemoryPort | null;
   emitStream: (event: StreamEvent) => void;
+  /** The turns of the conversation changed: whoever keeps them for after a restart is told (LV-14). */
+  conversationChanged?: () => void;
   /** The saved requests were changed by the service itself (a task that a request started is over): the bar, which may show them, is told. */
   historyChanged?: () => void;
   /** A private session is on: nothing that is asked is saved. Default: never. */
@@ -180,6 +185,8 @@ export class AssistantService {
   private generation = 0;
   /** Grows each time the user turns the saving of the history on or off: a request that began before that is not saved after it, whatever the switch says when it ends (off and on again is not the same choice). */
   private historyEpoch = 0;
+  /** Grows each time the keeping of the conversation is switched off (LV-14): a request that began before that is not kept after a restart, also when it is on again by the time it ends. */
+  private keepEpoch = 0;
   /** Controller of the run that is being executed (a new request aborts the previous one). */
   private abort: AbortController | null = null;
   /** The run whose command has not come back yet: what a stop of the user ends. */
@@ -268,7 +275,28 @@ export class AssistantService {
   }
 
   getTurns(): readonly ConversationTurn[] {
+    this.dropStaleRestored((this.deps.now ?? (() => new Date()))().getTime());
     return this.turns;
+  }
+
+  /** Brings back the turns of the last conversation (LV-14), at the start of the program and before anything was asked. */
+  restoreTurns(turns: readonly ConversationTurn[]): void {
+    if (this.turns.length === 0 && this.generation === 0) this.turns = turns.slice(-MAX_TURNS);
+  }
+
+  /** The keeping of the conversation was switched off (LV-14): what was brought back goes, and nothing that is here is kept any more. */
+  forgetRestored(): void {
+    this.keepEpoch += 1;
+    this.turns = this.turns
+      .filter((turn) => turn.restored !== true)
+      .map((turn) => (turn.keep === true ? { ...turn, keep: false } : turn));
+  }
+
+  /** A restored turn is used for 30 minutes after its request, and not by a clock that moved back before it. */
+  private dropStaleRestored(now: number): void {
+    this.turns = this.turns.filter(
+      (turn) => turn.restored !== true || (now >= turn.at && now - turn.at <= CONTEXT_KEEP_MS),
+    );
   }
 
   /**
@@ -279,6 +307,7 @@ export class AssistantService {
     this.generation += 1;
     this.turns = [];
     this.last = null;
+    this.deps.conversationChanged?.();
   }
 
   /**
@@ -299,7 +328,10 @@ export class AssistantService {
       (turn) => turn.historyId === undefined || !going.has(turn.historyId),
     );
     const dropped = this.turns.length - kept.length;
-    if (dropped > 0) this.turns = kept;
+    if (dropped > 0) {
+      this.turns = kept;
+      this.deps.conversationChanged?.();
+    }
     return dropped;
   }
 
@@ -391,8 +423,21 @@ export class AssistantService {
     );
   }
 
+  /**
+   * What `submit` would run for these words: the command of them and what it understood, or null when it would run none of its own (a request to the memory or to the Queen, or words
+   * that no command takes). The palette asks it, so that a row does what it says. It runs nothing and keeps nothing.
+   */
+  routesTo(text: string): { commandId: string; slots: unknown } | null {
+    if (parseMemoryRequest(text) !== null) return null;
+    const now = (this.deps.now ?? (() => new Date()))();
+    const intent = this.matchOf(text, normalizeUtterance(text), now);
+    if (intent === null || this.isForTheQueen(intent, text)) return null;
+    return { commandId: intent.command.id, slots: intent.slots };
+  }
+
   async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<SubmitResult> {
     const now = (this.deps.now ?? (() => new Date()))();
+    this.dropStaleRestored(now.getTime());
     const settings = this.deps.getSettings();
     // Read-only mode is looked at when the request is made, and again at each call of the command that changes
     // something: a command can take a while, and the mode can be switched on in that time.
@@ -408,6 +453,7 @@ export class AssistantService {
     // What this request is part of is decided when it is made, before anything is waited for (the memory is asked first, and may take a while): what is forgotten after that is not part of it.
     const generation = this.generation;
     const historyEpoch = this.historyEpoch;
+    const keepEpoch = this.keepEpoch;
     // What is said to the memory is answered by it, before the commands, the history and the model are asked anything.
     const fromMemory = await this.answerFromMemory(text, now);
     if (fromMemory !== null) return fromMemory;
@@ -415,10 +461,7 @@ export class AssistantService {
     const spoken = normalizeUtterance(text);
     const matched = this.matchOf(text, spoken, now);
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
-    const intent =
-      matched !== null && this.isForTheQueen(matched.score, matched.command.id, text)
-        ? null
-        : matched;
+    const intent = matched !== null && this.isForTheQueen(matched, text) ? null : matched;
     const context: RunContext = {
       now,
       turns: this.turns,
@@ -496,6 +539,12 @@ export class AssistantService {
     if (saved !== null && task !== undefined) {
       this.taskRows.started(task.id, { id: saved.id, generation, epoch: historyEpoch });
     }
+    // Kept for after a restart only when the switch was on when the request was made, is on now and was not switched off in between.
+    const keep =
+      saved !== null &&
+      keepEpoch === this.keepEpoch &&
+      settings.privacy.keepConversation &&
+      this.deps.getSettings().privacy.keepConversation;
     const turn: ConversationTurn = {
       id: this.deps.newId(),
       at: now.getTime(),
@@ -505,6 +554,7 @@ export class AssistantService {
       ...(result.context ? { context: result.context } : {}),
       // So that the user who deletes the row of this request from the history takes it out of the context as well (`forgetHistory`).
       ...(saved === null ? {} : { historyId: saved.id }),
+      ...(keep ? { keep: true } : {}),
     };
     // The answer that is being written belongs to this request, and so to its row.
     const row = saved === null ? null : saved.id;
@@ -514,6 +564,7 @@ export class AssistantService {
     }
     if (current) {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
+      this.deps.conversationChanged?.();
       const answer = answerTextOf(result.cards);
       if (answer) {
         this.last = { text: answer, owner: { row, withdrawn: false } };
@@ -597,11 +648,14 @@ export class AssistantService {
    * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it.
    * A search of this PC is never hers: a task has tools that could look for the same words on the web.
    */
-  private isForTheQueen(score: number, commandId: string, text: string): boolean {
-    if (commandId === 'search-everything') return false;
+  private isForTheQueen(intent: ParsedIntent, text: string): boolean {
+    const { score, command, input } = intent;
+    // A search of this PC is never hers, whichever command takes it (the file search can, and a family of hers claims it): her tools could look for the same words on the web.
+    if (command.id === 'search-everything' || asksThisPc(input.text)) return false;
+    if (asksThisPc(normalizeInput(text).text)) return false;
     const queen = this.deps.queen;
     if (score < SURE_MATCH) return inSeveralSteps(text) && (queen?.takes(text) ?? false);
-    return queen?.claims?.(text, commandId) ?? false;
+    return queen?.claims?.(text, command.id) ?? false;
   }
 
   /**

@@ -413,7 +413,7 @@ describe('Settings > Memory: Tidying up (ME-13)', () => {
       const held = holding({ log: [line('folded', 3)] });
       const forget = held.handlers['learned:forget'];
       held.handlers['learned:forget'] = (input) => {
-        forget?.(input);
+        void forget?.(input);
         return { ok: true, leftover: true };
       };
       await mount({ handlers: held.handlers });

@@ -6,6 +6,7 @@ import { Waveform } from '@renderer/components/Waveform';
 import { spring } from '@renderer/motion/tokens';
 import { useController } from './context';
 import { LiveWords } from './live/LiveWords';
+import { PALETTE_LIST_ID, PaletteList, paletteOptionId } from './palette/PaletteList';
 import { useAssistantStore } from './store';
 import { Transcript } from './Transcript';
 
@@ -22,6 +23,8 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   const controller = useController();
   const input = useAssistantStore((state) => state.input);
   const setInput = useAssistantStore((state) => state.setInput);
+  const palette = useAssistantStore((state) => state.palette);
+  const paletteOn = useAssistantStore((state) => state.settings?.tools.palette === true);
   const orb = useAssistantStore((state) => state.orb);
   const pulse = useAssistantStore((state) => state.pulse);
   const listening = useAssistantStore((state) => state.listening);
@@ -35,27 +38,54 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   const transcript = useAssistantStore((state) => state.transcript);
   const view = useAssistantStore((state) => state.view);
   const showCount = useAssistantStore((state) => state.showCount);
+  const focusAsked = useAssistantStore((state) => state.focusAsked);
   const field = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (showCount > 0) field.current?.focus();
-  }, [showCount]);
+    if (showCount > 0 || focusAsked > 0) field.current?.focus();
+  }, [showCount, focusAsked]);
+
+  // The rows are listed while the person types, never while the bar listens, works or shows the History.
+  const listed =
+    paletteOn && !micOpen && live === null && !pending && view === 'home' && input !== ''
+      ? palette
+      : null;
+  const rows = listed !== null && listed.items.length > 0 ? listed : null;
+  const stale = rows !== null && rows.text !== input;
+  const picked =
+    rows === null || stale ? -1 : rows.items.findIndex((item) => item.id === rows.pick);
+  const open = rows !== null && !stale;
 
   const onKeyDown = (event: KeyboardEvent<HTMLInputElement>): void => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+    // The keys of an input method that is composing a character are its own.
+    const composing = event.nativeEvent.isComposing;
+    if (event.key === 'Enter' && !event.shiftKey && !composing) {
       event.preventDefault();
-      void controller.submitInput();
+      void controller.enter(event.repeat);
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      void controller.recallPrevious();
+      if (!(open && !composing && controller.movePick(-1))) void controller.recallPrevious();
     } else if (event.key === 'ArrowDown') {
       event.preventDefault();
-      void controller.recallNext();
+      if (!(open && !composing && controller.movePick(1))) void controller.recallNext();
     }
   };
 
   return (
     <div className="border-t border-line/70">
+      {rows === null ? null : (
+        <PaletteList
+          items={rows.items}
+          pick={rows.pick}
+          stale={stale}
+          onRun={(item) => void controller.runRow(item)}
+        />
+      )}
+      {paletteOn ? (
+        <p className="sr-only" role="status" aria-live="polite">
+          {open ? `${rows.items.length} ${rows.items.length === 1 ? 'match' : 'matches'}` : ''}
+        </p>
+      ) : null}
       <AnimatePresence initial={false}>
         {micOpen || live !== null ? (
           <motion.div
@@ -107,8 +137,18 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
             onChange={(event) => {
               if (listening || live !== null) onToggleListening();
               setInput(event.target.value);
+              controller.typed(event.target.value);
             }}
             onKeyDown={onKeyDown}
+            {...(paletteOn
+              ? {
+                  role: 'combobox',
+                  'aria-autocomplete': 'list',
+                  'aria-expanded': open,
+                  'aria-controls': open ? PALETTE_LIST_ID : undefined,
+                  'aria-activedescendant': picked < 0 ? undefined : paletteOptionId(picked),
+                }
+              : {})}
             placeholder={
               live !== null
                 ? 'Live conversation - Esc to end, or just type'

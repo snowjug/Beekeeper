@@ -155,6 +155,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       setBusy(true);
       setSaid(null);
       setImported(null);
+      // Esc ends what is put back, whichever page of the settings is shown while it goes on.
+      const release = controller.stopWithEscape();
       try {
         const answer = await controller.bridge.invoke('workflows:undoRun', { id: item.id });
         if (answer.ok) {
@@ -173,18 +175,15 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         controller.report('workflows:undoRun', error);
         setSaid({ key: item.id, text: UNDO_REFUSAL_WORDS.unavailable ?? '', tone: 'warning' });
       } finally {
+        release();
         setBusy(false);
       }
     },
     [controller, refresh],
   );
 
-  /** A stop, as Esc in the bar is: what is being put back ends. The Esc of the bar does not reach this window, so the row that is putting back asks for it. */
-  const stopEverything = useCallback((): void => {
-    void controller.bridge
-      .invoke('guardian:stop')
-      .catch((error: unknown) => controller.report('guardian:stop', error));
-  }, [controller]);
+  /** A stop, as Esc in the bar is: what is being put back ends, and a request for a draft. */
+  const stopEverything = useCallback((): void => controller.stopEverything(), [controller]);
 
   /** Gives a workflow its voice command, or takes it away, and says why when it could not. */
   const setPhrase = useCallback(
@@ -253,6 +252,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       setBusy(true);
       setSaid(null);
       setImported(null);
+      const release = controller.stopWithEscape();
       try {
         const answer = await controller.bridge.invoke('workflows:draft', { description });
         if (answer.ok) {
@@ -268,12 +268,20 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         controller.report('workflows:draft', error);
         setImported({ tone: 'warning', text: DRAFT_REFUSAL_WORDS.unavailable ?? '' });
       } finally {
+        release();
         setBusy(false);
       }
       return false;
     },
     [controller],
   );
+
+  // A request for a draft that the page did not make itself (the settings were opened again while it was under way) is ended with Esc too.
+  const drafting = view?.drafting === true;
+  useEffect(() => {
+    if (!drafting) return;
+    return controller.stopWithEscape();
+  }, [controller, drafting]);
 
   /** Brings in a file that the user names in a window of Windows, and keeps it as a workflow when the user confirms every step in another: the page sends and learns nothing of the file. */
   const importOne = useCallback(async (): Promise<void> => {
@@ -312,7 +320,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       setBusy(true);
       setSaid(null);
       setImported(null);
-      if (key === 'list' || key === 'history') setWaitingFor(what);
+      if (key === 'list' || key === 'all' || key === 'history') setWaitingFor(what);
       try {
         const answer = await ask();
         if (answer.ok) {
@@ -321,6 +329,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
           const words = changeRefusalWords(what, answer.reason);
           if (words !== null) setSaid({ key, text: words, tone: 'warning' });
           if (answer.reason === 'changed' || answer.reason === 'unknown') await refresh();
+          // It was deleted all the same: the list is another.
+          if (answer.reason === 'phrase-kept') await refresh();
         }
       } catch (error) {
         controller.report(`workflows:${what}`, error);
@@ -352,7 +362,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
   const deleteEvery = async (): Promise<void> => {
     if (view === null) return;
     focusAfter.current = () => deleteAll.current ?? empty.current;
-    await change('clear', 'list', () =>
+    // Said above the button that asked, at the foot of the list, and not with what is said of the list at the top of the page (c-ui c9ccbd2 F2).
+    await change('clear', 'all', () =>
       controller.bridge.invoke('workflows:clear', { revision: view.revision }),
     );
   };
@@ -431,7 +442,9 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       ? false
       : said.key === 'history'
         ? !showHistory
-        : said.key === 'list' || !view.workflows.some((one) => one.id === said.key);
+        : said.key === 'all'
+          ? view.workflows.length === 0
+          : said.key === 'list' || !view.workflows.some((one) => one.id === said.key);
 
   return (
     <div className="flex flex-col gap-3">
@@ -570,6 +583,11 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
               />
             ))}
           </ul>
+          {said?.key === 'all' ? (
+            <InlineNotice tone={said.tone} live>
+              {said.text}
+            </InlineNotice>
+          ) : null}
           <div className="flex items-center justify-between gap-3">
             <p className="text-[12px] leading-[18px] text-fg-muted">
               {pluralize(view.workflows.length, 'workflow')} kept.

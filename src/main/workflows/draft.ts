@@ -30,6 +30,8 @@ export const DRAFT_SYSTEM = [
 export interface DraftAnswer {
   readonly calls: readonly RecordedCall[];
   readonly finish: FinishReason | null;
+  /** How many calls came after the most that are kept, which are left out. */
+  readonly over: number;
 }
 
 export async function draftCalls(
@@ -39,6 +41,7 @@ export async function draftCalls(
   signal: AbortSignal,
 ): Promise<DraftAnswer> {
   const calls: RecordedCall[] = [];
+  let over = 0;
   let finish: FinishReason | null = null;
   const events = model.run(
     {
@@ -54,9 +57,16 @@ export async function draftCalls(
   );
   for await (const event of events) {
     // A provider that is asked after another one failed answers alone.
-    if (event.type === 'provider') calls.length = 0;
+    if (event.type === 'provider') {
+      calls.length = 0;
+      over = 0;
+    }
     if (event.type === 'done') finish = event.reason;
-    if (event.type === 'tool-call' && calls.length < MAX_DRAFT_CALLS) {
+    if (event.type === 'tool-call') {
+      if (calls.length >= MAX_DRAFT_CALLS) {
+        over += 1;
+        continue;
+      }
       const { name, arguments: sent } = event.call;
       calls.push({
         tool: name,
@@ -66,5 +76,5 @@ export async function draftCalls(
       });
     }
   }
-  return { calls, finish };
+  return { calls, finish, over };
 }

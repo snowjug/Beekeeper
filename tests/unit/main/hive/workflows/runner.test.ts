@@ -107,6 +107,7 @@ function setup(
     elapsed?: () => number;
     maxMillis?: number;
     now?: () => number;
+    sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
     onEnd?: (summary: RunSummary) => void;
   } = {},
 ) {
@@ -141,6 +142,7 @@ function setup(
         maxMillis: options.maxMillis ?? 600_000,
         digestOf: (w) => workflowDigest(w, sha256),
         ...(options.now === undefined ? {} : { now: options.now }),
+        sleep: options.sleep ?? (() => Promise.resolve()),
         onEnd: (summary) => {
           summaries.push(summary);
           options.onEnd?.(summary);
@@ -770,5 +772,113 @@ describe('the record that a run hands on when it is over', () => {
       ),
     );
     expect(JSON.stringify(summaries)).not.toMatch(/SECRET/);
+  });
+});
+
+describe('a step that did not work and can be done twice without doing anything twice (LE-10)', () => {
+  const two = () =>
+    workflowOf([
+      step('a', 'set_volume', { action: 'set', percent: 30 }),
+      step('b', 'add_note', { text: 'x' }),
+    ]);
+
+  it('is tried once more after a wait, the run goes on, and the answer, the timeline and the record say what went on', async () => {
+    const waits: number[] = [];
+    const { run, calls, events, summaries } = setup({
+      runTool: (call, _task, index) =>
+        Promise.resolve(outcome({ tool: call.name, status: index === 0 ? 'failed' : 'done' })),
+      sleep: (ms) => {
+        waits.push(ms);
+        return Promise.resolve();
+      },
+    });
+    const result = await run(approved(two()));
+    expect(result).toEqual({
+      state: 'succeeded',
+      answer: 'Done: 2 steps ran. Step 1 worked on the second try.',
+      steps: 2,
+      toolCalls: 3,
+    });
+    expect(waits).toEqual([2_000]);
+    expect(calls.map((call) => call.name)).toEqual(['set_volume', 'set_volume', 'add_note']);
+    expect(calls[1]?.arguments).toBe(calls[0]?.arguments);
+    expect(new Set(calls.map((call) => call.id)).size).toBe(3);
+    expect(events.filter((event) => event.type === 'step-started')).toHaveLength(3);
+    expect(summaries[0]?.steps[0]).toMatchObject({ stepId: 'a', result: 'done' });
+  });
+
+  it('ends the run when it does not work a second time either, and says that it was tried twice', async () => {
+    const { run, calls, summaries } = setup({
+      runTool: (call) => Promise.resolve(outcome({ tool: call.name, status: 'failed' })),
+    });
+    const result = await run(approved(two()));
+    expect(result).toEqual({
+      state: 'failed',
+      answer: 'Step 1 did not work, even on a second try, so the rest of the workflow was not run.',
+      steps: 1,
+      toolCalls: 2,
+    });
+    expect(calls).toHaveLength(2);
+    expect(summaries[0]?.steps.map((one) => one.result)).toEqual(['failed', 'not-reached']);
+  });
+
+  it('is not tried again when doing it twice could do something twice', async () => {
+    const sleep = vi.fn(() => Promise.resolve());
+    const { run, calls } = setup({
+      runTool: (call) => Promise.resolve(outcome({ tool: call.name, status: 'failed' })),
+      sleep,
+    });
+    const result = await run(approved(workflowOf([step('b', 'add_note', { text: 'x' })])));
+    expect(result.answer).toBe(WORKFLOW_ANSWERS.failed(1));
+    expect(calls).toHaveLength(1);
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it.each(['declined', 'denied', 'refused', 'stopped'] as const)(
+    'is not tried again after it was %s, which is no failure of the step',
+    async (status) => {
+      const { run, calls } = setup({
+        runTool: (call) => Promise.resolve(outcome({ tool: call.name, status })),
+      });
+      await run(approved(two()));
+      expect(calls).toHaveLength(1);
+    },
+  );
+
+  it('is not tried again when a stop came while it waited, or a pause ended in a cancel', async () => {
+    const failing = (call: ToolCall) =>
+      Promise.resolve(outcome({ tool: call.name, status: 'failed' }));
+    const stopped = setup({
+      runTool: failing,
+      sleep: () => {
+        stopped.controller.abort();
+        return Promise.resolve();
+      },
+    });
+    await expect(stopped.run(approved(two()))).resolves.toEqual({
+      state: 'cancelled',
+      answer: WORKFLOW_ANSWERS.stopped,
+      steps: 1,
+      toolCalls: 1,
+    });
+    expect(stopped.calls).toHaveLength(1);
+
+    let asked = 0;
+    const cancelled = setup({
+      runTool: failing,
+      proceed: () => Promise.resolve((asked += 1) < 2),
+    });
+    await expect(cancelled.run(approved(two()))).resolves.toMatchObject({ state: 'cancelled' });
+    expect(cancelled.calls).toHaveLength(1);
+    expect(cancelled.summaries[0]?.ending).toBe('stopped');
+  });
+
+  it('names every step that worked on its second try', () => {
+    expect(WORKFLOW_ANSWERS.done(3, [2])).toBe(
+      'Done: 3 steps ran. Step 2 worked on the second try.',
+    );
+    expect(WORKFLOW_ANSWERS.done(3, [1, 2, 3])).toBe(
+      'Done: 3 steps ran. Steps 1, 2 and 3 worked on the second try.',
+    );
   });
 });

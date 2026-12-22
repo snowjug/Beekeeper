@@ -127,16 +127,6 @@ export function ConfirmCardView({ card, index }: { card: ConfirmCard; index: num
       {card.detail ? (
         <p className="mt-0.5 text-[14px] text-fg-muted [overflow-wrap:anywhere]">{card.detail}</p>
       ) : null}
-      {card.preview ? (
-        // A field that cannot be typed in: it keeps every line as it is, and can be reached and scrolled with the keyboard.
-        <textarea
-          readOnly
-          aria-label="What will be changed"
-          rows={Math.min(12, card.preview.length)}
-          value={card.preview.join('\n')}
-          className="mt-2 w-full resize-none rounded-control bg-subtle px-3 py-2 font-mono text-[12px] leading-[18px]"
-        />
-      ) : null}
       <div className="mt-3 flex gap-2">
         <Button
           ref={cancel}

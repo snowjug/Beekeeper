@@ -23,7 +23,14 @@ import {
   tapSelection,
   type OverlayGeometry,
 } from './mapping';
-import { secretsOfReading, sensitivePieces } from './translation';
+import {
+  isReadFrom,
+  secretsOfPieces,
+  secretsOfReading,
+  sensitivePieces,
+  spaced,
+  wordsByLine,
+} from './translation';
 
 /** The slice of Electron's NativeImage the service needs (fakes implement it in unit tests). */
 export interface CircleImage {
@@ -97,6 +104,8 @@ export interface CircleSessionRecord {
 
 const JPEG_QUALITY = 90;
 const MAX_TEXT_FOR_URL = 1000;
+/** The readings of a capture that a translation may be made of: the overlay asks of one of the last. */
+const MAX_READINGS = 32;
 
 function assertRect(rect: Rect, geometry: OverlayGeometry): Rect {
   const crop = selectionToCrop(rect, geometry);
@@ -117,6 +126,8 @@ export class CircleService {
   private translateAbort: AbortController | null = null;
   /** The words that any reading of this capture showed to be secret: they stay held back, whatever is read after. */
   private readonly secrets = new Set<string>();
+  /** The words of each line that the overlay was given by the readings of this capture, the last reading first. */
+  private readonly readings: string[][][] = [];
 
   constructor(private readonly deps: CircleServiceDeps) {}
 
@@ -167,14 +178,16 @@ export class CircleService {
     this.stopAi();
     this.stopTranslate();
     this.secrets.clear();
+    this.readings.length = 0;
     if (this.session) this.deps.store.delete(this.session.id);
     this.session = null;
   }
 
   /**
-   * Translates the pieces of text of the selection (VI-01). A piece that looks like it holds a password, a key or a card
-   * number, by its own words or by the label beside it in a reading of the capture, is not sent, and keeps its original.
-   * A newer request, and the end of the capture, stop an earlier one.
+   * Translates the pieces of text of the selection (VI-01). Only what was read from this capture is taken: the overlay
+   * cannot send anything else. A piece that looks like it holds a password, a key or a card number, by its own words,
+   * with the pieces beside it, or by the label beside it in a reading of the capture, is not sent, and keeps its
+   * original. A newer request, and the end of the capture, stop an earlier one.
    */
   async translate(
     sessionId: string,
@@ -191,8 +204,13 @@ export class CircleService {
         failureForLog(error),
       );
     }
-    const held = sensitivePieces(pieces, this.secrets);
-    const sent = pieces.filter((_, index) => !held.has(index));
+    const texts = pieces.map(spaced);
+    if (!this.readings.some((lines) => texts.every((text) => isReadFrom(text, lines)))) {
+      this.deps.logger.warn('A translation was asked of text that Circle to Search did not read');
+      return { ok: false, message: 'That text was not read from this selection: select it again.' };
+    }
+    const held = sensitivePieces(texts, [...this.secrets, ...secretsOfPieces(texts)]);
+    const sent = texts.filter((_, index) => !held.has(index));
     if (sent.length === 0) {
       return {
         ok: false,
@@ -207,7 +225,7 @@ export class CircleService {
       });
       if (!result.ok) return result;
       let next = 0;
-      const translations = pieces.map((_, index) =>
+      const translations = texts.map((_, index) =>
         held.has(index) ? null : (result.translations[next++] ?? null),
       );
       return { ...result, translations, held: held.size };
@@ -248,7 +266,7 @@ export class CircleService {
     const record = this.require(sessionId);
     const crop = assertRect(selection, record.geometry);
     const result = await this.runOcr(record, crop);
-    this.remember(record, result);
+    this.remember(record, result, result);
     return result;
   }
 
@@ -262,14 +280,12 @@ export class CircleService {
     const band = tapBand(point, record.geometry.bounds);
     const crop = assertRect(band, record.geometry);
     const result = await this.runOcr(record, crop);
-    // The whole line around the tap is remembered: the label of a value that is picked stands there.
-    this.remember(record, result);
     const hit = pickTapTarget(result, point);
-    if (!hit) return null;
-    return {
-      rect: tapSelection(hit, whole, record.geometry.bounds),
-      result: tapResult(hit, whole),
-    };
+    const picked = hit ? tapResult(hit, whole) : null;
+    // The whole line around the tap is looked at for secrets: the label of a value that is picked stands there.
+    this.remember(record, result, picked);
+    if (!hit || !picked) return null;
+    return { rect: tapSelection(hit, whole, record.geometry.bounds), result: picked };
   }
 
   async copyImage(sessionId: string, selection: Rect): Promise<boolean> {
@@ -347,9 +363,18 @@ export class CircleService {
     return image.toPNG();
   }
 
-  private remember(record: CircleSessionRecord, reading: OcrResultDto): void {
+  /** Keeps what a reading showed: its secrets, and the words that the overlay was given, which may be translated. */
+  private remember(
+    record: CircleSessionRecord,
+    reading: OcrResultDto,
+    given: OcrResultDto | null,
+  ): void {
     if (this.session !== record) return;
     for (const word of secretsOfReading(reading.lines)) this.secrets.add(word);
+    if (given) {
+      this.readings.unshift(wordsByLine(given.lines));
+      this.readings.splice(MAX_READINGS);
+    }
   }
 
   private cropOf(record: CircleSessionRecord, selection: Rect): CircleImage {

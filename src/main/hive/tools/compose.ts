@@ -22,6 +22,8 @@ import { createOneAtATime } from './files/oneAtATime';
 import { createFileSearchTools } from './files/tools';
 import { createFileToolsService } from './files/service';
 import { createSummaries, type SummariesDeps } from './files/summaries/engine';
+import { createPalette, type PaletteDeps } from './palette/service';
+import { registerPaletteHandlers } from './palette/handlers';
 import { createUniversalSearch } from './search/service';
 import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
@@ -77,6 +79,8 @@ export interface HiveToolsDeps {
   focus?: FocusDeps;
   /** What summarizing a document needs (TO-13): a disk to read through, the models and the audit log. Without it the command says that summarizing is off. */
   summaries?: SummariesPorts;
+  /** What the palette of the bar needs (TO-01): the commands, how words would be read, the apps of the PC. Without it nothing is listed while the person types. */
+  palette?: PalettePorts;
   /** What rewriting and translating what was copied needs (TO-05) besides the clipboard's own ports: the models and the audit log. Without it the command says that it is off. */
   writing?: Pick<WritingDeps, 'models' | 'audit'>;
   /** What pasting what was copied into another app needs (TO-18) besides the clipboard's own ports: the windows, the keys, Guardian's rules and the audit log. Without it the command says that it is off. */
@@ -86,6 +90,12 @@ export interface HiveToolsDeps {
 /** Whether a model in the cloud may be given the words of the user's documents or clipboard: the switch of Settings > Tools, and not "Keep questions on this PC". */
 const cloudTextAllowed = (settings: Settings): boolean =>
   settings.tools.cloudText && !settings.ai.localOnly;
+
+/** What the palette needs of the program besides the files and workspaces of these tools. */
+export type PalettePorts = Pick<
+  PaletteDeps,
+  'commands' | 'routes' | 'apps' | 'newId' | 'isPrivate'
+>;
 
 /** What summarizing a document needs of the PC; what may be read and sent is decided by the settings, here. */
 export type SummariesPorts = Pick<
@@ -160,6 +170,10 @@ export interface HiveTools {
   noteForeground(): void;
   /** The settings or the private session changed: what runs by itself (the clipboard history) starts, stops or deletes what it has to. */
   refresh(): void;
+  /** The bar went away: what the palette looked for is stopped and the files that it listed are forgotten. */
+  barHidden(): void;
+  /** A stop: what the palette is opening is not opened. Returns how many there were. */
+  stopPalette(): number;
   /** The channels of the settings window that belong to these tools (the clipboard history's status and "Clear now"). */
   handle(router: Pick<IpcRouter, 'handle'>): void;
   /** The program ends: what runs by itself stops. */
@@ -382,6 +396,16 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     windows,
   };
 
+  const palette =
+    deps.palette === undefined
+      ? undefined
+      : createPalette({
+          ...deps.palette,
+          settings: deps.settings,
+          files,
+          ...(workspaces === undefined ? {} : { workspaces }),
+        });
+
   return {
     services: {
       files,
@@ -419,6 +443,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       transfer?.endPrivateSession();
       windows?.endPrivateSession();
       workspaces?.endPrivateSession();
+      palette?.end();
     },
     noteForeground() {
       windows?.noteForeground();
@@ -429,11 +454,19 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       windows?.refresh();
       workspaces?.refresh();
       focus?.refresh();
+      palette?.end();
+    },
+    barHidden() {
+      palette?.hide();
+    },
+    stopPalette() {
+      return palette?.end() ?? 0;
     },
     handle(router) {
       if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });
       if (workspaces !== undefined) registerWorkspacesHandlers({ router, workspaces });
       if (focus !== undefined) registerFocusHandlers({ router, focus });
+      if (palette !== undefined) registerPaletteHandlers({ router, palette });
     },
     dispose() {
       clipboard?.dispose();

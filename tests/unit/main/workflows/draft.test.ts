@@ -41,6 +41,7 @@ describe('the request for a draft', () => {
         { tool: 'set_volume', arguments: '{"action":"set","percent":20}', status: 'done' },
       ],
       finish: 'tool-calls',
+      over: 0,
     });
     expect(asked).toEqual([
       {
@@ -75,6 +76,18 @@ describe('the request for a draft', () => {
       calls: [{ arguments: OVERSIZED_ARGUMENTS }],
     });
     const many = answering(Array.from({ length: 101 }, () => call('get_time', '{}')));
-    expect((await draftCalls(many.model, TOOLS, 'x', signal)).calls).toHaveLength(100);
+    const answer = await draftCalls(many.model, TOOLS, 'x', signal);
+    expect(answer.calls).toHaveLength(100);
+    expect(answer.over).toBe(1);
+  });
+
+  it('counts past the most only the calls of the provider that answered', async () => {
+    const info = { id: 'a', label: 'A', model: 'a', local: true } as never;
+    const { model } = answering([
+      ...Array.from({ length: 102 }, () => call('get_time', '{}')),
+      { type: 'provider', info },
+      call('open_app', '{"name":"notepad"}'),
+    ]);
+    await expect(draftCalls(model, TOOLS, 'x', signal)).resolves.toMatchObject({ over: 0 });
   });
 });

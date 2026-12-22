@@ -1,0 +1,516 @@
+/**
+ * The conversation kept across a restart (LV-14): what is written of the turns, what is brought back from it and the saved
+ * requests, and that it is erased as soon as nothing of it may be kept, over a folder of files that can fail.
+ */
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import type { ConversationTurn, HistoryEntry } from '@shared/cards';
+import {
+  createContextKeeper,
+  owedMarkFile,
+  removeContextFiles,
+} from '@main/hive/extras/context/compose';
+import { contextCodec } from '@main/hive/extras/context/codec';
+import { restoredFrom, type OwedMark } from '@main/hive/extras/context/keeper';
+import type { SecretCipher } from '@main/services/secureKeys';
+import { createFakeLogger } from '../../../commands/helpers';
+import { FakeFiles } from '../support/fakes';
+
+const NOW = 1_800_000_000_000;
+const MINUTE = 60_000;
+
+function secret(): SecretCipher & { signedIn: boolean } {
+  const cipher = {
+    signedIn: true,
+    isEncryptionAvailable: () => true,
+    encryptString: (plain: string) => Buffer.from([...plain].reverse().join(''), 'utf8'),
+    decryptString: (sealed: Buffer) => {
+      if (!cipher.signedIn) throw new Error('sealed for another user');
+      return [...sealed.toString('utf8')].reverse().join('');
+    },
+  };
+  return cipher;
+}
+
+const turn = (id: string, over: Partial<ConversationTurn> = {}): ConversationTurn => ({
+  id: `turn-${id}`,
+  at: NOW,
+  text: `request ${id}`,
+  commandId: null,
+  historyId: id,
+  keep: true,
+  ...over,
+});
+
+const row = (id: string, over: Partial<HistoryEntry> = {}): HistoryEntry => ({
+  id,
+  at: NOW,
+  text: `request ${id}`,
+  source: 'text',
+  commandId: null,
+  summary: 'done',
+  ...over,
+});
+
+const WEATHER = turn('a', {
+  commandId: 'weather',
+  slots: { question: 'rain', day: 1 },
+  context: { place: 'London, England', focusDay: 1 },
+});
+
+/** What outlives the program of an erase that is owed, as the disk would keep it. */
+function fakeMark(): OwedMark {
+  let set = false;
+  return {
+    set: () => {
+      set = true;
+    },
+    clear: () => {
+      set = false;
+    },
+    isSet: () => set,
+  };
+}
+
+function setup(files = new FakeFiles(), mark = fakeMark()) {
+  const state = {
+    turns: [] as ConversationTurn[],
+    enabled: true,
+    isPrivate: false,
+    removeFails: false,
+    removed: 0,
+  };
+  const cipher = secret();
+  const logger = createFakeLogger();
+  const keeper = createContextKeeper({
+    dir: '/nowhere',
+    secret: cipher,
+    files,
+    mark,
+    remove: () => {
+      if (state.removeFails) throw new Error('EPERM');
+      state.removed += 1;
+      files.stored.clear();
+    },
+    enabled: () => state.enabled,
+    isPrivate: () => state.isPrivate,
+    turns: () => state.turns,
+    logger,
+  });
+  return { keeper, files, state, cipher, logger, mark };
+}
+
+/** What a program that starts over these files brings back, with these saved requests (newest first). */
+async function restart(
+  files: FakeFiles,
+  rows: HistoryEntry[],
+  now = NOW + MINUTE,
+  mark = fakeMark(),
+) {
+  const next = setup(files, mark);
+  const turns = next.keeper.restore(rows, now);
+  await next.keeper.idle();
+  return turns;
+}
+
+describe('the kept conversation', () => {
+  it('brings back the turns with their words from the history, their order and the follow-ups that still hold', async () => {
+    const w = setup();
+    w.state.turns = [
+      WEATHER,
+      turn('b', { commandId: 'organize-files', context: { found: ['C:/x'] } }),
+      turn('c', { commandId: 'timer', context: { awaiting: 'duration' } }),
+    ];
+    await w.keeper.sync();
+    const rows = [
+      row('c', { commandId: 'timer' }),
+      row('b', { commandId: 'organize-files' }),
+      row('a', { commandId: 'weather', text: 'will it rain in London tomorrow' }),
+    ];
+    expect(await restart(w.files, rows)).toEqual([
+      {
+        id: 'restored-a',
+        at: NOW,
+        text: 'will it rain in London tomorrow',
+        commandId: 'weather',
+        slots: { question: 'rain' },
+        context: { place: 'London, England', focusDay: 1 },
+        historyId: 'a',
+        keep: true,
+        restored: true,
+      },
+      {
+        id: 'restored-b',
+        at: NOW,
+        text: 'request b',
+        commandId: 'organize-files',
+        historyId: 'b',
+        keep: true,
+        restored: true,
+      },
+      {
+        id: 'restored-c',
+        at: NOW,
+        text: 'request c',
+        commandId: null,
+        historyId: 'c',
+        keep: true,
+        restored: true,
+      },
+    ]);
+  });
+
+  it('keeps the weather follow-up only when all of what it asked is kept as it was', async () => {
+    const w = setup();
+    w.state.turns = [turn('a', { ...WEATHER, context: { place: 'x\ny', focusDay: 1 } })];
+    await w.keeper.sync();
+    const [restored] = await restart(w.files, [row('a', { commandId: 'weather' })]);
+    expect(restored).toMatchObject({ commandId: null });
+    expect(restored).not.toHaveProperty('context');
+  });
+
+  it('holds no words of a request in what it writes', async () => {
+    const w = setup();
+    w.state.turns = [turn('a', { text: 'zebra crossing words' })];
+    await w.keeper.sync();
+    // The fake cipher reverses the key, not the document: the document is sealed with AES under it.
+    expect(Buffer.from(w.files.stored.get('memory.bin') ?? []).toString('utf8')).not.toContain(
+      'zebra',
+    );
+    expect((await restart(w.files, [row('a', { text: 'from the history' })]))[0]?.text).toBe(
+      'from the history',
+    );
+  });
+
+  it('keeps nothing when the newest turn is not one to keep, or an older one would stand for it', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(2);
+    w.state.turns = [turn('a'), turn('b', { keep: false })];
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(0);
+    w.state.turns = [turn('a'), turn('b', { historyId: undefined })];
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(0);
+  });
+
+  it.each([
+    ['a private session', (state: ReturnType<typeof setup>['state']) => (state.isPrivate = true)],
+    ['the switch off', (state: ReturnType<typeof setup>['state']) => (state.enabled = false)],
+    ['a clear', (state: ReturnType<typeof setup>['state']) => (state.turns = [])],
+  ])('is erased by %s, and a restart brings nothing back', async (_name, change) => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    change(w.state);
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(0);
+    expect(await restart(w.files, [row('a')])).toEqual([]);
+  });
+
+  it('writes an empty document in place of one whose files cannot be removed', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.removeFails = true;
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(2);
+    expect(await restart(w.files, [row('a')])).toEqual([]);
+    expect(w.logger.warn).not.toHaveBeenCalledWith(
+      'The kept conversation could not be erased: it is tried again',
+    );
+  });
+
+  it('erases what a write could not replace, which may hold what was deleted since', async () => {
+    const w = setup();
+    w.state.turns = [turn('a'), turn('b')];
+    await w.keeper.sync();
+    w.state.turns = [turn('b')];
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(0);
+  });
+
+  it('makes no file and writes nothing for one who never switched it on', async () => {
+    const w = setup();
+    w.state.enabled = false;
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    await w.keeper.sync();
+    expect(w.files.writes()).toEqual([]);
+    expect(w.state.removed).toBe(1);
+  });
+
+  it('is erased at the start when the switch is off, or when it cannot be opened', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    const locked = setup(w.files);
+    locked.cipher.signedIn = false;
+    expect(locked.keeper.restore([row('a')], NOW)).toEqual([]);
+    await locked.keeper.idle();
+    expect(w.files.stored.size).toBe(0);
+
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    const off = setup(w.files);
+    off.state.enabled = false;
+    expect(off.keeper.restore([row('a')], NOW)).toEqual([]);
+    await off.keeper.idle();
+    expect(w.files.stored.size).toBe(0);
+  });
+
+  it('erases at the next change, or at the end of the program, what it could not erase when it should', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.removeFails = true;
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(2);
+    expect(w.logger.warn).toHaveBeenCalledWith(
+      'The kept conversation could not be erased: it is tried again',
+    );
+    w.state.isPrivate = false;
+    w.state.turns = [];
+    w.state.removeFails = false;
+    w.keeper.settle();
+    await w.keeper.idle();
+    expect(w.files.stored.size).toBe(0);
+    w.keeper.settle();
+    expect(w.keeper.busy()).toBe(false);
+  });
+
+  it('brings back nothing that it could not erase, in a program that starts later either, and erases it then', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.removeFails = true;
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(2);
+    // The program ends here: the private session was in its memory only, and the files are still there for the next one.
+    const locked = setup(w.files, w.mark);
+    locked.state.removeFails = true;
+    locked.files.plan('memory.bin', { fail: new Error('EPERM') });
+    expect(locked.keeper.restore([row('a')], NOW)).toEqual([]);
+    await locked.keeper.idle();
+    expect(w.mark.isSet()).toBe(true);
+
+    const freed = setup(w.files, w.mark);
+    expect(freed.keeper.restore([row('a')], NOW)).toEqual([]);
+    await freed.keeper.idle();
+    expect(w.files.stored.size).toBe(0);
+    expect(w.mark.isSet()).toBe(false);
+    // What is kept after that is brought back as ever.
+    freed.state.turns = [turn('b')];
+    await freed.keeper.sync();
+    expect(await restart(w.files, [row('b')], NOW + MINUTE, w.mark)).toHaveLength(1);
+  });
+
+  it('forgets that an erase was owed once what is kept has been written again in place of it', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.removeFails = true;
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    w.state.isPrivate = false;
+    w.state.turns = [turn('b')];
+    await w.keeper.sync();
+    expect(w.mark.isSet()).toBe(false);
+    expect(await restart(w.files, [row('b'), row('a')], NOW + MINUTE, w.mark)).toHaveLength(1);
+  });
+
+  it('tries once more, at the end of the program, an erase that fails while the program waits for it', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.removeFails = true;
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    w.state.isPrivate = true;
+    const erasing = w.keeper.sync();
+    w.keeper.settle();
+    await erasing;
+    w.state.removeFails = false;
+    expect(w.keeper.busy()).toBe(true);
+    await w.keeper.idle();
+    expect(w.files.stored.size).toBe(0);
+    expect(w.mark.isSet()).toBe(false);
+  });
+
+  it('brings back no follow-up of a window arrangement: what "undo" would put back is gone with the program (c-wire 151620 F1)', async () => {
+    const w = setup();
+    w.state.turns = [turn('a', { commandId: 'arrange-windows' })];
+    await w.keeper.sync();
+    const [back] = await restart(w.files, [row('a', { commandId: 'arrange-windows' })]);
+    expect(back?.commandId).toBeNull();
+  });
+
+  it('keeps the calendar day that a weather answer was about (c-cor 144220 F2)', async () => {
+    const w = setup();
+    const context = { place: 'London, England', focusDay: 1, focusDate: '2027-01-16' };
+    w.state.turns = [turn('a', { ...WEATHER, context })];
+    await w.keeper.sync();
+    const [back] = await restart(w.files, [row('a', { commandId: 'weather' })]);
+    expect(back?.context).toEqual(context);
+  });
+
+  it('leaves no mark and writes nothing for who never switched it on', async () => {
+    const w = setup();
+    w.state.enabled = false;
+    expect(w.keeper.restore([row('a')], NOW)).toEqual([]);
+    await w.keeper.idle();
+    expect(w.mark.isSet()).toBe(false);
+    expect(w.files.stored.size).toBe(0);
+  });
+
+  it('erases what it should even when the mark of the erase cannot be written', async () => {
+    const mark = fakeMark();
+    mark.set = () => {
+      throw new Error('ENOSPC');
+    };
+    const w = setup(new FakeFiles(), mark);
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(0);
+  });
+
+  it('keeps the mark of an owed erase in a file beside its folder', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bk-context-'));
+    const mark = owedMarkFile(join(dir, 'context'));
+    expect(mark.isSet()).toBe(false);
+    mark.set();
+    expect(existsSync(join(dir, 'context.erase'))).toBe(true);
+    expect(mark.isSet()).toBe(true);
+    mark.clear();
+    expect(mark.isSet()).toBe(false);
+    expect(() => mark.clear()).not.toThrow();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('leaves a document that cannot be read now as it is, and brings nothing back', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.files.readFails.set('memory.bin', new Error('EBUSY'));
+    const busy = setup(w.files);
+    expect(busy.keeper.restore([row('a')], NOW)).toEqual([]);
+    busy.keeper.settle();
+    await busy.keeper.idle();
+    expect(w.files.stored.size).toBe(2);
+    w.files.readFails.clear();
+    expect(await restart(w.files, [row('a')])).toHaveLength(1);
+  });
+
+  it('removes its folder, the key and whatever a write left in it', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'bk-context-'));
+    const folder = join(dir, 'context');
+    mkdirSync(folder);
+    for (const name of ['memory.key', 'memory.bin', 'memory.bin.tmp']) {
+      writeFileSync(join(folder, name), 'x');
+    }
+    removeContextFiles(folder);
+    expect(existsSync(folder)).toBe(false);
+    expect(() => removeContextFiles(folder)).not.toThrow();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('says that it is busy until what was asked is done', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    const done = w.keeper.sync();
+    expect(w.keeper.busy()).toBe(true);
+    await done;
+    expect(w.keeper.busy()).toBe(false);
+  });
+});
+
+describe('what is brought back', () => {
+  const file = (...turns: Array<{ id: string; at?: number; commandId?: string | null }>) =>
+    contextCodec.parse({
+      version: 1,
+      turns: turns.map((one) => ({ at: NOW, commandId: null, ...one })),
+    })!;
+  const ids = (turns: ConversationTurn[] | null) => turns?.map((one) => one.historyId) ?? null;
+
+  it('is nothing unless the newest saved request is one that was kept', () => {
+    expect(restoredFrom(file({ id: 'a' }), [row('b'), row('a')], NOW)).toBeNull();
+    expect(restoredFrom(file({ id: 'a' }), [], NOW)).toBeNull();
+    expect(restoredFrom(file(), [row('a')], NOW)).toEqual([]);
+  });
+
+  it('leaves out a turn whose row is gone or is another request, and nothing at all when the newest is one', () => {
+    const rows = [row('c'), row('b', { commandId: 'timer' }), row('a', { at: NOW + 1 })];
+    const kept = file({ id: 'a' }, { id: 'b', commandId: 'weather' }, { id: 'c' }, { id: 'd' });
+    expect(ids(restoredFrom(kept, rows, NOW))).toEqual(['c']);
+    expect(restoredFrom(file({ id: 'c' }), [row('c', { text: '' })], NOW)).toBeNull();
+  });
+
+  it('is what was made in the last 30 minutes, not later than now, in the order of the history', () => {
+    const rows = [row('new', { at: NOW - 5 }), row('old', { at: NOW - 31 * MINUTE }), row('first')];
+    const kept = file(
+      { id: 'first' },
+      { id: 'old', at: NOW - 31 * MINUTE },
+      { id: 'new', at: NOW - 5 },
+    );
+    expect(ids(restoredFrom(kept, rows, NOW))).toEqual(['first', 'new']);
+    expect(restoredFrom(kept, rows, NOW - 10)).toBeNull();
+    // Exactly 30 minutes old is still used; a millisecond older is not, and then nothing is.
+    expect(ids(restoredFrom(kept, rows, NOW + 30 * MINUTE - 5))).toEqual(['first', 'new']);
+    expect(restoredFrom(kept, rows, NOW + 30 * MINUTE - 4)).toBeNull();
+  });
+
+  it('leaves out words that look like a secret', () => {
+    const rows = [row('a', { text: 'remember my wifi password is Tr0ub4dor&3' })];
+    expect(restoredFrom(file({ id: 'a' }), rows, NOW)?.[0]?.text).toBe('');
+  });
+});
+
+describe('the kept document', () => {
+  it.each([
+    [
+      'more than five turns',
+      { version: 1, turns: Array.from({ length: 6 }, () => ({ id: 'a', at: 1, commandId: null })) },
+    ],
+    ['another version', { version: 2, turns: [] }],
+    [
+      'words beside the ids',
+      { version: 1, turns: [{ id: 'a', at: 1, commandId: null, text: 'x' }] },
+    ],
+    [
+      'a place of two lines',
+      {
+        version: 1,
+        turns: [
+          {
+            id: 'a',
+            at: 1,
+            commandId: 'weather',
+            weather: { question: 'rain', place: 'a\nb', focusDay: 1 },
+          },
+        ],
+      },
+    ],
+    [
+      'a day out of the week',
+      {
+        version: 1,
+        turns: [
+          { id: 'a', at: 1, commandId: 'weather', weather: { question: 'rain', focusDay: 7 } },
+        ],
+      },
+    ],
+  ])('is not read with %s', (_name, raw) => {
+    expect(contextCodec.parse(raw)).toBeNull();
+  });
+});

@@ -85,7 +85,7 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
   router.handle('doctor:forgetMemory', async () => {
     const history = deps.history;
     if (history === undefined) return { ok: true };
-    // A file that cannot be opened is put aside, as the memory's is; anything else is emptied.
+    // A file that cannot be opened is removed (createDoctorFiles puts no copy aside); anything else is emptied.
     const { state } = history.view();
     const done =
       state === 'locked' || state === 'damaged' ? history.startFresh() : history.forgetAll();

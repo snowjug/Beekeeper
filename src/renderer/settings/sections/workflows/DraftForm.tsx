@@ -20,16 +20,6 @@ export function DraftForm({ drafting, disabled, onDraft, onStop }: DraftFormProp
   const field = useRef<HTMLTextAreaElement>(null);
   const id = useId();
 
-  // The Esc of the bar does not reach this window, so it is listened for here while the model is asked.
-  useEffect(() => {
-    if (!drafting) return;
-    const pressed = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape' && !event.isComposing) onStop();
-    };
-    window.addEventListener('keydown', pressed);
-    return () => window.removeEventListener('keydown', pressed);
-  }, [drafting, onStop]);
-
   // The answer came: the focus goes back to the field, once it can take it again.
   useEffect(() => {
     if (!back || drafting || disabled) return;
@@ -40,8 +30,10 @@ export function DraftForm({ drafting, disabled, onDraft, onStop }: DraftFormProp
   const submit = (event: FormEvent): void => {
     event.preventDefault();
     if (words.trim() === '' || drafting || disabled) return;
-    void onDraft(words.trim()).then((kept) => {
-      if (kept) setWords('');
+    const sent = words.trim();
+    void onDraft(sent).then((kept) => {
+      // Only what was sent is taken out: the field can be typed in again while the workflow is confirmed and kept.
+      if (kept) setWords((now) => (now.trim() === sent ? '' : now));
       setBack(true);
     });
   };
