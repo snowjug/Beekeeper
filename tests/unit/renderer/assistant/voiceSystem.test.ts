@@ -5624,6 +5624,60 @@ describe('the voice system: the answer to the question of a task', () => {
       expect(bed.submit).not.toHaveBeenCalled();
     });
 
+    it('does not send the words or give them to the question when the user asked to answer it again meanwhile', async () => {
+      const { bed, finish } = await classifying();
+      await answerByVoice(bed);
+      await finish();
+      expect(bed.answer).not.toHaveBeenCalled();
+      expect(bed.submit).not.toHaveBeenCalled();
+    });
+
+    it('does not send the words or give them to the question when the voice was disposed of meanwhile', async () => {
+      const { bed, finish } = await classifying();
+      bed.system.dispose();
+      await finish();
+      expect(bed.answer).not.toHaveBeenCalled();
+      expect(bed.submit).not.toHaveBeenCalled();
+    });
+
+    // c-adv 171335 F3: the question can close while the words are asked about, with no stop and no newer capture.
+    it.each([
+      [
+        'was answered by typing, or the task ended',
+        () => store().upsertTask({ ...QUESTION, question: undefined, questionId: undefined }),
+      ],
+      [
+        'was cleared from the bar',
+        () => {
+          store().setVisible(true);
+          store().clearCards();
+        },
+      ],
+    ])(
+      'does not send the words or give them to a question that %s meanwhile, and the loop is over',
+      async (_how, close) => {
+        const { bed, finish } = await classifying();
+        close();
+        await finish();
+        expect(bed.answer).not.toHaveBeenCalled();
+        expect(bed.submit).not.toHaveBeenCalled();
+        expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+        // The loop is free: it says what it is asked to say.
+        bed.hooks.speak('Done.');
+        await settle();
+        expect(bed.synth.speak).toHaveBeenCalled();
+      },
+    );
+
+    it('still sends them, or gives them to the question, when the bar was clicked away meanwhile and let its cards go', async () => {
+      const { bed, finish } = await classifying();
+      bed.hooks.clickAway();
+      // What the controller does once a bar that was clicked away is hidden.
+      store().reset();
+      await finish();
+      expect(bed.answer.mock.calls.length + bed.submit.mock.calls.length).toBe(1);
+    });
+
     it('still sends them, or gives them to the question, when nothing came between', async () => {
       const { bed, finish } = await classifying();
       await finish();

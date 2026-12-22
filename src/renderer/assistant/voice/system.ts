@@ -139,6 +139,17 @@ function questionOpen(cards: readonly Card[], question: Question): boolean {
   );
 }
 
+/**
+ * Whether a question that words were heard for has closed since: the card of its task no longer shows it, or a bar that is shown holds no card of the task. A bar that was put away has let its cards go, which closes
+ * nothing (a click away does not take back what was said).
+ */
+function questionClosed(cards: readonly Card[], shown: boolean, question: Question): boolean {
+  return (
+    !questionOpen(cards, question) &&
+    (shown || cards.some((card) => card.kind === 'task' && card.task.id === question.taskId))
+  );
+}
+
 /** What the user said, as much of it as an answer may hold (the main process refuses more). */
 function asAnswer(text: string): string {
   return text.slice(0, MAX_ANSWER_CHARS).trimEnd();
@@ -677,6 +688,13 @@ export function createVoiceSystem({ bridge, submit, answer, barge }: VoiceSystem
     // A stop, or a capture of its own, that came while the words were being classified withdrew them: what was said to a capture that is over is no one's, and is neither sent nor given to the question (an old
     // answer would advance a task, and an old stop would cancel newer work).
     if (loop.epoch !== epoch) return;
+    // So did the question if it closed meanwhile, which `offCards` does not see: the route was let go of when the words were handed here.
+    const { cards, visible } = store.getState();
+    if (questionClosed(cards, visible, to)) {
+      quiet();
+      dispatch({ type: 'answered', epoch, spoken: false, now: Date.now() });
+      return;
+    }
     if (stop === false) await reply(epoch, text, to);
     else await send(epoch, stop === true ? STOP_REQUEST : text);
   };
