@@ -248,11 +248,18 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       return { cards: capped([...state.cards, ...fresh]), view: 'home' };
     }),
   replaceCard: (match, replacement) =>
-    set((state) => ({
-      cards: replacement
-        ? state.cards.map((card) => (match(card) ? replacement : card))
-        : state.cards.filter((card) => !match(card)),
-    })),
+    set((state) => {
+      // The events of a task can arrive before the answer that puts its card in the place of the question that started it.
+      const shown =
+        replacement?.kind === 'task' &&
+        state.cards.some((card) => card.kind === 'task' && card.task.id === replacement.task.id);
+      return {
+        cards:
+          replacement && !shown
+            ? state.cards.map((card) => (match(card) ? replacement : card))
+            : state.cards.filter((card) => !match(card)),
+      };
+    }),
   upsertTask: (task) =>
     set((state) => {
       const has = state.cards.some((card) => card.kind === 'task' && card.task.id === task.id);

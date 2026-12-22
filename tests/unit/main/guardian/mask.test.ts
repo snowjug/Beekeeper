@@ -112,6 +112,28 @@ describe('hideSensitive: keys, tokens and passwords', () => {
     expect(hideSensitive(text).text).toBe(expected);
   });
 
+  // c-sec 223730 F1: the body of a long key went on past what was looked at for its last line, and was told.
+  const body = `${'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'.repeat(2)}\n`.repeat(510);
+  const tail = body.slice(-200);
+  it.each([
+    [
+      'is longer than what is looked at for its end',
+      `${begin('PRIVATE KEY')}\n${body}${end('PRIVATE KEY')}\nafter`,
+    ],
+    ['is that long and was cut off', `${begin('PRIVATE KEY')}\n${body}`],
+    ['lost its first line', `${body.slice(1_000)}${end('PRIVATE KEY')}\nafter`],
+    [
+      'is encrypted and long',
+      `${begin('RSA PRIVATE KEY')}\nProc-Type: 4,ENCRYPTED\nDEK-Info: AES-256-CBC,0123\n\n${body}${end('RSA PRIVATE KEY')}\nafter`,
+    ],
+  ])('hides the whole of a key that %s', (_what, text) => {
+    const hidden = hideSensitive(text, { keepLines: true });
+    expect(hidden.text).not.toContain(tail.slice(0, 40));
+    expect(hidden.text).not.toContain('MIIE');
+    expect(hidden.text).toContain('[key hidden]');
+    expect(hidden.text.split('\n')).toHaveLength(text.split('\n').length);
+  });
+
   it('hides each of two keys, and a first line that stands inside a key is a part of it', () => {
     expect(hideSensitive(`${KEY}\n${KEY}`).text).toBe('[key hidden]\n[key hidden]');
     const nested = hideSensitive(
@@ -698,6 +720,13 @@ describe('hideSensitive: text of every kind', () => {
     ['an opening quote after a name again and again', 'password:"'.repeat(19_000)],
     ['a header with a long credential', `Authorization: Bearer ${'A'.repeat(190_000)}`],
     ['a long run of open brackets after a name', `password: ${'['.repeat(190_000)}`],
+    ['the end of a key again and again', `${end('PRIVATE KEY')}\n`.repeat(5_000)],
+    [
+      'a long body and ends after it',
+      `${`${'A'.repeat(64)}\n`.repeat(3_000)}${`${end('PRIVATE KEY')}\n`.repeat(3_000)}`,
+    ],
+    ['a key and header-like lines', `${begin('PRIVATE KEY')}\n${'Abc-def\n'.repeat(20_000)}`],
+    ['a long blank line before the end of a key', `${' '.repeat(150_000)}!\n${end('PRIVATE KEY')}`],
     ['an open bracket after a name again and again', 'password: ['.repeat(19_000)],
     [
       'a long bracketed value with a tail',

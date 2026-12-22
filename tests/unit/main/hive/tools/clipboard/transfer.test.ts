@@ -60,11 +60,24 @@ function pc(items: string[] = []) {
     beforeCopy: () => undefined as void,
     /** What happens while the engine waits for the copy. */
     duringWait: () => undefined as void,
+    /** What happens while the engine waits for the window that it brought forward. */
+    duringSettle: () => undefined as void,
     /** How long the history was told to record nothing. */
     hushed: [] as number[],
     copies: 0,
     held: 0,
     now: 0,
+    /** How long a program takes to put its focus back once its window is in front: keys that come sooner are lost. */
+    focusLag: 0,
+    activatedAt: 0,
+    clock: 0,
+    lost: 0,
+  };
+  /** Windows takes the keys either way; the program gets them only once its focus is back. */
+  const unheard = (): boolean => {
+    if (world.clock - world.activatedAt >= world.focusLag) return false;
+    world.lost += 1;
+    return true;
   };
   const transfer = createClipboardTransfer({
     probe: {
@@ -104,7 +117,10 @@ function pc(items: string[] = []) {
       notShown: (_signal, wanted) =>
         Promise.resolve(world.away.filter((one) => wanted?.(one.app ?? '') !== false)),
       activate: (target) => {
-        if (world.activates) world.front = target;
+        if (world.activates) {
+          world.front = target;
+          world.activatedAt = world.clock;
+        }
         return Promise.resolve(world.activates);
       },
       foregroundNow: () => world.front,
@@ -114,7 +130,7 @@ function pc(items: string[] = []) {
     pasteKeys: (guard): Promise<PasteOutcome> => {
       world.beforeKeys();
       if (!guard()) return Promise.resolve({ status: 'failed', reason: 'interrupted' });
-      world.keys += 1;
+      if (!unheard()) world.keys += 1;
       return Promise.resolve({ status: 'ok' });
     },
     // Ctrl+C: the program in front puts what is selected in it on the clipboard.
@@ -122,7 +138,7 @@ function pc(items: string[] = []) {
       world.beforeCopy();
       if (!guard()) return Promise.resolve({ status: 'failed', reason: 'interrupted' });
       world.copies += 1;
-      if (world.selection !== null) {
+      if (world.selection !== null && !unheard()) {
         world.clipboard = world.selection;
         world.owner = world.copiedBy ?? { pid: world.front.pid, app: world.front.app };
         world.sequence += 1;
@@ -133,8 +149,11 @@ function pc(items: string[] = []) {
       world.held += 1;
       return () => void (world.held -= 1);
     },
-    sleep: () => {
-      world.duringWait();
+    sleep: (ms) => {
+      world.clock += ms;
+      // A wait after Ctrl+C is a wait for the copy; any other is for the window that was brought forward.
+      if (world.copies > 0) world.duringWait();
+      else world.duringSettle();
       return Promise.resolve();
     },
     now: () => world.now,
@@ -282,6 +301,29 @@ describe('pasting what was copied into another app (TO-18)', () => {
     expect(world.notes.at(-1)).toMatchObject({ phase: 'end', ok: false });
   });
 
+  it.each([
+    ['the person says stop', 'stopped'],
+    ['the switch is turned off', 'off'],
+    ['a rule is made', 'denied'],
+    ['the item is deleted', 'no-item'],
+  ])(
+    'writes no item to the clipboard when %s while the window comes forward (c-sec 222744 F1, c-adv 223423 F2)',
+    async (what, reason) => {
+      const { world, transfer, prepare } = pc(['Kept item']);
+      const prepared = await prepare('notepad', { kind: 'item', number: 1 });
+      const stop = new AbortController();
+      world.duringSettle = () => {
+        if (what === 'the person says stop') stop.abort();
+        if (what === 'the switch is turned off') world.enabled = false;
+        if (what === 'a rule is made') world.verdict = { allowed: false, message: 'Never.' };
+        if (what === 'the item is deleted') world.items = [];
+      };
+      expect(await transfer.run(prepared, stop.signal)).toMatchObject({ ok: false, reason });
+      expect(world).toMatchObject({ written: [], keys: 0 });
+      expect(world.notes.at(-1)).toMatchObject({ phase: 'end', ok: false });
+    },
+  );
+
   it('asks about the window as it stands right before the keys, and pastes nothing over a copy made while an item was written', async () => {
     const tabbed = pc();
     tabbed.world.beforeKeys = () =>
@@ -348,6 +390,17 @@ const WORD = window('7', 'winword.exe', 'Report - Word');
 
 describe('pasting what is selected in one app into another (TO-18)', () => {
   const selection = (from: string | null): TransferSource => ({ kind: 'selection', from });
+
+  it('gives a program that puts its focus back after its window comes to the front the time to do so', async () => {
+    const { world, transfer } = pc();
+    world.windows = [WORD, NOTEPAD];
+    world.focusLag = 80;
+    const ready = await transfer.prepare('notepad', selection('word'), signal);
+    expect(ready).toMatchObject({ ok: true, prepared: { original: 'the selected words' } });
+    if (!ready.ok) return;
+    expect(await transfer.run(ready.prepared, signal)).toMatchObject({ ok: true });
+    expect(world).toMatchObject({ lost: 0, copies: 1, keys: 1 });
+  });
 
   it('copies what is selected in the window that was in front when the bar was opened, and pastes it after the yes', async () => {
     const { world, transfer } = pc();

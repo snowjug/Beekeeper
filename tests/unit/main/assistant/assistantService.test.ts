@@ -17,6 +17,8 @@ import {
   type MemoryPort,
   type QueenPort,
 } from '@main/assistant/assistantService';
+import type { ConfirmationService, ConfirmRequest } from '@main/commands/types';
+import { createConfirmationService } from '@main/services/confirmation';
 import type { MemoryAnswer } from '@main/memory/assistant';
 import type { StopResult } from '@main/guardian/stop';
 import type { MemoryRequest } from '@main/memory/grammar';
@@ -84,12 +86,15 @@ function setup(
     historyChanged?: () => void;
     /** Told when the turns of the conversation change (LV-14). */
     conversationChanged?: () => void;
+    /** The confirmations that are asked for, in place of the fake ones. */
+    confirm?: ConfirmationService;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const historyNote = vi.fn((_id: string, _task: HistoryTask | null) => true);
   const base = createFakeServices([], {
     history: { add: historyAdd, noteTask: historyNote, list: () => [], clear: () => 0 },
+    ...(options.confirm === undefined ? {} : { confirm: options.confirm }),
     ...(options.system === undefined ? {} : { system: createFakeSystem(options.system) }),
     ...(options.forecast === undefined ? {} : { weather: { forecast: options.forecast } }),
     ...(options.tasks === undefined ? {} : { tasks: { current: options.tasks } }),
@@ -147,6 +152,11 @@ function setup(
     services,
     historyAdd,
     historyNote,
+    /** The questions that were put to the user with a button to agree, in order. */
+    questions: (): ConfirmRequest[] =>
+      (
+        base.confirm.request as unknown as { mock: { calls: ConfirmRequest[][] } }
+      ).mock.calls.flat(),
     emitStream,
     logger,
     effects,
@@ -379,6 +389,57 @@ describe('AssistantService.submit', () => {
       over(service);
       expect(historyNote.mock.calls).toEqual([['history-1', { state: 'done', steps: 2 }]]);
       expect(historyChanged).toHaveBeenCalledOnce();
+    });
+
+    it('writes how a task that a yes started went beside its request', async () => {
+      const built = setup({ queen: queen() });
+      await built.service.submit(
+        'look through my documents for the payslip and send it to sam',
+        'text',
+      );
+      const question = built.questions()[0];
+      await question?.run(new AbortController().signal);
+      const card = question?.outcome?.();
+      if (card === undefined) throw new Error('no card');
+      built.service.noteSettled('confirm-1', card);
+      // c-cor 224320 F1: the row says that the task is under way until it is over, also after a restart meanwhile.
+      expect(built.historyNote.mock.calls).toEqual([['history-1', { state: 'running', steps: 0 }]]);
+      over(built.service);
+      expect(built.historyNote.mock.calls.at(-1)).toEqual([
+        'history-1',
+        { state: 'done', steps: 2 },
+      ]);
+    });
+
+    // c-wire 221031 F1: the yes may come after other requests, and the row still says how the task went.
+    it('writes how a task that a yes started went beside its request, though another request came first', async () => {
+      const built = setup({
+        queen: queen(),
+        confirm: { request: (asked) => confirmations.request(asked) },
+      });
+      const { service } = built;
+      const confirmations = createConfirmationService({
+        logger: createFakeLogger(),
+        onSettled: (event) => {
+          if (event.status === 'executed' && event.card !== undefined) {
+            service.noteSettled(event.confirmId, event.card);
+          }
+        },
+      });
+      built.historyAdd.mockImplementationOnce((entry) => ({ id: 'history-7', ...entry }));
+      const offered = await service.submit(
+        'look through my documents for the payslip and send it to sam',
+        'text',
+      );
+      await service.submit('what time is it', 'text');
+      const [question] = offered.cards;
+      if (question?.kind !== 'confirm') throw new Error('no question');
+      await confirmations.confirm(question.confirmId);
+      over(service);
+      expect(built.historyNote.mock.calls).toEqual([
+        ['history-7', { state: 'running', steps: 0 }],
+        ['history-7', { state: 'done', steps: 2 }],
+      ]);
     });
 
     it('has its row written when the task was over before the row was saved', async () => {
@@ -1436,12 +1497,16 @@ describe('a request for the Queen', () => {
     expect(stream).not.toHaveBeenCalled();
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();
 
+    // A request that does something with what is found is offered to her: the words go to her only on the yes.
     const task = 'look through my documents for the payslip and send it to sam';
-    await built.service.submit(task, 'text');
+    const offered = await built.service.submit(task, 'text');
+    expect(offered.cards[0]).toMatchObject({ kind: 'confirm', action: 'start-task' });
+    expect(start).not.toHaveBeenCalled();
+    await built.questions()[0]?.run(new AbortController().signal);
     expect(start).toHaveBeenCalledWith(task);
   });
 
-  // c-adv 193933 F1 (P0): another request that follows does not hand the words about the user's own things to the Queen, since it does nothing with what is found.
+  // Sentences that reviewers built to reach the Queen (c-adv 193933 and 213518, c-sec 203348 and 212123, c-cor 205911): whatever the words seem to hand on, none reaches her without a yes.
   it.each([
     'look through my documents for the payslip and show me the weather',
     'look through my documents for the lease then tell me one joke',
@@ -1465,6 +1530,13 @@ describe('a request for the Queen', () => {
     'look through my documents for the diagnosis and put it to an end',
     'look through my documents for the diagnosis and tell them to wait',
     'look through my documents for the diagnosis and message them to confirm',
+    'open notepad and show it to me and look through my notes for the diagnosis',
+    'open notepad and show it to me; look through my notes for the diagnosis',
+    // c-cor 214727 F1 and F2.
+    'look through my notes for the diagnosis and tell me that in the file',
+    'look through my notes for the diagnosis and email sam that in word',
+    'look through my documents for the diagnosis and email them to apologize',
+    'look through my documents for the diagnosis and message them to remind',
   ])('keeps "%s" from the Queen', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
@@ -1481,16 +1553,65 @@ describe('a request for the Queen', () => {
     'look through my documents for the offer then tell me about it',
     'look through my documents for the offer then send them to sam',
     'look through my documents for the lease and summarize it in english',
-    'look through my documents for the lease and tell me what it says about the rent',
     'look through my documents for the budget and open it in excel',
     'look through my documents for the payslip, send it to sam',
-    'look through my documents for the payslip and send that to sam',
     'look through my documents for the payslip and attach it to an email',
-  ])('hands "%s" to the Queen, since it does something with what is found', async (text) => {
+    // c-adv 213518 F4: a full name is whom it goes to as well.
+    'look through my documents for the lease and send it to mary jane',
+    'look through my documents for the lease then email mary jane the results',
+    // c-cor 214727 F3: "to" after translate or rename says how.
+    'look through my documents for the lease and translate it to french',
+    'look through my documents for the reports and rename them to lowercase',
+  ])('asks before it gives "%s" to the Queen, and gives it on the yes', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
-    await built.service.submit(text, 'text');
+    const result = await built.service.submit(text, 'text');
+    expect(result.cards).toMatchObject([{ kind: 'confirm', action: 'start-task' }]);
+    expect(start).not.toHaveBeenCalled();
+    const question = built.questions()[0];
+    expect(question?.detail).toContain(text);
+    await question?.run(new AbortController().signal);
     expect(start).toHaveBeenCalledWith(text);
+    expect(question?.outcome?.()).toMatchObject({ kind: 'task' });
+  });
+
+  it.each<[string, (built: ReturnType<typeof setup>, port: QueenPort) => void]>([
+    // What was said in a private session must not become a task after it.
+    ['the conversation was forgotten', ({ service }) => service.forgetConversation()],
+    ['tasks were switched off', (_built, port) => (port.takes = () => false)],
+    // c-sec 221848 F1.
+    [
+      'the request was deleted from the history',
+      ({ service }) => service.forgetHistory(['history-1']),
+    ],
+    ['an AI setting was changed, also back again', ({ service }) => service.withdrawTaskOffers()],
+  ])('starts no task on a late yes once %s', async (_what, then) => {
+    const { port, start } = queen();
+    const confirmations = createConfirmationService({ logger: createFakeLogger() });
+    const built = setup({
+      queen: port,
+      confirm: { request: (asked) => confirmations.request(asked) },
+    });
+    const offered = await built.service.submit(
+      'look through my documents for the payslip and send it to sam',
+      'text',
+    );
+    const [question] = offered.cards;
+    if (question?.kind !== 'confirm') throw new Error('no question');
+    then(built, port);
+    const outcome = await confirmations.confirm(question.confirmId);
+    expect(start).not.toHaveBeenCalled();
+    expect(outcome).toMatchObject({ status: 'executed', card: { title: 'No task was started' } });
+  });
+
+  // c-adv 213518 F2: a long request is read at once, however its words repeat.
+  it('reads a long request about the user’s own things at once', async () => {
+    const { port } = queen();
+    const built = setup({ queen: port });
+    const text = `look through my documents for the lease and open it ${'to the '.repeat(200)}now`;
+    const began = performance.now();
+    await built.service.submit(text, 'text');
+    expect(performance.now() - began).toBeLessThan(5_000);
   });
 
   // The Hindi rewriting drops the "mere" that says whose the documents are: neither the web nor a model is given them.

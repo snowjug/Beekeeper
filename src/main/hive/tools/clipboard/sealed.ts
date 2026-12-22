@@ -202,6 +202,8 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
       leftBehind = true;
       return found;
     }
+    // A copy that a key of before sealed may still be there: it goes before a new one is made, or it is said to be there.
+    await removeLeftovers();
     const key = Buffer.from(deps.random(KEY_BYTES));
     let sealed: string;
     try {
@@ -230,9 +232,9 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
       if (leftBehind) await removeLeftovers();
     } catch (error) {
       failed = true;
-      // The file that was being made may still be there.
-      leftBehind = true;
       logger.warn('The clipboard history could not be written', failureForLog(error));
+      // The file that was being made may still be there: it is tried again now, and the page says so when it stays.
+      await removeLeftovers();
     }
   }
 

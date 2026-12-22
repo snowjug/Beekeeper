@@ -96,6 +96,27 @@ describe('tasks in the store of the bar', () => {
     expect(tasks).toHaveLength(1);
   });
 
+  it('does not add a second card for a task whose events come before the yes that started it is answered', () => {
+    const store = useAssistantStore.getState();
+    const question: ConfirmCard = {
+      kind: 'confirm',
+      id: 'question',
+      createdAt: 1,
+      confirmId: 'confirm-1',
+      action: 'start-task',
+      title: 'Start a task about your own files?',
+      confirmLabel: 'Start the task',
+      danger: false,
+    };
+    act(() => store.addCards([question]));
+    act(() => store.upsertTask(view()));
+    act(() =>
+      store.replaceCard((card) => card.id === 'question', taskCardOf(view({ state: 'running' }))),
+    );
+    const { cards } = useAssistantStore.getState();
+    expect(cards.map((card) => card.kind)).toEqual(['task']);
+  });
+
   it('adds a card for another task next to the first', () => {
     const store = useAssistantStore.getState();
     act(() => store.addCards([taskCardOf(view())]));

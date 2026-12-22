@@ -862,8 +862,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 - **An export that waits for another program to let go of the file is ended by Esc on the Workflows page, and by switching workflows off,** even if you switch them on again before it is let go.
 - **A file of OneDrive that could not be looked at for a moment is not taken for a new one** when it can be again, and no workflow is offered for it; a junction that cannot be looked at is not counted as a file either.
-- **Triggers are not watched while the file that keeps an emergency stop's hold cannot be read,** and are armed even when the file of the workflows was held only for the very first look at the start.
+- **Triggers are not watched while the file that keeps an emergency stop's hold cannot be read,** nor when the hold is read only while Beekeeper starts; and they are armed even when the file of the workflows was held only for the very first look at the start.
 - **Deleting a workflow no longer says that its trigger is gone while a copy of it that Beekeeper made when it last closed is still on the disk.**
+- **A trigger folder given by a short Windows name (with `~1` in it) no longer ends Beekeeper** when something changes in it.
 - **Privacy now says that a folder of a trigger on a network share is watched over your network.**
 - **A folder that cannot be watched is said so on the Workflows page, and tried again by itself,** less and less often, until it can be or is no longer wanted. Triggers are also armed once a file of the workflows that another program held at the start can be read.
 - **A recording whose apps cannot be found just now is not thrown away.** Reviewing it says so and keeps it, so that it can be reviewed again; a program that was left out for that is named in the window that asks about saving.
@@ -881,9 +882,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **Deleting a workflow says when its voice command could not be taken off the disk,** and takes it away once it can, at the latest when Beekeeper next starts; **Remove** no longer says a voice command is gone while
   a copy of it is on the disk.
 - **Esc on the Settings window stops what is put back or drafted after you move to another page,** and a stop from there that could not end everything says so. The draft field keeps what you typed while a draft
-  was being saved, a refusal of **Delete all** is said at the button that asked, and the focus that returns to **Run** no longer scrolls a refusal out of view.
+  was being saved, a refusal of **Delete all** is said at the button that asked, and the focus that returns to **Run** (or to **Forget** on the Memory page) no longer scrolls a refusal out of view.
 - **What a request cost while another program holds the usage file counts against your monthly limit at once, and is counted after a restart,** the request just made included. Before, a locked file could let a
-  request's cost escape the limit.
+  request's cost escape the limit. While the count cannot be read at all, no model in the cloud is used when you have a limit, and clearing the usage is refused until it can be.
 - **A stop during an export leaves your file as it was,** also while another program held it and Beekeeper waited to replace it.
 - **A step of a workflow is not tried a second time past the time of its task.**
 - **An emergency stop holds back the offers of workflows after a restart also when their file was held by another program** when you stopped.

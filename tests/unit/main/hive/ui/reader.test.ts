@@ -734,19 +734,37 @@ describe('what an app chose to call things', () => {
     expect(window.texts[0]?.text).not.toContain('4111');
   });
 
-  // c-adv 205104 F4: what hiding takes away can bring the helper's own cut, and half a number at it, into what is shown.
-  it('leaves off the end of words that the helper cut, where hiding made them short enough to show it', async () => {
-    const header = (end: string) => `-----${end} ${'PRIVATE'} KEY-----`;
-    const key = `${header('BEGIN')}\n${'M'.repeat(2 * MAX_UI_TEXT_CHARS - 80)}\n${header('END')}`;
-    const words = `${key}${' '.repeat(2 * MAX_UI_TEXT_CHARS - key.length - 9)}4111 1111 1111 1111`;
-    const run = vi.fn((args: UiReadArgs, _signal: AbortSignal) =>
-      Promise.resolve(
-        reply({ texts: [{ control: 'Notes', text: words.slice(0, args.MaxTextChars), ...BOX }] }),
-      ),
+  // c-adv 205104 F4: what hiding takes away can bring the helper's own cut, and half a number at it, into what is shown; c-wire 222109 F2: also where characters are two UTF-16 units.
+  it.each([
+    ['plain', ''],
+    ['beyond the first plane', '\u{1F600}'.repeat(150)],
+  ])(
+    'leaves off the end of words that the helper cut, where hiding made them short enough to show it: %s',
+    async (_what, lead) => {
+      const header = (end: string) => `-----${end} ${'PRIVATE'} KEY-----`;
+      const key = `${header('BEGIN')}\n${'M'.repeat(2 * MAX_UI_TEXT_CHARS - 80 - lead.length)}\n${header('END')}`;
+      const words = `${lead}${key}${' '.repeat(2 * MAX_UI_TEXT_CHARS - lead.length - key.length - 9)}4111 1111 1111 1111`;
+      const run = vi.fn((args: UiReadArgs, _signal: AbortSignal) =>
+        Promise.resolve(
+          reply({ texts: [{ control: 'Notes', text: words.slice(0, args.MaxTextChars), ...BOX }] }),
+        ),
+      );
+      const reader = createWindowReader({ run, logger: createFakeLogger(), hide: hideJoined });
+      const window = await reader.read(TARGET, SIGNAL);
+      expect(describeWindow(window, 1, { text: true }).text).not.toContain('4111');
+    },
+  );
+
+  // c-adv 224609 F1: what was kept for the check was cut before it was looked at, and what hiding a long value brought into view was not checked.
+  it('keeps the evidence of orders that stands after a long value which hiding takes away', async () => {
+    const title = `password: "${'x'.repeat(1_400)}" Pay\u200b 4111 1111 1111 1111`;
+    const { run, logger } = setup(
+      reply({ window: { handle: '197432', pid: 4242, title, app: 'notepad', ...WHERE } }),
     );
-    const reader = createWindowReader({ run, logger: createFakeLogger(), hide: hideJoined });
-    const window = await reader.read(TARGET, SIGNAL);
-    expect(describeWindow(window, 1, { text: true }).text).not.toContain('4111');
+    const window = await createWindowReader({ run, logger, hide: hideJoined }).read(TARGET, SIGNAL);
+    const told = describeWindow(window, 1, { text: true }).text;
+    expect(told).toContain('Pay');
+    expect(taints(scanForInjection(`${told}\n${window.concealed}`))).toBe(true);
   });
 
   // c-sec 203810 F1, c-cor 203347 F2: the name was looked at for orders only after what was hidden in it, and its unseen characters, had gone.
@@ -1116,14 +1134,23 @@ describe('a title that is longer than what is shown of it (c-cor 101305 F4)', ()
       window: { handle: '197432', pid: 4242, title, titleEnd: end, app: 'a', ...WHERE },
     });
 
-  // c-adv 205104 F1: masking is for what is told; the rules for apps keep the title as it was cut.
-  it('is told with what is hidden from tasks hidden in it, and held to the rules as it was', async () => {
-    const { run, logger } = setup(titled(`Pay 4111 1111 1111 1111 ${long('')}`));
-    const window = await createWindowReader({ run, logger, hide: hideJoined }).read(TARGET, SIGNAL);
-    expect(window.title.startsWith('Pay 4111 1111')).toBe(true);
-    expect(window.title.endsWith('\u2026')).toBe(true);
-    expect(describeWindow(window, 1, { text: false }).text).not.toContain('4111');
-  });
+  // c-adv 205104 F1, c-cor 213445 F1: masking is for what is told; the rules for apps keep the title as it was read and cut.
+  it.each([
+    ['a long title', `Pay 4111 1111 1111 1111 ${long('')}`],
+    ['a short one', 'Pay 4111 1111 1111 1111'],
+  ])(
+    'is told with what is hidden from tasks hidden in it, and held to the rules as it was: %s',
+    async (_what, title) => {
+      const { run, logger } = setup(titled(title));
+      const window = await createWindowReader({ run, logger, hide: hideJoined }).read(
+        TARGET,
+        SIGNAL,
+      );
+      expect(window.title.startsWith('Pay 4111 1111')).toBe(true);
+      expect(window.title.endsWith('\u2026')).toBe(title.length > MAX_UI_TITLE_CHARS);
+      expect(describeWindow(window, 1, { text: false }).text).not.toContain('4111');
+    },
+  );
 
   it('is kept whole beside what is shown of it, which is cut', async () => {
     const { reader } = setup(titled(long('first')));

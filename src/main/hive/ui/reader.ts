@@ -299,9 +299,14 @@ class Concealed {
 
   /** A text that is told with something hidden in it, as it was: hiding it must not keep it from the check (c-sec 203810 F1). */
   keep(said: string, shown: number): void {
-    const raw = cut(said.trim(), shown * RAW_ROOM);
-    if (taints(scanForInjection(raw))) this.flagged.push(raw);
-    else if (this.size + raw.length < MAX_CONCEALED_CHARS) this.add(raw);
+    // All of it is looked at before anything is cut: hiding a long value brings what stands after it into view (c-adv 224609 F1).
+    const whole = said.trim();
+    if (taints(scanForInjection(whole))) {
+      this.flagged.push(whole);
+      return;
+    }
+    const raw = cut(whole, shown * RAW_ROOM);
+    if (this.size + raw.length < MAX_CONCEALED_CHARS) this.add(raw);
   }
 
   private add(raw: string): void {
@@ -419,12 +424,13 @@ function textsOf(
       continue;
     }
     const said = told(entry.text, MAX_UI_TEXT_CHARS);
-    // What the helper cut may end in half a value, which is taken for none: where hiding made the words short enough for that end to be shown, it is left off.
+    const read = stripHidden(said).trim();
+    // What the helper cut may end in half a value, which is taken for none: where hiding made the words short enough for that end to be shown, it is left off (counted as `cut` counts).
     const room =
       entry.text.length < LIMITS.MaxTextChars - 1
         ? MAX_UI_TEXT_CHARS
-        : Math.max(0, Math.min(MAX_UI_TEXT_CHARS, said.length - CUT_END_CHARS));
-    const text = cut(stripHidden(said).trim(), room);
+        : Math.max(0, Math.min(MAX_UI_TEXT_CHARS, Array.from(read).length - CUT_END_CHARS));
+    const text = cut(read, room);
     if (text === '') continue;
     // Where the box is tells whether another window lies over it: words of a box that is nowhere that can be told are not kept.
     const where = rectOf(entry);
@@ -508,11 +514,8 @@ export function createWindowReader(deps: WindowReaderDeps): WindowReader {
       };
       // What the rules for apps are held to: a long title is cut, and the rules take a cut title as one of which a part is not known.
       const title = oneLine(window.title, MAX_UI_TITLE_CHARS, hidden);
-      // What is told of a long title has what is hidden from tasks hidden before it is cut: half a number at the cut would not be seen for one.
-      const shownTitle =
-        Array.from(window.title).length > MAX_UI_TITLE_CHARS
-          ? singleLine(told(window.title, MAX_UI_TITLE_CHARS), MAX_UI_TITLE_CHARS)
-          : title;
+      // What is told of it has what is hidden from tasks hidden, before it is cut: half a number at the cut would not be seen for one.
+      const shownTitle = singleLine(told(window.title, MAX_UI_TITLE_CHARS), MAX_UI_TITLE_CHARS);
       // The whole of it is kept beside what is shown when what is shown is cut: it is what two reads are told apart by (never shown).
       const fullTitle = wholeLine(window.title);
       // What was read while the window showed one thing, and ended as another, may be of both: a tab that was switched to

@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -40,6 +41,34 @@ describe('the folder of a trigger', () => {
     await writeFile(join(folder, 'later.txt'), 'x');
     await new Promise((resolve) => setTimeout(resolve, 300));
     expect(happened).not.toHaveBeenCalled();
+  });
+
+  it('watches a folder that is given by a short name of Windows by its long one, for libuv aborts on a change under the short one (libuv 5010)', async () => {
+    // A runner of CI gives the temporary folder by a short name itself; its long one is what stands for the resolved folder.
+    const long = realpathSync.native(await tempFolder());
+    const short = join(tmpdir(), 'BEEKEE~1');
+    const asked: string[] = [];
+    const resolving = createTriggerPorts(
+      { visible: () => Promise.resolve([]) },
+      {
+        readdir: () => Promise.resolve([]),
+        lstat: () => Promise.reject(new Error('none')),
+        realpath: (path) => {
+          asked.push(path);
+          return long;
+        },
+      },
+    );
+    const happened = vi.fn();
+    const close = resolving.watchFolder(short, happened, () => undefined);
+    try {
+      await writeFile(join(long, 'report.pdf'), 'x');
+      await vi.waitFor(() => expect(happened).toHaveBeenCalled(), { timeout: 10_000 });
+    } finally {
+      close();
+    }
+    resolving.watchFolder(long, happened, () => undefined)();
+    expect(asked).toEqual([short]);
   });
 
   it('cannot be watched or listed when it is not there', async () => {
@@ -87,6 +116,7 @@ describe('the files of the folder of a trigger', () => {
           }
           return Promise.resolve({ isFile: () => path.endsWith('cloud.docx') });
         },
+        realpath: (path) => path,
       },
     );
     // One that cannot be asked about now is neither: it is told apart, so that the watch keeps it as it was (c-cor 201503 F3, c-cor 211131 F1).

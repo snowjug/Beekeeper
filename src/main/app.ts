@@ -1751,6 +1751,10 @@ export function bootstrap(mainDir: string): AppContext {
       learned.modeChanged();
       learned.suggest.switched();
     }
+    // A question whether words about the user's files may be a task was asked under the AI settings of then (which model plans, whether tasks are on): a yes after a change of them starts none.
+    if (JSON.stringify(next.ai) !== JSON.stringify(previous.ai)) {
+      assistantService.withdrawTaskOffers();
+    }
     // A bee that the user made is not changed while it works (AG-14): a task that has one of the bees that were changed, or taken away, at work is stopped (the settings do not reach a bee that has begun).
     if (JSON.stringify(next.ai.customBees) !== JSON.stringify(previous.ai.customBees)) {
       queen?.manager.revokeBees(changedBees(previous.ai.customBees, next.ai.customBees));
