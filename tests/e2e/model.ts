@@ -9,8 +9,8 @@ export interface Asked {
   messages: Array<{ role: string; content: string }>;
 }
 
-/** What the model says: words, or a call of a tool with no arguments. */
-export type Said = string | { tool: string };
+/** What the model says: words, or a call of a tool, with no arguments unless they are given. */
+export type Said = string | { tool: string; args?: Record<string, unknown> };
 
 export async function startModel(
   answer: (asked: Asked) => Said,
@@ -37,7 +37,7 @@ export async function startModel(
                   index: 0,
                   id: `call-${(calls += 1)}`,
                   type: 'function',
-                  function: { name: said.tool, arguments: '{}' },
+                  function: { name: said.tool, arguments: JSON.stringify(said.args ?? {}) },
                 },
               ],
             };
