@@ -258,6 +258,61 @@ describe('the card in the bar that points out that something was noticed about a
     },
   );
 
+  it.each(['learn', 'suggestions'] as const)(
+    'does not draw the card when "%s" is switched off while the main process keeps that it was drawn, also when it is on again by then (c-adv 123038 F3, c-cor 111938 F2)',
+    async (name) => {
+      const on = { ...VIEW, memory: { ...VIEW.memory, learn: true, suggestions: true } };
+      let release: () => void = () => undefined;
+      const kept = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { fake, off } = await openBar({
+        'settings:get': () => on,
+        'suggestions:next': () => OFFER,
+        'suggestions:shown': async () => {
+          await kept;
+          return { ok: true };
+        },
+      });
+      await waitFor(() => expect(fake.inputsOf('suggestions:shown')).toHaveLength(1));
+
+      act(() => {
+        fake.emit('settings:changed', { ...on, memory: { ...on.memory, [name]: false } });
+      });
+      act(() => {
+        fake.emit('settings:changed', on);
+      });
+      await act(async () => {
+        release();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+      expect(screen.getByRole('button', { name: CHIP })).toBeInTheDocument();
+      off();
+    },
+  );
+
+  it.each([
+    ['Look at it', '{Enter}'],
+    ['Not again', ' '],
+  ] as const)(
+    'gives the input the focus back when the card is answered with "%s" from the keyboard (c-ui 024444 F3)',
+    async (label, key) => {
+      const user = userEvent.setup();
+      const { off } = await openBar({ 'suggestions:next': () => OFFER });
+      within(await card())
+        .getByRole('button', { name: label })
+        .focus();
+
+      await user.keyboard(key);
+
+      await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
+      expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+      off();
+    },
+  );
+
   it('asks for nothing while a private session is on, and asks again, once, when it ends', async () => {
     const { fake, off } = await openBar({ 'suggestions:next': () => null });
     await waitFor(() => expect(fake.inputsOf('suggestions:next')).toHaveLength(1));

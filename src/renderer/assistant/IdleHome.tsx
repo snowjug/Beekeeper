@@ -47,10 +47,16 @@ export function IdleHome() {
     (state) => state.settings?.memory.learn === true && state.settings.memory.suggestions === true,
   );
   const wasSwitchedOn = useRef(switchedOn);
+  // Goes up each time that learning or the suggestions are switched off: an offer that was asked for before is void, also when they are on again since.
+  const switchedOffs = useRef(0);
+  const card = useRef<HTMLDivElement>(null);
 
   // A card on the screen is taken away when learning or the suggestions are switched off: its offer is void then, and a click on it would keep nothing.
   useEffect(() => {
-    if (wasSwitchedOn.current && !switchedOn) setOffer(null);
+    if (wasSwitchedOn.current && !switchedOn) {
+      switchedOffs.current += 1;
+      setOffer(null);
+    }
     wasSwitchedOn.current = switchedOn;
   }, [switchedOn]);
 
@@ -61,11 +67,12 @@ export function IdleHome() {
       return undefined;
     }
     let present = true;
+    const offsBefore = switchedOffs.current;
     void (async () => {
       const found = await controller.suggestionOffer();
       if (!present || !found) return;
       if (!(await controller.suggestionShown(found.id)) || !present) return;
-      setOffer(found);
+      if (switchedOffs.current === offsBefore) setOffer(found);
     })();
     return () => {
       present = false;
@@ -74,6 +81,8 @@ export function IdleHome() {
 
   const answer = (said: SuggestionAnswer): void => {
     if (offer === null) return;
+    // A card that held the focus hands it to the input as it goes, or a keyboard user would be left at the top of the page.
+    if (card.current?.contains(document.activeElement)) useAssistantStore.getState().focusInput();
     setOffer(null);
     void controller.suggestionAnswer(offer.id, said);
   };
@@ -86,7 +95,7 @@ export function IdleHome() {
       {offer === null ? (
         <Suggestions />
       ) : (
-        <div className="px-4 pt-4 pb-3">
+        <div ref={card} className="px-4 pt-4 pb-3">
           <NoticedCard onAnswer={answer} />
         </div>
       )}

@@ -26,6 +26,11 @@ export const WeatherCueSchema = z
       .regex(/^[^\p{Cc}]*$/u)
       .optional(),
     focusDay: z.number().int().min(0).max(6),
+    /** The calendar day that was asked about, which a follow-up keeps also after midnight. */
+    focusDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .optional(),
   })
   .strict();
 

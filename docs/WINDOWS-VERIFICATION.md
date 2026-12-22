@@ -1011,7 +1011,8 @@ shown, and both the button and the bar going away end the conversation. Sound, a
 below.
 
 1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
-   shows the host that the sound would go to, or what is missing (no key, keep questions on this PC, a monthly limit).
+   shows the host that the sound would go to, or what is missing (no key; for a service in the cloud also keep questions
+   on this PC or a monthly limit).
 2. Turn the switch on. In the bar press the speaker button: the bar says `Live: talk any time. Your voice goes to <host>`,
    the glow and the microphone icon of the tray are on. Ask `what is the capital of France`: you hear the answer while its
    words appear. Write down the time from the end of your question to the first sound (the only latency number the docs
@@ -1024,13 +1025,18 @@ below.
 5. While one is on, try each of these, one by one: Esc; a click outside the bar; the hotkey of the bar; Win+L; sleep the
    PC; the emergency stop; starting a private session; typing a request; the microphone button; turning the switch off in
    Settings. Each ends the conversation and the tray's microphone icon goes out. After unlocking or waking, nothing listens.
-6. Enter a wrong key, then an unreachable address, and start: a notice says which (a refused key may read as
-   "could not be reached": write it down), with **Talk turn by turn**, which then starts the ordinary conversation.
-7. Set a monthly spending limit, or "Keep questions on this PC", and press the speaker button: a notice says why, and the
-   ordinary conversation starts instead.
-8. With the switch on, change the address of the chosen provider in Settings > AI to another host: the switch turns off.
+6. Enter a wrong key and start: a notice says why (a refused key may read as "could not be reached": write it down), with
+   **Talk turn by turn**, which then starts the ordinary conversation.
+7. With the switch on, change the address of the chosen model in Settings > AI to a host that does not exist: the live
+   switch turns off and the key is removed. Enter any key for the new address, turn **Live conversation** on again and
+   start: a notice says that it could not be reached, with **Talk turn by turn**.
+8. With a service in the cloud, set a monthly spending limit (and, on its own, **Keep questions on this PC**) and press
+   the speaker button: a notice says why, and the ordinary conversation starts instead. With a service on this PC, neither
+   stops it: the live conversation starts.
 9. Behind a proxy, write down whether it connects at all (it does not use the system proxy), and check the service's usage
    page: the audio is billed there and not counted by Beekeeper.
+10. Ask for a long answer and switch the output device (speakers to headset, or a Bluetooth headset off) while it plays:
+    the answer goes on, you can talk over it, and the conversation does not hear the answer as you.
 
 ### LV-03: A conversation that listens again after every answer
 
@@ -1168,7 +1174,8 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
 
 What is built: with **Keep the last conversation after a restart** (Settings > Privacy, off by default; it needs **Save conversation history**) the last few requests of the past 30 minutes are there again after a
 restart: given to the model of the next question or task, and followed up by "and tomorrow?" after the weather and by "undo" after a sorting or a renaming. Open questions, lists of files or copies and window
-arrangements are not kept. `npm run test:e2e` runs steps 2 and 3 in the app with a model of the test (`tests/e2e/context.spec.ts`).
+arrangements are not kept. `npm run test:e2e` runs step 3 in the app with a model of the test, and that the sealed file is written only with the switch on (`tests/e2e/context.spec.ts`); the weather and file
+follow-ups of the other steps need the real service and folders.
 
 1. With the switch off, ask `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: it is not taken for the weather of Paris.
 2. Turn the switch on. Ask `weather in Paris`, quit from the tray, start, and ask `and tomorrow?`: the weather of Paris tomorrow. `%APPDATA%\Beekeeper\context` holds `memory.key` and `memory.bin`; `memory.bin`
@@ -1933,7 +1940,7 @@ can be shown pictures. Nothing here can be run without Windows and the screen en
 
 1. Open a dialog that says something (for example Notepad with unsaved text, then close it, so that it asks whether to save) and ask `what does this dialog say`. The card shows **delegate** and then
    steps of the **Vision Bee** (use screen, and read window or look at screen); the question "Vision Bee: Let Beekeeper look at your screen for this task?" comes once; the answer quotes the dialog. No
-   pointer moves and nothing is typed.
+   pointer moves and nothing is typed. The planner is told to hand such a question to the bee, but the model decides: if it looks itself (no **delegate**), write down which model it was.
 2. Put a picture or a chart on the screen and ask `what does the chart on my screen show`: the answer is about what is drawn, not only the words.
 3. While the bee looks, move the mouse: the task is held and says that you took over, and goes on only when you press Resume.
 4. With **Let tasks use the screen** off, or with only a model that cannot be shown pictures, ask again: no Vision Bee is handed the part.

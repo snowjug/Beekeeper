@@ -214,7 +214,8 @@ architecture is built around "renderers cannot do anything the main process has 
 - **The kept conversation (LV-14, off by default) holds no words, is made anew from memory, and is brought back only when it says what came last.** With Settings > Privacy > Keep the last conversation after a
   restart, `userData\context` is a sealed document (the memory's cipher and writes) of history ids, times, command ids and, for the weather, the question, place and day. It is written whole from the turns in memory
   after every change of them, and erased (the key first, so that what stays cannot be opened; an empty document if it cannot be removed) by a private session, a clear, either switch, a write that fails and a
-  newest turn that may not be kept. At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
+  newest turn that may not be kept. An erase is first marked in a file of its own beside the folder (`context.erase`): while that mark is there, because neither way worked (another program holds the files), nothing is
+  brought back and it is erased again, at the end of the program and at the next start. At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
   come from the row, and a row that looks like it holds a secret gives no words. With the switch on those words go to the model of the next question or task, also a cloud one, as they did before the restart; the
   switch says so. A program that edits `history.json` can change the words of a kept row, which reach a model's context, as editing the standing instructions in `settings.json` already can. (`src/main/hive/extras/context`.)
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
@@ -420,12 +421,15 @@ architecture is built around "renderers cannot do anything the main process has 
   the voice of a real PC.
 - **Translating a selection in place sends its words, and nothing else.** Circle's **Translate here** (VI-01) sends the text
   that the offline OCR read in the selection (at most 60 pieces and 4,000 characters; never the picture) to the model of
-  Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The text is JSON data in a
-  user message beside a fixed instruction; no history, memory or standing instructions go with it. A piece that looks like a
-  password, a key or a card number (each piece alone, with the next one and all together, by Guardian's recognizers) is not
-  sent. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is taken from it, without
-  control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may ask and stop; main
-  checks the capture and the limits again. Nothing is stored and no text is logged.
+  Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The main process sends
+  nothing unless it can make every piece that the overlay passes out of one of its own readings of this capture, as the
+  overlay joins them (runs of words of a line, a run of four words or more going on with another, a word broken with a hyphen
+  put together). The text is JSON data in a user message beside a fixed instruction; no history, memory or standing
+  instructions go with it. A piece that looks like a password, a key or a card number is not sent: Guardian's recognizers look
+  at each piece alone, each with the next and all together, with a space and with a new line between, and at what stood beside
+  its label in the readings. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is
+  taken from it, without control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may
+  ask and stop; main checks the capture and the limits again. Nothing is stored and no text is logged.
 - **A conversation is explicit and short.** Only the speaker button of the bar begins a conversation, and the microphone is open
   only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
@@ -443,7 +447,8 @@ architecture is built around "renderers cannot do anything the main process has 
   conversation; it is given a fixed instruction and the voice, never the history, the memory or a task. The key goes in a header of
   the WebSocket and only to the address it was entered for; an address that moves to another host turns the switch off. The
   connection does not use the system proxy, and a refusal is not told apart from a network failure. While an answer plays, and
-  for 300 ms after it, silence is sent unless a detector on this PC, given what is played, says that a voice is over it. The
+  for 300 ms after it, silence is sent unless a detector on this PC, given what is played, says that a voice is over it; sound
+  that has stood still for more than 10 seconds (an output that stopped) no longer counts as playing. The
   checks are against fakes of the service, the microphone, the player and the detector: no real service, room or PC has run it
   (docs/WINDOWS-VERIFICATION.md, LV-02).
 - **Talking over an answer is a switch that is off.** Settings > Voice > Interrupt by talking, for a conversation and the natural

@@ -183,6 +183,8 @@ export class AssistantService {
   private generation = 0;
   /** Grows each time the user turns the saving of the history on or off: a request that began before that is not saved after it, whatever the switch says when it ends (off and on again is not the same choice). */
   private historyEpoch = 0;
+  /** Grows each time the keeping of the conversation is switched off (LV-14): a request that began before that is not kept after a restart, also when it is on again by the time it ends. */
+  private keepEpoch = 0;
   /** Controller of the run that is being executed (a new request aborts the previous one). */
   private abort: AbortController | null = null;
   /** The run whose command has not come back yet: what a stop of the user ends. */
@@ -282,6 +284,7 @@ export class AssistantService {
 
   /** The keeping of the conversation was switched off (LV-14): what was brought back goes, and nothing that is here is kept any more. */
   forgetRestored(): void {
+    this.keepEpoch += 1;
     this.turns = this.turns
       .filter((turn) => turn.restored !== true)
       .map((turn) => (turn.keep === true ? { ...turn, keep: false } : turn));
@@ -436,6 +439,7 @@ export class AssistantService {
     // What this request is part of is decided when it is made, before anything is waited for (the memory is asked first, and may take a while): what is forgotten after that is not part of it.
     const generation = this.generation;
     const historyEpoch = this.historyEpoch;
+    const keepEpoch = this.keepEpoch;
     // What is said to the memory is answered by it, before the commands, the history and the model are asked anything.
     const fromMemory = await this.answerFromMemory(text, now);
     if (fromMemory !== null) return fromMemory;
@@ -524,9 +528,10 @@ export class AssistantService {
     if (saved !== null && task !== undefined) {
       this.taskRows.started(task.id, { id: saved.id, generation, epoch: historyEpoch });
     }
-    // Kept for after a restart only when the switch was on when the request was made, and is on now.
+    // Kept for after a restart only when the switch was on when the request was made, is on now and was not switched off in between.
     const keep =
       saved !== null &&
+      keepEpoch === this.keepEpoch &&
       settings.privacy.keepConversation &&
       this.deps.getSettings().privacy.keepConversation;
     const turn: ConversationTurn = {

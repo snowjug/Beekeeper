@@ -84,29 +84,35 @@ function adapter() {
 
 type Edge = 'unchanged' | 'private' | 'private again' | 'off' | 'forget' | 'stop';
 
+const USE = { op: 'use', subject: 'studio', key: CODE.key, kind: CODE.kind } as const;
+
+/** Visual Studio Code is kept for the words "studio" (counted, then chosen), with the real command over the services of the program. */
+async function keptStudio() {
+  const w = world();
+  for (let n = 0; n < 3; n += 1) w.usage.appOpened(w.usage.begin(), CODE, 'studio');
+  await w.settle();
+  expect(await w.service.prefer(USE)).toEqual({ ok: true });
+
+  const { api, spawnDetached, disk } = adapter();
+  expect(await api.findApps('studio')).toHaveLength(2);
+  const launchApp = vi.fn(api.launchApp);
+  const services = createFakeServices([], {
+    system: createFakeSystem({ findApps: api.findApps, launchApp }),
+  });
+  services.usage = w.usage;
+  // The services as a command is given them in the program: the guard of read-only mode stands over them.
+  const watch = watchReadOnly(services, () => w.mode.readOnly);
+  const ask = () =>
+    openAppCommand.run({ query: 'studio' }, runContext({ services: watch.services }));
+  return { w, spawnDetached, disk, launchApp, watch, ask };
+}
+
 describe('open-app: what is kept for some words is kept still when the program is handed to Windows', () => {
   it.each<Edge>(['unchanged', 'private', 'private again', 'off', 'forget', 'stop'])(
     'starts the app once when nothing changed, and nothing when it was taken back meanwhile (%s)',
     async (edge) => {
-      const w = world();
-      for (let n = 0; n < 3; n += 1) w.usage.appOpened(w.usage.begin(), CODE, 'studio');
-      await w.settle();
-      const USE = { op: 'use', subject: 'studio', key: CODE.key, kind: CODE.kind } as const;
-      expect(await w.service.prefer(USE)).toEqual({ ok: true });
-
-      const { api, spawnDetached, disk } = adapter();
-      expect(await api.findApps('studio')).toHaveLength(2);
-      const launchApp = vi.fn(api.launchApp);
-      const services = createFakeServices([], {
-        system: createFakeSystem({ findApps: api.findApps, launchApp }),
-      });
-      services.usage = w.usage;
-      // The services as a command is given them in the program: the guard of read-only mode stands over them.
-      const watch = watchReadOnly(services, () => w.mode.readOnly);
-      const running = openAppCommand.run(
-        { query: 'studio' },
-        runContext({ services: watch.services }),
-      );
+      const { w, spawnDetached, disk, launchApp, watch, ask } = await keptStudio();
+      const running = ask();
       await flush();
       // The shortcut is being looked at: the app is kept for the words, and nothing is started yet.
       expect(spawnDetached).not.toHaveBeenCalled();
@@ -140,6 +146,33 @@ describe('open-app: what is kept for some words is kept still when the program i
       // Nothing is started, and the user is asked as they always were when nothing is kept.
       expect(result.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
       expect(watch.refused()).toBe(false);
+    },
+  );
+
+  it.each([
+    ['turned down', 'before', { ...USE, op: 'decline' }],
+    ['turned down', 'while', { ...USE, op: 'decline' }],
+    ['forgot', 'before', { op: 'forget', id: 'app:studio' }],
+  ] as const)(
+    'starts nothing that the user %s, for a request made %s the change was being written (c-sec 042130 F1)',
+    async (_what, when, change) => {
+      const { w, spawnDetached, disk, ask } = await keptStudio();
+      const writing = gate();
+      w.files.plan('memory.bin', { wait: writing.promise });
+      let running = when === 'before' ? ask() : null;
+      await flush();
+      const changed = w.service.prefer(change);
+      await flush();
+      running ??= ask();
+      await flush();
+      disk.open();
+
+      const result = await running;
+
+      expect(spawnDetached).not.toHaveBeenCalled();
+      expect(result.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
+      writing.open();
+      expect(await changed).toEqual({ ok: true });
     },
   );
 });

@@ -91,6 +91,11 @@ function teamRules(
           'When two or three parts do not depend on each other and only need something looked up, hand them over together with delegate_many, so that the bees work at the same time. A bee that changes something on this PC, or looks at the screen, always works alone.',
         ]
       : []),
+    ...(team.some((bee) => bee.id === 'vision')
+      ? [
+          'When the request only asks what is on the screen, or what a window, a dialog or a picture there says or shows, hand that to the Vision Bee. Look at the screen yourself only for steps that need the mouse or the keyboard.',
+        ]
+      : []),
     `The bees: ${team.map((bee) => `${bee.id} (${bee.name}): ${bee.purpose}`).join(' ')}`,
     ...(pages
       ? [

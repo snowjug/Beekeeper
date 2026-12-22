@@ -57,6 +57,42 @@ export function fakeMic(sampleRate = 16_000): FakeMic {
   return mic;
 }
 
+export interface FakeSource {
+  buffer: { duration: number } | null;
+  connect: () => void;
+  disconnect: () => void;
+  start: Mock<(when: number) => void>;
+  stop: Mock<() => void>;
+}
+
+/** An audio context whose clock moves, and whose state changes, only when a test does it. */
+export function fakeAudioContext() {
+  const sources: FakeSource[] = [];
+  const context = {
+    currentTime: 1,
+    state: 'running',
+    destination: {},
+    resume: vi.fn(() => Promise.resolve()),
+    close: vi.fn(() => Promise.resolve()),
+    createBuffer: (_channels: number, length: number, rate: number) => {
+      const data = new Float32Array(length);
+      return { duration: length / rate, getChannelData: () => data };
+    },
+    createBufferSource: () => {
+      const source: FakeSource = {
+        buffer: null,
+        connect: () => undefined,
+        disconnect: () => undefined,
+        start: vi.fn<(when: number) => void>(),
+        stop: vi.fn<() => void>(),
+      };
+      sources.push(source);
+      return source;
+    },
+  };
+  return { context, sources };
+}
+
 export interface Frames {
   /** How many animation frames wait to run. */
   readonly waiting: number;
