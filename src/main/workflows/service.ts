@@ -11,23 +11,31 @@
  *   and shown in the same native window, with the name that it will have; the page never receives the draft. Only a yes keeps it.
  * - THE MODE: `modeChanged()` closes the window that is open, takes back the approvals that wait, ends the run of a workflow that is under way when workflows are not allowed any more, and tells the manager
  *   and the store; the stop does the same (and takes back the approvals).
- * - A CHANGE THAT CANNOT BE TAKEN BACK (delete one workflow, delete all of them, repair the list, start it again): the page names what it saw (the id and the `revision` of its view), the words of the native
- *   window are made here from what the store holds now (`destructiveConfirmation`: the name of the workflow as data, the number of workflows or of records), and only a yes makes the change, which the store
- *   makes only if the revision is still its own when its turn comes. Nothing is asked when there is nothing to do or the list is not the one that the page saw; the page is told by the answer, and the list that
+ * - A CHANGE THAT CANNOT BE TAKEN BACK (delete one workflow, delete all of them, repair the list, start it again; and delete the history of the runs, start it again): the page names what it saw (the id
+ *   and the `revision` of its view, or the `stamp` of the history), the words of the native
+ *   window are made here from what the store holds now (`destructiveConfirmation`: the name of the workflow as data, the number of workflows, of records or of runs), and only a yes makes the change, which
+ *   the store makes only if the revision is still its own when its turn comes (the history, which has no revision, is compared with its stamp again when the window is answered). Nothing is asked when
+ *   there is nothing to do or the list is not the one that the page saw; the page is told by the answer, and the list that
  *   it asks for next is the new one. These are for the settings window, and are made with the switch off as well: what the user kept is theirs to delete.
  *
  * Every answer is of a closed list (`workflowPage.ts`) and none of them repeats a word that a workflow, a page or a failure wrote. A failure is logged by its kind and answers `unavailable`.
  */
 import { failureForLog } from '@shared/failure';
 import { resolveParams, type ParamValues, type Workflow } from '@shared/hive/workflow';
-import type {
-  WorkflowChangeAnswer,
-  WorkflowChangeRefusal,
-  WorkflowItem,
-  WorkflowRunAnswer,
-  WorkflowSaveTaskAnswer,
-  WorkflowsView,
+import {
+  HISTORY_PAGE_RUNS,
+  type HistoryPage,
+  type HistoryRunItem,
+  type HistoryTrouble,
+  type WorkflowChangeAnswer,
+  type WorkflowChangeRefusal,
+  type WorkflowItem,
+  type WorkflowRunAnswer,
+  type WorkflowSaveTaskAnswer,
+  type WorkflowsView,
 } from '@shared/hive/workflowPage';
+import type { ClearHistoryOutcome, HistoryView } from '@shared/hive/workflowHistory';
+import { reportOf, type Report } from '@shared/hive/workflowReport';
 import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
 import {
   isWorkflowId,
@@ -71,6 +79,12 @@ export interface WorkflowServiceDeps {
     redeem(token: unknown): ApprovedRun | null;
     withdraw(): void;
   };
+  /** The history of the runs: what the page shows of it, and the two changes that cannot be taken back. */
+  history: {
+    view(): HistoryView;
+    clear(): Promise<ClearHistoryOutcome>;
+    startFresh(): Promise<StartFreshOutcome>;
+  };
   manager: {
     startWorkflow(approved: ApprovedRun): WorkflowStartResult;
     recordOf(taskId: string): TaskRecord | null;
@@ -92,11 +106,38 @@ export interface WorkflowServiceDeps {
 
 const refused = (reason: WorkflowChangeRefusal): WorkflowChangeAnswer => ({ ok: false, reason });
 
+/**
+ * What the history was, as a text: its state, how many records of the file were left out, how many runs it holds and which is the newest. A run is only ever put at the head and a clear leaves none,
+ * so two looks that say the same are of the same history: the page sends back what it saw, and a history that is not that one is not cleared.
+ */
+function stampOf(history: HistoryView): string {
+  return `${history.state}|${history.dropped}|${history.runs.length}|${history.runs[0]?.id ?? ''}`;
+}
+
+/** The step that did not work most often, for each workflow that is in the list and has one (a step is `refused`, `denied` or `failed`), the one that did so in the most runs first. */
+function troubleOf(report: Report, names: ReadonlyMap<string, string>): HistoryTrouble[] {
+  const found: HistoryTrouble[] = [];
+  for (const workflow of report.workflows) {
+    const name = names.get(workflow.workflowId);
+    if (name === undefined) continue;
+    let worst: { step: number; notWorking: number } | null = null;
+    for (const [at, step] of workflow.steps.entries()) {
+      const notWorking = step.results.refused + step.results.denied + step.results.failed;
+      if (notWorking > (worst?.notWorking ?? 0)) worst = { step: at + 1, notWorking };
+    }
+    if (worst !== null) {
+      found.push({ id: workflow.workflowId, name, ...worst, runs: workflow.runs });
+    }
+  }
+  return found.sort((a, b) => b.notWorking - a.notWorking);
+}
+
 /** What the store says of a change that deletes, as the answer to the page: the four that made it are a yes, and the rest are said as they are (each of them is a reason that the page has words for). */
 function answerOf(
   outcome:
     | DeleteOutcome['outcome']
     | ClearOutcome['outcome']
+    | ClearHistoryOutcome['outcome']
     | RepairOutcome['outcome']
     | StartFreshOutcome['outcome'],
 ): WorkflowChangeAnswer {
@@ -119,14 +160,46 @@ export class WorkflowService {
     return this.deps.enabled() && !this.deps.isPrivate();
   }
 
-  /** Where the workflows stand and what is kept, for the page: summaries and the parameters of each, never a step. */
+  /** Where the workflows stand and what is kept, for the page: summaries and the parameters of each, never a step; and the history of the runs, with the name that each workflow has now. */
   view(): WorkflowsView {
     const base = this.deps.store.view();
     const workflows: WorkflowItem[] = base.workflows.map((summary) => ({
       ...summary,
       params: this.deps.store.get(summary.id)?.workflow.params ?? [],
     }));
-    return { ...base, workflows, confirming: this.deps.confirmer.busy };
+    const names = new Map(base.workflows.map((one) => [one.id, one.name]));
+    return {
+      ...base,
+      workflows,
+      history: this.historyPage(names),
+      confirming: this.deps.confirmer.busy,
+    };
+  }
+
+  /**
+   * What the page is told of the history: the newest runs (`HISTORY_PAGE_RUNS`), each with the name that its workflow has now or none (the workflow is not in the list), and for each workflow of the
+   * list the step that did not work most often. A record holds no text, so there is none here but the names of the workflows, which are the user's own and are shown as data.
+   */
+  private historyPage(names: ReadonlyMap<string, string>): HistoryPage {
+    const history = this.deps.history.view();
+    const runs = history.runs.slice(0, HISTORY_PAGE_RUNS).map((run): HistoryRunItem => ({
+      id: run.id,
+      name: names.get(run.workflowId) ?? null,
+      startedAt: run.startedAt,
+      durationMs: run.durationMs,
+      ending: run.ending,
+      stepsDone: run.steps.filter((step) => step.result === 'done').length,
+      stepCount: run.steps.length,
+    }));
+    return {
+      state: history.state,
+      enabled: history.enabled,
+      dropped: history.dropped,
+      total: history.runs.length,
+      runs,
+      trouble: troubleOf(reportOf(history.runs), names),
+      stamp: stampOf(history),
+    };
   }
 
   /**
@@ -305,6 +378,37 @@ export class WorkflowService {
   }
 
   /**
+   * Deletes the history of the runs that the page saw (`stamp`), when the user confirms it in a native window. Only the history: the workflows are not touched, and nothing is asked when there is no
+   * run to delete. A private session clears nothing (the history says so as well).
+   */
+  clearHistory(stamp: string, owner: ConfirmOwner): Promise<WorkflowChangeAnswer> {
+    return this.changeHistory(
+      stamp,
+      owner,
+      (history) => {
+        if (history.state !== 'ready') return 'unreadable';
+        return history.runs.length === 0
+          ? 'not-needed'
+          : destructiveConfirmation({ kind: 'clearHistory', count: history.runs.length });
+      },
+      async () => answerOf((await this.deps.history.clear()).outcome),
+    );
+  }
+
+  /** For a history whose file is damaged: puts it aside (never deletes it) and begins the history again, when the user confirms it in a native window. */
+  startFreshHistory(stamp: string, owner: ConfirmOwner): Promise<WorkflowChangeAnswer> {
+    return this.changeHistory(
+      stamp,
+      owner,
+      (history) =>
+        history.state === 'damaged'
+          ? destructiveConfirmation({ kind: 'startFreshHistory' })
+          : 'not-needed',
+      async () => answerOf((await this.deps.history.startFresh()).outcome),
+    );
+  }
+
+  /**
    * What the four changes that cannot be taken back have in common. Nothing is asked, and nothing is shown, in a private session, while a window of the workflows is open, for a list that is not the one
    * that the page saw, or when `prepare` says that there is nothing to do; otherwise the window opens with the words that `prepare` made from the list as it is now, and only a yes makes the change
    * (`make`), which the store makes only if the revision is still its own when its turn comes (a list that changed while the window was open is `changed`, and nothing is deleted). A no that is not
@@ -333,6 +437,45 @@ export class WorkflowService {
       return await make();
     } catch (error) {
       this.deps.logger.error('A change of the workflows could not be made', failureForLog(error));
+      return refused('unavailable');
+    }
+  }
+
+  /**
+   * What the two changes of the history have in common, in the steps of `change`. The history has no revision, so what the page saw is its `stamp` (`stampOf`): it is compared with the history as it is
+   * now before the window opens, and again when the user has answered, and the change is made in the same turn, so that a run that was recorded while the window was open is not deleted without having
+   * been shown. A run whose record is being written at the very moment of the answer is not seen by that comparison (the history queues its changes behind the write), and is deleted with the rest. The
+   * window opens with the words that `prepare` made from the history as it is now.
+   */
+  private async changeHistory(
+    stamp: string,
+    owner: ConfirmOwner,
+    prepare: (history: HistoryView) => ConfirmPage | WorkflowChangeRefusal,
+    make: () => Promise<WorkflowChangeAnswer>,
+  ): Promise<WorkflowChangeAnswer> {
+    try {
+      if (this.deps.isPrivate()) return refused('private');
+      if (this.deps.confirmer.busy) return refused('busy');
+      const history = this.deps.history.view();
+      if (stampOf(history) !== stamp) return refused('changed');
+      const page = prepare(history);
+      if (typeof page === 'string') return refused(page);
+
+      const generation = this.deps.store.generation;
+      const answer = await this.deps.confirmer.ask([page], owner);
+      if (answer === 'busy') return refused('busy');
+      const same =
+        !this.deps.isPrivate() &&
+        this.deps.store.generation === generation &&
+        stampOf(this.deps.history.view()) === stamp;
+      if (answer === 'no') return refused(same ? 'declined' : 'changed');
+      if (!same) return refused('changed');
+      return await make();
+    } catch (error) {
+      this.deps.logger.error(
+        'A change of the history of the runs could not be made',
+        failureForLog(error),
+      );
       return refused('unavailable');
     }
   }

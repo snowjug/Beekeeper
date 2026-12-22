@@ -334,6 +334,34 @@ describe('the windows that ask before a change that cannot be taken back', () =>
         'never deleted, and the list begins empty.',
       ],
     ],
+    [
+      { kind: 'clearHistory', count: 1 } as const,
+      'Delete the history of the runs?',
+      'Delete history',
+      [
+        '1 run will be deleted from this PC, and this cannot be undone.',
+        'Your workflows are not deleted.',
+      ],
+    ],
+    [
+      { kind: 'clearHistory', count: 5 } as const,
+      'Delete the history of the runs?',
+      'Delete history',
+      [
+        '5 runs will be deleted from this PC, and this cannot be undone.',
+        'Your workflows are not deleted.',
+      ],
+    ],
+    [
+      { kind: 'startFreshHistory' } as const,
+      'Start the history of the runs again?',
+      'Start again',
+      [
+        'The file of the history cannot be read. It is put aside, never',
+        'deleted, and the history begins empty. Your workflows are not',
+        'touched.',
+      ],
+    ],
   ])('say what each does, in fixed words (%j)', (change, message, ok, lines) => {
     const page = destructiveConfirmation(change);
     expect(page).toMatchObject({ message, ok });
