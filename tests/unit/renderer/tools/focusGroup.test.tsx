@@ -354,6 +354,24 @@ describe('Settings > Tools > Focus, while focus is on', () => {
     }
   });
 
+  it('looks at the clock again when the end that it is told moves, as when the clock of the PC is set back', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      vi.setSystemTime(new Date(2026, 10, 10, 15, 0, 0));
+      const endsAt = Date.now() + 30 * MINUTE;
+      const { h } = await mount({
+        handlers: { 'focus:status': () => ({ active: true, endsAt, keeping: 'none' }) },
+      });
+      expect(await screen.findByText(/30 minutes left/)).toBeInTheDocument();
+      vi.setSystemTime(new Date(2026, 10, 10, 14, 0, 0));
+      h.emit('focus:changed', { active: true, endsAt: Date.now() + 30 * MINUTE, keeping: 'none' });
+      expect(screen.getByText(/30 minutes left/)).toBeInTheDocument();
+      h.stop();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it.each([
     ['windows-off', /Arranging windows is off, so no program is kept minimized/],
     ['stopped', /Keeping windows out of the way was stopped/],

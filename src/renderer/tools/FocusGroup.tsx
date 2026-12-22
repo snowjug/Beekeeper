@@ -77,7 +77,7 @@ function FocusIsOn({
   onEnded: (view: FocusView) => void;
 }) {
   const controller = useController();
-  const now = useNow(MINUTE, view?.active === true);
+  const now = useNow(MINUTE, view?.active === true, view?.active === true ? view.endsAt : 0);
   if (view === null || !view.active) return null;
   const until = new Date(view.endsAt).toLocaleTimeString([], {
     hour: 'numeric',
