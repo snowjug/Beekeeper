@@ -30,6 +30,7 @@ import {
   sensitivePieces,
   spaced,
   wordsByLine,
+  wordsLeftOut,
 } from './translation';
 
 /** The slice of Electron's NativeImage the service needs (fakes implement it in unit tests). */
@@ -209,7 +210,11 @@ export class CircleService {
       this.deps.logger.warn('A translation was asked of text that Circle to Search did not read');
       return { ok: false, message: 'That text was not read from this selection: select it again.' };
     }
-    const held = sensitivePieces(texts, [...this.secrets, ...secretsOfPieces(texts)]);
+    const held = sensitivePieces(
+      texts,
+      [...this.secrets, ...secretsOfPieces(texts)],
+      wordsLeftOut(this.readings),
+    );
     const sent = texts.filter((_, index) => !held.has(index));
     if (sent.length === 0) {
       return {

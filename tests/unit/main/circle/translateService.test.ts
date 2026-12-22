@@ -739,6 +739,28 @@ describe('CircleService.translate, only what the main process read', () => {
     expect(asked.mock.calls[0]?.[0]).toEqual(['Open']);
   });
 
+  it.each([
+    // A hyphen 8 px before the end is read with it, one far from both halves is a piece that the overlay leaves out.
+    ['read with the end (c-cor 234515 F1)', 'Password: a-b', [118, 'b'], '- b'],
+    ['left out of the pieces (c-cor 234515 F2)', 'Password: a-b', [250, 'b'], 'b'],
+  ] as const)(
+    'holds back a short value whose hyphen is %s',
+    async (_how, labelled, end, endPiece) => {
+      let shown = page(textAt(10, 100, labelled));
+      const { service, asked } = circle({ reading: () => shown });
+      await service.recognize('session-translate', SCREEN);
+      shown = page(lineAt(300, [10, 'a'], [100, '-'], [...end], [600, 'Open']));
+      const read = await service.recognize('session-translate', SCREEN);
+      const pieces = segmentsOf(read.lines).map((segment) => segment.text);
+      expect(pieces).toEqual(['a', endPiece, 'Open']);
+      await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
+        ok: true,
+        held: 2,
+      });
+      expect(asked.mock.calls[0]?.[0]).toEqual(['Open']);
+    },
+  );
+
   it('looks at a piece as one line, so that a line break does not part a label from its value', async () => {
     const { service, asked } = await circleThatRead(
       rows('this is the password:', 'Remember me', 'Winter2024!'),
