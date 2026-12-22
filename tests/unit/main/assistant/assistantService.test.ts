@@ -1571,18 +1571,29 @@ describe('a request for the Queen', () => {
     // What was said in a private session must not become a task after it.
     ['the conversation was forgotten', ({ service }) => service.forgetConversation()],
     ['tasks were switched off', (_built, port) => (port.takes = () => false)],
+    // c-sec 221848 F1.
+    [
+      'the request was deleted from the history',
+      ({ service }) => service.forgetHistory(['history-1']),
+    ],
+    ['an AI setting was changed, also back again', ({ service }) => service.withdrawTaskOffers()],
   ])('starts no task on a late yes once %s', async (_what, then) => {
     const { port, start } = queen();
-    const built = setup({ queen: port });
-    await built.service.submit(
+    const confirmations = createConfirmationService({ logger: createFakeLogger() });
+    const built = setup({
+      queen: port,
+      confirm: { request: (asked) => confirmations.request(asked) },
+    });
+    const offered = await built.service.submit(
       'look through my documents for the payslip and send it to sam',
       'text',
     );
+    const [question] = offered.cards;
+    if (question?.kind !== 'confirm') throw new Error('no question');
     then(built, port);
-    const question = built.questions()[0];
-    await question?.run(new AbortController().signal);
+    const outcome = await confirmations.confirm(question.confirmId);
     expect(start).not.toHaveBeenCalled();
-    expect(question?.outcome?.()).toMatchObject({ title: 'No task was started' });
+    expect(outcome).toMatchObject({ status: 'executed', card: { title: 'No task was started' } });
   });
 
   // c-adv 213518 F2: a long request is read at once, however its words repeat.
