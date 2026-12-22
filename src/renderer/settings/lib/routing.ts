@@ -82,6 +82,7 @@ export function aiGroupsShown(
     | 'agentTeamEnabled'
     | 'agentReadPages'
     | 'agentDeveloper'
+    | 'agentPlugins'
     | 'developerFolder'
     | 'agentMode'
     | 'guardianReview'
@@ -107,6 +108,7 @@ export function aiGroupsShown(
       ai.agentTeamEnabled ||
       ai.agentReadPages ||
       ai.agentDeveloper ||
+      ai.agentPlugins ||
       ai.developerFolder !== '' ||
       ai.agentMode !== 'deliberate' ||
       ai.guardianReview !== 'off',

@@ -42,6 +42,7 @@ function pc(
     listed('3', 'cmd.exe', { x: 300, y: 300, width: 600, height: 400 }),
   ];
   for (const window of windows) placer.add(window.id, window.bounds);
+  placer.titleSource = (id) => windows.find((window) => window.id === id) ?? null;
   let document: WorkspacesFile = emptyWorkspaces();
   let readable = true;
   const hive = createHiveTools({

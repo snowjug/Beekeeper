@@ -120,7 +120,8 @@ export function documentChoicesCard(
 ): StatusCard {
   const actions: CardAction[] = documents.map((document, index) => ({
     type: 'command',
-    label: `${index + 1}. ${shownText(document.name, 50)} in ${shownText(document.where, 40)}`,
+    // The whole names, on as many lines as they take: names that differ only at their ends are told apart by them.
+    label: `${index + 1}. ${shownText(document.name, 255)} in ${shownText(document.where, 255)}`,
     text: `summarize ${index + 1}`,
   }));
   return statusCard(ctx, {
@@ -128,8 +129,8 @@ export function documentChoicesCard(
     icon: 'search',
     title: 'Which one should I summarize?',
     detail: more
-      ? 'Press one, or say its number. There are more: say more of the name, or the folder.'
-      : 'Press one, or say its number.',
+      ? 'Press one, or say “summarize 1”. There are more: say more of the name, or the folder.'
+      : 'Press one, or say “summarize 1”.',
     actions,
   });
 }
@@ -138,7 +139,7 @@ export function documentChoicesCard(
 export function cloudQuestion(prepared: PreparedSummary): { title: string; detail: string } {
   const amount = `${prepared.chars.toLocaleString('en-US')} characters${prepared.cut ? ' (the first part)' : ''}`;
   return {
-    title: `Send “${shownText(prepared.name, 60)}” to a model in the cloud?`,
+    title: `Send “${shownText(prepared.name, 255)}” to a model in the cloud?`,
     detail:
       `${shownText(prepared.model.label, 60)} would be given ${amount} of it, from ${shownText(prepared.where, 60)}, with the passwords, card numbers, keys and ID numbers ` +
       'that I can tell hidden. It is given no tools, and nothing else is sent.',

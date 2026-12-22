@@ -4,6 +4,7 @@ import { AGENT_MODE_LABELS, AGENT_MODES } from '@shared/hive/settings';
 import { useSetter, useView } from '../../context';
 import { hasToolModel, minuteOptions, stepOptions, wholeNumber } from '../../lib/agent';
 import { InlineNotice } from '../../ui/InlineNotice';
+import { PluginRows } from './PluginRows';
 import { ProjectFolderRows } from './ProjectFolderRows';
 
 /** Whether Beekeeper plans a request with several steps, and how much one task may take. */
@@ -61,6 +62,7 @@ export function AgentCard() {
         />
       ) : null}
       <ProjectFolderRows />
+      <PluginRows />
       {ai.agentEnabled || ai.agentTeamEnabled || ai.agentMode !== 'deliberate' ? (
         <SettingRow
           label="Thinking"

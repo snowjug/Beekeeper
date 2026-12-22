@@ -3,6 +3,7 @@
  * Windows PowerShell 5.1) reading a window of our own, the throw-away form, through the real UI Automation of Windows. What it
  * must tell is checked, and what it must never tell is checked strictly. Switched on by `npm run verify:windows`.
  */
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,11 +15,41 @@ import { UiReadError, createWindowReader } from '@main/hive/ui/reader';
 import { createSystemApi } from '@main/system';
 import { lazy } from './support/lazy';
 import { observe } from './support/observe';
+import { WINDOWS_POWERSHELL, WINDOWS_POWERSHELL_FLAGS } from './support/powershell';
 import { createRealProbe, visibleWindows } from './support/probe';
 import { problemsOfSecretBox } from './support/redaction';
 import { FIXTURE, startThrowawayWindow, type ThrowawayWindow } from './support/throwawayWindow';
 
 const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
+
+describe.skipIf(!enabled)('the providers of the classic controls of Windows', () => {
+  // The statements of `ui-tree.ps1` by themselves, so that the run says what Windows answers when they cannot be done: the script reads on without them.
+  const registration = [
+    "$ErrorActionPreference = 'Stop'",
+    'try {',
+    '  Add-Type -AssemblyName UIAutomationClient',
+    '  Add-Type -AssemblyName UIAutomationTypes',
+    '  Add-Type -AssemblyName UIAutomationClientsideProviders',
+    '  [System.Windows.Automation.ClientSettings]::RegisterClientSideProviders([UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)',
+    "  'registered'",
+    '} catch {',
+    '  $_.Exception.ToString()',
+    '}',
+  ].join('\n');
+
+  it('[VI-10] can be registered, without which a classic box is read as a pane', () => {
+    const run = spawnSync(
+      WINDOWS_POWERSHELL,
+      [
+        ...WINDOWS_POWERSHELL_FLAGS,
+        '-EncodedCommand',
+        Buffer.from(registration, 'utf16le').toString('base64'),
+      ],
+      { encoding: 'utf8', timeout: 60_000 },
+    );
+    expect(run.stdout.trim(), `${run.stdout}\n${run.stderr}`).toBe('registered');
+  });
+});
 
 function recordingLogger(): { logger: Logger; text: () => string } {
   const lines: string[] = [];

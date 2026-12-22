@@ -27,6 +27,7 @@ import { historyEventSchemas, historyInvokeSchemas } from './areas/history.contr
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { liveEventSchemas, liveInvokeSchemas } from './areas/live.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
+import { pluginsInvokeSchemas } from './areas/plugins.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
 import { suggestionsInvokeSchemas } from './areas/suggestions.contract';
@@ -134,6 +135,7 @@ export const invokeSchemas = {
   ...focusInvokeSchemas,
   ...doctorInvokeSchemas,
   ...developerInvokeSchemas,
+  ...pluginsInvokeSchemas,
   ...liveInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {

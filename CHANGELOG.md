@@ -8,6 +8,8 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Plug-ins of agent tools (AG-17).** A `plugin.json` in the plug-ins folder adds tools that ask a website for an answer (see [docs/PLUGINS.md](docs/PLUGINS.md)). Off until **Let tasks use plug-ins** in Settings > AI;
+  each plug-in is approved there in a window of Windows that shows all of it, and every request is asked about with its whole address. No program of a plug-in runs. Unit-tested with fakes, never run on Windows.
 - **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, a live conversation ends,
   a window that was given the microphone is closed (and made again without it) whatever its page does, and the audit log records the change. Never run on Windows.
 - **Translate a selection in place (VI-01).** In the results of Circle to Search, **Translate here** translates the English text that the offline reading found, with your language model (Settings > AI; the results say which, and
@@ -813,7 +815,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A program you set to Never touch is left alone by what a task had already begun.** A task's focus mode went on minimizing a program, and a task's arrangement went on to it, when you set it to Never touch after you had allowed
   the task. Both now look at your rules for apps again at every window, right before changing it, and the card says which program it left alone. Your own commands are not held to these rules, as before. Never run on Windows.
 - **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
-  a task that reads a window got every box as a plain pane named by its text, a password box's included. The helper loads them now, and takes an edit box that it cannot tell from one for a secret. Found by the tests on
+  a task that reads a window got every box as a plain pane named by its text, a password box's included. The helper registers them now where Windows can, and takes an edit box that it cannot tell from one for a secret. Found by the tests on
   real Windows.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.

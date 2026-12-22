@@ -738,6 +738,26 @@ describe('a task that sorts and renames files, through the Queen, the gate and t
     expect(steps.at(-1)?.detail).toContain('its folder could not be made');
   });
 
+  it('fails the step of a sorting when a folder turned hidden after the plan, and says why in it', async () => {
+    const built = queenWith({ fileChanges: true }, [
+      [call('plan_organize_files', SORT, 'a'), done],
+      [call('apply_file_plan', { planId: 'p1' }, 'b'), done],
+      [text('Some of it did not work.'), done],
+    ]);
+    built.ops.folder(`${DOWNLOADS}\\Documents`);
+    built.ops.onCall = (call, path) => {
+      // Hidden once the files are about to be moved: the destination of a file is looked at then, after the plan and the question.
+      if (call === 'facts' && path === `${DOWNLOADS}\\Documents\\report.pdf`) {
+        built.ops.hiddenFolders.add(built.ops.key(`${DOWNLOADS}\\Documents`));
+      }
+    };
+    built.queen.port.start('sort my downloads');
+    await built.queen.manager.idle();
+    const steps = built.queen.manager.list()[0]?.steps ?? [];
+    expect(steps.at(-1)).toMatchObject({ state: 'failed' });
+    expect(steps.at(-1)?.detail).toContain('cannot take files now');
+  });
+
   it('keeps in the step what to do about a file that a change of letters left under the name it waited under', async () => {
     const built = queenWith({ fileChanges: true }, [
       [

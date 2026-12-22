@@ -64,13 +64,12 @@ const PROJECT_MARKS: ReadonlySet<string> = new Set([
   'cmakelists.txt',
   'makefile',
 ]);
-const PROGRAM_FILES = /\.(?:dll|sln|csproj|vbproj|vcxproj|psd1|psm1)$/;
+const PROJECT_FILES = /\.(?:sln|csproj|vbproj|vcxproj)$/;
+const LIBRARIES = /\.(?:dll|psd1|psm1)$/;
 const EXECUTABLE = /\.exe$/;
 const INSTALLER = /\.(?:exe|msi|msix|appx)$/;
-/** The folders that sorting makes, which hold what was downloaded, installers among it, and are no program's: "Installers" and a month. */
+/** The folders that sorting makes, which hold what was downloaded, installers among it: "Installers" and a month. */
 const SORTED_INTO = /^(?:installers|\d{4}-\d{2})$/i;
-/** The marks of version control, which are folders: sorting moves no folder, so one of these in a folder that sorting makes is a project's own. */
-const REPOSITORY_MARKS: ReadonlySet<string> = new Set(['.git', '.svn', '.hg']);
 /** Folders that are left for their name: what programs and games keep, and what PowerShell loads. */
 const USED_IN_PLACE: ReadonlySet<string> = new Set([
   'node_modules',
@@ -100,15 +99,17 @@ const LEFT: Partial<Record<SkipReason, LeftAlone>> = {
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
- * Whether a folder is a program's or a project's, by the names in it (in lower case): it has a mark of a project, a library or a project file, or a program (`.exe`) next to other things,
- * which a program that needs no library has too. A folder of installers only is neither, and a folder that sorting makes holds whatever was downloaded, a library or a project file among it:
- * only a repository is a project there.
+ * Whether a folder is a program's or a project's, by the names in it (in lower case): it has a mark of a project, a project file or a library, or a program (`.exe`) next to other things,
+ * which a program that needs no library has too. A folder of installers only is neither. A folder that sorting makes holds whatever was downloaded, so a lone library or program is a download
+ * there; but a folder with its name may be the user's own, so a project there is a project still, and so is a program beside its libraries.
  */
 const usedInPlace = (names: ReadonlySet<string>, folder: string): boolean => {
   const list = [...names];
-  if (SORTED_INTO.test(folder)) return list.some((name) => REPOSITORY_MARKS.has(name));
-  if (list.some((name) => PROJECT_MARKS.has(name) || PROGRAM_FILES.test(name))) return true;
-  return list.some((name) => EXECUTABLE.test(name)) && list.some((name) => !INSTALLER.test(name));
+  if (list.some((name) => PROJECT_MARKS.has(name) || PROJECT_FILES.test(name))) return true;
+  const program = list.some((name) => EXECUTABLE.test(name));
+  const library = list.some((name) => LIBRARIES.test(name));
+  if (SORTED_INTO.test(folder)) return program && library;
+  return library || (program && list.some((name) => !INSTALLER.test(name)));
 };
 
 /** Whether a folder holds the pictures and scripts of a web page that was saved next to it ("page_files" by "page.htm"). */
@@ -165,6 +166,19 @@ export async function scanForCopies(
     return true;
   };
 
+  /** Whether a folder between the searched one and this one was hidden, or given up to the cloud, since this one was found: nothing under it is listed then. */
+  const unseenAbove = async (folder: string): Promise<LeftAlone | null> => {
+    let path = root;
+    for (const part of win32.relative(root, win32.dirname(folder)).split('\\')) {
+      if (part === '') continue;
+      path = win32.join(path, part);
+      const facts = await env.ops.facts(path);
+      if (facts?.placeholder === true) return 'placeholder';
+      if (facts?.hidden === true) return 'hidden';
+    }
+    return null;
+  };
+
   // The folders are looked through level by level: a folder that is found goes to the end of the line.
   const folders = [{ path: root, depth: 0 }];
   for (const { path, depth } of folders) {
@@ -187,6 +201,7 @@ export async function scanForCopies(
       count('placeholder');
       continue;
     }
+    let listed = path;
     if (depth > 0) {
       // One that is no plain folder any more (a link put in its place since it was checked) is not listed: that would list where it leads.
       if (here?.kind !== 'folder') {
@@ -194,12 +209,19 @@ export async function scanForCopies(
         complete = false;
         continue;
       }
-      if (here.hidden) {
-        count('hidden');
+      const unseen = here.hidden ? 'hidden' : await unseenAbove(path);
+      if (unseen !== null) {
+        count(unseen);
         continue;
       }
+    } else if (here?.kind !== 'folder') {
+      // The folder that was asked for may be a link (a folder of the user that was moved). What is listed then is the folder that it was checked to lead to, never through the link, which
+      // may have been turned since; and only while it still leads there.
+      const real = here === null ? null : await env.ops.realpath(path);
+      if (real === null || !samePath(real, rootReal)) return 'unreadable';
+      listed = rootReal;
     }
-    const names = await env.ops.names(path);
+    const names = await env.ops.names(listed);
     if (names === null) {
       if (depth === 0) return 'unreadable';
       count('unreadable');

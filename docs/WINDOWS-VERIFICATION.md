@@ -1541,17 +1541,17 @@ Beekeeper opens, and only Windows shows how it looks, how large it is and what i
 3. Press Enter: nothing is kept (Settings > Workflows lists none). Do it again and press Esc: nothing is kept. Again, and close the window by its box: nothing is kept. In all three the card says nothing.
 4. Again, and press **Save workflow**: the card says that it was kept (and has no button any more), and Settings > Workflows lists it, with its name, `2 steps`, `kept from a task` and how long ago. Ask for the
    same task again and keep it: the card says that it was kept, and the list still has one workflow, not two.
-5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then read what is on my screen`: a step that works the screen is not one): the window says that `1 step of the task cannot be in a
+5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then list my notes`: listing the notes is not one of the tools of a workflow): the window says that `1 step of the task cannot be in a
 workflow, and was left out.`
-6. Turn the switch off while the window is open (from the Settings window, which the window of Windows blocks: use `stop` by voice, or the tray, instead, and write down which of them closes it): the window closes by itself
-   and nothing is kept.
+6. Leave the Settings window open on Workflows and press **Keep as a workflow** on the card of a task that is not kept yet: the window of Windows belongs to the bar, so Settings can still be used. Turn **Keep tasks as workflows, and run them** off there:
+   the window closes by itself and nothing is kept. Turn it on again, open the window once more and say `stop`: it closes and nothing is kept.
 
 ### LE-03: Running a workflow, and what a long one looks like
 
 1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
    that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
-2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. If Guardian asks for a step (a volume change under **ask for risky steps**), the question
-   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
+2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. With Guardian at **Ask for risky steps** (Settings > Guardian) no further question is
+   asked for the volume, which is a low risk; set **Ask every time** and run it again: Guardian asks before each step that changes something, with its usual question. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
    the bar comes up with the task, **Pause** and **Cancel**, does not listen, and stays when you click elsewhere; Esc still closes it and stops the run.
 3. While the window is open, ask the bar for another task, and press **Keep as a workflow** on a card: the bar says that a window is open already, and no second window opens. Say `stop`: the window closes by itself and
    nothing runs.
@@ -1897,6 +1897,19 @@ checks on the real file system that a junction, a hidden file and a file with tw
 6. Ask again, and while the permission question waits, switch **Let tasks read a project folder** off (or **Remove folder**): the step is refused and nothing of the project is shown. Press **Remove
    folder**, close Beekeeper and start it again: the folder is gone.
 7. Ask about a large project (tens of thousands of files): the search answers within a few seconds and says that there is more, and Esc stops it.
+
+### AG-17: Plug-ins of agent tools
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Unit tests cover the manifest, the pins, the question and the request with fakes; the window of Windows and the
+request on the internet are what only a person sees.
+
+1. **Let tasks use plug-ins** is off. Switch it on: a **Plug-ins folder** row appears. Press **Open folder**: File Explorer opens it. Make a folder `weather` in it with the `plugin.json` of
+   [docs/PLUGINS.md](PLUGINS.md), its host changed to a real public API that you may ask (`api.open-meteo.com` with a fixed address is enough), and press **Look again**: it says "Not approved yet".
+2. Press **Approve…**: a window of Windows opens over Settings with the whole manifest, page after page, each line of the file marked with `|`; Cancel is the default button and Esc cancels. Cancel: nothing changes.
+   Press **Approve…** again and go on to **Approve**: it says "Approved".
+3. Ask the bar `use the weather plug-in for London`: the question shows the whole address; say no once (nothing is sent), then yes: the answer is shown, and the card says it came from the site.
+4. Change one letter of the description in `plugin.json`, press **Look again**: "Changed since you approved it"; asking again says that there is no such tool. Approve it again.
+5. Ask again, and while the question waits press **Remove approval**: the request is not sent. Switch **Let tasks use plug-ins** off: a task has no plug-in tool.
 
 ## HiveDoctor
 
