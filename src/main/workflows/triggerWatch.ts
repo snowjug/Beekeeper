@@ -12,6 +12,9 @@ export const WINDOW_LOOK_MS = 3_000;
 /** How long after the last change of a folder it is looked at, so that a file that is being written or renamed is looked at once. */
 export const FOLDER_SETTLE_MS = 2_000;
 export const TRIGGER_QUIET_MS = 10 * 60 * 1000;
+/** A folder that could not be watched is tried again after this long, then twice as long each time, up to the most. */
+export const FOLDER_RETRY_MS = 5_000;
+export const FOLDER_RETRY_MOST_MS = 5 * 60 * 1000;
 /** The ids of windows that are remembered: more than any desktop has open, the oldest dropped first. */
 const MAX_SEEN_WINDOWS = 4_096;
 
@@ -50,9 +53,15 @@ interface Folder {
 export class TriggerWatch {
   private triggers: ReadonlyArray<readonly [string, Trigger]> = [];
   private readonly folders = new Map<string, Folder>();
+  /** The folders that are to be watched, the wait for the next try of those that are not, and how long the one after that is. */
+  private wantedFolders: ReadonlySet<string> = new Set();
+  private retry: unknown = null;
+  private retryMs = FOLDER_RETRY_MS;
   private look: unknown = null;
   private looking = false;
   private seen: Set<string> | null = null;
+  /** The programs whose windows out of sight were listed at the last look: what appears of another program then is not new. */
+  private listed: ReadonlySet<string> = new Set();
   /** When the trigger of each workflow was last told. */
   private readonly told = new Map<string, number>();
 
@@ -80,28 +89,58 @@ export class TriggerWatch {
   }
 
   private watchFolders(wanted: ReadonlySet<string>): void {
+    this.wantedFolders = wanted;
     for (const [path, folder] of this.folders) {
       if (!wanted.has(path)) this.closeFolder(path, folder);
     }
-    for (const path of wanted) {
-      if (this.folders.has(path)) continue;
-      const folder: Folder = { close: () => undefined, known: null, settle: null };
-      try {
-        folder.close = this.deps.watchFolder(
-          path,
-          () => this.changed(path, folder),
-          () => this.closeFolder(path, folder),
-        );
-      } catch (error) {
-        this.deps.logger.warn('A folder of a trigger could not be watched', failureForLog(error));
-        continue;
-      }
-      this.folders.set(path, folder);
-      void this.listOf(path).then((files) => {
-        // A look that a change asked for may have been done first, and it is the newer.
-        if (files !== null && folder.known === null) folder.known = new Set(files);
-      });
+    this.watchMissing();
+  }
+
+  /** Watches the wanted folders that are not watched, and arranges another try of those that cannot be. */
+  private watchMissing(): void {
+    for (const path of this.wantedFolders) {
+      if (!this.folders.has(path)) this.watchOne(path);
     }
+    this.tryLater();
+  }
+
+  private watchOne(path: string): void {
+    const folder: Folder = { close: () => undefined, known: null, settle: null };
+    try {
+      folder.close = this.deps.watchFolder(
+        path,
+        () => this.changed(path, folder),
+        () => {
+          this.closeFolder(path, folder);
+          this.tryLater();
+        },
+      );
+    } catch (error) {
+      this.deps.logger.warn('A folder of a trigger could not be watched', failureForLog(error));
+      return;
+    }
+    this.folders.set(path, folder);
+    void this.listOf(path).then((files) => {
+      // A look that a change asked for may have been done first, and it is the newer.
+      if (files !== null && folder.known === null) folder.known = new Set(files);
+    });
+  }
+
+  /** While a wanted folder is not watched, it is tried again after a while; once all are, nothing waits. */
+  private tryLater(): void {
+    const missing = [...this.wantedFolders].some((path) => !this.folders.has(path));
+    if (!missing) {
+      if (this.retry !== null) this.deps.clearTimer(this.retry);
+      this.retry = null;
+      this.retryMs = FOLDER_RETRY_MS;
+      return;
+    }
+    if (this.retry !== null) return;
+    this.retry = this.deps.setTimer(() => {
+      this.retry = null;
+      this.watchMissing();
+    }, this.retryMs);
+    this.retryMs = Math.min(this.retryMs * 2, FOLDER_RETRY_MOST_MS);
   }
 
   private closeFolder(path: string, folder: Folder): void {
@@ -144,13 +183,16 @@ export class TriggerWatch {
     if (this.look !== null) this.deps.clearTimer(this.look);
     this.look = null;
     this.seen = null;
+    this.listed = new Set();
   }
 
   private async lookAtWindows(): Promise<void> {
     this.looking = true;
     let windows: readonly SeenWindow[] | null = null;
+    // Kept apart from the triggers, which may change while the windows are listed: a program that is asked for later has its windows listed at the next look.
+    const asked = this.programs();
     try {
-      windows = await this.deps.windows(this.programs());
+      windows = await this.deps.windows(asked);
     } catch (error) {
       this.deps.logger.warn(
         'The windows could not be looked at for a trigger',
@@ -160,27 +202,35 @@ export class TriggerWatch {
     this.looking = false;
     const wanted = this.programs();
     if (wanted.size === 0) return;
-    if (windows !== null) this.note(windows, wanted);
+    if (windows !== null) this.note(windows, wanted, asked);
     this.look = this.deps.setTimer(() => {
       this.look = null;
       void this.lookAtWindows();
     }, WINDOW_LOOK_MS);
   }
 
-  private note(windows: readonly SeenWindow[], wanted: ReadonlySet<string>): void {
+  private note(
+    windows: readonly SeenWindow[],
+    wanted: ReadonlySet<string>,
+    asked: ReadonlySet<string>,
+  ): void {
     const first = this.seen === null;
     const seen = this.seen ?? new Set<string>();
     const opened = new Set<string>();
     for (const window of windows) {
       if (seen.has(window.id)) continue;
       seen.add(window.id);
-      if (!first && window.app !== null && wanted.has(window.app)) opened.add(window.app);
+      // What was out of sight of a program that was not asked for before is only seen now.
+      if (!first && window.app !== null && wanted.has(window.app) && this.listed.has(window.app)) {
+        opened.add(window.app);
+      }
     }
     for (const oldest of seen) {
       if (seen.size <= MAX_SEEN_WINDOWS) break;
       seen.delete(oldest);
     }
     this.seen = seen;
+    this.listed = asked;
     if (opened.size > 0) {
       this.tell((trigger) => trigger.kind === 'program' && opened.has(trigger.program));
     }
