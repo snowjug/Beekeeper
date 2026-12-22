@@ -44,7 +44,7 @@ export function ConversationGroup({
   }, [confirming]);
 
   return (
-    <li className="mb-1">
+    <li className="mb-2">
       {all > 1 ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 pt-1 text-[12px] text-fg-faint">
           <span>{rangeOf(conversation.from, conversation.to)}</span>
@@ -72,7 +72,7 @@ export function ConversationGroup({
           )}
         </div>
       ) : null}
-      <ul>
+      <ul className={all > 1 ? 'ml-3 border-l-2 border-line' : undefined}>
         {conversation.shown.map((entry) => (
           <HistoryRow key={entry.id} entry={entry} words={words} onDelete={onDeleteRow} />
         ))}

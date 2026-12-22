@@ -27,10 +27,9 @@ export function HistoryPanel() {
 
   const words = useMemo(() => searchWords(query), [query]);
   const sources = useMemo(() => new Set(history.map((entry) => entry.source)), [history]);
-  // The filter is there when the requests were said in more than one way, and offers those that there are requests of.
+  // The filter is there when the requests were said in more than one way, and offers those that there are requests of; a way that no request is left of is no filter.
   const filtering = sources.size > 1;
-  const active: HistoryFilter =
-    filtering && (filter === 'all' || sources.has(filter)) ? filter : 'all';
+  const active: HistoryFilter = filter === 'all' || sources.has(filter) ? filter : 'all';
   const days = useMemo(
     () =>
       timelineOf(history, {
@@ -141,7 +140,7 @@ export function HistoryPanel() {
             <section key={one.day} aria-labelledby={`history-day-${one.day}`} className="mb-2">
               <h3
                 id={`history-day-${one.day}`}
-                className="px-3 pt-2 pb-1 text-[12px] font-semibold text-fg-muted"
+                className="px-3 pt-3 pb-1 text-[13px] font-semibold text-fg-muted"
               >
                 {dayLabel(one.day, now)}
               </h3>
