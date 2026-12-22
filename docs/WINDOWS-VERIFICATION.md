@@ -133,7 +133,9 @@ the worst. The roadmap asks for this number to be published with the release.
     (`net use X: \\server\share`) and a file `sharecheck.txt` on it, make a link with `mklink /D "%USERPROFILE%\Documents\Share link" X:\`
     (it needs Developer Mode or an administrator), ask `find files named sharecheck`: the card says nothing matches, and asking to open
     `%USERPROFILE%\Documents\Share link\sharecheck.txt` is refused. This relies on `GetDriveTypeW` saying that `X:` is a network drive,
-    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`.
+    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`. The same with
+    `subst Y: \\server\share` (or `subst Y: X:\`) and a link to `Y:\` is refused too; `npm run verify:windows` asks Windows what a
+    letter that `subst` made stands for (the administrative share of this PC stands in for a server).
 14. Hidden files are not offered, whatever their names look like. In your Documents folder make two files,
     `hidden zebracheck.docx` and `shown zebracheck.docx`, and a folder `Old` with `old zebracheck.docx` in it (the word
     is one that no other file of yours has, so that the other documents, such as `Q3 Report.docx`, do not take part). In File

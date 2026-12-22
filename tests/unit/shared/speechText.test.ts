@@ -376,6 +376,17 @@ describe('cleanForSpeech: blocks of code inside a quotation or a list item', () 
 
   it('does not take a paragraph of a list item for code because it is indented, when it comes after the fence of the item', () => {
     expect(cleanForSpeech('Run this.\n- ```sh\n  rm -rf x\n  ```\n\n    Then wait.')).toBe(SAID);
+    // c-cor 051814 F1: a quoted fence, or one with no mark of a list on its line, is in the item as well.
+    expect(
+      cleanForSpeech('1. Run this.\n   > ```sh\n   > rm -rf x\n   > ```\n    Then wait.'),
+    ).toBe(SAID);
+    expect(cleanForSpeech('- Run this.\n  ```sh\n  rm -rf x\n  ```\n\n    Then wait.')).toBe(SAID);
+  });
+
+  it('takes an indented block for code after a quotation that is not of the list, which ends the list', () => {
+    expect(
+      cleanForSpeech('- Run this.\n> ```sh\n> rm -rf x\n> ```\n    rm -rf y\nThen wait.'),
+    ).toBe(SAID);
   });
 
   it('keeps the words of a quotation and of a list that holds no fence, and of a bullet that holds a span of code', () => {

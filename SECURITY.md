@@ -298,7 +298,7 @@ architecture is built around "renderers cannot do anything the main process has 
   not come from a file, holds no value that was not in the user's words and takes no value without a default. At its time (the clock of the PC; a time missed by more than two minutes, as by a PC that slept, is
   skipped) a notification names it; nothing is run. A click on it, within the hour, with no stop since that the user made (said or pressed; the Escape that only closes the bar is none), the offers still on and the time
   still as it was, puts the bar in front and opens the same window of the steps as **Run**, with Cancel as the default. An emergency stop (the screen taken back) holds the offers back, across a restart too, until the
-  switch is turned off and on. No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
+  switch is turned off and on (a file of the times that another program holds locked keeps the hold once it lets go). No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
 - **A workflow is handed to Beekeeper to work out only with a yes to the words of the task (LE-04, LE-09).** **Work it out…** (`workflows:adapt`: an id) is offered for a workflow that may be given a time (nothing
   in it chosen by a model or read from elsewhere, no value without a default, not from a file). The main process writes the task from the kept workflow (its name, what it is for, and each step as its tool says
   it), shows the whole of it in a native window with Cancel as the default, and on a yes starts it as any task, with the same planner, tools, Guardian questions and Esc. The page never writes the task.
@@ -758,7 +758,8 @@ architecture is built around "renderers cannot do anything the main process has 
   program that the shortcut names still hold, so never stays never. What was asked about is that app: another shortcut or
   packaged app of the same name is not opened in its place. Nothing
   is looked at on a share (a target that begins with two backslashes), nothing on a drive that is mapped to a share (a
-  letter that Windows says is a network drive, which it says without contacting the server, or that it cannot say
+  letter that Windows says is a network drive, or that `subst` made to stand for a share or for a folder of such a drive,
+  both of which it says without contacting the server, or that it cannot say
   anything of), and nothing through a link (a symbolic link or a junction can lead to a share, so looking through one is
   the same as looking at the share): reaching a share would make Windows contact that server, and send what it knows of
   you, before you were asked, so a shortcut whose target is on a share or on a mapped drive, is a link or has a link on

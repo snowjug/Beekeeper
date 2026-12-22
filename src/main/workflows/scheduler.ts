@@ -26,6 +26,8 @@ import type { ClearTimer, SetTimer } from '../services/timers';
 
 /** How late a due time may be and still be offered: more than this and the time is skipped. */
 export const SCHEDULER_GRACE_MS = 2 * 60 * 1000;
+/** How long one wait is while offers may be made (`maxWaitMs`): a change of the zone is seen within this. */
+export const SCHEDULER_LOOK_MS = 60 * 1000;
 /** The longest delay that a timer supports (2^31 - 1 ms, about 24.8 days): a longer wait is made of several. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
 
@@ -57,6 +59,11 @@ export interface WorkflowSchedulerDeps {
   logger?: Logger;
   /** The arithmetic of the times; `nextDue` of the schedule module unless a test hands in another. */
   nextDue?: NextDue;
+  /**
+   * The longest that one wait of the timer is: a change of the zone is not told to the program, so it is looked for when a wait is over, and the times are worked out again when it changed. Default: as long
+   * as a timer can be.
+   */
+  maxWaitMs?: number;
 }
 
 export interface ScheduleSetResult {
@@ -194,7 +201,7 @@ export class WorkflowScheduler {
     }
   }
 
-  private recompute(): void {
+  private recompute(back = 0): void {
     let now: number;
     try {
       now = this.deps.now();
@@ -203,9 +210,18 @@ export class WorkflowScheduler {
       return;
     }
     for (const entry of this.entries) {
-      // From now, and from the last time that was dealt with when the clock has gone back behind it: that time is not due again.
-      const from = entry.handled === null ? now : Math.max(now, entry.handled);
+      // From now (or as far back as is asked for), and from the last time that was dealt with when that is later: that time is not due again.
+      const from = entry.handled === null ? now - back : Math.max(now - back, entry.handled);
       entry.next = this.nextOf(entry.schedule, from);
+    }
+  }
+
+  /** The zone of the clock, or null when it cannot be read. */
+  private zone(): string | null {
+    try {
+      return this.deps.timeZone();
+    } catch {
+      return null;
     }
   }
 
@@ -228,10 +244,14 @@ export class WorkflowScheduler {
         if (entry.next !== null && (soonest === null || entry.next < soonest)) soonest = entry.next;
       }
       if (soonest === null) return;
-      const wait = Math.min(Math.max(Math.ceil(soonest - this.deps.now()), 0), MAX_TIMEOUT_MS);
+      const wait = Math.min(
+        Math.max(Math.ceil(soonest - this.deps.now()), 0),
+        this.deps.maxWaitMs ?? MAX_TIMEOUT_MS,
+      );
       const generation = this.generation;
+      const zone = this.zone();
       this.handle = this.deps.setTimer(() => {
-        this.onTimer(generation);
+        this.onTimer(generation, zone);
       }, wait);
       this.armed = true;
     } catch (error) {
@@ -239,11 +259,14 @@ export class WorkflowScheduler {
     }
   }
 
-  private onTimer(generation: number): void {
+  private onTimer(generation: number, zone: string | null): void {
     if (generation !== this.generation) return;
     this.armed = false;
     this.handle = undefined;
     this.settle();
+    // The zone was changed while it waited: the times are worked out again, and one that the new zone made due within the grace is offered at once.
+    const now = this.zone();
+    if (now !== null && now !== zone) this.recompute(SCHEDULER_GRACE_MS);
     this.arm();
   }
 

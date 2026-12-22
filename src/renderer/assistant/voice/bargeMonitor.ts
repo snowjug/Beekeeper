@@ -95,15 +95,16 @@ export class BargeMonitor {
     this.heldUntil = Math.max(this.heldUntil, untilMs);
   }
 
-  /** One frame of the microphone, as it arrives. */
-  feed(samples: Float32Array): void {
+  /** One frame of the microphone, as it arrives, heard `ageMs` before. */
+  feed(samples: Float32Array, ageMs = 0): void {
     if (this.over) return;
     const { detector, ring, now, frameMs, assumedDelayMs, keepFrames, preRollFrames } =
       this.options;
     let verdict: BargeVerdict;
     try {
-      const arrivedAt = now();
-      if (arrivedAt < this.heldUntil) {
+      // When the frame was complete: a frame that waited for a busy page was heard earlier than it arrives.
+      const heardAt = now() - ageMs;
+      if (heardAt < this.heldUntil) {
         // What the frame holds is nobody's voice, and what was kept before it is not the start of what comes after it: a cut would
         // hand the recognizer the sound of the application's own.
         this.kept = [];
@@ -115,8 +116,8 @@ export class BargeMonitor {
         this.resuming = false;
         detector.arm();
       }
-      // The frame arrived when it was complete: it began a frame ago, and what it holds of the answer was played earlier still.
-      const reference = ring.slice(arrivedAt - frameMs - assumedDelayMs, frameMs);
+      // The frame began a frame before it was complete, and what it holds of the answer was played earlier still.
+      const reference = ring.slice(heardAt - frameMs - assumedDelayMs, frameMs);
       verdict = detector.push(samples, reference);
     } catch {
       this.finish();
@@ -162,8 +163,8 @@ export class BargeMonitor {
  * keeps every listener that it is given until it is let go of, and cannot be told to forget one.
  */
 export function switchable(mic: MicSession): MicSession {
-  let current: ((samples: Float32Array, sampleRate: number) => void) | null = null;
-  mic.onSamples((samples, sampleRate) => current?.(samples, sampleRate));
+  let current: ((samples: Float32Array, sampleRate: number, ageMs?: number) => void) | null = null;
+  mic.onSamples((samples, sampleRate, ageMs) => current?.(samples, sampleRate, ageMs));
   return {
     get sampleRate() {
       return mic.sampleRate;

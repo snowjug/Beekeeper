@@ -18,7 +18,7 @@ export interface TransferFs {
   isFile(path: string): Promise<boolean>;
   /** At most `max` bytes from the start of the file, and whether there were more. */
   readUpTo(path: string, max: number): Promise<{ bytes: Uint8Array; more: boolean }>;
-  write(path: string, text: string): Promise<void>;
+  write(path: string, text: string, stopped?: () => boolean): Promise<void>;
 }
 
 /** What the write of the text is made with; a test gives its own. */
@@ -76,13 +76,15 @@ async function putOver(
 /**
  * The text, whole and flushed, to a file of its own in the folder of `path` (with a short name of its own, so that a file with a name of any length that a file may have can be written), which is then put
  * in place over the old file by the move that is on the disk when it returns, and off Windows by a rename and a flush of the folder. Where Windows' move cannot be had, nothing is written: a rename is no
- * promise that it is on the disk. Whatever fails takes the file of its own away, and a move that was made but is not known to be on the disk fails too.
+ * promise that it is on the disk. Whatever fails takes the file of its own away, and a move that was made but is not known to be on the disk fails too. `stopped` is asked right before every try to move:
+ * after it says yes, the old file is not replaced.
  */
 async function writeWhole(
   path: string,
   text: string,
   durableMove: TransferWriteDeps['durableMove'],
   sleep: (ms: number) => Promise<void>,
+  stopped: () => boolean,
 ): Promise<void> {
   const move = await durableMove?.();
   if (durableMove !== undefined && move === undefined) {
@@ -100,7 +102,10 @@ async function writeWhole(
     await putOver(
       own,
       path,
-      async (from, to) => (move === undefined ? rename(from, to) : move(from, to)),
+      async (from, to) => {
+        if (stopped()) throw new Error('the write was stopped before the file was replaced');
+        return move === undefined ? rename(from, to) : move(from, to);
+      },
       sleep,
     );
     if (move === undefined) await flushName(path, process.platform, sleep);
@@ -129,7 +134,8 @@ export function createNodeTransferFs(deps: TransferWriteDeps = {}): TransferFs {
         await handle.close();
       }
     },
-    write: (path, text) => writeWhole(path, text, durableMove, sleep),
+    write: (path, text, stopped = () => false) =>
+      writeWhole(path, text, durableMove, sleep, stopped),
   };
 }
 
@@ -185,9 +191,9 @@ export function createElectronTransferPorts(
         return { ok: false, reason: 'unreadable' };
       }
     },
-    async write(path, text) {
+    async write(path, text, stopped) {
       try {
-        await fs.write(path, text);
+        await fs.write(path, text, stopped);
         return true;
       } catch {
         return false;
