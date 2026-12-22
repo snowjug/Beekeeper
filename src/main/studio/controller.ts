@@ -4,6 +4,7 @@ import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { StudioSession, StudioSource } from '@shared/ipc/types';
 import { APP_ORIGIN } from '@shared/windows';
+import { CaptureNotChecked } from '../capture/notChecked';
 import type { CaptureStore } from '../capture/store';
 import { isPngPath, type StudioFs } from './files';
 import { readPngSize } from './png';
@@ -465,7 +466,10 @@ export class StudioController implements SessionAccess {
     this.deps.logger.error('Capture Studio failed to open', failureForLog(error));
     this.deps.platform.notify({
       title: 'Capture Studio could not open',
-      body: error instanceof StudioError ? error.message : 'Windows did not allow a screenshot.',
+      body:
+        error instanceof StudioError || error instanceof CaptureNotChecked
+          ? error.message
+          : 'Windows did not allow a screenshot.',
     });
     this.finishClose();
   }

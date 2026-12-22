@@ -81,6 +81,12 @@ describe('the words that reach the command', () => {
     expect(idFor(words)).toBe('focus');
   });
 
+  it('does not take a time with a sign in front of it, so that no focus is begun or put off for the time without it', () => {
+    for (const words of ['Focus for -.5 hours', 'Extend focus by (-25) minutes']) {
+      expect(idFor(words), words).not.toBe('focus');
+    }
+  });
+
   it('does not take what other commands are for', () => {
     for (const words of [
       'focus on notepad',

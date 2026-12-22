@@ -2377,8 +2377,8 @@ what is open` with Notepad running: it is refused as Notepad is. Take `notepad` 
 ### GU-06: Exclude sensitive applications from screen capture
 
 Same set-up as DR-02, with a password manager installed (for example KeePass or Bitwarden), Guardian on "Ask every
-time" and "Your screen" on "Ask for each task". This check covers what a task is shown; it does not cover the pictures
-of Circle to Search and Photo assist.
+time" and "Your screen" on "Ask for each task". Steps 1 to 7 check what a task is shown; step 8 checks the pictures that
+you take yourself.
 
 1. Open the password manager and bring it to the front. Ask `look at the screen and tell me what is open`. Allow the
    look. The task says that it cannot see the window in front and asks you to close it or minimise it. The
@@ -2412,6 +2412,12 @@ of Circle to Search and Photo assist.
    window still asks, while one in a page with a short title does not. This relies on `GetWindowTextW` giving the
    whole caption, which has never been run on Windows: if a long caption is not refused, note its length and the
    program.
+8. In Settings > Guardian, group **Pictures you take**, switch **Black out sensitive programs** on. Open the password
+   manager beside Notepad and type `take a screenshot`: in the saved picture the password manager is black and Notepad
+   is not. Move Notepad over half of the password manager: only the other half is black. Cover it completely: nothing is
+   black. Capture with the Capture Studio hotkey and with Circle to Search: the same. On a display at 150 % scaling the
+   black area lines up with the window (note any pixels of the window that show at its edges or corners), and on a
+   second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the screen is.
 
 ### GU-07: Password and sensitive information protection
 
@@ -2735,8 +2741,8 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
     then the step runs and the task has a plan; **no file has moved yet** (look at Downloads in File Explorer). Then a question: "Move N files into M folders of Downloads by kind of file" with the folders and the number of files in each, two names of the biggest ones where there is room, and what is left where it is; the
     file names in it are whole, the question ends with `"undo the sorting" puts them back`, nothing in it is cut with "…", and a name with a character that cannot be seen shows its code. Say no: nothing moves, and the task says so. Ask again and say yes: the files are in the folders that the question named, the card says how many, and `undo the sorting` puts them back. The log
     (Settings > Guardian > Audit log) has "Plan the sorting of a folder" and "Sort files into folders", and no file name. Turn **Read-only mode** on before the question: the step is refused ("Read-only mode is on") and nothing moves. A task cannot use the plan of another task, nor the same plan twice. Then turn a private session on, start the same task, and end the session while the question is open: a yes moves nothing (the plan was of the session) and `file-changes.json` has nothing of it.
-16. A suggestion: with the switch on, say `how should I organize my downloads`. A card says "Suggested for Downloads: sort …" with the reason in numbers ("The N files are of K kinds …"), what is left where it is and "Nothing was changed.", and under it a line for each way of sorting with the folders and their counts (the same counts as the preview of
-    that way). Press **Sort by month**: the preview of sorting by month appears, as if you had typed `organize my downloads by month`, and nothing has moved. `suggest a way to sort my pictures` answers for Pictures; `how should I organize my files` asks which folder, and its buttons ask the same about that folder. Turn **Read-only mode** on: the suggestion still comes (looking changes nothing), and its buttons are refused.
+16. A suggestion: with the switch on, say `how should I organize my downloads`. A card says "Suggested for Downloads: sort …" with the reason in numbers ("The N files are of K kinds …"), what is left where it is and "Nothing was changed.", and under it a line for each way of sorting with the folders and their counts (of every file that a sorting
+    would look at: the preview of that way has the same counts unless there are more than the 500 files that one sorting moves, or one of the folders cannot be used, for example because a file has its name, whose files the preview leaves). Press **Sort by month**: the preview of sorting by month appears, as if you had typed `organize my downloads by month`, and nothing has moved. `suggest a way to sort my pictures` answers for Pictures; `how should I organize my files` asks which folder, and its buttons ask the same about that folder. Turn **Read-only mode** on: the suggestion still comes (looking changes nothing), and its buttons are refused.
 
 ### TO-07: Bulk file renaming
 
@@ -2782,13 +2788,13 @@ own, and that was not run on Windows either.
 Set-up: **Find duplicate files** switched on in Settings > Tools. In Downloads, all of them last changed more than a minute ago: a file `report.pdf`, copied in File Explorer twice beside itself (Windows names the copies `report - Copy.pdf` and `report - Copy (2).pdf`); a folder `Trip` with a photo `photo.jpg`, and a
 copy of that photo at the top of Downloads; a folder `app` holding a file `package.json` and two identical files; and a shortcut. Nothing of this was run on Windows when it was written, and `npm run verify:windows` does not check this row.
 
-1. Type `find duplicate files in downloads`. A card says "2 copies in Downloads", that 2 files would free some space, that 1 file which is the same as another is in another folder and stays, and that the folder of a program was left alone. The list says "Keep `report.pdf` · remove `report - Copy.pdf`, `report - Copy (2).pdf`". A question asks "Move 2 copies in Downloads to the Recycle Bin?". Look in Downloads: nothing has moved. Close the question and look again.
+1. Type `find duplicate files in downloads`. A card says "2 copies in Downloads", how much the 2 files take in all (nothing says that any space was freed), that 1 file which is the same as another is in another folder and stays, and that the folder of a program was left alone. The list says "Keep `report.pdf` · remove `report - Copy.pdf`, `report - Copy (2).pdf`". A question asks "Move 2 copies in Downloads to the Recycle Bin?". Look in Downloads: nothing has moved. Close the question and look again.
 2. Say it again and press **Move to Recycle Bin**. The card says "Moved 2 files to the Recycle Bin". Open the Recycle Bin: both copies are there, and **Restore** puts them back into Downloads. `report.pdf` is where it was. Settings > Guardian > Audit log has "Recycling up to 2 files in Downloads" and "Recycled 2 files in Downloads", and no file name.
 3. Say `undo` right after it: the card says that the copies are in the Recycle Bin, and nothing is changed (an earlier sorting is not put back). Say `undo the sorting`: that still puts the last sorting back.
 4. Type `remove all duplicate files in downloads`: now the photo at the top is listed too, and the one in `Trip` stays. Type `find duplicate photos in downloads, keep the newest` and `find duplicates in documents`.
 5. A change after the preview: ask again, then open `report - Copy.pdf` in an editor and save it with one other letter, and press the button: the card says that 1 file was left since it or the file that stays changed. Ask again, delete the kept `report.pdf` in File Explorer before pressing: the copies stay.
 6. **The Recycle Bin must be the only way out.** In the properties of the Recycle Bin choose "Don't move files to the Recycle Bin. Remove files immediately when deleted" for the drive, ask and press the button: the card says that Windows could not put the files in the Recycle Bin, and **every file is still in Downloads** (a file that is gone for good is the most serious finding there is: write it down and switch the feature off). Set the Recycle Bin back. Do the same with a file that is larger than the most that the Recycle Bin of the drive holds (set a small size for this).
-7. OneDrive: in a folder of your user that OneDrive keeps, set a duplicate to "Free up space" (a cloud icon), and ask: it is not listed and keeps its cloud icon (it was not downloaded). When there are copies to remove, the card warns that removing them removes them on your other devices.
+7. OneDrive: in a folder of your user that OneDrive keeps, set a duplicate to "Free up space" (a cloud icon), and ask: it is not listed and keeps its cloud icon (it was not downloaded). When there are copies to remove, the card warns that removing them removes them on your other devices. Then set a whole subfolder that holds two copies to "Free up space" and ask: it is not opened (it stays cloud-only), and the card counts it as not on this PC. Check too that subfolders whose files are on this PC are still looked through: if the card says they are not on this PC, write it down.
 8. Off means off: switch **Find duplicate files** off and ask: "Finding duplicate files is off". Turn Guardian's permission to use files off: "Using your files is off". Read-only mode (GU-10): the search is made and shows the copies, and asks nothing. Turn read-only mode on after the question was asked and press the button: nothing is removed. In a private session (GU-14) the audit log has no words for it. Ask for copies in a folder on a USB stick (point your Downloads there): it says that it is not on a fixed drive.
 
 ### TO-09: Download folder organization
@@ -2874,9 +2880,10 @@ below that need no person (they leave a line of the check on the clipboard).
 ### TO-10: Window management and arrangement
 
 Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on in Settings > Tools (it is off at a fresh install). Notepad, File Explorer and a browser open; for steps 8 and 16 a second monitor
-(better still one at another scaling than the first: 100% and 150%). Nothing of this was run on Windows when it was written. `npm run verify:windows` makes five checks that need no person: that every function of Windows that the
+(better still one at another scaling than the first: 100% and 150%). Nothing of this was run on Windows when it was written. `npm run verify:windows` makes seven checks that need no person: that every function of Windows that the
 placer needs binds (and that a window is found by the class of its name, as the window inside the frame of a program of the Store is), and, on a throw-away window of its own, that it is put on the left half of its
-monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, and that one that was maximized and then minimized is put in a place;
+monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, that one that was maximized and then minimized is put in a place,
+that it carries a mark of Beekeeper's and is told by it, and that a quiet minimize leaves the window in front in front;
 and it lists the two manual checks of TO-10 that are about a program that runs as administrator and a monitor with another scaling.
 
 1. Off means off. In a fresh install type `tile my windows`: the bar says "Arranging windows is off" and where to turn it on, and no window moved.
@@ -2900,7 +2907,7 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
    goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one. `move this window to the left monitor` and `to the right monitor`: the window goes to
    the monitor that lies on that side (by where the monitors are in Settings > System > Display, not by their number), and when the window is on the monitor that is furthest that way the card says "There is no monitor that way" and
    nothing moves (it does not go round to the other end: `next monitor` does). `to my second monitor` and `to my last monitor` go to the second and the last of the monitors from the left, whichever monitor the window is on.
-   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way.
+   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way. A maximized window that is on the second monitor already stays maximized when you say `to my second monitor`.
 9. Putting back. After any arrangement press **Put them back** (or say `put my windows back`): every window is back where it was and as it was (a maximized window maximized again). Do it again: "There is no arrangement to put back". Arrange
    two windows, move one of them by hand, and put back: the one that was not moved goes back, the other stays, and the card says so. A bare `undo` right after an arrangement does the same; after a question about something else it does not.
 10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The bar
@@ -2958,6 +2965,11 @@ browser installed; a second monitor for step 12. Nothing of this was run on Wind
 15. Found by the program. With Word installed (skip if it is not), put a Word window on the screen and save a workspace: the card names it "Word", as the Start menu does, not "winword"; close it and start the workspace: Word opens and its window takes its place. Do the same with a built-in app (Task Manager, File Explorer): it opens and is placed.
 16. Names that can be said. In Settings > Tools > Workspaces name a new workspace `Work (client A)`: it is refused next to the name, with the rule of which names are allowed, and nothing is kept. `Writing 2` is kept.
 17. A change that cannot be written. Tick **Read-only** in the Properties of `workspaces.json` (Windows does not let a file be replaced then), change a workspace and save it: Settings says that it is kept in memory only, with **Try again**; delete one: it says it was removed from the list but not from the disk. Untick Read-only and press **Try again**: the file holds both.
+18. A shell is the shell. Put a shortcut to a batch file into `%APPDATA%\Microsoft\Windows\Start Menu\Programs` (name it `deploy`), keep a workspace with the program `cmd` and start it: the Command Prompt opens, and the batch file does not run.
+19. A web app is not the browser. Install a site as an app (Edge: Apps > Install this site as an app), open the browser, `save my windows as web`: the workspace names the browser, not the web app, and starting it opens the browser.
+20. Consoles. Open Event Viewer, keep a workspace with Device Manager placed on the left and start it: Device Manager opens, the Event Viewer window does not move, and the card says that no window of Device Manager was seen.
+21. The page follows the bar. With Settings > Tools open, save and delete a workspace from the bar: the list follows at once, and a workspace that you are editing is left as you typed it. Press **Change** on the last of many workspaces: the editor comes into view with the cursor in the name.
+22. Replacing only what was asked about. Say `save my windows as writing`, and before pressing **Replace it** change that workspace in Settings; press it: nothing is replaced and the card says that it changed.
 
 ### TO-16: Focus mode
 
@@ -2971,7 +2983,7 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
    arrive by themselves are held, that the Do Not Disturb of Windows is not switched on (Settings > System > Notifications), and that `notepad` is kept minimized; Notepad goes to the taskbar within two seconds. Open the
    bar: above its field a line says "Focus: 25 minutes left" and has a button **End focus**, and a screen reader does not read the minutes out as they go by.
 3. The tray and Settings. Right-click the icon of Beekeeper in the tray: the menu has a grey line "Focus until <the time>" and an item **End focus**, and the hover text ends with "focus until <the time>". Settings > Tools >
-   Focus says "Focus is on", until when and how long is left, and "The programs below are kept minimized".
+   Focus says "Focus is on", until when and how long is left, and "The programs that were in the list when this focus began are kept minimized".
 4. A window that you bring back. Bring Notepad back from the taskbar: it stays where it is for as long as the focus lasts (wait more than ten seconds). Open another Notepad window (File > New window): it is minimized within
    two seconds, and when you bring that one back it stays too. A window that was put away before the focus began is the person's: minimize a Notepad window yourself, start a focus, and bring it back: it is not minimized
    again (the same for a window that a program hides in the tray and shows again, if you have one in the list, such as Slack or Teams).
@@ -3004,6 +3016,13 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
     log hold no name from the list and no title of a window. Quit Beekeeper from the tray during a focus: Notepad stays minimized, and at the next start focus is not on.
 17. The picker. In Settings > Tools > Focus press **Choose from open programs**: the programs that have a window are listed by name (in lower case, without .exe, each once) with a button for each, and the one that you press is added.
     With **Arrange my windows** off it says to turn it on. Make the settings window as narrow as it goes: a program with a long name wraps inside its button and stays in the card.
+18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
+    that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
+    minimized again: a program of the Store may change its window when it is minimized).
+19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar: `put notepad and chrome side by side, then
+    start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
+    they hold with no full path of a file. Say `put my windows back`: both go back. Ask `start focus for 1 minute` while it is on: it says that focus is on already and the end does not move. Turn **Arrange my windows** off and ask for
+    another arrangement: the task says that it cannot.
 
 ### UX-17: Accent color
 

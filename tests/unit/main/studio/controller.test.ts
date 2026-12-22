@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CaptureNotChecked, NOT_CHECKED_MESSAGE } from '@main/capture/notChecked';
 import { CaptureStore } from '@main/capture/store';
 import { StudioController, shortPath } from '@main/studio/controller';
 import { saveFolders, writeNewScreenshot } from '@main/studio/files';
@@ -164,6 +165,13 @@ describe('capture', () => {
 
     await controller.capture('hotkey');
     expect(windows.window?.show).toHaveBeenCalledOnce();
+  });
+
+  it('says why where the screenshot was not taken because the windows could not be told', async () => {
+    const { controller, platform, captureScreen } = setup();
+    captureScreen.mockRejectedValueOnce(new CaptureNotChecked());
+    await controller.capture('hotkey');
+    expect(platform.notices[0]?.body).toBe(NOT_CHECKED_MESSAGE);
   });
 
   it('ignores a second capture while the first one is still being taken', async () => {

@@ -61,7 +61,13 @@ class FakeWindow {
 const loggerError = vi.fn();
 const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: loggerError };
 
-function setup(options: { idleDestroyMs?: number; cancelOnBlur?: boolean } = {}) {
+function setup(
+  options: {
+    idleDestroyMs?: number;
+    cancelOnBlur?: boolean;
+    capture?: NonNullable<ConstructorParameters<typeof CircleWindowController>[0]['capture']>;
+  } = {},
+) {
   let current: FakeWindow | undefined;
   const created: FakeWindow[] = [];
   const events: string[] = [];
@@ -119,6 +125,17 @@ describe('CircleWindowController window lifetime', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('takes the picture that it is given to take, which app.ts makes to black out what Settings > Guardian says', async () => {
+    const taken = vi.fn(() =>
+      Promise.resolve({ image: {}, width: 1920, height: 1080, scaleFactor: 1.5, display }),
+    );
+    const { controller, service } = setup({ capture: taken as never });
+    await open(controller);
+    expect(taken).toHaveBeenCalledWith(display);
+    expect(capture.run).not.toHaveBeenCalled();
+    expect(service.register).toHaveBeenCalledOnce();
   });
 
   it('creates nothing until the hotkey is used', () => {

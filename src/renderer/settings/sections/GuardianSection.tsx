@@ -158,6 +158,15 @@ export function GuardianSection() {
         />
       </SettingsGroup>
 
+      <SettingsGroup title="Pictures you take">
+        <ToggleRow
+          label="Black out sensitive programs"
+          description="Screenshots, Capture Studio and Circle to Search paint over the windows of the programs that are never touched: password managers and terminals, and those that your rules below say never. What another window covers is not in the picture. If Windows cannot say which windows are open, no picture is taken. Tasks never see these windows, with this switch or without it."
+          checked={guardian.coverInCaptures}
+          onChange={(on) => setGuardian('coverInCaptures', on)}
+        />
+      </SettingsGroup>
+
       <AppRulesGroup />
 
       <PreviewGroup />

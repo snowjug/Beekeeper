@@ -189,7 +189,7 @@ async function capture(
         // The workspace keeps the name that it has: it is replaced, and not renamed by the capitals of the words that asked for it.
         outcome = capturedCard(
           ctx,
-          await workspaces.capture(existing.name, ports, signal, { replace: true }),
+          await workspaces.capture(existing.name, ports, signal, { replacing: existing }),
           existing.name,
         );
       },

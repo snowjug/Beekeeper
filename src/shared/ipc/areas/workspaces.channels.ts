@@ -11,3 +11,8 @@ export const WORKSPACES_INVOKE = {
   /** Deletes one workspace. Only the settings window asks. */
   'workspaces:delete': ['settings'],
 } as const satisfies Record<string, Roles>;
+
+export const WORKSPACES_EVENTS = {
+  /** A workspace was kept or deleted, from the bar or from the page: the page of Settings asks for the list again. Nothing of a workspace goes with it. */
+  'workspaces:changed': ['settings'],
+} as const satisfies Record<string, Roles>;

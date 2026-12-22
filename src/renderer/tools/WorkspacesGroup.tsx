@@ -292,6 +292,19 @@ export function WorkspacesGroup() {
   const newButton = useRef<HTMLButtonElement>(null);
   const reads = useRef(0);
   const retried = useRef(false);
+  // Counts the times that the editor was asked for, by Change or New workspace: each time it is brought into view with the cursor in the name, as the list above it may be longer than the window.
+  const [asked, setAsked] = useState(0);
+
+  const edit = (next: Draft): void => {
+    setProblem(null);
+    setDraft(next);
+    setAsked((count) => count + 1);
+  };
+
+  useEffect(() => {
+    nameField.current?.scrollIntoView?.({ block: 'center' });
+    nameField.current?.focus({ preventScroll: true });
+  }, [asked]);
 
   // Only the last read that was asked for is heard: an older answer, or an older failure, that comes after a newer one is not the state of the page.
   const reload = useCallback((): void => {
@@ -315,6 +328,8 @@ export function WorkspacesGroup() {
   }, [controller]);
 
   useEffect(reload, [reload]);
+  // What the bar keeps or deletes while the page is open is shown; a draft that is being edited is not touched.
+  useEffect(() => controller.bridge.on('workspaces:changed', reload), [controller, reload]);
 
   // The button of "Try again" is gone when the answer comes: the focus goes to the button that the group can be used by.
   useEffect(() => {
@@ -462,10 +477,7 @@ export function WorkspacesGroup() {
                 variant="secondary"
                 aria-label={`Change the ${workspace.name} workspace`}
                 disabled={busy}
-                onClick={() => {
-                  setProblem(null);
-                  setDraft(draftOf(workspace));
-                }}
+                onClick={() => edit(draftOf(workspace))}
               >
                 Change
               </Button>
@@ -487,10 +499,7 @@ export function WorkspacesGroup() {
             variant="secondary"
             icon="plus"
             disabled={failed || listing === null || !listing.ready}
-            onClick={() => {
-              setProblem(null);
-              setDraft({ name: '', items: [blankItem()] });
-            }}
+            onClick={() => edit({ name: '', items: [blankItem()] })}
           >
             New workspace
           </Button>

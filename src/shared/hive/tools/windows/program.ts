@@ -30,13 +30,31 @@ export const ProgramNameSchema = z
 const EXE_SUFFIX = '.exe';
 
 /**
+ * What the file of a program is told by: its name in lower case without one trailing ".exe", and otherwise as it is. No Unicode form and no trimming: Windows takes "café.exe" written in one piece and in two, and
+ * "tool.exe", " tool.exe" and "tool .exe", for different files.
+ */
+function fileIdentity(file: string): string {
+  const lower = file.toLowerCase();
+  return lower.endsWith(EXE_SUFFIX) ? lower.slice(0, -EXE_SUFFIX.length) : lower;
+}
+
+/**
  * What a program is told by when a machine picks its windows (a workspace that places the windows of the programs that it started, focus mode that keeps the windows of some programs out of the way): the
- * name of its file, in lower case, in the Unicode form NFC and without a trailing ".exe", and with nothing else taken out of it. Letters of any alphabet, digits and punctuation are plain characters of the
- * name, so that "notepad" is not "notepad++" and not "notepad2", "code" is not "vscode" and not "Code - Insiders", "word" is not "winword" and not "1password", and "msteams" is not "ms-teams".
+ * name of its file, in lower case and without a trailing ".exe", and with nothing else taken out of it or changed. Letters of any alphabet, digits and punctuation are plain characters of the name, so that
+ * "notepad" is not "notepad++" and not "notepad2", "code" is not "vscode" and not "Code - Insiders", "word" is not "winword" and not "1password", and "msteams" is not "ms-teams". A name as it is written or
+ * kept (not the name of a file, which `sameProgram` takes as it is) has the spaces around it left out.
  */
 export function programIdentity(name: string): string {
-  const plain = name.trim().toLowerCase().normalize('NFC');
-  return plain.endsWith(EXE_SUFFIX) ? plain.slice(0, -EXE_SUFFIX.length) : plain;
+  return fileIdentity(name.trim());
+}
+
+/**
+ * The name that a machine keeps the program of a file by (the picker of Settings, a workspace): the name of the file without ".exe". The whole name is kept when the shorter one would be read as another file
+ * ("tool.exe.exe": "tool.exe" kept is the program of the file "tool.exe"), so that what is kept is compared as that very file.
+ */
+export function programNameOfFile(file: string): string {
+  const stem = file.toLowerCase().endsWith(EXE_SUFFIX) ? file.slice(0, -EXE_SUFFIX.length) : file;
+  return programIdentity(stem) === fileIdentity(file) ? stem : file;
 }
 
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
@@ -51,5 +69,5 @@ export function hasLetterOrDigit(name: string): boolean {
  * digit is the name of no program, whatever a file is called.
  */
 export function sameProgram(name: string, file: string | null): boolean {
-  return hasLetterOrDigit(name) && programIdentity(name) === programIdentity(file ?? '');
+  return hasLetterOrDigit(name) && programIdentity(name) === fileIdentity(file ?? '');
 }

@@ -253,7 +253,9 @@ Nothing that you copied is sent to a model or anywhere else.
 Arranging windows (Settings > Tools > Arrange my windows, off until you turn it on) moves, sizes and minimizes windows when you ask in the bar, and puts them back when you say so. While the switch is on,
 each time the bar comes up Beekeeper notes which window was in front, so that "this window" means it: that is kept in memory for ten minutes. What it did is kept in memory too (the last 10 arrangements, for half
 an hour: which windows, and where each stood before and after), and is gone when you switch it off, when a private session ends and when Beekeeper closes. It reads the names of the programs of your windows
-(and, to match a name that you said, their titles, which it never shows, keeps or logs) and never what is in them; nothing leaves this PC.
+(and, to match a name that you said, their titles, which it never shows, keeps or logs) and never what is in them; nothing leaves this PC. A window that it remembers (to put it back, or that focus keeps minimized) carries
+a small property that only tells it apart from a new window given the same number; it holds nothing of yours and is taken off when the window is forgotten. A task that you ask for can arrange the windows of programs that it
+names, and the model that plans it is told their names and what happened (never a title), as it is told anything else of the task (a model in the cloud gets it with the task).
 
 Workspaces (Settings > Tools > Workspaces, off until you turn on "Start workspaces") are a name for a few programs, files and web pages that are opened together when you ask in the bar and say yes. What is kept is in
 `workspaces.json` (see the table): the name of each program and the place of its window, the full path of each file and each web address as you wrote them (an address may carry a query or a code: do not keep one
@@ -261,7 +263,8 @@ that carries a password; Beekeeper refuses an address with a name and a password
 window on the screen (the names of their programs and where their frames are; it never reads or keeps a title) and keeps only the names and the places; it is refused in a private session, since the programs that are
 open are a record of what you did, and a window that is minimized or on another desktop is not kept. Starting one asks first, and the card that asks lists what it will open (the path of a file and the address of a
 page, but not what follows a question mark in it); the questions and the History of the bar keep the first line of the answer ("The writing workspace opens 3 things"), never a path or an address. Starting one
-opens the web pages in your browser, which contacts those sites, and files in the program that Windows has for them; nothing is sent by Beekeeper itself, and nothing is closed. Nothing of this leaves this PC.
+opens the web pages in your browser, which contacts those sites, and files in the program that Windows has for them; nothing is sent by Beekeeper itself, and nothing is closed. A task can list your workspaces (it cannot start
+one): the model that plans it is given their names, the names of their programs and of their files (without folders) and the sites of their pages, never a full path or a whole address. Otherwise nothing of this leaves this PC.
 
 Focus mode (Settings > Tools > Focus, off until you turn on "Focus mode") is a time during which the notices that Beekeeper sends by itself are held back and the windows of the programs that you name are kept minimized.
 It keeps nothing on the disk: the end time, the programs, the windows that it has minimized or found already put away and the number of notices that were held are in memory, and are gone when it ends, when you switch it off and when you quit
@@ -271,7 +274,8 @@ and only while "Arrange my windows" is on. Of the windows that are minimized or 
 alone when it comes back. It never closes a window and never switches on the Do Not Disturb of Windows. A focus that was on while a private session was on does not tell Windows when it ends (a notice
 would stay in the Notification Center). A stop (a Stop button, "stop" or "cancel", or the double Escape that stops a task that works the screen) ends the keeping of its windows and leaves the line that every stop that reached something leaves
 in the audit log ("cancelled focus 1": no program, no window, no word of yours), except in a private session, where it leaves none. Esc, the words that only close the bar ("close", "never mind", "be quiet") and quitting
-Beekeeper are not a stop of it. The bar, the tray and Settings are told when it ends and how much is left, and nothing else of it. Nothing of this leaves this PC.
+Beekeeper are not a stop of it. The bar, the tray and Settings are told when it ends and how much is left, and nothing else of it. A task that you ask for can look at how long is left, or start focus: the model that plans it is
+told how long and the names of the programs that are kept minimized (a model in the cloud gets that with the task), and Guardian asks first as your level says. Otherwise nothing of this leaves this PC.
 
 A model you add in Settings > AI starts turned off. Beekeeper only sends a question to an address you typed yourself, over
 https; plain http is accepted only for an address on this PC (for example a local Ollama or LM Studio). Keys for these models
@@ -354,7 +358,10 @@ counts; when Windows does not say, or a window belongs to a program that cannot 
 A window whose caption is longer than the 300 characters that Beekeeper keeps of it counts as one that a rule for a
 title may be about: where you wrote such a rule as "never", it is treated as the window you meant, and it is not looked at.
 A window on a monitor that the picture does not show does not count. The same holds for the picture that comes back
-after a step. The screen engine itself (DeskDive) runs on this PC only while a task needs it, and ends
+after a step. The pictures that you take yourself (screenshots, Capture Studio, Circle to Search) are another matter:
+with **Black out sensitive programs** in Settings > Guardian (off until you switch it on) Beekeeper paints over, on this
+PC, what is seen of the windows of those programs before the picture is shown, saved or sent, and takes no picture where
+Windows cannot say which windows are open. The screen engine itself (DeskDive) runs on this PC only while a task needs it, and ends
 a minute after the last one, is given no key or token of Beekeeper's, and is never connected to a model or to the network
 by Beekeeper: it only takes the pictures and moves the pointer and the keyboard when it is told to. Text that looks like
 a password or a key is never typed by a task when it can be told, also when it is split over several steps; where what was

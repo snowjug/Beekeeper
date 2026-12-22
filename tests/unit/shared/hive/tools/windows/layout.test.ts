@@ -571,6 +571,18 @@ describe('planLayout', () => {
         expect(moved('second', [onB], [B, A])).toEqual([onB.frame]);
         expect(moved('last', [onB], [B, A])).toEqual([onB.frame]);
       });
+
+      it('says of a window that is on the monitor that it is asked to go to that it stays, so that nothing is asked of Windows for it, and not of one that goes', () => {
+        const maximized = win('max', rect(1920, 0, 1920, 1040), { state: 'maximized' });
+        for (const to of ['second', 'last'] as const) {
+          const plan = planLayout({
+            operation: { kind: 'monitor', to },
+            windows: [maximized, onA],
+            monitors: [B, A],
+          });
+          expect(movesOf(plan).map((move) => move.stays)).toEqual([true, undefined]);
+        }
+      });
     });
 
     it('rounds each number to the nearest whole one, and a half up', () => {

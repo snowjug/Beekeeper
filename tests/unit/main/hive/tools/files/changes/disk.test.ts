@@ -109,7 +109,7 @@ describe('what the disk says of a path', () => {
     expect(flags.mock.calls.map(([path]) => path)).toEqual([join(dir, 'sub')]);
   });
 
-  it('says that a folder is out of sight when Windows says so or cannot say', async () => {
+  it('says that a folder is out of sight or only in the cloud when Windows says so or cannot say', async () => {
     const dir = scratch();
     mkdirSync(join(dir, 'sub'));
     const hidden = ops({
@@ -119,13 +119,24 @@ describe('what the disk says of a path', () => {
       kind: 'folder',
       hidden: true,
     });
+    const cloud = ops({
+      flags: { flags: () => Promise.resolve({ hidden: false, placeholder: true }) },
+    });
+    expect(await cloud.port.facts(join(dir, 'sub'))).toMatchObject({
+      kind: 'folder',
+      hidden: false,
+      placeholder: true,
+    });
     const unknown = ops({ flags: { flags: () => Promise.resolve(null) } });
     expect(await unknown.port.facts(join(dir, 'sub'))).toMatchObject({
       kind: 'folder',
       hidden: true,
+      placeholder: true,
+    });
+    expect(await ops().port.facts(join(dir, 'sub'))).toMatchObject({
+      hidden: false,
       placeholder: false,
     });
-    expect(await ops().port.facts(join(dir, 'sub'))).toMatchObject({ hidden: false });
   });
 
   it('says nothing for a path that is not there, nor for one that goes through a file', async () => {
