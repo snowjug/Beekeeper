@@ -399,13 +399,13 @@ export class DictationController implements DictationFeature {
     if (foreground.blocksInput(current)) return undelivered('the app runs elevated');
 
     const payload = `${this.continuation(target, text)}${text}`;
+    // Not into another window, and nothing once the microphone is switched off.
+    const shouldContinue = (): boolean =>
+      !session.revoked && foreground.current()?.handle === target.handle;
     const outcome =
       settings.dictation.method === 'paste'
-        ? await injector.pasteText(payload)
-        : await injector.typeText(payload, {
-            shouldContinue: () =>
-              !session.revoked && foreground.current()?.handle === target.handle,
-          });
+        ? await injector.pasteText(payload, { shouldContinue })
+        : await injector.typeText(payload, { shouldContinue });
     if (outcome.status === 'ok') {
       this.last = {
         handle: target.handle,
