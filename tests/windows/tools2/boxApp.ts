@@ -1,6 +1,7 @@
 /**
  * Small apps of our own for the checks of TO-18: a window with one box of text, compiled on the spot by the C# compiler of the .NET Framework that every Windows has, so that each has a program name of its
- * own (a script of PowerShell would be a terminal to the rules of pasting). In the `copy` role it copies its text, in `select` it selects it, and in `paste` it writes down what is pasted into it.
+ * own (a script of PowerShell would be a terminal to the rules of pasting). In the `copy` role it copies its text, in `select` it selects it, and in `paste` it writes down what is pasted into it. Once its
+ * window is shown it writes an empty `<file>.shown`.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -47,6 +48,7 @@ const SOURCE = [
   '            box.Focus();',
   '            box.SelectAll();',
   '            if (role == "copy") box.Copy();',
+  '            File.WriteAllText(file + ".shown", "");',
   '        };',
   '        Timer timer = new Timer();',
   '        timer.Interval = 600000;',
