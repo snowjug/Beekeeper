@@ -289,6 +289,22 @@ describe('a file that is only given the letters of another case', () => {
     expect(disk.spelled()).toEqual([FROM]);
   });
 
+  // `C:\ddd…\Photo.PNG` is 13 characters and its folder; the name that it would wait under is 32 and its folder, so that the first fits where the second does not.
+  it.each([
+    [227, 'moved'],
+    [228, 'failed'],
+  ] as const)(
+    'goes by the name that it waits under only when that path fits (a folder of %i characters: %s)',
+    async (depth, result) => {
+      const from = `C:\\${'d'.repeat(depth)}\\Photo.PNG`;
+      const disk = folder([from]);
+      expect(await over(disk).move(from, `C:\\${'d'.repeat(depth)}\\photo.png`)).toBe(result);
+      expect(disk.calls).toHaveLength(result === 'moved' ? 3 : 1);
+      const [left] = disk.spelled();
+      expect(left?.endsWith(result === 'moved' ? 'photo.png' : 'Photo.PNG')).toBe(true);
+    },
+  );
+
   it('is left as it is, and said not to have worked, when the name that it would wait under is taken', async () => {
     const left = waitingPathOf(FROM);
     const disk = folder([FROM, left]);
