@@ -133,6 +133,10 @@ describe('the health view of Settings > Doctor', () => {
         },
         problem: null,
       }),
+      edit: () => {
+        calls.push('edit');
+        return Promise.resolve({ ok: false as const, reason: 'off' as const });
+      },
       forgetAll: () => {
         calls.push('forgetAll');
         return Promise.resolve({ ok: true as const, result: undefined });

@@ -61,6 +61,8 @@ export interface TrendStore {
   add(bucket: TrendBucket, ticket: TrendTicket, also: () => boolean): Promise<void>;
   /** The history of the days that are kept, or null when nothing may be read. */
   read(): TrendHistory | null;
+  /** Whether what was read of the history was forgotten since, or the switch or the private session changed. */
+  changed(): () => boolean;
   /** Removes it all, and begins with nothing. */
   forget(): Promise<void>;
   modeChanged(): void;
@@ -120,6 +122,11 @@ export function createTrendStore(deps: TrendStoreDeps): TrendStore {
         // It is removed again at the next start while the switch is off.
         deps.logger.warn('The history of this PC could not be removed', failureForLog(error));
       }
+    },
+    changed() {
+      const held = store;
+      const epoch = held.epoch;
+      return () => store !== held || held.epoch !== epoch;
     },
     modeChanged: () => store.modeChanged(),
   };

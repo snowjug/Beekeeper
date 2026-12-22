@@ -609,6 +609,12 @@ describe('the words of a fix that was applied', () => {
     expect(said.note).toBe('done. Memory in use went from 93% to 32%.');
   });
 
+  it('says that more of a program may still be running when it has more processes than were asked to close', () => {
+    expect(describeApplied(fix({ uncovered: true })).text).toBe(
+      'Close chrome: done.\nIt has more processes than Beekeeper closes at once, so some of them may still be running.\nMemory in use went from 93% to 32%.',
+    );
+  });
+
   it('says that it had already ended, and that no figure is credited to it', () => {
     const said = describeApplied(
       fix({

@@ -268,9 +268,10 @@ describe('a service that is set to start by itself and is not running', () => {
     expect(found?.summary).toContain('Print Spooler');
     expect(found?.summary).toContain('choose Resume');
     expect(found?.spoken).toContain('paused');
-    expect(
-      rule(run(reading({ EventLog: { state: 'paused' } })).findings, 'sv-core')?.summary,
-    ).toContain('choose Resume');
+    expect(found?.summary).not.toContain('It is stopped.');
+    const core = rule(run(reading({ EventLog: { state: 'paused' } })).findings, 'sv-core');
+    expect(core?.summary).toContain('choose Resume');
+    expect(core?.summary).not.toContain('It is stopped.');
   });
 });
 

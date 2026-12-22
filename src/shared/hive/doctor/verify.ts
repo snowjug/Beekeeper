@@ -47,6 +47,8 @@ export interface AppliedFix {
   partly: boolean;
   /** Some of the processes of the program ended and some are still running: the change was made in part, which is known, and is no change that did not happen. */
   someEnded?: true;
+  /** The program has more processes than one fix takes up: those that were asked closed, and more may still be running. */
+  uncovered?: true;
   /** An offer that follows from what happened (forcing a program that did not close), as a new offer of the same scope. */
   followUp: ProposalView | null;
 }

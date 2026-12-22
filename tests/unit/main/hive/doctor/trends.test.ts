@@ -31,6 +31,7 @@ function world(history: TrendHistory | null = busyHistory()) {
         reads += 1;
         return history;
       },
+      changed: () => () => false,
     },
   });
   return { s, reads: () => reads };

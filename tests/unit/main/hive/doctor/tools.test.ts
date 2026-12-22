@@ -4,7 +4,7 @@
  * second measurement. The rest is what must not happen: a made-up id, a program named by a model, a fix taken up twice, a no that is asked again, a switch that
  * is turned off, a PC that Guardian is not allowed to look at.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { toolDefinition } from '@main/hive/tools/types';
 import { createDoctorTools } from '@main/hive/doctor/tools';
 import { call, done, text } from '../tools/support/queenHarness';
@@ -620,6 +620,29 @@ describe('the tools and their modules, one by one', () => {
     if (tool === undefined) throw new Error(`no tool ${name}`);
     return tool.plan(tool.args.parse(args), ctx);
   };
+
+  // c-adv 100525 F1, c-cor 094732 F1: sibling bees share the request, and the first result took the other's word away.
+  it('keeps both parallel checks of a private request private after the private session is over', async () => {
+    const s = setup();
+    const made = family(s);
+    const tool = made.tools.find((candidate) => candidate.name === 'check_pc');
+    const module = made.modules.find((candidate) => candidate.id === 'doctor-check');
+    if (tool === undefined || module === undefined) throw new Error('no check');
+    const isPrivate = (): boolean => true;
+    const plans = [0, 1].map(() => tool.plan({}, { ...ctx, isPrivate }));
+    const recalled = vi.spyOn(s.service, 'withMemory');
+    const noted = vi.spyOn(s.service, 'noteSeen');
+
+    for (const planned of plans) {
+      if (!planned.ok) throw new Error(planned.message);
+      await module.run(planned.slots, runContext({ now: new Date(START) }));
+    }
+
+    expect(recalled.mock.calls.map(([, , secret]) => secret)).toEqual([true, true]);
+    expect(noted.mock.calls.map(([, , secret]) => secret())).toEqual([true, true]);
+    s.service.forget('task:task-1');
+    expect(s.service.privacyOf('task:task-1')()).toBe(false);
+  });
 
   it('makes the question of a fix out of the offer: the kind it is, the program it is done to, and fixed words for the record', async () => {
     const s = setup();

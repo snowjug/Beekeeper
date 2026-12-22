@@ -102,13 +102,13 @@ export function createCollectors(options: CollectorOptions): DoctorCollectors {
         parseHealth,
         signal,
       ),
-    programs: (signal) =>
+    programs: (signal, pick) =>
       read(
         'programs',
         'doctor-programs',
         { SampleMs: SAMPLE_MS, SkipPid: selfPid },
         PROGRAMS_TIMEOUT_MS,
-        parsePrograms,
+        (data, at) => parsePrograms(data, at, pick),
         signal,
       ),
     network: (signal, options) =>

@@ -12,6 +12,8 @@ export interface CheckRecord {
   /** Epoch milliseconds when it was made. */
   at: number;
   diagnosis: Diagnosis;
+  /** When the diagnosis was told with what is remembered: whether that was forgotten since, and the check without it. */
+  memory?: { changed: () => boolean; plain: Diagnosis };
 }
 
 export interface FixRecord {

@@ -176,4 +176,87 @@ describe('what the doctor remembers', () => {
     expect(await run(false)).toContain('An earlier check on another day');
     expect(await run(true)).not.toContain('An earlier check');
   });
+
+  // c-adv 100525 F8: a task that waits over midnight.
+  it('dates what a check saw by the check, and not by when its task ended', async () => {
+    const w = world();
+    w.s.clock.now = new Date(2026, 11, 21, 23, 59).getTime();
+    const day = localDay(w.s.clock.read());
+    await w.check('t1');
+    w.s.clock.advance(120_000);
+    await w.end('t1');
+    expect(w.seen()).toContainEqual({ rule: 'memory-full', day });
+  });
+
+  // c-adv 100525 F4, c-cor 094732 F3, c-wire 095747 F3.
+  it('takes what is older than it is kept out of the file when it is used, also with nothing new to note', async () => {
+    const w = world();
+    await w.check('t1');
+    await w.end('t1');
+    w.s.clock.advance(91 * DAY);
+    w.s.world.world.baseBytes = 0;
+    await w.s.service.look(signal());
+    await w.store.idle();
+    expect(w.seen()).toEqual([]);
+  });
+
+  // c-adv 100525 F2, F3: the words were copied into the task's conversation and into a report.
+  it('forgets what was told out of it, and takes it out of a report, once it is forgotten', async () => {
+    const w = world();
+    await w.check('t1');
+    await w.end('t1');
+    w.s.clock.advance(DAY);
+
+    const scope = taskScope('t2');
+    const forgetting = w.s.service.forgettingFor(scope);
+    const found = await w.s.service.diagnose(scope, signal());
+    if (!found.ok) throw new Error(found.reason);
+    const { diagnosis, changed } = w.s.service.withMemory(found.diagnosis, true, false);
+    if (changed === undefined) throw new Error('nothing was said out of the memory');
+    w.s.service.noteCheck(scope, {
+      subject: 'pc',
+      topic: '',
+      at: diagnosis.takenAt,
+      diagnosis,
+      memory: { changed, plain: found.diagnosis },
+    });
+    const over = forgetting();
+    const snapshot = w.s.service.snapshotOf(scope);
+    expect(JSON.stringify(snapshot.content)).toContain('An earlier check');
+    expect([over(), snapshot.stands()]).toEqual([false, true]);
+
+    await w.store.forgetAll();
+
+    expect([over(), snapshot.stands()]).toEqual([true, false]);
+    expect(JSON.stringify(w.s.service.reportOf(scope))).not.toContain('arlier check');
+    expect(w.s.service.reportOf(scope).checks).toHaveLength(1);
+  });
+
+  it('lets a report stand only while the doctor is as it was and nothing in it is over', async () => {
+    const w = world();
+    const scope = taskScope('t1');
+    const found = await w.s.service.diagnose(scope, signal());
+    if (!found.ok) throw new Error(found.reason);
+    w.s.service.noteCheck(scope, {
+      subject: 'pc',
+      topic: '',
+      at: found.diagnosis.takenAt,
+      diagnosis: found.diagnosis,
+    });
+    const first = w.s.service.snapshotOf(scope);
+    w.s.clock.advance(31 * 60_000);
+    expect(first.stands()).toBe(false);
+
+    w.s.service.noteCheck(scope, {
+      subject: 'pc',
+      topic: '',
+      at: w.s.clock.read(),
+      diagnosis: found.diagnosis,
+    });
+    const second = w.s.service.snapshotOf(scope);
+    expect(second.stands()).toBe(true);
+    w.s.service.revoke();
+    expect(second.stands()).toBe(false);
+    expect(w.s.service.reportOf(scope).checks).toEqual([]);
+  });
 });

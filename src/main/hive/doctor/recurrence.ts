@@ -6,6 +6,9 @@
 import type { Diagnosis, Finding, RuleId } from '@shared/hive/doctor/findings';
 import {
   daysAgo,
+  hasExpired,
+  localDay,
+  pruned,
   recall,
   withHelped,
   withSeen,
@@ -16,7 +19,24 @@ import type { MetricKey } from '@shared/hive/doctor/readings';
 import type { SealedStore } from '../extras/sealed/store';
 import type { Scope } from './proposals';
 
-export type HistoryStore = Pick<SealedStore<DoctorHistory>, 'view' | 'record' | 'epoch'>;
+export type HistoryStore = Pick<SealedStore<DoctorHistory>, 'view' | 'record' | 'epoch' | 'edit'>;
+
+/**
+ * Takes what is older than it is kept out of the file, also while the switch is off (the page promises how long it is kept). Nothing is read or written in a private session: it is
+ * done at the next look after it.
+ */
+export async function pruneExpired(
+  store: Pick<SealedStore<DoctorHistory>, 'view' | 'edit'>,
+  now: number,
+): Promise<void> {
+  const view = store.view();
+  if (view.private || view.state !== 'ready' || !hasExpired(view.value, now)) return;
+  await store.edit<void>((current) =>
+    hasExpired(current, now)
+      ? { kind: 'write', next: pruned(current, now), result: undefined }
+      : { kind: 'same', result: undefined },
+  );
+}
 
 /** How many tasks are held at once: more is not a use of the program. */
 const MAX_TASKS = 32;
@@ -35,8 +55,9 @@ export interface Helped {
 }
 
 interface Held {
-  rules: Set<RuleId>;
-  helped: Helped[];
+  /** Each kind of problem with a day on which a check of the task saw it, and when. */
+  seen: Map<string, { rule: RuleId; at: number }>;
+  helped: Array<Helped & { at: number }>;
   /** The store's epoch when the first check of the task noted something. */
   ticket: number;
   isPrivate: () => boolean;
@@ -61,6 +82,7 @@ export class Recurrence {
 
   /** The diagnosis with what earlier checks found said in its findings, or as it is when nothing may be said (off, private, unreadable). */
   recall(diagnosis: Diagnosis, secret: boolean): Diagnosis {
+    if (!secret) void pruneExpired(this.deps.store, this.deps.now());
     const history = secret ? null : this.history();
     if (history === null) return diagnosis;
     const now = this.deps.now();
@@ -76,16 +98,25 @@ export class Recurrence {
     };
   }
 
+  /** True from then on when what is remembered was forgotten, or the switch or the private session changed. */
+  changed(): () => boolean {
+    const since = this.deps.store.epoch;
+    return () => this.deps.store.epoch !== since;
+  }
+
   /** What a check of a task found, held until the task ends. */
   note(scope: Scope, diagnosis: Diagnosis, isPrivate: () => boolean): void {
     const rules = diagnosis.findings.filter(worth).map((finding) => finding.rule);
     const held = this.hold(scope, rules.length > 0, isPrivate);
-    if (held !== undefined) for (const rule of rules) held.rules.add(rule);
+    if (held === undefined) return;
+    // Dated by the check, not by when the task ends (c-adv 100525 F8).
+    const at = diagnosis.takenAt;
+    for (const rule of rules) held.seen.set(`${rule} ${localDay(at)}`, { rule, at });
   }
 
   /** A fix of a task that was measured to help, held until the task ends. */
   noteHelped(scope: Scope, fix: Helped, isPrivate: () => boolean): void {
-    this.hold(scope, true, isPrivate)?.helped.push(fix);
+    this.hold(scope, true, isPrivate)?.helped.push({ ...fix, at: this.deps.now() });
   }
 
   /** The task is over: what its checks found is written, unless it was private or what it was noted under has changed. */
@@ -96,10 +127,10 @@ export class Recurrence {
     if (held.isPrivate()) return;
     await this.deps.store.record<void>(
       (current) => {
-        const now = this.deps.now();
-        let next = withSeen(current, [...held.rules], now) ?? current;
-        for (const { metric, kind, program } of held.helped) {
-          next = withHelped(next, { rules: [RULE_OF_METRIC[metric]], kind, program }, now) ?? next;
+        let next = current;
+        for (const { rule, at } of held.seen.values()) next = withSeen(next, [rule], at) ?? next;
+        for (const { metric, kind, program, at } of held.helped) {
+          next = withHelped(next, { rules: [RULE_OF_METRIC[metric]], kind, program }, at) ?? next;
         }
         return next === current
           ? { kind: 'same', result: undefined }
@@ -124,7 +155,7 @@ export class Recurrence {
     }
     if (!something || isPrivate() || this.history() === null) return undefined;
     const begun: Held = {
-      rules: new Set(),
+      seen: new Map(),
       helped: [],
       ticket: this.deps.store.epoch,
       isPrivate,

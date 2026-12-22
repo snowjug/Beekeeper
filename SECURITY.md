@@ -888,9 +888,11 @@ architecture is built around "renderers cannot do anything the main process has 
   `www.msftconnecttest.com` through the resolver of the PC, and, only when the name was found, `GET http://www.msftconnecttest.com/connecttest.txt`: the address is written in the
   script and is no parameter (the functions that make the checks take it as a parameter of their own so that the tests can ask a server of the machine, and only the script calls them,
   with its constants, which a test holds to the one address). The request follows no redirect, sends no credentials, no cookie and no referrer, announces itself as "Beekeeper PC doctor
-  (connection check)", is held to five seconds, reads at most 256 bytes and prints none of them: only whether they were the words that the page holds ("ok"), something else or a redirect
+  (connection check)", is held to five seconds for the whole page, reads at most 256 bytes and prints none of them: only whether they were the words that the page holds ("ok"), something else or a redirect
   ("portal", which is what the sign-in page of a public network does), an error ("failed") or too slow ("timeout"). What the helper prints is counts, times and those words: no address that
-  answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own.
+  answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own. The router that is pinged is that of the way that Windows' routing table
+  names for the address that the name was found at (none when it cannot be told, or goes through a VPN). Without a proxy, a page that does not come by its name is asked for once more at the IPv4 address that
+  the name was found at, by the same name, so that a broken IPv6 route does not read as no internet.
 - **The check of the system log counts a short list of events, and says that a log is evidence and no proof.** `resources/scripts/doctor-events.ps1` reads the System log of Windows
   (never the Application log, which any program can write, and never the Security log) with one `Get-WinEvent` query for each id of each provider of a closed table (`src/shared/hive/doctor/events.ts`,
   held to the table that the script has by a test): the records of those ids, at the levels critical, error and warning, in the last 7 days, the newest 1000 of each id (an id that
@@ -981,9 +983,10 @@ architecture is built around "renderers cannot do anything the main process has 
   program name cannot become Markdown, and never a word of a model. The name is fixed (`Beekeeper report <date> <time>.md`), the folder is `Documents\Beekeeper\Reports`, the file is opened so that it never replaces
   one, and nothing is written when `Beekeeper` or `Reports` there is a link. It is a `file.write` for Guardian (asked, refused in read-only and "Suggest only" mode), is refused in a private session and when the
   doctor is off, is the Queen's alone, and the model is told the folder as Windows shows it and not its full path (which holds the account name). Whether it may still be written is asked again right before the
-  file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now): a no, or a stop while it
-  is written, leaves no file, and only a file that this save made is ever removed. **What this does not promise:** the check for a link and the write are
-  two steps, so software running as the same user that swaps the folder between them is not caught, and a Documents folder that is redirected to OneDrive or a network share puts the file there.
+  file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now, and whether what the text was
+  made of still stands: nothing of it over its time, the doctor not switched off meanwhile, no memory in it forgotten since): a no, or a stop while it is written, leaves no file, and only a file that this save made
+  is ever removed; a file that Windows holds is removed again for about a second, and one that still cannot be is named to the user as left behind. A Documents folder on a network drive (a mapped letter too) or
+  in OneDrive is said in the question. **What this does not promise:** the check for a link and the write are two steps, so software running as the same user that swaps the folder between them is not caught.
 - **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only (the dashboard of Settings
   reads `doctor:live` too, only while the doctor is on). The figures that are
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while
@@ -992,15 +995,17 @@ architecture is built around "renderers cannot do anything the main process has 
 - **What the doctor remembers is a sealed list of its own rule names, days and, for a fix that helped, a program's name (DO-16, ME-06).** `doctor.remember` (off) writes `%APPDATA%\Beekeeper\doctor-history` with the sealed store that the memory uses (AES-256-GCM, the key
   sealed for the Windows user): for each kind of problem that a task's check found with a warning or worse, the rule's name (a closed list, held by the schema) and the day; no figure, path or word of a model can
   be in it. The one name that can be is that of a program whose closing, approved by the user, was measured to help (the memory or processor figure fell by about what was expected): it is held to the same filter as a
-  name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends, under the store's epoch of the task's
-  first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90
-  days go. A later check says "an earlier check on another day found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
+  name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends (dated by when it was seen), under the store's
+  epoch of the task's first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90 days are taken out of the file at the start, every few hours,
+  when the page is read and when a check uses it. A check that said something out of it is forgotten, and a report loses it, once it is forgotten or switched off. A later check says "an earlier check on another day
+  found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
   running as the same user can read or delete the file as it can the memory's.
 - **The notices of the doctor look only at figures, seldom speak, and keep only when they last did (DO-17).** With "Tell me when something needs attention" on (off by default) the main process reads, once a minute,
   how busy the processors are, the memory in use and the room on the drive of Windows from its own runtime: no helper, no program, no file, no model, nothing sent. Nothing is read in a private session, while Guardian's
   permission for what runs on this PC is Never or while the session is locked, and a look that was under way when a switch or the session changed is thrown away. A notice has fixed words, is silent and of the kind that
   focus mode holds back; it needs a level of a problem in three looks in a row and comes at most once a day and once a week of one kind. Its time is written, sealed (`doctor-notices`, emptied by turning the switch off),
-  before it is shown, and a notice whose time cannot be written is not shown; a damaged file is put aside and counts as a notice just made.
+  before it is shown, and a notice whose time cannot be written is not shown; one that was not shown after all (a lock or focus mode meanwhile) is taken back; a damaged file is put aside and counts as a notice just
+  made.
 - **The history of how busy the PC is holds numbers only, and is read only for a task that may be told (DO-11).** With "Keep a history of how busy this PC is" on (off by default), the same look once a minute is added to
   a ten-minute bucket of means and counts (`doctor-trends`, the sealed store of the memory; no program, file or name; 7 days unless the settings file says otherwise). It is made and read only while the switch is on, no
   private session is and the look was begun under them (an epoch), and turning the switch or the doctor off removes the folder, also at the next start when it could not be removed. A check asks for the privacy of the

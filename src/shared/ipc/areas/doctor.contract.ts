@@ -10,3 +10,7 @@ export const doctorInvokeSchemas = {
   'doctor:memory': { input: z.void(), output: out<DoctorMemoryView>() },
   'doctor:forgetMemory': { input: z.void(), output: out<{ ok: boolean }>() },
 };
+
+export const doctorEventSchemas = {
+  'doctor:memoryChanged': out<Record<string, never>>(),
+};

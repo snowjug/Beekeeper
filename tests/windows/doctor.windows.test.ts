@@ -697,17 +697,27 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
     );
     const ended = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-    await new Promise<void>((resolve, reject) => {
-      child.stdout.once('data', () => resolve());
-      child.once('exit', () => reject(new Error('the holder ended at once')));
-    });
+    const discard = (): void =>
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        child.stdout.once('data', () => resolve());
+        child.once('error', reject);
+        child.once('exit', () => reject(new Error('the holder ended at once')));
+      });
+    } catch (error) {
+      // Nothing of a holder that did not come up stays behind (c-cor 115233 F2).
+      child.kill();
+      discard();
+      throw error;
+    }
     return {
       name,
       pid: child.pid ?? 0,
       stop: async () => {
         child.kill();
         await ended;
-        rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+        discard();
       },
     };
   }
@@ -768,18 +778,26 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
   // DO-10: the table of the errors is written by hand: a number that Windows does not know would be an invented one.
   it('[DO-10] explains only system error numbers that Windows knows', () => {
     const codes = ERRORS.filter((entry) => entry.space === 'win32').map((entry) => entry.code);
-    const done = spawnSync(
-      WINDOWS_POWERSHELL,
-      [
-        ...WINDOWS_POWERSHELL_FLAGS,
-        '-Command',
-        `@(${codes.join(',')}) | ForEach-Object { if ((New-Object System.ComponentModel.Win32Exception -ArgumentList $_).Message -like 'Unknown error*') { $_ } }`,
-      ],
-      { encoding: 'utf8', timeout: 90_000 },
-    );
+    // One that no table knows, to show that the lookup can say no.
+    const unknown = 999_999;
+    // Windows is asked for the text itself: the codes of the internet functions (12000 to 12175) are in the table of wininet.dll, not in that of the system (c-cor 115233 F1).
+    const lookup = [
+      `Add-Type -Namespace BkTest -Name Messages -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryExW(string name, IntPtr file, uint flags); [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int FormatMessageW(uint flags, IntPtr source, uint id, uint language, System.Text.StringBuilder buffer, int size, IntPtr arguments);'`,
+      `$inet = [BkTest.Messages]::LoadLibraryExW('wininet.dll', [IntPtr]::Zero, 0x802)`,
+      `foreach ($code in @(${[...codes, unknown].join(',')})) {`,
+      `  $text = New-Object System.Text.StringBuilder 1024`,
+      `  $found = [BkTest.Messages]::FormatMessageW(0x1200, [IntPtr]::Zero, $code, 0, $text, 1024, [IntPtr]::Zero) -gt 0`,
+      `  if (-not $found -and $code -ge 12000 -and $code -le 12175) { $found = [BkTest.Messages]::FormatMessageW(0xA00, $inet, $code, 0, $text, 1024, [IntPtr]::Zero) -gt 0 }`,
+      `  if (-not $found) { $code }`,
+      `}`,
+    ].join('\n');
+    const done = spawnSync(WINDOWS_POWERSHELL, [...WINDOWS_POWERSHELL_FLAGS, '-Command', lookup], {
+      encoding: 'utf8',
+      timeout: 90_000,
+    });
     expect(done.status, done.stderr).toBe(0);
     expect(codes.length).toBeGreaterThan(50);
-    expect(done.stdout.trim()).toBe('');
+    expect(done.stdout.trim()).toBe(unknown.toString());
   }, 120_000);
 
   it('[DO-12] every finding of a check of the real PC stands on records that are in it', async () => {

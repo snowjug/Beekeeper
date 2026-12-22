@@ -170,8 +170,22 @@ export interface DoctorService {
   noteCheck(scope: Scope, record: CheckRecord): void;
   /** Keeps what was told of a fix that was carried out, for the same report. */
   noteFix(scope: Scope, record: FixRecord): void;
-  /** What is kept of the request for a report: nothing when the doctor is off. */
+  /** What is kept of the request for a report: nothing when the doctor is off. A check whose memory was forgotten since is kept without it. */
   reportOf(scope: Scope): ReportContent;
+  /** The content of a report of the request as it is now, and whether it may still be written: the doctor as it was, nothing in it over, none of its memory forgotten. */
+  snapshotOf(scope: Scope): { content: ReportContent; stands: () => boolean };
+  /** As `forgetting`, for a step that tells a check: what it told out of memory (DO-11, DO-16) is forgotten once that memory is. Asked for at the plan of the step. */
+  forgettingFor(scope: Scope): () => () => boolean;
+  /** A check as a request is told it: with what kept happening (`trends`) and what earlier checks found said in it, and whether that memory was forgotten since. */
+  withMemory(
+    found: Diagnosis,
+    trends: boolean,
+    secret: boolean,
+  ): { diagnosis: Diagnosis; changed?: () => boolean };
+  /** How a step of a request was said to be private: kept until the request is forgotten, and any of them is enough. */
+  notePrivacy(scope: Scope, isPrivate: () => boolean): void;
+  /** Whether a step of the request was said to be private, asked again each time (also after the request is forgotten). */
+  privacyOf(scope: Scope): () => boolean;
   /** The diagnosis of a check of the PC with what kept happening over time (DO-11), read only when the request is not private. */
   withTrends(diagnosis: Diagnosis, secret: boolean): Diagnosis;
   /** The diagnosis with what earlier checks found said in it (DO-16): as it is in private, or while nothing is remembered. */
@@ -182,6 +196,8 @@ export interface DoctorService {
   cancelAll(): number;
   /** The doctor was switched off: all of that, and every offer is voided, so that nothing that was offered before can be taken up after. */
   disable(): void;
+  /** Guardian says Never for what runs on this PC: as `disable`, so that nothing that was read reaches a model. */
+  revoke(): void;
   /** A fix is under way. */
   busy(): boolean;
   /**
@@ -205,6 +221,11 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const recurrence =
     deps.history === undefined ? undefined : new Recurrence({ store: deps.history, now: deps.now });
   const activities = new Set<Activity>();
+  // How each request was said to be private, by the plans of its steps: kept until the request is forgotten, since sibling bees share a request and each result asks.
+  const privacy = new Map<Scope, Set<() => boolean>>();
+  // The memory (DO-11, DO-16) that each check of a request was told with, so that what came of it is forgotten once that memory is.
+  const fromMemory = new Map<Scope, Array<{ at: number; changed: () => boolean }>>();
+  let memories = 0;
   // A switch off, or a stop, ends what is under way; what an activity of an earlier generation brings back after that is dropped.
   let generation = 0;
   // One timer at most, for the end of the first offer that stands: it sweeps what is over and waits again for the next end, if there is one.
@@ -562,7 +583,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     try {
       const forReaders = activity.controller.signal;
       const [programs, background] = await Promise.all([
-        read('programs', (s) => deps.collectors.programs(s), forReaders),
+        read('programs', (s) => deps.collectors.programs(s, 'windowless'), forReaders),
         read('background', (s) => deps.collectors.background(s), forReaders),
       ]);
       if (over(activity) || !deps.enabled()) {
@@ -572,6 +593,10 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       const gaps: Gap[] = [programs, background].flatMap((reading) =>
         reading.status === 'gap' ? [reading.gap] : [...reading.data.gaps],
       );
+      // Programs whose file Windows did not name, and those past the cap, were not all looked at (c-win 111125 F2, c-adv 120211 F2).
+      if (background.status === 'ok' && (background.data.unread > 0 || background.data.cut)) {
+        gaps.push({ part: 'background', code: 'partial' });
+      }
       const evidence = new EvidenceBook();
       const outputs = analyzeBackground({
         programs: programs.status === 'ok' ? programs.data : null,
@@ -857,6 +882,9 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
           verify,
           partly: false,
           ...(someEnded ? { someEnded: true as const } : {}),
+          ...(target.more === true && completion !== 'not-confirmed'
+            ? { uncovered: true as const }
+            : {}),
           followUp,
         },
       };
@@ -866,6 +894,36 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       activity.release();
     }
   }
+
+  const forgetting = (): (() => boolean) => {
+    const since = generation;
+    const until = deps.now() + THRESHOLDS.offerMs;
+    return () => !deps.enabled() || generation !== since || deps.now() >= until;
+  };
+
+  /** What is under way stops, and what was found and offered is let go: the doctor switched off, or the permission to look was taken away. */
+  const letGo = (why: string): void => {
+    generation += 1;
+    book.voidAll();
+    report.clear();
+    recurrence?.drop();
+    // Nothing that stands is left to wait for.
+    sweeping?.();
+    sweeping = undefined;
+    for (const activity of [...activities]) activity.controller.abort(new Error(why));
+  };
+
+  /** What is kept of a request for a report, each check without the memory that was forgotten since. */
+  const reportOf = (scope: Scope): ReportContent => {
+    if (!deps.enabled()) return { checks: [], fixes: [] };
+    const { checks, fixes } = report.read(scope);
+    return {
+      checks: checks.map((check) =>
+        check.memory?.changed() === true ? { ...check, diagnosis: check.memory.plain } : check,
+      ),
+      fixes,
+    };
+  };
 
   return {
     diagnose,
@@ -893,6 +951,11 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     noteCheck: (scope, record) => {
       if (!deps.enabled()) return;
       report.check(scope, record);
+      if (record.memory !== undefined) {
+        const noted = fromMemory.get(scope) ?? [];
+        noted.push({ at: (memories += 1), changed: record.memory.changed });
+        fromMemory.set(scope, noted);
+      }
       scheduleSweep();
     },
     noteFix: (scope, record) => {
@@ -900,7 +963,36 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       report.fix(scope, record);
       scheduleSweep();
     },
-    reportOf: (scope) => (deps.enabled() ? report.read(scope) : { checks: [], fixes: [] }),
+    notePrivacy: (scope, isPrivate) => {
+      const said = privacy.get(scope);
+      if (said === undefined) privacy.set(scope, new Set([isPrivate]));
+      else said.add(isPrivate);
+    },
+    privacyOf: (scope) => {
+      // The set is held by what is returned: the answer stays right after the request is forgotten.
+      const said = privacy.get(scope);
+      return () => said !== undefined && [...said].some((isPrivate) => isPrivate());
+    },
+    reportOf,
+    snapshotOf: (scope) => {
+      const since = generation;
+      const content = reportOf(scope);
+      const ends = Math.min(
+        ...[...content.checks, ...content.fixes].map((one) => one.at + THRESHOLDS.offerMs),
+      );
+      // The memory that the content still holds: a check whose memory was forgotten is in it without it.
+      const held = content.checks.flatMap((check) =>
+        check.memory !== undefined && !check.memory.changed() ? [check.memory.changed] : [],
+      );
+      return {
+        content,
+        stands: () =>
+          deps.enabled() &&
+          generation === since &&
+          deps.now() < ends &&
+          !held.some((changed) => changed()),
+      };
+    },
     withTrends,
     recall: (diagnosis, secret) =>
       deps.enabled() && recurrence !== undefined ? recurrence.recall(diagnosis, secret) : diagnosis,
@@ -912,6 +1004,8 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       if (deps.enabled()) void recurrence?.settle(scope);
       book.forget(scope);
       report.forget(scope);
+      privacy.delete(scope);
+      fromMemory.delete(scope);
     },
     cancelAll: () => {
       const running = [...activities];
@@ -919,22 +1013,36 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
         activity.controller.abort(new Error('The doctor was stopped.'));
       return running.length;
     },
-    disable: () => {
-      generation += 1;
-      book.voidAll();
-      report.clear();
-      recurrence?.drop();
-      // Nothing that stands is left to wait for.
-      sweeping?.();
-      sweeping = undefined;
-      for (const activity of [...activities])
-        activity.controller.abort(new Error('The doctor was switched off.'));
-    },
+    disable: () => letGo('The doctor was switched off.'),
+    revoke: () => letGo('What runs on this PC may not be looked at any more.'),
     busy: () => book.applying,
-    forgetting: () => {
-      const since = generation;
-      const until = deps.now() + THRESHOLDS.offerMs;
-      return () => !deps.enabled() || generation !== since || deps.now() >= until;
+    forgetting,
+    forgettingFor: (scope) => {
+      // The memory that is noted from here on is the step's (or a sibling's, which is forgotten with it): asked for before the step runs.
+      const before = memories;
+      return () => {
+        const over = forgetting();
+        const told = (fromMemory.get(scope) ?? []).filter((one) => one.at > before);
+        return () => over() || told.some((one) => one.changed());
+      };
+    },
+    withMemory: (found, trends, secret) => {
+      const kept = trends ? withTrends(found, secret) : found;
+      const sources: Array<() => boolean> = [];
+      // Asked before the memory is read below: a forgetting between the two cannot be missed (nothing waits here).
+      if (kept !== found && deps.trends !== undefined) sources.push(deps.trends.changed());
+      const forgotten = recurrence?.changed();
+      const diagnosis =
+        deps.enabled() && recurrence !== undefined ? recurrence.recall(kept, secret) : kept;
+      if (
+        forgotten !== undefined &&
+        diagnosis.findings.some((finding, index) => finding !== kept.findings[index])
+      ) {
+        sources.push(forgotten);
+      }
+      return sources.length === 0
+        ? { diagnosis }
+        : { diagnosis, changed: () => sources.some((changed) => changed()) };
     },
   };
 }

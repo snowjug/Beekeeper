@@ -3,9 +3,10 @@
  */
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, win32 } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createReportStore, DISK_REPORT_FILES, type ReportFiles } from '@main/doctor/reportStore';
+import { ReportStays } from '@main/hive/doctor/ports';
 
 const open = (mayWrite: () => boolean = () => true, signal = new AbortController().signal) => ({
   mayWrite: () => Promise.resolve(mayWrite()),
@@ -143,5 +144,73 @@ describe('the folder of the reports', () => {
     ).resolves.toBeNull();
     expect(await readdir(reports.folder())).toEqual(['r.md']);
     expect(await readFile(join(reports.folder(), 'r.md'), 'utf8')).toBe('mine');
+  });
+
+  // c-sec 094625 F1, c-win 085514 F1: an antivirus or OneDrive holds the new file, and the delete fails.
+  it('removes a file that Windows holds for a moment, and says by name when it stays', async () => {
+    const held = (refusals: number) => {
+      let allowed = true;
+      let left = refusals;
+      const reports = createReportStore({
+        documents: () => documents,
+        sleep: () => Promise.resolve(),
+        files: {
+          ...DISK_REPORT_FILES,
+          create: async (path) => {
+            const file = await DISK_REPORT_FILES.create(path);
+            return {
+              write: async (text, signal) => {
+                await file.write(text, signal);
+                allowed = false;
+              },
+              close: () => file.close(),
+            };
+          },
+          remove: (path) => {
+            left -= 1;
+            return left < 0
+              ? DISK_REPORT_FILES.remove(path)
+              : Promise.reject(Object.assign(new Error('busy'), { code: 'EBUSY' }));
+          },
+        },
+      });
+      return reports.save(
+        'r.md',
+        'x',
+        open(() => allowed),
+      );
+    };
+    await expect(held(2)).resolves.toBeNull();
+    expect(await readdir(join(documents, 'Beekeeper', 'Reports'))).toEqual([]);
+    await expect(held(100)).rejects.toEqual(new ReportStays('r.md'));
+  });
+
+  // c-win 085514 F3: a junction one level up got a folder made through it before it was looked at.
+  it('makes nothing through a link that is the folder of Beekeeper', async () => {
+    const elsewhere = await mkdtemp(join(tmpdir(), 'beekeeper-elsewhere-'));
+    try {
+      await symlink(elsewhere, join(documents, 'Beekeeper'), 'junction');
+      await expect(store().save('r.md', 'x', open())).rejects.toThrow(/link/);
+      expect(await readdir(elsewhere)).toEqual([]);
+    } finally {
+      await rm(elsewhere, { recursive: true, force: true });
+    }
+  });
+
+  it('knows a mapped network drive by its kind', async () => {
+    const asked: string[] = [];
+    const reports = createReportStore({
+      documents: () => documents,
+      drives: {
+        kindOf: (root) => {
+          asked.push(root);
+          return Promise.resolve('remote');
+        },
+      },
+    });
+    await Promise.resolve();
+    expect(reports.remote?.()).toBe(true);
+    expect(asked[0]).toBe(win32.parse(reports.folder()).root);
+    expect(store().remote?.()).toBe(false);
   });
 });

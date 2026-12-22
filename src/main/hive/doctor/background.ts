@@ -11,7 +11,7 @@ import type {
 } from '@shared/hive/doctor/readings';
 import { formatBytes, formatPercent, programName, slug } from '@shared/hive/doctor/text';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
-import { citeProgram, type RuleOutput } from './analyze';
+import { citeProgram, citeUnder, type RuleOutput } from './analyze';
 import type { ProgramPolicy } from './ports';
 
 export interface BackgroundInput {
@@ -49,8 +49,8 @@ function unusualRule(input: BackgroundInput): RuleOutput | null {
     (a, b) => Number(b.signature === 'absent') - Number(a.signature === 'absent'),
   );
   const evidence = programs.map((program) =>
-    input.book.cite({
-      id: `bg.${program.where}.${slug(program.name)}`,
+    // Two names can be cut to the same id (c-win 111125 F1, c-adv 120211 F1).
+    citeUnder(input.book, `bg.${program.where}.${slug(program.name)}`, {
       kind: 'program',
       label: program.name,
       value: `runs from ${PLACES[program.where]}; ${SIGNATURES[program.signature]}`,
