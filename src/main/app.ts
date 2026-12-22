@@ -516,6 +516,11 @@ export function bootstrap(mainDir: string): AppContext {
     phrases: phrasesStore,
     // The assistant is made further down: it is asked when a phrase is given.
     reads: (words) => assistantService.readsAsRequest(words),
+    // The model that drafts a workflow from what the user wrote (LE-05) is made further down too.
+    model: {
+      isAvailable: (options) => chat.isAvailable(options),
+      run: (request, signal, options, hooks) => chat.run(request, signal, options, hooks),
+    },
     notice: (reason) => {
       notifier.notify({
         title: 'The workflow was not run',

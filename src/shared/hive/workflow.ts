@@ -22,8 +22,10 @@ import { countHidden } from '../guardian/text';
 export const WORKFLOW_FORMAT = 'beekeeper-workflow';
 export const WORKFLOW_VERSION = 1;
 
-/** Where a workflow came from: a task that was saved, one that the user wrote, or a file that was imported (which is not trusted as the others are). */
-export const WORKFLOW_SOURCES = ['saved-task', 'written', 'imported'] as const;
+/**
+ * Where a workflow came from: a task that was saved, one that the user wrote, one that a model drafted from what the user wrote (LE-05), or a file that was imported (which is not trusted as the others are).
+ */
+export const WORKFLOW_SOURCES = ['saved-task', 'written', 'drafted', 'imported'] as const;
 export type WorkflowSource = (typeof WORKFLOW_SOURCES)[number];
 
 export const WORKFLOW_LIMITS = {

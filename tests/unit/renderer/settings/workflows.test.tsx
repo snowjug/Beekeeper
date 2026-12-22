@@ -4,11 +4,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Param } from '@shared/hive/workflow';
 import {
   WORKFLOW_CHANGE_REFUSALS,
+  WORKFLOW_DRAFT_REFUSALS,
   WORKFLOW_PHRASE_REFUSALS,
   WORKFLOW_UNDO_REFUSALS,
   type HistoryPage,
   type HistoryRunItem,
   type WorkflowChangeAnswer,
+  type WorkflowDraftAnswer,
   type WorkflowItem,
   type WorkflowPhraseAnswer,
   type WorkflowRunAnswer,
@@ -20,6 +22,7 @@ import { WorkflowsSection } from '@renderer/settings/sections/WorkflowsSection';
 import { KEEP_WORDS } from '@renderer/assistant/cards/tasks';
 import {
   changeRefusalWords,
+  DRAFT_REFUSAL_WORDS,
   droppedWords,
   durationWords,
   ENDING_WORDS,
@@ -112,6 +115,7 @@ function view(over: Partial<WorkflowsView> = {}): WorkflowsView {
     workflows: [],
     history: historyOf(),
     confirming: false,
+    drafting: false,
     ...over,
   };
 }
@@ -2177,6 +2181,8 @@ describe('Workflows page: the voice command of a workflow (LE-06)', () => {
     screen.getByRole('button', { name: `Voice command: ${name}` });
   const field = (name: string) =>
     screen.getByRole('textbox', { name: `Voice command for ${name}` });
+  /** A form of a voice command, open or not (the page has a field of its own for a draft as well). */
+  const form = () => screen.queryByRole('textbox', { name: /^Voice command for / });
 
   it('shows what to say for a workflow that has a voice command, and offers to add one to a workflow that has none', async () => {
     const h = await mount({
@@ -2207,7 +2213,7 @@ describe('Workflows page: the voice command of a workflow (LE-06)', () => {
       { id: 'wf-000001', phrase: 'start my day' },
     ]);
     expect(await screen.findByText('The voice command was saved.')).toBeVisible();
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(form()).toBeNull();
     await waitFor(() => expect(voiceButton('Workflow 1')).toHaveFocus());
     h.stop();
   });
@@ -2244,9 +2250,9 @@ describe('Workflows page: the voice command of a workflow (LE-06)', () => {
     await user.click(voiceButton('Workflow 1'));
     // The Escape that ends the composition of a character is the input method's: the form stays.
     fireEvent.keyDown(field('Workflow 1'), { key: 'Escape', isComposing: true });
-    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    expect(form()).toBeInTheDocument();
     await user.type(field('Workflow 1'), ' again{Escape}');
-    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(form()).toBeNull();
     expect(h.inputsOf('workflows:setPhrase')).toEqual([]);
 
     await user.click(voiceButton('Workflow 1'));
@@ -2260,6 +2266,108 @@ describe('Workflows page: the voice command of a workflow (LE-06)', () => {
     const h = await mount({ main: view({ private: true, workflows: [workflow(1)] }) });
     await screen.findByText('Workflow 1');
     expect(voiceButton('Workflow 1')).toBeDisabled();
+    h.stop();
+  });
+});
+
+describe('Workflows page: a new workflow from words (LE-05)', () => {
+  type Input = { description: string };
+  const drafting = (answer: (input: Input) => WorkflowDraftAnswer | Promise<WorkflowDraftAnswer>) =>
+    ({ 'workflows:draft': ((input: Input) => answer(input)) as never }) satisfies Handlers;
+  const field = () => screen.getByRole('textbox', { name: 'A new workflow from your words' });
+  const draftButton = () => screen.getByRole('button', { name: 'Draft it…' });
+
+  it('asks for a draft of what was written, says that it was kept, and empties the field with the focus back on it', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      handlers: drafting(() => ({ ok: true, id: 'wf-000001', kept: 'saved' })),
+    });
+    await screen.findByText(/No workflow is kept yet/);
+    expect(draftButton()).toBeDisabled();
+    await user.type(field(), '  open notepad  ');
+    await user.click(draftButton());
+
+    expect(h.inputsOf('workflows:draft')).toEqual([{ description: 'open notepad' }]);
+    expect(await screen.findByText(IMPORT_KEPT_WORDS.saved)).toBeVisible();
+    expect(field()).toHaveValue('');
+    await waitFor(() => expect(field()).toHaveFocus());
+    h.stop();
+  });
+
+  it.each(WORKFLOW_DRAFT_REFUSALS.filter((reason) => reason !== 'declined'))(
+    'says why nothing was kept (%s), and keeps what was written',
+    async (reason) => {
+      const user = userEvent.setup();
+      const h = await mount({ handlers: drafting(() => ({ ok: false, reason })) });
+      await screen.findByText(/No workflow is kept yet/);
+      await user.type(field(), 'open notepad');
+      await user.click(draftButton());
+
+      expect(await screen.findByText(DRAFT_REFUSAL_WORDS[reason] as string)).toBeVisible();
+      expect(field()).toHaveValue('open notepad');
+      h.stop();
+    },
+  );
+
+  it('says nothing of a window that the user closed, and says why the model did not answer in its words', async () => {
+    const user = userEvent.setup();
+    const answers: WorkflowDraftAnswer[] = [
+      { ok: false, reason: 'declined' },
+      { ok: false, reason: 'model', message: 'The monthly spending limit is reached.' },
+    ];
+    const h = await mount({ handlers: drafting(() => answers.shift() as WorkflowDraftAnswer) });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.type(field(), 'open notepad');
+    await user.click(draftButton());
+    await waitFor(() => expect(draftButton()).toBeEnabled());
+    expect(screen.queryByText(/nothing was kept/i)).toBeNull();
+    await user.click(draftButton());
+    expect(
+      await screen.findByText('The monthly spending limit is reached. Nothing was kept.'),
+    ).toBeVisible();
+    h.stop();
+  });
+
+  it('offers Stop while the model is asked, keeps every other control off, and takes Esc for a stop only then', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ drafting: true, workflows: [workflow(1)] }),
+      handlers: { 'guardian:stop': () => ({ cancelled: 1, incomplete: false, durationMs: 1 }) },
+    });
+    await screen.findByText('Workflow 1');
+    expect(
+      screen.getByText('Asking the model for the steps. Esc or Stop ends it.'),
+    ).toBeInTheDocument();
+    expect(field()).toBeDisabled();
+    expect(runButton('Workflow 1')).toBeDisabled();
+    expect(importButton()).toBeDisabled();
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(h.inputsOf('guardian:stop')).toHaveLength(2);
+    // The Escape that ends the composition of a character is the input method's.
+    fireEvent.keyDown(window, { key: 'Escape', isComposing: true });
+    expect(h.inputsOf('guardian:stop')).toHaveLength(2);
+
+    h.emit('workflows:changed', view({ workflows: [workflow(1)] }));
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(2);
+    expect(runButton('Workflow 1')).toBeEnabled();
+    h.stop();
+  });
+
+  it('is not offered with the workflows off, and cannot be asked in a private session', async () => {
+    const off = await mount({ enabled: false, main: view({ workflows: [workflow(1)] }) });
+    await screen.findByText('Workflow 1');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    off.stop();
+    document.body.innerHTML = '';
+
+    const user = userEvent.setup();
+    const h = await mount({ main: view({ private: true }) });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.type(field(), 'open notepad');
+    expect(draftButton()).toBeDisabled();
     h.stop();
   });
 });

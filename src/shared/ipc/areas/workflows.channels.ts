@@ -10,6 +10,8 @@ export const WORKFLOWS_INVOKE = {
   'workflows:run': ['settings'],
   /** Keeps the task of a card as a workflow, when the user confirms the draft in a native window. The assistant has the button; the draft is never sent to a page. */
   'workflows:saveTask': ['assistant'],
+  /** Asks a model, once, for the steps that do what the user wrote (LE-05), and keeps them as a workflow when the user confirms every step in a native window. Nothing is run, and the draft is never sent to a page. Only the settings window. */
+  'workflows:draft': ['settings'],
   /** Takes a workflow out to a file that the user names in a native save window of Windows: the page is told only whether it was written, never a path or what is in the file. */
   'workflows:export': ['settings'],
   /** Brings in a file that the user names in a native open window of Windows, and keeps it as a workflow when the user confirms every step in a native window: the page sends and learns nothing of the file. */

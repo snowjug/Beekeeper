@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { workflowDigest, workflowFileText } from '@shared/hive/workflow';
 import type { WorkflowsView } from '@shared/hive/workflowPage';
+import { isWorkflowTool } from '@shared/hive/workflowReview';
 import { commandToolbox } from '@main/hive/tools/toolbox';
 import type { WorkflowStartResult } from '@main/hive/queen/manager';
 import type { ApprovedRun } from '@main/hive/workflows/approvals';
@@ -11,7 +12,16 @@ import { createWorkflows } from '@main/workflows/compose';
 import type { TransferPorts } from '@main/workflows/transfer';
 import { createFakeLogger } from '../commands/helpers';
 import { historyText, inputOf } from './historySupport';
-import { fakePhrases, FakeWorkflowFiles, flush, NOW, sha256, workflowOf } from './support';
+import {
+  fakeModel,
+  fakePhrases,
+  FakeWorkflowFiles,
+  flush,
+  gate,
+  NOW,
+  sha256,
+  workflowOf,
+} from './support';
 
 // Phase 6, P6-F: the workflows as the application puts them together, over the real store, history, approvals, window and service, with fakes only where Windows begins.
 
@@ -75,6 +85,7 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
   } = { entries: [], asked: [], signals: [] };
   const told = { throws: false };
   const phrases = fakePhrases();
+  const model = fakeModel();
   let ids = 0;
   let tokens = 0;
   const workflows = createWorkflows({
@@ -84,6 +95,7 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     isPrivate: () => mode.isPrivate,
     phrases: phrases.document,
     reads: (words) => words.toLowerCase() === 'open notepad',
+    model: model.port,
     notice: () => undefined,
     changed: (view) => {
       views.push(view);
@@ -149,6 +161,7 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     call,
     started,
     registered,
+    model,
   };
 }
 
@@ -193,7 +206,7 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the thirteen of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the fourteen of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
@@ -202,6 +215,7 @@ describe('the stages', () => {
       'workflows:clear',
       'workflows:clearHistory',
       'workflows:delete',
+      'workflows:draft',
       'workflows:export',
       'workflows:import',
       'workflows:repair',
@@ -656,5 +670,38 @@ describe('the mode', () => {
     w.workflows.stopped();
     expect(w.workflows.stoppable()).toBe(false);
     await run;
+  });
+
+  it('says that a draft under way is something that a stop would end, and a stop ends it', async () => {
+    const w = make();
+    attached(w);
+    w.model.wait = gate().promise;
+    const answer = w.call('workflows:draft', { description: 'open notepad' }) as Promise<unknown>;
+    await flush();
+    expect(w.workflows.stoppable()).toBe(true);
+    expect(w.views.at(-1)?.drafting).toBe(true);
+    expect(w.workflows.stopped()).toBe(1);
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'stopped' });
+    expect(w.workflows.stoppable()).toBe(false);
+    expect(w.windows.opened).toHaveLength(0);
+  });
+});
+
+describe('drafting a workflow from words (LE-05)', () => {
+  it('offers a model the tools that a workflow may hold and no other, and keeps what it calls on the yes of the user in the window', async () => {
+    const w = make();
+    attached(w);
+    w.model.calls = [{ name: 'open_app', args: { name: 'notepad' } }];
+    const answer = w.call('workflows:draft', { description: 'open notepad' }) as Promise<unknown>;
+    await flush();
+    const names = w.model.requests[0]?.request.tools?.map((tool) => tool.name) ?? [];
+    expect(names).toContain('open_app');
+    expect(names.filter((name) => !isWorkflowTool(name))).toEqual([]);
+    for (const left of ['set_alarm', 'set_reminder', 'get_time', 'calculate', 'convert_units']) {
+      expect(names).not.toContain(left);
+    }
+    w.windows.press(0, true);
+    await expect(answer).resolves.toMatchObject({ ok: true, kept: 'saved' });
+    expect(w.workflows.store.list()).toMatchObject([{ name: 'open notepad', source: 'drafted' }]);
   });
 });

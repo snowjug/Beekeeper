@@ -24,7 +24,13 @@ import type { SecretCipher } from '@main/services/secureKeys';
 import type { SystemApi } from '@main/system/types';
 import { createWorkflows } from '@main/workflows/compose';
 import { createFakeLogger, createFakeServices, createFakeSystem, NOW } from '../commands/helpers';
-import { fakePhrases, FakeWorkflowFiles, sha256, workflowOf } from '../workflows/support';
+import {
+  fakeModel,
+  fakePhrases,
+  FakeWorkflowFiles,
+  sha256,
+  workflowOf,
+} from '../workflows/support';
 
 // The things of Electron that the bridge of the commands to the application and the handlers of the bar use.
 vi.mock('electron', () => ({
@@ -149,6 +155,7 @@ function workflowsWorld(
     isPrivate: () => false,
     phrases: fakePhrases().document,
     reads: () => false,
+    model: fakeModel().port,
     notice: () => undefined,
     changed: () => undefined,
     confirm: {

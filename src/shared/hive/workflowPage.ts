@@ -38,6 +38,38 @@ export type WorkflowPhraseRefusal = (typeof WORKFLOW_PHRASE_REFUSALS)[number];
 export type WorkflowPhraseAnswer =
   { readonly ok: true } | { readonly ok: false; readonly reason: WorkflowPhraseRefusal };
 
+/** The most characters of what the user writes to have a workflow drafted from it (LE-05). */
+export const DRAFT_MAX_CHARS = 500;
+
+/**
+ * Why no workflow was kept from what the user wrote (LE-05): the answers of the keeping of a task that fit it, and `no-model` (no model that can call tools is ready), `model` (the model could not be asked or
+ * did not answer: `message` says why, in words that hold no key), `stopped` (a stop ended the request) and `nothing` (the model called no tool that a workflow can hold).
+ */
+export const WORKFLOW_DRAFT_REFUSALS = [
+  'off',
+  'private',
+  'busy',
+  'no-model',
+  'model',
+  'stopped',
+  'nothing',
+  'not-runnable',
+  'too-long',
+  'declined',
+  'changed',
+  'full',
+  'needs-repair',
+  'unreadable',
+  'failed',
+  'unknown',
+  'unavailable',
+] as const;
+export type WorkflowDraftRefusal = (typeof WORKFLOW_DRAFT_REFUSALS)[number];
+
+export type WorkflowDraftAnswer =
+  | { readonly ok: true; readonly id: string; readonly kept: 'saved' | 'unchanged' }
+  | { readonly ok: false; readonly reason: WorkflowDraftRefusal; readonly message?: string };
+
 /** How many runs of the history the page is told of: the newest ones (the history keeps 200, and `HistoryPage.total` says how many). */
 export const HISTORY_PAGE_RUNS = 50;
 
@@ -97,6 +129,8 @@ export interface WorkflowsView extends Omit<WorkflowStoreView, 'workflows'> {
   readonly history: HistoryPage;
   /** A native window of the workflows is open now: a second one is not shown until it is closed. */
   readonly confirming: boolean;
+  /** A model is being asked for a workflow from what the user wrote (LE-05): a second request is not made until it has answered. */
+  readonly drafting: boolean;
 }
 
 /**

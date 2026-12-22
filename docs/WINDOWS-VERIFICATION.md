@@ -1622,6 +1622,19 @@ nothing was put back.`, and **Undo…** is off while the private session lasts. 
 8. Run A, quit Beekeeper from the tray and start it again: the row of A has no **Undo…** and says nothing of it (the register is kept in memory only: what a restart forgets is not offered, and no word of it is on the page).
 9. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test, fake changes that the register is told of, and, for the stop, the real register and the real stop with changes that do nothing.
 
+### LE-05: A workflow from words
+
+Set-up: **Keep tasks as workflows, and run them** on, and a model that can call tools set up in Settings > AI.
+
+1. On the Workflows page write `open Notepad, then set the volume to 20` in **A new workflow from your words** and press **Draft it…**: the page says that the model is asked, and after it a window of Windows
+   asks **Save this drafted workflow?**, with what you wrote, the two steps and **Cancel** lit. Press **Save workflow**: the workflow is in the list, and nothing was opened or changed.
+2. Write `make the sound a bit louder`: the value that you did not give is listed as chosen by the model.
+3. Write something that no tool does, such as `send an email to Ann`: nothing is kept and the page says why (check what your model does).
+4. Press **Draft it…** and then **Stop** (or Esc) at once: `Stopped: nothing was kept.`, and no window opens.
+5. Start a private session: **Draft it…** is off.
+6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
+7. None of this has been seen on Windows or with a real model: the tests use a fake one.
+
 ### LE-06: A voice command for a workflow
 
 Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a task that opens Notepad (call it A), and another kept from a task that changes the volume (call it B).

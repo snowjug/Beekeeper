@@ -35,7 +35,12 @@ import type { StepOutcome } from '../tools/executor';
 import { observationOf } from '../tools/observation';
 import type { UserQuestions } from '../tools/ports';
 import type { ApprovedRun } from '../workflows/approvals';
-import { OVERSIZED_ARGUMENTS, type RecordedCall, type TaskRecord } from '../workflows/collect';
+import {
+  MAX_RECORDED_ARGUMENT_CHARS,
+  OVERSIZED_ARGUMENTS,
+  type RecordedCall,
+  type TaskRecord,
+} from '../workflows/collect';
 import { runWorkflow, type RunSummary } from '../workflows/runner';
 import {
   runPlan,
@@ -57,11 +62,6 @@ const DEFAULT_KEEP = 10;
 const BEES_CHANGED =
   'A bee of your own that was at work in this task was changed or taken away, so the task was stopped.';
 const SHOWN_CHARS = 80;
-/**
- * The most characters of the arguments of a call that are kept for the draft of a workflow. A step of a workflow holds at most twenty texts of 2,000 characters, so a call with more is not one that
- * a workflow could hold: it is kept with arguments that are no JSON (`OVERSIZED_ARGUMENTS`), and the collector says that it could not be read, and the memory that a task takes is bounded (ten tasks of forty calls).
- */
-const MAX_RECORDED_ARGUMENT_CHARS = 50_000;
 
 const BUSY = 'I am working on a task already. Wait for it to end, or cancel it first.';
 const EMPTY = 'Say what you want done.';

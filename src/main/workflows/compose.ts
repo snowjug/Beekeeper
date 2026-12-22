@@ -13,13 +13,16 @@ import { createHash } from 'node:crypto';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { workflowDigest, type Sha256 } from '@shared/hive/workflow';
 import type { WorkflowRunRefusal, WorkflowsView } from '@shared/hive/workflowPage';
+import { isWorkflowTool, WORKFLOW_TOOLS } from '@shared/hive/workflowReview';
 import type { Logger } from '@shared/logger';
 import type { Queen, QueenDeps } from '../hive/queen/queen';
+import { ONE_TIME_TOOLS } from '../hive/workflows/collect';
 import { toolboxDescriber } from '../hive/workflows/describe';
 import { WorkflowApprovals } from '../hive/workflows/approvals';
 import type { IpcRouter } from '../ipc/router';
 import { Confirmer, type ConfirmPort } from './confirmer';
 import { createDiskWorkflowFiles, pauseSync } from './diskFiles';
+import type { DraftModel } from './draft';
 import { WorkflowFile } from './file';
 import { registerWorkflowHandlers } from './handlers';
 import { WorkflowHistory } from './history';
@@ -43,6 +46,8 @@ export interface WorkflowsDeps {
   phrases: PhraseDocument;
   /** Whether Beekeeper reads these words as something of its own, so that they cannot be the phrase of a workflow. */
   reads: (words: string) => boolean;
+  /** The model that drafts a workflow from what the user wrote (LE-05): the chat runner, or a fake. */
+  model: DraftModel;
   /** A run that a phrase asked for was refused after its window was open, for a reason that the user did not choose. */
   notice: (reason: WorkflowRunRefusal) => void;
   /** The page of the settings is told that the workflows changed, with the view as it stands. What this does or throws is of no concern to the change. */
@@ -174,6 +179,17 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         },
         describe,
         schemaOf: (tool) => queen.toolbox.get(tool)?.args,
+        model: deps.model,
+        // The tools that a workflow may hold, and that are on: a draft is offered no other. An alarm or a reminder is for one moment, and what a step only looks up (a sum, the time) a run does not show.
+        draftTools: () =>
+          queen.toolbox
+            .definitions()
+            .filter(
+              (tool) =>
+                isWorkflowTool(tool.name) &&
+                WORKFLOW_TOOLS[tool.name] !== 'observe' &&
+                !ONE_TIME_TOOLS.has(tool.name),
+            ),
         confirmer,
         changed: publish,
         reveal: deps.reveal,
@@ -213,7 +229,8 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
     },
     undoChanged: publish,
     stopped: () => service?.stopped() ?? 0,
-    stoppable: () => confirmer.busy || (service?.puttingBack() ?? false),
+    stoppable: () =>
+      confirmer.busy || (service?.puttingBack() ?? false) || (service?.isDrafting() ?? false),
     askByPhrase: (said) => service?.askByPhrase(said) ?? null,
   };
 }

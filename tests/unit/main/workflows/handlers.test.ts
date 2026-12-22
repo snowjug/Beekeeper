@@ -68,6 +68,7 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:import'), `${role} import`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:undoRun'), `${role} undoRun`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:setPhrase'), `${role} setPhrase`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:draft'), `${role} draft`).toBe(role === 'settings');
       for (const channel of [
         'workflows:delete',
         'workflows:clear',
@@ -116,6 +117,24 @@ describe('the IPC of the workflows', () => {
         values: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}`, 1])),
       }),
     ).toBe(true);
+  });
+
+  it('takes what the user wrote for a draft, of at most 500 characters and not blank, and nothing else: no steps, no tools, no model', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:draft', payload).ok;
+    expect(takes({ description: 'open notepad' })).toBe(true);
+    expect(takes({ description: 'x'.repeat(500) })).toBe(true);
+    for (const bad of [
+      undefined,
+      {},
+      { description: '' },
+      { description: '   ' },
+      { description: 'x'.repeat(501) },
+      { description: 7 },
+      { description: 'x', tools: [] },
+      { description: 'x', steps: [] },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
   });
 
   it('takes the id of a task for the button of a card, and nothing else: no draft, no name, no steps', () => {
