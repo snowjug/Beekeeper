@@ -18,7 +18,12 @@ const EIGHT: Schedule = {
 };
 
 const holdsFake = (held = false) => {
-  const holds = {
+  const holds: {
+    value: boolean;
+    held: () => boolean;
+    hold: (next: boolean) => Promise<void>;
+    known?: () => boolean;
+  } = {
     value: held,
     held: () => holds.value,
     hold: (next: boolean) => {
@@ -290,6 +295,39 @@ describe('a trigger of a workflow that happened (LE-08)', () => {
     w.offers.setTriggers([['wf-000001', WORD]]);
     w.offers.happened('wf-000001');
     expect(w.notices.at(-1)?.body).toContain('when winword.exe opens a window');
+  });
+
+  it('offers nothing while the file of the hold cannot be read, for a hold may be in it (c-adv 182814 F3)', () => {
+    let readable = false;
+    const w = triggered({ holds: { ...holdsFake(), known: () => readable } });
+    w.offers.happened('wf-000001');
+    expect(w.notices).toEqual([]);
+    readable = true;
+    w.offers.happened('wf-000001');
+    expect(w.notices).toHaveLength(1);
+  });
+
+  it('keeps to the hold that reading the file brings back, though it is read at the very question', () => {
+    const holds = holdsFake(true);
+    let locked = true;
+    holds.held = () => !locked && holds.value;
+    const w = triggered({
+      holds: {
+        ...holds,
+        held: () => holds.held(),
+        // As the file does: read at the question, it tells who listens, which hands the times in again.
+        known: () => {
+          if (locked) {
+            locked = false;
+            w.offers.set([]);
+          }
+          return true;
+        },
+      },
+    });
+    w.offers.happened('wf-000001');
+    expect(w.notices).toEqual([]);
+    expect(w.offers.paused()).toBe(true);
   });
 
   it.each<[string, (w: ReturnType<typeof world>) => void]>([

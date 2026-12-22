@@ -83,8 +83,10 @@ describe('the file of the times', () => {
     const times = new WorkflowSchedules(held.document);
     await times.set(idOf(1), DAILY, () => true);
     held.locked = true;
+    expect(times.known()).toBe(false);
     await expect(times.remove(idOf(1))).rejects.toThrow();
     held.locked = false;
+    expect(times.known()).toBe(true);
     expect(times.of(idOf(1))).toEqual(DAILY);
   });
 });
