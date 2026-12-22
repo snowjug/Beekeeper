@@ -72,17 +72,26 @@ describe('the files of the folder of a trigger', () => {
             entry('cloud.docx', 'link'),
             entry('junction', 'link'),
             entry('gone', 'link'),
+            entry('held.docx', 'link'),
             entry('sub', 'folder'),
           ]),
         lstat: (path) => {
           asked.push(basename(path));
-          if (path.endsWith('gone')) return Promise.reject(new Error('ENOENT'));
+          const failure = path.endsWith('gone')
+            ? 'ENOENT'
+            : path.endsWith('held.docx')
+              ? 'EPERM'
+              : null;
+          if (failure !== null) {
+            return Promise.reject(Object.assign(new Error(failure), { code: failure }));
+          }
           return Promise.resolve({ isFile: () => path.endsWith('cloud.docx') });
         },
       },
     );
-    await expect(ports.filesIn('/d')).resolves.toEqual(['a.txt', 'cloud.docx']);
-    expect(asked.sort()).toEqual(['cloud.docx', 'gone', 'junction']);
+    // One that cannot be asked about now counts as there: left out, it would be a new file when it can be again (c-cor 201503 F3).
+    await expect(ports.filesIn('/d')).resolves.toEqual(['a.txt', 'cloud.docx', 'held.docx']);
+    expect(asked.sort()).toEqual(['cloud.docx', 'gone', 'held.docx', 'junction']);
   });
 });
 

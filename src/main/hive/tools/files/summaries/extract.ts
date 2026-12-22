@@ -153,12 +153,16 @@ function runsText(xml: string, prefix: 'w' | 'a'): string {
   return text;
 }
 
-/** The part of a ZIP with this name, as text, or null. */
+/** The XML without its comments, which are not part of what the document says; a "<!--" in CDATA or in a value of an attribute begins none. */
+const uncommented = (xml: string): string =>
+  xml.replace(MARKUP, (piece) => (piece.startsWith('<!--') ? '' : piece));
+
+/** The part of a ZIP with this name, as text without its comments, or null. */
 function part(bytes: Buffer, entries: readonly ZipEntry[], name: string): string | null {
   const entry = entries.find((candidate) => candidate.name === name);
   if (entry === undefined) return null;
   const content = zipRead(bytes, entry, MAX_PART_BYTES);
-  return content === null ? null : content.toString('utf8');
+  return content === null ? null : uncommented(content.toString('utf8'));
 }
 
 const SLIDE = /^ppt\/slides\/slide(\d{1,6})\.xml$/;
@@ -192,9 +196,7 @@ function listedSlides(presentation: string): string[] {
   const listed: string[] = [];
   const open: { spaces: ReadonlyMap<string, string>; list: boolean }[] = [];
   let own: string | undefined;
-  for (const [tag, close, name = '', attributes = '', empty] of presentation
-    .replace(/<!--[\s\S]*?-->/g, '')
-    .matchAll(TAGS)) {
+  for (const [tag, close, name = '', attributes = '', empty] of presentation.matchAll(TAGS)) {
     if (close === '/') {
       open.pop();
       continue;

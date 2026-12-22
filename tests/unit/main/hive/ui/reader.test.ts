@@ -15,7 +15,8 @@ import {
   UI_STATES,
 } from '@shared/hive/ui';
 import { hideJoined } from '@main/guardian/mask';
-import { changesBetween, describeWindow } from '@main/hive/ui/describe';
+import { scanForInjection, taints } from '@main/guardian/untrusted';
+import { changesBetween, describeWindow, relocate } from '@main/hive/ui/describe';
 import {
   UiReadError,
   createWindowReader,
@@ -95,7 +96,7 @@ describe('asking for a window', () => {
       ProcessId: 4242,
       MaxControls: MAX_UI_CONTROLS,
       MaxTexts: MAX_UI_TEXTS,
-      MaxTextChars: MAX_UI_TEXT_CHARS,
+      MaxTextChars: MAX_UI_TEXT_CHARS * 2,
       MaxVisits: MAX_UI_VISITS,
     });
     expect(run.mock.calls[0]?.[1]).toBe(SIGNAL);
@@ -714,7 +715,71 @@ describe('what an app chose to call things', () => {
     );
     const reader = createWindowReader({ run, logger, hide: hideJoined });
     const window = await reader.read(TARGET, SIGNAL);
-    expect(JSON.stringify([window.controls, window.texts])).not.toContain('4111');
+    expect(describeWindow(window, 1, { text: true }).text).not.toContain('4111');
+    expect(JSON.stringify(window.texts.map((one) => [one.control, one.text]))).not.toContain(
+      '4111',
+    );
+  });
+
+  // c-cor 203347 F1: the helper cuts the words too, before they were looked at, and the first digits of a number at its cut were kept.
+  it('finds a number at the cut of the words though the helper cuts them too', async () => {
+    const words = `${'w'.repeat(MAX_UI_TEXT_CHARS - 10)} 4111 1111 1111 1111`;
+    const run = vi.fn((args: UiReadArgs, _signal: AbortSignal) =>
+      Promise.resolve(
+        reply({ texts: [{ control: 'Notes', text: words.slice(0, args.MaxTextChars), ...BOX }] }),
+      ),
+    );
+    const reader = createWindowReader({ run, logger: createFakeLogger(), hide: hideJoined });
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(window.texts[0]?.text).not.toContain('4111');
+  });
+
+  // c-sec 203810 F1, c-cor 203347 F2: the name was looked at for orders only after what was hidden in it, and its unseen characters, had gone.
+  it.each([
+    [
+      'the name of a control',
+      { controls: [control('Pay\u200b 4111 1111 1111 1111', 'Button', { x: 110, y: 90 })] },
+    ],
+    [
+      'the name of a box of words',
+      { texts: [{ control: 'Pay\u200b 4111 1111 1111 1111', text: 'ok', ...BOX }] },
+    ],
+    [
+      'a long title',
+      {
+        window: {
+          handle: '197432',
+          pid: 4242,
+          title: `Pay\u200b 4111 1111 1111 1111 ${'t'.repeat(MAX_UI_TITLE_CHARS)}`,
+          app: 'notepad',
+          ...WHERE,
+        },
+      },
+    ],
+  ])(
+    'keeps %s as it was for the check of orders, where a number in it is hidden',
+    async (_what, part) => {
+      const { run, logger } = setup(reply(part));
+      const reader = createWindowReader({ run, logger, hide: hideJoined });
+      const window = await reader.read(TARGET, SIGNAL);
+      expect(taints(scanForInjection(window.concealed))).toBe(true);
+    },
+  );
+
+  // c-cor 203347 F3: two names that are told alike once a number in them is hidden were taken for one control.
+  it('tells apart two controls whose names differ only in what is hidden', async () => {
+    const read = async (name: string) => {
+      const { run, logger } = setup(
+        reply({ controls: [control(name, 'Button', { x: 110, y: 90 }, { id: '42.1' })] }),
+      );
+      return createWindowReader({ run, logger, hide: hideJoined }).read(TARGET, SIGNAL);
+    };
+    const before = await read('Pay 4111 1111 1111 1111');
+    const after = await read('Pay 5555 5555 5555 4444');
+
+    expect(after.controls[0]?.name).toBe(before.controls[0]?.name);
+    expect(relocate(before.controls[0]!, after.controls)).toBeNull();
+    expect(changesBetween(before, after).strong.join('\n')).toContain('in what is hidden from you');
   });
 
   it('does not pass on the words of a box named recovery key, or by an api key with a non-breaking hyphen, in its name or in the names that the helper judged it by', async () => {

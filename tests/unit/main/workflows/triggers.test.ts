@@ -65,4 +65,21 @@ describe('the file of the triggers', () => {
     await expect(triggers.remove(idOf(1))).resolves.toBe(false);
     await expect(triggers.set(idOf(2), WORD, () => true)).resolves.toBe(false);
   });
+
+  it.each(['remove', 'prune', 'clear'] as const)(
+    'does not call a %s done while a copy that the end of the program left is on the disk (c-cor 201503 F1)',
+    async (how) => {
+      const held = fakeTriggers();
+      const triggers = new WorkflowTriggers(held.document);
+      await triggers.set(idOf(1), WORD, () => true);
+      held.exitCopy = true;
+      const taken = (): Promise<boolean> => {
+        if (how === 'remove') return triggers.remove(idOf(1));
+        return how === 'prune' ? triggers.prune(() => false) : triggers.clear();
+      };
+      await expect(taken()).resolves.toBe(false);
+      held.exitCopy = false;
+      await expect(taken()).resolves.toBe(true);
+    },
+  );
 });

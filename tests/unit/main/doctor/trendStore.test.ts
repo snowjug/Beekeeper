@@ -1,7 +1,11 @@
 /**
  * Where the history of how busy this PC is is kept (DO-11): sealed, only while the switch is on and no private session is, and gone when it is forgotten.
  */
+import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { createDoctorFiles } from '@main/doctor/files';
 import { createTrendStore } from '@main/doctor/trendStore';
 import type { TrendBucket } from '@shared/hive/doctor/trends';
 import { createFakeLogger } from '../commands/helpers';
@@ -68,6 +72,11 @@ function world(files = new FakeFiles(), marker = fakeMarker()) {
       files.stored.clear();
       return Promise.resolve();
     },
+    dropKey: () => {
+      files.stored.delete('memory.key');
+      return Promise.resolve();
+    },
+    keyless: () => files.stored.has('memory.bin') && !files.stored.has('memory.key'),
   });
   const add = (at: number, also: () => boolean = () => true) =>
     store.add(bucket(at), store.ticket(), also);
@@ -185,6 +194,66 @@ describe('the sealed history of this PC', () => {
     expect(await w.store.forget()).toBe(false);
     const again = world(w.files, w.marker);
     expect(again.store.read()?.buckets).toEqual([]);
+  });
+
+  // c-cor 181818 F2: when the file cannot be emptied either, its key goes, and a history without its key is taken for a removal to finish.
+  it('reads nothing of a history that could neither be marked, emptied nor removed, and removes it at the next start', async () => {
+    const w = world();
+    await w.add(NOW - HOUR);
+    w.marker.fails.set = true;
+    w.files.plan('memory.bin', { fail: new Error('EBUSY') });
+    w.state.removeFails = true;
+    expect(await w.store.forget()).toBe(false);
+
+    const again = world(w.files, w.marker);
+    expect(again.store.read()).toBeNull();
+    await again.add(NOW);
+    expect(again.store.read()).toBeNull();
+    await again.store.expire();
+    expect(again.store.failed()).toBe(false);
+    await again.add(NOW);
+    expect(again.store.read()?.buckets.map((one) => one.at)).toEqual([NOW]);
+  });
+
+  it('takes the key off the disk when the file cannot be emptied, and finishes at the next start the removal of a history left without it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'beekeeper-trends-'));
+    const dir = join(root, 'doctor-trends');
+    const disk = createDoctorFiles(dir);
+    let held = false;
+    const open = (extra: { remove?: () => Promise<void> } = {}) =>
+      createTrendStore({
+        dir,
+        secret: SAFE,
+        enabled: () => true,
+        isPrivate: () => false,
+        days: () => 7,
+        now: () => NOW,
+        logger: createFakeLogger(),
+        files: () => ({
+          ...disk,
+          write: (name, data, mayReplace) =>
+            held ? Promise.reject(new Error('EBUSY')) : disk.write(name, data, mayReplace),
+        }),
+        marker: fakeMarker(),
+        ...extra,
+      });
+    try {
+      const store = open({ remove: () => Promise.reject(new Error('EPERM')) });
+      await store.add(bucket(NOW - HOUR), store.ticket(), () => true);
+      expect(existsSync(join(dir, 'memory.key'))).toBe(true);
+      held = true;
+      expect(await store.forget()).toBe(false);
+      expect(existsSync(join(dir, 'memory.key'))).toBe(false);
+      expect(existsSync(join(dir, 'memory.bin'))).toBe(true);
+
+      held = false;
+      const again = open();
+      expect(again.read()).toBeNull();
+      await again.expire();
+      expect(existsSync(dir)).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   // What the file holds, read by a store whose clock is that of the last look, so that nothing is left out of what it reads.

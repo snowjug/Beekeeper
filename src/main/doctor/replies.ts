@@ -4,6 +4,7 @@
  * range that it can be), and a reply that does not fit is no reading, whatever else it says: it is a gap, told by one word. What is made of a good reply is made of
  * numbers and of names that `programName` keeps, and of nothing else.
  */
+import { win32 } from 'node:path';
 import { z } from 'zod';
 import { CRASH_SOURCES } from '@shared/hive/doctor/crashes';
 import {
@@ -1036,4 +1037,12 @@ const StartupOffReplySchema = z
 export function parseStartupOff(data: unknown): StartupOutcome {
   const parsed = StartupOffReplySchema.safeParse(data);
   return parsed.success ? { status: parsed.data.outcome } : { status: 'unknown' };
+}
+
+const DocumentsReplySchema = z.object({ path: z.string().min(1).max(32_767) }).strict();
+
+/** The user's Documents folder as Windows has it now, as `doctor-documents` says it, or null. */
+export function parseDocuments(data: unknown): string | null {
+  const parsed = DocumentsReplySchema.safeParse(data);
+  return parsed.success && win32.isAbsolute(parsed.data.path) ? parsed.data.path : null;
 }

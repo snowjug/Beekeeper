@@ -4,6 +4,7 @@
  */
 import { randomBytes } from 'node:crypto';
 import { rm } from 'node:fs/promises';
+import { join } from 'node:path';
 import {
   TREND_VERSION,
   TRENDS,
@@ -21,7 +22,7 @@ import { SealedStore } from '../hive/extras/sealed/store';
 import { createMemoryCipher } from '../memory/cipher';
 import type { MemoryFiles } from '../memory/ports';
 import type { SecretCipher } from '../services/secureKeys';
-import { createDoctorFiles, createRemovalMarker, type RemovalMarker } from './files';
+import { createDoctorFiles, createRemovalMarker, isThere, type RemovalMarker } from './files';
 
 export const trendCodec: SealedCodec<TrendHistory> = {
   magic: 'BKDTR',
@@ -46,6 +47,10 @@ export interface TrendStoreDeps {
   files?: () => MemoryFiles;
   /** Removes the folder of the history. */
   remove?: () => Promise<void>;
+  /** Removes the key of the history: what stays of its file cannot be opened without it. */
+  dropKey?: () => Promise<void>;
+  /** A history is there without its key: a removal of it was begun and not finished. */
+  keyless?: () => boolean;
   /** Kept while a removal is not finished, so that a restart does not read what was to be gone. */
   marker?: RemovalMarker;
   /** A removal could not be finished, or one that could not was. */
@@ -91,13 +96,17 @@ export function createTrendStore(deps: TrendStoreDeps): TrendStore {
       failed: () => deps.logger.warn('The history of this PC could not be written'),
     });
   // Windows holds a file for a moment after it is closed, or while an antivirus reads it: `rm` tries again only when it is told to (c-win 175519 F2).
-  const remove =
-    deps.remove ??
-    (() => rm(deps.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }));
+  const removeAt = (path: string): Promise<void> =>
+    rm(path, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 });
+  const remove = deps.remove ?? (() => removeAt(deps.dir));
+  const dropKey = deps.dropKey ?? (() => removeAt(join(deps.dir, 'memory.key')));
+  const keyless =
+    deps.keyless ??
+    (() => isThere(join(deps.dir, 'memory.bin')) && !isThere(join(deps.dir, 'memory.key')));
   const marker = deps.marker ?? createRemovalMarker(deps.dir, deps.logger);
   let store = make();
-  // A removal that an earlier run could not finish holds this one back until it is done.
-  let left = marker.exists();
+  // A removal that an earlier run could not finish holds this one back until it is done: its mark says so, or, when that could not be made, a history without its key.
+  let left = marker.exists() || keyless();
   let failed = false;
   let removing: Promise<boolean> | null = null;
 
@@ -116,8 +125,10 @@ export function createTrendStore(deps: TrendStoreDeps): TrendStore {
     removing = (async () => {
       await before.idle();
       // Emptied first, so that what stays of a removal that fails holds no figures, even when the mark could not be made either (c-sec 173159 F1).
-      await before.purge();
+      const emptied = await before.purge();
       try {
+        // What could not be emptied loses its key first, without which it cannot be opened (c-cor 181818 F2).
+        if (!emptied.ok) await dropKey();
         await remove();
       } catch (error) {
         deps.logger.warn('The history of this PC could not be removed', failureForLog(error));

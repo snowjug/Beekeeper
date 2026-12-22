@@ -124,12 +124,19 @@ export function valuesForReview(params: readonly Param[]): ParamValues {
 export class WorkflowTransfer {
   /** How many stops there were: what a transfer was about to do before one is not done after it. */
   private stops = 0;
+  /** How many times the workflows were seen to be off: a transfer that was under way then stays cancelled when they are on again. */
+  private offs = 0;
 
   constructor(private readonly deps: WorkflowTransferDeps) {}
 
   /** A stop (Esc, "stop"): a transfer that is under way does nothing more. The picker or the window that is open is closed by the confirmer. */
   stopped(): void {
     this.stops += 1;
+  }
+
+  /** The switch or a private session changed. */
+  modeChanged(): void {
+    if (!this.deps.enabled()) this.offs += 1;
   }
 
   private allowed(): boolean {
@@ -144,20 +151,21 @@ export class WorkflowTransfer {
       if (record === null) return { ok: false, reason: 'missing' };
       const text = workflowFileText(record.workflow, this.deps.sha256);
       const stops = this.stops;
+      const offs = this.offs;
+      const switchedOff = (): boolean => this.offs !== offs || !this.deps.enabled();
       const held = await this.deps.confirmer.hold((signal) =>
         this.deps.ports.chooseToSave(fileNameOf(record.workflow.name), signal),
       );
       if (!held.held) return { ok: false, reason: 'busy' };
       const chosen = held.value;
-      if (chosen === null)
-        return { ok: false, reason: this.deps.enabled() ? 'declined' : 'changed' };
-      if (!this.deps.enabled()) return { ok: false, reason: 'changed' };
+      if (chosen === null) return { ok: false, reason: switchedOff() ? 'changed' : 'declined' };
+      if (switchedOff()) return { ok: false, reason: 'changed' };
       if (this.stops !== stops) return { ok: false, reason: 'declined' };
-      const stopped = (): boolean => this.stops !== stops || !this.deps.enabled();
+      const stopped = (): boolean => this.stops !== stops || switchedOff();
       if (await this.deps.ports.write(chosen, text, stopped)) return { ok: true };
       // Nothing was replaced when the write gave up because of a stop or the switch.
       if (this.stops !== stops) return { ok: false, reason: 'declined' };
-      return { ok: false, reason: this.deps.enabled() ? 'failed' : 'changed' };
+      return { ok: false, reason: switchedOff() ? 'changed' : 'failed' };
     } catch (error) {
       this.deps.logger.error('A workflow could not be exported', failureForLog(error));
       return { ok: false, reason: 'unavailable' };

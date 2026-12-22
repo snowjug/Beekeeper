@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { isGuideOnly } from '@shared/guardian/policy';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
@@ -53,6 +53,22 @@ export function DoctorSection() {
   const updateDoctor = useSectionUpdater('doctor');
   // Counts the forgettings on this page: what a check showed before one goes with what was forgotten.
   const [forgotten, setForgotten] = useState(0);
+  // Counts the turns of the switches that delete, as the store is told them: two told at once leave no trace in what is drawn (c-adv 202553 F2).
+  const [turns, setTurns] = useState(0);
+  useEffect(
+    () =>
+      controller.store.subscribe((state, previous) => {
+        const [now, before] = [state.view?.doctor, previous.view?.doctor];
+        if (
+          now?.enabled !== before?.enabled ||
+          now?.history !== before?.history ||
+          now?.remember !== before?.remember
+        ) {
+          setTurns((count) => count + 1);
+        }
+      }),
+    [controller],
+  );
 
   return (
     <SectionPage section="doctor">
@@ -152,7 +168,7 @@ export function DoctorSection() {
       {doctor.enabled ? (
         <HealthGroup
           // A turn of a switch or a forgetting begins the check anew: what was found before, or is still being found, is let go (c-cor 192159 F1).
-          generation={`${String(doctor.history)} ${String(doctor.remember)} ${forgotten}`}
+          generation={`${turns.toString()} ${forgotten.toString()}`}
         />
       ) : null}
 

@@ -1024,6 +1024,18 @@ describe('passwords and card numbers on the pictures, while the user hides them 
     expect(boxes).toHaveLength(4);
   });
 
+  // c-sec 203810 F1: the title was told without its unseen characters, so that what Guardian reads for orders had lost them.
+  it('still reads the title of the window in front for orders, while secrets are hidden from it', async () => {
+    const info: WindowInfo = { title: 'Pay\u200b 4111 1111 1111 1111', app: 'mail' };
+    for (const screens of [[screen('one', info)], [screen('one'), screen('two', info)]]) {
+      const { run, begin } = setup({ hideSecrets: () => true, screens, cover: covering() });
+      const task = begin();
+      await run(task, 'look_at_screen');
+      if (screens.length > 1) await run(task, 'click', save);
+      expect(task.tainted, String(screens.length)).toBe(true);
+    }
+  });
+
   it('leave the picture as it was taken where there is nothing to hide, and nothing is painted while the switch is off', async () => {
     const cover = covering();
     const nothing = setup({ hideSecrets: () => true, cover });
