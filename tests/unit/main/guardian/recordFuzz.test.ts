@@ -197,9 +197,12 @@ const SYNTAXES: ReadonlyArray<
 const isLabel = (text: string): boolean =>
   /^\[[^\]]+, \d+ characters?, not shown, [0-9a-f]{8}\]$/.test(text);
 
-/** Whether the text has the name in it, as it was written (a syntax may write it in capitals). */
-const namesIn = (text: string, name: string): boolean =>
-  text.toLowerCase().includes(name.toLowerCase());
+/**
+ * Whether the text has the name in it outside the secret, as it was written (a syntax may write it in capitals). A secret that is a random word may have the name inside it by chance (a word of
+ * nineteen letters that has "pin" in it is not a PIN), and that is not a syntax that names what it holds.
+ */
+const namesIn = (text: string, name: string, secret: string): boolean =>
+  text.split(secret).join('\u0000').toLowerCase().includes(name.toLowerCase());
 
 /** The first and last eight characters of a secret: a fragment that is kept is a secret that leaked. */
 function fragments(secret: string): string[] {
@@ -235,7 +238,7 @@ describe('forTheRecord, against a secret in every syntax that is known', () => {
       const [, make] = random.pick(SYNTAXES);
       const text = make(name, secret, random);
       // A sentence that does not have the name in it ("type ... into the box") says nothing of what the word is.
-      if (!namesIn(text, name)) return;
+      if (!namesIn(text, name, secret)) return;
       expectNotKept(text, secret);
     },
     { runs: 3000 },
@@ -259,7 +262,7 @@ describe('forTheRecord, against a secret in every syntax that is known', () => {
       for (const [, make] of SYNTAXES) {
         const secret = plainSecret(random);
         const text = make(name, secret, random);
-        if (namesIn(text, name)) expectNotKept(text, secret);
+        if (namesIn(text, name, secret)) expectNotKept(text, secret);
       }
     }
   });
