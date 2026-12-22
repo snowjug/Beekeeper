@@ -101,6 +101,9 @@ describe('the words that search everything', () => {
     'search for how to speed up windows on my pc',
     'search for "salt and pepper everywhere"',
     'what is everywhere',
+    'search google for the lease on my pc',
+    'open youtube.com on my computer',
+    'search for wallpapers for my desktop',
   ])('are not taken for them: "%s"', (text) => {
     expect(idFor(text)).not.toBe('search-everything');
   });
@@ -125,8 +128,41 @@ describe('the words that search everything', () => {
     'search my pc about the lease',
     'find and replace everywhere',
     'look through my computer and tell me what is big',
+    'search for payroll on my pc afterwards',
+    'search for payroll on my pc after that please',
+    'search for payroll on my pc after which',
+    'find the lease everywhere afterwards',
+    'search everything for payroll on my pc on youtube',
+    'look up payroll on my computer',
+    'search for payroll on my pc for tax purposes',
+    'search for payroll everywhere right now',
+    'search for payroll on my pc at google',
+    'search for payroll on my pc to watch it on youtube',
+    'search for payroll everywhere to open it',
+    'search for payroll everywhere in order to read it',
+    'search for payroll from my pc',
+    'search for public recipes then search my pc for confidential payroll',
+    'search for public recipes; search my pc for confidential payroll',
+    'look up confidential payroll on my pc',
+    'search on my pc for confidential payroll',
   ])('keep "%s" on this PC', (text) => {
     expect(idFor(text)).toBe('search-everything');
+  });
+
+  // c-cor 135709 F1, c-adv 141432 F3, c-cor 154153: a search of the user's own folders or of what Beekeeper keeps is never the web's either.
+  it.each([
+    'search for payroll in my stuff',
+    'look up payroll in my documents',
+    'search my browser history for payroll',
+    'search my clipboard history for thanks',
+    'find my payslip in my downloads and youtube it',
+    'watch the payroll video on my pc on youtube',
+    'stream payroll from my pc at youtube',
+    'find my project files named payroll on my pc to open it',
+  ])('give "%s" to no command that sends words out', (text) => {
+    const winner = engine.parse(text, parseContext())?.command;
+    expect(winner?.sendsWords).toBeUndefined();
+    expect(winner?.id).not.toBe('web-search');
   });
 
   it('answer words of this PC that they cannot take apart here, and send nothing', async () => {
@@ -146,6 +182,10 @@ describe('the words that search everything', () => {
     ).toEqual({ slots: { query: 'deck', rest: true }, score: 0.89 });
     expect(
       matchOf(searchEverythingCommand, 'search for payroll everywhere and show it to me'),
+    ).toEqual({ slots: { query: 'payroll', rest: true }, score: 0.89 });
+    // A search that comes after something else is the one that is done here.
+    expect(
+      matchOf(searchEverythingCommand, 'search for recipes then search my pc for payroll'),
     ).toEqual({ slots: { query: 'payroll', rest: true }, score: 0.89 });
     expect(matchOf(searchEverythingCommand, 'search my pc for "copy and paste"')?.slots).toEqual({
       query: 'copy and paste',

@@ -8,13 +8,21 @@ import { resultCards, resultsSpeech } from '../../hive/tools/search/present';
 import { searchWords } from '../../hive/tools/search/service';
 import { createCommandEngine } from '../engine';
 import { statusCard } from '../lib/status';
-import { asksThisPc, clausesOf, maskQuotes, POLITE, spelled, THIS_PC } from '../lib/thisPc';
+import {
+  asksThisPc,
+  clausesOf,
+  maskQuotes,
+  partsOf,
+  POLITE,
+  spelled,
+  THIS_PC,
+} from '../lib/thisPc';
 import { defineCommand, type ParsedIntent, type RunContext } from '../types';
 import { SECOND_STEP } from './summarizeDocument';
 
 const ALL_PLACES = String.raw`(?:everything|everywhere|(?:all\s+(?:of\s+)?)?my\s+(?:stuff|things))`;
 const WHAT = String.raw`(?:\s+(?:for|about)\s+(.+))?`;
-const LOOK = String.raw`^(?:search|look)\s+(?:through\s+|in\s+)?`;
+const LOOK = String.raw`^(?:search|look)\s+(?:through\s+|in\s+|on\s+)?`;
 /** Each with the score of what it takes: "... on my pc" gives way to the file search, which takes it at more. */
 const PATTERNS: ReadonlyArray<readonly [RegExp, number]> = [
   [new RegExp(String.raw`${LOOK}${ALL_PLACES}${WHAT}$`), 0.98],
@@ -29,13 +37,13 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, number]> = [
   [/^universal\s+search(?:\s+for)?(?:\s+(.+))?$/, 0.98],
   [
     new RegExp(
-      String.raw`^(?:search(?:\s+for)?|find|look\s+for)\s+(.+?)\s+everywhere(?:\s+(?:on|in)\s+${THIS_PC})?${POLITE}$`,
+      String.raw`^(?:search(?:\s+for)?|find|look\s+(?:for|up)|lookup)\s+(.+?)\s+everywhere(?:\s+(?:on|in)\s+${THIS_PC})?${POLITE}$`,
     ),
     0.98,
   ],
   [
     new RegExp(
-      String.raw`^(?:search(?:\s+for)?|find|look\s+for)\s+(.+?)\s+(?:on|in)\s+${THIS_PC}${POLITE}$`,
+      String.raw`^(?:search(?:\s+for)?|find|look\s+(?:for|up)|lookup)\s+(.+?)\s+(?:on|in|from)\s+${THIS_PC}${POLITE}$`,
     ),
     0.9,
   ],
@@ -75,8 +83,8 @@ function lookedFor(text: string): {
       ? { slots: { query: whole.query }, score: whole.score }
       : { slots: { query: whole.query, rest: true }, score: 0.89 };
   }
-  // More after the search that no verb of a second step says ("... and show it to me"): the first part that says what to look for.
-  for (const part of clausesOf(text).slice(0, -1)) {
+  // More after the search that no verb of a second step says ("... and show it to me"), or a search that comes later ("open notepad then search my pc for ..."): the first part that says what to look for.
+  for (const part of [...clausesOf(text).slice(0, -1), ...partsOf(text)]) {
     const found = taken(part);
     if (found !== null && found.query !== '') {
       return { slots: { query: found.query, rest: true }, score: 0.89 };
