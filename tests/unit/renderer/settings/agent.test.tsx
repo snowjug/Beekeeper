@@ -2,14 +2,22 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider } from '@shared/ai/settings';
+import type { ProjectFolderChoice } from '@shared/hive/developer/ipc';
 import { AiSection } from '@renderer/settings/sections/AiSection';
+import { applyPatch } from '@renderer/settings/lib/patch';
 import {
   hasToolModel,
   minuteOptions,
   stepOptions,
   wholeNumber,
 } from '@renderer/settings/lib/agent';
-import { clearToasts, makeView, renderWithController, startController } from './support';
+import {
+  clearToasts,
+  makeView,
+  renderWithController,
+  startController,
+  type Harness,
+} from './support';
 
 afterEach(clearToasts);
 
@@ -190,6 +198,91 @@ describe('Let tasks read web pages', () => {
     );
     expect(within(card()).getByRole('switch', { name: 'Let tasks read web pages' })).toBeChecked();
     expect(within(card()).getByText(/switch on “Plan tasks” too/)).toBeInTheDocument();
+    h.stop();
+  });
+});
+
+describe('Let tasks read a project folder', () => {
+  const PLANNING = withAi({ llmProviders: [OLLAMA], agentEnabled: true });
+  const toggle = (): HTMLElement =>
+    within(card()).getByRole('switch', { name: 'Let tasks read a project folder' });
+  const button = (name: string): HTMLElement => within(card()).getByRole('button', { name });
+
+  /** The main process answers the folder dialog with `answer`, and tells the page of the settings that it kept, as it does. */
+  async function withDialog(answer: ProjectFolderChoice, folder: string) {
+    const h: Harness = await startController({
+      view: makeView(withAi({ llmProviders: [OLLAMA], agentEnabled: true, agentDeveloper: true })),
+      handlers: {
+        'developer:chooseFolder': () => {
+          if (answer.state === 'chosen') {
+            h.main.view = applyPatch(h.main.view, { ai: { developerFolder: folder } });
+            h.emit('settings:changed', h.main.view);
+          }
+          return answer;
+        },
+      },
+    });
+    renderWithController(<AiSection />, h.controller);
+    return h;
+  }
+
+  it('is off, and says what is read, what is not, and where it goes', async () => {
+    const { h } = await mount(PLANNING);
+
+    expect(toggle()).not.toBeChecked();
+    expect(within(card()).getByText(/Nothing in the folder is changed or run/)).toBeInTheDocument();
+    expect(within(card()).getByText(/passwords or keys/)).toBeInTheDocument();
+    expect(within(card()).getByText(/goes to the language models that plan/)).toBeInTheDocument();
+    expect(within(card()).queryByText('Project folder')).toBeNull();
+    h.stop();
+  });
+
+  it('is saved as that setting alone, and then asks for the folder, without which nothing is read', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(PLANNING);
+
+    await user.click(toggle());
+
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { agentDeveloper: true } }]),
+    );
+    expect(within(card()).getByText(/until then nothing is read/)).toBeInTheDocument();
+    expect(within(card()).getByText('No folder is chosen.')).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('shows the folder that the main process chose, and takes it away when asked', async () => {
+    const user = userEvent.setup();
+    const h = await withDialog({ state: 'chosen' }, 'C:\\Users\\Ana\\code\\shop');
+
+    await user.click(button('Choose folder'));
+
+    expect(await within(card()).findByText('C:\\Users\\Ana\\code\\shop')).toBeInTheDocument();
+    expect(h.inputsOf('developer:chooseFolder')).toEqual([undefined]);
+    // The page names no folder: it only takes one away.
+    await user.click(button('Remove folder'));
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { developerFolder: '' } }]),
+    );
+    expect(button('Choose folder')).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says why a folder cannot be the project', async () => {
+    const user = userEvent.setup();
+    const h = await withDialog({ state: 'refused', message: 'That folder is too broad.' }, '');
+
+    await user.click(button('Choose folder'));
+
+    expect(await within(card()).findByText('That folder is too broad.')).toBeInTheDocument();
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    h.stop();
+  });
+
+  it('keeps the card, without a model, while a folder is chosen, so that it can be taken away', async () => {
+    const { h } = await mount(withAi({ developerFolder: 'C:\\Users\\Ana\\code\\shop' }));
+
+    expect(button('Remove folder')).toBeInTheDocument();
     h.stop();
   });
 });

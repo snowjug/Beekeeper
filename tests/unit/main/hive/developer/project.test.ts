@@ -71,7 +71,8 @@ describe('the folder that is read', () => {
     ['a whole drive', 'C:\\', 'folder-name'],
     ['a share', '\\\\server\\share\\app', 'folder-name'],
     ['inside Windows', 'C:\\Windows\\System32', 'protected'],
-    ['a protected place', 'C:\\Users\\Ana\\.ssh', 'protected'],
+    ['a protected place', 'C:\\Program Files', 'protected'],
+    ['a folder of keys, by its name', 'C:\\Users\\Ana\\.ssh', 'folder-name'],
     ['one that holds a protected place', 'C:\\Users\\Ana', 'protected'],
     ['the profile of every user', 'C:\\Users', 'protected'],
     ['not there', `${ROOT}\\nothing`, 'missing'],
@@ -194,6 +195,21 @@ describe('what a list of the folder holds', () => {
     expect(disk.calls).toEqual([]);
   });
 
+  it('is bounded to what the model can be shown, however long the names are', async () => {
+    const disk = new FakeDisk();
+    const long = 'n'.repeat(100);
+    for (let n = 0; n < 200; n += 1) disk.file(`${ROOT}\\${long}${n}.txt`, 'x');
+
+    const result = await list(disk, [], 1);
+
+    expect(result.ok && result.more).toBe(true);
+    const size = result.ok
+      ? result.entries.reduce((sum, entry) => sum + entry.path.length + 12, 0)
+      : 0;
+    expect(size).toBeGreaterThan(10_000);
+    expect(size).toBeLessThanOrEqual(11_000);
+  });
+
   it('is bounded in what it shows and in what it looks at, and says that there is more', async () => {
     const disk = new FakeDisk();
     for (let n = 0; n < 500; n += 1) disk.file(`${ROOT}\\f${String(n).padStart(3, '0')}.txt`, 'x');
@@ -240,6 +256,67 @@ describe('what a list of the folder holds', () => {
       }
     };
     expect(await list(disk, ['src'], 1)).toEqual({ ok: false, reason: 'changed' });
+  });
+
+  it('is refused when the folder is swapped for another one while it is read', async () => {
+    const disk = project();
+    disk.before = (op, path) => {
+      if (op === 'entry' && path.startsWith(`${ROOT}\\src\\`)) {
+        disk.before = () => undefined;
+        disk.remove(`${ROOT}\\src`);
+        disk.file(`${ROOT}\\src\\other.ts`, 'x');
+      }
+    };
+    expect(await list(disk, ['src'], 1)).toEqual({ ok: false, reason: 'changed' });
+  });
+
+  it('is not followed when it stands for another folder (a subst drive), as no link is, so it is no way into a protected place', async () => {
+    const disk = project();
+    disk.file('D:\\code\\a.ts', 'x');
+    const realpath = disk.realpath.bind(disk);
+    disk.realpath = (path) =>
+      path.startsWith('D:\\')
+        ? Promise.resolve(`C:\\Users\\Ana\\AppData\\Local${path.slice(2)}`)
+        : realpath(path);
+    expect(await reader(disk).list('D:\\code', [], 1, signal)).toEqual({
+      ok: false,
+      reason: 'link',
+    });
+  });
+
+  it('is refused when a folder above it is changed for a junction after it was looked at, so that it leads to another folder', async () => {
+    const disk = project();
+    disk.file('C:\\Users\\Ana\\other\\app\\notes.txt', 'of another folder');
+    disk.before = (op, path) => {
+      if (op === 'realpath' && path === ROOT) {
+        disk.before = () => undefined;
+        disk.remove('C:\\Users\\Ana\\code');
+        disk.link('C:\\Users\\Ana\\code', 'C:\\Users\\Ana\\other');
+      }
+    };
+    expect(await read(disk, ['notes.txt'])).toEqual({ ok: false, reason: 'link' });
+    expect(disk.calls.filter((call) => call.startsWith('read '))).toEqual([]);
+  });
+
+  it('is refused when a protected place is a link that leads into it', async () => {
+    const disk = project();
+    disk.file(`${ROOT}\\dotfiles\\gh\\hosts.yml`, 'oauth_token: x');
+    disk.link('C:\\Users\\Ana\\AppData\\Roaming\\gh', `${ROOT}\\dotfiles\\gh`);
+    const result = await reader(disk, {
+      protectedRoots: () => ['C:\\Users\\Ana\\AppData\\Roaming\\gh'],
+    }).list(ROOT, [], 3, signal);
+    expect(result).toEqual({ ok: false, reason: 'protected' });
+  });
+
+  it.each([
+    ['kept out of sight', { hidden: true }, 'hidden'],
+    ['not on this PC', { placeholder: true }, 'not-here'],
+  ] as const)('is not read inside a folder that is %s', async (_what, marks, reason) => {
+    const disk = project();
+    disk.mkdir(`${ROOT}\\away`, marks);
+    disk.file(`${ROOT}\\away\\a.txt`, 'x');
+    expect(await read(disk, ['away', 'a.txt'])).toEqual({ ok: false, reason });
+    expect(await list(disk, ['away'])).toEqual({ ok: false, reason });
   });
 });
 
@@ -397,6 +474,145 @@ describe('what is read of a file', () => {
     expect(result.ok && result.lines[0]).toBe("import { hello } from './hello';");
   });
 
+  it('is not read when a file with another name is put in its place between the look at it and its opening', async () => {
+    const disk = project();
+    disk.file('C:\\Users\\Ana\\other\\secret.txt', 'top secret');
+    disk.before = (op, path) => {
+      if (op === 'open' && path === `${ROOT}\\src\\main.ts`) {
+        disk.before = () => undefined;
+        disk.remove(path);
+        disk.hardLink(path, 'C:\\Users\\Ana\\other\\secret.txt');
+      }
+    };
+    expect(await read(disk, ['src', 'main.ts'])).toEqual({ ok: false, reason: 'changed' });
+    expect(disk.calls.filter((call) => call.startsWith('read '))).toEqual([]);
+  });
+
+  it('is not given when another file is put in its place after it was opened', async () => {
+    const disk = project();
+    disk.before = (op, path) => {
+      if (op === 'realpath' && path === `${ROOT}\\src\\main.ts`) {
+        disk.before = () => undefined;
+        disk.remove(path);
+        disk.file(path, 'another file');
+      }
+    };
+    expect(await read(disk, ['src', 'main.ts'])).toEqual({ ok: false, reason: 'changed' });
+  });
+
+  it('is not read from a folder that is never read, when the folder above it is changed for a link to that one as it is looked at', async () => {
+    const disk = project();
+    disk.file(`${ROOT}\\.git\\main.ts`, 'url = https://someone@example.com/app.git');
+    disk.before = (op, path) => {
+      // The folder on the way was looked at; as the file is looked at, it is changed for a junction into `.git`, which stays.
+      if (op === 'facts' && path === `${ROOT}\\src\\main.ts`) {
+        disk.before = () => undefined;
+        disk.remove(`${ROOT}\\src`);
+        disk.link(`${ROOT}\\src`, `${ROOT}\\.git`);
+      }
+    };
+    expect(await read(disk, ['src', 'main.ts'])).toEqual({ ok: false, reason: 'changed' });
+    expect(disk.calls.filter((call) => call.startsWith('read '))).toEqual([]);
+  });
+
+  it('is not read from outside the folder, however the way to it is changed for a link and back as it is looked at', async () => {
+    const disk = project();
+    disk.file('C:\\Users\\Ana\\other\\main.ts', 'top secret');
+    const away = (): void => {
+      disk.remove(`${ROOT}\\src`);
+      disk.link(`${ROOT}\\src`, 'C:\\Users\\Ana\\other');
+    };
+    let turn = 0;
+    disk.before = (op, path) => {
+      // Out of the folder as the file is first looked at and opened, back while the way is walked again, out again for where the name leads.
+      if (turn === 0 && op === 'facts' && path === `${ROOT}\\src\\main.ts`) {
+        turn = 1;
+        away();
+      } else if (turn === 1 && op === 'facts' && path === `${ROOT}\\src`) {
+        turn = 2;
+        disk.remove(`${ROOT}\\src`);
+        disk.file(`${ROOT}\\src\\main.ts`, 'again');
+      } else if (turn === 2 && op === 'realpath' && path === `${ROOT}\\src\\main.ts`) {
+        disk.before = () => undefined;
+        away();
+      }
+    };
+    expect(await read(disk, ['src', 'main.ts'])).toEqual({ ok: false, reason: 'changed' });
+    expect(disk.calls.filter((call) => call.startsWith('read '))).toEqual([]);
+  });
+
+  it('is not read where the file system cannot tell one file from another', async () => {
+    const disk = project();
+    const facts = disk.facts.bind(disk);
+    disk.facts = async (path) => {
+      const found = await facts(path);
+      return found === null ? null : { ...found, id: '' };
+    };
+    const open = disk.open.bind(disk);
+    disk.open = async (path) => {
+      const file = await open(path);
+      return { ...file, facts: async () => ({ ...(await file.facts()), id: '' }) };
+    };
+    expect(await read(disk, ['src', 'main.ts'])).toEqual({ ok: false, reason: 'unreadable' });
+  });
+
+  it('is not read past the bound when it grows as it is read', async () => {
+    const disk = project();
+    const open = disk.open.bind(disk);
+    disk.open = async (path) => {
+      const file = await open(path);
+      let reads = 0;
+      // Each read gives a full buffer, far past the size that the look at the file said.
+      return {
+        ...file,
+        read: (buffer) => Promise.resolve((reads += 1) > 20 ? 0 : buffer.fill(97).length),
+      };
+    };
+    expect(await read(disk, ['src', 'main.ts'])).toEqual({ ok: false, reason: 'too-large' });
+  });
+
+  it('gives nothing when the task is stopped as the last of it is read', async () => {
+    const disk = project();
+    const stop = new AbortController();
+    disk.before = (op) => {
+      if (op === 'close') stop.abort();
+    };
+    expect(await reader(disk).read(ROOT, ['src', 'main.ts'], 1, 400, stop.signal, plain)).toEqual({
+      ok: false,
+      reason: 'stopped',
+    });
+  });
+
+  it('is no more than the model can be shown, numbers of the lines and all, and says that there is more', async () => {
+    const disk = project();
+    disk.file(
+      `${ROOT}\\many.txt`,
+      Array.from({ length: 400 }, () => 'abcdefghijklmnopqrstuvwxyz').join('\n'),
+    );
+    const result = await read(disk, ['many.txt']);
+    expect(result.ok && result.more).toBe(true);
+    // Each line is shown as "number| text".
+    const size = result.ok
+      ? result.lines.reduce((sum, line, at) => sum + String(at + 1).length + 2 + line.length + 1, 0)
+      : 0;
+    expect(size).toBeGreaterThan(10_000);
+    expect(size).toBeLessThanOrEqual(11_000);
+  });
+
+  it('is not waited for past its time when Windows does not answer, and ends at once when the task is stopped', async () => {
+    const disk = project();
+    disk.facts = () => new Promise(() => undefined);
+    const stop = new AbortController();
+
+    expect(await read(disk, ['src', 'main.ts'], { limits: { readMs: 50 } })).toEqual({
+      ok: false,
+      reason: 'timeout',
+    });
+    const pending = reader(disk).check(ROOT, stop.signal);
+    stop.abort();
+    expect(await pending).toEqual({ ok: false, reason: 'stopped' });
+  });
+
   it('has its secrets hidden, whole, before it is cut into lines, and its lines stay where they were', async () => {
     const disk = project();
     // The lines of a key are made here, so that no literal that looks like a secret is committed.
@@ -423,6 +639,68 @@ describe('what is read of a file', () => {
 });
 
 describe('what is found in the folder', () => {
+  it.each(['.env', 'id_rsa', 'server.pem', 'app.secret'])(
+    'is not looked for in %s though the search is aimed at it, and nothing of it is read',
+    async (name) => {
+      const disk = project();
+      disk.file(`${ROOT}\\${name}`, 'token = hello\n');
+      const result = await reader(disk).search(ROOT, [name], 'hello', 40, signal, plain);
+      expect(result).toEqual({ ok: false, reason: 'secret' });
+      expect(disk.calls.filter((call) => call.startsWith('read '))).toEqual([]);
+    },
+  );
+
+  it('is looked for in the one file that the search is aimed at, or says why that file is not read', async () => {
+    const disk = project();
+    disk.file(`${ROOT}\\hidden.txt`, 'hello', { hidden: true });
+    disk.file('C:\\Users\\Ana\\other\\hello.txt', 'hello');
+    disk.hardLink(`${ROOT}\\twin.txt`, 'C:\\Users\\Ana\\other\\hello.txt');
+    const aimed = (name: string[]) => reader(disk).search(ROOT, name, 'hello', 40, signal, plain);
+
+    const found = await aimed(['src', 'hello.ts']);
+    expect(found.ok && found.matches.map((match) => `${match.path}:${match.line}`)).toEqual([
+      'src\\hello.ts:1',
+      'src\\hello.ts:2',
+    ]);
+    expect(await aimed(['hidden.txt'])).toEqual({ ok: false, reason: 'hidden' });
+    expect(await aimed(['twin.txt'])).toEqual({ ok: false, reason: 'hard-link' });
+  });
+
+  it('counts the files that it could not look in, and says why when it was aimed at one of them', async () => {
+    const disk = project();
+    disk.file(`${ROOT}\\src\\locked.ts`, 'hello');
+    disk.file(`${ROOT}\\src\\huge.ts`, `hello ${'x'.repeat(600 * 1024)}`);
+    disk.file(`${ROOT}\\src\\image.bin`, Buffer.from([104, 101, 108, 108, 111, 0, 0]));
+    const open = disk.open.bind(disk);
+    disk.open = (path) =>
+      path.endsWith('locked.ts') ? Promise.reject(new Error('EBUSY')) : open(path);
+
+    const found = await search(disk, 'hello');
+    expect(found.ok && found.matches.length).toBeGreaterThan(0);
+    // The one that is in use and the one that is too large; what is not text has no words to find.
+    expect(found.ok && found.unread).toBe(2);
+    const aimed = (name: string) =>
+      reader(disk).search(ROOT, ['src', name], 'hello', 40, signal, plain);
+    expect(await aimed('locked.ts')).toEqual({ ok: false, reason: 'unreadable' });
+    expect(await aimed('huge.ts')).toEqual({ ok: false, reason: 'too-large' });
+    expect(await aimed('image.bin')).toEqual({ ok: false, reason: 'binary' });
+  });
+
+  it('is no more than the model can be shown, and says that there is more', async () => {
+    const disk = new FakeDisk();
+    const long = 'x'.repeat(390);
+    for (let n = 0; n < 40; n += 1) disk.file(`${ROOT}\\f${n}.ts`, `needle ${n} ${long}\n`);
+
+    const result = await search(disk, 'needle');
+
+    expect(result.ok && result.more).toBe(true);
+    const matches = result.ok ? result.matches : [];
+    expect(matches.length).toBeGreaterThan(20);
+    // Each match is shown as "path:line: text", within what a step may tell the model.
+    const size = matches.reduce((sum, match) => sum + match.path.length + match.text.length + 8, 0);
+    expect(size).toBeLessThanOrEqual(11_000);
+  });
+
   it('is the lines that have the words, whatever the capitals, with the file and the number of the line', async () => {
     const result = await search(project(), 'hello');
     expect(result.ok && result.matches.map((match) => `${match.path}:${match.line}`)).toEqual([

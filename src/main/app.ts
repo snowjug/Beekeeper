@@ -102,9 +102,13 @@ import { createHiveTools } from './hive/tools/compose';
 import { focusView } from './hive/tools/focus/handlers';
 import { focusStop } from './hive/tools/focus/stop';
 import { createWebTools } from './hive/web/tools';
+import { createNodeProjectDisk } from './hive/developer/disk';
+import { registerDeveloperHandlers } from './hive/developer/handlers';
+import { createProjectReader } from './hive/developer/project';
+import { createDeveloperTools } from './hive/developer/tools';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
-import { registerCoreHandlers } from './ipc/handlers';
+import { NOT_SAVED, registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
 import { initLogging } from './logging';
 import { createElectronNotifier } from './notifier.electron';
@@ -137,6 +141,7 @@ import { createLazyClipboardProbe } from './system/clipboardProbe';
 import { createElectronClipboardText } from './system/clipboardText.electron';
 import { createLazyDrivePort } from './system/drives';
 import { createLazyFileFlagsPort } from './system/fileFlags';
+import { createFolderPicker } from './system/folderDialog';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
 import { createElectronMonitors } from './system/monitors.electron';
@@ -1040,6 +1045,21 @@ export function bootstrap(mainDir: string): AppContext {
   // A history that was left on in an earlier session starts looking again with the program.
   hiveTools.refresh();
   services.tools = hiveTools.services;
+  // The files of the one project folder that the user chose, read for a task (AG-07): off until Settings > AI has the switch on and a folder. Nothing in it is changed or run, a drive that is not of this
+  // PC is not looked at, and no place that agents are kept out of is in it.
+  const projectReader = createProjectReader({
+    disk: createNodeProjectDisk(createLazyFileFlagsPort()),
+    drives,
+    protectedRoots: () => protectedRoots,
+    profile: () => app.getPath('home'),
+  });
+  const projectFiles = createDeveloperTools({
+    reader: projectReader,
+    enabled: () => settings.get().ai.agentDeveloper,
+    folder: () => settings.get().ai.developerFolder,
+    hide: () => settings.get().guardian.hideSecrets,
+    permitted: () => settings.get().guardian.fileAccess !== 'deny',
+  });
   // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
   const queenWindows = createLazyWindowProbe({
     selfPid: process.pid,
@@ -1072,7 +1092,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
     // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
-    families: [hiveTools.family, doctor.family, pageReader],
+    families: [hiveTools.family, doctor.family, pageReader, projectFiles],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
@@ -1128,6 +1148,14 @@ export function bootstrap(mainDir: string): AppContext {
   });
   hiveMonitor.start();
   registerHiveHandlers({ router, manager: queen.manager, monitor: hiveMonitor });
+  // The project folder of agents is named by the dialog of Windows, over the settings window, and by nothing that a page sends.
+  registerDeveloperHandlers({
+    router,
+    reader: projectReader,
+    settings,
+    pickFolder: createFolderPicker(() => windows.get('settings')),
+    notSaved: NOT_SAVED,
+  });
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));

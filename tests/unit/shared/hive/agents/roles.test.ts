@@ -123,6 +123,7 @@ describe('the bees', () => {
       scout: true,
       memory: true,
       doctor: true,
+      developer: true,
     });
   });
 
