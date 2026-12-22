@@ -46,7 +46,7 @@ import type {
   StartupOutcome,
 } from './ports';
 import { ProposalBook, viewOf, type OfferGroup, type Proposal, type Scope } from './proposals';
-import { analyzeServices } from './services';
+import { analyzeServices, withCutLog } from './services';
 import { analyzeStartup } from './startup';
 
 export interface DoctorServiceDeps {
@@ -440,8 +440,9 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       // A reading that could not be made is a gap, and never a quiet list of services.
       return {
         ok: true,
-        diagnosis: adviceDiagnosis(reading, (services, book) =>
-          analyzeServices({ services, topic, book }),
+        diagnosis: adviceDiagnosis(
+          reading.status === 'ok' ? { ...reading, data: withCutLog(reading.data) } : reading,
+          (services, book) => analyzeServices({ services, topic, book }),
         ),
       };
     } finally {

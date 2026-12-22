@@ -153,6 +153,16 @@ function troubleOf(known: KnownService, rows: readonly ServiceFailure[]): Troubl
 }
 
 /**
+ * What was read, with the gap of a log that was read only in part when an id of it reached the limit of records: the ids are of every service of the log, so what was cut off of one may be
+ * what was to be told of another, and a check that found nothing must not say that there was nothing.
+ */
+export function withCutLog(services: ServicesReading): ServicesReading {
+  if (!services.ids.some((one) => one.cut)) return services;
+  if (services.gaps.some((gap) => gap.part === 'system-log')) return services;
+  return { ...services, gaps: [...services.gaps, { part: 'system-log', code: 'partial' }] };
+}
+
+/**
  * The findings for what was read of the services of the table. The records of the services that were asked about are made whether or not anything is wrong, so that "as Windows usually has
  * them" can say what it looked at, and the record of the log is made whenever it was read, so that "nothing recorded" can say so. A service that this PC does not have is told as one
  * that it does not have, and is no fault; a service that could not be read has no record and no finding.
@@ -216,15 +226,23 @@ export function analyzeServices(input: ServicesInput): RuleOutput[] {
     const disabled = core.some(({ item }) => item.start === 'disabled');
     const names = namesOf(core.map(({ known }) => known.label));
     const one = core.length === 1;
+    const parts = one ? 'A part' : 'Parts';
+    const are = one ? 'is' : 'are';
+    // A part that is set to Disabled and still runs is not a part that is down: it is what Windows will do at the next start.
+    const down = core.filter(({ item }) => item.state === 'stopped').length;
+    const off =
+      down === core.length
+        ? `${are} not`
+        : down === 0
+          ? `${are} set to Disabled`
+          : 'are not running or are set to Disabled';
     add({
       id: 'sv-core',
       rule: 'sv-core',
       severity: 'warning',
-      title: one
-        ? 'A part of Windows that should always be running is not'
-        : 'Parts of Windows that should always be running are not',
+      title: `${parts} of Windows that should always be running ${off}`,
       summary: [
-        `${one ? 'A part' : 'Parts'} of Windows that should always be running ${one ? 'is' : 'are'} not: ${names}.`,
+        `${parts} of Windows that should always be running ${off}: ${names}.`,
         sentencesOf(core),
         waits
           ? 'If this PC has only just started, wait a few minutes and ask again: some parts start a little after the rest. Restarting the PC starts the parts that are set to start by itself.'
@@ -233,7 +251,7 @@ export function analyzeServices(input: ServicesInput): RuleOutput[] {
       ]
         .filter((part) => part !== '')
         .join(' '),
-      spoken: `${one ? 'A part' : 'Parts'} of Windows that should always be running ${one ? 'is' : 'are'} not: ${namesOf(core.map(({ known }) => spoken(known.label)))}. ${
+      spoken: `${parts} of Windows that should always be running ${off}: ${namesOf(core.map(({ known }) => spoken(known.label)))}. ${
         waits
           ? 'If the PC has only just started, wait a few minutes and ask me again.'
           : 'To change a start that is set to Disabled, you need an administrator.'

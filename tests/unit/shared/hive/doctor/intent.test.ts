@@ -5,6 +5,7 @@ import {
   wantsDoctor,
   wantsErrorExplained,
   wantsEvents,
+  wantsNetwork,
   wantsServices,
   wantsStartup,
 } from '@shared/hive/doctor/intent';
@@ -236,6 +237,33 @@ describe('a request about the internet or the network', () => {
       'my internet is slow and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
     expect(long.split(/\s+/).length).toBeGreaterThan(24);
     expect(wantsDoctor(long)).toBe(false);
+  });
+});
+
+// c-cor 041003 F2: the check of the internet is there for a request that says that it is about the connection, however long it is, once a task is under way.
+describe('a long request that is about the connection', () => {
+  it.each([
+    'Check my internet connection because it has been dropping repeatedly since this morning and I have already restarted the router twice without seeing any improvement at all',
+    'Please check my wifi, it keeps disconnecting on my laptop every few minutes today, although my phone works perfectly fine on the very same network all day long',
+    'My internet has been really slow all day long and I have tried turning the router off and on again and nothing helps at all so please find out why',
+  ])('is about the connection: %s', (text) => {
+    expect(text.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsNetwork(text)).toBe(true);
+  });
+
+  it.each([
+    'Write a long message to my cousin about the holiday we are planning for next summer in the mountains, the food there and the people that we want to visit',
+    'My phone has had no internet since this morning at the office and I have restarted it twice and removed the network and added it again without any luck',
+    'My internet is slow and there may be a virus or some other malware on this computer because strange windows keep opening up by themselves every single morning now',
+  ])('is not about the connection: %s', (text) => {
+    expect(text.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsNetwork(text)).toBe(false);
+  });
+
+  it('is not about the connection when it is as long as a page that was pasted, whatever it says', () => {
+    const page = `Check my internet connection. ${'The quarterly report was long and dull. '.repeat(20)}`;
+    expect(page.split(/\s+/).length).toBeGreaterThan(120);
+    expect(wantsNetwork(page)).toBe(false);
   });
 });
 
