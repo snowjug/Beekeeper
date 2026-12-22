@@ -3005,7 +3005,9 @@ below that need no person (they leave a line of the check on the clipboard).
     removes the files. A copy that is made while the program holds the file is written about a second later or, when it holds it for longer, not at all (the notice of step 14 says so), and nothing hangs.
 16. Deleting while the file is held. With **Keep it when Beekeeper closes** on and one copy kept, quit Beekeeper, hold `clipboard.bin` open as in step 15 and start Beekeeper: copy the same text again, `show my clipboard history` and
     `delete number 1`: the card says that it may be there again at the next start. Let go of the file, wait 40 seconds (the file is read again), quit and start: the item is not there. Again with the file held and an empty list:
-    **Clear now** can be pressed and removes it once the program lets go.
+    **Clear now** can be pressed and removes it once the program lets go. Then with **Keep it when Beekeeper closes** on and two copies kept: hold `clipboard.bin` open as in step 15, switch **Keep it when Beekeeper closes**
+    off, `show my clipboard history` and `delete number 1`: the card says that the file could not be removed and that the item is still in it, and the bar stays. Let go of the file, `show my clipboard history` and
+    `delete number 1` again: the card is the plain one, and the folder holds no file.
 
 ### TO-10: Window management and arrangement
 
