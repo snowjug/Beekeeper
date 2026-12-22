@@ -9,8 +9,8 @@ import { resultCards, resultsSpeech } from '../../hive/tools/search/present';
 import { searchWords } from '../../hive/tools/search/service';
 import { openAppCommand } from '../apps-web/open-app';
 import { statusCard } from '../lib/status';
+import { asksThisPc } from '../lib/thisPc';
 import { defineCommand, type RunContext } from '../types';
-import { NAMES_THE_WEB } from './searchFiles';
 import { SECOND_STEP } from './summarizeDocument';
 import { workspaceCommand } from './workspace';
 
@@ -18,10 +18,14 @@ const ALL_PLACES = String.raw`(?:everything|everywhere|all\s+(?:of\s+)?my\s+(?:s
 const WHAT = String.raw`(?:\s+for\s+(.+))?`;
 const PATTERNS: readonly RegExp[] = [
   new RegExp(String.raw`^(?:search|look)\s+(?:through\s+|in\s+)?${ALL_PLACES}${WHAT}$`),
-  new RegExp(String.raw`^search\s+my\s+(?:pc|computer|laptop)${WHAT}$`),
+  new RegExp(
+    String.raw`^(?:search|look)\s+(?:through\s+|in\s+)?(?:my|this)\s+(?:pc|computer|laptop)${WHAT}$`,
+  ),
   /^universal\s+search(?:\s+for)?(?:\s+(.+))?$/,
   /^(?:search(?:\s+for)?|find|look\s+for)\s+(.+?)\s+everywhere$/,
 ];
+/** What is in quotes is what is looked for, whatever it says. */
+const QUOTED = /"[^"]*"|(?<=^|\s)'[^']*'(?=\s|$)/g;
 
 /** The thing that is looked for, without the quotes around it and the word before it that names no thing. */
 const cleaned = (query: string): string =>
@@ -47,7 +51,7 @@ function workspaceButton(ctx: RunContext, name: string): CardAction | null {
   return match?.slots.action === 'start' ? button(`Start ${name}`, text) : null;
 }
 
-export const searchEverythingCommand = defineCommand<{ query: string }>({
+export const searchEverythingCommand = defineCommand<{ query: string; rest?: true }>({
   id: 'search-everything',
   number: 67,
   group: 'productivity',
@@ -62,19 +66,25 @@ export const searchEverythingCommand = defineCommand<{ query: string }>({
   readsAsSaid: (slots) => hasDevanagari(slots.query),
 
   match(input) {
-    if (NAMES_THE_WEB.test(input.text) || SECOND_STEP.test(input.text)) return null;
+    // Words that name this PC (`thisPc.ts`) are this command's, and no other sends them anywhere: a second step does not give them away either.
+    if (!asksThisPc(input.text) || /^find\s+and\s+replace\b/.test(input.text)) return null;
+    const second = SECOND_STEP.exec(
+      input.text.replace(QUOTED, (quoted) => 'x'.repeat(quoted.length)),
+    );
+    const asked = second === null ? input.text : input.text.slice(0, second.index).trim();
     for (const pattern of PATTERNS) {
-      const found = pattern.exec(input.text);
+      const found = pattern.exec(asked);
       if (found === null) continue;
       const query = cleaned(found[1] ?? '');
-      // "find and replace everywhere" is about editing, not about looking.
-      if (/^(?:and|or)\b/.test(query)) return null;
-      return { slots: { query }, score: 0.98 };
+      // A request of several steps is a task's when the Queen is on; this command still only searches.
+      return second === null
+        ? { slots: { query }, score: 0.98 }
+        : { slots: { query, rest: true }, score: 0.89 };
     }
     return null;
   },
 
-  async run({ query }, ctx) {
+  async run({ query, rest }, ctx) {
     const search = ctx.services.tools?.search;
     if (search === undefined || search.chosen().length === 0) {
       return {
@@ -108,11 +118,17 @@ export const searchEverythingCommand = defineCommand<{ query: string }>({
       ctx.signal,
     );
     return {
-      cards: resultCards(ctx, query, results, {
-        app: (name) => appButton(ctx, name),
-        workspace: (name) => workspaceButton(ctx, name),
-        clipboard: button('Search clipboard history', `search my clipboard history for ${query}`),
-      }),
+      cards: resultCards(
+        ctx,
+        query,
+        results,
+        {
+          app: (name) => appButton(ctx, name),
+          workspace: (name) => workspaceButton(ctx, name),
+          clipboard: button('Search clipboard history', `search my clipboard history for ${query}`),
+        },
+        rest === true,
+      ),
       speech: resultsSpeech(results),
       // The files are the first of the numbered rows: "open 2" opens the second of them.
       context: {

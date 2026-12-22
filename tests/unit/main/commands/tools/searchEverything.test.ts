@@ -90,11 +90,31 @@ describe('the words that search everything', () => {
     'search for budget',
     'find budget files',
     'search everything for cats on youtube',
-    'search everything for the deck and email it to sam',
     'find and replace everywhere',
     'what is everywhere',
   ])('are not taken for them: "%s"', (text) => {
     expect(idFor(text)).not.toBe('search-everything');
+  });
+
+  // c-sec 131529 F1: words that name this PC never go to the web, whatever else they hold.
+  it.each([
+    'search my pc for "online PRIVATE"',
+    'search everything for \u201conline banking\u201d',
+    'search my pc for cats on youtube',
+    'search everything for the deck and email it to sam',
+    'search all my stuff for taxes, then send it to sam',
+    'search this computer for the lease',
+  ])('keep "%s" on this PC', (text) => {
+    expect(idFor(text)).toBe('search-everything');
+  });
+
+  it('leave a request of several steps to a task, and take what is in quotes as the words looked for', () => {
+    expect(
+      matchOf(searchEverythingCommand, 'search everything for the deck and email it to sam'),
+    ).toEqual({ slots: { query: 'deck', rest: true }, score: 0.89 });
+    expect(matchOf(searchEverythingCommand, 'search my pc for "copy and paste"')?.slots).toEqual({
+      query: 'copy and paste',
+    });
   });
 });
 
