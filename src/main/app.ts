@@ -85,6 +85,7 @@ import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { summaryAudit } from './hive/tools/files/summaries/auditNotes';
 import { createSummaryModels } from './hive/tools/files/summaries/models';
+import { writingAudit } from './hive/tools/clipboard/writingAudit';
 import { createDoctor } from './doctor';
 import { registerDoctorHandlers } from './doctor/handlers';
 import { createHistoryStore } from './doctor/historyStore';
@@ -1315,6 +1316,15 @@ export function bootstrap(mainDir: string): AppContext {
       isPrivate: () => privateSession.isOn(),
       nonce: () => randomBytes(8).toString('hex'),
       audit: summaryAudit({
+        append: (record) => guardianCore.audit().append(record),
+        isPrivate: () => privateSession.isOn(),
+        logger,
+      }),
+    },
+    // Summarizing, rewriting and translating what was copied (Settings > Tools, off until the user turns it on): the same models as a summary of a document, with the same question before the cloud.
+    writing: {
+      models: createSummaryModels({ chat }),
+      audit: writingAudit({
         append: (record) => guardianCore.audit().append(record),
         isPrivate: () => privateSession.isOn(),
         logger,

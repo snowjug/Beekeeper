@@ -62,7 +62,7 @@ const CLEAR = [
 const NAMES_THE_HISTORY = /clipboard|copy history|recent copies/;
 
 /** Whether the answer right before this one was the list, and recent: only then does a bare "copy number 2" mean one of its items. */
-function followsList(ctx: ParseContext): boolean {
+export function followsList(ctx: ParseContext): boolean {
   const last = ctx.turns.at(-1);
   return (
     last !== undefined &&
