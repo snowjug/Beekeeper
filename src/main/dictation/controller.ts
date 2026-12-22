@@ -60,8 +60,8 @@ interface Session {
   pillShown: boolean;
   micOn: boolean;
   wakePaused: boolean;
-  /** The microphone was switched off: not one more character is typed (GU-01). */
-  revoked: boolean;
+  /** Given up on (cancelled, stuck past its watchdog, or the program ending): nothing more of it is typed or pasted, however late the injector comes back. */
+  abandoned: boolean;
   watchdog: NodeJS.Timeout | null;
   stopTimer: NodeJS.Timeout | null;
   hideTimer: NodeJS.Timeout | null;
@@ -197,7 +197,7 @@ export class DictationController implements DictationFeature {
     // What is being typed is not taken back by Esc; the microphone switched off stops it where it is (GU-01).
     if (this.state === 'typing' && reason !== 'mic-off') return;
     this.deps.logger.info(`Dictation cancelled (${listed(reason, CANCEL_REASONS)})`);
-    session.revoked ||= reason === 'mic-off';
+    session.abandoned = true;
     this.end(session);
     this.deps.pill.stop(false);
     this.deps.pill.status({ phase: 'cancelled' });
@@ -209,6 +209,7 @@ export class DictationController implements DictationFeature {
     this.disposed = true;
     const session = this.session;
     if (session) {
+      session.abandoned = true;
       this.end(session);
       this.clearTimer(session, 'hideTimer');
     }
@@ -233,7 +234,7 @@ export class DictationController implements DictationFeature {
       pillShown: false,
       micOn: false,
       wakePaused: false,
-      revoked: false,
+      abandoned: false,
       watchdog: null,
       stopTimer: null,
       hideTimer: null,
@@ -399,9 +400,11 @@ export class DictationController implements DictationFeature {
     if (foreground.blocksInput(current)) return undelivered('the app runs elevated');
 
     const payload = `${this.continuation(target, text)}${text}`;
-    // Not into another window, and nothing once the microphone is switched off.
+    // Not into another window, nothing once the microphone is switched off, and nothing of a dictation that was given up on while the injector was waiting.
     const shouldContinue = (): boolean =>
-      !session.revoked && foreground.current()?.handle === target.handle;
+      !session.abandoned &&
+      this.deps.settings().voice.microphoneAllowed &&
+      foreground.current()?.handle === target.handle;
     const outcome =
       settings.dictation.method === 'paste'
         ? await injector.pasteText(payload, { shouldContinue })
@@ -499,6 +502,8 @@ export class DictationController implements DictationFeature {
       session.watchdog = null;
       if (session.ended || this.session !== session) return;
       this.deps.logger.warn(`Dictation was stuck in "${this.state}" and was reset`);
+      // What is still under way (a clipboard that answers late) types nothing after this.
+      session.abandoned = true;
       this.end(session);
       this.clearTimer(session, 'hideTimer');
       // Closing the window is the sure way to release the microphone.
