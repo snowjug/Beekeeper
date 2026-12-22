@@ -213,4 +213,20 @@ describe('the folder of the reports', () => {
     expect(asked[0]).toBe(win32.parse(reports.folder()).root);
     expect(store().remote?.()).toBe(false);
   });
+
+  // c-win 143230 F3: Windows may answer about a drive that Documents has left after it answered about the new one.
+  it('does not take a late answer about the old drive for the new one', async () => {
+    let folder = 'C:\\Users\\me\\Documents';
+    const answers = new Map<string, (kind: 'local' | 'remote') => void>();
+    const reports = createReportStore({
+      documents: () => folder,
+      drives: { kindOf: (root) => new Promise((resolve) => answers.set(root, resolve)) },
+    });
+    folder = 'Z:\\Documents';
+    reports.look?.();
+    answers.get('Z:\\')?.('remote');
+    answers.get('C:\\')?.('local');
+    await new Promise(setImmediate);
+    expect(reports.remote?.()).toBe(true);
+  });
 });

@@ -167,6 +167,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     topic: string,
     found: Diagnosis,
   ): Diagnosis => {
+    // The kind of drive a report would go to is found out now: the question about one cannot wait for it (c-win 143230 F3).
+    reports?.look?.();
     const secret = secretOf(scope);
     const { diagnosis, changed } = service.withMemory(found, subject === 'pc', secret());
     if (scope !== undefined) {
