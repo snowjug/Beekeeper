@@ -8,6 +8,7 @@
  */
 import type { Param } from './workflow';
 import type { HistoryState, RunEnding } from './workflowHistory';
+import type { RecordingView } from './workflowRecording';
 import type { ScheduleRule } from './workflowSchedule';
 import type { WorkflowStoreView, WorkflowSummary } from './workflowStore';
 
@@ -20,9 +21,30 @@ export interface WorkflowItem extends WorkflowSummary {
   readonly phrase?: string;
   /** When it is offered (LE-07), as the page gives it and in words, when it has a time. */
   readonly schedule?: { readonly rule: ScheduleRule; readonly words: string };
-  /** A time may be given to it: every value that it takes has a default, none was chosen by a model or copied from elsewhere, and it did not come from a file. */
+  /** What on the PC it is offered at (LE-08), in words, when it has a trigger. */
+  readonly trigger?: { readonly kind: 'folder' | 'program'; readonly words: string };
+  /** A time or a trigger may be given to it: every value that it takes has a default, none was chosen by a model or copied from elsewhere, and it did not come from a file. */
   readonly schedulable: boolean;
+  /** A step that did not work in two or more of its newest runs as it stands now (LE-16): its place from 1, in how many it did not, and how many were looked at. */
+  readonly failing?: { readonly step: number; readonly notWorking: number; readonly runs: number };
 }
+
+/**
+ * Why a trigger was not given to a workflow: as for a time (`private`, `missing`, `not-schedulable`, `too-many`, `unsaved`, `unavailable`), or nothing was chosen in the window of the folders (`declined`).
+ */
+export const WORKFLOW_TRIGGER_REFUSALS = [
+  'private',
+  'missing',
+  'not-schedulable',
+  'too-many',
+  'unsaved',
+  'unavailable',
+  'declined',
+] as const;
+export type WorkflowTriggerRefusal = (typeof WORKFLOW_TRIGGER_REFUSALS)[number];
+
+export type WorkflowTriggerAnswer =
+  { readonly ok: true } | { readonly ok: false; readonly reason: WorkflowTriggerRefusal };
 
 /**
  * Why a time was not given to a workflow: a private session is on (`private`), there is no such workflow (`missing`), it cannot be offered as it stands (`not-schedulable`), as many are offered as may be (`too-many`),
@@ -92,6 +114,28 @@ export type WorkflowDraftAnswer =
   | { readonly ok: true; readonly id: string; readonly kept: 'saved' | 'unchanged' }
   | { readonly ok: false; readonly reason: WorkflowDraftRefusal; readonly message?: string };
 
+/**
+ * Why a workflow was not given to Beekeeper to work out (LE-04, LE-09): as for a run, or it cannot be handed over as it stands (`not-eligible`: a step that cannot be described, a value that was not in the
+ * user's words, a value with no default, or a file that it came from), its words are too long for a task, or no model that can plan is ready (`no-model`).
+ */
+export const WORKFLOW_ADAPT_REFUSALS = [
+  'off',
+  'private',
+  'busy',
+  'missing',
+  'not-eligible',
+  'too-long',
+  'no-model',
+  'declined',
+  'changed',
+  'unavailable',
+] as const;
+export type WorkflowAdaptRefusal = (typeof WORKFLOW_ADAPT_REFUSALS)[number];
+
+export type WorkflowAdaptAnswer =
+  | { readonly ok: true; readonly taskId: string }
+  | { readonly ok: false; readonly reason: WorkflowAdaptRefusal };
+
 /** How many runs of the history the page is told of: the newest ones (the history keeps 200, and `HistoryPage.total` says how many). */
 export const HISTORY_PAGE_RUNS = 50;
 
@@ -155,6 +199,8 @@ export interface WorkflowsView extends Omit<WorkflowStoreView, 'workflows'> {
   readonly drafting: boolean;
   /** An emergency stop holds back the offers of the workflows that have a time, until the offers are turned on again (LE-07). */
   readonly offersPaused: boolean;
+  /** What is being watched, or waits to be reviewed (LE-01, LE-02); null when there is no recording. */
+  readonly recording: RecordingView | null;
 }
 
 /**

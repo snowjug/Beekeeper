@@ -4,8 +4,9 @@
  * thing is as the step left it. The effects on files have no handler here: they are put back by whoever moves the files.
  *
  * Every call that changes something is held to read-only mode as it is made, as it is for the commands (`guardForReadOnly`): the register looks at the mode before it
- * begins, but an undo takes a while (the volume is read and set by a helper of Windows, in two calls), and the mode can come on in that time.
+ * begins, but an undo takes a while (the volume is read and then set by a helper of Windows), and the mode can come on in that time.
  */
+import { RollbackDataSchemas } from '@shared/guardian/rollback';
 import { guardForReadOnly } from '../assistant/readOnlyServices';
 import type { UndoHandlers } from '../guardian/rollback';
 import type { CommandServices } from '../commands/types';
@@ -27,22 +28,22 @@ export function createUndoHandlers(
 
   return {
     volume: {
-      verify: async ({ before, after }) => {
+      verify: async ({ after }, _signal, own) => {
         const now = await services().system.getVolume();
-        const level = Math.round(now.percent);
-        // As the step left it, or half way back: the level is put back and the mute is not yet (a stop came between the two settings), and what is left is still for the undo to do.
-        const asLeft = level === after.percent && now.muted === after.muted;
-        const halfWay = level === before.percent && now.muted === after.muted;
-        return asLeft || halfWay ? 'as-left' : 'changed';
+        // Another device is the default now: its volume is not what the step changed.
+        if (after.device !== undefined && now.device !== after.device) return 'changed';
+        const is = (state: { percent: number; muted: boolean }): boolean =>
+          Math.round(now.percent) === state.percent && now.muted === state.muted;
+        // As the step left it, or as a try that failed was found to leave it (c-cor 162212 F6).
+        const half = RollbackDataSchemas.volume.shape.before.safeParse(own);
+        return is(after) || (half.success && is(half.data)) ? 'as-left' : 'changed';
+      },
+      left: async () => {
+        const now = await services().system.getVolume();
+        return { percent: Math.round(now.percent), muted: now.muted };
       },
       undo: async ({ before }, signal) => {
-        const { system } = held();
-        // The level is set only when it is not back already, so that a second try does not set it again for nothing (the helper of Windows unmutes whenever it sets a level).
-        const now = await system.getVolume();
-        if (Math.round(now.percent) !== before.percent) {
-          await system.setVolume(before.percent, signal);
-        }
-        await system.setMuted(before.muted, signal);
+        await held().system.restoreVolume(before, signal);
       },
     },
 

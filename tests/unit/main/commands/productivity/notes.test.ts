@@ -167,6 +167,26 @@ describe('listing and searching notes', () => {
     expect(statusOf(none.cards[0]).title).toBe('No notes about "dentist"');
     expect(none.speech).toBe('I found no notes about dentist.');
   });
+
+  // The verb is one that lists, but the note is what a later step makes: a request in steps must not be read as a search of the notes.
+  it.each([
+    'read src\\main.ts of my project, then save a note that says checked',
+    'show me the weather then save a note about it',
+    'list my downloads and then delete the oldest note',
+  ])('is not what "%s" asks for, where the note comes in a later step', (request) => {
+    const h = createHarness();
+    const match = notesCommand.match(normalizeInput(request), h.parseContext());
+    expect(match?.slots).not.toMatchObject({ action: 'list' });
+  });
+
+  it('still searches for words with "then" in them, which come after the word "notes"', () => {
+    const h = createHarness();
+    const match = notesCommand.match(
+      normalizeInput('search my notes for then and now'),
+      h.parseContext(),
+    );
+    expect(match?.slots).toMatchObject({ action: 'list', query: 'then and now' });
+  });
 });
 
 describe('deleting notes', () => {

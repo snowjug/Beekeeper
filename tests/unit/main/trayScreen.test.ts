@@ -52,7 +52,7 @@ vi.mock('electron', () => ({
 
 const { TrayController } = await import('@main/tray');
 
-function trayWith(stopScreen?: () => void) {
+function trayWith(stopScreen?: () => void, stopRecording?: () => void) {
   shown.tooltips.length = 0;
   shown.menus.length = 0;
   shown.images.length = 0;
@@ -70,6 +70,7 @@ function trayWith(stopScreen?: () => void) {
       checkForUpdates: vi.fn(),
       quit: vi.fn(),
       ...(stopScreen === undefined ? {} : { stopScreen }),
+      ...(stopRecording === undefined ? {} : { stopRecording }),
     },
     startWithWindows: () => false,
     assistantHotkey: () => 'Ctrl+Shift+Space',
@@ -113,6 +114,28 @@ describe('the tray while a task works the screen', () => {
     expect(painted()).toBe(true);
     expect(shown.tooltips.at(-1)).toContain(' - listening - using your screen');
     expect(labels()).not.toContain('Stop the task that is using your screen');
+    tray.destroy();
+  });
+});
+
+describe('the tray while a recording watches what the user does (LE-02)', () => {
+  it('has the dot, says so when it is pointed at, and ends the recording from its menu', () => {
+    const stop = vi.fn();
+    const { tray, labels } = trayWith(undefined, stop);
+
+    tray.setRecording(true);
+
+    expect(painted()).toBe(true);
+    expect(shown.tooltips.at(-1)).toContain(' - recording what you do');
+    expect(labels()[0]).toBe('Stop recording what you do');
+    (shown.menus.at(-1) as MenuItem[])[0]?.click?.();
+    expect(stop).toHaveBeenCalledTimes(1);
+
+    tray.setRecording(false);
+
+    expect(painted()).toBe(false);
+    expect(shown.tooltips.at(-1)).not.toContain('recording');
+    expect(labels()).not.toContain('Stop recording what you do');
     tray.destroy();
   });
 });

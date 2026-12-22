@@ -1,16 +1,19 @@
 import { useState } from 'react';
 import { Button } from '@renderer/components/Button';
 import { SettingRow, ToggleRow } from '@renderer/components/forms';
-import { useController, useSetter, useView } from '../../context';
+import { useController, useView } from '../../context';
 import { InlineNotice } from '../../ui/InlineNotice';
+import { useRestrictiveSetting } from './restrictive';
 
 /**
  * The project folder that a task may read (AG-07): the switch, and the folder, which this page cannot name: it asks the main process to show the folder dialog of Windows, or takes the folder away.
  */
 export function ProjectFolderRows() {
   const { ai } = useView();
-  const setAi = useSetter('ai');
   const controller = useController();
+  const reading = useRestrictiveSetting('agentDeveloper');
+  const edits = useRestrictiveSetting('agentDeveloperEdits');
+  const kept = useRestrictiveSetting('developerFolder');
   const [choosing, setChoosing] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
   const folder = ai.developerFolder;
@@ -33,17 +36,20 @@ export function ProjectFolderRows() {
         label="Let tasks read a project folder"
         description={`A task may list, read and search the files of one folder that you choose, such as a code project: the Developer Bee does it while the bees help, the Queen herself when they are off. It needs the same permission as any look at your files (by default you are asked once for each task). ${ai.agentDeveloperEdits ? 'Nothing in the folder is run, and a file is changed only after you confirmed it.' : 'Nothing in the folder is changed or run.'} Files whose names say that they hold passwords or keys, installed and built files, version-control folders and links are not read, and with “Hide passwords and card numbers from tasks” on in Guardian those found inside a file are hidden. What is read goes to the language models that plan the task, their fallbacks too: with a model in the cloud it leaves this PC, and “Keep questions on this PC” keeps it here. Once a task has read the folder, every change needs your click.`}
         checked={ai.agentDeveloper}
-        onChange={(on) => setAi('agentDeveloper', on)}
+        onChange={reading.change}
         below={
-          ai.agentDeveloper && folder === '' ? (
-            <InlineNotice tone="warning">
-              Choose the folder below: until then nothing is read.
-            </InlineNotice>
-          ) : ai.agentDeveloper && !ai.agentEnabled ? (
-            <InlineNotice tone="warning">
-              Files are only read for a task that Beekeeper plans: switch on “Plan tasks” too.
-            </InlineNotice>
-          ) : undefined
+          <>
+            {reading.notice}
+            {ai.agentDeveloper && folder === '' ? (
+              <InlineNotice tone="warning">
+                Choose the folder below: until then nothing is read.
+              </InlineNotice>
+            ) : ai.agentDeveloper && !ai.agentEnabled ? (
+              <InlineNotice tone="warning">
+                Files are only read for a task that Beekeeper plans: switch on “Plan tasks” too.
+              </InlineNotice>
+            ) : null}
+          </>
         }
       />
       {ai.agentDeveloper || folder !== '' ? (
@@ -57,7 +63,10 @@ export function ProjectFolderRows() {
             )
           }
           below={
-            refused === null ? undefined : <InlineNotice tone="warning">{refused}</InlineNotice>
+            <>
+              {kept.notice}
+              {refused === null ? null : <InlineNotice tone="warning">{refused}</InlineNotice>}
+            </>
           }
         >
           <div className="flex gap-2">
@@ -65,7 +74,7 @@ export function ProjectFolderRows() {
               {folder === '' ? 'Choose folder' : 'Change folder'}
             </Button>
             {folder === '' ? null : (
-              <Button size="sm" variant="ghost" onClick={() => setAi('developerFolder', '')}>
+              <Button size="sm" variant="ghost" onClick={() => kept.change('')}>
                 Remove folder
               </Button>
             )}
@@ -77,7 +86,8 @@ export function ProjectFolderRows() {
           label="Let tasks change files of that folder"
           description="A task may replace whole lines of a file of the folder, or make a new one, after you confirmed it in a window of Windows that shows every line that is taken out or put in. Files whose names say that they hold passwords or keys, links and version-control folders are never written, and nothing is run. The Queen makes the change; the Developer Bee only says what it would be."
           checked={ai.agentDeveloperEdits}
-          onChange={(on) => setAi('agentDeveloperEdits', on)}
+          onChange={edits.change}
+          below={edits.notice}
         />
       ) : null}
     </>

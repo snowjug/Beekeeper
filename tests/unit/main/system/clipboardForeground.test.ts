@@ -34,6 +34,13 @@ describe('the window in front, as the clipboard history names a program', () => 
     });
   });
 
+  it('leaves out an empty caption, which may be one that cannot be read, so that a rule for a caption holds', async () => {
+    const foreground = createClipboardForeground({
+      foreground: () => Promise.resolve(window({ title: '' })),
+    });
+    expect(await foreground()).toEqual({ pid: 100, app: 'notepad.exe' });
+  });
+
   it('keeps a program that cannot be told as one that is not known', async () => {
     const foreground = createClipboardForeground({
       foreground: () => Promise.resolve(window({ app: null })),

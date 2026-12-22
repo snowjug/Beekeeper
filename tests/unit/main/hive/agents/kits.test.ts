@@ -54,6 +54,7 @@ function everyTool(): string[] {
     hide: () => true,
     permitted: () => true,
     editable: () => true,
+    readOnly: () => false,
   });
   const tools = createHiveTools({
     files: {} as FileSearchPort,

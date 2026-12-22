@@ -8,6 +8,7 @@ import { InlineNotice } from '../ui/InlineNotice';
 import { LinkButton } from '../ui/LinkButton';
 import { SectionPage } from '../ui/SectionPage';
 import { HealthGroup } from './doctor/HealthGroup';
+import { HistoryNotice } from './doctor/HistoryNotice';
 import { RememberedGroup } from './doctor/RememberedGroup';
 
 const WHAT_IT_DOES: readonly FeatureItem[] = [
@@ -142,6 +143,7 @@ export function DoctorSection() {
             onChange={(on) => setDoctor('history', on)}
           />
         ) : null}
+        <HistoryNotice />
       </SettingsGroup>
 
       {doctor.enabled ? <HealthGroup /> : null}

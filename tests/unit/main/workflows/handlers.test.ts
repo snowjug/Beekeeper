@@ -28,6 +28,15 @@ function setup() {
     startFreshHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
     undoRun: vi.fn((_id: string, _owner: string) => ({ ok: true, undone: 2, left: 0 })),
     setPhrase: vi.fn((_id: string, _phrase: string | null) => ({ ok: true })),
+    editable: vi.fn((_id: string) => ({ ok: false, reason: 'missing' })),
+    edit: vi.fn((_edit: unknown) => ({ ok: true, kept: 'saved' })),
+    adapt: vi.fn((_id: string) => ({ ok: false, reason: 'no-model' })),
+    record: vi.fn(() => ({ ok: true })),
+    reviewRecording: vi.fn(() => ({ ok: false, reason: 'nothing' })),
+    discardRecording: vi.fn(() => undefined),
+    setTrigger: vi.fn((_id: string, _trigger: unknown) => ({ ok: true })),
+    chooseTriggerFolder: vi.fn((_id: string) => ({ ok: true })),
+    programs: vi.fn(() => ['winword.exe']),
   };
   const transfer = {
     exportWorkflow: vi.fn((_id: string) => ({ ok: true })),
@@ -69,9 +78,26 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:undoRun'), `${role} undoRun`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:setPhrase'), `${role} setPhrase`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:draft'), `${role} draft`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:editable'), `${role} editable`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:edit'), `${role} edit`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:adapt'), `${role} adapt`).toBe(role === 'settings');
+      for (const channel of [
+        'workflows:record',
+        'workflows:reviewRecording',
+        'workflows:discardRecording',
+      ] as const) {
+        expect(canInvoke(role, channel), `${role} ${channel}`).toBe(role === 'settings');
+      }
       expect(canInvoke(role, 'workflows:setSchedule'), `${role} setSchedule`).toBe(
         role === 'settings',
       );
+      expect(canInvoke(role, 'workflows:setTrigger'), `${role} setTrigger`).toBe(
+        role === 'settings',
+      );
+      expect(canInvoke(role, 'workflows:chooseFolder'), `${role} chooseFolder`).toBe(
+        role === 'settings',
+      );
+      expect(canInvoke(role, 'workflows:programs'), `${role} programs`).toBe(role === 'settings');
       for (const channel of [
         'workflows:delete',
         'workflows:clear',
@@ -145,6 +171,34 @@ describe('the IPC of the workflows', () => {
       expect(takes({ id: ID, rule }), JSON.stringify(rule)).toBe(false);
     }
     expect(takes({ id: 'short', rule: null })).toBe(false);
+  });
+
+  it('takes for a trigger the id of a workflow and the name of a program or nothing, and no folder; a folder is chosen with the id alone', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:setTrigger', payload).ok;
+    for (const program of [null, 'winword.exe', 'my program (x86).exe']) {
+      expect(takes({ id: ID, program }), String(program)).toBe(true);
+    }
+    for (const bad of [
+      {},
+      { id: ID },
+      { id: ID, program: '' },
+      { id: ID, program: 'winword' },
+      { id: ID, program: 'Winword.exe' },
+      { id: ID, program: 'C:\\Windows\\notepad.exe' },
+      { id: ID, program: '../x.exe' },
+      { id: ID, program: `${'x'.repeat(100)}.exe` },
+      { id: ID, program: 'a\nb.exe' },
+      { id: ID, folder: 'C:\\Users' },
+      { id: ID, program: null, folder: 'C:\\Users' },
+      { id: 'short', program: null },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+    const chooses = (payload: unknown): boolean =>
+      validateInvoke('workflows:chooseFolder', payload).ok;
+    expect(chooses({ id: ID })).toBe(true);
+    expect(chooses({ id: ID, folder: 'C:\\Users' })).toBe(false);
+    expect(chooses({})).toBe(false);
   });
 
   it('takes what the user wrote for a draft, of at most 500 characters and not blank, and nothing else: no steps, no tools, no model', () => {
@@ -222,6 +276,75 @@ describe('the IPC of the workflows', () => {
     expect(call('workflows:undoRun', { id: ID })).toEqual({ ok: true, undone: 2, left: 0 });
     expect(service.undoRun).toHaveBeenCalledTimes(1);
     expect(service.undoRun).toHaveBeenCalledWith(ID, 'settings');
+  });
+
+  it('takes for an edit the steps to keep by where they stand, the values that were changed and the words for new ones, and passes it on as it is', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:edit', payload).ok;
+    const edit = {
+      id: ID,
+      digest: 'a'.repeat(64),
+      name: 'Morning',
+      description: '',
+      steps: [{ from: 1, values: { percent: 30, repeating: false, name: 'x' } }],
+    };
+    expect(takes(edit)).toBe(true);
+    expect(takes({ ...edit, steps: [], add: 'mute' })).toBe(true);
+    for (const bad of [
+      { ...edit, id: 'short' },
+      { ...edit, digest: 'z'.repeat(64) },
+      { ...edit, name: '' },
+      { ...edit, name: 'x'.repeat(81) },
+      { ...edit, description: 'x'.repeat(501) },
+      { ...edit, add: 'x'.repeat(501) },
+      { ...edit, confirm: true },
+      { ...edit, steps: [{ from: 50, values: {} }] },
+      { ...edit, steps: [{ from: -1, values: {} }] },
+      { ...edit, steps: [{ from: 0, values: { percent: null } }] },
+      { ...edit, steps: [{ from: 0, values: { 'a b': 1 } }] },
+      { ...edit, steps: [{ from: 0, values: {}, tool: 'open_app' }] },
+      { ...edit, steps: Array.from({ length: 51 }, (_, from) => ({ from, values: {} })) },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+    const { call, service } = setup();
+    call('workflows:edit', edit);
+    expect(service.edit).toHaveBeenCalledWith(edit);
+    call('workflows:editable', { id: ID });
+    expect(service.editable).toHaveBeenCalledWith(ID);
+    call('workflows:adapt', { id: ID });
+    expect(service.adapt).toHaveBeenCalledWith(ID);
+    expect(validateInvoke('workflows:adapt', { id: ID, instruction: 'x' }).ok).toBe(false);
+  });
+
+  it('passes a recording to the service with nothing: the channels take no words', () => {
+    for (const channel of [
+      'workflows:record',
+      'workflows:reviewRecording',
+      'workflows:discardRecording',
+    ] as const) {
+      expect(validateInvoke(channel, undefined).ok, channel).toBe(true);
+      expect(validateInvoke(channel, { programs: ['x.exe'] }).ok, channel).toBe(false);
+    }
+    const { call, service } = setup();
+    call('workflows:record');
+    call('workflows:reviewRecording');
+    call('workflows:discardRecording');
+    expect(service.record).toHaveBeenCalledTimes(1);
+    expect(service.reviewRecording).toHaveBeenCalledTimes(1);
+    expect(service.discardRecording).toHaveBeenCalledTimes(1);
+  });
+
+  it('passes a program to the service as the trigger of its kind, nothing as taking it away, and for the window of the folders the id alone', () => {
+    const { call, service } = setup();
+    call('workflows:setTrigger', { id: ID, program: 'winword.exe' });
+    call('workflows:setTrigger', { id: ID, program: null });
+    expect(service.setTrigger.mock.calls).toEqual([
+      [ID, { kind: 'program', program: 'winword.exe' }],
+      [ID, null],
+    ]);
+    call('workflows:chooseFolder', { id: ID });
+    expect(service.chooseTriggerFolder).toHaveBeenCalledWith(ID);
+    expect(call('workflows:programs')).toEqual(['winword.exe']);
   });
 
   it('takes the id of a workflow and its phrase, or none, to give it a voice command, and nothing else', () => {

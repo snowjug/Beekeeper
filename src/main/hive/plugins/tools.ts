@@ -32,6 +32,9 @@ const CHANGED =
   'The plug-in was changed, or its approval was taken back, since the call was asked about, so nothing was sent.';
 
 const MARKUP = /^(?:text\/html|application\/xhtml\+xml)$/;
+/** A request to use a plug-in ("use the weather plug-in for London"), which begins with no verb that the Queen knows as something to get done. */
+const USES_A_PLUGIN =
+  /\b(?:use|using|ask|call|run|with|via|through|from)\b[^.?!]{0,60}?\bplug[- ]?ins?\b/i;
 
 const PluginSlots = z
   .object({
@@ -185,5 +188,6 @@ export function createPluginTools(deps: PluginToolsDeps): ToolFamily {
     tools: [usePlugin] as HiveTool[],
     modules,
     visible: () => enabled() && store.approved().length > 0,
+    takes: (text) => enabled() && store.approved().length > 0 && USES_A_PLUGIN.test(text),
   };
 }

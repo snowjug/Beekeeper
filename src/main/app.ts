@@ -102,6 +102,7 @@ import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
 import { createLearned } from './hive/extras/learned/compose';
 import { createContextKeeper } from './hive/extras/context/compose';
+import { registerContextHandlers } from './hive/extras/context/handlers';
 import { holdQuit, storeAtQuit } from './hive/extras/quit';
 import { kindThrough, withFolderCounting } from './hive/extras/usage/files';
 import { createActiveContext } from './hive/extras/vision/activeContext';
@@ -112,6 +113,7 @@ import { HiveActivity } from './hive/monitor/activity';
 import { HiveMonitor } from './hive/monitor/monitor';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
+import { PLAN_OPTIONS } from './hive/queen/planner';
 import {
   emptyWorkspaces,
   parseWorkspacesFile,
@@ -172,6 +174,7 @@ import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
 import { createElectronMonitors } from './system/monitors.electron';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
+import { createLazyPlaceFile } from './system/placeFile';
 import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createElectronTrash } from './system/trash.electron';
@@ -194,6 +197,9 @@ import { createElectronTransferPorts } from './workflows/electronFiles';
 import { PHRASE_REFUSED_WORDS, phraseResult } from './workflows/phraseCard';
 import { emptyPhraseFile, PhraseFileSchema, type PhraseFile } from './workflows/phrases';
 import { emptyScheduleFile, ScheduleFileSchema, type ScheduleFile } from './workflows/schedules';
+import { emptyTriggerFile, TriggerFileSchema, type TriggerFile } from './workflows/triggers';
+import { createTriggerPorts } from './system/triggerPorts';
+import { createRecordingPorts } from './system/recordingPorts';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -375,6 +381,10 @@ export function bootstrap(mainDir: string): AppContext {
     // What was agreed to, with a click or a countdown, is not done once read-only mode is on.
     readOnly: () => settings.get().guardian.readOnly,
     onSettled: (event) => {
+      // What an agreed-to action came to (the text that a model in the cloud wrote, for one) is what "copy that" means.
+      if (event.status === 'executed' && event.card !== undefined) {
+        assistantService.noteSettled(event.confirmId, event.card);
+      }
       const replacement = replacementForSettled(event, statusCard);
       if (replacement === null) return;
       windows.send('assistant', 'assistant:cardUpdate', {
@@ -555,6 +565,18 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => ScheduleFileSchema.parse(raw),
     logger,
   });
+  // And what on the PC they are offered at (LE-08), which the folders and the windows are watched for only while the offers are on.
+  const triggersStore = new JsonStore<TriggerFile>({
+    filePath: join(paths.userData, 'workflow-triggers.json'),
+    defaults: emptyTriggerFile,
+    parse: (raw) => TriggerFileSchema.parse(raw),
+    logger,
+  });
+  const triggerWindows = createLazyWindowProbe({
+    selfPid: process.pid,
+    ownImages: () => [process.execPath],
+  });
+  const triggerPorts = createTriggerPorts(triggerWindows);
   const workflows = createWorkflows({
     dir: join(paths.userData, 'workflows'),
     enabled: () => settings.get().workflows.enabled,
@@ -562,6 +584,29 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     phrases: phrasesStore,
     schedules: schedulesStore,
+    triggers: triggersStore,
+    watch: triggerPorts,
+    // What a recording watches (LE-01, LE-02), which the tray shows while it does.
+    recording: createRecordingPorts({
+      windows: triggerPorts.windows,
+      probe: triggerWindows,
+      system,
+    }),
+    recordingShown: (watching) => tray.setRecording(watching),
+    // The Queen, whom a workflow is handed to when it is to be worked out (LE-04, LE-09), is made further down.
+    planner: {
+      available: () => settings.get().ai.agentEnabled && chat.isAvailable(PLAN_OPTIONS),
+      start: (text) =>
+        queen?.port.start(text) ?? {
+          ok: false,
+          reason: 'busy',
+          message: 'Beekeeper is still starting. Try again in a moment.',
+        },
+    },
+    chooseFolder: createFolderPicker(() => windows.get('settings'), {
+      title: 'Choose the folder to watch',
+      buttonLabel: 'Watch this folder',
+    }),
     offersEnabled: () => settings.get().workflows.offers,
     // A due workflow is what the user set to be told: it is never held back.
     notify: (notice) => {
@@ -878,6 +923,10 @@ export function bootstrap(mainDir: string): AppContext {
       stopScreen: () => {
         stop.trigger('ui');
       },
+      stopRecording: () => {
+        workflows.stopRecording();
+        openers.openSettings('workflows');
+      },
       checkForUpdates: () => {
         void updates.check(true).then((state) => {
           const message = updateNotification(state);
@@ -1095,11 +1144,13 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     days: () => settings.get().doctor.historyDays,
     now: Date.now,
+    changed: () => windows.send('settings', 'doctor:memoryChanged', {}),
     logger,
   });
   privateSession.onChange(() => doctorTrends.modeChanged());
   if (!doctorSwitches(settings.get().doctor).history) void doctorTrends.forget();
-  // What is older than it is kept is taken out of the file at the start, every hour and when a private session ends, also while no look is made (Guardian's Never, a lock, sleep).
+  // What is older than it is kept is taken out of the file at the start, every hour (in a private session too) and when a private session ends, also while no look is made
+  // (Guardian's Never, a lock, sleep). A removal that did not finish is tried again with it.
   void doctorTrends.expire();
   setInterval(() => void doctorTrends.expire(), 60 * 60_000).unref();
   privateSession.onChange((on) => {
@@ -1119,10 +1170,17 @@ export function bootstrap(mainDir: string): AppContext {
     drives: createLazyDrivePort(),
     privateNow: () => privateSession.isOn(),
     mayChange: () => !isGuideOnly(settings.get().guardian),
+    notify: ({ title, body }) => {
+      notifier.notify({ title, body, kind: 'essential' });
+    },
     history: doctorHistory,
     trends: doctorTrends,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // A private session that begins makes what the doctor is doing private for good, also when it ends before the doctor is done.
+  privateSession.onChange((on) => {
+    if (on) doctor.service.privateBegan();
+  });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
   registerDoctorHandlers({
     router,
@@ -1131,6 +1189,7 @@ export function bootstrap(mainDir: string): AppContext {
     sample: createLiveSampler(),
     look: (signal) => doctor.service.look(signal),
     history: doctorHistory,
+    trends: doctorTrends,
     logger,
   });
   // The notices of the doctor (DO-17), off until "Tell me when something needs attention" is on: the figures are looked at once a minute, with no helper and no program named, and only the
@@ -1227,6 +1286,7 @@ export function bootstrap(mainDir: string): AppContext {
   });
   stop.register(screenEngineStop(screenEngine, logger));
   registerDriveHandlers({ router, engines, release: () => screenEngine.terminate() });
+  registerContextHandlers(router, conversationKeeper);
   engines.onChange(() => windows.send('settings', 'drive:status', engines.status()));
   // The files of the user, for the tools of the Queen and for the everyday tools alike: one port, so that the same rules bind both.
   // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC (a drive that is mapped to a share
@@ -1269,6 +1329,8 @@ export function bootstrap(mainDir: string): AppContext {
   // Maximizing, minimizing or restoring a window (or putting one back) makes Windows give that window the focus, and the bar hides when it loses it: the placer asks the bar to hold its hiding back while it does that.
   const windowPlacer = createLazyWindowPlacer({ holdBar: () => assistant.holdBlur() });
   void windowPlacer.warm();
+  // And the probe that says which window is in front, so that "the selected text" can be taken from it the first time the bar is opened.
+  void toolsWindowProbe.foregroundNow?.();
   const fileOps = createDiskFileOps({
     fs: diskFs,
     flags: createLazyFileFlagsPort(),
@@ -1405,6 +1467,9 @@ export function bootstrap(mainDir: string): AppContext {
         blocksInput: (window) => pasteTarget.blocksInput(window),
       },
       pasteKeys: (guard) => pasteTarget.pasteKeys(guard),
+      copyKeys: (guard) => pasteTarget.copyKeys(guard),
+      // The bar stays while the selection is copied in another window, and has the keys again after.
+      holdBar: () => assistant.holdBlur(),
       programsOfName: programsOfKnownApp,
       mayPaste: pasteRules({ guardian: () => settings.get().guardian, programsOf }),
       audit: transferAudit({
@@ -1443,10 +1508,10 @@ export function bootstrap(mainDir: string): AppContext {
   // A history that was left on in an earlier session starts looking again with the program.
   hiveTools.refresh();
   services.tools = hiveTools.services;
-  // The files of the one project folder that the user chose, read for a task (AG-07): off until Settings > AI has the switch on and a folder. Nothing in it is changed or run, a drive that is not of this
-  // PC is not looked at, and no place that agents are kept out of is in it.
+  // The files of the one project folder that the user chose (AG-07): read for a task once Settings > AI has the switch on and a folder, and changed only with the second switch on and the user's word
+  // for each change. Nothing in it is run, a drive that is not of this PC is not looked at, and no place that agents are kept out of is in it.
   const projectReader = createProjectReader({
-    disk: createNodeProjectDisk(createLazyFileFlagsPort()),
+    disk: createNodeProjectDisk(createLazyFileFlagsPort(), undefined, createLazyPlaceFile()),
     drives,
     protectedRoots: () => protectedRoots,
     profile: () => app.getPath('home'),
@@ -1458,6 +1523,7 @@ export function bootstrap(mainDir: string): AppContext {
     hide: () => settings.get().guardian.hideSecrets,
     permitted: () => settings.get().guardian.fileAccess !== 'deny',
     editable: () => settings.get().ai.agentDeveloperEdits,
+    readOnly: readOnlyNow,
   });
   // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
   const queenWindows = createLazyWindowProbe({
@@ -1745,6 +1811,7 @@ export function bootstrap(mainDir: string): AppContext {
     const trendsAre = doctorSwitches(next.doctor).history;
     // Turned off, the history is removed; turned on, it begins with nothing.
     if (trendsWere !== trendsAre) void doctorTrends.forget();
+    else if (previous.doctor.historyDays !== next.doctor.historyDays) void doctorTrends.expire();
     if (
       doctorSwitches(previous.doctor).notify !== doctorSwitches(next.doctor).notify ||
       trendsWere !== trendsAre ||

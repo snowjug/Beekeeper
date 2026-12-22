@@ -43,8 +43,10 @@ export type UndoVerdict = 'as-left' | 'changed' | 'gone';
  * fakes. Both calls get the signal of the undo: it is aborted by the emergency stop.
  */
 export interface UndoHandler<K extends RollbackKind> {
-  /** Whether the thing is as the step left it. It changes nothing. */
-  verify(data: RollbackDataByKind[K], signal: AbortSignal): Promise<UndoVerdict>;
+  /** Whether the thing is as the step left it, or as a try that failed was found to leave it (`own`, from `left`). It changes nothing. */
+  verify(data: RollbackDataByKind[K], signal: AbortSignal, own?: unknown): Promise<UndoVerdict>;
+  /** Reads back how a try that failed left the thing: a later try takes that for its own, and no other change. */
+  left?(data: RollbackDataByKind[K]): Promise<unknown>;
   /** Puts it back. It throws when it cannot. */
   undo(data: RollbackDataByKind[K], signal: AbortSignal): Promise<void>;
 }
@@ -107,6 +109,8 @@ interface Entry {
   private: boolean;
   /** It was to be forgotten while it was being put back: it goes when that is over (`settle`). */
   forgotten?: true;
+  /** How the last try that failed was found to leave the thing (`UndoHandler.left`). */
+  left?: unknown;
 }
 
 const MESSAGES = {
@@ -361,7 +365,7 @@ export class RollbackRegistry {
     };
     let verdict: UndoVerdict;
     try {
-      verdict = await handler.verify(entry.data, signal);
+      verdict = await handler.verify(entry.data, signal, entry.left);
     } catch (error) {
       if (signal.aborted) {
         finish('cancelled', MESSAGES.stopped);
@@ -394,6 +398,8 @@ export class RollbackRegistry {
     try {
       await handler.undo(entry.data, signal);
     } catch (error) {
+      // What the try left is read back (a read changes nothing, a stop or not): a later try takes that for its own.
+      entry.left = await handler.left?.(entry.data).catch(() => undefined);
       if (signal.aborted) {
         finish('cancelled', MESSAGES.stoppedHalfway);
         this.settle(entry, 'failed', MESSAGES.stoppedHalfway);

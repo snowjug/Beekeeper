@@ -32,6 +32,7 @@ import { createClipboardWriting, type WritingDeps } from './clipboard/writing';
 import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
 import { createFocus } from './focus/service';
+import { createRoutines } from './routines/service';
 import { registerFocusHandlers } from './focus/handlers';
 import { createPcTools } from './pcTools';
 import type { DuplicatesService, FileChangesService, ToolsServices } from './services';
@@ -84,7 +85,10 @@ export interface HiveToolsDeps {
   /** What rewriting and translating what was copied needs (TO-05) besides the clipboard's own ports: the models and the audit log. Without it the command says that it is off. */
   writing?: Pick<WritingDeps, 'models' | 'audit'>;
   /** What pasting what was copied into another app needs (TO-18) besides the clipboard's own ports: the windows, the keys, Guardian's rules and the audit log. Without it the command says that it is off. */
-  transfer?: Pick<TransferDeps, 'windows' | 'pasteKeys' | 'programsOfName' | 'mayPaste' | 'audit'>;
+  transfer?: Pick<
+    TransferDeps,
+    'windows' | 'pasteKeys' | 'copyKeys' | 'holdBar' | 'programsOfName' | 'mayPaste' | 'audit'
+  >;
 }
 
 /** Whether a model in the cloud may be given the words of the user's documents or clipboard: the switch of Settings > Tools, and not "Keep questions on this PC". */
@@ -426,6 +430,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),
       ...(focus === undefined ? {} : { focus }),
+      routines: createRoutines(() => deps.settings().tools.routines),
     },
     family: {
       id: 'tools',
@@ -450,6 +455,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     noteForeground() {
       windows?.noteForeground();
+      transfer?.noteForeground();
     },
     refresh() {
       changes?.refresh();

@@ -28,13 +28,13 @@ describe('putting back the volume', () => {
     expect(await handlers.volume?.verify(data, signal)).toBe('changed');
   });
 
-  it('sets the volume and the mute back, and ends what it is doing when the undo is stopped: each call is given a signal that ends with the signal of the undo', async () => {
+  it('sets the volume and the mute back with one call, and ends what it is doing when the undo is stopped: the call is given a signal that ends with the signal of the undo', async () => {
     const { world, handlers } = setup();
     world.state.volume = { percent: 10, muted: true };
     const stopped = new AbortController();
     const given: Array<AbortSignal | undefined> = [];
-    world.spies.setVolume.mockImplementationOnce((percent: number, own?: AbortSignal) => {
-      world.state.volume = { ...world.state.volume, percent };
+    world.spies.restoreVolume.mockImplementationOnce((back, own?: AbortSignal) => {
+      world.state.volume = { ...back };
       given.push(own);
       return Promise.resolve({ ...world.state.volume });
     });
@@ -44,13 +44,12 @@ describe('putting back the volume', () => {
       stopped.signal,
     );
     expect(world.state.volume).toEqual({ percent: 65, muted: false });
-    expect(world.spies.setMuted).toHaveBeenCalledWith(false, expect.any(AbortSignal));
 
-    // The stop that comes while a call is under way reaches the signal that the call was given.
-    world.spies.setVolume.mockImplementationOnce((percent: number, own?: AbortSignal) => {
+    // The stop that comes while the call is under way reaches the signal that the call was given.
+    world.spies.restoreVolume.mockImplementationOnce((back, own?: AbortSignal) => {
       stopped.abort();
       given.push(own);
-      world.state.volume = { ...world.state.volume, percent };
+      world.state.volume = { ...back };
       return Promise.resolve({ ...world.state.volume });
     });
     await handlers.volume?.undo(
@@ -58,32 +57,51 @@ describe('putting back the volume', () => {
       stopped.signal,
     );
     expect(given.map((own) => own?.aborted)).toEqual([false, true]);
-  });
-
-  it('says that it is as the step left it also when it was put back half way, the level back and the mute not yet, and not for any other state', async () => {
-    const { world, handlers } = setup();
-    const data = { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } };
-    world.state.volume = { percent: 65, muted: true };
-    expect(await handlers.volume?.verify(data, signal)).toBe('as-left');
-    world.state.volume = { percent: 50, muted: true };
-    expect(await handlers.volume?.verify(data, signal)).toBe('changed');
-    world.state.volume = { percent: 65, muted: false };
-    expect(await handlers.volume?.verify(data, signal)).toBe('changed');
-    world.state.volume = { percent: 40, muted: false };
-    expect(await handlers.volume?.verify(data, signal)).toBe('changed');
-  });
-
-  it('finishes what was put back half way: the level that is back already is not set again, and the mute is set', async () => {
-    const { world, handlers } = setup();
-    world.state.volume = { percent: 65, muted: true };
-
-    await handlers.volume?.undo(
-      { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } },
-      signal,
-    );
-
+    // Never the two settings apart: what is muted is not heard on the way back.
     expect(world.spies.setVolume).not.toHaveBeenCalled();
-    expect(world.state.volume).toEqual({ percent: 65, muted: false });
+    expect(world.spies.setMuted).not.toHaveBeenCalled();
+  });
+
+  // c-docs 222911 F3, c-adv 192104 F6, c-cor 162212 F6: a state half way back was taken for the step's own without a try having left it, and the user's later change was undone.
+  it('takes a state on the way back for the user’s own change unless a try was found to leave it', async () => {
+    const { world, handlers } = setup();
+    world.state.volume = { percent: 65, muted: true };
+    const data = { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } };
+    expect(await handlers.volume?.verify(data, signal)).toBe('changed');
+    // A try that changed nothing left what the step left.
+    expect(await handlers.volume?.verify(data, signal, { percent: 40, muted: true })).toBe(
+      'changed',
+    );
+    expect(await handlers.volume?.verify(data, signal, { percent: 65, muted: true })).toBe(
+      'as-left',
+    );
+  });
+
+  it('reads back the level and the mute that a try that failed left', async () => {
+    const { world, handlers } = setup();
+    world.state.volume = { percent: 65.4, muted: true, device: 'speakers' };
+    expect(
+      await handlers.volume?.left?.({
+        before: { percent: 65, muted: false },
+        after: { percent: 40, muted: true },
+      }),
+    ).toEqual({ percent: 65, muted: true });
+  });
+
+  // c-win 161107 F4: the default device can change, and each has a volume of its own.
+  it('leaves another playback device alone, even when its volume is what the step left', async () => {
+    const { world, handlers } = setup();
+    const data = {
+      before: { percent: 65, muted: false, device: 'speakers' },
+      after: { percent: 40, muted: false, device: 'speakers' },
+    };
+    world.state.volume = { percent: 40, muted: false, device: 'headphones' };
+    expect(await handlers.volume?.verify(data, signal)).toBe('changed');
+    expect(await handlers.volume?.verify(data, signal, { percent: 40, muted: false })).toBe(
+      'changed',
+    );
+    world.state.volume = { percent: 40, muted: false, device: 'speakers' };
+    expect(await handlers.volume?.verify(data, signal)).toBe('as-left');
   });
 });
 
@@ -233,14 +251,17 @@ describe('putting back while read-only mode is on, or comes on', () => {
     ).toBe('as-left');
   });
 
-  it('does not set the mute when the mode came on after the volume was set: that is part of the way, and the rest is left', async () => {
+  it('ends the call that puts the volume back when the mode comes on while it is made: what it had not done is left', async () => {
     const { world, handlers, mode } = setup();
     world.state.volume = { percent: 10, muted: true };
-    world.spies.setVolume.mockImplementationOnce((percent: number) => {
-      world.state.volume = { ...world.state.volume, percent };
-      mode.on = true;
-      return Promise.resolve({ ...world.state.volume });
-    });
+    world.spies.restoreVolume.mockImplementationOnce(
+      (back, own?: AbortSignal) =>
+        new Promise((_resolve, reject) => {
+          world.state.volume = { ...world.state.volume, percent: back.percent };
+          own?.addEventListener('abort', () => reject(own.reason as Error));
+          mode.on = true;
+        }),
+    );
 
     await expect(
       handlers.volume?.undo(
@@ -249,7 +270,6 @@ describe('putting back while read-only mode is on, or comes on', () => {
       ),
     ).rejects.toThrow('Read-only');
 
-    expect(world.spies.setMuted).not.toHaveBeenCalled();
     expect(world.state.volume).toEqual({ percent: 65, muted: true });
   });
 });

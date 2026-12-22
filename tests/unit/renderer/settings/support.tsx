@@ -235,6 +235,7 @@ export async function startController(options: StartOptions = {}): Promise<Harne
     'focus:status': () => ({ active: false as const }),
     'window:fullScreen': () => ({ fullScreen: false }),
     'live:status': () => ({ available: false, reason: 'off' as const, host: null }),
+    'context:status': () => ({ unkept: false }),
     'updates:state': () => ({ status: 'idle' as const }),
     'app:log': () => undefined,
     ...options.handlers,

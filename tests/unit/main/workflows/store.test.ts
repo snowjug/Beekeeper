@@ -1002,6 +1002,69 @@ describe('WorkflowStore: deleting', () => {
   });
 });
 
+describe('WorkflowStore: putting a changed workflow in the place of one (LE-11)', () => {
+  const changed = (n: number) => workflowOf(n, (draft) => void (draft['name'] = `Changed ${n}`));
+
+  it('keeps the id and the time of the one that was made, in its place, and answers after the file holds it', async () => {
+    const { store, file, clock, changes } = setup();
+    file.stored = [recordOf(1), recordOf(2)];
+    const generation = store.generation;
+    clock.at = NOW + 5_000;
+    expect(await store.replace(idOf(1), changed(1), recordOf(1).digest)).toEqual({
+      outcome: 'saved',
+    });
+    expect(file.stored.map((one) => one.id)).toEqual([idOf(1), idOf(2)]);
+    expect(file.stored[0]).toEqual({
+      id: idOf(1),
+      workflow: changed(1),
+      digest: workflowDigest(changed(1), sha256),
+      createdAt: NOW + 1,
+      updatedAt: NOW + 5_000,
+    });
+    // What was made from the old one is no longer good.
+    expect(store.generation).toBeGreaterThan(generation);
+    expect(changes).toEqual([['Changed 1', 'Workflow 2']]);
+  });
+
+  it('replaces only what is still as it was when it was edited, and nothing that is not there, or for the same workflow', async () => {
+    const { store, file } = setup();
+    file.stored = [recordOf(1)];
+    expect(await store.replace(idOf(1), changed(1), recordOf(2).digest)).toEqual({
+      outcome: 'changed',
+    });
+    expect(await store.replace(idOf(9), changed(1), recordOf(1).digest)).toEqual({
+      outcome: 'missing',
+    });
+    expect(await store.replace(idOf(1), workflowOf(1), recordOf(1).digest)).toEqual({
+      outcome: 'unchanged',
+    });
+    expect(await store.replace(idOf(1), { ...changed(1), steps: [] }, recordOf(1).digest)).toEqual({
+      outcome: 'invalid',
+    });
+    expect(file.commits).toEqual([]);
+  });
+
+  it('replaces nothing in a private session, or in a file that cannot be read, and says when it cannot be written', async () => {
+    const { store, file, mode } = setup();
+    file.stored = [recordOf(1)];
+    mode.isPrivate = true;
+    expect(await store.replace(idOf(1), changed(1), recordOf(1).digest)).toEqual({
+      outcome: 'private',
+    });
+    mode.isPrivate = false;
+    file.load_ = { state: 'locked' };
+    expect(await store.replace(idOf(1), changed(1), recordOf(1).digest)).toEqual({
+      outcome: 'unreadable',
+    });
+    file.load_ = null;
+    file.fail = 'io';
+    expect(await store.replace(idOf(1), changed(1), recordOf(1).digest)).toEqual({
+      outcome: 'failed',
+    });
+    expect(file.stored).toEqual([recordOf(1)]);
+  });
+});
+
 describe('WorkflowStore: deleting all of them', () => {
   it('deletes all of them in one write, and answers after the file holds the empty list', async () => {
     const { store, file, changes } = setup();

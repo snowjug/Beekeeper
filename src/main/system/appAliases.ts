@@ -140,7 +140,8 @@ export const APP_ALIASES: readonly AppAlias[] = [
     display: 'Snipping Tool',
     phrases: ['snipping tool', 'snip', 'snipping', 'snip and sketch', 'screen snip'],
     names: ['snipping tool'],
-    processes: ['snippingtool'],
+    // Snip & Sketch of Windows 10 is ScreenSketch.exe (c-win 135249 F2).
+    processes: ['snippingtool', 'screensketch'],
   },
   {
     display: 'Control Panel',

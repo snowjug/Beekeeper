@@ -37,9 +37,10 @@ function noting(
   };
 }
 
-const whole = (state: VolumeState): { percent: number; muted: boolean } => ({
+const whole = (state: VolumeState): VolumeState => ({
   percent: Math.round(state.percent),
   muted: state.muted,
+  ...(state.device === undefined ? {} : { device: state.device }),
 });
 
 export const volumeUndo: ToolUndo<VolumeState> = {
@@ -48,6 +49,8 @@ export const volumeUndo: ToolUndo<VolumeState> = {
     const after = await services.system.getVolume();
     const was = whole(before);
     const now = whole(after);
+    // Another device became the default while the step ran: what it did cannot be told.
+    if (was.device !== now.device) return null;
     if (was.percent === now.percent && was.muted === now.muted) return null;
     return { kind: 'volume', data: { before: was, after: now } };
   },

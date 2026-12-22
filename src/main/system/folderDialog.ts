@@ -6,11 +6,14 @@ import { dialog, type BrowserWindow, type OpenDialogOptions } from 'electron';
 
 export function createFolderPicker(
   parentOf: () => BrowserWindow | undefined,
+  words: { title: string; buttonLabel: string } = {
+    title: 'Choose your project folder',
+    buttonLabel: 'Use this folder',
+  },
 ): () => Promise<string | null> {
   return async () => {
     const options: OpenDialogOptions = {
-      title: 'Choose your project folder',
-      buttonLabel: 'Use this folder',
+      ...words,
       properties: ['openDirectory', 'dontAddToRecent'],
     };
     const parent = parentOf();
