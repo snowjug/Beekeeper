@@ -1474,6 +1474,7 @@ describe('a request for the Queen', () => {
     'look through my documents for the offer then send them to sam',
     'look through my documents for the lease and summarize it in english',
     'look through my documents for the lease and tell me what it says about the rent',
+    'look through my documents for the budget and open it in excel',
   ])('hands "%s" to the Queen, since it does something with what is found', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
