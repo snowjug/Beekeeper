@@ -741,6 +741,11 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   contradicted: when a page of Microsoft came and Windows says that the internet is not reached, it says that the two do not agree. What the doctor offered (the name of a program,
   the ids and start times of its processes) is let go when its time is over, a newer reading voids it, the doctor is switched off or the fix is done, and not only marked as over;
   and the Doctor page and PRIVACY.md say that what the answer of a task says of it stays with the finished task, in memory only, as any answer does.
+- **The window that asks before a workflow runs shows the text that the step is given, to the tab.** It showed each text with the characters that no reader sees taken out, and took out the joiners that the gate keeps as well (the
+  half-space of Persian, the joiner of an emoji of several or of a conjunct of India, the selector of a picture), so that the text that you confirmed was not the text that a step of low risk was given when Beekeeper asks only for risky
+  steps or runs on its own; it also showed a tab as a blank and left off the blanks at the ends of a line, so that two notes that are kept apart were one window. It shows what the gate keeps now, and a text that its lines show as another
+  is written out once more after them, between quotes and with its tabs and line breaks as escapes ("The same text, with its tabs and blanks written out"): what a step says and carries, what a model copied, and the name of a workflow, in
+  the window that asks to run it and in the one that asks to delete it.
 - What you forgot, or switched off, is not sent to a model afterwards, and that holds for a task that is under way. Forgetting a memory,
   forgetting all of them, starting afresh, switching Memory off or beginning a private session now holds for the very next request of the
   task. Before, a model on this PC that was slow to fail could hand the task to a model in the cloud with the memories as they were when the
