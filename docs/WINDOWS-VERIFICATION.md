@@ -638,16 +638,16 @@ It is decided each time the overlay opens). Nothing here has been run against a 
 
 `npm run test:e2e` runs the flow of steps 1, 2 and 5, and a part of step 3, in the app with a model server of the test on
 this PC (`tests/e2e/translate.spec.ts`): the translation is drawn over the selection and said to be made on this PC, **Show
-original** and **Results** work, Esc closes, a card number on the screen is never sent, no translated box lies on another or
-leaves the screen, a trembling click keeps the translation, and Enter on **Results** takes the keyboard there. What is left
-for a person is a real model, the scaling and the second monitor of step 1, and Narrator.
+original** and **Results** work, Esc closes, a card number on the screen is never sent, no translated box lies on another,
+leaves the screen or is under the bar, a trembling click keeps the translation, and Enter on **Results** takes the keyboard
+there. What is left for a person is a real model, the scaling and the second monitor of step 1, and Narrator.
 
 1. With a model in Settings > AI (one on this PC, or one in the cloud), open a page with English text: an article, a toolbar, a
    table. Circle or Shift-drag a part and press **Translate here** (Hindi is picked to start with). It says **Translating…**,
    then the results go down, each translation is drawn over its own paragraph or label, and a bar says "AI translation into
    Hindi by …, on this PC" (or "in the cloud"). Check that the boxes cover their originals at 150 % scaling and on a second
-   monitor, and that none lies on another or leaves the screen: a piece that does not fit is kept in the original, said in
-   the bar and listed in **Results**.
+   monitor, and that none lies on another, leaves the screen or is under the bar: a piece that does not fit is kept in the
+   original, said in the bar and listed in **Results**. The bar stands at the bottom, or else where no translation is.
 2. Press **Show original**, then **Show translation**; **Results** lists the translations (with the keyboard there); **Show
    on the screen** puts the results away again; the ✕ of the bar dismisses the selection; Esc closes the overlay.
 3. Click the selection without moving it, also with a slightly shaky hand: the translation stays. Move or resize it: the
@@ -1194,6 +1194,9 @@ follow-ups of the other steps need the real service and folders.
 8. With the switch on, hold the kept file open so that it cannot be replaced (in PowerShell:
    `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context\memory.bin", 'Open', 'Read', 'None')`), ask something, and open Settings > Privacy: under the switch it says that Beekeeper could not keep the last
    conversation. Let go (`$f.Close()`), ask something, open the page again: the warning is gone.
+9. With the switch on, ask something, then keep the erase mark from being removed (in PowerShell:
+   `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context.erase", 'OpenOrCreate', 'Read', 'ReadWrite')`), start a private session and end it, ask `weather in Paris`, quit from the tray, start again and ask
+   `and tomorrow?`: the weather of Paris tomorrow, although the mark could not be removed. Let go with `$f.Close()`.
 
 ## HiveMemory
 

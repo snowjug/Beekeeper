@@ -40,19 +40,21 @@ export function removeContextFiles(dir: string): void {
   rmSync(dir, options);
 }
 
+const TOKEN = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+
 /** A file beside the folder, not in it: whatever holds the files of the folder open does not hold this one. */
 export function owedMarkFile(dir: string): OwedMark {
   const path = `${dir}.erase`;
   return {
-    set: (ids) => writeFileSync(path, JSON.stringify(ids)),
+    set: (token) => writeFileSync(path, token),
     clear: () => rmSync(path, { force: true }),
     read: () => {
       try {
-        const ids: unknown = JSON.parse(readFileSync(path, 'utf8'));
-        return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? ids : [];
+        const token = readFileSync(path, 'utf8');
+        return TOKEN.test(token) ? token : '';
       } catch (error) {
-        // A mark that cannot be read, or does not hold ids, names no turns: its erase is owed all the same.
-        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : [];
+        // A mark that cannot be read, or holds no token, names none: its erase is owed all the same.
+        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : '';
       }
     },
   };

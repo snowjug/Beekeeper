@@ -117,6 +117,16 @@ describe('what is kept from the model', () => {
     expect([...sensitivePieces(['password: Winter2024!', 'the Winter2024! sale'])]).toEqual([0, 1]);
   });
 
+  it('is a word that holds a hidden value in it: joined over a broken line, or written with punctuation (c-adv 171426 F1)', () => {
+    const pieces = [
+      'This word is antidisestablishmentarianism',
+      'Log in (hunter2!x9).',
+      'Room 421',
+      'Open the file',
+    ];
+    expect([...sensitivePieces(pieces, ['antidisestablish-', 'hunter2!x9', '42'])]).toEqual([0, 1]);
+  });
+
   it('is every line of a long key block that was read whole before', () => {
     const [begin, end] = ['BEGIN', 'END'].map((word) => `-----${word} PRIVATE ${'KEY'}-----`);
     const body = (tail: string) => `MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEA${tail}`;
