@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import {
   describeRule,
   MAX_RULE_FOLDER_CHARS,
@@ -21,6 +21,8 @@ function RuleRow({
   position,
   onUp,
   onRemove,
+  arrived,
+  onLeave,
 }: {
   rule: DownloadRule;
   /** From 1: the order in which the rules are tried. */
@@ -28,15 +30,29 @@ function RuleRow({
   /** Absent for the first rule, which has nowhere to go. */
   onUp: (() => void) | undefined;
   onRemove: () => void;
+  /** The move that brought a rule to this place: the arrow takes the focus, so that the same key moves the rule again. */
+  arrived: object | null;
+  /** The focus that a move gave to the arrow has left it. */
+  onLeave: () => void;
 }) {
+  const up = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    if (arrived !== null) up.current?.focus();
+  }, [arrived]);
+
   return (
     <SettingRow label={`${String(position)}. ${rule.folder}`} description={describeRule(rule)}>
       <div className="flex items-center gap-1">
         <IconButton
+          ref={up}
           icon="chevron-up"
           size="sm"
           label={`Move the rule for ${rule.folder} up`}
-          disabled={onUp === undefined}
+          // At the top it only says that it is disabled while a move has its focus on it: a disabled button drops the focus.
+          disabled={onUp === undefined && arrived === null}
+          aria-disabled={onUp === undefined || undefined}
+          className="aria-disabled:cursor-default aria-disabled:opacity-50"
+          onBlur={arrived === null ? undefined : onLeave}
           onClick={onUp}
         />
         <IconButton
@@ -136,6 +152,7 @@ export function DownloadRulesGroup() {
   const { tools } = useView();
   const setTools = useSetter('tools');
   const rules = tools.downloadRules;
+  const [arrival, setArrival] = useState<{ at: number } | null>(null);
   const save = (next: readonly DownloadRule[]): void => {
     setTools('downloadRules', [...next]);
   };
@@ -144,7 +161,36 @@ export function DownloadRulesGroup() {
     const [moved] = next.splice(index, 1);
     if (moved !== undefined) next.splice(index - 1, 0, moved);
     save(next);
+    setArrival({ at: index - 1 });
   };
+  // A row keeps its key when its rule is moved, so that it goes with the rule; two equal rules have two keys.
+  const seen = new Map<string, number>();
+  const rows = rules.map((rule, index) => {
+    const same = keyOf(rule);
+    const nth = seen.get(same) ?? 0;
+    seen.set(same, nth + 1);
+    return (
+      <RuleRow
+        key={`${same}|${String(nth)}`}
+        rule={rule}
+        position={index + 1}
+        onUp={
+          index === 0
+            ? undefined
+            : () => {
+                moveUp(index);
+              }
+        }
+        onRemove={() => {
+          save(rules.filter((_, at) => at !== index));
+        }}
+        arrived={arrival?.at === index ? arrival : null}
+        onLeave={() => {
+          setArrival(null);
+        }}
+      />
+    );
+  });
 
   return (
     <SettingsGroup
@@ -166,23 +212,7 @@ export function DownloadRulesGroup() {
           description="Without a rule, Downloads is sorted by the kind of each file."
         />
       ) : (
-        rules.map((rule, index) => (
-          <RuleRow
-            key={`${String(index)}|${keyOf(rule)}`}
-            rule={rule}
-            position={index + 1}
-            onUp={
-              index === 0
-                ? undefined
-                : () => {
-                    moveUp(index);
-                  }
-            }
-            onRemove={() => {
-              save(rules.filter((_, at) => at !== index));
-            }}
-          />
-        ))
+        rows
       )}
       <AddRule rules={rules} onAdd={(rule) => save([...rules, rule])} />
     </SettingsGroup>
