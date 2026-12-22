@@ -160,7 +160,13 @@ export async function applyPlan(
       taken += 1;
       continue;
     }
-    recorded.push({ from: move.from, to: move.to, was: move.was, state: 'planned' });
+    recorded.push({
+      from: move.from,
+      to: move.to,
+      was: move.was,
+      state: 'planned',
+      ...(move.after === undefined ? {} : { after: move.after }),
+    });
   }
 
   const batch: UndoBatch = {
