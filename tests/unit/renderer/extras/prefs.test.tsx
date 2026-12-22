@@ -615,6 +615,24 @@ describe('Settings > Memory: two browsers and a long list of suggestions (c-ui 2
     h.stop();
   });
 
+  it('keeps what is said of a refused "Not this" on the suggestion that it was about, with the focus, though another browser has a "no" (c-ui 080921 F2)', async () => {
+    const user = userEvent.setup();
+    const held = holding(THREE());
+    held.main.answer = { ok: false, reason: 'write-failed' };
+    const h = await mount(held);
+    await list();
+    const rows = () => lines().getAllByRole('listitem');
+    const reject = screen.getByRole('button', { name: 'Not Edge as my browser' });
+    const edge = reject.closest('li');
+    await user.click(reject);
+    await waitFor(() => expect(h.inputsOf('learned:prefer')).toHaveLength(1));
+    await waitFor(() => expect(edge).toHaveFocus());
+    expect(edge).toHaveTextContent(/could not/);
+    const chrome = rows().find((row) => row.textContent?.includes('You said no to Chrome'));
+    expect(chrome).not.toHaveTextContent(/could not/);
+    h.stop();
+  });
+
   it('puts the focus on the line after the one that was forgotten, and on the one before it only when it was the last (c-ui 235558 F2)', async () => {
     const user = userEvent.setup();
     const decided = (subject: string, state: AppPrefView['state']): AppPrefView =>
