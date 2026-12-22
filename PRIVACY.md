@@ -184,7 +184,8 @@ listening lets go of it.
 
 A **live conversation** (Settings > Voice, off by default) is different: while one that you started is on, the sound of
 your microphone is sent to the cloud service that you chose there, which answers in speech; see the table below.
-While its answer plays, silence is sent unless a detector on this PC hears you talk over it. Beekeeper keeps none of the
+While its answer plays, silence is sent unless a detector on this PC hears you talk over it (an output that has stood still
+for more than 10 seconds no longer counts as playing). Beekeeper keeps none of the
 sound or the words (the words of the last answer are shown until the next one) and writes none of it to a log; what the
 service keeps is its own matter, and it bills you for it (Beekeeper does not count it, so it stays off while a monthly
 spending limit is set for cloud models).

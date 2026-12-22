@@ -446,7 +446,8 @@ architecture is built around "renderers cannot do anything the main process has 
   conversation; it is given a fixed instruction and the voice, never the history, the memory or a task. The key goes in a header of
   the WebSocket and only to the address it was entered for; an address that moves to another host turns the switch off. The
   connection does not use the system proxy, and a refusal is not told apart from a network failure. While an answer plays, and
-  for 300 ms after it, silence is sent unless a detector on this PC, given what is played, says that a voice is over it. The
+  for 300 ms after it, silence is sent unless a detector on this PC, given what is played, says that a voice is over it; sound
+  that has stood still for more than 10 seconds (an output that stopped) no longer counts as playing. The
   checks are against fakes of the service, the microphone, the player and the detector: no real service, room or PC has run it
   (docs/WINDOWS-VERIFICATION.md, LV-02).
 - **Talking over an answer is a switch that is off.** Settings > Voice > Interrupt by talking, for a conversation and the natural

@@ -1035,6 +1035,8 @@ below.
    stops it: the live conversation starts.
 9. Behind a proxy, write down whether it connects at all (it does not use the system proxy), and check the service's usage
    page: the audio is billed there and not counted by Beekeeper.
+10. Ask for a long answer and switch the output device (speakers to headset, or a Bluetooth headset off) while it plays:
+    the answer goes on, you can talk over it, and the conversation does not hear the answer as you.
 
 ### LV-03: A conversation that listens again after every answer
 
