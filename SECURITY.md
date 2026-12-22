@@ -795,7 +795,7 @@ architecture is built around "renderers cannot do anything the main process has 
   from the step that it looks at. A picture that you circle and ask about goes as you chose it, and a switch that is turned on while a task runs covers what comes after, not what the task has seen. It finds only what has a shape that it knows, and OCR can miss or misread a word, so
   it is a help and not a promise: a password that has no name beside it is not found.
 - **A task can read the files of one project folder, which may be hostile (AG-07).** With **Let tasks read a project folder** on (Settings > AI, off until you switch it on) and a folder chosen, the tools `project_list`,
-  `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is changed or run. A project that was cloned or downloaded can
+  `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is run, and nothing is changed unless the second switch below is on. A project that was cloned or downloaded can
   hold any name, any link and any text, so both are held to rules. The folder is named by the folder window of the main process, never by a page (a page can only take it away): a folder of this PC (not a share, not a
   drive that is not known to be local), never a drive, the profile or a folder above it, one that holds, is or lies in a place that agents are kept out of (`protectedPaths`), or one in a folder of keys or of a version control, and
   reached through no link and leading where it says (a junction put on the way after it was looked at, and a drive that stands for another folder, are refused; a protected place that is itself a link is also held to
@@ -809,8 +809,13 @@ architecture is built around "renderers cannot do anything the main process has 
   data:** it is given to the model in a block of a file, scanned for orders like all that is read, and the request is tainted from the first read (`project-files`), so that every step that changes something asks, a look-up
   on the internet asks and says that it sends what it looks up, and what the Developer Bee found is not handed, by name, to a bee that goes on the internet (the planner's own note for a bee is not checked
   for where its words came from). The audit log says "Read a file of the project", never its name or
-  what was searched for. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
+  what was searched for. **Changing files is a second switch** (**Let tasks change files of that folder**, off): the Queen may then replace whole lines of a file, or make a new one (`project_edit`,
+  `project_create`; the Developer Bee only says what to change). Each change is a `file.write` step, refused in read-only and suggest-only mode, asked in the one native window of the app with every line that is
+  taken out or put in (a page cannot press it), and refused when a line has a character that is not seen, holds a label of a hidden value or is too long to show. It is written only to what a read would give,
+  through the handle that was checked, only when those lines are there exactly once and the file did not change meanwhile; a new file is made only where nothing is. The question says when the file can run as
+  a program. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
+  A change is written over the file in place, so a failure in the middle of a write can leave it part old and part new.
 - **A plug-in is a list of addresses, approved in a window of Windows (AG-17).** With **Let tasks use plug-ins** on (Settings > AI, off until you switch it on) a task may call the tools of the plug-ins that you
   approved: no code of a plug-in runs. A `plugin.json` names at most four public https hosts and, for each tool, one address with places for checked, percent-encoded values; anything else, text that reads like
   instructions to a model or hidden characters make it unusable. It is approved in the one native window of the app, which shows all of it, and what is approved is its digest: a file that changes is not used until

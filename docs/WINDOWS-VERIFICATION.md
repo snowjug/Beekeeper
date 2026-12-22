@@ -1932,6 +1932,9 @@ checks on the real file system that a junction, a hidden file and a file with tw
 6. Ask again, and while the permission question waits, switch **Let tasks read a project folder** off (or **Remove folder**): the step is refused and nothing of the project is shown. Press **Remove
    folder**, close Beekeeper and start it again: the folder is gone.
 7. Ask about a large project (tens of thousands of files): the search answers within a few seconds and says that there is more, and Esc stops it.
+8. Switch **Let tasks change files of that folder** on and ask `in my project, change the price in src\price.ts to 2`: a window of Windows opens over the bar with the lines marked `-` and `+`. Press Cancel: the file
+   is unchanged. Ask again and go on to **Allow**: the file has the new lines, its line breaks as before (check in an editor that shows them). Ask to make a new file `src\notes.txt`, and then to make it again: the
+   second says that there is a file of that name. Ask to change `.env`: refused. Press Esc while the window is open: it closes and nothing changes.
 
 ### AG-04: The Vision Bee looks at the screen
 

@@ -9,6 +9,7 @@
  *  - everything is bounded, and ends when the task is stopped.
  */
 import { win32 } from 'node:path';
+import { replaceLines } from '@shared/hive/developer/edit';
 import {
   folderProblem,
   isSafeName,
@@ -82,7 +83,15 @@ export type ProjectReason =
   | 'changed'
   | 'unreadable'
   | 'stopped'
-  | 'timeout';
+  | 'timeout'
+  /** For a change (AG-07b): the lines to take out are not in the file, or are in more than one place; a file to make is there; a text that is not UTF-8. */
+  | 'no-such-lines'
+  | 'many-places'
+  | 'exists'
+  | 'not-utf8'
+  | 'unwritable';
+
+export type ChangeResult = { ok: true; path: string } | Refused;
 
 export type Refused = { ok: false; reason: ProjectReason };
 
@@ -151,11 +160,39 @@ export interface ProjectReader {
     signal: AbortSignal,
     hide: Hide,
   ): Promise<SearchResult>;
+  /** Replaces the lines `removed` of a file by `added`, when they are in it exactly once (AG-07b). */
+  edit(
+    root: string,
+    at: string[],
+    removed: readonly string[],
+    added: readonly string[],
+    signal: AbortSignal,
+  ): Promise<ChangeResult>;
+  /** Makes a file that is not there, of these lines, in a folder that is. */
+  create(
+    root: string,
+    at: string[],
+    lines: readonly string[],
+    signal: AbortSignal,
+  ): Promise<ChangeResult>;
 }
 
 class Refusal extends Error {
   constructor(readonly reason: ProjectReason) {
     super(reason);
+  }
+}
+
+/** The text of a file that is UTF-8, with its byte order mark apart; null for what is not text of UTF-8. */
+function utf8Of(bytes: Uint8Array): { bom: Uint8Array; body: string } | null {
+  const marked = bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf;
+  const bom = bytes.subarray(0, marked ? 3 : 0);
+  try {
+    const decoder = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+    const body = decoder.decode(bytes.subarray(bom.length));
+    return body.includes('\0') ? null : { bom, body };
+  } catch {
+    return null;
   }
 }
 
@@ -442,34 +479,142 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
       return refuse('unreadable');
     }
     try {
-      const opened = await file.facts();
-      if (opened.kind !== 'file' || opened.id !== found.facts.id || opened.links !== 1) {
-        refuse('changed');
-      }
-      try {
-        await walk(project, names, check);
-        const real = await disk.realpath(found.path);
-        const there = await facts(real);
-        if (
-          !inside(project.real, real) ||
-          there === null ||
-          there.kind !== 'file' ||
-          there.id !== opened.id
-        ) {
-          refuse('changed');
-        }
-      } catch (error) {
-        if (
-          error instanceof Refusal &&
-          (error.reason === 'stopped' || error.reason === 'timeout')
-        ) {
-          throw error;
-        }
-        refuse('changed');
-      }
+      await held(project, names, found, file, check);
       return await readAll(file, check, left, took);
     } finally {
       await file.close().catch(() => undefined);
+    }
+  }
+
+  /** Holds what was opened against the file that was found and against where its name leads now: the same file, with one name, still inside the folder, with no link on the way. */
+  async function held(
+    project: Project,
+    names: string[],
+    found: { path: string; facts: Facts },
+    file: ProjectFile,
+    check: Check,
+  ): Promise<void> {
+    const opened = await file.facts();
+    if (opened.kind !== 'file' || opened.id !== found.facts.id || opened.links !== 1) {
+      refuse('changed');
+    }
+    try {
+      await walk(project, names, check);
+      const real = await disk.realpath(found.path);
+      const there = await facts(real);
+      if (
+        !inside(project.real, real) ||
+        there === null ||
+        there.kind !== 'file' ||
+        there.id !== opened.id
+      ) {
+        refuse('changed');
+      }
+    } catch (error) {
+      if (error instanceof Refusal && (error.reason === 'stopped' || error.reason === 'timeout')) {
+        throw error;
+      }
+      refuse('changed');
+    }
+  }
+
+  /**
+   * A change of a file (AG-07b). It is not given up in the middle of a write, and what was written is told as it was done: a stop ends it before the next step, and never calls a change that was
+   * made undone.
+   */
+  async function change(
+    signal: AbortSignal,
+    work: (check: Check) => Promise<ChangeResult>,
+  ): Promise<ChangeResult> {
+    const deadline = now() + limits.readMs;
+    const check: Check = () => {
+      if (signal.aborted) refuse('stopped');
+      if (now() > deadline) refuse('timeout');
+    };
+    try {
+      check();
+      return await work(check);
+    } catch (error) {
+      return { ok: false, reason: error instanceof Refusal ? error.reason : 'unwritable' };
+    }
+  }
+
+  async function editFile(
+    root: string,
+    at: string[],
+    removed: readonly string[],
+    added: readonly string[],
+    check: Check,
+  ): Promise<ChangeResult> {
+    const name = at[at.length - 1];
+    if (name === undefined) return refuse('not-a-file');
+    if (isSecretName(name)) refuse('secret');
+    const project = await open(root, check);
+    const found = await walk(project, at, check);
+    const no = fileRefusal(found.facts);
+    if (no !== null) refuse(no);
+    const file = await disk.open(found.path, true);
+    try {
+      await held(project, at, found, file, check);
+      const bytes = await readAll(file, check);
+      const text = utf8Of(bytes) ?? refuse('not-utf8');
+      const edited = replaceLines(text.body, removed, added);
+      if (!edited.ok) return refuse(edited.found === 0 ? 'no-such-lines' : 'many-places');
+      const next = Buffer.concat([text.bom, Buffer.from(edited.text, 'utf8')]);
+      if (next.length > limits.fileBytes) refuse('too-large');
+      // Saved by another program while the change was worked out: nothing is written over that.
+      if (!Buffer.from(await readAll(file, check)).equals(Buffer.from(bytes))) refuse('changed');
+      check();
+      await file.replace(next);
+      // The name still leads to the file that was written to (another program may have put a new file in its place).
+      const there = await facts(found.path);
+      if (there === null || there.id !== found.facts.id) refuse('changed');
+      return { ok: true, path: relative(at) };
+    } finally {
+      await file.close().catch(() => undefined);
+    }
+  }
+
+  async function createFile(
+    root: string,
+    at: string[],
+    lines: readonly string[],
+    check: Check,
+  ): Promise<ChangeResult> {
+    const name = at[at.length - 1];
+    if (name === undefined) return refuse('not-a-file');
+    if (isSecretName(name)) refuse('secret');
+    const project = await open(root, check);
+    const above = at.slice(0, -1);
+    const folder = await walk(project, above, check);
+    if (folder.facts.kind !== 'folder') refuse('not-a-folder');
+    const path = paths.join(folder.path, name);
+    if ((await facts(path)) !== null) refuse('exists');
+    check();
+    let file: ProjectFile;
+    try {
+      file = await disk.create(path);
+    } catch (error) {
+      return refuse((error as NodeJS.ErrnoException).code === 'EEXIST' ? 'exists' : 'unwritable');
+    }
+    let keep = false;
+    let made: Facts | undefined;
+    try {
+      // Made where its name leads: inside the folder, with no link on the way, or it is taken away again.
+      made = await file.facts();
+      await walk(project, above, check);
+      const real = await disk.realpath(path);
+      const there = await facts(real);
+      if (!inside(project.real, real) || there === null || there.id !== made.id) refuse('changed');
+      await file.replace(Buffer.from(lines.map((line) => `${line}\n`).join(''), 'utf8'));
+      keep = true;
+      return { ok: true, path: relative(at) };
+    } finally {
+      await file.close().catch(() => undefined);
+      // Only the file that was made is taken away: its name may lead to another one by now.
+      if (!keep && made !== undefined && (await facts(path).catch(() => null))?.id === made.id) {
+        await disk.unlink(path).catch(() => undefined);
+      }
     }
   }
 
@@ -796,5 +941,11 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         }
         return { ok: true, matches, more, unread };
       }),
+
+    edit: (root, at, removed, added, signal) =>
+      change(signal, (check) => editFile(root, at, removed, added, check)),
+
+    create: (root, at, lines, signal) =>
+      change(signal, (check) => createFile(root, at, lines, check)),
   };
 }

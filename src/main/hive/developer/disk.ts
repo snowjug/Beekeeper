@@ -3,7 +3,7 @@
  * apart by asking for its target), it says which files and folders Windows keeps out of sight or keeps somewhere else (a placeholder of a cloud folder is read by fetching it), and it reads a file through
  * the handle that was opened. The reader (`project.ts`) is what decides what is read.
  */
-import { lstat, open, opendir, readlink, realpath } from 'node:fs/promises';
+import { lstat, open, opendir, readlink, realpath, unlink } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
 
 /**
@@ -35,6 +35,8 @@ export interface ProjectFile {
   facts(): Promise<Facts>;
   /** Reads from `position` into the buffer; resolves with how many bytes were read, 0 at the end. */
   read(buffer: Uint8Array, position: number): Promise<number>;
+  /** Writes the bytes from the start of the file and cuts it there; only for a file that was opened to be written. */
+  replace(data: Uint8Array): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -47,7 +49,30 @@ export interface ProjectDisk {
   linkTarget(path: string): Promise<string | null | undefined>;
   /** The names in a folder, one at a time, as they are read: whoever stops asking reads no more. */
   entries(path: string): AsyncIterable<string>;
-  open(path: string): Promise<ProjectFile>;
+  /** Opens a file to be read, or with `writable` to be read and written. */
+  open(path: string, writable?: boolean): Promise<ProjectFile>;
+  /** Makes a file that is not there and opens it to be written; rejects with the code `EEXIST` when something is there. */
+  create(path: string): Promise<ProjectFile>;
+  /** Removes a file that was made and is not to stay. */
+  unlink(path: string): Promise<void>;
+}
+
+export interface NodeProjectHandle {
+  stat: (options: { bigint: true }) => Promise<BigIntStats>;
+  read: (
+    buffer: Uint8Array,
+    offset: number,
+    length: number,
+    position: number,
+  ) => Promise<{ bytesRead: number }>;
+  write: (
+    buffer: Uint8Array,
+    offset: number,
+    length: number,
+    position: number,
+  ) => Promise<{ bytesWritten: number }>;
+  truncate: (length: number) => Promise<void>;
+  close: () => Promise<void>;
 }
 
 export interface NodeProjectFs {
@@ -55,22 +80,11 @@ export interface NodeProjectFs {
   readlink: (path: string) => Promise<string>;
   realpath: (path: string) => Promise<string>;
   opendir: (path: string) => Promise<AsyncIterable<{ name: string }>>;
-  open: (
-    path: string,
-    flags: 'r',
-  ) => Promise<{
-    stat: (options: { bigint: true }) => Promise<BigIntStats>;
-    read: (
-      buffer: Uint8Array,
-      offset: number,
-      length: number,
-      position: number,
-    ) => Promise<{ bytesRead: number }>;
-    close: () => Promise<void>;
-  }>;
+  open: (path: string, flags: 'r' | 'r+' | 'wx+') => Promise<NodeProjectHandle>;
+  unlink: (path: string) => Promise<void>;
 }
 
-const NODE: NodeProjectFs = { lstat, readlink, realpath, opendir, open };
+const NODE: NodeProjectFs = { lstat, readlink, realpath, opendir, open, unlink };
 
 const factsOf = (
   info: BigIntStats,
@@ -137,18 +151,30 @@ export function createNodeProjectDisk(
       for await (const entry of await node.opendir(path)) yield entry.name;
     },
 
-    async open(path) {
-      const handle = await node.open(path, 'r');
-      return {
-        facts: async () => {
-          const info = await handle.stat({ bigint: true });
-          const kind = info.isFile() ? 'file' : info.isDirectory() ? 'folder' : 'other';
-          return factsOf(info, kind, PLAIN);
-        },
-        read: async (buffer, position) =>
-          (await handle.read(buffer, 0, buffer.length, position)).bytesRead,
-        close: () => handle.close(),
-      };
+    open: async (path, writable = false) => fileOf(await node.open(path, writable ? 'r+' : 'r')),
+    create: async (path) => fileOf(await node.open(path, 'wx+')),
+    unlink: (path) => node.unlink(path),
+  };
+}
+
+function fileOf(handle: NodeProjectHandle): ProjectFile {
+  return {
+    facts: async () => {
+      const info = await handle.stat({ bigint: true });
+      const kind = info.isFile() ? 'file' : info.isDirectory() ? 'folder' : 'other';
+      return factsOf(info, kind, PLAIN);
     },
+    read: async (buffer, position) =>
+      (await handle.read(buffer, 0, buffer.length, position)).bytesRead,
+    async replace(data) {
+      // Written over what is there and then cut, so that a failure on the way leaves the file with text in it rather than none.
+      for (let written = 0; written < data.length;) {
+        const { bytesWritten } = await handle.write(data, written, data.length - written, written);
+        if (bytesWritten === 0) throw new Error('The file could not be written');
+        written += bytesWritten;
+      }
+      await handle.truncate(data.length);
+    },
+    close: () => handle.close(),
   };
 }

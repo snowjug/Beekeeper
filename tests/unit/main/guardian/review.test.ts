@@ -91,9 +91,10 @@ describe('which steps the Guardian Bee looks at', () => {
       () => Promise.resolve('done'),
     );
 
-    expect(t.review.mock.calls[0]?.[0].detail).toBe(
-      'In shop: price.ts\n- const price = 1;\n+ const price = 0;',
-    );
+    expect(t.review.mock.calls[0]?.[0]).toMatchObject({
+      detail: 'In shop: price.ts',
+      preview: '- const price = 1;\n+ const price = 0;',
+    });
   });
 
   it('is none of them while it is off or not wired in, which is how it is delivered', async () => {
