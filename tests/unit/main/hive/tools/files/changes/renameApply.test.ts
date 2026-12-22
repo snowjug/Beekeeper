@@ -622,21 +622,36 @@ describe('a renaming of more files than one change takes', () => {
     expect(toNames(await planFor(world, NUMBERING))).toEqual([['b.txt', 'b 2.txt']]);
   });
 
-  it('numbers on after a renaming that was cut off, with the files that it did rename', async () => {
-    const world = changesWorld();
-    for (const name of ['a.txt', 'b.txt']) file(world.ops, name);
-    await apply(world, (await planFor(world, NUMBERING)).id);
-    // The record as it is when the power is lost between the two moves: both only planned, and the second not made.
-    const record = structuredClone(world.storage.state.file);
-    const [cut] = record.batches;
-    if (cut?.asked === undefined) throw new Error('no record');
-    cut.state = 'applying';
-    cut.asked.more = true;
-    for (const move of cut.moves) move.state = 'planned';
-    world.storage.state.file = record;
-    await world.ops.move(`${DOWNLOADS}\\b 2.txt`, `${DOWNLOADS}\\b.txt`);
-    expect(toNames(await planFor(world, NUMBERING))).toEqual([['b.txt', 'b 2.txt']]);
-  });
+  it.each<[string, RenameRequest['steps'], RenameRequest['selection']]>([
+    ['the files keep their place in the selection', NUMBERING, EVERY_FILE],
+    // c-cor 205911 F2: the renamed files leave a selection by name.
+    [
+      'the renamed files leave the selection',
+      [{ op: 'number', start: 1, digits: 1, name: 'Doc', order: 'name' }],
+      { ...EVERY_FILE, words: ['invoice'] },
+    ],
+  ])(
+    'numbers on after a renaming that was cut off, with the files that it did rename, when %s',
+    async (_what, steps, selection) => {
+      const world = changesWorld();
+      for (const name of ['invoice a.txt', 'invoice b.txt']) file(world.ops, name);
+      await apply(world, (await planFor(world, steps, selection)).id);
+      // The record as it is when the power is lost between the two moves: both only planned, and the second not made.
+      const record = structuredClone(world.storage.state.file);
+      const [cut] = record.batches;
+      if (cut?.asked === undefined) throw new Error('no record');
+      cut.state = 'applying';
+      cut.asked.more = true;
+      for (const move of cut.moves) move.state = 'planned';
+      world.storage.state.file = record;
+      const [, second] = cut.moves;
+      if (second === undefined) throw new Error('no second move');
+      await world.ops.move(second.to, second.from);
+      expect(toNames(await planFor(world, steps, selection))).toEqual([
+        ['invoice b.txt', second.to.split('\\').at(-1)],
+      ]);
+    },
+  );
 
   it('spends no look on a file that was renamed already', async () => {
     const world = changesWorld({ limits: { looked: 1 } });

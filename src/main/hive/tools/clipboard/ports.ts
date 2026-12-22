@@ -50,6 +50,8 @@ export interface ClipboardStorage {
   erase(): Promise<boolean>;
   /** The last write could not be made (nothing can be sealed here, or the disk refused): what is kept is in memory only until one can. */
   failed(): boolean;
+  /** A copy of the file that should be gone could not be removed: the disk may hold more than the list. Absent: it never does. */
+  lingering?(): boolean;
 }
 
 /** Calls `run` every `ms` milliseconds until the function that is returned is called. A timer that never keeps the program alive. */

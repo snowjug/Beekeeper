@@ -123,6 +123,11 @@ export const NETWORK_USES: readonly NetworkUse[] = [
     text: 'If you choose a place on a network share or a mapped network drive in the window of Windows, Windows carries the file of the workflow (its steps and what they were given, as plain text) over your network to or from that server, with the sign-in that Windows adds; a folder that a service such as OneDrive synchronises is uploaded by it. Exporting works in a private session too.',
   },
   {
+    icon: 'folder',
+    title: 'Folder of a trigger on a share',
+    text: 'If the folder that you chose for a workflow to be offered at is on a network share or a mapped network drive, Beekeeper watches it and lists the names of its files through Windows, which asks that server with the sign-in that it adds, again after a restart. Only while the offers are on, and never in a private session.',
+  },
+  {
     icon: 'refresh',
     title: 'Update check',
     text: 'Beekeeper asks GitHub Releases whether a newer version exists. Turn off auto-update under Updates to stop background checks.',

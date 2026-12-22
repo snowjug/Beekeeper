@@ -2000,6 +2000,32 @@ describe('Workflows page: Undo', () => {
     h.stop();
   });
 
+  it('ends an export that waits for another program with Esc on this page (c-win 203320 F1)', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: {
+        'workflows:export': (async () => {
+          await held.promise;
+          return { ok: false, reason: 'declined' };
+        }) as never,
+        'guardian:stop': () => ({ cancelled: 1, incomplete: false, durationMs: 1 }),
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(screen.getByRole('button', { name: 'Export: Workflow 1' }));
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(1);
+    await act(async () => {
+      held.open();
+      await held.promise;
+    });
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(1);
+    h.stop();
+  });
+
   it('keeps Esc ending what is being put back after the page was left for another one, and takes no Esc for a stop once it has ended', async () => {
     const user = userEvent.setup();
     const held = gate();

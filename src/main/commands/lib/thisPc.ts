@@ -125,14 +125,17 @@ const EVERY_PLACE_LATER = new RegExp(
 );
 const EVERYWHERE_LATER = new RegExp(String.raw`${VERB_WITHIN}\s+.+\s+everywhere${POLITE}$`);
 /**
- * What a later part acts on when it hands on what was found. "me" or "to sam" alone are not it ("… and show me the weather" is another request, and its words about the user's own things stay
- * here), nor is a "that" or a "the files" that goes on with other words ("email sam that I will be late", "show me the files in my music").
+ * A later part that hands on or works on what was found ("and send it to sam", "then tell me what it says"). The whole part has to say it: a verb, maybe whom, what was found (it, them, "these",
+ * a "one", "the files", what it says), and then only how or to whom. "me" or "to sam" alone are not what was found, and words that go on say something else ("tell me it will rain", "email sam
+ * that I will be late", "show me the files in my music"), so that such a request is not a task and its words about the user's own things stay here.
  */
-const DONE_WITH = String.raw`(?=\s+(?:to|with|into|as|out|up|please|for\s+me|by\s+(?:e-?mail|mail|message))\b|[\s,;.]*$)`;
-const FOUND = String.raw`(?:it|them(?!\s+(?:about|that|a|an|the|some|what|how|who|when|where|why|if|whether|know)\b)|(?:that|this)\s+one|(?:one|all|each|both|some|any)\s+of\s+(?:it|them|those|these)|the\s+(?:\S+\s+)?ones?(?=\s+(?:from|about|which|that)\b)|(?:that|this|those|these|ones?|the\s+(?:\S+\s+)?ones?|(?:the|those|these)\s+(?:results?|files?|documents?|docs?|folders?|photos?|pictures?|pdfs?))${DONE_WITH}|what\s+(?:it|they)\s+(?:says?|contains?|means?)|what(?:'s|\s+is|\s+are)\s+(?:in|inside)\s+(?:it|them)|what\s+(?:you\s+)?(?:found|find))(?=[\s,;.]|$)`;
-/** A later part that hands on or works on what was found ("and send it to sam", "then tell me what it says"). */
+const WHOM = String.raw`(?:me|us|him|her|them|(?:the|my|our)\s+\S+(?:\s+\S+)?|\S+)`;
+const HOW = String.raw`(?:(?:to|with)\s+${WHOM}|for\s+me|please|too|as\s+well|now|later|again|aloud|out(?:\s+loud)?|up|off|by\s+(?:e-?mail|mail|message)|(?:in|into)\s+(?:(?:a|an|the|my)\s+)?(?:folder|zip|list|table|note|e-?mail|file|english|french|german|spanish|hindi)|as\s+(?:a|an)\s+(?:list|table|note|file|pdf|zip|summary|e-?mail))`;
+const THINGS = String.raw`(?:results?|files?|documents?|docs?|pdfs?)`;
+const WHICH = String.raw`(?:(?:newest|latest|oldest|first|last|second|third|biggest|largest|smallest|other|same|top|most\s+recent)\s+)?`;
+const REFERENCE = String.raw`(?:it|them|this|that|these|those|ones?|(?:this|that)\s+one|(?:these|those)\s+(?:ones|${THINGS})|(?:one|all|each|both|some|any)\s+of\s+(?:it|them|these|those)|the\s+${THINGS}|the\s+${WHICH}ones?(?:\s+(?:from|about)\s+(?:(?:the|my|our)\s+)?\S+(?:\s+\S+)?|\s+(?:that|which)\s+\S+(?:\s+\S+){0,2})?|(?:what\s+(?:it|they)\s+(?:says?|contains?|means?)|what(?:'s|\s+is|\s+are)\s+(?:in|inside)\s+(?:it|them)|what\s+(?:you\s+)?(?:found|find))(?:\s+(?:about|for)\s+(?:(?:the|my|our)\s+)?\S+(?:\s+\S+)?)?)`;
 const HANDS_ON = new RegExp(
-  String.raw`^(?:send|e-?mail|mail|message|share|forward|attach|copy|move|save|print|post|upload|open|read|show|tell|give|summari[sz]e|translate|rename|delete|play|put|add)(?:\s+(?:me|us|him|her|them|(?:my|our)\s+\S+|(?!(?:the|a|an|it|that|this|those|these|one|what|about|my|our)\b)\S+))?(?:\s+(?:a|an|the|one|two|\d+)\s+(?:cop(?:y|ies)|summary|list)\s+of|\s+(?:the\s+)?(?:text|contents?|totals?|details?|numbers?)\s+(?:from|of|in)|\s+about)?\s+${FOUND}`,
+  String.raw`^(?:send|e-?mail|mail|message|share|forward|attach|copy|move|save|print|post|upload|open|read|show|tell|give|summari[sz]e|translate|rename|delete|play|put|add)(?:\s+(?:me|us|him|her|them|(?:my|our)\s+\S+|(?!(?:the|a|an|it|that|this|those|these|one|what|about|my|our)\b)\S+))?(?:\s+(?:a|an|the|one|two|\d+)\s+(?:cop(?:y|ies)|summary|list)\s+of|\s+(?:the\s+)?(?:text|contents?|totals?|details?|numbers?)\s+(?:from|of|in)|\s+about)?\s+${REFERENCE}(?:\s+${HOW})*[\s,;.!?]*$`,
 );
 const JOINS =
   /\s+(?:and\s+then|and|then|after\s+that|afterwards|after\s+which)\s+|\s*[,;]\s*|\.\s+/;

@@ -16,6 +16,7 @@ import { createPowerShellRunner, type PowerShellRunner } from '../system/powersh
 import { createCollectors } from './collectors';
 import { createFixPorts } from './fixes';
 import { createProgramPolicy } from './policy';
+import { parseDocuments } from './replies';
 import { createReportStore } from './reportStore';
 
 export interface DoctorOptions {
@@ -100,6 +101,15 @@ function cacheDirOf(env: NodeJS.ProcessEnv): string | undefined {
     : win32.join(localAppData, 'Beekeeper', 'cache');
 }
 
+/** The user's Documents folder as Windows has it now, or null when it cannot be told. */
+async function documentsNow(runner: PowerShellRunner): Promise<string | null> {
+  try {
+    return parseDocuments(await runner.run('doctor-documents'));
+  } catch {
+    return null;
+  }
+}
+
 export function createDoctor(options: DoctorOptions): Doctor {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
@@ -148,6 +158,7 @@ export function createDoctor(options: DoctorOptions): Doctor {
         : {
             reports: createReportStore({
               documents: options.documents,
+              current: () => documentsNow(runner),
               ...(options.drives === undefined ? {} : { drives: options.drives }),
             }),
           }),

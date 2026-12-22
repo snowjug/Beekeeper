@@ -142,6 +142,27 @@ describe('the words of an Office file', () => {
     });
   });
 
+  // c-cor 200329 F2: the words of an end tag in a comment, in CDATA or in a value further in end nothing.
+  it('take out all of what was deleted and commented though words of an end tag stand further in', () => {
+    const content =
+      '<office:text><text:tracked-changes><!-- </text:tracked-changes> --><text:p>SECRET</text:p></text:tracked-changes>' +
+      '<text:p><office:annotation><text:span a="</office:annotation>">NOTE</text:span><![CDATA[</office:annotation>]]><text:p>MORE</text:p></office:annotation>Kept.</text:p></office:text>';
+    expect(text(zipOf([{ name: 'content.xml', content }]), 'open-document')).toEqual({
+      ok: true,
+      text: 'Kept.',
+    });
+  });
+
+  // c-cor 205911 F3: what a comment holds is not part of the document, though it looks like an element.
+  it('take out what a comment of the XML holds', () => {
+    const content =
+      '<office:text><!-- <office:annotation>PRIVATE</office:annotation> --><text:p>Vis<!-- x -->ible.</text:p></office:text>';
+    expect(text(zipOf([{ name: 'content.xml', content }]), 'open-document')).toEqual({
+      ok: true,
+      text: 'Visible.',
+    });
+  });
+
   it('leave what names no character as it was written', () => {
     const body = paragraph('a &#xD800; &#55296; &#65; b');
     const file = zipOf([{ name: 'word/document.xml', content: wordXml(body) }]);

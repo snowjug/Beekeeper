@@ -2,6 +2,8 @@
  * The meeting under way (TO-17): when it began, how long it was meant to be, and what was noted in it. It lives in memory only: every note and action item is saved as an ordinary note when it is said,
  * so that nothing is lost when Beekeeper is closed, and what is here is what the summary at the end is made of. Its switch is Settings > Tools > "Meetings and daily routines".
  */
+import { randomBytes } from 'node:crypto';
+
 export const MAX_MEETING_LINES = 200;
 /** A meeting that began longer ago than this was never ended, and is over. */
 export const MEETING_MAX_MS = 12 * 60 * 60_000;
@@ -43,18 +45,20 @@ export const meetingLabel = (startedAt: number): string =>
   new Date(startedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
 /**
- * What the buttons of a summary name its meeting by ("Dec 22 3:00 PM #2"): when it began, and a number that no other meeting of this run has, since a time of day comes again, and within
- * the repeated hour of a change of the clocks the same day and time do too (c-cor 161353 F1, c-sec 182918 F1, c-adv 183835 F3).
+ * What the buttons of a summary name its meeting by ("Dec 22 3:00 PM #2-3fa9c2"): when it began, a number that no other meeting of this run has, since a time of day comes again, and within
+ * the repeated hour of a change of the clocks the same day and time do too (c-cor 161353 F1, c-sec 182918 F1, c-adv 183835 F3), and a token of this run, since the buttons are kept with the
+ * history and pressed again after a restart, when the numbers begin anew (c-adv 202553 F1).
  */
-const meetingRef = (startedAt: number, number: number): string => {
+const meetingRef = (startedAt: number, number: number, run: string): string => {
   const day = new Date(startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return `${day} ${meetingLabel(startedAt)} #${number.toString()}`;
+  return `${day} ${meetingLabel(startedAt)} #${number.toString()}-${run}`;
 };
 
 export function createRoutines(enabled: () => boolean): Routines {
   let held: (Omit<Meeting, 'lines'> & { lines: MeetingLine[] }) | null = null;
   let ended: { ref: string; actions: string[]; reminded: Set<number> } | null = null;
   let endings = 0;
+  const run = randomBytes(3).toString('hex');
   const current = (now: number) => {
     if (held !== null && now - held.startedAt > MEETING_MAX_MS) held = null;
     return held;
@@ -82,7 +86,7 @@ export function createRoutines(enabled: () => boolean): Routines {
       held = null;
       if (meeting === null) return null;
       endings += 1;
-      const ref = meetingRef(meeting.startedAt, endings);
+      const ref = meetingRef(meeting.startedAt, endings, run);
       ended = {
         ref,
         actions: meeting.lines.filter((line) => line.kind === 'action').map((line) => line.text),
