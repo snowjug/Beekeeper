@@ -86,12 +86,15 @@ const AROUND = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
 /** A line-end hyphen, also with quotes or brackets after it. */
 const BROKEN_VALUE = /-[^\p{L}\p{N}]*$/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
+/** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
+const unbroken = (text: string): string => text.replace(/[\s-]+/gu, '');
 
 /**
  * Which pieces hold a word that looks like a password, a key or a card number, or a part of one: by their own words, or
  * by those that were found so in a reading of the screen (`secretsOfReading`). A value that is hidden in one place is
  * held back wherever it is repeated: with other marks around it, inside a longer word (the overlay joins a word broken
- * over two lines), and a shorter one between marks, or at the start of a part between marks when its line broke after it.
+ * over two lines), across a line of the piece that broke it, and a shorter one between marks, or at the start of a part
+ * between marks when its line broke after it.
  */
 export function sensitivePieces(
   pieces: readonly string[],
@@ -112,9 +115,15 @@ export function sensitivePieces(
               (part) => part === value || (broken && value.length > 1 && part.startsWith(value)),
             ),
     );
+  const long = values
+    .map(({ value }) => unbroken(value))
+    .filter((value) => value.length >= INSIDE_LENGTH);
   const found = new Set<number>();
   pieces.forEach((text, index) => {
-    if (wordsOf(text).some(isHidden)) found.add(index);
+    const whole = unbroken(text);
+    if (wordsOf(text).some(isHidden) || long.some((value) => whole.includes(value))) {
+      found.add(index);
+    }
   });
   return found;
 }

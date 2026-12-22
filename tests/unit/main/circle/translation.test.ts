@@ -143,6 +143,10 @@ describe('what is kept from the model', () => {
     ['a part of two characters broken at the end of a line', 'ab-', 'This word is abcd'],
     ['a part of two characters broken at a line end, read with quotes', '"ab-"', 'It is abcd'],
     ['a part of two characters broken at a line end, joined between quotes', 'ab-', 'Say "abcd".'],
+    ['a part broken after a quote, joined between quotes', '"ab-', 'Log in "abcd"'],
+    ['a part broken after a bracket, joined between brackets', '(ab-', 'Code (abcd)'],
+    ['a value with a hyphen that the overlay took out', 'correct-horse', 'Say correcthorse now'],
+    ['a value broken at its hyphen before a capital', 'Correct-Horse', 'Say Correct- Horse now'],
     ['a value of two characters between marks', '42', 'Room (42)'],
     ['a value of three characters inside a longer word', '123', 'CVV123'],
   ])('is %s (c-adv 190728, c-sec 192018, c-cor 192358)', (_what, secret, piece) => {
