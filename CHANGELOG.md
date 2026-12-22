@@ -777,7 +777,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   shown as a stand-in, and the window says so), and you have pressed **Keep workflow**. A file is read strictly: one that is not JSON, has a field that it should
   not have or has a hash that does not fit what it holds is refused, and Beekeeper says that it is not a workflow that it can read; a file that is larger than a
   workflow can be, and a workflow that has a step that a workflow may not have, are refused in words of their own. A workflow
-  that comes from a file runs only when you press **Run** and confirm it again, like any other. Nothing is sent anywhere. The format is described in
+  that comes from a file runs only when you press **Run** and confirm it again, like any other. Beekeeper sends a file nowhere of its own: a file on a network share or a mapped drive that you choose is carried there by Windows. The format is described in
   `docs/WORKFLOW-FORMAT.md`; the windows themselves are for Windows to show: see LE-12 in `docs/WINDOWS-VERIFICATION.md`.
 - **What the last run of a workflow changed can be put back (Settings > Workflows: Undo…, LE-15).** When the last run of a workflow (since Beekeeper started) changed the volume,
   the brightness, a note or a timer, and Guardian's register of changes that can be undone still holds them, its row says `2 changes of its last run can be put back` and has **Undo…**. A window of

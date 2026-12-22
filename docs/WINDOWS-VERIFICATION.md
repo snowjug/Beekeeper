@@ -1681,6 +1681,9 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
    whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
    confirmation opens, and nothing is kept.
 9. `npm run verify:windows` writes an export on the real file system: over a read-only file, under a name of 255 characters, and over a file that another program holds for a moment. The windows of Windows are not in it.
+10. **A network share** (a test share that you may write to, `\\<test-server>\<share>`): export to it, naming the file `\\<test-server>\<share>\start.workflow.json` in the save window. The file is on the share, and `Get-SmbConnection` shows the connection to
+    the server: the file went over the network, as `PRIVACY.md` says. Map the share (`net use Z: \\<test-server>\<share>`), export to `Z:\` and import that file: both work, and again the server sees this PC. Begin a private session and export to the share once more: it is written there
+    too. None of this has been seen on Windows.
 
 ### LE-13: A workflow with values
 
