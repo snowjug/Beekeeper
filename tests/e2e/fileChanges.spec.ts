@@ -16,6 +16,7 @@ import {
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { expect, launchApp, openAssistant, test, type Launched } from './fixtures';
+import { removedFrom } from './recycleRecord';
 
 test.skip(process.platform !== 'win32', 'The engine that changes files works on Windows paths');
 
@@ -96,8 +97,8 @@ test('[TO-06] [TO-07] sorts Downloads after a yes, renames its files, and undoes
 });
 
 /**
- * What the Recycle Bin holds of a file that was removed from this place, or null. Windows keeps its bytes in `$R…` and where it was in `$I…` (version 2: the size, the time of the removal,
- * the length of the path and the path itself), in a folder of the user's own on the drive.
+ * What the Recycle Bin holds of a file that was removed from this place, or null. Windows keeps its bytes in `$R…` and where it was in `$I…` (`removedFrom`), in a folder of the user's own on the
+ * drive.
  */
 function inRecycleBin(original: string): { data: string; record: string } | null {
   const sid = /S-1-[\d-]+/.exec(execFileSync('whoami', ['/user'], { encoding: 'utf8' }))?.[0];
@@ -105,8 +106,7 @@ function inRecycleBin(original: string): { data: string; record: string } | null
   const bin = join(`${original.slice(0, 2)}\\$Recycle.Bin`, sid);
   for (const name of readdirSync(bin)) {
     if (!name.startsWith('$I')) continue;
-    const from = readFileSync(join(bin, name)).subarray(28).toString('utf16le').replace(/\0+$/, '');
-    if (from.toLowerCase() === original.toLowerCase()) {
+    if (removedFrom(readFileSync(join(bin, name)))?.toLowerCase() === original.toLowerCase()) {
       return { record: join(bin, name), data: join(bin, `$R${name.slice(2)}`) };
     }
   }

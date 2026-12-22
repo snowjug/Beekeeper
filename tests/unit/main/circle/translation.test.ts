@@ -160,6 +160,7 @@ describe('what is kept from the model', () => {
     ['a value with another column read between its lines', ['correct-', 'Help', 'horse'], [0, 2]],
     ['a value over three lines of a column', ['cor', 'Help', 'rect-ho', 'Other', 'rse'], [0, 2, 4]],
     ['its end read before its start', ['horse', 'Help', 'correct-'], [0, 2]],
+    ['a value with a dash read for its hyphen', ['Say correct–horse', 'Save'], [0]],
     [
       'a value whose first line shares a piece with another column',
       ['correct- Help', 'horse'],
@@ -206,6 +207,13 @@ describe('what is kept from the model', () => {
     ['read with a space before its hyphen', 'a-b', ['Say a -b', 'Save'], [0]],
     ['read with spaces around it before a digit', 'A-7', ['Say A - 7', 'Save'], [0]],
     ['read with a space before its hyphen, at a line end', 'a-b', ['a -', 'Help', 'b'], [0, 2]],
+    ['read in pieces with the hyphen before its end', 'a-b', ['a', '-b', 'Help'], [0, 1]],
+    ['read in pieces with the hyphen on its own', 'a-b', ['a', '-', 'b', 'Help'], [0, 2]],
+    ['read with a dash for its hyphen', 'a-b', ['Say a–b', 'Save'], [0]],
+    ['read with a dash for its hyphen at a line end', 'a-b', ['a—', 'Help', 'b'], [0, 2]],
+    ['read with hyphens around its first part', 'a-b', ['See -a-', 'b', 'Open'], [0, 1]],
+    ['and not beside a dash of another line', 'a-b', ['Home - Page', 'a', 'b'], []],
+    ['and not two words that nothing shows to be broken', 'a-b', ['a', 'Help', 'b'], []],
     ['and not a word that only begins with it', 'a-b', ['Open about', 'Save'], []],
   ])('is a short value with a hyphen %s (c-adv 205228 F1)', (_how, secret, pieces, held) => {
     expect([...sensitivePieces(pieces, [secret])].sort()).toEqual(held);

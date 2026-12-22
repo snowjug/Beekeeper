@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import { POLL_MS } from '@main/hive/tools/clipboard/history';
 import { createClipboardTransfer } from '@main/hive/tools/clipboard/transfer';
+import type { AppRef } from '@shared/hive/tools/clipboard/capture';
 import { beekeeper, chrome, historyWorld, HOUR, notepad, NOW, SELF_PID } from './support';
 
 describe('the clipboard history is off until the user turns it on', () => {
@@ -431,6 +432,42 @@ describe('a private session', () => {
     // The next copy of that program is the person's own.
     await world.copyAndPoll('copied afterwards', { pid: word.pid, app: word.app });
     expect(world.texts()).toEqual(['copied afterwards', 'from the browser']);
+  });
+
+  it('weighs a copy that lands while the maker of another is asked at the next look (c-cor 230751 F1)', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    const before = world.clipboard.sequence() ?? 0;
+    const word: AppRef = { pid: 300, app: 'winword.exe' };
+    world.history.disown({ pid: 300, app: word.app, before, until: NOW + 600_000 });
+    world.clipboard.copy('from the browser', chrome);
+    // The owed copy lands right as the maker of the browser's copy is asked.
+    const owner = world.clipboard.owner;
+    world.clipboard.owner = () => {
+      world.clipboard.owner = owner;
+      world.clipboard.copy('selected in private', word);
+      return word;
+    };
+    await world.history.poll();
+    await world.history.poll();
+    expect(world.texts()).toEqual([]);
+    expect(world.clipboard.reads).toBe(0);
+  });
+
+  it('takes one copy for one owed copy only, however often it is looked at (c-cor 230751 F2)', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    const before = world.clipboard.sequence() ?? 0;
+    for (const pid of [300, 301]) {
+      world.history.disown({ pid, app: 'winword.exe', before, until: NOW + 600_000 });
+    }
+    world.history.hush(5_000);
+    await world.copyAndPoll('selected in the first Word', { pid: 300, app: 'winword.exe' });
+    await world.history.poll();
+    world.clock.now += 5_001;
+    await world.history.poll();
+    await world.copyAndPoll('selected in the second Word', { pid: 301, app: 'winword.exe' });
+    expect(world.texts()).toEqual([]);
   });
 
   it('forgets after ten minutes that a program owed a copy', async () => {

@@ -3359,7 +3359,8 @@ Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on 
 placer needs binds (and that a window is found by the class of its name, as the window inside the frame of a program of the Store is), and, on a throw-away window of its own, that it is put on the left half of its
 monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, that one that was maximized and then minimized is put in a place,
 that it carries a mark of Beekeeper's and is told by it, and that a quiet minimize leaves the window in front in front;
-and it lists the two manual checks of TO-10 that are about a program that runs as administrator and a monitor with another scaling.
+and it lists the two manual checks of TO-10 that are about a program that runs as administrator and a monitor with another scaling. The end-to-end tests (`tests/e2e/assistant.spec.ts`) have the app put a test window on the left half of its
+monitor by words and put it back.
 
 1. Off means off. In a fresh install type `tile my windows`: the bar says "Arranging windows is off" and where to turn it on, and no window moved.
 2. This window. Click Notepad, open the bar with its hotkey, type `snap this window left`: Notepad is on the left half of its monitor, with the visible edge of its frame on the edge of the screen and on the middle
@@ -3411,6 +3412,7 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
 Set-up: the packaged app on a Windows 11 PC, **Start workspaces**, **Arrange my windows** and **Look for files and folders** switched on in Settings > Tools (all off at a fresh install). Notepad, Calculator (a program of the Store) and a
 browser installed; a second monitor for step 12. Nothing of this was run on Windows when it was written. TO-11 asks Windows for little of its own: where a window goes is the placer of TO-10 (its five automatic checks are in
 `npm run verify:windows`), a program is started by the same launcher as "open notepad" (one automatic check: a program that it starts gets the folder that the launcher was given, step 24), a file by the files tool and a page by the browser.
+The end-to-end tests start a workspace from a shortcut in a Start menu of their own, see the window land on the left half and go back, and save the windows under the name of the shortcut (parts of steps 2, 3 and 15).
 
 1. Off means off. In a fresh install say `list my workspaces`: the bar says "Workspaces are off" and where to turn it on. With only **Arrange my windows** on it says the same, and `%APPDATA%\Beekeeper\workspaces.json` does not exist until something is kept.
    `start my writing workspace` is answered as opening an app is (it looks for an app called "writing workspace" and says that there is none), and the card "Workspaces are off" comes after it. If an app with "workspace" in its name is installed
@@ -3457,7 +3459,8 @@ browser installed; a second monitor for step 12. Nothing of this was run on Wind
 Set-up: the packaged app on a Windows 11 PC, **Focus mode** and **Arrange my windows** switched on in Settings > Tools (both off at a fresh install). Notepad, File Explorer and Calculator (a program of the Store)
 installed, and Word if you have it. Nothing of this was run on Windows when it was written. TO-16 asks Windows for one thing of its own: whether a window has a button in the taskbar (`GetWindow` with `GW_OWNER`, and the
 extended style of the window, in `src/main/system/windowPlacer.ts`). `npm run verify:windows` checks that both bind and that its throw-away window (nothing owns it, and it is no tool window) is told to have one, and lists the
-manual check of step 6; minimizing a window is the placer of TO-10, and the notices of Windows are simulated by the unit tests, so the rest of this list is by hand.
+manual check of step 6; minimizing a window is the placer of TO-10, and the notices of Windows are simulated by the unit tests. The end-to-end tests have focus mode minimize a test window of a named program and end it, and see that
+the window stays where it is and that another window of the program, opened afterwards, is left alone. The rest of this list is by hand.
 
 1. Off means off. In a fresh install say `focus for 25 minutes`: the bar says "Focus mode is off" and where to turn it on, no window moves, and the menu of the tray has no focus line.
 2. Beginning. Add `notepad` in Settings > Tools > Focus (type it and press **Add program**), open Notepad, and say `focus for 25 minutes`: the card says "Focus is on for 25 minutes", that Beekeeper's own notices that
