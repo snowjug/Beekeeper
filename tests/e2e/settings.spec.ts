@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { expect, launchApp, pageFor, test } from './fixtures';
-import type { ElectronApplication } from '@playwright/test';
+import { expect, launchApp, openAssistant, pageFor, test } from './fixtures';
+import type { ElectronApplication, Page } from '@playwright/test';
 
 async function openSettings(app: ElectronApplication, section?: string) {
   await app.evaluate((_electron, id) => {
@@ -51,6 +51,58 @@ test.describe('settings', () => {
           }),
         )
         .toBe('hi/base/system');
+    } finally {
+      await launched.close();
+    }
+  });
+
+  test('[UX-10] "open my dashboard" shows the dashboard in full screen, and Esc and its button leave and enter it', async () => {
+    const launched = await launchApp();
+    try {
+      const bar = await openAssistant(launched.app);
+      const input = bar.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill('open my dashboard');
+      await input.press('Enter');
+      const page = await pageFor(launched.app, 'settings');
+      await expect(page.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible();
+      const fullScreen = (): Promise<boolean> =>
+        launched.app.evaluate(({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().some(
+            (window) =>
+              window.webContents.getURL().includes('/settings/index.html') && window.isFullScreen(),
+          ),
+        );
+      await expect.poll(fullScreen).toBe(true);
+      await page.keyboard.press('Escape');
+      await expect.poll(fullScreen).toBe(false);
+      await page.getByRole('button', { name: 'Full screen', exact: true }).click();
+      await expect.poll(fullScreen).toBe(true);
+      await page.getByRole('button', { name: 'Exit full screen' }).click();
+      await expect.poll(fullScreen).toBe(false);
+    } finally {
+      await launched.close();
+    }
+  });
+
+  test('[UX-17] the accent color that is chosen paints the settings and the bar, and honey paints nothing over', async () => {
+    const launched = await launchApp();
+    try {
+      const page = await openSettings(launched.app, 'general');
+      const choose = (name: string): Promise<void> =>
+        page
+          .getByRole('radiogroup', { name: 'Accent color' })
+          .getByText(name, { exact: true })
+          .click();
+      const painted = (target: Page): Promise<string> =>
+        target.evaluate(() => document.documentElement.style.getPropertyValue('--bk-accent'));
+      await choose('Green');
+      await expect.poll(() => painted(page)).not.toBe('');
+      const green = await painted(page);
+      const bar = await openAssistant(launched.app);
+      await expect.poll(() => painted(bar)).toBe(green);
+      await choose('Honey');
+      await expect.poll(() => painted(page)).toBe('');
+      await expect.poll(() => painted(bar)).toBe('');
     } finally {
       await launched.close();
     }
