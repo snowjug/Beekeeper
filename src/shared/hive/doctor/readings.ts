@@ -33,6 +33,7 @@ export const GAP_PARTS = [
   'probes',
   'system-log',
   'startup',
+  'services',
 ] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
 
@@ -292,6 +293,63 @@ export interface StartupReading {
   cut: StartupSource[];
   /** The sources that could not be read (a gap says why): what they hold is not known, and is never taken for nothing. */
   unread: StartupSource[];
+  gaps: Gap[];
+}
+
+/** What a service is doing now, as the Service Control Manager says it: running, stopped, going from one to the other (`pending`), paused, or not told. */
+export const SERVICE_STATES = ['running', 'stopped', 'pending', 'paused', 'unknown'] as const;
+export type ServiceState = (typeof SERVICE_STATES)[number];
+
+/** How a service is set to start: by itself at startup (`auto`, or `delayed` a while after it), when it is needed (`manual`), or never (`disabled`). A start that was not told is `unknown`. */
+export const SERVICE_STARTS = ['auto', 'delayed', 'manual', 'disabled', 'unknown'] as const;
+export type ServiceStart = (typeof SERVICE_STARTS)[number];
+
+/** One service of the table (`services.ts`) that this PC has: its state and how it is set to start, apart; and the services of the table that it needs directly. */
+export interface ServiceItem {
+  /** The short name, as the table has it. */
+  name: string;
+  state: ServiceState;
+  start: ServiceStart;
+  /** The services of the table that this one needs directly (the registry's `DependOnService`), as the table names them. */
+  needs: string[];
+  /** It also needs something that is not in the table (a service, a driver group): not named, not looked at. */
+  needsOthers: boolean;
+}
+
+/**
+ * What the Service Control Manager wrote in the System log of one kind of trouble with one service of the table (or with a name that is none of them, `service` null): how many records
+ * there are, on which days (the days as numbers like 20261222, so that the days of several kinds can be put together without counting a day twice) and when the newest was written. A
+ * record names a service by a name that is only MATCHED, and a name that matches nothing is told as no service: never as the service of another maker.
+ */
+export interface ServiceFailure {
+  service: string | null;
+  id: number;
+  count: number;
+  days: number[];
+  lastAt: number;
+}
+
+/** What was read of the System log for one id of the Service Control Manager: how many records the log gave (all of them, whoever they were about), and whether the query reached its limit. */
+export interface ServiceIdRead {
+  id: number;
+  returned: number;
+  cut: boolean;
+}
+
+export interface ServicesReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  /** How many days back the log was read for the failures. */
+  windowDays: number;
+  /** The services of the table that this PC has. */
+  services: ServiceItem[];
+  /** The services of the table that this PC does not have (a PC with no Wi-Fi has no WLAN service): not a failure of anything. */
+  absent: string[];
+  failures: ServiceFailure[];
+  /** The ids of the Service Control Manager that were asked, with what each gave: an id that is not here was not reached (see `unread`). */
+  ids: ServiceIdRead[];
+  /** The parts that could not be read in full: the states of the services (`services`) or the records of the log (`failures`); a gap says why. */
+  unread: ('services' | 'failures')[];
   gaps: Gap[];
 }
 

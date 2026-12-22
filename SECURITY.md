@@ -828,6 +828,24 @@ architecture is built around "renderers cannot do anything the main process has 
   in the table it says only what kind of code it is and that anything more is from general knowledge and a guess for this PC. It opens no file, key, process, log or connection, runs no helper and starts nothing; it is a step of
   the plan of kind `info.query` (risk observe, no capability, so nothing is asked) with fixed words for the audit log ("Explain a Windows error code") that say nothing of the code, and it is the Queen's alone
   (`explain_error` is in `QUEEN_ONLY_TOOLS`, so no bee has it). What it says to try first is advice in words: nothing is run for it, and a check or a fix that it names is a step of its own, which is asked as any step is.
+- **The check of the services asks a closed table of services by name and no other, never uses WMI, and tells no service that is not in the table.** `resources/scripts/doctor-services.ps1` asks about the
+  thirty-two services of Windows that are in `src/shared/hive/doctor/services.ts` (held equal to the table that the script has by a test), each by its short name with `Get-Service -Name`, which asks the Service
+  Control Manager about that one service: nothing is enumerated, so a service of another maker is not read, counted or named, and a name that is not in the table is told as no service. **WMI is not used**, because
+  asking WMI starts the WMI service when it is stopped and enabled, and a diagnosis must not change what it looks at; a test holds the helper free of every WMI and CIM call, of everything that starts, stops or changes a
+  service, and of every write. How a service is set to start (automatic, delayed, manual or Disabled) and which services it needs directly (`DependOnService`; a group of services is not judged) are read from the key of
+  the service in the registry (`HKLM\SYSTEM\CurrentControlSet\Services\<name>`, opened for reading only; a value that is not as expected is `unknown` and never one of the others). It never reads the command of a
+  service (`ImagePath`), the account that it runs as (`ObjectName`) or its description, and prints no name that Windows gave: what it prints is a name of the table, a word of a closed list for each state and start,
+  numbers, and days as numbers. The schema that holds the reply has no field that could carry anything else, and a reply that no script that is right could write (a name that is not in the table, a service twice, a state
+  or an id that is not in the closed lists, a day that is not a day, more days than records, records of an id that are more than the log gave, or a reply that does not account for every service of the table and every id
+  of the log without saying that it was not read in full) is no reading. For the log it makes one `Get-WinEvent` query for each of eight ids that the Service Control Manager writes (7000, 7001, 7009, 7011, 7023, 7024, 7031,
+  7034), at the levels critical, error and warning, for the last 7 days, the newest 1000 of each id, with the deadline and the partial results of the check of the system log (an id that is not reached is named as one, never
+  taken for nothing, and what was read of the others stands). **A record names its service by a value that is only matched**, to the short names and the display names of the table (read from this PC, never printed); a
+  record that matches none of them, or a name that two of them have, is counted as a record of no service and never as the service of another maker, and what the user is told is "Windows recorded N reports ...": the
+  log is evidence of what was recorded and never proof of what is failing now. The tool `check_services` takes one optional word of a closed list (all, updates, network, sound, printing, security, system, devices), so
+  nothing that a model writes names a service, a key or a log. It is the same step kind (`system.inspect`) and permission as the other looks of the doctor, with fixed words for the audit log, and the Queen's alone
+  (`check_services` is in `QUEEN_ONLY_TOOLS`); nothing is offered, because the doctor starts, stops and changes no service, and nothing is sent. **What this does not promise:** the deadline cannot interrupt a
+  `Get-WinEvent` that blocks (the time limit of the runner is the last wall); a record that anyone who may write to the System log wrote under the name of a service of the table would be told as a record of that service;
+  which value of each record holds the name has been taken from the public descriptions of the records and has not been checked on Windows; and a service is told as it was at the look.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MAX_MEMBERS, MAX_STARTUP_PER_SOURCE } from '@shared/hive/doctor/readings';
+import { SERVICES, SERVICE_FAILURES } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { createCollectors, gapCodeOf, SAMPLE_MS } from '@main/doctor/collectors';
 import { createFixPorts, hexOf, targetsOf } from '@main/doctor/fixes';
@@ -343,6 +344,110 @@ describe('the reader of what starts with Windows', () => {
     expect(
       await createCollectors({ runner, now: () => NOW, selfPid: 1 }).startup(stopped.signal),
     ).toEqual({ status: 'gap', gap: { part: 'startup', code: 'stopped' } });
+    expect(calls).toEqual([]);
+  });
+});
+
+const servicesReply = {
+  takenAt: NOW,
+  windowDays: 7,
+  services: SERVICES.map((one) => ({
+    name: one.name,
+    state: 'running',
+    start: one.always ? 'auto' : 'manual',
+    needs: [],
+    needsOthers: false,
+  })).map((row) =>
+    row.name === 'Spooler' ? { ...row, state: 'stopped', start: 'disabled' } : row,
+  ),
+  absent: [],
+  failures: [],
+  ids: SERVICE_FAILURES.map((one) => ({ id: one.id, returned: 0, cut: false })),
+  unread: [],
+  gaps: [],
+};
+
+describe('the reader of the services', () => {
+  it('runs its helper for the days and the limit that the thresholds say, tells what it found, and holds it to a time', async () => {
+    const { runner, calls } = fakeRunner(() => servicesReply);
+    const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).services(
+      signal(),
+    );
+    expect(reading).toMatchObject({
+      status: 'ok',
+      data: { windowDays: 7, absent: [], unread: [] },
+    });
+    const spooler =
+      reading.status === 'ok'
+        ? reading.data.services.find((one) => one.name === 'Spooler')
+        : undefined;
+    expect(spooler).toEqual({
+      name: 'Spooler',
+      state: 'stopped',
+      start: 'disabled',
+      needs: [],
+      needsOthers: false,
+    });
+    expect(calls.map((call) => [call.script, call.args])).toEqual([
+      [
+        'doctor-services',
+        { Days: THRESHOLDS.services.windowDays, MaxPerId: THRESHOLDS.services.maxPerId },
+      ],
+    ]);
+    // The helper has a budget of its own (it stops asking the log after 25 seconds), and PowerShell takes a while to start: this is the time of the helper as a whole.
+    expect(calls[0]?.options.timeoutMs).toBeGreaterThanOrEqual(30_000);
+  });
+
+  it('does not believe a helper that answers for another window than the one that it was asked for, or that names what is not in the table', async () => {
+    const other = fakeRunner(() => ({ ...servicesReply, windowDays: 30 }));
+    expect(
+      await createCollectors({ runner: other.runner, now: () => NOW, selfPid: 1 }).services(
+        signal(),
+      ),
+    ).toEqual({ status: 'gap', gap: { part: 'services', code: 'invalid' } });
+
+    const named = fakeRunner(() => ({
+      ...servicesReply,
+      services: [
+        ...servicesReply.services.slice(1),
+        { name: 'AcmeBackupAgent', state: 'running', start: 'auto', needs: [], needsOthers: false },
+      ],
+    }));
+    const reading = await createCollectors({
+      runner: named.runner,
+      now: () => NOW,
+      selfPid: 1,
+    }).services(signal());
+    expect(reading).toEqual({ status: 'gap', gap: { part: 'services', code: 'invalid' } });
+    expect(JSON.stringify(reading)).not.toContain('Acme');
+  });
+
+  it.each([
+    ['unsupported', 'unsupported'],
+    ['timeout', 'timeout'],
+    ['not-found', 'unavailable'],
+    ['failed', 'failed'],
+  ] as const)(
+    'tells a helper that failed with %s as a gap of the services: %s',
+    async (code, gap) => {
+      const { runner } = fakeRunner(() => {
+        throw new SystemError(code, 'The "doctor-services" helper failed: \\\\PC\\share');
+      });
+      const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).services(
+        signal(),
+      );
+      expect(reading).toEqual({ status: 'gap', gap: { part: 'services', code: gap } });
+      expect(JSON.stringify(reading)).not.toContain('share');
+    },
+  );
+
+  it('is stopped before it begins when the work was stopped, and runs nothing', async () => {
+    const { runner, calls } = fakeRunner(() => servicesReply);
+    const stopped = new AbortController();
+    stopped.abort(new Error('stop'));
+    expect(
+      await createCollectors({ runner, now: () => NOW, selfPid: 1 }).services(stopped.signal),
+    ).toEqual({ status: 'gap', gap: { part: 'services', code: 'stopped' } });
     expect(calls).toEqual([]);
   });
 });
@@ -848,6 +953,35 @@ describe('the doctor, put together as the app does it', () => {
       ],
     ]);
     expect(doctor.family.tools.map((tool) => tool.name)).toContain('check_startup');
+  });
+
+  it('reads the services with the helper of the app, told how far back to read the log and how many records of each id to take, and tells what it found: the check of the services is reachable through the real composition', async () => {
+    const exec = fakeExec(({ args }) => {
+      const script = args[args.indexOf('-File') + 1] ?? '';
+      if (script.endsWith('doctor-services.ps1')) {
+        return { stdout: successReply(servicesReply), stderr: '' };
+      }
+      throw childProcessError({ code: 'ENOENT' });
+    });
+    const doctor = build({ ...exec, sleeps: [] });
+    const checked = await doctor.service.diagnoseServices('printing', signal());
+    if (!checked.ok) throw new Error('no diagnosis');
+    expect(checked.diagnosis.findings.map((finding) => finding.rule)).toEqual(['sv-disabled']);
+    expect(checked.diagnosis.gaps).toEqual([]);
+    // Nothing is offered: no service is started, stopped or changed by the doctor.
+    expect(checked.diagnosis.proposals).toEqual([]);
+    expect(
+      exec.calls.map((call) => [
+        call.args[call.args.indexOf('-File') + 1],
+        call.args.slice(call.args.indexOf('-File') + 2),
+      ]),
+    ).toEqual([
+      [
+        'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-services.ps1',
+        ['-Days', '7', '-MaxPerId', '1000'],
+      ],
+    ]);
+    expect(doctor.family.tools.map((tool) => tool.name)).toContain('check_services');
   });
 
   it('turns off a startup entry with the helper of the app, which is handed the identity that the reading made and nothing else: the fix is reachable through the real composition', async () => {
