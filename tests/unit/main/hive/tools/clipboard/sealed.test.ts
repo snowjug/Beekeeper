@@ -171,6 +171,7 @@ describe('the sealed file of the clipboard history', () => {
     const { files, cipher, storage, settle } = world();
     storage.save(ITEMS);
     await settle();
+    files.log.length = 0;
     const other = createSealedStorage({ files, cipher, random: (bytes) => randomBytes(bytes) });
     cipher.foreign = true;
     expect(await other.load()).toEqual({ state: 'damaged' });
@@ -522,6 +523,8 @@ describe('a write that failed and left its copy behind (c-sec 201421 F1, c-win 2
     files.failWrite = new Error('The file is locked.');
     storage.save(ITEMS);
     expect(await storage.flush()).toBe(false);
+    // The page says that the copy is there, not only that the list is in memory (c-sec 213045 F2).
+    expect(storage.lingering?.()).toBe(true);
     files.failWrite = null;
     storage.save([ITEMS[1] as ClipboardItem]);
     expect(await storage.flush()).toBe(false);
@@ -529,6 +532,20 @@ describe('a write that failed and left its copy behind (c-sec 201421 F1, c-win 2
     storage.save([ITEMS[1] as ClipboardItem]);
     expect(await storage.flush()).toBe(true);
     expect(files.leftovers).toEqual([]);
+    expect(storage.lingering?.()).toBe(false);
+  });
+
+  it('is not said to be off the disk after a new key is made while a copy will not go (c-sec 213045 F1)', async () => {
+    const { files, storage } = world();
+    // The list and its key are gone, and a copy that was made before them would not go.
+    files.leftovers.push('clipboard.bin.0123456789ab.tmp');
+    files.leftoversRemovable = false;
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(false);
+    expect(storage.lingering?.()).toBe(true);
+    files.leftoversRemovable = true;
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(true);
   });
 
   it('is found at the next start also when the list itself was never written (c-cor 210317 F2)', async () => {
