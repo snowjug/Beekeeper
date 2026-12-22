@@ -14,7 +14,7 @@ import {
 import { sameProgram } from '@shared/hive/tools/windows/program';
 import type { ProbedWindow } from '../../drive/windows';
 import { readCurrentCopy, type CopyRefusal } from './currentCopy';
-import type { ClipboardHistory } from './history';
+import type { ClipboardHistory, OwedCopy } from './history';
 import type { ClipboardProbe, ClipboardText } from './ports';
 
 export type TransferSource =
@@ -108,7 +108,7 @@ export interface TransferDeps {
   probe: ClipboardProbe;
   text: Pick<ClipboardText, 'read' | 'write'>;
   selfPid: number;
-  history?: Pick<ClipboardHistory, 'textOf'> & Partial<Pick<ClipboardHistory, 'hush'>>;
+  history?: Pick<ClipboardHistory, 'textOf'> & Partial<Pick<ClipboardHistory, 'hush' | 'disown'>>;
   windows: TransferWindows;
   /** Ctrl+V, sent only when `guard` says yes right before it. */
   pasteKeys: (guard: () => boolean) => Promise<PasteOutcome>;
@@ -190,8 +190,12 @@ const NOTED_MS = 10 * 60 * 1000;
 const COPY_WAIT_MS = 1500;
 const COPY_POLL_MS = 50;
 const COPY_SETTLE_MS = 100;
+/** Some programs put their own focus back a moment after their window comes to the front, and keys sent at once are lost (AutoHotkey waits as long after it brings a window forward). */
+const ACTIVATE_SETTLE_MS = 100;
 /** How long after Ctrl+C the copy of a program may still land: what the history of the clipboard is told when a private session ends. */
 const LATE_COPY_MS = 5_000;
+/** How long a program that is busy may take to answer Ctrl+C: what it copies within that time, after a private session has ended, is not recorded. */
+const OWED_COPY_MS = 10 * 60 * 1000;
 
 /** The words that are to go: of the clipboard or of an item, or copied from the selection of a window. */
 type Taken = { ok: true; text: string; sequence: number | null; window?: ProbedWindow };
@@ -212,6 +216,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
   let session = 0;
   /** When Ctrl+C was last pressed. */
   let pressed = -Infinity;
+  /** The copies that Ctrl+C asked for and that have not been seen from their programs, by the number of the process. */
+  const owed = new Map<number, OwedCopy>();
   /** The window that was in front when the bar was last opened, for "the selected text" with no app named. */
   let noted: { window: ProbedWindow; at: number } | null = null;
 
@@ -309,19 +315,25 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       if (!(await deps.windows.activate(window, signal))) {
         return refused(signal.aborted ? 'stopped' : 'not-activated', { app });
       }
+      await sleep(ACTIVATE_SETTLE_MS);
       const before = deps.probe.sequence();
       if (before === null) return refused('unreadable');
       pressed = now();
       const outcome = await deps.copyKeys(() => {
         const front = deps.windows.foregroundNow?.() ?? null;
-        return (
+        const go =
           !signal.aborted &&
           !over(asked) &&
           deps.enabled() &&
           front !== null &&
           isSame(front, window) &&
-          mayCopyFrom(front) === null
-        );
+          mayCopyFrom(front) === null;
+        // The keys follow a yes at once: from then on the program owes the copy.
+        if (go) {
+          const until = now() + OWED_COPY_MS;
+          owed.set(window.pid, { pid: window.pid, app: window.app, before, until });
+        }
+        return go;
       });
       if (outcome.status === 'failed') {
         if (outcome.reason !== 'interrupted') return refused(outcome.reason, { app });
@@ -346,7 +358,9 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       const itsOwn =
         owner !== null &&
         (owner.pid === window.pid || (window.app !== null && sameProgram(window.app, owner.app)));
-      return itsOwn ? copy : refused('moved', { app });
+      if (!itsOwn) return refused('moved', { app });
+      owed.delete(window.pid);
+      return copy;
     } finally {
       release?.();
     }
@@ -492,8 +506,35 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       if (!(await deps.windows.activate(current, signal))) {
         return failed(signal.aborted ? 'stopped' : 'not-activated');
       }
+      await sleep(ACTIVATE_SETTLE_MS);
+      const isAsked = (front: ProbedWindow): boolean =>
+        front.id === window.id &&
+        front.pid === window.pid &&
+        front.app === window.app &&
+        front.title === window.title &&
+        front.titleCut === window.titleCut;
+      // Why nothing more is done, or null. What is in front is read again each time: the waits may have let a tab or a document change (a rule may name its title), another window take the handle, the
+      // person say stop or the private session end.
+      const halted = (): TransferRefused | null => {
+        if (signal.aborted) return refused('stopped', { app });
+        if (sessionOver()) return refused('session-ended', { app });
+        if (!deps.enabled()) return refused('off', { app });
+        const front = deps.windows.foregroundNow?.() ?? null;
+        if (front === null || !isAsked(front)) return refused('moved', { app });
+        const still = hold(front, original);
+        return 'ok' in still ? still : null;
+      };
       let sequence = prepared.sequence;
       if (source.kind === 'item') {
+        // The clipboard is not written for a paste that is not to be made, nor with an item that was deleted while the window came forward.
+        const again = await read(source);
+        if (!again.ok) return failed(again.reason);
+        if (again.text !== original) return failed('no-item');
+        const why = halted();
+        if (why !== null) {
+          note('end', false);
+          return why;
+        }
         try {
           await deps.text.write(original);
         } catch {
@@ -506,19 +547,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         }
         sequence = written.sequence;
       }
-      // What is in front is read again right before the keys: the waits above may have let a tab or a document change (a rule may name its title), another window take the handle, or the private session end.
-      const isAsked = (front: ProbedWindow): boolean =>
-        front.id === window.id &&
-        front.pid === window.pid &&
-        front.app === window.app &&
-        front.title === window.title &&
-        front.titleCut === window.titleCut;
-      const guard = (): boolean => {
-        if (signal.aborted || !deps.enabled() || sessionOver()) return false;
-        if (deps.probe.sequence() !== sequence) return false;
-        const front = deps.windows.foregroundNow?.() ?? null;
-        return front !== null && isAsked(front) && !('ok' in hold(front, original));
-      };
+      // Asked once more right before the keys.
+      const guard = (): boolean => deps.probe.sequence() === sequence && halted() === null;
       const outcome = await deps.pasteKeys(guard);
       if (outcome.status === 'failed') {
         if (outcome.reason !== 'interrupted') return failed(outcome.reason);
@@ -537,8 +567,10 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
 
     endPrivateSession() {
       session += 1;
-      // A copy that was asked for a moment ago may land only now, when the history records again: it records nothing for a while.
+      // A copy that was asked for a moment ago may land only now, when the history records again: it records nothing for a while, and never a copy that is still owed.
       if (now() - pressed < LATE_COPY_MS) deps.history?.hush?.(LATE_COPY_MS);
+      for (const copy of owed.values()) deps.history?.disown?.(copy);
+      owed.clear();
     },
   };
 }

@@ -109,7 +109,17 @@ export interface AssistantServiceDeps {
   newId: () => string;
 }
 
+/** A question whether the words of a request may be a task. */
+interface TaskOffer {
+  /** The row of the request once it is saved to the history: the task is written beside it, and deleting it takes the question back. */
+  row?: TaskRow;
+  /** No yes starts it any more. */
+  withdrawn: boolean;
+}
+
 const MAX_TURNS = 5;
+/** The most questions about a task that are kept until they are answered. */
+const MAX_OFFERS = 20;
 const SUMMARY_LENGTH = 120;
 /** A text between double quotes, straight or curly: what a person means to be used as it is written. */
 const QUOTED_TEXT = /["\u201c\u201d][^"\u201c\u201d]+["\u201c\u201d]/;
@@ -213,10 +223,10 @@ export class AssistantService {
     confirmIds: ReadonlySet<string>;
     run: AbortController;
     generation: number;
-    /** The history epoch of the request (see `historyEpoch`): a task that its yes starts is written beside its row under it. */
-    epoch: number;
     row: string | null;
   } | null = null;
+  /** The rows of the requests whose task waits for the user's yes, by the question (`offerTask`): the yes may come after other requests. */
+  private readonly offers = new Map<string, TaskOffer>();
   /** The answers that are being written, by their cards: the row of the request is known only when its turn is made, after the answer has begun. */
   private readonly writing = new Map<string, AnswerOwner>();
   /** Grows each time what was said so far is forgotten: a request that began before that is not part of what follows. */
@@ -237,7 +247,7 @@ export class AssistantService {
   /** The requests to the memory that have not been answered: what the emergency stop reaches (see `cancelMemory`), and whether the change of each has begun. */
   private readonly memoryRuns = new Set<{ controller: AbortController; committing: boolean }>();
   /** The saved requests whose task is not over yet (UX-15). */
-  private readonly taskRows = new TaskRows((row, end) => this.noteTaskEnd(row, end));
+  private readonly taskRows = new TaskRows((row, end) => this.noteTaskRow(row, end));
 
   constructor(private readonly deps: AssistantServiceDeps) {}
 
@@ -247,10 +257,10 @@ export class AssistantService {
   };
 
   /**
-   * The rules of saving the request are those of writing how its task went: nothing more is written of a task that became private, and nothing after a change of the history switch, a clear or a private
+   * The rules of saving the request are those of writing how its task goes: nothing more is written of a task that became private, and nothing after a change of the history switch, a clear or a private
    * session. The row then says nothing of the task.
    */
-  private noteTaskEnd(row: TaskRow, end: TaskEnd): void {
+  private noteTaskRow(row: TaskRow, end: TaskEnd): void {
     const keep =
       !end.isPrivate &&
       row.generation === this.generation &&
@@ -271,18 +281,18 @@ export class AssistantService {
    * the newest request: nothing is taken once another request has begun, also one that is not over yet, nor for a request that was forgotten or deleted from the history since.
    */
   noteSettled(confirmId: string, card: Card): void {
+    // A task that a yes started is written beside its request, as one that starts at once is, also when other requests came between: under way first, so that the row says so while it is (and after
+    // a restart before it ends), and then how it went.
+    const row = this.offers.get(confirmId)?.row;
+    this.offers.delete(confirmId);
+    if (row !== undefined && card.kind === 'task') {
+      this.noteTaskRow(row, { outcome: { state: 'running', steps: 0 }, isPrivate: false });
+      this.taskRows.started(card.task.id, row);
+    }
     const asked = this.asked;
     if (asked === null || !asked.confirmIds.has(confirmId)) return;
     if (this.abort !== asked.run || this.generation !== asked.generation) return;
     this.noteAnswer([card], asked.row);
-    // A task that the yes started is written beside its request, as one that starts at once is.
-    if (card.kind === 'task' && asked.row !== null) {
-      this.taskRows.started(card.task.id, {
-        id: asked.row,
-        generation: asked.generation,
-        epoch: asked.epoch,
-      });
-    }
   }
 
   private noteAnswer(cards: readonly Card[], row: string | null): void {
@@ -374,7 +384,16 @@ export class AssistantService {
     this.generation += 1;
     this.turns = [];
     this.last = null;
+    this.withdrawTaskOffers();
     this.deps.conversationChanged?.();
+  }
+
+  /**
+   * No yes to a question about a task starts it any more: the conversation was forgotten, or an AI setting changed (tasks switched off, or planned by another model), also when it is switched back.
+   */
+  withdrawTaskOffers(): void {
+    for (const offer of this.offers.values()) offer.withdrawn = true;
+    this.offers.clear();
   }
 
   /**
@@ -393,6 +412,12 @@ export class AssistantService {
     }
     if (this.asked !== null && this.asked.row !== null && going.has(this.asked.row)) {
       this.asked = null;
+    }
+    // The words of a deleted request are not sent by a yes to its question.
+    for (const [confirmId, offer] of this.offers) {
+      if (offer.row === undefined || !going.has(offer.row.id)) continue;
+      offer.withdrawn = true;
+      this.offers.delete(confirmId);
     }
     const kept = this.turns.filter(
       (turn) => turn.historyId === undefined || !going.has(turn.historyId),
@@ -610,6 +635,12 @@ export class AssistantService {
     if (saved !== null && task !== undefined) {
       this.taskRows.started(task.id, { id: saved.id, generation, epoch: historyEpoch });
     }
+    for (const card of result.cards) {
+      const offer = card.kind === 'confirm' ? this.offers.get(card.confirmId) : undefined;
+      if (offer !== undefined && saved !== null) {
+        offer.row = { id: saved.id, generation, epoch: historyEpoch };
+      }
+    }
     // Kept for after a restart only when the switch was on when the request was made, is on now and was not switched off in between.
     const keep =
       saved !== null &&
@@ -642,13 +673,7 @@ export class AssistantService {
         const confirmIds = result.cards.flatMap((card) =>
           card.kind === 'confirm' ? [card.confirmId] : [],
         );
-        this.asked = {
-          confirmIds: new Set(confirmIds),
-          run: controller,
-          generation,
-          epoch: historyEpoch,
-          row,
-        };
+        this.asked = { confirmIds: new Set(confirmIds), run: controller, generation, row };
       }
     }
 
@@ -840,7 +865,7 @@ export class AssistantService {
   private offerTask(queen: QueenPort, text: string, context: RunContext): CommandResult {
     const words = text.trim().replace(/\s+/g, ' ');
     const shown = words.length > SHOWN_WORDS ? `${words.slice(0, SHOWN_WORDS)}…` : words;
-    const generation = this.generation;
+    const offer: TaskOffer = { withdrawn: false };
     let started: StartResult | undefined;
     const question = context.services.confirm.request({
       action: 'start-task',
@@ -849,8 +874,8 @@ export class AssistantService {
       confirmLabel: 'Start the task',
       danger: false,
       run: () => {
-        // A late yes sends nothing once the conversation was forgotten (its private session ended, the history was cleared) or the Queen no longer takes the words (tasks switched off).
-        if (this.generation === generation && queen.takes(text)) started = queen.start(text);
+        // A late yes sends nothing once the offer was taken back (`withdrawTaskOffers`, the request deleted) or the Queen no longer takes the words.
+        if (!offer.withdrawn && queen.takes(text)) started = queen.start(text);
         return Promise.resolve();
       },
       outcome: () =>
@@ -866,6 +891,15 @@ export class AssistantService {
             }
           : this.startedCard(started, context),
     });
+    if (question.kind === 'confirm') {
+      this.offers.set(question.confirmId, offer);
+      // A question that is never answered is taken back once there are many.
+      for (const [confirmId, oldest] of this.offers) {
+        if (this.offers.size <= MAX_OFFERS) break;
+        oldest.withdrawn = true;
+        this.offers.delete(confirmId);
+      }
+    }
     return {
       cards: [question],
       speech: 'That is about your own files. Start a task for it? Please confirm on the screen.',

@@ -109,7 +109,11 @@ interface Budget {
  * absolute (one that names a drive and not the folder on it, `C:docs`, is not) is where the process is, which is not known:
  * it leads away.
  */
-async function leadsAway(start: string, read: ReadLink, drives: DiskDrives): Promise<boolean> {
+export async function leadsAway(
+  start: string,
+  read: ReadLink,
+  drives: DiskDrives,
+): Promise<boolean> {
   const written = win32.normalize(start);
   if (!win32.isAbsolute(written)) return true;
   return walk(written, read, drives, { hops: 0, walked: new Set([written]) });

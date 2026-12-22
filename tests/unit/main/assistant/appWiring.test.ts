@@ -77,4 +77,17 @@ describe('app.ts tells the assistant service', () => {
       'next.privacy.saveHistory !== previous.privacy.saveHistory',
     ]);
   });
+
+  // c-sec 221848 F1: a question whether a request about the user's files may be a task is taken back by any change of the AI settings, whatever it switches.
+  it('of every change of the AI settings, so that a yes to an older question starts no task', () => {
+    const told = everyNode(app).filter(
+      (node): node is ts.IfStatement =>
+        ts.isIfStatement(node) &&
+        within(node, 'settings.onChange') &&
+        node.thenStatement.getText(app).includes('assistantService.withdrawTaskOffers()'),
+    );
+    expect(told.map((node) => node.expression.getText(app))).toEqual([
+      'JSON.stringify(next.ai) !== JSON.stringify(previous.ai)',
+    ]);
+  });
 });

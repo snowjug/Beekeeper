@@ -1,7 +1,8 @@
 /**
  * Small apps of our own for the checks on Windows: a window with one box of text, compiled on the spot by the C# compiler of the .NET Framework that every Windows has, so that each has a program name of
  * its own (a script of PowerShell would be a terminal to the rules of pasting). In the `copy` role it copies its text, in `select` it selects it, and in `paste` it writes down what is pasted into it. Once
- * its window is shown it writes an empty `<file>.shown`, and `<file>.window` says how the window stands ("Normal 10 20 480 240": state, left, top, width, height) each time it moves or changes.
+ * its window is shown it writes its process number to `<file>.pid` and an empty `<file>.shown`, and `<file>.window` says how the window stands ("Normal 10 20 480 240": state, left, top, width, height) each
+ * time it moves or changes.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -17,6 +18,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 export type BoxRole = 'copy' | 'select' | 'paste';
+
+/** A folder of Windows, by its path in full: a program of the same name in a folder in the way is not started. */
+const windowsFolder = (...parts: string[]): string =>
+  join(process.env['SystemRoot'] ?? 'C:\\Windows', ...parts);
 
 const SOURCE = [
   'using System;',
@@ -76,6 +81,7 @@ const SOURCE = [
   '            box.Focus();',
   '            box.SelectAll();',
   '            if (role == "copy") box.Copy();',
+  '            File.WriteAllText(file + ".pid", System.Diagnostics.Process.GetCurrentProcess().Id.ToString());',
   '            File.WriteAllText(file + ".shown", "");',
   '        };',
   '        Timer timer = new Timer();',
@@ -94,6 +100,10 @@ export interface BoxApps {
   said(file: string): string;
   /** Starts the app of this program name (without ".exe") with a window of this title. */
   start(program: string, title: string, role: BoxRole, file: string): ChildProcess;
+  /** Makes a shortcut (a `.lnk` file) that starts the app as `start` does. */
+  shortcut(link: string, program: string, title: string, role: BoxRole, file: string): void;
+  /** Ends the app of that file when it was started by something else, as from a shortcut; it need not be running. */
+  stopOpened(file: string): void;
   /** Ends the apps that were started, and no other process. */
   stopAll(): Promise<void>;
   /** `stopAll`, and removes the folder. */
@@ -106,13 +116,7 @@ export function buildBoxApps(programs: readonly [string, ...string[]]): BoxApps 
   const source = join(folder, 'box.cs');
   writeFileSync(source, SOURCE, 'utf8');
   const [first, ...others] = programs.map((program) => join(folder, `${program}.exe`));
-  const compiler = join(
-    process.env['SystemRoot'] ?? 'C:\\Windows',
-    'Microsoft.NET',
-    'Framework64',
-    'v4.0.30319',
-    'csc.exe',
-  );
+  const compiler = windowsFolder('Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
   const built = spawnSync(
     compiler,
     [
@@ -147,6 +151,37 @@ export function buildBoxApps(programs: readonly [string, ...string[]]): BoxApps 
       const child = spawn(join(folder, `${program}.exe`), [title, role, file], { stdio: 'ignore' });
       running.push(child);
       return child;
+    },
+    shortcut(link, program, title, role, file) {
+      const made = spawnSync(
+        windowsFolder('System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe'),
+        [
+          '-NoProfile',
+          '-NonInteractive',
+          '-Command',
+          '$s = (New-Object -ComObject WScript.Shell).CreateShortcut($env:BOX_LINK); $s.TargetPath = $env:BOX_TARGET; $s.Arguments = $env:BOX_ARGS; $s.Save()',
+        ],
+        {
+          windowsHide: true,
+          encoding: 'utf8',
+          timeout: 30_000,
+          env: {
+            ...process.env,
+            BOX_LINK: link,
+            BOX_TARGET: join(folder, `${program}.exe`),
+            BOX_ARGS: [title, role, file].map((arg) => `"${arg}"`).join(' '),
+          },
+        },
+      );
+      if (made.status !== 0) throw new Error(`The shortcut was not made: ${made.stderr}`);
+    },
+    stopOpened(file) {
+      if (!existsSync(`${file}.pid`)) return;
+      try {
+        process.kill(Number(readFileSync(`${file}.pid`, 'utf8')));
+      } catch {
+        // It has ended by itself.
+      }
     },
     stopAll,
     async dispose() {

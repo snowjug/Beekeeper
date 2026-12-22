@@ -16,6 +16,7 @@
  */
 import { failureForLog } from '@shared/failure';
 import {
+  atSameWallTime,
   nextDue as realNextDue,
   parseSchedule,
   SCHEDULE_LIMITS,
@@ -30,7 +31,6 @@ export const SCHEDULER_GRACE_MS = 2 * 60 * 1000;
 export const SCHEDULER_LOOK_MS = 60 * 1000;
 /** The longest delay that a timer supports (2^31 - 1 ms, about 24.8 days): a longer wait is made of several. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
-const HALF_DAY_MS = 12 * 60 * 60 * 1000;
 
 /** What an offer is made of: which schedule, for which workflow, and the time that was due (not the time that it is). */
 export interface ScheduleDue {
@@ -280,10 +280,11 @@ export class WorkflowScheduler {
   }
 
   /**
-   * The times in the zone that the clock is in now. A time that was due by the old zone waits for its instance in the new one while that is still to come (and is offered at once within the grace of it); when the
-   * instance passed long ago in the new zone, the time that was due is offered, for none other is left of that day. Everything else is worked out again, with the grace.
+   * The times in the zone that the clock is in now. A time of the day that was due by the old zone waits for the same time of the same day in the new one while that is still to come (or within the grace there);
+   * when it passed long ago there, the time that was due is offered, for none other is left of that day. Everything else is worked out again, with the grace.
    */
   private rezone(): void {
+    const from = this.timesZone;
     let now: number;
     try {
       now = this.deps.now();
@@ -295,10 +296,13 @@ export class WorkflowScheduler {
       if (entry.next !== null && entry.next <= now) due.push({ entry, at: entry.next });
     }
     this.recompute(SCHEDULER_GRACE_MS);
+    const to = this.timesZone;
     for (const { entry, at } of due) {
-      // Zones are no more than half a day from each other for the same wall-clock time of one day, nearly always.
-      const instance = this.nextOf(entry.schedule, Math.max(at - HALF_DAY_MS, entry.handled ?? 0));
-      entry.next = instance !== null && instance > now - SCHEDULER_GRACE_MS ? instance : at;
+      const same =
+        entry.schedule.kind === 'every' || from === null || to === null
+          ? null
+          : atSameWallTime(at, from, to);
+      entry.next = same !== null && same > now - SCHEDULER_GRACE_MS ? same : at;
     }
   }
 

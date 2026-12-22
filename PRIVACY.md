@@ -319,7 +319,8 @@ recorded and what looks like a password, a key or a card number is not read. The
 Pasting what you copied into another app (Settings > Tools > Paste into other apps, off until you turn it on) works when you ask in the bar ("paste what I copied into Notepad"): you are shown the window and the
 beginning of the text and asked first, and Beekeeper presses Ctrl+V in that window. Nothing is kept by it, and nothing is sent to a model or anywhere else; the program that you paste into gets the text, as when you
 paste yourself. The log of Guardian says which program and how many characters, never the text. "Copy the selected text from Chrome into Notepad" also presses Ctrl+C in the app that you name (or in the window that
-you were in when you opened the bar), so the selection goes onto your clipboard before you are asked; that is said on the card.
+you were in when you opened the bar), so the selection goes onto your clipboard before you are asked; that is said on the card. If a private session ends before that program has answered, the history does not
+keep what it copies when it does (its next copy within ten minutes is left out).
 
 Arranging windows (Settings > Tools > Arrange my windows, off until you turn it on) moves, sizes and minimizes windows when you ask in the bar, and puts them back when you say so. While the switch is on,
 each time the bar comes up Beekeeper notes which window was in front, so that "this window" means it: that is kept in memory for ten minutes. What it did is kept in memory too (the last 10 arrangements, for half
@@ -516,7 +517,8 @@ either. E-mail addresses and phone numbers stay as they are. The audit log says 
   When another program holds `usage.json` (an antivirus, a backup), what is spent meanwhile is kept in memory and in
   `%APPDATA%\Beekeeper\usage.unsaved.json` next to it, so that quitting does not forget it and a limit still holds at the next
   start: the same counts and nothing else. A count is in that file as well until `usage.json` has it on the disk, and it is
-  emptied then, or when you clear the usage.
+  emptied then, or when you clear the usage. While either file cannot be read, what was spent is not known: with a monthly
+  limit set, no model in the cloud is used until it can be (a model on this PC still works), and clearing the usage is refused.
 - Private session (the lock button in the assistant bar, or Settings > Guardian): until you end it or quit Beekeeper,
   nothing you ask is added to the history, and when it ends the conversation so far is forgotten, a request that is
   still being worked on at that moment included. It lives in memory

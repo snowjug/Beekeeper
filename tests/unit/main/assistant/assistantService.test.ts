@@ -17,7 +17,8 @@ import {
   type MemoryPort,
   type QueenPort,
 } from '@main/assistant/assistantService';
-import type { ConfirmRequest } from '@main/commands/types';
+import type { ConfirmationService, ConfirmRequest } from '@main/commands/types';
+import { createConfirmationService } from '@main/services/confirmation';
 import type { MemoryAnswer } from '@main/memory/assistant';
 import type { StopResult } from '@main/guardian/stop';
 import type { MemoryRequest } from '@main/memory/grammar';
@@ -85,12 +86,15 @@ function setup(
     historyChanged?: () => void;
     /** Told when the turns of the conversation change (LV-14). */
     conversationChanged?: () => void;
+    /** The confirmations that are asked for, in place of the fake ones. */
+    confirm?: ConfirmationService;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
   const historyNote = vi.fn((_id: string, _task: HistoryTask | null) => true);
   const base = createFakeServices([], {
     history: { add: historyAdd, noteTask: historyNote, list: () => [], clear: () => 0 },
+    ...(options.confirm === undefined ? {} : { confirm: options.confirm }),
     ...(options.system === undefined ? {} : { system: createFakeSystem(options.system) }),
     ...(options.forecast === undefined ? {} : { weather: { forecast: options.forecast } }),
     ...(options.tasks === undefined ? {} : { tasks: { current: options.tasks } }),
@@ -398,8 +402,44 @@ describe('AssistantService.submit', () => {
       const card = question?.outcome?.();
       if (card === undefined) throw new Error('no card');
       built.service.noteSettled('confirm-1', card);
+      // c-cor 224320 F1: the row says that the task is under way until it is over, also after a restart meanwhile.
+      expect(built.historyNote.mock.calls).toEqual([['history-1', { state: 'running', steps: 0 }]]);
       over(built.service);
-      expect(built.historyNote.mock.calls).toEqual([['history-1', { state: 'done', steps: 2 }]]);
+      expect(built.historyNote.mock.calls.at(-1)).toEqual([
+        'history-1',
+        { state: 'done', steps: 2 },
+      ]);
+    });
+
+    // c-wire 221031 F1: the yes may come after other requests, and the row still says how the task went.
+    it('writes how a task that a yes started went beside its request, though another request came first', async () => {
+      const built = setup({
+        queen: queen(),
+        confirm: { request: (asked) => confirmations.request(asked) },
+      });
+      const { service } = built;
+      const confirmations = createConfirmationService({
+        logger: createFakeLogger(),
+        onSettled: (event) => {
+          if (event.status === 'executed' && event.card !== undefined) {
+            service.noteSettled(event.confirmId, event.card);
+          }
+        },
+      });
+      built.historyAdd.mockImplementationOnce((entry) => ({ id: 'history-7', ...entry }));
+      const offered = await service.submit(
+        'look through my documents for the payslip and send it to sam',
+        'text',
+      );
+      await service.submit('what time is it', 'text');
+      const [question] = offered.cards;
+      if (question?.kind !== 'confirm') throw new Error('no question');
+      await confirmations.confirm(question.confirmId);
+      over(service);
+      expect(built.historyNote.mock.calls).toEqual([
+        ['history-7', { state: 'running', steps: 0 }],
+        ['history-7', { state: 'done', steps: 2 }],
+      ]);
     });
 
     it('has its row written when the task was over before the row was saved', async () => {
@@ -1539,18 +1579,29 @@ describe('a request for the Queen', () => {
     // What was said in a private session must not become a task after it.
     ['the conversation was forgotten', ({ service }) => service.forgetConversation()],
     ['tasks were switched off', (_built, port) => (port.takes = () => false)],
+    // c-sec 221848 F1.
+    [
+      'the request was deleted from the history',
+      ({ service }) => service.forgetHistory(['history-1']),
+    ],
+    ['an AI setting was changed, also back again', ({ service }) => service.withdrawTaskOffers()],
   ])('starts no task on a late yes once %s', async (_what, then) => {
     const { port, start } = queen();
-    const built = setup({ queen: port });
-    await built.service.submit(
+    const confirmations = createConfirmationService({ logger: createFakeLogger() });
+    const built = setup({
+      queen: port,
+      confirm: { request: (asked) => confirmations.request(asked) },
+    });
+    const offered = await built.service.submit(
       'look through my documents for the payslip and send it to sam',
       'text',
     );
+    const [question] = offered.cards;
+    if (question?.kind !== 'confirm') throw new Error('no question');
     then(built, port);
-    const question = built.questions()[0];
-    await question?.run(new AbortController().signal);
+    const outcome = await confirmations.confirm(question.confirmId);
     expect(start).not.toHaveBeenCalled();
-    expect(question?.outcome?.()).toMatchObject({ title: 'No task was started' });
+    expect(outcome).toMatchObject({ status: 'executed', card: { title: 'No task was started' } });
   });
 
   // c-adv 213518 F2: a long request is read at once, however its words repeat.

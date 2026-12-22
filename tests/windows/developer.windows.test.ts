@@ -122,6 +122,18 @@ describe.skipIf(!enabled)(
       });
     });
 
+    // c-win 215708 F1: the last look before a command runs holds the folder, as it was chosen, to where Windows says it is now.
+    it('[AG-07] finds a folder where it was chosen to be, as the last look before a command runs does', () => {
+      const chosen = mkdtempSync(join(homedir(), 'beekeeper-verify-place-'));
+      try {
+        expect(reader.inPlace(chosen)).toBe(true);
+        expect(reader.inPlace(chosen.toUpperCase())).toBe(true);
+        expect(reader.inPlace(join(root, 'linked'))).toBe(false);
+      } finally {
+        rmSync(chosen, { recursive: true, force: true });
+      }
+    });
+
     it('[AG-07] changes whole lines of a file with its line breaks kept, and makes a new file, but writes over none', async () => {
       writeFileSync(join(root, 'src', 'win.txt'), 'one\r\ntwo\r\nthree\r\n');
 
