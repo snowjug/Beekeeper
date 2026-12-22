@@ -161,6 +161,16 @@ describe('what is kept from the model', () => {
     expect([...sensitivePieces(pieces, ['correct-horse'])].sort()).toEqual(held);
   });
 
+  it.each([
+    ['joined without its hyphen', 'a-b', ['This word is ab', 'Save'], [0]],
+    ['broken before a digit', 'A-7', ['Say A- 7 now', 'Save'], [0]],
+    ['broken over two pieces', 'a-b', ['Say a-', 'b now', 'Save'], [0, 1]],
+    ['between brackets', 'a-b', ['Code (a-b)', 'Save'], [0]],
+    ['and not a word that only begins with it', 'a-b', ['Open about', 'Save'], []],
+  ])('is a short value with a hyphen %s (c-adv 205228 F1)', (_how, secret, pieces, held) => {
+    expect([...sensitivePieces(pieces, [secret])].sort()).toEqual(held);
+  });
+
   it('is every line of a long key block that was read whole before', () => {
     const [begin, end] = ['BEGIN', 'END'].map((word) => `-----${word} PRIVATE ${'KEY'}-----`);
     const body = (tail: string) => `MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEA${tail}`;

@@ -630,19 +630,43 @@ describe('CircleService.translate, only what the main process read', () => {
     },
   );
 
-  it('holds back a hyphenated value that the overlay joins without its hyphen (c-sec 200945 F1)', async () => {
-    let shown = page(textAt(10, 100, 'Password: correct-horse'));
-    const { service, asked } = circle({ reading: () => shown });
-    await service.recognize('session-translate', SCREEN);
-    shown = page(textAt(10, 300, 'This word is correct-'), textAt(10, 326, 'horse'));
-    const read = await service.recognize('session-translate', SCREEN);
-    const pieces = segmentsOf(read.lines).map((segment) => segment.text);
-    expect(pieces).toEqual(['This word is correcthorse']);
-    await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
-      ok: false,
-    });
-    expect(asked).not.toHaveBeenCalled();
-  });
+  it.each([
+    [
+      'joined without its hyphen (c-sec 200945 F1)',
+      'Password: correct-horse',
+      ['This word is correct-', 'horse'],
+      ['This word is correcthorse'],
+    ],
+    [
+      'split again into pieces (c-sec 210526 F1)',
+      'Password: correct-horse',
+      ['This word is correct-', 'horse'],
+      ['This word is correct-', 'horse'],
+    ],
+    [
+      'short enough to lose a letter with it (c-sec 210526 F2)',
+      'Password: a-b',
+      ['This word is a-', 'b'],
+      ['This word is ab'],
+    ],
+  ])(
+    'holds back a hyphenated value that was read beside its label, %s',
+    async (_how, labelled, lines, asked_for) => {
+      let shown = page(textAt(10, 100, labelled));
+      const { service, asked } = circle({ reading: () => shown });
+      await service.recognize('session-translate', SCREEN);
+      shown = page(textAt(10, 300, lines[0]!), textAt(10, 326, lines[1]!));
+      const read = await service.recognize('session-translate', SCREEN);
+      if (asked_for.length === 1) {
+        expect(segmentsOf(read.lines).map((segment) => segment.text)).toEqual(asked_for);
+      }
+      await expect(service.translate('session-translate', asked_for, 'es')).resolves.toMatchObject({
+        ok: false,
+        message: expect.stringContaining('nothing was sent') as string,
+      });
+      expect(asked).not.toHaveBeenCalled();
+    },
+  );
 
   it('looks at a piece as one line, so that a line break does not part a label from its value', async () => {
     const { service, asked } = await circleThatRead(

@@ -103,6 +103,21 @@ function spannedBy(pieces: readonly string[], values: readonly string[]): number
   });
 }
 
+/** The words of the pieces, one that ends in a hyphen put together with the next, each with the pieces that it is in. */
+function brokenWords(pieces: readonly string[]): Array<{ text: string; pieces: number[] }> {
+  const words: Array<{ text: string; pieces: number[] }> = [];
+  pieces.forEach((piece, index) => {
+    for (const word of wordsOf(piece)) {
+      const last = words.at(-1);
+      if (last && BROKEN_VALUE.test(last.text)) {
+        last.text += word;
+        last.pieces.push(index);
+      } else words.push({ text: word, pieces: [index] });
+    }
+  });
+  return words;
+}
+
 /**
  * Which pieces hold a word that looks like a password, a key or a card number, or a part of one: by their own words, or
  * by those that were found so in a reading of the screen (`secretsOfReading`). A value that is hidden in one place is
@@ -129,13 +144,23 @@ export function sensitivePieces(
               (part) => part === value || (broken && value.length > 1 && part.startsWith(value)),
             ),
     );
-  const long = values
-    .map(({ value }) => unbroken(value))
-    .filter((value) => value.length >= INSIDE_LENGTH);
+  const plain = values.map(({ value }) => unbroken(value));
+  const long = plain.filter((value) => value.length >= INSIDE_LENGTH);
+  const short = new Set(plain.filter((value) => value.length < INSIDE_LENGTH));
   const found = new Set(spannedBy(pieces, long));
   pieces.forEach((text, index) => {
     if (wordsOf(text).some(isHidden)) found.add(index);
   });
+  // A value that is short without its hyphens is looked for as a whole part of a word, broken words put together.
+  for (const word of brokenWords(pieces)) {
+    if (
+      unbroken(word.text)
+        .split(BETWEEN)
+        .some((part) => short.has(part))
+    ) {
+      for (const index of word.pieces) found.add(index);
+    }
+  }
   return found;
 }
 
