@@ -504,12 +504,12 @@ describe('what the commands that the tools run answer, in cards that say that no
     });
   });
 
-  it('warns that doing the same steps again would change the names again, of a renaming that takes only the first files', async () => {
+  it('tells that the same steps planned again go on with the rest, of a renaming that takes only the first files', async () => {
     const capped = await run('tools-plan-rename-files', RENAME_SLOTS, {
       planRename: { ok: true, plan: { ...RENAME_PLAN, capped: true } },
     });
     expect(status(capped.cards[0]).detail).toContain(
-      'doing the same steps again would change the names that this changes once more',
+      'plan the same steps again after this one for the rest (what is renamed by then is left as it is)',
     );
     expect(status(capped.cards[0]).detail).not.toContain('sort it again');
     const sorted = await run('tools-plan-organize-files', SORT_SLOTS, {

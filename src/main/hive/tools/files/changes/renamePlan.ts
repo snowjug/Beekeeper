@@ -3,14 +3,29 @@
  * user wrote in them, and every one is checked here (what Windows takes for a name, what it would take for a hidden or a half-written file, what the ending of the name is, and whether the name is
  * free); a name that is not good is left out, and the file stays as it is.
  */
+import { createHash } from 'node:crypto';
 import { win32 } from 'node:path';
 import { countHidden } from '@shared/guardian/text';
+import { foldName } from '@shared/hive/tools/fileQuery';
 import type { RenameRequest } from '@shared/hive/tools/fileRename';
+import type { DoneBefore } from './journal';
 import { childPath, isTemporaryName, splitName } from './names';
 import { tallySkips, whyLeft } from './organize';
 import type { PlanEnv } from './plan';
 import { compareNames, inNumberOrder, inSelection, newNameOf } from './rename';
 import type { FileFacts, FilePlan, PlanMove, PlanSkip, SkipReason } from './types';
+
+/** What a renaming asks for (which files, and the steps), as a digest: the same words asked again are known by it, and none of them are kept. */
+function digestOf({ selection, steps }: RenameRequest): string {
+  const chosen = [
+    [...selection.kinds].sort(),
+    [...selection.extensions].sort(),
+    selection.words.map(foldName).sort(),
+  ];
+  return createHash('sha256')
+    .update(JSON.stringify([chosen, steps]))
+    .digest('hex');
+}
 
 /**
  * What is wrong with the name that the steps made, or null when it can be used (a name that Windows would refuse, or a path that would be too long, is found when the path is made, by `childPath`).
@@ -44,6 +59,7 @@ export async function makeRenamePlan(
   rootReal: string,
   request: RenameRequest,
   signal: AbortSignal,
+  doneBefore: (digest: string) => DoneBefore,
 ): Promise<FilePlan | 'stopped' | 'unreadable'> {
   const { ops } = env;
   const names = await ops.names(root);
@@ -58,6 +74,9 @@ export async function makeRenamePlan(
 
   const skips: PlanSkip[] = [];
   const chosen: { name: string; modifiedAt: number; facts: FileFacts }[] = [];
+  const digest = digestOf(request);
+  // What the earlier parts of this renaming did: those files are left, and a numbering goes on after them.
+  const done = doneBefore(digest);
   // What is looked at on the disk is counted in the names that the selection takes: the others cost nothing, so that a file that is asked for is found wherever its name sorts.
   let looked = 0;
   let checked = 0;
@@ -65,15 +84,21 @@ export async function makeRenamePlan(
   for (const name of [...names].sort(compareNames)) {
     if (signal.aborted) return 'stopped';
     const selected = inSelection(name, request.selection);
-    if (selected && checked >= env.maxLooked) {
+    // One that has the name that an earlier part gave it costs no look either.
+    const renamedBefore = selected && done.names.has(name);
+    if (selected && !renamedBefore && checked >= env.maxLooked) {
       capped = true;
       break;
     }
     looked += 1;
     if (!selected) continue;
+    if (renamedBefore) {
+      skips.push({ name, why: 'done' });
+      continue;
+    }
     checked += 1;
     const facts = await ops.facts(win32.join(root, name));
-    const why = whyLeft(name, facts, now);
+    const why = facts !== null && done.ids.has(facts.id) ? 'done' : whyLeft(name, facts, now);
     if (why !== null || facts === null) {
       skips.push({ name, why: why ?? 'unreadable' });
       continue;
@@ -85,13 +110,17 @@ export async function makeRenamePlan(
   const ordered = inNumberOrder(chosen, numbering?.order ?? 'name');
   const claimed = new Set<string>();
   const moves: PlanMove[] = [];
+  let next = done.next;
   for (const [index, file] of ordered.entries()) {
     if (signal.aborted) return 'stopped';
     if (moves.length >= env.maxMoves) {
       capped = true;
       break;
     }
-    const renamed = newNameOf(file.name, request.steps, { index, modifiedAt: file.modifiedAt });
+    const renamed = newNameOf(file.name, request.steps, {
+      index: done.next + index,
+      modifiedAt: file.modifiedAt,
+    });
     if (renamed === file.name) {
       skips.push({ name: file.name, why: 'unchanged' });
       continue;
@@ -113,6 +142,7 @@ export async function makeRenamePlan(
         modifiedAt: file.facts.modifiedAt,
       },
     });
+    next = done.next + index + 1;
   }
 
   return {
@@ -120,6 +150,7 @@ export async function makeRenamePlan(
     kind: 'rename',
     strategy: '',
     steps: request.steps,
+    asked: { request: digest, next },
     root,
     rootReal,
     moves,

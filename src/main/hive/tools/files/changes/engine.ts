@@ -348,7 +348,9 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       const root = rootNamed(parsed.data.folder);
       if (root === undefined) return { ok: false, reason: 'no-such-folder' };
       return planIn(root, owner, [], origin, (env, real) =>
-        makeRenamePlan(env, root, real, parsed.data, signal),
+        makeRenamePlan(env, root, real, parsed.data, signal, (digest) =>
+          deps.journal.doneBefore(real, digest),
+        ),
       );
     },
 

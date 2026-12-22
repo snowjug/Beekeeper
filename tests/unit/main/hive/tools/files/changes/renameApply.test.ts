@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EVERY_FILE, type RenameRequest } from '@shared/hive/tools/fileRename';
+import { parseJournalFile } from '@main/hive/tools/files/changes/journal';
 import type { UndoBatch } from '@main/hive/tools/files/changes/types';
 import {
   changesWorld,
@@ -519,5 +520,104 @@ describe('putting the old names back', () => {
       expect(listing(ops)).toEqual(['Notes.txt', 'Report.pdf']);
       expect(ops.log).toEqual([`move ${DOWNLOADS}\\notes.txt > ${DOWNLOADS}\\Notes.txt`]);
     });
+  });
+});
+
+// c-cor 203836 F1 (P1): asking again reaches the files that one renaming did not, and renames none of the first ones a second time.
+describe('a renaming of more files than one change takes', () => {
+  const toNames = (plan: { moves: { from: string; to: string }[] }): string[][] =>
+    plan.moves.map((move) => [
+      move.from.split('\\').at(-1) ?? '',
+      move.to.split('\\').at(-1) ?? '',
+    ]);
+
+  async function apply(world: ChangesWorld, planId: string, signal = world.signal) {
+    const result = await world.changes.apply(planId, 'user', signal);
+    if (!result.ok) throw new Error(result.reason);
+    return result;
+  }
+
+  it.each<[string, RenameRequest['steps'], string]>([
+    ['lowercase', [{ op: 'case', to: 'lower' }], 'f501.txt'],
+    ['a prefix', PREFIX, 'x-F501.txt'],
+  ])('goes on with the rest of 501 files when %s is asked again', async (_what, steps, last) => {
+    const world = changesWorld();
+    for (let n = 1; n <= 501; n += 1) file(world.ops, `F${String(n).padStart(3, '0')}.txt`);
+    const first = await planFor(world, steps);
+    expect(first).toMatchObject({ capped: true });
+    expect(first.moves).toHaveLength(500);
+    await apply(world, first.id);
+
+    const second = await planFor(world, steps);
+    expect(toNames(second)).toEqual([['F501.txt', last]]);
+    expect(second).toMatchObject({ capped: false, skippedCount: { done: 500 } });
+    await apply(world, second.id);
+    expect(listing(world.ops)).toHaveLength(501);
+  });
+
+  it('goes on numbering where the first part stopped', async () => {
+    const world = changesWorld({ limits: { moves: 2 } });
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) file(world.ops, name);
+    const numbering: RenameRequest['steps'] = [
+      { op: 'number', start: 1, digits: 1, name: null, order: 'name' },
+    ];
+    await apply(world, (await planFor(world, numbering)).id);
+    const second = await planFor(world, numbering);
+    expect(toNames(second)).toEqual([['c.txt', 'c 3.txt']]);
+  });
+
+  it('goes on after a stop with the files that were not renamed', async () => {
+    const world = changesWorld();
+    for (const name of ['a.txt', 'b.txt']) file(world.ops, name);
+    const stop = new AbortController();
+    world.ops.afterMove = () => {
+      stop.abort();
+    };
+    await apply(world, (await planFor(world)).id, stop.signal);
+    world.ops.afterMove = null;
+    expect(toNames(await planFor(world))).toEqual([['b.txt', 'x-b.txt']]);
+  });
+
+  it('spends no look on a file that was renamed already', async () => {
+    const world = changesWorld({ limits: { looked: 1 } });
+    for (const name of ['a.txt', 'b.txt']) file(world.ops, name);
+    // The renamed file sorts before the other one.
+    const zero: RenameRequest['steps'] = [{ op: 'prefix', text: '0-' }];
+    const first = await planFor(world, zero);
+    expect(toNames(first)).toEqual([['a.txt', '0-a.txt']]);
+    await apply(world, first.id);
+    expect(toNames(await planFor(world, zero))).toEqual([['b.txt', '0-b.txt']]);
+  });
+
+  it('goes on after the record is read again, and knows a renamed file that was renamed once more', async () => {
+    const world = changesWorld({ limits: { moves: 2 } });
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) file(world.ops, name);
+    await apply(world, (await planFor(world)).id);
+    world.storage.state.file = parseJournalFile(
+      JSON.parse(JSON.stringify(world.storage.state.file)),
+    );
+    await world.ops.move(`${DOWNLOADS}\\x-a.txt`, `${DOWNLOADS}\\x-a final.txt`);
+    expect(toNames(await planFor(world))).toEqual([['c.txt', 'x-c.txt']]);
+    // Another request is one of its own.
+    expect((await planFor(world, [{ op: 'prefix', text: 'y-' }])).moves).toHaveLength(2);
+  });
+
+  it('starts afresh once one renaming did all that was left, and once a part was taken back', async () => {
+    const world = changesWorld({ limits: { moves: 2 } });
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) file(world.ops, name);
+    await apply(world, (await planFor(world)).id);
+    await undoLast(world);
+    expect(toNames(await planFor(world))).toEqual([
+      ['a.txt', 'x-a.txt'],
+      ['b.txt', 'x-b.txt'],
+    ]);
+    await apply(world, (await planFor(world)).id);
+    world.clock.now += 1000;
+    await apply(world, (await planFor(world)).id);
+    // All of it is done: asking again is asking for the change to be made once more.
+    expect(toNames(await planFor(world))).toEqual([
+      ['x-a.txt', 'x-x-a.txt'],
+      ['x-b.txt', 'x-x-b.txt'],
+    ]);
   });
 });

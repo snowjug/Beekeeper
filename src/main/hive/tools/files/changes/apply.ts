@@ -172,6 +172,8 @@ export async function applyPlan(
     madeFolders: [],
     moves: recorded,
     state: 'applying',
+    // Said to have left some of it until the end says otherwise, so that a change that is cut off has.
+    ...(plan.asked === undefined ? {} : { asked: { ...plan.asked, more: true } }),
   };
   if (!(await journal.begin(batch, origin))) return 'no-record';
 
@@ -346,6 +348,9 @@ export async function applyPlan(
       }
     } finally {
       batch.state = 'done';
+      if (batch.asked !== undefined) {
+        batch.asked = { ...batch.asked, more: plan.capped || moved < plan.moves.length };
+      }
       await journal.save(batch);
     }
   }

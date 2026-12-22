@@ -144,6 +144,7 @@ const SKIP_WORDS: Readonly<Record<SkipReason, readonly [string, string]>> = {
   ],
   unreadable: ['thing that could not be read', 'things that could not be read'],
   unchanged: ['file that the steps leave as it is', 'files that the steps leave as they are'],
+  done: ['file that was renamed so already', 'files that were renamed so already'],
   taken: ['file whose new name is taken', 'files whose new names are taken'],
   extension: ['file whose extension would change', 'files whose extensions would change'],
 };
@@ -313,7 +314,7 @@ function renamePreviewCards(ctx: RunContext, plan: FilePlan): Card[] {
     `${plural(plan.moves.length, 'file')} would get another name.`,
     left === '' ? '' : `Left as they are: ${left}.`,
     plan.capped
-      ? 'This is only the first part of the files: asking again with the same steps would change the names that this changes once more.'
+      ? 'This is only the first part of the files: when this is done, ask for the same again for the rest (what is renamed by then is left as it is).'
       : '',
   ]
     .filter((part) => part !== '')

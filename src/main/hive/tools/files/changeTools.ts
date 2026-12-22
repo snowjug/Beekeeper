@@ -42,11 +42,11 @@ const OBSERVATION_CHARS = 3000;
 /** The owner of the plans of a call that does not say which task it is: none is made by one, since the executor always says. */
 const NO_TASK = 'task';
 
-/** What a model is told of a plan that takes only the first files: a sorting can be done again for the rest, a renaming done again would rename the same files twice. */
+/** What a model is told of a plan that takes only the first files: the change planned again after this one goes on with the rest. */
 const CAPPED: Readonly<Record<PlanKind, string>> = {
   organize: 'This is only the first part of the folder: sort it again after this one for the rest.',
   rename:
-    'This is only the first part of the files: doing the same steps again would change the names that this changes once more.',
+    'This is only the first part of the files: plan the same steps again after this one for the rest (what is renamed by then is left as it is).',
 };
 
 /** The answer to a plan whose steps do not fit in the question that the user is asked. */
