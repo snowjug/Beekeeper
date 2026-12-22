@@ -83,6 +83,8 @@ import { fileChangesAudit } from './hive/tools/files/changes/auditNotes';
 import { emptyJournal, parseJournalFile } from './hive/tools/files/changes/journal';
 import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
+import { summaryAudit } from './hive/tools/files/summaries/auditNotes';
+import { createSummaryModels } from './hive/tools/files/summaries/models';
 import { createDoctor } from './doctor';
 import { registerDoctorHandlers } from './doctor/handlers';
 import { createHistoryStore } from './doctor/historyStore';
@@ -533,14 +535,15 @@ export function bootstrap(mainDir: string): AppContext {
   // Esc and "stop" close the window in which a workflow is being confirmed, as they stop everything else.
   stop.register({ id: STOP_OPERATIONS.workflows, cancel: () => workflows.stopped() });
 
+  const registry = createRegistry({
+    settings: () => settings.get(),
+    keys,
+    env: azureEnv,
+    fetch: netFetch,
+    logger,
+  });
   const chat = createChatRunner({
-    registry: createRegistry({
-      settings: () => settings.get(),
-      keys,
-      env: azureEnv,
-      fetch: netFetch,
-      logger,
-    }),
+    registry,
     meter: usageMeter,
     settings: () => settings.get(),
     logger,
@@ -1068,16 +1071,17 @@ export function bootstrap(mainDir: string): AppContext {
   // Maximizing, minimizing or restoring a window (or putting one back) makes Windows give that window the focus, and the bar hides when it loses it: the placer asks the bar to hold its hiding back while it does that.
   const windowPlacer = createLazyWindowPlacer({ holdBar: () => assistant.holdBlur() });
   void windowPlacer.warm();
+  const fileOps = createDiskFileOps({
+    fs: diskFs,
+    flags: createLazyFileFlagsPort(),
+    move: createLazyNoReplaceMove(),
+    drives,
+  });
   const hiveTools = createHiveTools({
     files: filePort,
     settings: () => settings.get(),
     changes: {
-      ops: createDiskFileOps({
-        fs: diskFs,
-        flags: createLazyFileFlagsPort(),
-        move: createLazyNoReplaceMove(),
-        drives,
-      }),
+      ops: fileOps,
       protectedPaths: () => protectedRoots,
       storage: fileChanges,
       isPrivate: () => privateSession.isOn(),
@@ -1148,6 +1152,21 @@ export function bootstrap(mainDir: string): AppContext {
     // Focus mode (Settings > Tools, off until the user turns it on): a time that ends by itself, during which the notices that arrive by themselves are held back by the notifier, and the windows of the programs
     // that were named are kept minimized (through the arranging of windows above). It keeps nothing on the disk.
     focus: { notifier, isPrivate: () => privateSession.isOn(), logger },
+    // Summarizing a document (Settings > Tools, off until the user turns it on): the file is read as the project files are, and its words go to one model, the one that the routing chooses, on this PC
+    // unless the cloud was allowed and asked about. The log of Guardian says that it happened, never which file.
+    summaries: {
+      disk: createNodeProjectDisk(createLazyFileFlagsPort()),
+      protectedPaths: () => protectedRoots,
+      isLocal: (path) => fileOps.isLocal(path),
+      models: createSummaryModels({ registry, chat, settings: () => settings.get() }),
+      isPrivate: () => privateSession.isOn(),
+      nonce: () => randomBytes(8).toString('hex'),
+      audit: summaryAudit({
+        append: (record) => guardianCore.audit().append(record),
+        isPrivate: () => privateSession.isOn(),
+        logger,
+      }),
+    },
   });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();

@@ -9,7 +9,7 @@ export const MAX_LISTED = 10;
 /** A list that a search showed is answered by "open 2" for this long. */
 const FRESH_MS = 10 * 60 * 1000;
 
-interface Listed {
+export interface Listed {
   path: string;
   kind: 'file' | 'folder';
 }
@@ -139,7 +139,7 @@ const ORDINALS: Readonly<Record<string, number>> = {
   '9th': 9,
   '10th': 10,
 };
-const WHICH = String.raw`(\d{1,2}|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|1st|2nd|3rd|[4-9]th|10th)`;
+export const WHICH = String.raw`(\d{1,2}|first|second|third|fourth|fifth|sixth|seventh|eighth|ninth|tenth|1st|2nd|3rd|[4-9]th|10th)`;
 const NOUN = String.raw`(?:(?:file|folder|result|match|number|no\.?|item)\s+)?(?:#\s*)?`;
 const TRAILER = String.raw`(?:\s+(?:one|file|folder|result|match))?`;
 const OPEN_WHICH = new RegExp(
@@ -152,21 +152,19 @@ const OPEN_IT = /^(?:open|launch|start)\s+(?:it|that|that one|that file|the file
 const SHOW_IT =
   /^(?:show|reveal|locate|find|display)\s+(?:it|that|that one|that file|the file|the result)\s+(?:in|on|with)\s+(?:file\s+)?explorer$/;
 
-function whichOf(word: string | undefined): number | null {
+export function whichOf(word: string | undefined): number | null {
   if (word === undefined) return null;
   const number = ORDINALS[word] ?? Number(word);
   return Number.isInteger(number) && number > 0 ? number : null;
 }
 
+/** The commands whose answer shows a list of files that the next words may name by number. */
+const LISTING: ReadonlySet<string> = new Set(['search-files', 'found-file', 'summarize-document']);
+
 /** The list that the last answer showed, while it is fresh: only the answer right before this one, so that "open 2" never means a list from long ago. */
-function lastListed(ctx: ParseContext): Listed[] | null {
+export function lastListed(ctx: ParseContext): Listed[] | null {
   const last = ctx.turns.at(-1);
-  if (
-    last === undefined ||
-    (last.commandId !== 'search-files' && last.commandId !== 'found-file')
-  ) {
-    return null;
-  }
+  if (last === undefined || last.commandId === null || !LISTING.has(last.commandId)) return null;
   if (ctx.now.getTime() - last.at > FRESH_MS) return null;
   const found = last.context?.['found'];
   if (!Array.isArray(found)) return null;

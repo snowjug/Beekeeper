@@ -25,7 +25,7 @@ function section(id: string): string {
 
 /** The words in code spans that stand for something to type, as the first words of the span say. */
 const TYPED =
-  /^(?:find|where are|locate|organi[sz]e|sort|tidy|clean up|rename|remove all duplicate|undo|put my files back)\b/;
+  /^(?:find|where are|locate|organi[sz]e|sort|tidy|clean up|rename|remove all duplicate|undo|put my files back|summari[sz]e|give me a summary|tl;dr)\b/;
 
 /** What the checklist itself says is not read as the command that it looks like, or is for the Queen and not for the bar, or is a bare word that only means something after an answer. */
 const NOT_FOR_THIS_TEST = new Set([
@@ -34,6 +34,9 @@ const NOT_FOR_THIS_TEST = new Set([
   'undo',
   'undo that',
   'find the budget files and tell me how many there are',
+  // A number of the list that the answer before showed.
+  'summarize 1',
+  'summarize 2',
 ]);
 
 const EXPECTED: readonly [RegExp, string][] = [
@@ -42,6 +45,7 @@ const EXPECTED: readonly [RegExp, string][] = [
   [/^(?:organi[sz]e|sort|tidy|clean up)\b/, 'organize-files'],
   [/^rename\b/, 'rename-files'],
   [/^(?:undo|put my files back)\b/, 'undo-file-changes'],
+  [/^(?:summari[sz]e|give me a summary|tl;dr)\b/, 'summarize-document'],
 ];
 
 function spansOf(id: string): string[] {
@@ -49,7 +53,7 @@ function spansOf(id: string): string[] {
   return found.filter((span) => TYPED.test(span) && !NOT_FOR_THIS_TEST.has(span));
 }
 
-describe.each(['TO-02', 'TO-06', 'TO-07', 'TO-08', 'TO-09'])(
+describe.each(['TO-02', 'TO-06', 'TO-07', 'TO-08', 'TO-09', 'TO-13'])(
   'the words that the checklist of %s says to type',
   (id) => {
     const spans = spansOf(id);

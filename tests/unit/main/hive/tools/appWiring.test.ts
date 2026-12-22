@@ -82,7 +82,14 @@ describe('app.ts puts the everyday tools in', () => {
     expect(made).toHaveLength(1);
     expect(made[0]).toMatchObject({ files: 'filePort', settings: '() => settings.get()' });
     const changes = made[0]?.['changes'] ?? '';
-    expect(changes).toContain('ops: createDiskFileOps(');
+    // The disk operations of the changes are the ones of `createDiskFileOps`, which the test above holds to the disk and the drives.
+    expect(changes).toContain('ops: fileOps');
+    const fileOps = everyNode(app).filter(
+      (node): node is ts.VariableDeclaration =>
+        ts.isVariableDeclaration(node) && node.name.getText(app) === 'fileOps',
+    );
+    expect(fileOps).toHaveLength(1);
+    expect(fileOps[0]?.initializer?.getText(app)).toMatch(/^createDiskFileOps\(\{/);
     expect(changes).toContain('protectedPaths: () => protectedRoots');
     expect(changes).toContain('storage: fileChanges');
     expect(changes).toContain('isPrivate: () => privateSession.isOn()');
@@ -91,6 +98,18 @@ describe('app.ts puts the everyday tools in', () => {
     expect(changes).toContain('hashes: createDiskHashes()');
     expect(changes).toContain('trash: createElectronTrash()');
     expect(changes).toContain('isFixed: createLazyFixedDrives()');
+  });
+
+  it('gives the summaries (TO-13) the project disk, the drives, one model of the routing, the audit log and the private session', () => {
+    const summaries = givenTo('createHiveTools')[0]?.['summaries'] ?? '';
+    expect(summaries).toContain('disk: createNodeProjectDisk(createLazyFileFlagsPort())');
+    expect(summaries).toContain('protectedPaths: () => protectedRoots');
+    expect(summaries).toContain('isLocal: (path) => fileOps.isLocal(path)');
+    expect(summaries).toContain('createSummaryModels({ registry, chat,');
+    expect(summaries).toContain('isPrivate: () => privateSession.isOn()');
+    expect(summaries).toContain('audit: summaryAudit(');
+    // The model that is chosen is one of the registry that the chat asks.
+    expect(givenTo('createChatRunner')[0]?.['registry']).toBe('registry');
   });
 
   it('writes the record of what was moved to a document of its own in the folder of the data of the user, which is checked as it is read', () => {

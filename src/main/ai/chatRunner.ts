@@ -20,6 +20,10 @@ export interface RunOptions {
   needs?: readonly ModelCapability[];
   /** Overrides the user's choice of quick or deliberate answers for this task. */
   mode?: ReasoningMode;
+  /** This task may not leave this PC, whatever the settings say. */
+  localOnly?: boolean;
+  /** The one provider that is asked, by its id: no other takes over when it fails. */
+  only?: string;
 }
 
 /** What a run may be asked to tell on the way. */
@@ -65,19 +69,31 @@ export interface ChatRunnerDeps {
 /** What is allowed when nothing else is said: the memories stay on this PC. */
 const onThisPc = (info: ProviderInfo): boolean => info.local === true;
 
+/** The providers that a run with these options would be made to, in the order that they would be tried. */
+export function routeOf(
+  providers: readonly ProviderInfo[],
+  ai: Settings['ai'],
+  options: RunOptions = {},
+): RouteResult {
+  const routed = routeModels(providers, {
+    mode: options.mode ?? ai.answerMode,
+    needs: options.needs ?? [],
+    localOnly: ai.localOnly || options.localOnly === true,
+    preferred: {
+      ...(ai.preferredFast === '' ? {} : { fast: ai.preferredFast }),
+      ...(ai.preferredDeliberate === '' ? {} : { deliberate: ai.preferredDeliberate }),
+    },
+  });
+  if (!routed.ok || options.only === undefined) return routed;
+  const chosen = routed.providers.filter((info) => info.id === options.only);
+  return chosen.length > 0
+    ? { ok: true, providers: chosen }
+    : { ok: false, reason: 'none-configured', message: 'That model is not set up any more.' };
+}
+
 export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
-  const route = (options: RunOptions = {}): RouteResult => {
-    const { ai } = deps.settings();
-    return routeModels(deps.registry.list(), {
-      mode: options.mode ?? ai.answerMode,
-      needs: options.needs ?? [],
-      localOnly: ai.localOnly,
-      preferred: {
-        ...(ai.preferredFast === '' ? {} : { fast: ai.preferredFast }),
-        ...(ai.preferredDeliberate === '' ? {} : { deliberate: ai.preferredDeliberate }),
-      },
-    });
-  };
+  const route = (options: RunOptions = {}): RouteResult =>
+    routeOf(deps.registry.list(), deps.settings().ai, options);
 
   return {
     isAvailable: (options) => route(options).ok,
@@ -98,7 +114,7 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
           allow: (info) => {
             // The route was made from the settings of that moment, and a run can take a while (a model on this PC
             // that is slow to fail): turning "keep questions on this PC" on holds for the very next provider too.
-            if (deps.settings().ai.localOnly && !info.local) {
+            if ((deps.settings().ai.localOnly || options?.localOnly === true) && !info.local) {
               throw new AiError('local-only', failureMessage('local-only', info.label));
             }
             tally.admit(info);
