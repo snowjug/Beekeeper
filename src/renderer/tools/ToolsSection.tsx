@@ -17,7 +17,11 @@ export function ToolsSection() {
   const duplicates = useToolsSwitch('duplicates');
   const summaries = useToolsSwitch('summaries');
   const clipboardAi = useToolsSwitch('clipboardAi');
+  const transfer = useToolsSwitch('transfer');
   const cloudText = useToolsSwitch('cloudText');
+  const routines = useToolsSwitch('routines');
+  const palette = useToolsSwitch('palette');
+  const paletteFiles = useToolsSwitch('paletteFiles');
 
   return (
     <SectionPage section="tools">
@@ -82,6 +86,16 @@ export function ToolsSection() {
           below={clipboardAi.notice}
         />
         <ToggleRow
+          label="Paste into other apps"
+          description={
+            'Ask in the bar to put what you copied, or an item of the clipboard history, into an app that you name ("paste what I copied into Notepad", "send clipboard item 2 to Word"). ' +
+            'The window is found by its program, you are shown what goes where and asked first, and Beekeeper presses Ctrl+V there. It never pastes into a terminal, a remote desktop, File Explorer, Start or a password manager. Tasks cannot use it.'
+          }
+          checked={tools.transfer}
+          onChange={transfer.change}
+          below={transfer.notice}
+        />
+        <ToggleRow
           label="Let a cloud model read what you ask about"
           description={
             'When the model for a summary or for what you copied is in the cloud, Beekeeper asks you first, and says which model and how much of which. ' +
@@ -92,12 +106,47 @@ export function ToolsSection() {
           below={cloudText.notice}
         />
       </SettingsGroup>
+      <SettingsGroup title="While you type">
+        <ToggleRow
+          label="Suggest matches as you type"
+          description={
+            'While you type in the bar, matches are listed above it: commands, pages of Settings, your apps, and your workspaces (with “Start workspaces” on). ' +
+            'The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent anywhere.'
+          }
+          checked={tools.palette}
+          onChange={palette.change}
+          below={palette.notice}
+        />
+        <ToggleRow
+          label="Also suggest file names"
+          description={
+            'The names of files and folders in your Documents, Desktop, Downloads and Pictures folders are listed too, while “Look for files and folders” above is on. ' +
+            'They show up while you type other things, so leave this off if others can see your screen. A private session lists none.'
+          }
+          checked={tools.paletteFiles}
+          onChange={paletteFiles.change}
+          below={paletteFiles.notice}
+        />
+      </SettingsGroup>
       <SearchGroup />
       <DownloadRulesGroup />
       <ClipboardGroup />
       <WindowsGroup />
       <WorkspacesGroup />
       <FocusGroup />
+      <SettingsGroup title="Meetings and your day">
+        <ToggleRow
+          label="Meetings and daily routines"
+          description={
+            'Say "start a meeting for 30 minutes" in the bar, then "meeting note ..." and "action item ...": each is saved as an ordinary note on this PC. ' +
+            '"End the meeting" gives the summary, with a button that sets a reminder for tomorrow for each action item. "Wrap up my day" shows what waits tomorrow and what you noted today. ' +
+            'It uses no AI model and sends nothing; as with anything you ask, a later question to an AI model includes your last few requests.'
+          }
+          checked={tools.routines}
+          onChange={routines.change}
+          below={routines.notice}
+        />
+      </SettingsGroup>
     </SectionPage>
   );
 }

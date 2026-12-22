@@ -5,6 +5,7 @@
  */
 import type { WindowRole } from '../windows';
 import { CLIPBOARD_INVOKE } from './areas/clipboard.channels';
+import { CONTEXT_INVOKE } from './areas/context.channels';
 import { DEVELOPER_INVOKE } from './areas/developer.channels';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
 import { DOCTOR_EVENTS, DOCTOR_INVOKE } from './areas/doctor.channels';
@@ -16,6 +17,7 @@ import { HISTORY_EVENTS, HISTORY_INVOKE } from './areas/history.channels';
 import { LEARNED_EVENTS, LEARNED_INVOKE } from './areas/learned.channels';
 import { LIVE_EVENTS, LIVE_INVOKE } from './areas/live.channels';
 import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
+import { PALETTE_EVENTS, PALETTE_INVOKE } from './areas/palette.channels';
 import { PLUGINS_INVOKE } from './areas/plugins.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
@@ -57,10 +59,12 @@ export const INVOKE_CHANNELS = {
   ...CLIPBOARD_INVOKE,
   ...WORKSPACES_INVOKE,
   ...FOCUS_INVOKE,
+  ...PALETTE_INVOKE,
   ...DOCTOR_INVOKE,
   ...DEVELOPER_INVOKE,
   ...PLUGINS_INVOKE,
   ...LIVE_INVOKE,
+  ...CONTEXT_INVOKE,
 
   // app
   'app:info': ALL,
@@ -158,6 +162,7 @@ export const EVENT_CHANNELS = {
   ...HISTORY_EVENTS,
   ...WORKFLOWS_EVENTS,
   ...FOCUS_EVENTS,
+  ...PALETTE_EVENTS,
   ...WORKSPACES_EVENTS,
   ...LIVE_EVENTS,
   ...DOCTOR_EVENTS,

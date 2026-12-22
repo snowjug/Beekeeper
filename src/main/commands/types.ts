@@ -34,6 +34,8 @@ export interface ParseContext {
   now: Date;
   /** Most recent turn last, at most 5. */
   turns: readonly ConversationTurn[];
+  /** The words that these were read from name the user's own things (`lib/thisPc.ts`): no command that sends words out takes them. */
+  keepWords?: boolean;
 }
 
 export interface CommandMatch<S> {
@@ -48,6 +50,8 @@ export interface CommandSettings {
   weatherLocation: { mode: 'auto' | 'manual'; city: string };
   /** True when Azure OpenAI is configured and usable. */
   aiConfigured: boolean;
+  /** Set when Guardian's read-only mode is on: a command that goes on in it leaves out what would change something. */
+  readOnly?: true;
 }
 
 export interface RunContext {

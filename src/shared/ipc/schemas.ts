@@ -16,6 +16,7 @@ import {
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
+import { contextInvokeSchemas } from './areas/context.contract';
 import { developerInvokeSchemas } from './areas/developer.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
 import { doctorEventSchemas, doctorInvokeSchemas } from './areas/doctor.contract';
@@ -27,6 +28,7 @@ import { historyEventSchemas, historyInvokeSchemas } from './areas/history.contr
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { liveEventSchemas, liveInvokeSchemas } from './areas/live.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
+import { paletteEventSchemas, paletteInvokeSchemas } from './areas/palette.contract';
 import { pluginsInvokeSchemas } from './areas/plugins.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
@@ -133,10 +135,12 @@ export const invokeSchemas = {
   ...clipboardInvokeSchemas,
   ...workspacesInvokeSchemas,
   ...focusInvokeSchemas,
+  ...paletteInvokeSchemas,
   ...doctorInvokeSchemas,
   ...developerInvokeSchemas,
   ...pluginsInvokeSchemas,
   ...liveInvokeSchemas,
+  ...contextInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -330,6 +334,7 @@ export const eventSchemas = {
   ...historyEventSchemas,
   ...workflowsEventSchemas,
   ...focusEventSchemas,
+  ...paletteEventSchemas,
   ...workspacesEventSchemas,
   ...liveEventSchemas,
   ...doctorEventSchemas,

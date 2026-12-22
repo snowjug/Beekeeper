@@ -87,6 +87,8 @@ import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { summaryAudit } from './hive/tools/files/summaries/auditNotes';
 import { createSummaryModels } from './hive/tools/files/summaries/models';
 import { writingAudit } from './hive/tools/clipboard/writingAudit';
+import { pasteRules } from './hive/tools/clipboard/pasteRules';
+import { transferAudit } from './hive/tools/clipboard/transferAudit';
 import { createDoctor } from './doctor';
 import { registerDoctorHandlers } from './doctor/handlers';
 import { createHistoryStore } from './doctor/historyStore';
@@ -100,6 +102,7 @@ import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
 import { createLearned } from './hive/extras/learned/compose';
 import { createContextKeeper } from './hive/extras/context/compose';
+import { registerContextHandlers } from './hive/extras/context/handlers';
 import { holdQuit, storeAtQuit } from './hive/extras/quit';
 import { kindThrough, withFolderCounting } from './hive/extras/usage/files';
 import { createActiveContext } from './hive/extras/vision/activeContext';
@@ -110,6 +113,7 @@ import { HiveActivity } from './hive/monitor/activity';
 import { HiveMonitor } from './hive/monitor/monitor';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
+import { PLAN_OPTIONS } from './hive/queen/planner';
 import {
   emptyWorkspaces,
   parseWorkspacesFile,
@@ -175,6 +179,7 @@ import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createElectronTrash } from './system/trash.electron';
 import { createLazyWindowPlacer } from './system/windowPlacer';
+import { createLazyPasteTarget } from './system/pasteTarget';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { trackScreenUse } from './screenIndicator';
 import { readTaskbarTheme, TrayController } from './tray';
@@ -192,6 +197,9 @@ import { createElectronTransferPorts } from './workflows/electronFiles';
 import { PHRASE_REFUSED_WORDS, phraseResult } from './workflows/phraseCard';
 import { emptyPhraseFile, PhraseFileSchema, type PhraseFile } from './workflows/phrases';
 import { emptyScheduleFile, ScheduleFileSchema, type ScheduleFile } from './workflows/schedules';
+import { emptyTriggerFile, TriggerFileSchema, type TriggerFile } from './workflows/triggers';
+import { createTriggerPorts } from './system/triggerPorts';
+import { createRecordingPorts } from './system/recordingPorts';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -339,6 +347,8 @@ export function bootstrap(mainDir: string): AppContext {
   // Where focus mode stands and the way to end it, for the tray (the everyday tools set these once they are made, below).
   let focusNow: () => FocusView = () => ({ active: false });
   let endFocus: () => void = () => undefined;
+  // Whether the palette is opening a file, which a stop ends (set once the everyday tools are made, below).
+  let paletteOpening: () => boolean = () => false;
   const assistant = new AssistantController({
     windows,
     logger,
@@ -551,6 +561,18 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => ScheduleFileSchema.parse(raw),
     logger,
   });
+  // And what on the PC they are offered at (LE-08), which the folders and the windows are watched for only while the offers are on.
+  const triggersStore = new JsonStore<TriggerFile>({
+    filePath: join(paths.userData, 'workflow-triggers.json'),
+    defaults: emptyTriggerFile,
+    parse: (raw) => TriggerFileSchema.parse(raw),
+    logger,
+  });
+  const triggerWindows = createLazyWindowProbe({
+    selfPid: process.pid,
+    ownImages: () => [process.execPath],
+  });
+  const triggerPorts = createTriggerPorts(triggerWindows);
   const workflows = createWorkflows({
     dir: join(paths.userData, 'workflows'),
     enabled: () => settings.get().workflows.enabled,
@@ -558,6 +580,29 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     phrases: phrasesStore,
     schedules: schedulesStore,
+    triggers: triggersStore,
+    watch: triggerPorts,
+    // What a recording watches (LE-01, LE-02), which the tray shows while it does.
+    recording: createRecordingPorts({
+      windows: triggerPorts.windows,
+      probe: triggerWindows,
+      system,
+    }),
+    recordingShown: (watching) => tray.setRecording(watching),
+    // The Queen, whom a workflow is handed to when it is to be worked out (LE-04, LE-09), is made further down.
+    planner: {
+      available: () => settings.get().ai.agentEnabled && chat.isAvailable(PLAN_OPTIONS),
+      start: (text) =>
+        queen?.port.start(text) ?? {
+          ok: false,
+          reason: 'busy',
+          message: 'Beekeeper is still starting. Try again in a moment.',
+        },
+    },
+    chooseFolder: createFolderPicker(() => windows.get('settings'), {
+      title: 'Choose the folder to watch',
+      buttonLabel: 'Watch this folder',
+    }),
     offersEnabled: () => settings.get().workflows.offers,
     // A due workflow is what the user set to be told: it is never held back.
     notify: (notice) => {
@@ -734,11 +779,12 @@ export function bootstrap(mainDir: string): AppContext {
         },
       active: () => queen?.port.active() ?? false,
     },
-    // A question that waits for a click, a restart that counts down, an action that runs, the window in which a workflow is confirmed and a change that is being put back (what a run changed, or from Settings >
-    // Guardian) are what a stop ends: "forget that" is their stop too.
+    // A question that waits for a click, a restart that counts down, an action that runs, the window in which a workflow is confirmed, a change that is being put back (what a run changed, or from Settings >
+    // Guardian) and a file that the palette is opening are what a stop ends: "forget that" is their stop too.
     stoppable: () =>
       confirmations.activeCount() > 0 ||
       workflows.stoppable() ||
+      paletteOpening() ||
       rollback.list().some((one) => one.state === 'undoing'),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     conversationChanged: () => void conversationKeeper.sync(),
@@ -872,6 +918,10 @@ export function bootstrap(mainDir: string): AppContext {
       endFocus: () => endFocus(),
       stopScreen: () => {
         stop.trigger('ui');
+      },
+      stopRecording: () => {
+        workflows.stopRecording();
+        openers.openSettings('workflows');
       },
       checkForUpdates: () => {
         void updates.check(true).then((state) => {
@@ -1090,11 +1140,13 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     days: () => settings.get().doctor.historyDays,
     now: Date.now,
+    changed: () => windows.send('settings', 'doctor:memoryChanged', {}),
     logger,
   });
   privateSession.onChange(() => doctorTrends.modeChanged());
   if (!doctorSwitches(settings.get().doctor).history) void doctorTrends.forget();
-  // What is older than it is kept is taken out of the file at the start, every hour and when a private session ends, also while no look is made (Guardian's Never, a lock, sleep).
+  // What is older than it is kept is taken out of the file at the start, every hour (in a private session too) and when a private session ends, also while no look is made
+  // (Guardian's Never, a lock, sleep). A removal that did not finish is tried again with it.
   void doctorTrends.expire();
   setInterval(() => void doctorTrends.expire(), 60 * 60_000).unref();
   privateSession.onChange((on) => {
@@ -1114,10 +1166,17 @@ export function bootstrap(mainDir: string): AppContext {
     drives: createLazyDrivePort(),
     privateNow: () => privateSession.isOn(),
     mayChange: () => !isGuideOnly(settings.get().guardian),
+    notify: ({ title, body }) => {
+      notifier.notify({ title, body, kind: 'essential' });
+    },
     history: doctorHistory,
     trends: doctorTrends,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // A private session that begins makes what the doctor is doing private for good, also when it ends before the doctor is done.
+  privateSession.onChange((on) => {
+    if (on) doctor.service.privateBegan();
+  });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
   registerDoctorHandlers({
     router,
@@ -1126,6 +1185,7 @@ export function bootstrap(mainDir: string): AppContext {
     sample: createLiveSampler(),
     look: (signal) => doctor.service.look(signal),
     history: doctorHistory,
+    trends: doctorTrends,
     logger,
   });
   // The notices of the doctor (DO-17), off until "Tell me when something needs attention" is on: the figures are looked at once a minute, with no helper and no program named, and only the
@@ -1222,6 +1282,7 @@ export function bootstrap(mainDir: string): AppContext {
   });
   stop.register(screenEngineStop(screenEngine, logger));
   registerDriveHandlers({ router, engines, release: () => screenEngine.terminate() });
+  registerContextHandlers(router, conversationKeeper);
   engines.onChange(() => windows.send('settings', 'drive:status', engines.status()));
   // The files of the user, for the tools of the Queen and for the everyday tools alike: one port, so that the same rules bind both.
   // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC (a drive that is mapped to a share
@@ -1270,6 +1331,8 @@ export function bootstrap(mainDir: string): AppContext {
     move: createLazyNoReplaceMove(),
     drives,
   });
+  // Pasting what was copied into another app (Settings > Tools, off until the user turns it on): the windows are the probe's, Ctrl+V is sent with SendInput, and Guardian's rules are asked about the window.
+  const pasteTarget = createLazyPasteTarget();
   const hiveTools = createHiveTools({
     files: filePort,
     settings: () => settings.get(),
@@ -1305,6 +1368,8 @@ export function bootstrap(mainDir: string): AppContext {
       text: createElectronClipboardText(),
       foreground: createClipboardForeground(toolsWindowProbe),
       selfPid: process.pid,
+      // A rule for apps may name a program as Windows shows it.
+      programsOf,
       isPrivate: () => privateSession.isOn(),
       // What the history keeps over a restart, when the user asks for that: sealed, in a folder of the user data, with a key that Windows seals for this user.
       storage: createSealedStorage({
@@ -1364,6 +1429,15 @@ export function bootstrap(mainDir: string): AppContext {
         logger,
       }),
     },
+    // The palette of the bar (Settings > Tools, off until the user turns it on): it offers what the commands, the pages of Settings and the apps of the PC are called, and reads nothing that the other tools do not.
+    palette: {
+      commands: () => allCommands,
+      routes: (text) => assistantService.routesTo(text),
+      apps: system,
+      newId: randomUUID,
+      isPrivate: () => privateSession.isOn(),
+      forget: () => windows.broadcast('palette:forget', null),
+    },
     // Summarizing, rewriting and translating what was copied (Settings > Tools, off until the user turns it on): the same models as a summary of a document, with the same question before the cloud.
     writing: {
       models: createSummaryModels({ chat }),
@@ -1373,9 +1447,37 @@ export function bootstrap(mainDir: string): AppContext {
         logger,
       }),
     },
+    transfer: {
+      windows: {
+        visible: async (signal) => {
+          await pasteTarget.ready();
+          return toolsWindowProbe.visible(signal);
+        },
+        notShown: async (signal, wanted) =>
+          (await toolsWindowProbe.notShown?.(signal, wanted)) ?? null,
+        activate: (window, signal) => toolsWindowProbe.activate(window, signal),
+        foregroundNow: () => toolsWindowProbe.foregroundNow?.() ?? null,
+        classOf: (window) => pasteTarget.classOf(window),
+        blocksInput: (window) => pasteTarget.blocksInput(window),
+      },
+      pasteKeys: (guard) => pasteTarget.pasteKeys(guard),
+      programsOfName: programsOfKnownApp,
+      mayPaste: pasteRules({ guardian: () => settings.get().guardian, programsOf }),
+      audit: transferAudit({
+        append: (record) => guardianCore.audit().append(record),
+        isPrivate: () => privateSession.isOn(),
+        logger,
+      }),
+    },
   });
+  // What the palette looked for and listed is forgotten with the bar, and a stop ends what it is opening.
+  assistant.onVisibility((visible) => {
+    if (!visible) hiveTools.barHidden();
+  });
+  stop.register({ id: STOP_OPERATIONS.palette, cancel: () => hiveTools.stopPalette() });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();
+  paletteOpening = () => hiveTools.paletteOpening();
   const focus = hiveTools.services.focus;
   if (focus !== undefined) {
     focusNow = () => focusView(focus.status());
@@ -1699,6 +1801,7 @@ export function bootstrap(mainDir: string): AppContext {
     const trendsAre = doctorSwitches(next.doctor).history;
     // Turned off, the history is removed; turned on, it begins with nothing.
     if (trendsWere !== trendsAre) void doctorTrends.forget();
+    else if (previous.doctor.historyDays !== next.doctor.historyDays) void doctorTrends.expire();
     if (
       doctorSwitches(previous.doctor).notify !== doctorSwitches(next.doctor).notify ||
       trendsWere !== trendsAre ||

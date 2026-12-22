@@ -27,12 +27,24 @@
  * Every answer is of a closed list (`workflowPage.ts`) and none of them repeats a word that a workflow, a page or a failure wrote. A failure is logged by its kind and answers `unavailable`.
  */
 import { failureForLog } from '@shared/failure';
-import { resolveParams, type ParamValues, type Workflow } from '@shared/hive/workflow';
+import {
+  canonicalJson,
+  parseWorkflow,
+  resolveParams,
+  type ParamValues,
+  type Workflow,
+} from '@shared/hive/workflow';
+import type {
+  WorkflowEdit,
+  WorkflowEditableAnswer,
+  WorkflowEditAnswer,
+} from '@shared/hive/workflowEdit';
 import {
   HISTORY_PAGE_RUNS,
   type HistoryPage,
   type HistoryRunItem,
   type HistoryTrouble,
+  type WorkflowAdaptAnswer,
   type WorkflowChangeAnswer,
   type WorkflowChangeRefusal,
   type WorkflowDraftAnswer,
@@ -44,21 +56,34 @@ import {
   type WorkflowSaveTaskAnswer,
   type WorkflowScheduleAnswer,
   type WorkflowScheduleRefusal,
+  type WorkflowTriggerAnswer,
+  type WorkflowTriggerRefusal,
   type WorkflowUndoAnswer,
   type WorkflowUndoRefusal,
   type WorkflowsView,
 } from '@shared/hive/workflowPage';
-import type { ClearHistoryOutcome, HistoryView } from '@shared/hive/workflowHistory';
+import type { ClearHistoryOutcome, HistoryView, RunRecord } from '@shared/hive/workflowHistory';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
-import { reportOf, type Report } from '@shared/hive/workflowReport';
+import type {
+  WorkflowRecordAnswer,
+  WorkflowRecordStartAnswer,
+} from '@shared/hive/workflowRecording';
+import { reportOf, type Report, type StepReport } from '@shared/hive/workflowReport';
 import { phraseKey, phraseProblem } from '@shared/hive/workflowPhrase';
 import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
 import { describeSchedule, type ScheduleRule } from '@shared/hive/workflowSchedule';
+import {
+  isProgramName,
+  triggerSchema,
+  triggerWords,
+  type Trigger,
+} from '@shared/hive/workflowTrigger';
 import {
   isWorkflowId,
   type ClearOutcome,
   type DeleteOutcome,
   type RepairOutcome,
+  type ReplaceOutcome,
   type SaveOutcome,
   type StartFreshOutcome,
   type WorkflowStoreView,
@@ -68,23 +93,32 @@ import type { Logger } from '@shared/logger';
 import type { z } from 'zod';
 import { collectWorkflow, type RecordedCall, type TaskRecord } from '../hive/workflows/collect';
 import type { ApprovedRun, ReviewedRun } from '../hive/workflows/approvals';
-import type { WorkflowStartResult } from '../hive/queen/manager';
+import type { StartResult, WorkflowStartResult } from '../hive/queen/manager';
 import { isWithinTask } from '../guardian/tree';
 import type { ToolSpec } from '../ai/chat';
 import { describeFailure } from '../ai/errors';
 import {
+  adaptConfirmation,
   destructiveConfirmation,
   draftConfirmation,
+  editConfirmation,
+  recordConfirmation,
+  RECORDING_PERMISSION,
   runConfirmation,
   saveConfirmation,
   type ConfirmPage,
 } from './confirmation';
+import { adaptInstruction } from './adapt';
 import type { ConfirmOwner, Confirmer } from './confirmer';
 import { DRAFT_OPTIONS, draftCalls, type DraftModel } from './draft';
+import { editedWorkflow, editStepsOf } from './edit';
 import { mayBeOffered, type WorkflowOffers } from './offers';
 import type { WorkflowPhrases } from './phrases';
 import type { StoredWorkflow } from './ports';
+import type { WorkflowRecorder } from './recorder';
 import type { WorkflowSchedules } from './schedules';
+import { valuesForReview } from './transfer';
+import type { WorkflowTriggers } from './triggers';
 
 export interface WorkflowServiceDeps {
   store: {
@@ -92,6 +126,7 @@ export interface WorkflowServiceDeps {
     get(id: string): StoredWorkflow | null;
     readonly generation: number;
     save(workflow: Workflow): Promise<SaveOutcome>;
+    replace(id: string, workflow: Workflow, digest: string): Promise<ReplaceOutcome>;
     delete(id: string, revision: number): Promise<DeleteOutcome>;
     clear(revision: number): Promise<ClearOutcome>;
     repair(revision: number): Promise<RepairOutcome>;
@@ -148,10 +183,23 @@ export interface WorkflowServiceDeps {
   /** The times at which workflows are offered (LE-07), and what offers them: told of the times whenever they change. */
   schedules: WorkflowSchedules;
   offers: Pick<WorkflowOffers, 'set' | 'paused'>;
+  /** The triggers at which workflows are offered (LE-08); `armTriggers` hands them to what watches for them whenever they change. */
+  triggers: WorkflowTriggers;
+  armTriggers: () => void;
+  /** The window of Windows in which the user chooses the folder of a trigger (its path, or null when nothing was chosen), and the programs that have a window now. */
+  chooseFolder: () => Promise<string | null>;
+  programs: () => Promise<readonly string[]>;
   /** Whether Beekeeper reads these words as something of its own (a command, a stop, a request to the memory), so that they cannot be the phrase of a workflow. */
   reads: (words: string) => boolean;
   /** Told when a run that a phrase asked for was refused after its window was open, for a reason that the user did not choose. */
   notice: (reason: WorkflowRunRefusal) => void;
+  /** Watches what the user does while a recording is on (LE-01, LE-02). */
+  recorder: Pick<WorkflowRecorder, 'view' | 'start' | 'finish' | 'discard'>;
+  /** The planner that a workflow is handed to (LE-04, LE-09): whether a model that can plan is ready, and the start of a task with these words. */
+  planner: {
+    available: () => boolean;
+    start: (instruction: string) => StartResult;
+  };
   logger: Logger;
 }
 
@@ -180,6 +228,11 @@ const phraseRefused = (reason: WorkflowPhraseRefusal): WorkflowPhraseAnswer => (
 });
 
 const scheduleRefused = (reason: WorkflowScheduleRefusal): WorkflowScheduleAnswer => ({
+  ok: false,
+  reason,
+});
+
+const triggerRefused = (reason: WorkflowTriggerRefusal): WorkflowTriggerAnswer => ({
   ok: false,
   reason,
 });
@@ -217,6 +270,26 @@ type Asked =
       readonly message?: string;
     };
 
+/** A draft of a workflow from words, and how many calls of the model are left out of it, or why there is none. */
+type Drafted =
+  | { readonly ok: true; readonly workflow: Workflow; readonly leftOut: number }
+  | {
+      readonly ok: false;
+      readonly reason: 'no-model' | 'model' | 'changed' | 'stopped' | 'nothing' | 'unavailable';
+      readonly message?: string;
+    };
+
+/** The name of a workflow that was recorded, until the user gives it another: when it began, on the clock of the PC. */
+function recordedName(since: number): string {
+  const when = new Date(since).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `Recorded on ${when}`;
+}
+
 const undoRefused = (reason: WorkflowUndoRefusal): WorkflowUndoAnswer => ({ ok: false, reason });
 
 /** How many workflows' last runs are remembered: as many as the workflows that may be kept. */
@@ -230,6 +303,39 @@ function stampOf(history: HistoryView): string {
   return `${history.state}|${history.dropped}|${history.runs.length}|${history.runs[0]?.id ?? ''}`;
 }
 
+/** How many of its newest runs, as it stands now, a workflow is looked at in for a step that keeps not working. */
+const RECENT_RUNS = 5;
+
+/** In how many of them a step must not have worked to be pointed out. */
+const FAILING_RUNS = 2;
+
+const notWorkingOf = ({ results }: StepReport): number =>
+  results.refused + results.denied + results.failed;
+
+/**
+ * The step of a workflow that did not work in two or more of its newest runs as it stands now (LE-16), the one that did so in the most of them, or nothing. Runs of the workflow as it was before a change
+ * are not counted, so that what was mended is not held against it.
+ */
+function failingStep(
+  runs: readonly RunRecord[],
+  id: string,
+  digest: string,
+): { step: number; notWorking: number; runs: number } | null {
+  const recent = runs
+    .filter((run) => run.workflowId === id && run.digest === digest)
+    .slice(0, RECENT_RUNS);
+  let worst: { step: number; notWorking: number; runs: number } | null = null;
+  for (const report of reportOf(recent).workflows) {
+    for (const [at, step] of report.steps.entries()) {
+      const notWorking = notWorkingOf(step);
+      if (notWorking >= FAILING_RUNS && notWorking > (worst?.notWorking ?? 0)) {
+        worst = { step: at + 1, notWorking, runs: report.runs };
+      }
+    }
+  }
+  return worst;
+}
+
 /** The step that did not work most often, for each workflow that is in the list and has one (a step is `refused`, `denied` or `failed`), the one that did so in the most runs first. */
 function troubleOf(report: Report, names: ReadonlyMap<string, string>): HistoryTrouble[] {
   const found: HistoryTrouble[] = [];
@@ -238,7 +344,7 @@ function troubleOf(report: Report, names: ReadonlyMap<string, string>): HistoryT
     if (name === undefined) continue;
     let worst: { step: number; notWorking: number } | null = null;
     for (const [at, step] of workflow.steps.entries()) {
-      const notWorking = step.results.refused + step.results.denied + step.results.failed;
+      const notWorking = notWorkingOf(step);
       if (notWorking > (worst?.notWorking ?? 0)) worst = { step: at + 1, notWorking };
     }
     if (worst !== null) {
@@ -277,6 +383,8 @@ export class WorkflowService {
   private stops = 0;
   /** The request to a model for a draft that is under way: a stop and a change of the mode end it, and a second one is not made beside it. */
   private drafting: AbortController | null = null;
+  /** The window in which the folder of a trigger is chosen is open: one at a time. */
+  private choosingFolder = false;
 
   constructor(private readonly deps: WorkflowServiceDeps) {}
 
@@ -300,17 +408,24 @@ export class WorkflowService {
   /** Where the workflows stand and what is kept, for the page: summaries and the parameters of each, never a step; and the history of the runs, with the name that each workflow has now. */
   view(): WorkflowsView {
     const base = this.deps.store.view();
+    const history = this.deps.history.view();
     const workflows: WorkflowItem[] = base.workflows.map((summary) => {
       const taskId = this.lastRuns.get(summary.id);
       const phrase = this.deps.phrases.of(summary.id);
       const rule = this.deps.schedules.of(summary.id);
+      const trigger = this.deps.triggers.of(summary.id);
       const workflow = this.deps.store.get(summary.id)?.workflow;
+      const failing = failingStep(history.runs, summary.id, summary.digest);
       return {
         ...summary,
         params: workflow?.params ?? [],
         undoable: taskId === undefined ? 0 : this.undoable(taskId),
         ...(phrase === null ? {} : { phrase }),
         ...(rule === null ? {} : { schedule: { rule, words: ruleWords(summary.id, rule) } }),
+        ...(trigger === null
+          ? {}
+          : { trigger: { kind: trigger.kind, words: triggerWords(trigger) } }),
+        ...(failing === null ? {} : { failing }),
         schedulable: workflow !== undefined && mayBeOffered(workflow),
       };
     });
@@ -318,10 +433,11 @@ export class WorkflowService {
     return {
       ...base,
       workflows,
-      history: this.historyPage(names),
+      history: this.historyPage(history, names),
       confirming: this.deps.confirmer.busy,
       drafting: this.drafting !== null,
       offersPaused: this.deps.offers.paused(),
+      recording: this.deps.recorder.view(),
     };
   }
 
@@ -329,8 +445,7 @@ export class WorkflowService {
    * What the page is told of the history: the newest runs (`HISTORY_PAGE_RUNS`), each with the name that its workflow has now or none (the workflow is not in the list), and for each workflow of the
    * list the step that did not work most often. A record holds no text, so there is none here but the names of the workflows, which are the user's own and are shown as data.
    */
-  private historyPage(names: ReadonlyMap<string, string>): HistoryPage {
-    const history = this.deps.history.view();
+  private historyPage(history: HistoryView, names: ReadonlyMap<string, string>): HistoryPage {
     const runs = history.runs.slice(0, HISTORY_PAGE_RUNS).map((run): HistoryRunItem => ({
       id: run.id,
       name: names.get(run.workflowId) ?? null,
@@ -459,6 +574,68 @@ export class WorkflowService {
   }
 
   /**
+   * Gives the workflow `id` a trigger (LE-08), or takes its trigger away (`null`), under the rules of a time: nothing is asked in a window, for a trigger runs nothing, it only offers. It is refused for a
+   * workflow that may not be offered, when as many have one as may, and in a private session. It is said to be done only when it is on the disk.
+   */
+  async setTrigger(id: string, trigger: Trigger | null): Promise<WorkflowTriggerAnswer> {
+    try {
+      const refusal = this.triggerRefusal(id, trigger !== null);
+      if (refusal !== null) return triggerRefused(refusal);
+      const kept = (one: string): boolean => this.deps.store.get(one) !== null;
+      const written = await (trigger === null
+        ? this.deps.triggers.remove(id)
+        : this.deps.triggers.set(id, trigger, kept));
+      this.deps.armTriggers();
+      this.deps.changed();
+      return written ? { ok: true } : triggerRefused('unsaved');
+    } catch (error) {
+      this.deps.logger.error('The trigger of a workflow could not be kept', failureForLog(error));
+      return triggerRefused('unavailable');
+    }
+  }
+
+  /** Lets the user choose a folder in a window of Windows, and gives the workflow `id` the trigger of a new file in it. The page never names a folder. One such window at a time: a second is answered that nothing was chosen. */
+  async chooseTriggerFolder(id: string): Promise<WorkflowTriggerAnswer> {
+    if (this.choosingFolder) return triggerRefused('declined');
+    this.choosingFolder = true;
+    try {
+      // Looked at before the window is opened, so that a folder is not chosen for nothing; and again by `setTrigger`.
+      const refusal = this.triggerRefusal(id, true);
+      if (refusal !== null) return triggerRefused(refusal);
+      const folder = await this.deps.chooseFolder();
+      if (folder === null) return triggerRefused('declined');
+      const read = triggerSchema.safeParse({ kind: 'folder', folder });
+      if (!read.success) return triggerRefused('unavailable');
+      return await this.setTrigger(id, read.data);
+    } catch (error) {
+      this.deps.logger.error('A folder could not be chosen for a workflow', failureForLog(error));
+      return triggerRefused('unavailable');
+    } finally {
+      this.choosingFolder = false;
+    }
+  }
+
+  /** The names of the programs that have a window now, for the page to choose from. */
+  async programs(): Promise<readonly string[]> {
+    try {
+      return (await this.deps.programs()).filter(isProgramName);
+    } catch (error) {
+      this.deps.logger.warn('The programs could not be listed', failureForLog(error));
+      return [];
+    }
+  }
+
+  private triggerRefusal(id: string, giving: boolean): WorkflowTriggerRefusal | null {
+    if (this.deps.isPrivate()) return 'private';
+    const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+    if (record === null) return 'missing';
+    if (!giving) return null;
+    if (!mayBeOffered(record.workflow)) return 'not-schedulable';
+    const kept = (one: string): boolean => this.deps.store.get(one) !== null;
+    return this.deps.triggers.hasRoom(id, kept) ? null : 'too-many';
+  }
+
+  /**
    * Gives the workflow `id` the phrase (a custom voice command, LE-06), or takes its phrase away (`null`). A phrase is kept apart from the workflow, and nothing is asked in a window: giving one runs nothing. It is
    * refused when Beekeeper reads the words as something of its own, when another workflow has them, and in a private session, which writes nothing. It is said to be done only when it is on the disk.
    */
@@ -491,20 +668,26 @@ export class WorkflowService {
   }
 
   /**
-   * The phrases and the times of workflows that were deleted are taken away with them; says whether the phrases, which are the user's words, are gone. What cannot be taken away is left: it matches nothing and
-   * offers nothing, for the workflow is not there, and the phrases are taken away again once the file can be written (`compose`).
+   * The phrases, the times and the triggers of workflows that were deleted are taken away with them; says whether the phrases, which are the user's words, are gone. What cannot be taken away is left: it
+   * matches nothing and offers nothing, for the workflow is not there, and the phrases are taken away again once the file can be written (`compose`).
    */
   private async forget(
     phrases: () => Promise<boolean>,
     times: () => Promise<boolean>,
+    triggers: () => Promise<boolean>,
   ): Promise<boolean> {
     const gone = await this.attempt(phrases, 'phrase');
     await this.attempt(times, 'time');
+    await this.attempt(triggers, 'trigger');
     this.deps.offers.set(this.deps.schedules.all());
+    this.deps.armTriggers();
     return gone;
   }
 
-  private async attempt(remove: () => Promise<boolean>, what: 'phrase' | 'time'): Promise<boolean> {
+  private async attempt(
+    remove: () => Promise<boolean>,
+    what: 'phrase' | 'time' | 'trigger',
+  ): Promise<boolean> {
     try {
       return await remove();
     } catch (error) {
@@ -609,36 +792,147 @@ export class WorkflowService {
       if (!this.deps.enabled()) return { ok: false, reason: 'off' };
       if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
       if (this.deps.confirmer.busy || this.drafting !== null) return { ok: false, reason: 'busy' };
-      const tools = this.deps.draftTools();
-      if (tools.length === 0 || !this.deps.model.isAvailable(DRAFT_OPTIONS)) {
-        return { ok: false, reason: 'no-model' };
-      }
-      const stops = this.stops;
-      const asked = await this.askModel(description, tools);
-      if (!asked.ok) return asked;
-      // Looked at again before a window is opened, whoever told of a change of the mode, and a stop that came once the model had answered.
-      if (!this.allowed()) return { ok: false, reason: 'changed' };
-      if (this.stops !== stops) return { ok: false, reason: 'stopped' };
-      // A workflow holds the tools that were offered and no other: a call of another one, which a model may make up, is left out.
-      const offered = new Set(tools.map((tool) => tool.name));
-      const calls = asked.calls.filter((call) => offered.has(call.tool));
-      const collected = collectWorkflow(
-        { instruction: description, memoriesGiven: false, words: [], calls },
-        { schemaOf: this.deps.schemaOf, describe: this.deps.describe },
-        'drafted',
-      );
-      if (!collected.ok) {
-        return { ok: false, reason: collected.reason === 'nothing' ? 'nothing' : 'unavailable' };
-      }
-      const { workflow, skipped } = collected;
+      const drafted = await this.draftFrom(description);
+      if (!drafted.ok) return drafted;
+      const { workflow, leftOut } = drafted;
       const review = reviewWorkflow(workflow, {}, this.deps.describe);
-      const leftOut = skipped.length + asked.over + (asked.calls.length - calls.length);
       const confirmation = draftConfirmation(review, description, leftOut);
       if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
       return await this.askToKeep(workflow, confirmation.pages, 'settings', () => true);
     } catch (error) {
       this.deps.logger.error('A workflow could not be drafted', failureForLog(error));
       return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /**
+   * The workflow that a model drafts from words of the user, and how many of its calls are left out of it, or why there is none. It is read as a task is, with the words as what the user said, and only the
+   * tools that were offered count. A stop or a change of the mode that came meanwhile makes it nothing.
+   */
+  private async draftFrom(description: string): Promise<Drafted> {
+    const tools = this.deps.draftTools();
+    if (tools.length === 0 || !this.deps.model.isAvailable(DRAFT_OPTIONS)) {
+      return { ok: false, reason: 'no-model' };
+    }
+    const stops = this.stops;
+    const asked = await this.askModel(description, tools);
+    if (!asked.ok) return asked;
+    // Looked at again before a window is opened, whoever told of a change of the mode, and a stop that came once the model had answered.
+    if (!this.allowed()) return { ok: false, reason: 'changed' };
+    if (this.stops !== stops) return { ok: false, reason: 'stopped' };
+    // A workflow holds the tools that were offered and no other: a call of another one, which a model may make up, is left out.
+    const offered = new Set(tools.map((tool) => tool.name));
+    const calls = asked.calls.filter((call) => offered.has(call.tool));
+    const collected = collectWorkflow(
+      { instruction: description, memoriesGiven: false, words: [], calls },
+      { schemaOf: this.deps.schemaOf, describe: this.deps.describe },
+      'drafted',
+    );
+    if (!collected.ok) {
+      return { ok: false, reason: collected.reason === 'nothing' ? 'nothing' : 'unavailable' };
+    }
+    const { workflow, skipped } = collected;
+    const leftOut = skipped.length + asked.over + (asked.calls.length - calls.length);
+    return { ok: true, workflow, leftOut };
+  }
+
+  /** The steps of the workflow `id` as the page edits them (LE-11): each as its tool says it, with its values. Nothing is changed. */
+  editable(id: string): WorkflowEditableAnswer {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+      if (record === null) return { ok: false, reason: 'missing' };
+      const { workflow } = record;
+      return {
+        ok: true,
+        workflow: {
+          digest: record.digest,
+          name: workflow.name,
+          description: workflow.description,
+          steps: editStepsOf(workflow, this.deps),
+          canAdd: this.deps.draftTools().length > 0 && this.deps.model.isAvailable(DRAFT_OPTIONS),
+        },
+      };
+    } catch (error) {
+      this.deps.logger.error('A workflow could not be told to be edited', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /**
+   * Keeps an edit of a workflow (LE-11) in its place, when the user confirms every step of it in a native window: the workflow is rebuilt from the one that is kept and what the edit may change, with the
+   * steps that a model drafts from the words for new ones after the others. An edit of an older list is not kept; one that changes nothing asks nothing.
+   */
+  async edit(edit: WorkflowEdit): Promise<WorkflowEditAnswer> {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      if (this.deps.confirmer.busy || this.drafting !== null) return { ok: false, reason: 'busy' };
+      const record = isWorkflowId(edit.id) ? this.deps.store.get(edit.id) : null;
+      if (record === null) return { ok: false, reason: 'missing' };
+      const words = edit.add?.trim() ?? '';
+      let added: Workflow['steps'] = [];
+      let leftOut = 0;
+      if (words !== '') {
+        const drafted = await this.draftFrom(words);
+        if (!drafted.ok) return drafted;
+        added = drafted.workflow.steps;
+        leftOut = drafted.leftOut;
+      }
+      // Looked at here, after the model was waited for: an edit of a workflow that is not the one that the page saw is not kept.
+      if (this.deps.store.get(edit.id)?.digest !== edit.digest) {
+        return { ok: false, reason: 'changed' };
+      }
+      const edited = editedWorkflow(record.workflow, edit, this.deps, added);
+      const read = edited === null ? null : parseWorkflow(edited);
+      if (read === null || !read.ok) return { ok: false, reason: 'invalid' };
+      const { workflow } = read;
+      if (canonicalJson(workflow) === canonicalJson(record.workflow)) {
+        return { ok: true, kept: 'unchanged' };
+      }
+      const resolved = resolveParams(workflow, valuesForReview(workflow.params));
+      if (!resolved.ok) return { ok: false, reason: 'invalid' };
+      const confirmation = editConfirmation(
+        reviewWorkflow(workflow, resolved.values, this.deps.describe),
+        words === '' ? null : words,
+        leftOut,
+        workflow.params.some((param) => param.default === undefined),
+      );
+      if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
+      return await this.askToReplace(edit, workflow, confirmation.pages);
+    } catch (error) {
+      this.deps.logger.error('A workflow could not be edited', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  private async askToReplace(
+    edit: WorkflowEdit,
+    workflow: Workflow,
+    pages: readonly ConfirmPage[],
+  ): Promise<WorkflowEditAnswer> {
+    const stops = this.stops;
+    const answer = await this.deps.confirmer.ask(pages, 'settings');
+    if (answer === 'busy') return { ok: false, reason: 'busy' };
+    const same = this.allowed() && this.deps.store.get(edit.id)?.digest === edit.digest;
+    if (answer === 'no') return { ok: false, reason: same ? 'declined' : 'changed' };
+    if (!same) return { ok: false, reason: 'changed' };
+    if (this.stops !== stops) return { ok: false, reason: 'declined' };
+
+    const { outcome } = await this.deps.store.replace(edit.id, workflow, edit.digest);
+    if (outcome === 'failed' && this.stops !== stops) return { ok: false, reason: 'declined' };
+    switch (outcome) {
+      case 'saved':
+        // What the workflow may be offered for can have changed with its steps.
+        this.deps.offers.set(this.deps.schedules.all());
+        this.deps.armTriggers();
+        this.deps.changed();
+        return { ok: true, kept: 'saved' };
+      case 'unchanged':
+        return { ok: true, kept: 'unchanged' };
+      default:
+        return { ok: false, reason: outcome };
     }
   }
 
@@ -737,6 +1031,7 @@ export class WorkflowService {
         const gone = await this.forget(
           () => this.deps.phrases.remove(id),
           () => this.deps.schedules.remove(id),
+          () => this.deps.triggers.remove(id),
         );
         return gone ? answer : refused('phrase-kept');
       },
@@ -762,6 +1057,7 @@ export class WorkflowService {
         const gone = await this.forget(
           () => this.deps.phrases.clear(),
           () => this.deps.schedules.clear(),
+          () => this.deps.triggers.clear(),
         );
         return gone ? answer : refused('phrase-kept');
       },
@@ -982,9 +1278,129 @@ export class WorkflowService {
     this.deps.confirmer.abort();
     this.deps.approvals.withdraw();
     if (this.deps.isPrivate()) this.undoing?.abort();
-    if (!this.allowed()) this.deps.manager.cancelWorkflow();
+    if (!this.allowed()) {
+      this.deps.manager.cancelWorkflow();
+      this.deps.recorder.discard();
+    }
     this.deps.manager.captureChanged();
     this.deps.store.modeChanged();
+  }
+
+  /**
+   * Hands the workflow `id` to Beekeeper to work out (LE-04, LE-09), when the user confirms the words of the task in a native window: the planner carries it out and finds another way where something has
+   * changed, under Guardian as any task.
+   */
+  async adapt(id: string): Promise<WorkflowAdaptAnswer> {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      if (this.deps.confirmer.busy || this.deps.manager.current() !== null || this.puttingBack()) {
+        return { ok: false, reason: 'busy' };
+      }
+      const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+      if (record === null) return { ok: false, reason: 'missing' };
+      if (!mayBeOffered(record.workflow)) return { ok: false, reason: 'not-eligible' };
+      if (!this.deps.planner.available()) return { ok: false, reason: 'no-model' };
+      const adapted = adaptInstruction(record.workflow, this.deps.describe);
+      if (!adapted.ok) return adapted;
+      const confirmation = adaptConfirmation(adapted.instruction);
+      if (!confirmation.ok) return { ok: false, reason: 'too-long' };
+      const generation = this.deps.store.generation;
+      const stops = this.stops;
+      const answer = await this.deps.confirmer.ask(confirmation.pages, 'settings');
+      if (answer === 'busy') return { ok: false, reason: 'busy' };
+      const same =
+        this.allowed() &&
+        this.deps.store.generation === generation &&
+        this.deps.store.get(id)?.digest === record.digest;
+      if (answer === 'no') return { ok: false, reason: same ? 'declined' : 'changed' };
+      if (!same) return { ok: false, reason: 'changed' };
+      if (this.stops !== stops) return { ok: false, reason: 'declined' };
+      const started = this.deps.planner.start(adapted.instruction);
+      if (!started.ok) {
+        return { ok: false, reason: started.reason === 'busy' ? 'busy' : 'unavailable' };
+      }
+      this.deps.reveal?.();
+      return { ok: true, taskId: started.view.id };
+    } catch (error) {
+      this.deps.logger.error('A workflow could not be handed over', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /**
+   * Begins to watch what the user does (LE-01, LE-02), once they have said yes to it in a native window: nothing is noted before that. A recording that waits is replaced.
+   */
+  async record(): Promise<WorkflowRecordStartAnswer> {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      if (this.deps.confirmer.busy || this.deps.recorder.view()?.state === 'recording') {
+        return { ok: false, reason: 'busy' };
+      }
+      const stops = this.stops;
+      const answer = await this.deps.confirmer.ask([RECORDING_PERMISSION], 'settings');
+      if (answer === 'busy') return { ok: false, reason: 'busy' };
+      if (answer === 'no' || !this.allowed() || this.stops !== stops) {
+        return { ok: false, reason: 'declined' };
+      }
+      if (!(await this.deps.recorder.start())) return { ok: false, reason: 'unavailable' };
+      // The mode may have turned, or a stop come, while the windows were read.
+      if (!this.allowed() || this.stops !== stops) {
+        this.deps.recorder.discard();
+        return { ok: false, reason: 'declined' };
+      }
+      return { ok: true };
+    } catch (error) {
+      this.deps.logger.error('A recording could not begin', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /**
+   * Ends the watching and keeps what was done as a workflow when the user confirms every step in a native window. The recording waits until it is kept or thrown away, so that it can be looked at again.
+   */
+  async reviewRecording(): Promise<WorkflowRecordAnswer> {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      if (this.deps.confirmer.busy) return { ok: false, reason: 'busy' };
+      const recorded = await this.deps.recorder.finish();
+      if (recorded === null) return { ok: false, reason: 'not-recording' };
+      const { since, calls } = recorded;
+      const collected = collectWorkflow(
+        { instruction: recordedName(since), memoriesGiven: false, words: [], calls },
+        { schemaOf: this.deps.schemaOf, describe: this.deps.describe },
+        'recorded',
+      );
+      if (!collected.ok) {
+        // Nothing in it can be a step, however often it is looked at: it is not kept to be reviewed again.
+        if (collected.reason === 'nothing' && this.deps.recorder.view()?.since === since) {
+          this.deps.recorder.discard();
+        }
+        return { ok: false, reason: collected.reason === 'nothing' ? 'nothing' : 'unavailable' };
+      }
+      // Nothing of it was chosen by a model: the user did it.
+      const workflow: Workflow = {
+        ...collected.workflow,
+        steps: collected.workflow.steps.map((step) => ({ ...step, derived: [] })),
+      };
+      const review = reviewWorkflow(workflow, {}, this.deps.describe);
+      const confirmation = recordConfirmation(review, collected.skipped.length);
+      if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
+      const still = (): boolean => this.deps.recorder.view()?.since === since;
+      const kept = await this.askToKeep(workflow, confirmation.pages, 'settings', still);
+      if (kept.ok && still()) this.deps.recorder.discard();
+      return kept;
+    } catch (error) {
+      this.deps.logger.error('A recording could not be kept', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /** Throws away what is watched or waits. */
+  discardRecording(): void {
+    this.deps.recorder.discard();
   }
 
   /** Whether what was changed is being put back now, of a run or of a single change (the register says), which a stop ends. */

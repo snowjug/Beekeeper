@@ -2,7 +2,7 @@
  * What the doctor remembers (DO-16): written when a task ends and not before, said when a kind of problem comes back on another day, and nothing of a private task or session,
  * of a switch that is off, or of what was forgotten meanwhile.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { localDay } from '@shared/hive/doctor/history';
 import { createHistoryStore } from '@main/doctor/historyStore';
 import type { CloseOutcome } from '@main/hive/doctor/ports';
@@ -175,6 +175,45 @@ describe('what the doctor remembers', () => {
     w.s.clock.advance(DAY);
     expect(await run(false)).toContain('An earlier check on another day');
     expect(await run(true)).not.toContain('An earlier check');
+  });
+
+  // Security gate 2026-12-22: the Queen's task stays public when a private session opens and closes while the doctor is at work, so the doctor itself keeps the request private from then on.
+  it('keeps and saves nothing of a request during which a private session came and went while a program was closing', async () => {
+    const w = world();
+    const save = vi.fn(() => Promise.resolve<string | null>('report.md'));
+    const made = createDoctorTools({
+      service: w.s.service,
+      enabled: () => true,
+      privateNow: () => w.state.private,
+      reports: { folder: () => 'C:\\Users\\ana\\Documents\\Beekeeper\\Reports', save },
+    });
+    const built = queenWorld({
+      turns: [
+        asks('check_pc', {}),
+        asks('apply_fix', { fix: 'f1' }),
+        asks('save_report', {}),
+        says('Done.'),
+      ],
+      families: [made],
+    });
+    w.s.world.closeBehaviour = (request) => {
+      // As the app tells the doctor of a session that begins.
+      w.state.private = true;
+      w.s.service.privateBegan();
+      w.state.private = false;
+      w.s.world.world = {
+        ...w.s.world.world,
+        programs: w.s.world.world.programs.filter((one) => one.name !== request.name),
+      };
+      return Promise.resolve<CloseOutcome>({ status: 'closed' });
+    };
+    const view = await built.say('my pc is slow, check it, fix it and save a report');
+    await w.end(view.id);
+
+    expect(w.s.world.closes).toHaveLength(1);
+    expect(save).not.toHaveBeenCalled();
+    expect(w.seen()).toEqual([]);
+    expect(w.store.view().value.helped).toEqual([]);
   });
 
   // c-adv 100525 F8: a task that waits over midnight.

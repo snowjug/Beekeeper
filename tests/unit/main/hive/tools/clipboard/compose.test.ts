@@ -5,7 +5,7 @@ import { createHiveTools } from '@main/hive/tools/compose';
 import type { FileSearchPort } from '@main/hive/tools/ports';
 import { kindOfCommand } from '@main/hive/tools/effects';
 import { createFakeServices, parseContext, runContext } from '../../../commands/helpers';
-import { FakeClipboard, FakeEvery, notepad, SELF_PID } from './support';
+import { chrome, FakeClipboard, FakeEvery, notepad, SELF_PID } from './support';
 
 const engine = createCommandEngine({ modules: allCommands });
 
@@ -24,6 +24,7 @@ function composed() {
       text: clipboard,
       foreground: () => Promise.resolve(notepad),
       selfPid: SELF_PID,
+      programsOf: (app) => (app === 'Google Chrome' ? ['chrome'] : []),
       isPrivate: () => flags.private,
       every: timer.every,
       newId: () => {
@@ -113,6 +114,20 @@ describe('the clipboard history, as the app composes it', () => {
     world.clipboard.copy('from the same program, now allowed', notepad);
     await world.tools.services.clipboard?.poll();
     expect(await say(world, 'show my clipboard history')).toBe('Your clipboard history');
+  });
+
+  it('holds a rule that names an app as Windows shows it: "Google Chrome" keeps what chrome.exe copied out', async () => {
+    const world = composed();
+    world.set(
+      SettingsSchema.parse({
+        tools: { clipboardHistory: true },
+        guardian: { appRules: [{ app: 'Google Chrome', access: 'never' }] },
+      }),
+    );
+    await world.tools.services.clipboard?.poll();
+    world.clipboard.copy('copied in the browser', chrome);
+    await world.tools.services.clipboard?.poll();
+    expect(await say(world, 'show my clipboard history')).toBe('Nothing has been copied yet');
   });
 
   it('is told by Read-only mode: a copy is not put back on the clipboard while it is on', async () => {

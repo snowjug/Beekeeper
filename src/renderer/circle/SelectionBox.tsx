@@ -8,7 +8,7 @@ import {
 import { useReduceMotion } from '@renderer/motion/useMotionPrefs';
 import { spring } from '@renderer/motion/tokens';
 import { useController } from './context';
-import { dragRect, nudgeRect, type HandleEdge } from './gestures';
+import { dragRect, nudgeRect, TAP_MAX_MOVE_PX, type HandleEdge } from './gestures';
 import { useCircleStore } from './store';
 
 const KEYBOARD_STEP = 8;
@@ -59,14 +59,14 @@ export function SelectionBox() {
     const origin = { x: event.clientX, y: event.clientY, rect: selection };
     const bounds = { width: window.innerWidth, height: window.innerHeight };
     let latest = selection;
+    // A pointer trembles on a click: the selection is dragged only past the reach of a tap.
+    let dragging = false;
     const onMove = (move: PointerEvent): void => {
-      latest = dragRect(
-        edge,
-        origin.rect,
-        move.clientX - origin.x,
-        move.clientY - origin.y,
-        bounds,
-      );
+      const dx = move.clientX - origin.x;
+      const dy = move.clientY - origin.y;
+      dragging ||= Math.hypot(dx, dy) > TAP_MAX_MOVE_PX;
+      if (!dragging) return;
+      latest = dragRect(edge, origin.rect, dx, dy, bounds);
       controller.adjustSelection(latest, false);
     };
     const onEnd = (): void => {

@@ -8,6 +8,9 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Meetings and the routine of a day (TO-17).** With **Meetings and daily routines** on (Settings > Tools, off until you turn it on), `start a meeting`, `meeting note ...` and `action item ...` keep a meeting's notes as ordinary
+  notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each of the first five action items, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
+  `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes, never run on Windows.
 - **The Developer Bee's folder can be changed, with your confirmation (AG-07).** With **Let tasks change files of that folder** (Settings > AI, off) the Queen may replace whole lines of a file or make a new one,
   each time after a window of Windows showed every line that is taken out or put in. Never a file of secrets, a link or a file with two names; never over a file that changed meanwhile. Never run on Windows.
 - **A Vision Bee that looks at your screen (AG-04).** With **Let bees help** and **Let tasks use the screen** on, and a model that can be shown pictures, the Queen can hand it a question such as
@@ -42,6 +45,9 @@ All notable changes to Beekeeper are documented here. The format follows
   read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
   internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
   Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+- **Command palette (TO-01, off by default).** Settings > Tools, **Suggest matches as you type**: while you type in the bar, commands, pages of Settings, your apps and your workspaces (and, with **Also suggest file
+  names**, your files) are listed over the field. The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent. Unit-tested against fakes, with
+  an end-to-end test; never run on Windows.
 - **Search everything (TO-19, off by default).** "search everything for budget", "find the lease everywhere": one search of the places you switch on in Settings > Tools > Search everything (file names, notes,
   reminders and timers, what you asked before, apps, workspaces), with a button that searches the clipboard history. "open 2" opens a file of the list. Nothing is indexed or kept, nothing leaves the PC, the card is not
   copied by "copy that", and tasks cannot use it. Unit-tested against fakes; never run on Windows.
@@ -55,6 +61,10 @@ All notable changes to Beekeeper are documented here. The format follows
   manager made or one that looks like a password, a key or a card number. A model on this PC answers; a model in the cloud is given the text only with **Let a cloud model read what you ask about** on, "Keep
   questions on this PC" off and your yes to a question that shows how the text begins. The answer is shown as plain text, and your clipboard changes only when you press Copy or say "copy that". Tasks cannot use
   it. Unit-tested against fakes; not yet seen on Windows.
+- **Pasting what you copied into another app (TO-18, off by default).** Settings > Tools, **Paste into other apps**: "paste what I copied into Notepad", "put my clipboard into Word", "send clipboard item 2 to
+  Chrome". The app is found by its program; you see which window gets what and how it begins, and Ctrl+V is pressed there only after your yes. Never into a terminal, a remote desktop, File Explorer, Start or a
+  password manager, and never into a program that runs as administrator. Your clipboard is not rewritten; an item of the history is left on it. Tasks cannot use it. Unit-tested against fakes; not yet seen on
+  Windows.
 - **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
   duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
   the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for
@@ -74,10 +84,23 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A workflow from your words (Settings > Workflows, LE-05).** Write what a new workflow should do, such as `open Notepad, then set the volume to 20`, and press **Draft it…**: a model turns it into steps, which you
   see, with what you wrote, in a window of Windows, with the values that it chose marked, and they are kept only if you say yes there. Nothing is run while it is drafted, and Esc or **Stop** ends the request. The
   model is sent your words and the tools that a workflow can use, and nothing else of yours. Unit-tested with a fake model, never run with a real one or on Windows: see LE-05 in `docs/WINDOWS-VERIFICATION.md`.
-- **Offer a workflow at its time (Settings > Workflows, LE-07).** Turn **Offer workflows at their times** on and give a workflow a time on its row, every day or on some days: at that time a notification says that it is
+- **Offer a workflow at its time (Settings > Workflows, LE-07).** Turn **Offer workflows when they are due** on and give a workflow a time on its row, every day or on some days: at that time a notification says that it is
   due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself. A notice that is clicked an hour late, after you said or pressed stop, or after its time was changed or taken
   away, says that it has passed; an emergency stop holds the offers back, after a restart as well, until you turn the switch off and on again. A workflow with a value that was not in your words, one that needs a value
   from you, or one that came from a file is not offered. Unit-tested with a fake clock, never run on Windows: see LE-07 in `docs/WINDOWS-VERIFICATION.md`.
+- **Let Beekeeper work a workflow out (Settings > Workflows, LE-04, LE-09).** **Work it out…** on a workflow's row hands what it is for and its steps to the agent as a task, which finds another way where
+  something has changed instead of repeating the steps; a window of Windows shows the whole task first, and Guardian asks as for any task. It needs the agent on and a model that can plan. Unit-tested with a fake
+  planner, never run on Windows: see LE-04 in `docs/WINDOWS-VERIFICATION.md`.
+- **Show Beekeeper what to do (Settings > Workflows, LE-01, LE-02).** **Record what you do…** asks in a window of Windows what it may note, then watches which programs you open and how you change the volume, the
+  brightness and dark mode until **Stop and review…** (10 minutes at most); the tray icon shows that it records. The steps that it noticed are shown in a window of Windows, and are kept as a workflow only if you
+  say yes there. It records no key, click, screen, file or title of a window. Unit-tested with fake windows and settings, never run on Windows: see LE-02 in `docs/WINDOWS-VERIFICATION.md`.
+- **Edit a workflow (Settings > Workflows, LE-11).** **Edit steps…** on a workflow's row shows its name, what it is for and its steps, which you can move, remove and give other values (an app, a level, a
+  text), and a field for new steps in your words, which a model drafts as for a new workflow. **Save changes…** opens a window of Windows that shows every step as it will be, and only your yes there changes it.
+  Unit-tested with fake windows and a fake model, never run on Windows: see LE-11 in `docs/WINDOWS-VERIFICATION.md`.
+- **Offer a workflow when something happens (Settings > Workflows, LE-08).** On a workflow's row press **Offer it when something happens…** and choose a new file in a folder, which you name in a window of
+  Windows, or a program that opens a window, chosen from those that have one now. With **Offer workflows when they are due** on, a notice then says that it is offered, and a click on it opens the window of its
+  steps, which is what runs it. Nothing runs by itself, nothing that happened (a file's name, a window's title) is given to the workflow, and a workflow is offered at most once in ten minutes for its trigger.
+  Unit-tested with fake windows and notices and the watch of a real folder, never run on Windows: see LE-08 in `docs/WINDOWS-VERIFICATION.md`.
 - **A step that did not work is tried once more when that cannot do anything twice (LE-10).** In a run of a workflow, a step that sets the volume, the brightness or dark or light mode to a value, opens a page of Windows
   Settings or only looks something up is tried again after two seconds, and the answer says which steps worked on the second try. Anything else (an app, a site, a note, a timer) is not done again: the run stops and
   says which step, as before. Unit-tested with fakes, never run on Windows: see LE-10 in `docs/WINDOWS-VERIFICATION.md`.

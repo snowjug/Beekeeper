@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RollbackDataByKind, RollbackView, UndoResult } from '@shared/guardian/rollback';
 import type { TaskView } from '@shared/hive/task';
+import type { WorkflowEdit } from '@shared/hive/workflowEdit';
 import type {
   ClearHistoryOutcome,
   HistoryState,
@@ -26,6 +27,7 @@ import { WorkflowFile } from '@main/workflows/file';
 import { WorkflowPhrases } from '@main/workflows/phrases';
 import { WorkflowSchedules } from '@main/workflows/schedules';
 import { WorkflowService, type WorkflowServiceDeps } from '@main/workflows/service';
+import { WorkflowTriggers } from '@main/workflows/triggers';
 import type { WorkflowStore } from '@main/workflows/store';
 import { createFakeLogger, loggedText } from '../commands/helpers';
 import { runIdOf, runOf } from './historySupport';
@@ -33,7 +35,9 @@ import {
   errno,
   fakeModel,
   fakePhrases,
+  fakeRecorder,
   fakeSchedules,
+  fakeTriggers,
   FakeWorkflowFiles,
   flush,
   gate,
@@ -202,6 +206,8 @@ function world(
     },
     save: (workflow: Parameters<WorkflowStore['save']>[0]) =>
       saving.override === null ? realStore.save(workflow) : saving.override(),
+    replace: (id: string, workflow: Parameters<WorkflowStore['save']>[0], digest: string) =>
+      realStore.replace(id, workflow, digest),
     delete: (id: string, revision: number) => realStore.delete(id, revision),
     clear: (revision: number) => realStore.clear(revision),
     repair: (revision: number) => realStore.repair(revision),
@@ -240,6 +246,19 @@ function world(
   const phrases = fakePhrases();
   const schedules = fakeSchedules();
   const offers = { set: vi.fn(), paused: vi.fn(() => false) };
+  const triggers = fakeTriggers();
+  const armTriggers = vi.fn();
+  /** What the window of the folders gives: a path, or nothing; it can be held open. */
+  const folder = {
+    next: null as string | null,
+    wait: null as Promise<string | null> | null,
+    asked: 0,
+  };
+  /** The programs that have a window now, or null when they cannot be listed. */
+  const programs = { next: [] as readonly string[] | null };
+  const recorder = fakeRecorder();
+  /** The planner: whether a model is ready, what it was given, and whether it takes a task. */
+  const planner = { ready: true, refuses: false, started: [] as string[] };
   /** The words that Beekeeper reads as something of its own. */
   const own = new Set(['open notepad', 'stop']);
   const notice = vi.fn();
@@ -251,6 +270,15 @@ function world(
     history: history.port,
     undo: start.register ?? undo.port,
     approvals,
+    recorder: recorder.port,
+    planner: {
+      available: () => planner.ready,
+      start: (instruction) => {
+        if (planner.refuses) return { ok: false, reason: 'busy', message: 'busy' };
+        planner.started.push(instruction);
+        return { ok: true, view: taskView('task-7') };
+      },
+    },
     manager,
     describe: describeStep,
     schemaOf: (tool) => toolbox.get(tool)?.args,
@@ -264,6 +292,16 @@ function world(
     phrases: new WorkflowPhrases(phrases.document),
     schedules: new WorkflowSchedules(schedules.document),
     offers,
+    triggers: new WorkflowTriggers(triggers.document),
+    armTriggers,
+    chooseFolder: () => {
+      folder.asked += 1;
+      return folder.wait ?? Promise.resolve(folder.next);
+    },
+    programs: () =>
+      programs.next === null
+        ? Promise.reject(new Error('no list'))
+        : Promise.resolve(programs.next),
     reads: (words) => own.has(words.toLowerCase()),
     notice,
     logger,
@@ -301,6 +339,12 @@ function world(
     offered,
     schedules,
     offers,
+    triggers,
+    armTriggers,
+    folder,
+    programs,
+    recorder,
+    planner,
   };
 }
 
@@ -813,6 +857,50 @@ describe('what the page is told of the history of the runs', () => {
       w.history.state = state;
       expect(w.service.view().history).toMatchObject({ state, total: 0, runs: [], trouble: [] });
     }
+  });
+
+  describe('the step that keeps not working as the workflow stands now (LE-16)', () => {
+    /** Run n of the workflow `id` as it is kept now, with these results. */
+    const current = (
+      w: ReturnType<typeof world>,
+      n: number,
+      id: string,
+      results: readonly string[],
+    ): RunRecord =>
+      runOf(n, (draft) => {
+        draft['workflowId'] = id;
+        draft['digest'] = w.store.get(id)!.digest;
+        draft['ending'] = results.every((result) => result === 'done') ? 'done' : 'failed';
+        draft['steps'] = results.map((result, at) => ({
+          stepId: `s${at + 1}`,
+          result,
+          durationMs: result === 'not-reached' ? 0 : 10,
+        }));
+      });
+    const failingOf = (w: ReturnType<typeof world>) => w.service.view().workflows[0]?.failing;
+
+    it('is told on its workflow when it did not work in two of its newest runs, by its place, with how many runs were looked at', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.history.runs = [current(w, 3, id, ['done', 'failed']), current(w, 2, id, ['done', 'done'])];
+      expect(failingOf(w)).toBeUndefined();
+      w.history.runs.push(current(w, 1, id, ['done', 'refused']));
+      expect(failingOf(w)).toEqual({ step: 2, notWorking: 2, runs: 3 });
+    });
+
+    it('counts only the newest five runs of the workflow as it is now: not the runs of it before a change, and not older ones', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      // The digest of these is not that of the workflow as it is.
+      w.history.runs = [ran(9, id, ['failed']), ran(8, id, ['failed'])];
+      expect(failingOf(w)).toBeUndefined();
+      w.history.runs = [
+        ...[7, 6, 5, 4, 3].map((n) => current(w, n, id, ['done'])),
+        current(w, 2, id, ['failed']),
+        current(w, 1, id, ['failed']),
+      ];
+      expect(failingOf(w)).toBeUndefined();
+    });
   });
 
   describe('the step that did not work most often', () => {
@@ -1751,6 +1839,410 @@ describe('keeping a task as a workflow', () => {
     });
     expect(loggedText(w.logger)).toContain('could not be kept as a workflow');
     expect(loggedText(w.logger)).not.toContain('Priya');
+  });
+});
+
+describe('handing a workflow to Beekeeper to work out (LE-04, LE-09)', () => {
+  it('shows the words of the task in a native window, and starts it as a task only on a yes, over the settings', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const answer = w.service.adapt(id);
+    await flush();
+    expect(w.windows.opened[0]?.owner).toBe('settings');
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Let Beekeeper work this out?',
+      ok: 'Start task',
+    });
+    expect(w.windows.opened[0]?.page.detail).toContain('| Carry out my routine “Workflow 1”.');
+    expect(w.planner.started).toEqual([]);
+    w.windows.press(0, true);
+    await expect(answer).resolves.toEqual({ ok: true, taskId: 'task-7' });
+    expect(w.planner.started).toEqual([expect.stringContaining('1. Open app-1')]);
+    expect(w.reveal).toHaveBeenCalled();
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('starts nothing while off, private or busy, for a workflow that is not there or not eligible, or with no model to plan', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const imported = await w.keep(2, (draft) => void (draft['source'] = 'imported'));
+    w.mode.enabled = false;
+    await expect(w.service.adapt(id)).resolves.toEqual({ ok: false, reason: 'off' });
+    w.mode.enabled = true;
+    w.mode.isPrivate = true;
+    await expect(w.service.adapt(id)).resolves.toEqual({ ok: false, reason: 'private' });
+    w.mode.isPrivate = false;
+    await expect(w.service.adapt('wf-999999')).resolves.toEqual({ ok: false, reason: 'missing' });
+    await expect(w.service.adapt(imported)).resolves.toEqual({
+      ok: false,
+      reason: 'not-eligible',
+    });
+    w.planner.ready = false;
+    await expect(w.service.adapt(id)).resolves.toEqual({ ok: false, reason: 'no-model' });
+    w.planner.ready = true;
+    w.running.view = taskView('task-2');
+    await expect(w.service.adapt(id)).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it.each<[string, (w: ReturnType<typeof world>, id: string) => unknown, string]>([
+    ['the user says no', (w) => w.windows.press(0, false), 'declined'],
+    [
+      'a stop comes before the yes is acted on',
+      (w) => {
+        w.windows.press(0, true);
+        w.service.stopped();
+      },
+      'declined',
+    ],
+    [
+      'the workflow is deleted while the window is open',
+      async (w, id) => {
+        await w.store.delete(id);
+        w.windows.press(0, true);
+      },
+      'changed',
+    ],
+  ])('starts nothing when %s', async (_what, then, reason) => {
+    const w = world();
+    const id = await w.keep(1);
+    const answer = w.service.adapt(id);
+    await flush();
+    await then(w, id);
+    await expect(answer).resolves.toEqual({ ok: false, reason });
+    expect(w.planner.started).toEqual([]);
+  });
+
+  it('says busy when a task began meanwhile', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.planner.refuses = true;
+    const answer = w.service.adapt(id);
+    await flush();
+    w.windows.press(0, true);
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'busy' });
+  });
+});
+
+describe('recording what the user does (LE-01, LE-02)', () => {
+  const CALLS = [
+    { tool: 'open_app', arguments: JSON.stringify({ name: 'Notepad' }), status: 'done' as const },
+    {
+      tool: 'set_volume',
+      arguments: JSON.stringify({ action: 'set', percent: 20 }),
+      status: 'done' as const,
+    },
+  ];
+  const shown = (w: ReturnType<typeof world>): string =>
+    w.windows.opened.map((one) => one.page.detail).join('\n');
+  const press = async (w: ReturnType<typeof world>, yes: boolean): Promise<void> => {
+    for (let page = 0; page < w.windows.opened.length; page += 1) {
+      w.windows.press(page, yes);
+      await flush();
+    }
+  };
+
+  it('asks in a native window what a recording notes before anything is watched, and watches only on a yes', async () => {
+    const w = world();
+    const refused = w.service.record();
+    await flush();
+    expect(w.windows.opened[0]?.owner).toBe('settings');
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Record what you do?',
+      ok: 'Start recording',
+    });
+    expect(shown(w).replace(/\n/g, ' ')).toContain('It does not record keys, clicks, screens');
+    w.windows.press(0, false);
+    await expect(refused).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.recorder.starts).toBe(0);
+
+    const allowed = w.service.record();
+    await flush();
+    w.windows.press(1, true);
+    await expect(allowed).resolves.toEqual({ ok: true });
+    expect(w.recorder.starts).toBe(1);
+    expect(w.service.view().recording).toMatchObject({ state: 'recording' });
+    await expect(w.service.record()).resolves.toEqual({ ok: false, reason: 'busy' });
+  });
+
+  it('watches nothing while workflows are off or private, after a stop or a mode that came while asked, and says when it cannot watch', async () => {
+    const w = world();
+    w.mode.enabled = false;
+    await expect(w.service.record()).resolves.toEqual({ ok: false, reason: 'off' });
+    w.mode.enabled = true;
+    w.mode.isPrivate = true;
+    await expect(w.service.record()).resolves.toEqual({ ok: false, reason: 'private' });
+    w.mode.isPrivate = false;
+
+    const stopped = w.service.record();
+    await flush();
+    w.windows.press(0, true);
+    w.service.stopped();
+    await expect(stopped).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.recorder.starts).toBe(0);
+
+    w.recorder.startable = false;
+    const blind = w.service.record();
+    await flush();
+    w.windows.press(1, true);
+    await expect(blind).resolves.toEqual({ ok: false, reason: 'unavailable' });
+  });
+
+  it('keeps what was noticed only when every step of it is confirmed, as the user’s own, and then forgets the recording', async () => {
+    const w = world();
+    w.recorder.recorded = CALLS;
+    await w.recorder.begin();
+    const answer = w.service.reviewRecording();
+    await flush();
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Save what you did as a workflow?',
+      ok: 'Save workflow',
+    });
+    await press(w, true);
+    await expect(answer).resolves.toMatchObject({ ok: true, kept: 'saved' });
+    expect(shown(w)).toContain('| Open Notepad');
+    expect(shown(w)).not.toContain('words:');
+    const [kept] = w.store.list();
+    expect(kept).toMatchObject({ source: 'recorded', stepCount: 2 });
+    expect(kept?.name).toMatch(/^Recorded on \d{1,2} \w+/);
+    expect(w.store.get(kept!.id)?.workflow.steps.every((one) => one.derived.length === 0)).toBe(
+      true,
+    );
+    expect(w.recorder.current).toBeNull();
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('leaves the recording to be looked at again when the user says no, and keeps nothing that was thrown away while the window was open', async () => {
+    const w = world();
+    w.recorder.recorded = CALLS;
+    await w.recorder.begin();
+    const no = w.service.reviewRecording();
+    await flush();
+    await press(w, false);
+    await expect(no).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.recorder.current).toMatchObject({ state: 'ended' });
+
+    const gone = w.service.reviewRecording();
+    await flush();
+    w.service.discardRecording();
+    w.windows.press(w.windows.opened.length - 1, true);
+    await flush();
+    await expect(gone).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.store.list()).toHaveLength(0);
+  });
+
+  it('says that there is nothing to keep, or no recording at all, and asks no window then', async () => {
+    const w = world();
+    await expect(w.service.reviewRecording()).resolves.toEqual({
+      ok: false,
+      reason: 'not-recording',
+    });
+    w.recorder.recorded = [];
+    await w.recorder.begin();
+    await expect(w.service.reviewRecording()).resolves.toEqual({ ok: false, reason: 'nothing' });
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.recorder.current).toBeNull();
+  });
+
+  it('throws the recording away when workflows are switched off or a private session begins', async () => {
+    const w = world();
+    await w.recorder.begin();
+    w.service.modeChanged();
+    expect(w.recorder.current).not.toBeNull();
+    w.mode.isPrivate = true;
+    w.service.modeChanged();
+    expect(w.recorder.current).toBeNull();
+  });
+});
+
+describe('editing a workflow (LE-11)', () => {
+  /** A workflow of two steps: an app and the volume. */
+  const kept = async (w: ReturnType<typeof world>) =>
+    w.keep(1, (draft) => {
+      draft['steps'] = [
+        {
+          id: 's1',
+          tool: 'open_app',
+          args: { name: 'notepad' },
+          intent: '',
+          maxRisk: 'low',
+          derived: [],
+        },
+        {
+          id: 's2',
+          tool: 'set_volume',
+          args: { action: 'set', percent: 20 },
+          intent: '',
+          maxRisk: 'low',
+          derived: [],
+        },
+      ];
+    });
+  const editOf = (w: ReturnType<typeof world>, id: string, over: Partial<WorkflowEdit> = {}) => ({
+    id,
+    digest: w.store.get(id)!.digest,
+    name: 'Morning',
+    description: '',
+    steps: [
+      { from: 1, values: { percent: 40 } },
+      { from: 0, values: {} },
+    ],
+    ...over,
+  });
+  const shown = (w: ReturnType<typeof world>): string =>
+    w.windows.opened.map((one) => one.page.detail).join('\n');
+
+  it('tells the steps with their values and whether new ones can be added, and nothing of them while workflows are off or private', async () => {
+    const w = world();
+    const id = await kept(w);
+    const answer = w.service.editable(id);
+    expect(answer).toMatchObject({
+      ok: true,
+      workflow: {
+        digest: w.store.get(id)?.digest,
+        name: 'Workflow 1',
+        description: 'What number 1 is for',
+        canAdd: true,
+        steps: [{ words: 'Open notepad' }, { fields: [{ key: 'action' }, { key: 'percent' }] }],
+      },
+    });
+    w.model.available = false;
+    expect(w.service.editable(id)).toMatchObject({ ok: true, workflow: { canAdd: false } });
+    expect(w.service.editable('wf-999999')).toEqual({ ok: false, reason: 'missing' });
+    w.mode.isPrivate = true;
+    expect(w.service.editable(id)).toEqual({ ok: false, reason: 'private' });
+    w.mode.isPrivate = false;
+    w.mode.enabled = false;
+    expect(w.service.editable(id)).toEqual({ ok: false, reason: 'off' });
+  });
+
+  it('keeps the edit in its place only on a yes in a window that shows every step as it will be, and tells what offers and watches', async () => {
+    const w = world();
+    const id = await kept(w);
+    const answer = w.service.edit(editOf(w, id));
+    await flush();
+    expect(w.windows.opened[0]?.owner).toBe('settings');
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Save the changes to this workflow?',
+      ok: 'Save changes',
+    });
+    expect(shown(w)).toContain('| Morning');
+    expect(shown(w)).toContain('| Change the volume');
+    expect(w.store.get(id)?.workflow.name).toBe('Workflow 1');
+    w.windows.press(0, true);
+    await expect(answer).resolves.toEqual({ ok: true, kept: 'saved' });
+    const { workflow } = w.store.get(id)!;
+    expect(workflow.name).toBe('Morning');
+    expect(workflow.steps.map((one) => [one.id, one.args])).toEqual([
+      ['s2', { action: 'set', percent: 40 }],
+      ['s1', { name: 'notepad' }],
+    ]);
+    expect(w.offers.set).toHaveBeenCalled();
+    expect(w.armTriggers).toHaveBeenCalled();
+    expect(w.changed).toHaveBeenCalled();
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('asks nothing for an edit that changes nothing', async () => {
+    const w = world();
+    const id = await kept(w);
+    await expect(
+      w.service.edit(
+        editOf(w, id, {
+          name: 'Workflow 1',
+          description: 'What number 1 is for',
+          steps: [
+            { from: 0, values: {} },
+            { from: 1, values: { percent: 20 } },
+          ],
+        }),
+      ),
+    ).resolves.toEqual({ ok: true, kept: 'unchanged' });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it.each<[string, Partial<WorkflowEdit>, string]>([
+    ['a step that there is not', { steps: [{ from: 5, values: {} }] }, 'invalid'],
+    ['no step at all', { steps: [] }, 'invalid'],
+    ['a name that may not be', { name: 'a\u202eb' }, 'invalid'],
+    [
+      'a value that the tool does not take',
+      { steps: [{ from: 1, values: { percent: 900 } }] },
+      'not-runnable',
+    ],
+    ['an older one', { digest: 'e'.repeat(64) }, 'changed'],
+  ])('keeps nothing for %s, and asks nothing', async (_what, over, reason) => {
+    const w = world();
+    const id = await kept(w);
+    await expect(w.service.edit(editOf(w, id, over))).resolves.toEqual({ ok: false, reason });
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.store.get(id)?.workflow.name).toBe('Workflow 1');
+  });
+
+  it.each<[string, (w: ReturnType<typeof world>, id: string) => Promise<unknown> | void, string]>([
+    ['the user says no', (w) => w.windows.press(0, false), 'declined'],
+    [
+      'a private session begins while the window is open',
+      (w) => {
+        w.mode.isPrivate = true;
+        w.windows.press(0, true);
+      },
+      'changed',
+    ],
+    [
+      'a stop comes before the yes is acted on',
+      (w) => {
+        w.windows.press(0, true);
+        w.service.stopped();
+      },
+      'declined',
+    ],
+  ])('keeps nothing when %s', async (_what, then, reason) => {
+    const w = world();
+    const id = await kept(w);
+    const answer = w.service.edit(editOf(w, id));
+    await flush();
+    await then(w, id);
+    await expect(answer).resolves.toEqual({ ok: false, reason });
+    expect(w.store.get(id)?.workflow.name).toBe('Workflow 1');
+  });
+
+  it('adds the steps that a model drafts from words after the others, shown with the words and the values that are not the user’s', async () => {
+    const w = world();
+    const id = await kept(w);
+    w.model.calls = [{ name: 'set_brightness', args: { action: 'set', percent: 70 } }];
+    const answer = w.service.edit(editOf(w, id, { add: 'brighten the screen' }));
+    await flush();
+    expect(w.model.requests[0]?.request.messages[1]?.content).toBe('brighten the screen');
+    for (let page = 0; page < w.windows.opened.length; page += 1) {
+      w.windows.press(page, true);
+      await flush();
+    }
+    await expect(answer).resolves.toEqual({ ok: true, kept: 'saved' });
+    expect(shown(w)).toContain('For new steps you wrote:\n| brighten the screen');
+    expect(shown(w)).toContain('Not from your words:');
+    expect(w.store.get(id)?.workflow.steps.map((one) => one.tool)).toEqual([
+      'set_volume',
+      'open_app',
+      'set_brightness',
+    ]);
+  });
+
+  it('keeps nothing when the model does not answer or is not there, and asks no window', async () => {
+    const w = world();
+    const id = await kept(w);
+    w.model.available = false;
+    await expect(w.service.edit(editOf(w, id, { add: 'mute' }))).resolves.toEqual({
+      ok: false,
+      reason: 'no-model',
+    });
+    w.model.available = true;
+    w.model.fails = new AiError('network', 'down');
+    await expect(w.service.edit(editOf(w, id, { add: 'mute' }))).resolves.toMatchObject({
+      ok: false,
+      reason: 'model',
+    });
+    expect(w.windows.opened).toHaveLength(0);
   });
 });
 
@@ -3229,5 +3721,166 @@ describe('the time of a workflow (LE-07)', () => {
     expect(w.service.view().offersPaused).toBe(false);
     w.offers.paused.mockReturnValue(true);
     expect(w.service.view().offersPaused).toBe(true);
+  });
+});
+
+describe('what on the PC a workflow is offered at (LE-08)', () => {
+  const PROGRAM = { kind: 'program', program: 'winword.exe' } as const;
+  const FOLDER = 'C:\\Users\\me\\Downloads';
+
+  it('is given to a workflow, said in words on the page, handed to what watches, and runs nothing', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    expect(w.service.view().workflows[0]?.trigger).toBeUndefined();
+    await expect(w.service.setTrigger(id, PROGRAM)).resolves.toEqual({ ok: true });
+    expect(w.service.view().workflows[0]?.trigger).toEqual({
+      kind: 'program',
+      words: 'when winword.exe opens a window',
+    });
+    expect(w.triggers.file.triggers).toEqual({ [id]: PROGRAM });
+    expect(w.armTriggers).toHaveBeenCalledTimes(1);
+    expect(w.changed).toHaveBeenCalled();
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.started).toHaveLength(0);
+
+    await expect(w.service.setTrigger(id, null)).resolves.toEqual({ ok: true });
+    expect(w.service.view().workflows[0]?.trigger).toBeUndefined();
+    expect(w.triggers.file.triggers).toEqual({});
+    expect(w.armTriggers).toHaveBeenCalledTimes(2);
+  });
+
+  it('is the folder that the user chose in the window of the folders, of which the page is told the name and not where it is', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.folder.next = FOLDER;
+    await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({ ok: true });
+    expect(w.folder.asked).toBe(1);
+    expect(w.triggers.file.triggers).toEqual({ [id]: { kind: 'folder', folder: FOLDER } });
+    const view = w.service.view();
+    expect(view.workflows[0]?.trigger).toEqual({
+      kind: 'folder',
+      words: 'when a new file is in “Downloads”',
+    });
+    expect(JSON.stringify(view)).not.toContain('Users');
+  });
+
+  it('keeps nothing when no folder is chosen, and opens one window of the folders at a time', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    let choose: (folder: string | null) => void = () => undefined;
+    w.folder.wait = new Promise((resolve) => (choose = resolve));
+    const first = w.service.chooseTriggerFolder(id);
+    await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({
+      ok: false,
+      reason: 'declined',
+    });
+    expect(w.folder.asked).toBe(1);
+    choose(null);
+    await expect(first).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.triggers.file.triggers).toEqual({});
+    expect(w.armTriggers).not.toHaveBeenCalled();
+
+    w.folder.wait = null;
+    w.folder.next = FOLDER;
+    await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({ ok: true });
+  });
+
+  it.each([
+    ['came from a file', (draft: Record<string, unknown>) => void (draft['source'] = 'imported')],
+    [
+      'holds a value that was not in the words of the user',
+      (draft: Record<string, unknown>) =>
+        void ((draft['steps'] as Array<Record<string, unknown>>)[0]!['derived'] = ['/name']),
+    ],
+  ])(
+    'is not given to a workflow that %s, and no window is opened for it',
+    async (_what, change) => {
+      const w = world();
+      const id = await w.keep(1, change);
+      await expect(w.service.setTrigger(id, PROGRAM)).resolves.toEqual({
+        ok: false,
+        reason: 'not-schedulable',
+      });
+      await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({
+        ok: false,
+        reason: 'not-schedulable',
+      });
+      expect(w.folder.asked).toBe(0);
+      expect(w.triggers.file.triggers).toEqual({});
+    },
+  );
+
+  it('is not saved in a private session, for a workflow that is not there, past as many as are watched for, or while its file cannot be read; a write that did not go is said', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.mode.isPrivate = true;
+    await expect(w.service.setTrigger(id, PROGRAM)).resolves.toEqual({
+      ok: false,
+      reason: 'private',
+    });
+    await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({
+      ok: false,
+      reason: 'private',
+    });
+    expect(w.folder.asked).toBe(0);
+    w.mode.isPrivate = false;
+    await expect(w.service.setTrigger('wf-999999', PROGRAM)).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+    w.triggers.locked = true;
+    await expect(w.service.setTrigger(id, PROGRAM)).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    w.triggers.locked = false;
+    w.triggers.unsaved = true;
+    await expect(w.service.setTrigger(id, PROGRAM)).resolves.toEqual({
+      ok: false,
+      reason: 'unsaved',
+    });
+    // It is in use for now all the same: what watches is told.
+    expect(w.armTriggers).toHaveBeenCalled();
+    w.triggers.unsaved = false;
+
+    const others = await Promise.all(Array.from({ length: 10 }, (_, n) => w.keep(n + 2)));
+    for (const other of others.slice(0, 9)) await w.service.setTrigger(other, PROGRAM);
+    await expect(w.service.setTrigger(others[9] as string, PROGRAM)).resolves.toEqual({
+      ok: false,
+      reason: 'too-many',
+    });
+    await expect(w.service.setTrigger(id, { kind: 'folder', folder: FOLDER })).resolves.toEqual({
+      ok: true,
+    });
+  });
+
+  it('is taken away with its workflow when that is deleted, and with all of them when they are', async () => {
+    const w = world();
+    const first = await w.keep(1);
+    const second = await w.keep(2);
+    await w.service.setTrigger(first, PROGRAM);
+    await w.service.setTrigger(second, PROGRAM);
+    w.armTriggers.mockClear();
+
+    const one = w.service.delete(first, w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(0, true);
+    await expect(one).resolves.toEqual({ ok: true });
+    expect(w.triggers.file.triggers).toEqual({ [second]: PROGRAM });
+    expect(w.armTriggers).toHaveBeenCalled();
+
+    const all = w.service.clear(w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(1, true);
+    await expect(all).resolves.toEqual({ ok: true });
+    expect(w.triggers.file.triggers).toEqual({});
+  });
+
+  it('lists the programs that have a window by the names of their files, and none when they cannot be listed', async () => {
+    const w = world();
+    w.programs.next = ['notepad.exe', 'Word.EXE', 'C:\\x\\y.exe', 'not a program'];
+    await expect(w.service.programs()).resolves.toEqual(['notepad.exe']);
+    w.programs.next = null;
+    await expect(w.service.programs()).resolves.toEqual([]);
   });
 });

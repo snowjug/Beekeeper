@@ -4,7 +4,7 @@
  * tools are offered to a task at all. Nothing here reaches past a port: `app.ts` hands in the ports that touch the PC.
  */
 import { win32 } from 'node:path';
-import { isOffLimits, type AppRule } from '@shared/guardian/policy';
+import { isOffLimits } from '@shared/guardian/policy';
 import type { Settings } from '@shared/settings';
 import type { Logger } from '@shared/logger';
 import type { ToolsSwitch } from '@shared/hive/tools/settings';
@@ -22,13 +22,17 @@ import { createOneAtATime } from './files/oneAtATime';
 import { createFileSearchTools } from './files/tools';
 import { createFileToolsService } from './files/service';
 import { createSummaries, type SummariesDeps } from './files/summaries/engine';
+import { createPalette, type PaletteDeps } from './palette/service';
+import { registerPaletteHandlers } from './palette/handlers';
 import { createUniversalSearch } from './search/service';
 import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
+import { createClipboardTransfer, type TransferDeps } from './clipboard/transfer';
 import { createClipboardWriting, type WritingDeps } from './clipboard/writing';
 import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
 import { createFocus } from './focus/service';
+import { createRoutines } from './routines/service';
 import { registerFocusHandlers } from './focus/handlers';
 import { createPcTools } from './pcTools';
 import type { DuplicatesService, FileChangesService, ToolsServices } from './services';
@@ -76,13 +80,23 @@ export interface HiveToolsDeps {
   focus?: FocusDeps;
   /** What summarizing a document needs (TO-13): a disk to read through, the models and the audit log. Without it the command says that summarizing is off. */
   summaries?: SummariesPorts;
+  /** What the palette of the bar needs (TO-01): the commands, how words would be read, the apps of the PC. Without it nothing is listed while the person types. */
+  palette?: PalettePorts;
   /** What rewriting and translating what was copied needs (TO-05) besides the clipboard's own ports: the models and the audit log. Without it the command says that it is off. */
   writing?: Pick<WritingDeps, 'models' | 'audit'>;
+  /** What pasting what was copied into another app needs (TO-18) besides the clipboard's own ports: the windows, the keys, Guardian's rules and the audit log. Without it the command says that it is off. */
+  transfer?: Pick<TransferDeps, 'windows' | 'pasteKeys' | 'programsOfName' | 'mayPaste' | 'audit'>;
 }
 
 /** Whether a model in the cloud may be given the words of the user's documents or clipboard: the switch of Settings > Tools, and not "Keep questions on this PC". */
 const cloudTextAllowed = (settings: Settings): boolean =>
   settings.tools.cloudText && !settings.ai.localOnly;
+
+/** What the palette needs of the program besides the files and workspaces of these tools, and the way to tell the bar to forget what it lists. */
+export type PalettePorts = Pick<
+  PaletteDeps,
+  'commands' | 'routes' | 'apps' | 'newId' | 'isPrivate'
+> & { forget: () => void };
 
 /** What summarizing a document needs of the PC; what may be read and sent is decided by the settings, here. */
 export type SummariesPorts = Pick<
@@ -124,18 +138,6 @@ const realSchedule = (run: () => void, ms: number): (() => void) => {
   return () => clearTimeout(timer);
 };
 
-/** The rules for apps, each "Never touch" one also by the programs that its name stands for: a rule may call an app as Windows shows it ("Google Chrome"), and a window is told by its file ("chrome"). */
-function rulesByProgram(
-  rules: readonly AppRule[],
-  programsOf: (app: string) => readonly string[],
-): AppRule[] {
-  return rules.flatMap((rule) =>
-    rule.access === 'never'
-      ? [rule, ...programsOf(rule.app).map((app) => ({ ...rule, app }))]
-      : [rule],
-  );
-}
-
 /** What workspaces need of the PC: a document of the user data folder, the id of a new workspace and whether a private session is on. The windows that a workspace arranges are the ones of `windows`. */
 export interface WorkspacesDeps {
   store: WorkspaceStorePort;
@@ -169,6 +171,12 @@ export interface HiveTools {
   noteForeground(): void;
   /** The settings or the private session changed: what runs by itself (the clipboard history) starts, stops or deletes what it has to. */
   refresh(): void;
+  /** The bar went away: what the palette looked for is stopped and the files that it listed are forgotten. */
+  barHidden(): void;
+  /** A stop: what the palette is opening is not opened. Returns how many there were. */
+  stopPalette(): number;
+  /** Whether the palette is opening a file, so that a stop has something of it to end. */
+  paletteOpening(): boolean;
   /** The channels of the settings window that belong to these tools (the clipboard history's status and "Clear now"). */
   handle(router: Pick<IpcRouter, 'handle'>): void;
   /** The program ends: what runs by itself stops. */
@@ -293,6 +301,18 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
           readOnly: () => deps.settings().guardian.readOnly,
           isPrivate: deps.clipboard.isPrivate,
         });
+  const transfer =
+    deps.transfer === undefined || deps.clipboard === undefined
+      ? undefined
+      : createClipboardTransfer({
+          ...deps.transfer,
+          probe: deps.clipboard.probe,
+          text: deps.clipboard.text,
+          selfPid: deps.clipboard.selfPid,
+          ...(clipboard === undefined ? {} : { history: clipboard }),
+          enabled: () => deps.settings().tools.transfer,
+          isPrivate: deps.clipboard.isPrivate,
+        });
   const windows =
     deps.windows === undefined
       ? undefined
@@ -359,15 +379,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     // Guardian's rules for apps as they stand at the window that a task is about to change (they may have changed since the question was asked).
     mayTouch: ({ app, title, titleCut }) =>
-      !isOffLimits(
-        {
-          appRules: rulesByProgram(
-            deps.settings().guardian.appRules,
-            deps.windows?.programsOf ?? (() => []),
-          ),
-        },
-        { app, title, titleCut },
-      ),
+      !isOffLimits(deps.settings().guardian, { app, title, titleCut }, deps.windows?.programsOf),
   });
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
@@ -387,6 +399,16 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     windows,
   };
 
+  const palette =
+    deps.palette === undefined
+      ? undefined
+      : createPalette({
+          ...deps.palette,
+          settings: deps.settings,
+          files,
+          ...(workspaces === undefined ? {} : { workspaces }),
+        });
+
   return {
     services: {
       files,
@@ -401,9 +423,11 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       }),
       ...(clipboard === undefined ? {} : { clipboard }),
       ...(writing === undefined ? {} : { writing }),
+      ...(transfer === undefined ? {} : { transfer }),
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),
       ...(focus === undefined ? {} : { focus }),
+      routines: createRoutines(() => deps.settings().tools.routines),
     },
     family: {
       id: 'tools',
@@ -420,8 +444,11 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       changes?.endPrivateSession();
       summaries?.endPrivateSession();
       writing?.endPrivateSession();
+      transfer?.endPrivateSession();
       windows?.endPrivateSession();
       workspaces?.endPrivateSession();
+      palette?.end();
+      deps.palette?.forget();
     },
     noteForeground() {
       windows?.noteForeground();
@@ -432,11 +459,23 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       windows?.refresh();
       workspaces?.refresh();
       focus?.refresh();
+      palette?.end();
+      deps.palette?.forget();
+    },
+    barHidden() {
+      palette?.hide();
+    },
+    stopPalette() {
+      return palette?.end() ?? 0;
+    },
+    paletteOpening() {
+      return palette?.opening() ?? false;
     },
     handle(router) {
       if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });
       if (workspaces !== undefined) registerWorkspacesHandlers({ router, workspaces });
       if (focus !== undefined) registerFocusHandlers({ router, focus });
+      if (palette !== undefined) registerPaletteHandlers({ router, palette });
     },
     dispose() {
       clipboard?.dispose();

@@ -78,6 +78,8 @@ export interface DoctorToolsDeps {
   privateNow?: () => boolean;
   /** Guardian lets a step change something now (neither read-only mode nor "Suggest only"): asked again while a report is written. Allowed when not given. */
   mayChange?: () => boolean;
+  /** Tells the person of a report that was not to be kept and could not be removed: a stop can drop the answer that says so. */
+  notify?: (notice: { title: string; body: string }) => void;
 }
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
@@ -136,7 +138,9 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   /** The scope of the request that a check is made for; how its privacy is asked again is kept with the request. */
   const scopeFor = (taskId: string, isPrivate: (() => boolean) | undefined): string => {
     const scope = taskScope(taskId);
-    if (isPrivate !== undefined) service.notePrivacy(scope, isPrivate);
+    service.notePrivacy(scope, isPrivate ?? (() => false));
+    // Planned in a private session: private for the doctor after it ends too.
+    if (privateNow()) service.privateBegan();
     return scope;
   };
   /** Whether nothing of the request may be kept now: a step of it was planned private, or a private session is on. */
@@ -377,6 +381,10 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
               return { ok: false, message: describeNoReport('private') };
             }
             const scope = taskScope(ctx.taskId);
+            // A private session that came and went during the request keeps its report from being written too.
+            if (service.privacyOf(scope)()) {
+              return { ok: false, message: describeNoReport('private') };
+            }
             const kept = service.reportOf(scope);
             if (kept.checks.length === 0 && kept.fixes.length === 0) {
               return { ok: false, message: describeNoReport('empty') };
@@ -678,6 +686,13 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
             });
           } catch (error) {
             ctx.logger.warn('A diagnostic report could not be written', failureForLog(error));
+            if (error instanceof ReportStays) {
+              // A stop, even one a moment from now, drops this answer: a file that stays is told by a notice of the PC too.
+              deps.notify?.({
+                title: 'A report could not be removed',
+                body: describeReportStays(error.file),
+              });
+            }
             return notDone(
               ctx,
               error instanceof ReportStays

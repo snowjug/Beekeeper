@@ -9,6 +9,8 @@ import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
+import { asksThisPc, keepsWords } from '../commands/lib/thisPc';
+import { normalizeInput } from '../commands/text';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
 import { incompleteStopNotice } from '../guardian/stopReport';
@@ -116,6 +118,22 @@ const SURE_MATCH = 0.9;
 /** What a request for a second task is answered with, said as well as shown: it says what to do about it. */
 const ALREADY_WORKING = 'I am already working on a task. Say stop to end it, or wait for it.';
 
+/** The words as the commands may read them: as said, and as the Hindi pipeline rewrites them. */
+function readings(text: string): string[] {
+  const spoken = normalizeUtterance(text);
+  return (spoken.changed ? [text, spoken.text] : [text]).map((said) => normalizeInput(said).text);
+}
+
+/**
+ * Words that are not the Queen's: a search of this PC (her tools could look for the same words on the web), and, unless they are a task of several steps ("… and email it"), words about the
+ * user's own things, since she plans with a model that is given the words.
+ */
+function keptFromTheQueen(text: string): boolean {
+  return readings(text).some(
+    (read) => asksThisPc(read) || (keepsWords(read) && !inSeveralSteps(text)),
+  );
+}
+
 /** Text of the card the user most likely means by "copy that". An answer that has a `sensitive` card has none: what the user keeps private is not copied or said again by a word. */
 export function answerTextOf(cards: readonly Card[]): string | null {
   if (cards.some((card) => card.sensitive === true)) return null;
@@ -158,6 +176,7 @@ export function toCommandSettings(settings: Settings, aiConfigured: boolean): Co
     units: settings.general.units,
     weatherLocation: settings.general.weatherLocation,
     aiConfigured,
+    ...(settings.guardian.readOnly ? { readOnly: true as const } : {}),
   };
 }
 
@@ -385,7 +404,8 @@ export class AssistantService {
     now: Date,
     turns: readonly ConversationTurn[] = this.turns,
   ): ParsedIntent | null {
-    const parseContext = { now, turns };
+    // The rewriting of Hindi drops the words that say whose a thing is: what the words as said keep to this PC, both readings keep.
+    const parseContext = { now, turns, keepWords: keepsWords(normalizeInput(text).text) };
     const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
     const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
     if (!spoken.changed) return rewritten();
@@ -421,6 +441,18 @@ export class AssistantService {
     );
   }
 
+  /**
+   * What `submit` would run for these words: the command of them and what it understood, or null when it would run none of its own (a request to the memory or to the Queen, or words
+   * that no command takes). The palette asks it, so that a row does what it says. It runs nothing and keeps nothing.
+   */
+  routesTo(text: string): { commandId: string; slots: unknown } | null {
+    if (parseMemoryRequest(text) !== null) return null;
+    const now = (this.deps.now ?? (() => new Date()))();
+    const intent = this.matchOf(text, normalizeUtterance(text), now);
+    if (intent === null || this.isForTheQueen(intent, text)) return null;
+    return { commandId: intent.command.id, slots: intent.slots };
+  }
+
   async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<SubmitResult> {
     const now = (this.deps.now ?? (() => new Date()))();
     this.dropStaleRestored(now.getTime());
@@ -447,10 +479,7 @@ export class AssistantService {
     const spoken = normalizeUtterance(text);
     const matched = this.matchOf(text, spoken, now);
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
-    const intent =
-      matched !== null && this.isForTheQueen(matched.score, matched.command.id, text)
-        ? null
-        : matched;
+    const intent = matched !== null && this.isForTheQueen(matched, text) ? null : matched;
     const context: RunContext = {
       now,
       turns: this.turns,
@@ -637,11 +666,14 @@ export class AssistantService {
    * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it.
    * A search of this PC is never hers: a task has tools that could look for the same words on the web.
    */
-  private isForTheQueen(score: number, commandId: string, text: string): boolean {
-    if (commandId === 'search-everything') return false;
+  private isForTheQueen(intent: ParsedIntent, text: string): boolean {
+    const { score, command, input } = intent;
+    // A search of this PC is never hers, whichever command takes it (the file search can, and a family of hers claims it): her tools could look for the same words on the web.
+    if (command.id === 'search-everything' || asksThisPc(input.text)) return false;
+    if (keptFromTheQueen(text)) return false;
     const queen = this.deps.queen;
     if (score < SURE_MATCH) return inSeveralSteps(text) && (queen?.takes(text) ?? false);
-    return queen?.claims?.(text, commandId) ?? false;
+    return queen?.claims?.(text, command.id) ?? false;
   }
 
   /**
@@ -733,7 +765,7 @@ export class AssistantService {
   ): Promise<CommandResult> {
     // A request to get something done that no command knows is the Queen's, when she is on.
     const queen = this.deps.queen;
-    if (queen?.takes(text)) {
+    if (queen?.takes(text) && !keptFromTheQueen(text)) {
       const started = queen.start(text);
       if (started.ok) return { cards: [taskCardOf(started.view)], speech: 'On it.', pin: true };
       // A request that is refused is said aloud as well as shown: the user may not be looking at the bar.
@@ -752,6 +784,9 @@ export class AssistantService {
         speech: words,
       };
     }
+    // The user's own things: no model and no browser is given the words, and the answer says so.
+    const own = readings(text).find((read) => keepsWords(read));
+    if (own !== undefined) return webSearchFallback(own, context);
     const streamer = this.deps.streamer;
     // Whether some model can answer (Azure switched on and set up, or a model the user added) is the
     // streamer's to say: gating on the Azure switch here would leave a model on this PC unused.

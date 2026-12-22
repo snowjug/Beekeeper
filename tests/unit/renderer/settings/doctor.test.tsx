@@ -46,6 +46,7 @@ async function mount(configure: (view: View) => void = () => undefined, extra: S
     handlers: {
       'doctor:live': () => LIVE,
       'doctor:memory': () => ({ state: 'off', problems: [], helped: [] }),
+      'doctor:history': () => ({ left: false }),
       ...extra.handlers,
     },
   });
@@ -295,6 +296,26 @@ describe('PC doctor page', () => {
     expect(screen.getByText(/for 3 days\. .*deletes the history/)).toBeInTheDocument();
     await userEvent.setup().click(history);
     expect(h.inputsOf('settings:update').map(asPatch)).toEqual([{ doctor: { history: true } }]);
+    h.stop();
+  });
+
+  // c-ui 123422 F1: a history that could not be deleted is said, also with the doctor off, and can be tried again.
+  it('says when the history of the figures could not be deleted, and tries again when asked', async () => {
+    let left = true;
+    const { h } = await mount(undefined, {
+      handlers: {
+        'doctor:history': () => ({ left }),
+        'doctor:removeHistory': () => {
+          left = false;
+          return { ok: true };
+        },
+      },
+    });
+    const again = await screen.findByRole('button', { name: 'Try again' });
+    expect(screen.getByText(/could not be deleted/)).toBeInTheDocument();
+    await userEvent.setup().click(again);
+    await waitFor(() => expect(screen.queryByText(/could not be deleted/)).toBeNull());
+    expect(h.inputsOf('doctor:removeHistory')).toHaveLength(1);
     h.stop();
   });
 

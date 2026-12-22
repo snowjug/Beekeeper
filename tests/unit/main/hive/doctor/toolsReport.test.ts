@@ -5,14 +5,15 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { isGuideOnly } from '@shared/guardian/policy';
 import { QUEEN_ONLY_TOOLS } from '@shared/hive/agents/kits';
+import { describeReportStays } from '@shared/hive/doctor/describe';
 import { wantsDoctor } from '@shared/hive/doctor/intent';
 import type { Settings } from '@shared/settings';
 import { createReportStore, DISK_REPORT_FILES } from '@main/doctor/reportStore';
 import { createDoctorTools } from '@main/hive/doctor/tools';
-import type { ReportStore } from '@main/hive/doctor/ports';
+import { ReportStays, type ReportStore } from '@main/hive/doctor/ports';
 import { queenWorld } from '../agents/support/queen';
 import { asks, says, textOf, type Turn } from '../agents/support/world';
 import { setup } from './support';
@@ -21,7 +22,13 @@ const FOLDER = 'C:\\Users\\me\\Documents\\Beekeeper\\Reports';
 
 function world(
   turns: readonly Turn[],
-  extra: { folder?: string; isPrivate?: boolean; fail?: boolean; store?: ReportStore } = {},
+  extra: {
+    folder?: string;
+    isPrivate?: boolean;
+    fail?: boolean;
+    store?: ReportStore;
+    notify?: (notice: { title: string; body: string }) => void;
+  } = {},
 ) {
   const s = setup();
   const saved: Array<{ name: string; text: string }> = [];
@@ -46,6 +53,7 @@ function world(
         reports,
         privateNow: () => session.private,
         mayChange: () => late.settings === undefined || !isGuideOnly(late.settings.guardian),
+        ...(extra.notify === undefined ? {} : { notify: extra.notify }),
       }),
     ],
   });
@@ -191,6 +199,30 @@ describe('a report of what the doctor found', () => {
     expect(w.saved).toEqual([]);
     expect(last(w)).toContain('In a private session nothing is saved');
   });
+
+  // Phase gate code review, c-adv 164344 F1: a stop, even one that comes just after the failure, drops the answer, so a report that stays is always told by a notice too.
+  it.each(['during the write', 'just after it failed'])(
+    'tells by a notice of a report that could not be removed when a stop comes %s',
+    async (when) => {
+      const told: string[] = [];
+      const late: { w?: ReturnType<typeof world> } = {};
+      const store: ReportStore = {
+        folder: () => FOLDER,
+        save: () => {
+          const failing = Promise.reject(new ReportStays('Beekeeper report.md'));
+          if (when === 'during the write') late.w?.stop.trigger('ui');
+          else void failing.catch(() => queueMicrotask(() => late.w?.stop.trigger('ui')));
+          return failing;
+        },
+      };
+      late.w = world([asks('check_pc', {}), asks('save_report', {}), says('Sorry.')], {
+        store,
+        notify: (notice) => told.push(notice.body),
+      });
+      await late.w.say(REQUEST);
+      await vi.waitFor(() => expect(told).toEqual([describeReportStays('Beekeeper report.md')]));
+    },
+  );
 
   // c-cor 075205 F1: the name that the file got is the name that is told.
   it('says the name that the file got, when one of that name was there', async () => {

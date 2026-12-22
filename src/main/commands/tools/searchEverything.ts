@@ -4,17 +4,26 @@
  */
 import type { CardAction } from '@shared/cards';
 import { hasDevanagari } from '@shared/speech/text';
+import { saysWorkspace } from '@shared/hive/tools/workspaces/names';
 import { resultCards, resultsSpeech } from '../../hive/tools/search/present';
 import { searchWords } from '../../hive/tools/search/service';
 import { createCommandEngine } from '../engine';
 import { statusCard } from '../lib/status';
-import { asksThisPc, clausesOf, maskQuotes, POLITE, spelled, THIS_PC } from '../lib/thisPc';
+import {
+  asksThisPc,
+  clausesOf,
+  maskQuotes,
+  partsOf,
+  POLITE,
+  spelled,
+  THIS_PC,
+} from '../lib/thisPc';
 import { defineCommand, type ParsedIntent, type RunContext } from '../types';
 import { SECOND_STEP } from './summarizeDocument';
 
 const ALL_PLACES = String.raw`(?:everything|everywhere|(?:all\s+(?:of\s+)?)?my\s+(?:stuff|things))`;
 const WHAT = String.raw`(?:\s+(?:for|about)\s+(.+))?`;
-const LOOK = String.raw`^(?:search|look)\s+(?:through\s+|in\s+)?`;
+const LOOK = String.raw`^(?:search|look)\s+(?:through\s+|in\s+|on\s+)?`;
 /** Each with the score of what it takes: "... on my pc" gives way to the file search, which takes it at more. */
 const PATTERNS: ReadonlyArray<readonly [RegExp, number]> = [
   [new RegExp(String.raw`${LOOK}${ALL_PLACES}${WHAT}$`), 0.98],
@@ -29,13 +38,13 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, number]> = [
   [/^universal\s+search(?:\s+for)?(?:\s+(.+))?$/, 0.98],
   [
     new RegExp(
-      String.raw`^(?:search(?:\s+for)?|find|look\s+for)\s+(.+?)\s+everywhere(?:\s+(?:on|in)\s+${THIS_PC})?${POLITE}$`,
+      String.raw`^(?:search(?:\s+for)?|find|look\s+(?:for|up)|lookup)\s+(.+?)\s+everywhere(?:\s+(?:on|in)\s+${THIS_PC})?${POLITE}$`,
     ),
     0.98,
   ],
   [
     new RegExp(
-      String.raw`^(?:search(?:\s+for)?|find|look\s+for)\s+(.+?)\s+(?:on|in)\s+${THIS_PC}${POLITE}$`,
+      String.raw`^(?:search(?:\s+for)?|find|look\s+(?:for|up)|lookup)\s+(.+?)\s+(?:on|in|from)\s+${THIS_PC}${POLITE}$`,
     ),
     0.9,
   ],
@@ -57,6 +66,12 @@ function taken(text: string): { query: string; score: number } | null {
   return null;
 }
 
+/** A part from its first word of looking on: "maybe search my pc for x" says what to look for from "search". */
+const fromVerb = (part: string): string => {
+  const at = maskQuotes(part).search(/\b(?:search|look|lookup|find|locate)\b/);
+  return at > 0 ? part.slice(at) : part;
+};
+
 /** A search of this PC whose words say what none of the patterns do: it is answered here, and never falls through to what sends words out. */
 const UNCLEAR = { slots: { query: '', unclear: true as const }, score: 0.55 };
 
@@ -75,9 +90,9 @@ function lookedFor(text: string): {
       ? { slots: { query: whole.query }, score: whole.score }
       : { slots: { query: whole.query, rest: true }, score: 0.89 };
   }
-  // More after the search that no verb of a second step says ("... and show it to me"): the first part that says what to look for.
-  for (const part of clausesOf(text).slice(0, -1)) {
-    const found = taken(part);
+  // More after the search that no verb of a second step says ("... and show it to me"), or a search that comes later ("open notepad then search my pc for ..."): the first part that says what to look for.
+  for (const part of [...clausesOf(text).slice(0, -1), ...partsOf(text)]) {
+    const found = taken(part) ?? taken(fromVerb(part));
     if (found !== null && found.query !== '') {
       return { slots: { query: found.query, rest: true }, score: 0.89 };
     }
@@ -110,9 +125,24 @@ function appButton(ctx: RunContext, name: string): CardAction | null {
 function workspaceButton(ctx: RunContext, name: string): CardAction | null {
   const text = `start my ${name.toLowerCase()} workspace`;
   const intent = routed(ctx, text);
+  const slots = intent?.slots as { action?: string; name?: string } | undefined;
+  // A name that the words would be read as another one's ("workspace writing" as "writing workspace") gets no button.
   const meant =
-    intent?.command.id === 'workspace' && (intent.slots as { action?: string }).action === 'start';
+    intent?.command.id === 'workspace' &&
+    slots?.action === 'start' &&
+    slots.name !== undefined &&
+    saysWorkspace(slots.name, name);
   return meant ? button(`Start ${name}`, text) : null;
+}
+
+/** A search of the clipboard history for the very words that were looked for: in quotes, as words like "thanks" would else be dropped as politeness. */
+function clipboardButton(ctx: RunContext, query: string): CardAction | null {
+  const text = `search my clipboard history for ${query.includes('"') ? query : `"${query}"`}`;
+  const intent = routed(ctx, text);
+  const meant =
+    intent?.command.id === 'clipboard-history' &&
+    (intent.slots as { query?: string }).query === query;
+  return meant ? button('Search clipboard history', text) : null;
 }
 
 export const searchEverythingCommand = defineCommand<{
@@ -193,7 +223,7 @@ export const searchEverythingCommand = defineCommand<{
         {
           app: (name) => appButton(ctx, name),
           workspace: (name) => workspaceButton(ctx, name),
-          clipboard: button('Search clipboard history', `search my clipboard history for ${query}`),
+          clipboard: clipboardButton(ctx, query),
         },
         rest === true,
       ),

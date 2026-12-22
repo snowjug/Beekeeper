@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest';
 import { TRANSLATE_LIMITS } from '@shared/circle/translate';
 import type { OcrLineDto } from '@shared/ipc/types';
-import { segmentsOf } from '@renderer/circle/translate/segments';
+import { otherTextOf, segmentsOf } from '@renderer/circle/translate/segments';
 
 const HEIGHT = 16;
 /** A line of words of `HEIGHT`, each `10` wide per letter, from `x` at `y`, with the given gap between words. */
@@ -108,6 +108,15 @@ describe('the segments of a selection', () => {
         line('Settings', 0, 120),
       ]),
     ).toEqual(['Settings']);
+  });
+
+  it('names the text that no translation is made of, for none to be drawn over it', () => {
+    const lines = [
+      line('12 / 30', 0, 0),
+      line('garbled noise', 0, 40, { confidence: 0.3 }),
+      line('Settings', 0, 80),
+    ];
+    expect(otherTextOf(lines)).toEqual([lines[0]!.bbox]);
   });
 
   it('starts a new piece before a paragraph grows past what one piece takes', () => {
