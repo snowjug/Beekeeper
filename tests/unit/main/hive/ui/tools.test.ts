@@ -1434,6 +1434,15 @@ describe('pointing at a control', () => {
     expect(outcome.status).toBe('refused');
     expect(outcome.observation).toContain('not kept any more');
   });
+
+  it('lets go of what a bee read of the windows with the task that handed it the part', async () => {
+    const { run, begin, drive } = setup();
+    const bee = begin('task-1/vision-1');
+    expect((await run(bee, 'read_window')).status).toBe('done');
+    drive.forget('task-1');
+    const outcome = await run(bee, 'highlight_control', { control: 'r1.1' });
+    expect(outcome.observation).toContain('not kept any more');
+  });
 });
 
 describe('waiting for a change', () => {

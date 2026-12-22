@@ -53,7 +53,9 @@ export interface LiveLoopHandlers {
 export interface LiveLoopDeps {
   bridge: Bridge<'assistant'>;
   openMic: (deviceId: string, options: OpenMicOptions) => Promise<MicSession>;
-  createPlayer: (hooks: Pick<LivePlayerDeps, 'onPlayed' | 'onReference'>) => LivePlayer;
+  createPlayer: (
+    hooks: Pick<LivePlayerDeps, 'onPlayed' | 'onReference' | 'onForget'>,
+  ) => LivePlayer;
   /** What was played, at `LIVE_SAMPLE_RATE`, for the detector of a voice over it. */
   reference: ReferenceTap & {
     add: (samples: Float32Array, sampleRate: number, startMs: number, level: number) => void;
@@ -82,6 +84,8 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
   let epoch = 0;
   let session: number | null = null;
   let mic: MicSession | null = null;
+  /** Ends a microphone that is still being opened: nothing holds it yet, so only this can let it go. */
+  let opening: AbortController | null = null;
   let player: LivePlayer | null = null;
   let lastError: LiveErrorKind | null = null;
   let early: LiveEvent[] = [];
@@ -191,6 +195,8 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
     resetGate();
     heard = false;
     quietRoom.reset();
+    opening?.abort();
+    opening = null;
     const open = mic;
     mic = null;
     if (open !== null) {
@@ -223,8 +229,9 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
         return;
       case 'mute':
         player?.mute(event.responseId);
-        // What was not played must not be taken for what is heard back.
+        // What was not played must not be taken for what is heard back; what still waits is told again.
         deps.reference.clear();
+        player?.retell();
         // Someone who is talking over it goes on being sent: the gate that they opened stays open.
         if (!gateOpen) resetGate();
         return;
@@ -288,15 +295,18 @@ export function createLiveLoop(deps: LiveLoopDeps, handlers: LiveLoopHandlers): 
         },
         onReference: (samples, startMs) =>
           deps.reference.add(samples, LIVE_SAMPLE_RATE, startMs, 1),
+        onForget: () => deps.reference.clear(),
       });
       for (const event of missed) onEvent(event);
       if (epoch !== mine) return { ok: false, reason: 'stopped', kind: null };
 
       let opened: MicSession;
       try {
+        opening = new AbortController();
         opened = await deps.openMic(deviceId, {
           sampleRate: LIVE_SAMPLE_RATE,
           chunkSamples: LIVE_CHUNK_SAMPLES,
+          signal: opening.signal,
         });
       } catch (error) {
         if (epoch !== mine) return { ok: false, reason: 'stopped', kind: null };

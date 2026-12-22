@@ -191,14 +191,19 @@ describe('the files that a search for copies looks at', () => {
     expect(listed).toEqual([]);
   });
 
-  it('take a library or a project file in a folder that sorting makes for a download, and a repository for a project still', async () => {
+  it('take a lone library or installer in a folder that sorting makes for a download, and a project or a program there for what it is', async () => {
     const found = await scan(
       disk(
         '2026-11\\helper.dll',
-        '2026-11\\package.json',
         '2026-11\\a.pdf',
-        'Installers\\vcruntime.dll',
         'Installers\\setup.exe',
+        'Installers\\b.pdf',
+        '2026-12\\package.json',
+        '2026-12\\a.pdf',
+        '2026-09\\App.csproj',
+        '2026-09\\a.pdf',
+        '2026-08\\tool.exe',
+        '2026-08\\tool.dll',
         '2026-10\\.git\\config',
         '2026-10\\b.pdf',
       ),
@@ -206,11 +211,10 @@ describe('the files that a search for copies looks at', () => {
     expect(found.names).toEqual([
       '2026-11\\a.pdf',
       '2026-11\\helper.dll',
-      '2026-11\\package.json',
+      'Installers\\b.pdf',
       'Installers\\setup.exe',
-      'Installers\\vcruntime.dll',
     ]);
-    expect(found.left).toEqual({ program: 1 });
+    expect(found.left).toEqual({ program: 4 });
   });
 
   it('are of the kinds that were asked for, when some were', async () => {
@@ -296,6 +300,60 @@ describe('the files that a search for copies looks at', () => {
     };
     expect(await scan(ops)).toMatchObject({ names: [], complete: false, left: { link: 1 } });
     expect(listed).toEqual([DOWNLOADS]);
+  });
+
+  it('list nothing of the folder that was asked for once it leads elsewhere, and the folder that it was checked to lead to when it is a link', async () => {
+    const swapped = new Relinked();
+    swapped.file(`${DOWNLOADS}\\a.pdf`, KB, OLD);
+    swapped.onCall = (call, path) => {
+      if (call === 'facts' && path === DOWNLOADS) swapped.junction(DOWNLOADS, OWN_DATA);
+    };
+    expect(await scanForCopies(env(swapped), DOWNLOADS, DOWNLOADS, [], signal)).toBe('unreadable');
+    expect(swapped.listed).toEqual([]);
+
+    const moved = new Relinked();
+    moved.file(`${DOWNLOADS}\\a.pdf`, KB, OLD);
+    moved.junction(DOWNLOADS, 'D:\\Stuff');
+    const found = await scanForCopies(env(moved), DOWNLOADS, 'D:\\Stuff', [], signal);
+    expect(found).toMatchObject({ files: [{ path: `${DOWNLOADS}\\a.pdf` }] });
+    expect(moved.listed).toEqual(['D:\\Stuff']);
+  });
+
+  it('list no queued folder under one that was hidden or given up to the cloud meanwhile', async () => {
+    for (const flag of ['hiddenFolders', 'cloudFolders'] as const) {
+      const ops = disk('Sub\\Deeper\\a.pdf', 'Sub\\z.pdf');
+      const listed: string[] = [];
+      ops.onCall = (call, path) => {
+        if (call === 'names') listed.push(path);
+        if (call === 'facts' && path === `${DOWNLOADS}\\Sub\\z.pdf`) {
+          ops[flag].add(ops.key(`${DOWNLOADS}\\Sub`));
+        }
+      };
+      await scan(ops);
+      expect(listed).not.toContain(`${DOWNLOADS}\\Sub\\Deeper`);
+    }
+  });
+
+  // c-adv 141432 F2 (P0): a link that the last look above a queued folder sees is not listed through.
+  it('list no queued folder under one that turned into a link right before it is listed', async () => {
+    const ops = new Relinked();
+    ops.file(`${DOWNLOADS}\\Sub\\Deeper\\a.pdf`, KB, OLD);
+    const sub = `${DOWNLOADS}\\Sub`;
+    const deeper = `${sub}\\Deeper`;
+    const listed: string[] = [];
+    let resolved = false;
+    let checked = false;
+    ops.onCall = (call, path) => {
+      if (call === 'realpath' && path === deeper) resolved = true;
+      else if (call === 'facts' && path === deeper && resolved) checked = true;
+      // The last look at the folders above, after the folder itself was looked at.
+      else if (call === 'facts' && path === sub && checked) {
+        ops.junction(sub, `${OWN_DATA}\\Sub`);
+      }
+      if (call === 'names') listed.push(path);
+    };
+    expect(await scan(ops)).toMatchObject({ names: [], complete: false, left: { link: 1 } });
+    expect(listed).not.toContain(deeper);
   });
 
   it('stop at the end of the time in the middle of a folder', async () => {

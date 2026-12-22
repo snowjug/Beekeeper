@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider } from '@shared/ai/settings';
@@ -346,6 +346,43 @@ describe('PC doctor page', () => {
       expect(await screen.findByText('Nothing yet')).toBeInTheDocument();
       h.stop();
     });
+
+    // c-adv 100525 F5, c-cor 094732 F5, c-wire 095747 F1, c-ui 100918 F1: the page stayed as it was.
+    it('hides the list the moment a private session begins, and asks again when it ends or what is kept changes', async () => {
+      let secret = false;
+      let program = 'OldBrowser';
+      const { h } = await mount(on, {
+        handlers: {
+          'doctor:memory': () =>
+            secret
+              ? { state: 'private', problems: [], helped: [] }
+              : {
+                  state: 'ready',
+                  problems: [],
+                  helped: [
+                    { label: 'Memory almost full', program, forced: false, day: '2026-12-21' },
+                  ],
+                },
+        },
+      });
+      expect(await screen.findByText(/after OldBrowser was closed/)).toBeInTheDocument();
+
+      secret = true;
+      h.emit('guardian:state', { privateSession: true });
+      expect(
+        await screen.findByText(/Nothing is shown or noted in a private session/),
+      ).toBeVisible();
+      expect(screen.queryByText(/OldBrowser/)).toBeNull();
+
+      secret = false;
+      h.emit('guardian:state', { privateSession: false });
+      expect(await screen.findByText(/after OldBrowser was closed/)).toBeInTheDocument();
+
+      program = 'Chatter';
+      h.emit('doctor:memoryChanged', {});
+      expect(await screen.findByText(/after Chatter was closed/)).toBeInTheDocument();
+      h.stop();
+    });
   });
 
   describe('the health of this PC', () => {
@@ -398,6 +435,20 @@ describe('PC doctor page', () => {
       expect(await screen.findByText(/so nothing is read/)).toBeInTheDocument();
       await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
       expect(screen.getAllByText(/so nothing is read/)).toHaveLength(1);
+      h.stop();
+    });
+
+    it('announces what came of a check, also when it failed', async () => {
+      const { h } = await mount(on, {
+        handlers: { 'doctor:check': () => ({ ok: false, reason: 'failed' }) },
+      });
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
+
+      await waitFor(() =>
+        expect(screen.getAllByRole('status').map((node) => node.textContent)).toContain(
+          'Your PC could not be read just now.',
+        ),
+      );
       h.stop();
     });
   });

@@ -88,6 +88,25 @@ describe('the sealed history of this PC', () => {
     expect(w.store.read()?.buckets.map((one) => one.at)).toEqual([NOW - HOUR]);
   });
 
+  it('takes what is older than it is kept out of the file when no look is made (Guardian at Never, a locked screen, a PC that slept)', async () => {
+    const w = world();
+    await w.add(NOW - 2 * 24 * HOUR);
+    await w.add(NOW - HOUR);
+    // What is in the file, read by a store whose clock is that of the last look, so that nothing is left out of what it reads.
+    const stored = () =>
+      world(w.files)
+        .store.read()
+        ?.buckets.map((one) => one.at);
+
+    w.state.now = NOW + 6 * 24 * HOUR;
+    await w.store.expire();
+    expect(stored()).toEqual([NOW - HOUR]);
+
+    w.state.now = NOW + 8 * 24 * HOUR;
+    await w.store.expire();
+    expect(stored()).toEqual([]);
+  });
+
   it('does not keep what was begun before a change of the mode, or before it was forgotten', async () => {
     const w = world();
     const before = w.store.ticket();
@@ -105,7 +124,7 @@ describe('the sealed history of this PC', () => {
     expect(w.files.stored.size).toBe(0);
   });
 
-  it('puts a damaged file aside and begins again', async () => {
+  it('begins again after a file that cannot be opened', async () => {
     const w = world();
     await w.add(NOW - HOUR);
     const bytes = w.files.stored.get('memory.bin');

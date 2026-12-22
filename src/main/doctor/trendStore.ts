@@ -19,9 +19,9 @@ import { failureForLog } from '@shared/failure';
 import { SealedFile, type SealedCodec } from '../hive/extras/sealed/file';
 import { SealedStore } from '../hive/extras/sealed/store';
 import { createMemoryCipher } from '../memory/cipher';
-import { createDiskMemoryFiles } from '../memory/diskFiles';
 import type { MemoryFiles } from '../memory/ports';
 import type { SecretCipher } from '../services/secureKeys';
+import { createDoctorFiles } from './files';
 
 export const trendCodec: SealedCodec<TrendHistory> = {
   magic: 'BKDTR',
@@ -61,8 +61,12 @@ export interface TrendStore {
   add(bucket: TrendBucket, ticket: TrendTicket, also: () => boolean): Promise<void>;
   /** The history of the days that are kept, or null when nothing may be read. */
   read(): TrendHistory | null;
+  /** Whether what was read of the history was forgotten since, or the switch or the private session changed. */
+  changed(): () => boolean;
   /** Removes it all, and begins with nothing. */
   forget(): Promise<void>;
+  /** Takes what is older than it is kept out of the file, without a look: nothing else would, while no look is made. */
+  expire(): Promise<void>;
   modeChanged(): void;
 }
 
@@ -71,7 +75,7 @@ export function createTrendStore(deps: TrendStoreDeps): TrendStore {
     new SealedStore<TrendHistory>({
       file: new SealedFile<TrendHistory>({
         codec: trendCodec,
-        files: deps.files?.() ?? createDiskMemoryFiles(deps.dir),
+        files: deps.files?.() ?? createDoctorFiles(deps.dir),
         cipher: createMemoryCipher(deps.secret),
         random: deps.random ?? ((bytes) => randomBytes(bytes)),
       }),
@@ -120,6 +124,28 @@ export function createTrendStore(deps: TrendStoreDeps): TrendStore {
         // It is removed again at the next start while the switch is off.
         deps.logger.warn('The history of this PC could not be removed', failureForLog(error));
       }
+    },
+    changed() {
+      const held = store;
+      const epoch = held.epoch;
+      return () => store !== held || held.epoch !== epoch;
+    },
+    async expire() {
+      if (!deps.enabled() || deps.isPrivate()) return;
+      const held = store;
+      const epoch = held.epoch;
+      const view = held.view();
+      if (view.state !== 'ready') return;
+      const kept = prunedTrends(view.value, deps.now(), deps.days());
+      if (kept.buckets.length === view.value.buckets.length) return;
+      await held.record<void>(
+        (current) => ({
+          kind: 'write',
+          next: prunedTrends(current, deps.now(), deps.days()),
+          result: undefined,
+        }),
+        epoch,
+      );
     },
     modeChanged: () => store.modeChanged(),
   };

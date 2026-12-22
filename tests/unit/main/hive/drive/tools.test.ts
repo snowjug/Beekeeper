@@ -245,7 +245,7 @@ function setup(
     /** Whether the user still allows the screen to be taken: asked before and after every capture of a step. */
     mayCapture?: () => boolean;
     /** What the engine was in when the task began, when that could be told. */
-    engineAtStart?: () => EngineStart | null;
+    engineAtStart?: (taskId: string) => EngineStart | null;
     answers?: (prompt: AskedPrompt) => 'approved' | 'declined';
     /** The probe of the windows; absent: one window, the one in front of the fake screen. Null: there is none. */
     windows?: FakeWindows | null;
@@ -266,6 +266,8 @@ function setup(
     /** Whether passwords and card numbers are hidden from what tasks read, and what paints over a picture. */
     hideSecrets?: () => boolean;
     cover?: DriveToolsDeps['cover'];
+    /** The tools that a task is offered, when that is not all of them (a bee). */
+    offeredTo?: DriveToolsDeps['offeredTo'];
   } = {},
 ) {
   const approvals = new FakeApprovals();
@@ -327,9 +329,12 @@ function setup(
       ...(options.userDrives === undefined ? {} : { userDrives: options.userDrives }),
       ...(options.hideSecrets === undefined ? {} : { hideSecrets: options.hideSecrets }),
       ...(options.cover === undefined ? {} : { cover: options.cover }),
+      ...(options.offeredTo === undefined ? {} : { offeredTo: options.offeredTo }),
       ...(options.engineAtStart === undefined
         ? {}
-        : { engineAtStart: () => Promise.resolve(options.engineAtStart?.() ?? null) }),
+        : {
+            engineAtStart: (taskId) => Promise.resolve(options.engineAtStart?.(taskId) ?? null),
+          }),
       sleep,
       onWorking,
       onEngaged,
@@ -522,6 +527,93 @@ describe('the tools that need a picture, for a model that cannot be shown one', 
     expect(description).not.toMatch(
       /\b(look|click|clicking|type|typing|scroll|scrolling|drag|press)\b/i,
     );
+  });
+});
+
+describe('a bee that is handed the screen by the task', () => {
+  const reason = { reason: 'read the error on the screen' };
+  const BEE = 'task-1/vision-1';
+  const NEXT = { x: 0.5, y: 0.5, what: 'the button' };
+  const LOOKING = new Set(['use_screen', 'look_at_screen']);
+  const forBees = (taskId: string): ReadonlySet<string> | null => (taskId === BEE ? LOOKING : null);
+
+  it('has a screen of its own, is told only of the tools it has, and the task that handed it the part looks again', async () => {
+    const { run, begin, unlocked, desktop, onEngaged, onWorking } = setup({ offeredTo: forBees });
+    const queen = begin('task-1');
+    await run(queen, 'use_screen', reason);
+    await run(queen, 'look_at_screen');
+    const bee = begin(BEE);
+    const opened = await run(bee, 'use_screen', reason);
+    expect(opened.observation).toContain('You can now use look_at_screen.');
+    for (const name of ['click', 'type_text', 'press_keys', 'point_at', 'wait']) {
+      expect(opened.observation).not.toContain(name);
+    }
+    expect([unlocked(BEE), unlocked('task-1')]).toEqual([true, true]);
+
+    expect((await run(bee, 'look_at_screen')).status).toBe('done');
+    const blind = await run(queen, 'click', NEXT);
+    expect(blind.status).toBe('refused');
+    expect(blind.observation).toContain('A bee looked at the screen');
+    expect(desktop.acts).toEqual([]);
+    expect((await run(queen, 'look_at_screen')).status).toBe('done');
+    expect((await run(queen, 'click', NEXT)).status).toBe('done');
+    // The engine is the task's, not the bee's.
+    expect(onEngaged.mock.calls.map(([id]) => id)).toEqual(['task-1', 'task-1']);
+    expect(new Set(onWorking.mock.calls.map(([id]) => id))).toEqual(new Set(['task-1']));
+  });
+
+  it('goes on from a stop that was there before the task began, and tells a takeover that it meets as the task’s own', async () => {
+    const STOP = '1.7';
+    const { run, begin, desktop, onTakeover } = setup({
+      offeredTo: forBees,
+      engineAtStart: (taskId) =>
+        taskId === 'task-1' ? { state: 'stopped', interruptions: STOP } : null,
+    });
+    desktop.engineState = 'stopped';
+    desktop.interrupted = STOP;
+    const bee = begin(BEE);
+    await run(bee, 'use_screen', reason);
+    expect((await run(bee, 'look_at_screen')).status).toBe('done');
+    expect(desktop.resumedOnly).toEqual([STOP]);
+
+    desktop.observeError = new DesktopError('paused', 'The user moved the mouse.');
+    expect((await run(bee, 'look_at_screen')).status).toBe('failed');
+    expect(onTakeover).toHaveBeenCalledWith('task-1', 'paused');
+  });
+
+  it('lets the task point at nothing after a bee looked until it looks again, since the engine places a mark on its last picture', async () => {
+    const { run, begin } = setup({ offeredTo: forBees });
+    const queen = begin('task-1');
+    await run(queen, 'use_screen', reason);
+    const bee = begin(BEE);
+    await run(bee, 'use_screen', reason);
+    await run(bee, 'look_at_screen');
+    const circle = { shapes: [{ type: 'circle', x: 0.5, y: 0.5 }] };
+
+    const pointed = await run(queen, 'point_at', circle);
+
+    expect(pointed.status).toBe('refused');
+    expect(pointed.observation).toContain('A bee looked at the screen');
+    expect((await run(queen, 'point_at', { shapes: [] })).status).toBe('done');
+    await run(queen, 'look_at_screen');
+    expect((await run(queen, 'point_at', circle)).status).toBe('done');
+  });
+
+  it('is interrupted with the task when the user takes over, and ends with it', async () => {
+    const { run, begin, unlocked, interrupted, forget } = setup({ offeredTo: forBees });
+    await run(begin('task-1'), 'use_screen', reason);
+    const bee = begin(BEE);
+    await run(bee, 'use_screen', reason);
+    await run(bee, 'look_at_screen');
+    interrupted('task-1');
+    const after = await run(bee, 'click', NEXT);
+    expect(after.status).toBe('refused');
+    expect(after.observation).toContain('took over');
+
+    forget('task-1');
+    expect(unlocked(BEE)).toBe(false);
+    await run(bee, 'use_screen', reason);
+    expect(unlocked(BEE)).toBe(false);
   });
 });
 

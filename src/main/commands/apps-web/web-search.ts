@@ -95,6 +95,7 @@ export const webSearchCommand = defineCommand<WebSearchSlots>({
   group: 'apps-web',
   title: 'Search the web',
   icon: 'search',
+  sendsWords: true,
   examples: [
     'Search for cats',
     'Google best pizza',

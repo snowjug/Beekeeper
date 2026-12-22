@@ -99,6 +99,13 @@ export class WindowManager {
     if (existing) return existing;
 
     const win = new BrowserWindow(this.optionsFor(role));
+    // Making a window can run other events before it returns (a nested message loop), and one of them may have asked for
+    // this role: that window is the one that stays, or what is sent would go to a second one that nobody sees.
+    const meanwhile = this.get(role);
+    if (meanwhile) {
+      win.destroy();
+      return meanwhile;
+    }
     this.windows.set(role, win);
     this.roleByContents.set(win.webContents.id, role);
     // A new window has loaded nothing, also when the one before it was destroyed and its `closed` has not been told yet.

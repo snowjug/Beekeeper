@@ -634,6 +634,11 @@ It is decided each time the overlay opens). Nothing here has been run against a 
 
 ### VI-01: Translate a selection in place
 
+`npm run test:e2e` runs the flow of steps 1, 2 and 5 in the app with a model server of the test on this PC
+(`tests/e2e/translate.spec.ts`): the translation is drawn over the selection and said to be made on this PC, **Show
+original** and **Results** work, Esc closes, and a card number on the screen is never sent. What is left for a person is a
+real model, the scaling and the second monitor of step 1, and Narrator.
+
 1. With a model in Settings > AI (one on this PC, or one in the cloud), open a page with English text: an article, a toolbar, a
    table. Circle or Shift-drag a part and press **Translate here** (Hindi is picked to start with). It says **Translating…**,
    then the results go down, each translation is drawn over its own paragraph or label, and a bar says "AI translation into
@@ -1000,8 +1005,14 @@ protocol (Azure OpenAI with a realtime deployment, or OpenAI as one of the model
 server of that protocol. The tests put fakes in place of the service, the microphone, the speakers and the detector: none
 of this has met a real service or a real room.
 
+`npm run test:e2e` talks, in the app, with a realtime server of the test on this PC and Chromium's fake microphone
+(`tests/e2e/live.spec.ts`): the session asks for no tools, the microphone reaches the server, the words of its answer are
+shown, and both the button and the bar going away end the conversation. Sound, a real service and a room are the steps
+below.
+
 1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
-   shows the host that the sound would go to, or what is missing (no key, keep questions on this PC, a monthly limit).
+   shows the host that the sound would go to, or what is missing (no key; for a service in the cloud also keep questions
+   on this PC or a monthly limit).
 2. Turn the switch on. In the bar press the speaker button: the bar says `Live: talk any time. Your voice goes to <host>`,
    the glow and the microphone icon of the tray are on. Ask `what is the capital of France`: you hear the answer while its
    words appear. Write down the time from the end of your question to the first sound (the only latency number the docs
@@ -1014,13 +1025,18 @@ of this has met a real service or a real room.
 5. While one is on, try each of these, one by one: Esc; a click outside the bar; the hotkey of the bar; Win+L; sleep the
    PC; the emergency stop; starting a private session; typing a request; the microphone button; turning the switch off in
    Settings. Each ends the conversation and the tray's microphone icon goes out. After unlocking or waking, nothing listens.
-6. Enter a wrong key, then an unreachable address, and start: a notice says which (a refused key may read as
-   "could not be reached": write it down), with **Talk turn by turn**, which then starts the ordinary conversation.
-7. Set a monthly spending limit, or "Keep questions on this PC", and press the speaker button: a notice says why, and the
-   ordinary conversation starts instead.
-8. With the switch on, change the address of the chosen provider in Settings > AI to another host: the switch turns off.
+6. Enter a wrong key and start: a notice says why (a refused key may read as "could not be reached": write it down), with
+   **Talk turn by turn**, which then starts the ordinary conversation.
+7. With the switch on, change the address of the chosen model in Settings > AI to a host that does not exist: the live
+   switch turns off and the key is removed. Enter any key for the new address, turn **Live conversation** on again and
+   start: a notice says that it could not be reached, with **Talk turn by turn**.
+8. With a service in the cloud, set a monthly spending limit (and, on its own, **Keep questions on this PC**) and press
+   the speaker button: a notice says why, and the ordinary conversation starts instead. With a service on this PC, neither
+   stops it: the live conversation starts.
 9. Behind a proxy, write down whether it connects at all (it does not use the system proxy), and check the service's usage
    page: the audio is billed there and not counted by Beekeeper.
+10. Ask for a long answer and switch the output device (speakers to headset, or a Bluetooth headset off) while it plays:
+    the answer goes on, you can talk over it, and the conversation does not hear the answer as you.
 
 ### LV-03: A conversation that listens again after every answer
 
@@ -1154,6 +1170,23 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     say `put the PC to sleep` and press the button of its card: while its countdown of ten seconds runs, say `forget that`: the
     countdown is cancelled and the PC does not go to sleep, and the memory is as it was.
 
+### LV-14: Maintain conversation context across tasks (across a restart)
+
+What is built: with **Keep the last conversation after a restart** (Settings > Privacy, off by default; it needs **Save conversation history**) the last few requests of the past 30 minutes are there again after a
+restart: given to the model of the next question or task, and followed up by "and tomorrow?" after the weather and by "undo" after a sorting or a renaming. Open questions, lists of files or copies and window
+arrangements are not kept. `npm run test:e2e` runs step 3 in the app with a model of the test, and that the sealed file is written only with the switch on (`tests/e2e/context.spec.ts`); the weather and file
+follow-ups of the other steps need the real service and folders.
+
+1. With the switch off, ask `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: it is not taken for the weather of Paris.
+2. Turn the switch on. Ask `weather in Paris`, quit from the tray, start, and ask `and tomorrow?`: the weather of Paris tomorrow. `%APPDATA%\Beekeeper\context` holds `memory.key` and `memory.bin`; `memory.bin`
+   opened in Notepad is bytes, and "Paris" is not in it.
+3. With a model, ask a question, quit and start, and ask `what did I just ask you?`: the answer knows it.
+4. Sort your Downloads (Settings > Tools), quit, start, say `undo`: the files are put back.
+5. Start a private session and end it: the folder `context` is gone; after a restart nothing is followed up. The same after **Clear history** and after turning the switch off. Delete the newest request in the
+   History of the bar, quit and start: that request is not brought back (ask `what did I just ask you?`: it names the one before).
+6. Wait 31 minutes after a request, quit and start: `and tomorrow?` is not taken for the weather of that place.
+7. Shut Windows down right after a request (not quitting Beekeeper), start it again: the follow-up works or is not understood, and never answers for a place of an older request.
+
 ## HiveMemory
 
 The memory is off at a fresh install. Set-up for every check below: the packaged app (`npm run dist`, or the portable exe) on a
@@ -1226,7 +1259,8 @@ by itself are not built. A default browser of Windows that is not Edge, and Memo
 
 What is built: how each task of the Queen ends is kept, and nothing that it was about, while **Learn from how I use Beekeeper** (Settings > Memory, below the list of memories) is on. It
 is off after an install. The Queen must be on (Settings > AI) with a model that can use tools. The file is in `%APPDATA%\Beekeeper\learned`. `npm run verify:windows` runs three checks
-of that file against the real file system of Windows and lists the manual check of step 10 under "Manual checks".
+of that file against the real file system of Windows and lists the manual check of step 10 under "Manual checks". `npm run test:e2e` runs steps 2 and 3 in the app with a model of the test (`tests/e2e/learned.spec.ts`):
+the task is listed, and the file holds no word of it.
 
 1. With the switch off, ask the bar for something that needs a task (`what is my battery level, and then the time`) and let it end. Look in `%APPDATA%\Beekeeper`: there is no folder
    `learned`. Settings > Memory says "Learning is off", and lists nothing until you press **Show what was learned**.
@@ -1385,6 +1419,10 @@ word that you type (in the request or the first line of its answer, in any case)
 were made that way, when more than one way was used; a conversation is what it was whatever is shown, and its line says "2 of 4 requests" when some are hidden. The status line, which a screen reader reads, says how many
 requests and conversations are shown.
 
+`npm run test:e2e` runs, in the app over a `history.json` of the test (`tests/e2e/history.spec.ts`), the search and the
+**Voice** filter of steps 1 and 2, and the delete of a conversation of ME-03 step 2 (**Keep** has the focus, and the file
+no longer holds the words). The keyboard over the rows and Narrator stay manual.
+
 1. In the History of the bar, press Tab to the search box (**Search history**) and type `note`: the requests that have `note` in them (also `Notepad`, in any case) are listed with those letters marked, and the status line
    under the filter says how many requests there are. Type `zzz`: "Nothing matches your search." and "No requests."
 2. Clear the box and press **Voice**: only what was said is listed; a conversation that holds other requests says how many of its requests are shown ("2 of 4 requests"), and deleting it asks about all of them and says how
@@ -1527,17 +1565,17 @@ Beekeeper opens, and only Windows shows how it looks, how large it is and what i
 3. Press Enter: nothing is kept (Settings > Workflows lists none). Do it again and press Esc: nothing is kept. Again, and close the window by its box: nothing is kept. In all three the card says nothing.
 4. Again, and press **Save workflow**: the card says that it was kept (and has no button any more), and Settings > Workflows lists it, with its name, `2 steps`, `kept from a task` and how long ago. Ask for the
    same task again and keep it: the card says that it was kept, and the list still has one workflow, not two.
-5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then read what is on my screen`: a step that works the screen is not one): the window says that `1 step of the task cannot be in a
+5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then list my notes`: listing the notes is not one of the tools of a workflow): the window says that `1 step of the task cannot be in a
 workflow, and was left out.`
-6. Turn the switch off while the window is open (from the Settings window, which the window of Windows blocks: use `stop` by voice, or the tray, instead, and write down which of them closes it): the window closes by itself
-   and nothing is kept.
+6. Leave the Settings window open on Workflows and press **Keep as a workflow** on the card of a task that is not kept yet: the window of Windows belongs to the bar, so Settings can still be used. Turn **Keep tasks as workflows, and run them** off there:
+   the window closes by itself and nothing is kept. Turn it on again, open the window once more and say `stop`: it closes and nothing is kept.
 
 ### LE-03: Running a workflow, and what a long one looks like
 
 1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
    that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
-2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. If Guardian asks for a step (a volume change under **ask for risky steps**), the question
-   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
+2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. With Guardian at **Ask for risky steps** (Settings > Guardian) no further question is
+   asked for the volume, which is a low risk; set **Ask every time** and run it again: Guardian asks before each step that changes something, with its usual question. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
    the bar comes up with the task, **Pause** and **Cancel**, does not listen, and stays when you click elsewhere; Esc still closes it and stops the run.
 3. While the window is open, ask the bar for another task, and press **Keep as a workflow** on a card: the bar says that a window is open already, and no second window opens. Say `stop`: the window closes by itself and
    nothing runs.
@@ -1626,6 +1664,7 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
 8. Begin a private session: **Import** is off and **Export** is on, and the file is written. Press Export, and say `stop` while the save window is open (Windows keeps a window of this kind on the screen: write down whether it stays):
    whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
    confirmation opens, and nothing is kept.
+9. `npm run verify:windows` writes an export on the real file system: over a read-only file, under a name of 255 characters, and over a file that another program holds for a moment. The windows of Windows are not in it.
 
 ### LE-13: A workflow with values
 
@@ -1681,6 +1720,16 @@ Set-up: **Keep tasks as workflows, and run them** on, and a model that can call 
 5. Start a private session: **Draft it…** is off.
 6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
 7. None of this has been seen on Windows or with a real model: the tests use a fake one.
+
+### LE-10: A step that did not work is tried once more
+
+Set-up: **Keep tasks as workflows, and run them** on. Save this as `dim.workflow.json` and import it (**Import a workflow…**):
+`{"format":"beekeeper-workflow","version":1,"name":"Dim","steps":[{"id":"dim","tool":"set_brightness","args":{"action":"set","percent":40},"maxRisk":"low"}]}`
+
+1. On a PC whose screen has no brightness that Windows can set (a desktop PC with a separate monitor), run it: the card shows the step, and about two seconds later the step again, and the answer is
+   `Step 1 did not work, even on a second try, so the rest of the workflow was not run.` On a PC with a brightness that Windows can set, the step runs once.
+2. Run it again and press **Cancel** on the card (or say `stop`) during the two seconds: the step is not tried again, and the answer says that it was stopped.
+3. None of this has been seen on Windows: the tests use a fake tool that fails.
 
 ### LE-07: A workflow offered at its time
 
@@ -1887,6 +1936,18 @@ checks on the real file system that a junction, a hidden file and a file with tw
    is unchanged. Ask again and go on to **Allow**: the file has the new lines, its line breaks as before (check in an editor that shows them). Ask to make a new file `src\notes.txt`, and then to make it again: the
    second says that there is a file of that name. Ask to change `.env`: refused. Press Esc while the window is open: it closes and nothing changes.
 
+### AG-04: The Vision Bee looks at the screen
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on, **Let bees help** on and **Let tasks use the screen** on (with the screen engine installed), with a model that can use tools and
+can be shown pictures. Nothing here can be run without Windows and the screen engine.
+
+1. Open a dialog that says something (for example Notepad with unsaved text, then close it, so that it asks whether to save) and ask `what does this dialog say`. The card shows **delegate** and then
+   steps of the **Vision Bee** (use screen, and read window or look at screen); the question "Vision Bee: Let Beekeeper look at your screen for this task?" comes once; the answer quotes the dialog. No
+   pointer moves and nothing is typed. The planner is told to hand such a question to the bee, but the model decides: if it looks itself (no **delegate**), write down which model it was.
+2. Put a picture or a chart on the screen and ask `what does the chart on my screen show`: the answer is about what is drawn, not only the words.
+3. While the bee looks, move the mouse: the task is held and says that you took over, and goes on only when you press Resume.
+4. With **Let tasks use the screen** off, or with only a model that cannot be shown pictures, ask again: no Vision Bee is handed the part.
+
 ### AG-17: Plug-ins of agent tools
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Unit tests cover the manifest, the pins, the question and the request with fakes; the window of Windows and the
@@ -1909,6 +1970,16 @@ Processes tab sorted by Memory) to compare its figures with what Beekeeper says.
 force, and checks that a window of a process that began at another moment is left alone; what only a person can look at is below. A complaint or a question about the PC (`my computer
 is slow`, `why is my pc so slow`, `what is using all my memory`) is no order, so the planner would not take it; while the doctor is on it is taken as a task all the same, and the card of
 the task appears. With the doctor off it is answered in words, as before.
+
+### DO-02: CPU, memory, GPU and disk analysis
+
+`npm run verify:windows` runs the helper of the drives and the graphics processor: the drive of Windows is measured, and the graphics processor is measured or said to be one that could not be (a virtual PC has
+none of its counters). The processors, memory and drive room are checked with DO-06. On a PC with a graphics card:
+
+Set-up: Settings > Doctor on.
+
+1. Start a game, a video or a 3D demo that keeps the graphics processor busy, then ask `my pc is slow`: when Task Manager > Performance shows the GPU at 90% or more, the answer notes it and names the program.
+2. Copy a very large folder (or run a full virus scan) and ask again while the drive is at 100% in Task Manager: a note says which drive was busy. Stop it and ask again: nothing is said of the drive.
 
 ### DO-06: Identify resource-intensive applications
 
@@ -2124,18 +2195,19 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
 
 ### DO-08: Startup application analysis
 
-Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads **five places** and nothing else: the Run keys of the registry (your
-account, all accounts, and all accounts for 32-bit programs) and the two Startup folders (`shell:startup` and `shell:common startup`), each with the key of approvals that Task Manager keeps
-(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`). Reading changes nothing, and a Startup folder is listed only when it is a plain folder on the drive of Windows (step 20); the one change that the doctor makes is the **fix** of steps 11 to 18 (turning off one entry of the Run key of your own account). A request about what starts with Windows or a PC that is slow to start is taken as
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads **six places** and nothing else: the Run keys of the registry (your
+account, all accounts, and all accounts for 32-bit programs), the two Startup folders (`shell:startup` and `shell:common startup`), each with the key of approvals that Task Manager keeps
+(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`), and the startup switches of the apps from the Microsoft Store
+(`HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\<package>\<task>`, value `State`). Reading changes nothing, and a Startup folder is listed only when it is a plain folder on the drive of Windows (step 20); the one change that the doctor makes is the **fix** of steps 11 to 18 (turning off one entry of the Run key of your own account). A request about what starts with Windows or a PC that is slow to start is taken as
 a task: "What programs start with Windows", "what are my startup programs", "my PC takes forever to boot"; "start Notepad", "start my pc" and "photoshop takes forever to start" are not requests of the doctor.
-**Which first byte of an approval means what, and which entries Task Manager lists besides these five places, is Windows' to say, and PowerShell 7 here could not tell: this section is where
-the reading of the approvals is held to a real Windows.**
+**Which first byte of an approval means what, which `State` of an app means what, and which entries Task Manager lists besides these places, is Windows' to say, and PowerShell 7 here could not tell: this section is where
+the reading is held to a real Windows.**
 
 1. Open Task Manager > **Startup apps** and write down every entry with its **Status** and **Startup type** (Registry, Startup folder, or neither). Ask `what programs start with windows`. Guardian asks the usual
    question for looking at the PC: press **Allow**. The step "Check what starts with Windows on this PC" ends, and the answer is headed "Startup check". "What starts with Windows now" lists the **Enabled** entries
-   whose startup type is Registry or Startup folder (by the file name of their program, or by their name when the program cannot be told), and not the **Disabled** ones; "Programs that start with Windows" counts all of them
+   whose startup type is Registry or Startup folder (by the file name of their program, or by their name when the program cannot be told) and the apps from the Microsoft Store (by their name), and not the **Disabled** ones; "Programs that start with Windows" counts all of them
    ("N entries: X on, Y off"). Write down every difference: an entry that Task Manager lists as Enabled and the check calls "not known" is an approval whose first byte the table does not know (write down the
-   bytes from `regedit`), and an entry of another kind (a Store app, a scheduled task) is not in the check, which says so ("Not read by this check: scheduled tasks and services ...").
+   bytes from `regedit`), an app that Task Manager lists and the check does not is one whose switch Windows has not noted, and an entry of another kind (a scheduled task) is not in the check, which says so ("Not read by this check: scheduled tasks and services ...").
 2. In Task Manager right-click an entry that comes from the registry > **Disable**, ask again: it is in the count as "off" and not in the list. Enable it again and ask: on. In `regedit`
    (`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`) the value of that entry begins with **03** when it is disabled and **02** when it is enabled. Do the same in Settings > Apps > Startup
    (it may write **06** and **07**: write down what it writes) and compare.
@@ -2150,12 +2222,12 @@ the reading of the approvals is held to a real Windows.**
    argument or the command: compare one entry that has a long command in `regedit` with what the answer says of it. Remove what you added.
 6. Many programs: on a test PC add twelve values to the Run key (`BkTest1` to `BkTest12`, each `/d "C:\Windows\notepad.exe"`) and ask: a note "Many programs start with Windows" with "12 programs start when you sign
    in"; at twenty it is a warning. Remove them (`reg delete ... /v BkTest1 /f`, and so on).
-7. A standard account (not an administrator) gets the same answer, with all five places read and no "Could not read" line (the machine keys of the Run keys can be read by anyone; if one cannot, say which, and it is
+7. A standard account (not an administrator) gets the same answer, with all six places read and no "Could not read" line (the machine keys of the Run keys can be read by anyone; if one cannot, say which, and it is
    told as "the programs that start with Windows (Windows did not allow it)" and never as empty).
 8. Settings > Guardian > Audit log (Refresh): the entry reads "Check what starts with Windows on this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing
    was read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only).
-9. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: all five places are read (none unread, none cut), the reply holds the fields of an entry and no more, and a program is a file name and
-   never a path. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
+9. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: all six places are read (none unread, none cut), the reply holds the fields of an entry and no more, a program is a file name and
+   never a path, a package made for the test with a startup task that is on is listed as on, and so is a file made for the test in the Startup folder of the account. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
 10. The check does not say that the PC will start faster, and does not measure the start: sign out and in with a stopwatch, before and after you turn off what it suggested, and write down the times; the doctor
     does not claim them.
 11. **The offer.** Make an entry of your own that the table knows, with a harmless program: copy Notepad to a name that the table knows (`copy C:\Windows\System32\notepad.exe "%LOCALAPPDATA%\Temp\Spotify.exe"`) and,
@@ -2336,8 +2408,10 @@ computer is slow, find out why`) and no other bee has `explain_error`: only the 
 
 ### DO-15: Generate detailed diagnostic reports
 
-Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script, nothing of it in `npm run verify:windows`), from what the checks of
-the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents, and how it treats a junction there, have not been tried on Windows.**
+`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction. The rest needs the app:
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script), from what the checks of
+the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents has not been tried on Windows.**
 
 1. Ask `my pc is slow, check it and save a diagnostic report`. Guardian asks to look at the PC, then "Save a diagnostic report in your Documents folder" with the name `Documents\Beekeeper\Reports\Beekeeper report
 <date> <time>.md` and no path of your account. Allow: the answer says where it was saved. Open it in Notepad: a heading, when it was made, that it is a record and no proof, the check with its findings and its Evidence
@@ -2365,6 +2439,8 @@ Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no
 5. Turn the doctor off: the Health now group is gone.
 
 ### DO-16: What the doctor remembers
+
+`npm run verify:windows` writes a kind of problem and a fix that helped, sealed, into a folder of its own, reads them back and forgets them (the key is not sealed by Windows there). The rest needs the app:
 
 Set-up: Settings > Doctor on and **Remember what the doctor finds** on. A problem that a check finds with a warning or worse is what is noted; to make one, fill a test drive until less than 10% is free, or start enough
 programs to use most of the memory.
@@ -3123,6 +3199,21 @@ below that need no person (they leave a line of the check on the clipboard).
     off, `show my clipboard history` and `delete number 1`: the card says that the file could not be removed and that the item is still in it, and the bar stays. Let go of the file, `show my clipboard history` and
     `delete number 1` again: the card is the plain one, and the folder holds no file.
 
+### TO-05: Rewrite, summarize and translate clipboard content
+
+Set-up: the packaged app on a Windows 11 PC with **Rewrite and translate what I copied** switched on in Settings > Tools (it is off at a fresh install: look first that `summarize my clipboard` says "Rewriting what you copy is off"), and a model
+on this PC set up under Settings > AI (Ollama with a small model, for example `llama3.2`). Nothing of this was run on Windows when it was written. `npm run verify:windows` checks over the real clipboard that a copy of a running program is read
+and one that is marked as private is not (the model is a stand-in), and the end-to-end tests translate a copy with a stand-in model server.
+
+1. Copy a rude sentence in Notepad and keep Notepad open. Type `make what I copied more polite`: a card "Rewritten to be polite" shows the new wording as plain text, and under it "By …, on this PC. Your clipboard is unchanged." Paste in Notepad: it is still your sentence. Press the card's Copy button and paste: it is the new wording.
+2. `translate my clipboard into Hindi`, `fix the grammar of my clipboard` and `summarize my clipboard` each give a card of their own. `translate my clipboard` asks which language; `translate my clipboard into Klingon` says that it cannot, and names the languages. Say `copy that` right after an answer: the clipboard holds the answer. History holds your words and that it was done, nothing of the text or the answer.
+3. With **Remember what I copy** on and a few copies kept, type `show my clipboard history`, then `translate clipboard item 2 into French` and `summarize item 1`: each card is about that item. `summarize item 1` without the list shown just before is not taken for this.
+4. Left alone: copy a password with the copy button of your password manager and type `summarize my clipboard`: "That copy is left alone". Copy a key (`sk-` followed by 32 letters and digits) in Notepad and ask again: the same. Copy text in Notepad, close Notepad and ask: "I cannot tell where that was copied from" (write down if it answers instead). Copy a picture and ask: "There is no text on the clipboard".
+5. A dictation paste: copy a password with your password manager, dictate a sentence into Notepad (the paste puts your earlier copy back) and type `summarize my clipboard`: a password that looks like one is left alone. Write down what happens with a passphrase of plain words.
+6. Rewrite a sentence that holds `https://example.com`: the address is as it was, and nothing in the card can be clicked.
+7. The cloud (needs a cloud model): with **Let a cloud model read what you ask about** on and the cloud model preferred, `summarize my clipboard` asks "Send what you copied to a model in the cloud?", naming the model, the number of characters and the beginning of the text; the audit log has nothing of it before the press. Press **Send and summarize**: the answer says "in the cloud". With the switch off, or with "Keep questions on this PC" on, a model on this PC answers, or the card says that the cloud one is not allowed.
+8. Read-only mode (GU-10) on: a model on this PC still answers, a cloud model is refused. In a private session (GU-14) the audit log has no words for it; otherwise it has "Giving N characters of what was copied to … on this PC" and no word of the text.
+
 ### TO-10: Window management and arrangement
 
 Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on in Settings > Tools (it is off at a fresh install). Notepad, File Explorer and a browser open; for steps 8 and 16 a second monitor
@@ -3271,13 +3362,11 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
 18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
     that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
     minimized again: a program of the Store may change its window when it is minimized).
-19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar: `put notepad and chrome side by side, then
-start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
-20. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
+19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
     `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
     they hold with no full path of a file. Say `put my windows back`: both go back. While focus is on, ask `first tell me the time, then start focus for 1 minute`: the task says that focus is on already and the end does not move (`start focus for 1 minute`
     on its own is the bar's command, which starts focus again from now). Turn **Arrange my windows** off and ask for another arrangement: the task says that it cannot.
-21. A rule added while a task's focus is on. With `notepad` in the focus list and no rule for it, ask `first tell me the time, then start focus for 10 minutes` and allow it: Notepad is minimized. Then in Settings > Guardian add a rule
+20. A rule added while a task's focus is on. With `notepad` in the focus list and no rule for it, ask `first tell me the time, then start focus for 10 minutes` and allow it: Notepad is minimized. Then in Settings > Guardian add a rule
     for `notepad` set to Never touch, and open a new Notepad window: it stays where it is, for as long as you wait. Say `start focus for 10 minutes` on its own (your own command, which the rules are not for): Notepad is minimized again.
 
 ### UX-10: The dashboard

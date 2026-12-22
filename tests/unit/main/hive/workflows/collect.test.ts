@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { z } from 'zod';
 import { describe, expect, it } from 'vitest';
 import { parseWorkflow, type Workflow } from '@shared/hive/workflow';
@@ -494,6 +496,18 @@ describe('the draft of a workflow from a task', () => {
       { position: 4, tool: 'set_reminder', reason: 'one-time' },
       { position: 5, tool: 'open_app', reason: 'not-done' },
     ]);
+  });
+
+  it('leaves out exactly one step of the task that the LE-03 check of WINDOWS-VERIFICATION asks for, which opens Notepad and lists the notes (c-docs 122300 F3)', () => {
+    const asked = 'open Notepad and then list my notes';
+    expect(readFileSync(join(process.cwd(), 'docs', 'WINDOWS-VERIFICATION.md'), 'utf8')).toContain(
+      asked,
+    );
+    const { workflow, skipped } = collected(
+      recordOf([call('open_app', { name: 'notepad' }), call('list_notes', {})], asked),
+    );
+    expect(workflow.steps.map((step) => step.tool)).toEqual(['open_app']);
+    expect(skipped).toEqual([{ position: 2, tool: 'list_notes', reason: 'not-allowed' }]);
   });
 
   it('leaves out a call whose arguments are not an object of the tool, or are not read by the parser, and keeps the others', () => {

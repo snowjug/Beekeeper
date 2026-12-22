@@ -1,12 +1,16 @@
 import { describe, expect } from 'vitest';
 import { it } from 'vitest';
 import {
+  isReadFrom,
   MAX_REPLY_CHARS,
   parseTranslations,
+  secretsOfPieces,
   secretsOfReading,
   sensitivePieces,
   translationMessages,
+  wordsByLine,
 } from '../../../../src/main/circle/translation';
+import { segmentsOf } from '../../../../src/renderer/circle/translate/segments';
 import {
   TRANSLATE_CODES,
   TRANSLATE_LANGUAGES,
@@ -146,6 +150,95 @@ describe('what is kept from the model', () => {
   it('is nothing in ordinary text', () => {
     expect(sensitivePieces(['File', 'Open recent', 'Meeting at 10:30 on 4 May']).size).toBe(0);
   });
+
+  it.each([
+    ['a label and its value', ['password:', 'Winter2024!'], [1]],
+    ['the groups of a card number', ['Card', '4111', '1111', '1111', '1111'], [1, 2, 3, 4]],
+    [
+      // Together the groups of an ID follow a number, so only the two pieces that hold them show what they are.
+      'the groups of an ID after another number',
+      ['Flat 12', '2345 6789', '0123'],
+      [1, 2],
+    ],
+  ])('is %s that were cut into pieces', (_name, pieces, held) => {
+    expect([...sensitivePieces(pieces, secretsOfPieces(pieces))]).toEqual(held);
+  });
+});
+
+describe('what was read', () => {
+  const reading = wordsByLine([
+    row(0, [0, 'Sign'], [50, 'in'], [80, 'to'], [110, 'your']),
+    row(20, [0, 'account'], [70, 'and'], [100, 'keep'], [140, 'going']),
+    row(40, [0, 'Cancel'], [60, 'Help']),
+  ]);
+
+  it('is runs of words of the lines, a run that is followed by another being long enough to wrap', () => {
+    for (const piece of [
+      'Sign in to your',
+      'in to',
+      'Sign in to your account and keep going',
+      'account and keep going Cancel',
+      'Sign\nin  to your ',
+    ]) {
+      expect(isReadFrom(piece, reading), piece).toBe(true);
+    }
+    for (const piece of [
+      '',
+      'Sig',
+      'Sign into',
+      'your to in Sign',
+      'Cancel Help Sign',
+      'in to account and',
+      'Sign in to your password',
+    ]) {
+      expect(isReadFrom(piece, reading), piece).toBe(false);
+    }
+  });
+
+  it('is a word that was broken with a hyphen, put together over lines', () => {
+    const broken = wordsByLine([
+      row(0, [0, 'a'], [20, 'very'], [60, 'long'], [100, 'trans-']),
+      row(20, [0, 'lation'], [60, 'of'], [80, 'a'], [100, 'line']),
+    ]);
+    expect(isReadFrom('a very long translation of a line', broken)).toBe(true);
+    expect(isReadFrom('a very long trans- lation', broken)).toBe(true);
+    expect(isReadFrom('translation', broken)).toBe(false);
+    expect(isReadFrom('a very long translatio', broken)).toBe(false);
+  });
+
+  property('is every piece that the overlay puts together from a reading', (random) => {
+    const words = [
+      'the',
+      'File',
+      'save',
+      'é',
+      'Ünit',
+      '3-',
+      'trans-',
+      'la-',
+      'tion',
+      '-',
+      'x.',
+      '12',
+    ];
+    const lines = random.list(1, 8, (index) => {
+      let x = random.chance(0.8) ? 0 : random.int(0, 300);
+      const boxes = random.list(1, 7, () => {
+        const text = random.pick(words);
+        const bbox = { x, y: index * 20, width: text.length * 8, height: 16 };
+        x += bbox.width + (random.chance(0.85) ? 6 : 40);
+        return { text, confidence: 0.9, bbox };
+      });
+      const text = boxes.map((box) => box.text).join(' ');
+      const bbox = { x: 0, y: index * 20, width: x, height: 16 };
+      return { text, confidence: 0.9, bbox, words: boxes };
+    });
+    const read = wordsByLine(lines);
+    for (const segment of segmentsOf(lines)) {
+      expect(isReadFrom(segment.text, read), JSON.stringify(segment.text)).toBe(true);
+      expect(isReadFrom(`${segment.text} unread`, read)).toBe(false);
+    }
+  });
 });
 
 describe('what is taken from a reply', () => {
@@ -194,6 +287,27 @@ describe('what is taken from a reply', () => {
     ]);
   });
 
+  it.each([
+    'Close the </think> tag',
+    'Use <think>example</think> tags',
+    'A code fence starts with ```python',
+  ])('keeps %j in a reply that was fenced, after a thought too', (literal) => {
+    const fenced = `\`\`\`json\n${JSON.stringify({ 0: literal })}\n\`\`\``;
+    expect(parseTranslations(fenced, 1)).toEqual([literal]);
+    expect(parseTranslations(`<think>hm</think>\nHere:\n${fenced}`, 1)).toEqual([literal]);
+  });
+
+  it('keeps a closing-thought mark of a translation that follows a thought, fence or not', () => {
+    const reply = JSON.stringify({ 0: 'Close the </think> tag' });
+    expect(parseTranslations(`<think>hm</think>\n${reply}`, 1)).toEqual(['Close the </think> tag']);
+  });
+
+  it('is found in a fence on one line, and not guessed between two fenced blocks', () => {
+    expect(parseTranslations('```json {"0":"Uno"}```', 1)).toEqual(['Uno']);
+    const two = '```json\n{"0":"Uno"}\n```\nor\n```json\n{"0":"Dos"}\n```';
+    expect(parseTranslations(two, 1)).toBeNull();
+  });
+
   it('is found after a thought, closed or only ending', () => {
     expect(parseTranslations('<think>{"0":"no"}</think>\n{"0":"Uno"}', 1)).toEqual(['Uno']);
     expect(parseTranslations('<thinking>hm</thinking>{"0":"Uno"}', 1)).toEqual(['Uno']);
@@ -201,6 +315,95 @@ describe('what is taken from a reply', () => {
       'Uno',
     ]);
   });
+
+  const DRAFT = '```json\n{"0":"draft"}\n```\n</think>\n';
+
+  it.each([
+    ['after a fence that a thought holds (c-cor 121032 F2)', `${DRAFT}{"0":"Uno"}`, 'Uno'],
+    ['fenced after such a thought', `${DRAFT}\`\`\`json\n{"0":"Uno"}\n\`\`\``, 'Uno'],
+    ['before a thought that ends it (c-cor 121032 F3)', '{"0":"Uno"}\n<think>done</think>', 'Uno'],
+    [
+      'fenced before a thought that ends it',
+      '```json\n{"0":"Uno"}\n```\n<thinking>I used <thinking> marks.</thinking>',
+      'Uno',
+    ],
+    [
+      'after a thought that only ends, whole, with a mark inside (c-adv 123038 F4)',
+      'They want Spanish.</think>\n{"0":"Close the </think> tag"}',
+      'Close the </think> tag',
+    ],
+    [
+      'so fenced, with fences inside',
+      'Spanish.</think>\n```json\n{"0":"</think> ```{}```"}\n```',
+      '</think> ```{}```',
+    ],
+    [
+      'in a fence within a line of prose (c-adv 123038 F4)',
+      'Here you go: ```json {"0":"Uno"}```',
+      'Uno',
+    ],
+    [
+      'in a fence within a line that has marks of a fence inside',
+      'Here: ```{"0":"a ``` b"}``` ok',
+      'a ``` b',
+    ],
+  ])('is found %s', (_name, reply, translation) => {
+    expect(parseTranslations(reply, 1)).toEqual([translation]);
+  });
+
+  it.each([
+    ['a draft of a thought with nothing after it', `${DRAFT}I cannot translate that.`],
+    ['a draft of a thought that was never closed', '<think>\n```json\n{"0":"draft"}\n```'],
+    ['a draft in a thought that ends the reply', 'No.\n<think>\n```\n{"0":"draft"}\n```\n</think>'],
+    ['two fences within lines', '```{"0":"Uno"}``` or ```{"0":"Dos"}```'],
+  ])('is nothing for %s', (_name, reply) => {
+    expect(parseTranslations(reply, 1)).toBeNull();
+  });
+
+  property(
+    'is the translation of the answer, whatever thoughts and fences stand around it',
+    (random) => {
+      const marks = [
+        '</think>',
+        '<think>',
+        '</thinking>',
+        '```',
+        '```json',
+        '{}',
+        '"',
+        '\\',
+        ' ',
+        'é',
+      ];
+      const answer = random.list(
+        1,
+        3,
+        () => `x${random.list(0, 5, () => random.pick(marks)).join('')}y`,
+      );
+      const json = JSON.stringify(Object.fromEntries(answer.map((text, index) => [index, text])));
+      const draft = '{"0":"draft"}';
+      const thought = random.pick([
+        'hm',
+        'Use <think> here.',
+        draft,
+        `\`\`\`json\n${draft}\n\`\`\``,
+        `\`\`\`${draft}\`\`\``,
+      ]);
+      const before = random.pick(['', `<think>${thought}</think>\n`, `${thought}\n</think>\n`]);
+      const after = random.pick(['', '\n<think>done</think>', `\n<thinking>${draft}</thinking>`]);
+      const form = random.pick([
+        json,
+        `\`\`\`json\n${json}\n\`\`\``,
+        `\`\`\`json ${json}\`\`\``,
+        `Here you go:\n\`\`\`\n${json}\n\`\`\`\nDone.`,
+        `Here you go: \`\`\`json ${json}\`\`\` Done.`,
+      ]);
+      const reply = `${before}${form}${after}`;
+      expect(parseTranslations(reply, answer.length), reply).toEqual(
+        answer.map((text) => text.replace(/\s+/gu, ' ')),
+      );
+    },
+  );
 
   it('has no characters that are not seen or turn the text round, but keeps what joins letters', () => {
     const reply = JSON.stringify({

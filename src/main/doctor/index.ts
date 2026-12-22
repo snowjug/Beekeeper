@@ -10,6 +10,7 @@ import type { HistoryStore } from '../hive/doctor/recurrence';
 import { createDoctorService, type DoctorService } from '../hive/doctor/service';
 import { createDoctorTools } from '../hive/doctor/tools';
 import type { ToolFamily } from '../hive/tools/family';
+import type { DrivePort } from '../system/drives';
 import { defaultExecFile, getEnv, resolveSystemPaths, type ExecFileFn } from '../system/exec';
 import { createPowerShellRunner, type PowerShellRunner } from '../system/powershell';
 import { createCollectors } from './collectors';
@@ -42,6 +43,8 @@ export interface DoctorOptions {
   later?: (milliseconds: number, run: () => void) => () => void;
   /** The folder of the user's documents, where a saved report goes; without it no report is offered. */
   documents?: () => string;
+  /** What kind of drive a root is, for a report whose folder is on a mapped network drive. */
+  drives?: DrivePort;
   /** A private session is on now: no report is saved in one. */
   privateNow?: () => boolean;
   /** Guardian lets a step change something now (neither read-only mode nor "Suggest only"): asked again while a report is written. */
@@ -139,7 +142,12 @@ export function createDoctor(options: DoctorOptions): Doctor {
       ...(options.mayChange === undefined ? {} : { mayChange: options.mayChange }),
       ...(options.documents === undefined
         ? {}
-        : { reports: createReportStore({ documents: options.documents }) }),
+        : {
+            reports: createReportStore({
+              documents: options.documents,
+              ...(options.drives === undefined ? {} : { drives: options.drives }),
+            }),
+          }),
     }),
   };
 }

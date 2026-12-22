@@ -2,50 +2,36 @@
  * The player of a live conversation (LV-02) on a fake audio context: pieces are scheduled one after another, what was
  * played is told per answer, and a muted answer stops.
  */
-import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { createLivePlayer, MAX_UNPLAYED_SECONDS, REPORT_MS } from '@renderer/assistant/live/player';
-
-interface Source {
-  buffer: { duration: number } | null;
-  connect: () => void;
-  disconnect: () => void;
-  start: Mock<(when: number) => void>;
-  stop: Mock<() => void>;
-}
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createLivePlayer,
+  MAX_STALL_MS,
+  MAX_UNPLAYED_SECONDS,
+  REPORT_MS,
+} from '@renderer/assistant/live/player';
+import { ECHO_TAIL_MS } from '@renderer/assistant/live/loop';
+import { PlayedReference } from '@renderer/assistant/voice/playedReference';
+import { ReferenceRing } from '@renderer/lib/voice/barge';
+import { fakeAudioContext } from './voiceSupport';
 
 function setup() {
-  const sources: Source[] = [];
-  const context = {
-    currentTime: 1,
-    state: 'running',
-    destination: {},
-    resume: vi.fn(() => Promise.resolve()),
-    close: vi.fn(() => Promise.resolve()),
-    createBuffer: (_channels: number, length: number, rate: number) => {
-      const data = new Float32Array(length);
-      return { duration: length / rate, getChannelData: () => data };
-    },
-    createBufferSource: () => {
-      const source: Source = {
-        buffer: null,
-        connect: () => undefined,
-        disconnect: () => undefined,
-        start: vi.fn<(when: number) => void>(),
-        stop: vi.fn<() => void>(),
-      };
-      sources.push(source);
-      return source;
-    },
-  };
+  const { context, sources } = fakeAudioContext();
   let now = 5_000;
   const played: Array<[string, number]> = [];
   const references: Array<[number, number]> = [];
+  /** What the detector of a voice over the answer would be given. */
+  const ring = new PlayedReference(new ReferenceRing({ sampleRate: 24_000 }));
+  const forget = vi.fn(() => ring.clear());
   const createContext = vi.fn(() => context as unknown as AudioContext);
   const player = createLivePlayer({
     createContext,
     now: () => now,
     onPlayed: (responseId, ms) => played.push([responseId, ms]),
-    onReference: (samples, startMs) => references.push([samples.length, Math.round(startMs)]),
+    onReference: (samples, startMs) => {
+      references.push([samples.length, Math.round(startMs)]);
+      ring.add(samples, 24_000, startMs, 1);
+    },
+    onForget: forget,
   });
   /** Time passes on both clocks. */
   const pass = (ms: number): void => {
@@ -55,17 +41,36 @@ function setup() {
       vi.advanceTimersByTime(REPORT_MS);
     }
   };
-  const piece = (ms: number): Int16Array => new Int16Array((ms * 24_000) / 1000).fill(16_384);
+  const piece = (ms: number, level = 16_384): Int16Array =>
+    new Int16Array((ms * 24_000) / 1000).fill(level);
   return {
     player,
     context,
     sources,
     played,
     references,
+    ring,
+    forget,
     createContext,
     pass,
     piece,
     now: () => now,
+    /** Time passes on the clock of the page alone: the audio does not move. */
+    wait: (ms: number) => (now += ms),
+    /** The same, while the timers of the page go on running. */
+    stall: (ms: number): void => {
+      for (let elapsed = 0; elapsed < ms; elapsed += REPORT_MS) {
+        now += REPORT_MS;
+        vi.advanceTimersByTime(REPORT_MS);
+      }
+    },
+    /** The first sample that the detector would be given for the last 100 ms, if any. */
+    heard: (): number | undefined => ring.slice(now - 100, 100)?.[0],
+    /** The audio stops before it has run, and never comes to it. */
+    neverRuns: (): void => {
+      context.state = 'suspended';
+      context.resume = vi.fn(() => new Promise<void>(() => undefined));
+    },
   };
 }
 
@@ -73,6 +78,62 @@ beforeEach(() => vi.useFakeTimers());
 afterEach(() => vi.useRealTimers());
 
 describe('playing a live answer', () => {
+  it('counts what waits as audible while the audio does not run, and times what is heard from when it does', async () => {
+    const w = setup();
+    let resume = (): void => undefined;
+    w.context.state = 'suspended';
+    w.context.resume = vi.fn(
+      () =>
+        new Promise<void>((resolved) => {
+          resume = () => {
+            w.context.state = 'running';
+            resolved();
+          };
+        }),
+    );
+    w.player.enqueue('r1', w.piece(1_000));
+    // Two seconds go by before the sound starts.
+    w.wait(2_000);
+    expect(w.player.audibleUntil()).toBeGreaterThan(w.now());
+    expect(w.references).toEqual([]);
+    resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.references).toEqual([[24_000, w.now() + 50]]);
+    // And while it stops again in the middle.
+    w.pass(300);
+    w.wait(5_000);
+    expect(w.player.audibleUntil()).toBeGreaterThan(w.now());
+    w.pass(1_000);
+    expect(w.player.audibleUntil()).toBeLessThan(w.now());
+  });
+
+  it('tells what waited once the audio runs, however it came to run, and nothing of what was muted', async () => {
+    const w = setup();
+    // Held by the system: resume does nothing, so only the next tick sees that it runs again.
+    w.context.state = 'interrupted';
+    w.player.enqueue('r1', w.piece(200));
+    w.context.state = 'running';
+    w.pass(100);
+    expect(w.references).toHaveLength(1);
+
+    let resume = (): void => undefined;
+    w.context.state = 'suspended';
+    w.context.resume = vi.fn(
+      () =>
+        new Promise<void>((resolved) => {
+          resume = () => {
+            w.context.state = 'running';
+            resolved();
+          };
+        }),
+    );
+    w.player.enqueue('r2', w.piece(200));
+    w.player.mute('r2');
+    resume();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(w.references).toHaveLength(1);
+  });
+
   it('schedules piece after piece, a little ahead, and says when the sound ends', () => {
     const w = setup();
     w.player.enqueue('r1', w.piece(200));
@@ -144,7 +205,154 @@ describe('playing a live answer', () => {
     w.pass(1_000);
     // An answer of which nothing came is muted: no new echo is waited for.
     w.player.mute('r2');
-    expect(w.player.audibleUntil()).toBe(until);
+    expect(w.player.audibleUntil()).toBeCloseTo(until, 6);
+  });
+
+  it('keeps the echo tail after muting an answer that was being heard', () => {
+    const w = setup();
+    w.player.enqueue('r1', w.piece(2_000));
+    w.pass(1_000);
+    // Between two ticks: the cut is at the time of the cut, not of the last tick.
+    w.context.currentTime += 0.05;
+    w.wait(50);
+    w.player.mute('r1');
+    const cut = w.now();
+    expect(w.player.audibleUntil()).toBeCloseTo(cut, 6);
+    // The cut stays where it was: the end of what was heard does not move on with the time.
+    w.pass(1_000);
+    expect(w.player.audibleUntil()).toBeCloseTo(cut, 6);
+  });
+
+  it('waits for no echo of an answer cut before any of it was heard, however long the audio stands still', () => {
+    const w = setup();
+    w.neverRuns();
+    w.context.currentTime = 0;
+    w.player.enqueue('r1', w.piece(1_000));
+    w.player.mute('r1');
+    w.wait(1_000);
+    expect(w.player.audibleUntil() + ECHO_TAIL_MS).toBeLessThan(w.now());
+
+    // Nor when the audio runs, and the cut comes in the moment before it was to begin.
+    const running = setup();
+    running.player.enqueue('r1', running.piece(1_000));
+    running.context.currentTime += 0.02;
+    running.wait(20);
+    running.player.mute('r1');
+    expect(running.player.audibleUntil() + ECHO_TAIL_MS).toBeLessThan(running.now());
+  });
+
+  it('keeps the end of what was heard where it was when the audio stops moving after it', () => {
+    const w = setup();
+    w.player.enqueue('r1', w.piece(200));
+    w.pass(300);
+    const end = w.player.audibleUntil();
+    expect(end).toBeCloseTo(5_250, 6);
+    w.context.state = 'interrupted';
+    w.wait(5_000);
+    expect(w.player.audibleUntil()).toBeCloseTo(end, 6);
+
+    // It also holds when the audio stops after the end and before anyone looks.
+    const w2 = setup();
+    w2.player.enqueue('r1', w2.piece(200));
+    w2.context.currentTime = 1.4;
+    w2.context.state = 'interrupted';
+    w2.wait(1_400);
+    expect(w2.player.audibleUntil()).toBeCloseTo(5_250, 6);
+  });
+
+  it('takes an answer that is muted while the audio stands still to have ended where it was last heard', () => {
+    const w = setup();
+    w.player.enqueue('r1', w.piece(2_000));
+    w.pass(1_000);
+    const stopped = w.now();
+    w.context.state = 'interrupted';
+    w.stall(5_000);
+    w.player.mute('r1');
+    expect(w.player.audibleUntil()).toBeCloseTo(stopped, 6);
+  });
+
+  it('tells again what waits, at its new time, when the audio goes on after an interruption', () => {
+    const w = setup();
+    w.player.enqueue('r1', w.piece(2_000));
+    w.pass(500);
+    expect(w.heard()).toBeCloseTo(0.5);
+    w.context.state = 'interrupted';
+    w.stall(5_000);
+    w.context.state = 'running';
+    w.pass(100);
+    expect(w.forget).toHaveBeenCalledOnce();
+    expect(w.player.audibleUntil()).toBeGreaterThan(w.now());
+    expect(w.heard()).toBeCloseTo(0.5);
+    // What is told anew ends when the answer does.
+    const [length, start] = w.references.at(-1) ?? [0, 0];
+    expect(start + (length * 1000) / 24_000).toBeCloseTo(w.player.audibleUntil(), 0);
+    expect(w.references).toHaveLength(2);
+  });
+
+  it.each([
+    { gap: 50, again: 0 },
+    { gap: 150, again: 1 },
+  ])('tells again after a gap of $gap ms between the clocks: $again times', ({ gap, again }) => {
+    const w = setup();
+    w.player.enqueue('r1', w.piece(2_000));
+    w.pass(500);
+    w.wait(gap);
+    w.pass(100);
+    expect(w.forget).toHaveBeenCalledTimes(again);
+    expect(w.references).toHaveLength(1 + again);
+  });
+
+  it('tells again what still waits once whoever listens has forgotten it, and nothing of what was muted', () => {
+    const w = setup();
+    w.player.enqueue('r1', w.piece(500));
+    w.player.enqueue('r2', w.piece(500, 8_192));
+    w.pass(100);
+    w.player.mute('r1');
+    w.ring.clear();
+    w.player.retell();
+    expect(w.references).toHaveLength(3);
+    expect(w.references.at(-1)).toEqual([12_000, 5_550]);
+    w.pass(600);
+    expect(w.heard()).toBeCloseTo(0.25);
+  });
+
+  it('tells again the frame of the microphone that is being judged, with what waits', () => {
+    const w = setup();
+    w.player.enqueue('r1', w.piece(2_000));
+    w.pass(500);
+    w.ring.clear();
+    w.player.retell();
+    expect(w.heard()).toBeCloseTo(0.5);
+  });
+
+  it('stops counting what waits once the audio has stood still too long, until it moves again', () => {
+    const w = setup();
+    w.neverRuns();
+    w.player.enqueue('r1', w.piece(1_000));
+    w.wait(MAX_STALL_MS);
+    expect(w.player.audibleUntil()).toBeGreaterThan(w.now());
+    w.wait(1);
+    expect(w.player.audibleUntil() + ECHO_TAIL_MS).toBeLessThan(w.now());
+    // It runs again: what waits is heard from now, at once.
+    w.context.state = 'running';
+    expect(w.player.audibleUntil()).toBeCloseTo(w.now() + 1_050, 6);
+    // And it stands still while it says that it runs: the same, until it moves.
+    w.wait(MAX_STALL_MS + 1);
+    expect(w.player.audibleUntil() + ECHO_TAIL_MS).toBeLessThan(w.now());
+    w.context.currentTime += 0.1;
+    expect(w.player.audibleUntil()).toBeCloseTo(w.now() + 950, 6);
+  });
+
+  it('counts a piece that comes after a long silence while the audio stands still', () => {
+    const w = setup();
+    w.player.enqueue('r1', w.piece(200));
+    w.pass(500);
+    // The loop asks with every frame of the microphone, up to the moment the audio is held.
+    w.player.audibleUntil();
+    w.neverRuns();
+    w.wait(60_000);
+    w.player.enqueue('r2', w.piece(200));
+    expect(w.player.audibleUntil()).toBeGreaterThan(w.now());
   });
 
   it('takes no more while too much waits to be played', () => {

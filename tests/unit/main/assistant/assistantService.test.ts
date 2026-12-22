@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { CommandResult, HistoryEntry, HistoryTask } from '@shared/cards';
+import type { CommandResult, ConversationTurn, HistoryEntry, HistoryTask } from '@shared/cards';
 import { wantsAction } from '@shared/hive/intent';
 import { taskCardOf, taskStatusOf, type TaskStatus, type TaskView } from '@shared/hive/task';
 import type { StreamEvent } from '@shared/ipc/types';
@@ -78,6 +78,8 @@ function setup(
     workflowPhrase?: (said: string) => CommandResult | null;
     /** Told when the service changes the saved requests by itself. */
     historyChanged?: () => void;
+    /** Told when the turns of the conversation change (LV-14). */
+    conversationChanged?: () => void;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
@@ -123,6 +125,9 @@ function setup(
     ...(options.memory === undefined ? {} : { memory: options.memory }),
     ...(options.workflowPhrase === undefined ? {} : { workflowPhrase: options.workflowPhrase }),
     ...(options.historyChanged === undefined ? {} : { historyChanged: options.historyChanged }),
+    ...(options.conversationChanged === undefined
+      ? {}
+      : { conversationChanged: options.conversationChanged }),
     now: () => NOW,
     newId: () => `id-${(counter += 1)}`,
   });
@@ -1369,6 +1374,39 @@ describe('a request for the Queen', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  // c-wire 135738 F1 (P0): a search of this PC never opens the browser, whatever else it says, and is not handed to the Queen, whose tools could search the web.
+  it.each([
+    'search for payroll everywhere and open it',
+    'search my pc for payroll and open it on youtube',
+    'search everything for payroll and open it on youtube',
+    'search for payroll everywhere then delete it',
+    'search for payroll everywhere and show it to me',
+    'search for payroll on my pc',
+    'search my pc payroll',
+  ])('keeps "%s" on this PC', async (text) => {
+    const { port, start } = queen();
+    const built = setup({ queen: port });
+    const result = await built.service.submit(text, 'text');
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    // The fake of the search knows no places: the card says to choose some.
+    expect(result.cards[0]).toMatchObject({ title: 'Choose where I may search' });
+  });
+
+  it('keeps words that name this PC from the web and from the models when the command cannot take them apart', async () => {
+    const { stream, streamer } = modelOnThisPc();
+    const built = setup({ streamer });
+    for (const text of [
+      'look through my computer and tell me what is big',
+      'serach my pc for "online PRIVATE"',
+      'search my pc about the lease',
+    ]) {
+      await built.service.submit(text, 'text');
+    }
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+    expect(stream).not.toHaveBeenCalled();
+  });
+
   // c-wire F2 (P1): "what is using my memory" fits `system-info` at a sure score and was answered by it with the figure of the whole PC, so that the doctor's tools were never reached by the
   // question that DO-06 is for. With the doctor on, the question of which program uses the PC is the Queen's; a question of a figure stays with the command.
   describe('a question of which program uses the PC', () => {
@@ -2254,4 +2292,142 @@ describe('the requests that the checks of the Queen ask for', () => {
       expect(start).not.toHaveBeenCalled();
     },
   );
+});
+
+describe('the conversation that is kept across a restart (LV-14)', () => {
+  const MINUTE = 60_000;
+  const keeping = (world: ReturnType<typeof setup>, on: boolean) =>
+    world.replaceSettings({
+      ...world.settings,
+      privacy: { ...world.settings.privacy, keepConversation: on },
+    });
+  const restored = (over: Partial<ConversationTurn> = {}): ConversationTurn => ({
+    id: 'restored-row-0',
+    at: NOW.getTime() - MINUTE,
+    text: 'what is the weather in Leeds',
+    commandId: 'weather',
+    slots: { question: 'general' },
+    context: { place: 'Leeds', focusDay: 0 },
+    historyId: 'row-0',
+    keep: true,
+    restored: true,
+    ...over,
+  });
+
+  it('marks a turn to keep only when it is saved and the switch is on from the start to the end of the request', async () => {
+    const asking: Array<(value: ReturnType<typeof sampleForecast>) => void> = [];
+    const world = setup({ forecast: () => new Promise((done) => asking.push(done)) });
+    await world.service.submit('calculate 1 + 1', 'text');
+    expect(world.service.getTurns().at(-1)).not.toHaveProperty('keep');
+
+    keeping(world, true);
+    await world.service.submit('calculate 2 + 2', 'text');
+    expect(world.service.getTurns().at(-1)).toMatchObject({ keep: true });
+
+    // Turned off while it is answered, and turned on while one asked without it is.
+    for (const [before, after] of [
+      [true, false],
+      [false, true],
+    ] as const) {
+      keeping(world, before);
+      const asked = world.service.submit('weather', 'text');
+      await vi.waitFor(() => expect(asking).toHaveLength(1));
+      keeping(world, after);
+      asking.shift()?.(sampleForecast());
+      await asked;
+      expect(world.service.getTurns().at(-1)).not.toHaveProperty('keep');
+    }
+
+    const off = setup({ history: false });
+    keeping(off, true);
+    await off.service.submit('calculate 1 + 1', 'text');
+    expect(off.service.getTurns().at(-1)).not.toHaveProperty('keep');
+  });
+
+  it('does not keep a request across a keeping that was switched off and on again while it ran (c-cor 144220 F1)', async () => {
+    const asking: Array<(value: ReturnType<typeof sampleForecast>) => void> = [];
+    const world = setup({ forecast: () => new Promise((done) => asking.push(done)) });
+    keeping(world, true);
+    const asked = world.service.submit('weather', 'text');
+    await vi.waitFor(() => expect(asking).toHaveLength(1));
+    // As the app does at the switch: turned off, which drops what was kept, and on again.
+    keeping(world, false);
+    world.service.forgetRestored();
+    keeping(world, true);
+    asking.shift()?.(sampleForecast());
+    await asked;
+    expect(world.service.getTurns().at(-1)).not.toHaveProperty('keep');
+  });
+
+  it('follows up a restored weather answer about the same calendar day, also when midnight has passed since (c-cor 144220 F2)', async () => {
+    const days = sampleForecast().days;
+    const world = setup({ forecast: () => Promise.resolve(sampleForecast()) });
+    // Asked before midnight about tomorrow, which is today now.
+    world.service.restoreTurns([
+      restored({ context: { place: 'Leeds', focusDay: 1, focusDate: days[0]?.date } }),
+    ]);
+    const result = await world.service.submit('and in london', 'text');
+    expect(result.cards[0]).toMatchObject({ kind: 'weather', focusDay: 0 });
+  });
+
+  it('tells of every change of the turns: a request, a delete that drops one, and a clear', async () => {
+    const conversationChanged = vi.fn();
+    const world = setup({ conversationChanged });
+    await world.service.submit('calculate 1 + 1', 'text');
+    expect(conversationChanged).toHaveBeenCalledTimes(1);
+    world.service.forgetHistory(['nobody']);
+    expect(conversationChanged).toHaveBeenCalledTimes(1);
+    world.service.forgetHistory(['history-1']);
+    world.service.forgetConversation();
+    expect(conversationChanged).toHaveBeenCalledTimes(3);
+  });
+
+  it('follows up a restored weather answer with what it was asked about', async () => {
+    const forecast = vi.fn(() => Promise.resolve(sampleForecast()));
+    const world = setup({ forecast });
+    world.service.restoreTurns([restored()]);
+    await world.service.submit('and tomorrow?', 'text');
+    expect(forecast).toHaveBeenCalledWith(expect.objectContaining({ place: 'Leeds' }));
+  });
+
+  it('is brought back only before anything was asked or forgotten', async () => {
+    const asked = setup();
+    await asked.service.submit('calculate 1 + 1', 'text');
+    asked.service.restoreTurns([restored()]);
+    expect(asked.service.getTurns()).toHaveLength(1);
+
+    const cleared = setup();
+    cleared.service.forgetConversation();
+    cleared.service.restoreTurns([restored()]);
+    expect(cleared.service.getTurns()).toEqual([]);
+  });
+
+  it('uses a restored turn for 30 minutes after its request, and none that a clock which moved back says is to come', async () => {
+    const world = setup();
+    world.service.restoreTurns([
+      restored({ id: 'late', at: NOW.getTime() - 31 * MINUTE }),
+      restored({ id: 'edge', at: NOW.getTime() - 30 * MINUTE }),
+      restored({ id: 'ahead', at: NOW.getTime() + 1 }),
+      // A turn of this run is not aged by this rule.
+      restored({ id: 'live', at: NOW.getTime() - 31 * MINUTE, restored: undefined }),
+    ]);
+    expect(world.service.getTurns().map((turn) => turn.id)).toEqual(['edge', 'live']);
+
+    const forecast = vi.fn(() => Promise.resolve(sampleForecast()));
+    const old = setup({ forecast });
+    old.service.restoreTurns([restored({ at: NOW.getTime() - 31 * MINUTE })]);
+    await old.service.submit('and tomorrow?', 'text');
+    expect(forecast).not.toHaveBeenCalled();
+  });
+
+  it('drops what was brought back, and keeps none of the rest, when the keeping is switched off', async () => {
+    const world = setup();
+    keeping(world, true);
+    world.service.restoreTurns([restored()]);
+    await world.service.submit('calculate 1 + 1', 'text');
+    world.service.forgetRestored();
+    expect(world.service.getTurns()).toEqual([
+      expect.objectContaining({ text: 'calculate 1 + 1', keep: false }),
+    ]);
+  });
 });

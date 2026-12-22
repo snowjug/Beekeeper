@@ -60,6 +60,13 @@ function lineKey(prefs: readonly PrefView[], index: number): string {
   return before === 0 ? (line?.id ?? '') : `${line?.id ?? ''}#${before + 1}`;
 }
 
+/**
+ * What was done with a line that is gone is said under the heading of its list, and stays in view while the list is on the screen: the line that has the focus then may be far
+ * below the heading (a forget of the last of a long list), where the words would be out of sight (c-ui 080921 F3).
+ */
+export const KEPT_IN_VIEW =
+  'sticky top-2 z-10 mb-2 w-fit max-w-full rounded-md border border-border bg-surface-solid px-2 py-1 text-[13px] leading-5 shadow-sm';
+
 /** What was done in a line: the words of the result, where the user is looking. */
 function Said({ said }: { said: PrefSaid | null }): ReactNode {
   if (said === null) return null;
@@ -245,8 +252,8 @@ export function PrefsList({
         when you opened browsers at least 5 times, one of them in at least 4 of every 5, and no
         browser is remembered. Nothing is used until you say so.
       </p>
-      {lineKnown ? null : (
-        <p className="mb-2 text-[13px] leading-5">
+      {lineKnown || said === null ? null : (
+        <p className={KEPT_IN_VIEW}>
           <Said said={said} />
         </p>
       )}

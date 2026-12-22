@@ -17,6 +17,7 @@ import {
   type CircleServiceDeps,
 } from '@main/circle/service';
 import { MAX_REPLY_CHARS } from '@main/circle/translation';
+import { segmentsOf } from '@renderer/circle/translate/segments';
 import type { CircleTranslateResult, Translator } from '@shared/circle/translate';
 import { createFakeLogger, loggedText } from '../commands/helpers';
 
@@ -228,7 +229,7 @@ const answered: Translate = (pieces) =>
 function circle(
   options: {
     translate?: Translate;
-    reading?: OcrResult;
+    reading?: OcrResult | (() => OcrResult);
     translator?: Translator;
     keepLanguage?: () => void;
   } = {},
@@ -244,7 +245,10 @@ function circle(
   };
   const ocr: OcrService = {
     warmUp: () => Promise.resolve(),
-    recognize: () => Promise.resolve(options.reading ?? PLAIN),
+    recognize: () => {
+      const { reading = PLAIN } = options;
+      return Promise.resolve(typeof reading === 'function' ? reading() : reading);
+    },
     dispose: () => Promise.resolve(),
   };
   const service = new CircleService({
@@ -284,6 +288,59 @@ const PLAIN = readingOf([10, 'Save']);
 const PASSWORD = readingOf([10, 'Password:'], [300, 'hunter2!x9']);
 const SCREEN = { x: 0, y: 0, width: 800, height: 600 };
 
+/** One line of the OCR, `20` high, with each word at its own place. */
+function lineAt(y: number, ...cells: Array<[number, string]>): OcrResult['lines'][number] {
+  const words = cells.map(([x, text]) => ({
+    text,
+    confidence: 90,
+    bbox: { x, y, width: text.trim().length * 10, height: 20 },
+    lineIndex: 0,
+  }));
+  return {
+    text: words.map((word) => word.text).join(' '),
+    confidence: 90,
+    bbox: { x: cells[0]?.[0] ?? 0, y, width: 700, height: 20 },
+    words,
+  };
+}
+
+/** A line of words close together, from `x`. */
+function textAt(x: number, y: number, text: string): OcrResult['lines'][number] {
+  let at = x;
+  return lineAt(
+    y,
+    ...text.split(' ').map((word): [number, string] => {
+      const cell: [number, string] = [at, word];
+      at += word.length * 10 + 8;
+      return cell;
+    }),
+  );
+}
+
+function page(...lines: OcrResult['lines']): OcrResult {
+  return {
+    text: lines.map((line) => line.text).join('\n'),
+    confidence: 90,
+    durationMs: 1,
+    words: lines.flatMap((line) => line.words),
+    lines,
+  };
+}
+
+/** A reading of rows that are far apart, each a line of words close together. */
+const rows = (...texts: string[]): OcrResult =>
+  page(...texts.map((text, index) => textAt(10, 100 + 80 * index, text)));
+
+/** A capture that has been read once, as the overlay reads it before it asks for a translation. */
+async function circleThatRead(
+  reading: OcrResult,
+  options: Parameters<typeof circle>[0] = {},
+): Promise<ReturnType<typeof circle>> {
+  const made = circle({ reading, ...options });
+  await made.service.recognize('session-translate', SCREEN);
+  return made;
+}
+
 /** A translation that ends only when it is told to, and remembers the signal that it was given. */
 function held() {
   const signals: AbortSignal[] = [];
@@ -304,7 +361,9 @@ describe('CircleService.translate', () => {
   });
 
   it('keeps the language and sends only what does not look secret, in the same places', async () => {
-    const { service, asked, keepLanguage } = circle();
+    const { service, asked, keepLanguage } = await circleThatRead(
+      rows('Save', 'Card 4111 1111 1111 1111', 'Cancel'),
+    );
     const result = await service.translate(
       'session-translate',
       ['Save', 'Card 4111 1111 1111 1111', 'Cancel'],
@@ -321,7 +380,7 @@ describe('CircleService.translate', () => {
   });
 
   it('sends nothing when all of it looks secret', async () => {
-    const { service, asked } = circle();
+    const { service, asked } = await circleThatRead(rows('Password: hunter2!x9'));
     await expect(
       service.translate('session-translate', ['Password: hunter2!x9'], 'es'),
     ).resolves.toEqual({
@@ -346,8 +405,37 @@ describe('CircleService.translate', () => {
     expect(asked).not.toHaveBeenCalled();
   });
 
+  it('keeps back what a reading of the capture once showed beside its label, however many readings came after (c-adv 101506 F1)', async () => {
+    let shown = PASSWORD;
+    const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    shown = PLAIN;
+    for (let adjustment = 0; adjustment < 25; adjustment += 1) {
+      await service.recognize('session-translate', SCREEN);
+    }
+    shown = readingOf([300, 'hunter2!x9']);
+    await service.recognize('session-translate', SCREEN);
+    await expect(
+      service.translate('session-translate', ['hunter2!x9'], 'es'),
+    ).resolves.toMatchObject({ ok: false });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('looks at each capture afresh: what one showed is not held back in the next', async () => {
+    let shown = PASSWORD;
+    const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    service.register(CAPTURE);
+    shown = readingOf([300, 'hunter2!x9']);
+    await service.recognize('session-translate', SCREEN);
+    await expect(
+      service.translate('session-translate', ['hunter2!x9'], 'es'),
+    ).resolves.toMatchObject({ ok: true });
+    expect(asked).toHaveBeenCalledOnce();
+  });
+
   it('translates though the language could not be kept', async () => {
-    const { service } = circle({
+    const { service } = await circleThatRead(PLAIN, {
       keepLanguage: () => {
         throw new Error('The settings file is locked.');
       },
@@ -361,7 +449,7 @@ describe('CircleService.translate', () => {
     ['on this PC', { model: 'llama3', local: true }, true],
     ['in the cloud', { model: 'big', local: false }, false],
   ])('keeps to what the overlay was told: a model %s', async (_name, translator, onThisPc) => {
-    const { service, asked } = circle({ translator });
+    const { service, asked } = await circleThatRead(PLAIN, { translator });
     await service.translate('session-translate', ['Save'], 'es');
     expect(asked.mock.calls[0]?.[3]).toEqual({ onThisPc });
   });
@@ -382,10 +470,124 @@ describe('CircleService.translate', () => {
     ['the end of the capture', (service: CircleService) => service.end()],
   ])('is stopped by %s', async (_name, stop) => {
     const { signals, translate } = held();
-    const { service } = circle({ translate });
+    const { service } = await circleThatRead(rows('a', 'b'), { translate });
     const first = service.translate('session-translate', ['a'], 'es');
     stop(service);
     expect(signals[0]?.aborted).toBe(true);
     await expect(first).resolves.toEqual({ ok: false, message: 'Stopped.' });
+  });
+});
+
+describe('CircleService.translate, only what the main process read', () => {
+  const refused = { ok: false, message: expect.stringContaining('not read') as string };
+
+  it('sends nothing when nothing was read from the capture (c-sec 104609 F1)', async () => {
+    const { service, asked } = circle();
+    await expect(
+      service.translate('session-translate', ['password:', 'Winter2024!'], 'es'),
+    ).resolves.toEqual(refused);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a word that was not read', ['Save', 'Winter2024!']],
+    ['a part of a word', ['Sav']],
+    ['words that were glued', ['Saveall']],
+    ['words put in another order', ['all Save']],
+    ['words picked one by one from the lines', ['Save Open']],
+    ['an empty piece', ['Save', '   ']],
+  ])('sends nothing of a request with %s', async (_name, pieces) => {
+    const { service, asked } = await circleThatRead(rows('Save all', 'Open the file'));
+    await expect(service.translate('session-translate', pieces, 'es')).resolves.toEqual(refused);
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing that was read of an earlier capture', async () => {
+    const { service, asked } = await circleThatRead(rows('Save all'));
+    service.register(CAPTURE);
+    await expect(service.translate('session-translate', ['Save all'], 'es')).resolves.toEqual(
+      refused,
+    );
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('translates the pieces that the overlay puts together from a reading: paragraphs, broken words, toolbars', async () => {
+    const reading = page(
+      textAt(10, 100, 'The quick brown fox jumps trans-'),
+      textAt(10, 126, 'lation of the lazy dog and runs'),
+      textAt(10, 152, 'into the woods.'),
+      lineAt(300, [10, 'File'], [200, ' Edit '], [400, 'View']),
+      { ...textAt(10, 400, 'Hello there'), words: [] },
+    );
+    const { service, asked } = circle({ reading });
+    const read = await service.recognize('session-translate', SCREEN);
+    const pieces = segmentsOf(read.lines).map((segment) => segment.text);
+    expect(pieces).toEqual([
+      'The quick brown fox jumps translation of the lazy dog and runs into the woods.',
+      'File',
+      'Edit',
+      'View',
+      'Hello there',
+    ]);
+    await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
+      ok: true,
+      held: 0,
+    });
+    expect(asked.mock.calls[0]?.[0]).toEqual(pieces);
+  });
+
+  it('translates what an earlier reading of the capture showed, after later ones', async () => {
+    let shown = rows('Save your work');
+    const { service } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    shown = rows('Open recent');
+    await service.recognize('session-translate', SCREEN);
+    await expect(
+      service.translate('session-translate', ['Save your work'], 'es'),
+    ).resolves.toMatchObject({ ok: true });
+  });
+
+  it.each([
+    ['word', ['Settings'], ['page']],
+    ['line', ['Open the Settings page'], ['page Open']],
+  ] as const)(
+    'translates what a tap gave the overlay for a %s, and no more of the line',
+    async (whole, given, other) => {
+      // The band around the point is read at twice its size: (400, 300) of the screen is (680, 140) of it.
+      const reading = page(textAt(580, 130, 'Open the Settings page'));
+      const { service, asked } = circle({ reading });
+      const hit = await service.tap('session-translate', { x: 405, y: 300 }, whole);
+      expect(hit?.result.text).toBe(given[0]);
+      await expect(service.translate('session-translate', [...other], 'es')).resolves.toEqual(
+        refused,
+      );
+      await expect(service.translate('session-translate', [...given], 'es')).resolves.toMatchObject(
+        { ok: true },
+      );
+      expect(asked).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('holds back a value that was cut from its label, though no row of the reading shows them together', async () => {
+    const { service, asked } = await circleThatRead(
+      rows('password:', 'Remember me', 'Winter2024!'),
+    );
+    await expect(
+      service.translate('session-translate', ['password:', 'Winter2024!'], 'es'),
+    ).resolves.toMatchObject({ ok: true, held: 1, translations: ['es:password:', null] });
+    expect(asked.mock.calls[0]?.[0]).toEqual(['password:']);
+  });
+
+  it('looks at a piece as one line, so that a line break does not part a label from its value', async () => {
+    const { service, asked } = await circleThatRead(
+      rows('this is the password:', 'Remember me', 'Winter2024!'),
+    );
+    await expect(
+      service.translate('session-translate', ['this is the password:\nWinter2024!'], 'es'),
+    ).resolves.toMatchObject({
+      ok: false,
+      message: expect.stringContaining('nothing was sent') as string,
+    });
+    expect(asked).not.toHaveBeenCalled();
   });
 });

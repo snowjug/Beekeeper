@@ -29,6 +29,7 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
   group: 'apps-web',
   title: 'Play on YouTube',
   icon: 'youtube',
+  sendsWords: true,
   examples: [
     'Play despacito on YouTube',
     'YouTube lofi beats',

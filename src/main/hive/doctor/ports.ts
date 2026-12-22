@@ -3,6 +3,7 @@
  * `src/main/doctor`). Nothing in `src/main/hive` imports an adapter. Every call takes the signal of the work that asked: a stop ends it wherever it is.
  */
 import type {
+  ActivityReading,
   BackgroundReading,
   CrashesReading,
   EventsReading,
@@ -18,8 +19,8 @@ import type { TrendHistory } from '@shared/hive/doctor/trends';
 export interface DoctorCollectors {
   /** How the PC is doing: the processors, the memory, the disks, how long it has been on. A part that cannot be read is null in the reading, and a reading that cannot be made is a gap. It never throws what the PC said. */
   health(signal: AbortSignal): Promise<Reading<HealthReading>>;
-  /** Which programs use the PC, grouped by the file that they run from, the heaviest first. The same promise as above. */
-  programs(signal: AbortSignal): Promise<Reading<ProgramReading>>;
+  /** Which programs use the PC, grouped by the file that they run from, the heaviest first. `windowless` chooses among those without a window only, so that the big ones with a window cannot push them out. The same promise as above. */
+  programs(signal: AbortSignal, pick?: 'windowless'): Promise<Reading<ProgramReading>>;
   /**
    * How the PC is connected: which adapters are up and what each has, what Windows itself says that the PC reaches, and whether a proxy is set. What Windows already knows:
    * nothing is sent to anyone. With `probes` the reading also asks the router to answer, looks up the name of a Microsoft test address and fetches a small page of it: a
@@ -54,11 +55,18 @@ export interface DoctorCollectors {
    * revocation or network); never a path. The processes whose file Windows does not name are counted. The same promise as above.
    */
   background(signal: AbortSignal): Promise<Reading<BackgroundReading>>;
+  /**
+   * How busy the physical drives and the graphics processor were over a moment (DO-02): the drives by their letters and the busiest engine of the graphics processor with the
+   * programs that used it. The same promise as above.
+   */
+  activity(signal: AbortSignal): Promise<Reading<ActivityReading>>;
 }
 
 /** The history of how busy this PC is (DO-11), or null when nothing of it may be read now. */
 export interface TrendReader {
   read(): TrendHistory | null;
+  /** What kept happening is told out of the history: true from then on when it was forgotten, or the switch or the private session changed. */
+  changed(): () => boolean;
 }
 
 /** Whether a report may still be written, asked while it is being written. */
@@ -69,13 +77,23 @@ export interface ReportGuard {
   signal: AbortSignal;
 }
 
+/** A report that was not to be kept and that could not be removed: the file of this name is still in the folder of the reports. */
+export class ReportStays extends Error {
+  constructor(readonly file: string) {
+    super('A report that was not to be kept could not be removed.');
+    this.name = 'ReportStays';
+  }
+}
+
 /** Where a saved diagnostic report goes (DO-15): a folder of the user, on the disk of this PC or wherever their documents are kept. */
 export interface ReportStore {
   /** The folder of the reports, as a full path. */
   folder(): string;
+  /** The folder is on a network drive (a letter that is mapped to a share), as far as is known. */
+  remote?(): boolean;
   /**
    * Writes a new report with this name, or with a number after it when there is one of that name already: it never replaces a file. Returns the full path of what it wrote, or null
-   * when it was not allowed to write (the guard said no, or the step was stopped): nothing is left then.
+   * when it was not allowed to write (the guard said no, or the step was stopped): nothing is left then. Rejects with `ReportStays` when a file that was not to be kept could not be removed.
    */
   save(name: string, text: string, guard: ReportGuard): Promise<string | null>;
 }

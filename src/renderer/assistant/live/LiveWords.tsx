@@ -19,6 +19,7 @@ export function LiveWords({ text }: { text: string }) {
       ref={box}
       role="group"
       aria-label="Live conversation"
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- a box that scrolls must be reachable with the keyboard, or it cannot be read without a mouse
       tabIndex={0}
       onScroll={(event) => {
         const { scrollHeight, scrollTop, clientHeight } = event.currentTarget;

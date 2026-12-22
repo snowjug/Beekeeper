@@ -115,6 +115,18 @@ describe('app.ts puts the PC doctor in', () => {
     ]);
   });
 
+  it('lets go of what it read, and stops what is under way, when Guardian is set to Never for what runs on this PC', () => {
+    const [change] = callbacksOf('settings.onChange');
+    if (change === undefined) throw new Error('nothing is told of a change of the settings');
+    const found = conditions(change).filter(([, statement]) =>
+      statement.includes('doctor.service.revoke()'),
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]?.[0].replace(/\s+/g, ' ')).toBe(
+      "previous.guardian.diagnosticsAccess !== 'deny' && next.guardian.diagnosticsAccess === 'deny'",
+    );
+  });
+
   it('watches the figures for the notices from the switches and Guardian as they are when it looks, tells the watcher of every change that matters, and stops it at quit', () => {
     const made = givenTo('createDoctorMonitor');
     expect(made).toHaveLength(1);
@@ -162,6 +174,12 @@ describe('app.ts puts the PC doctor in', () => {
       .filter(ts.isExpressionStatement)
       .map((statement) => statement.getText(app));
     expect(statements).toContain('privateSession.onChange(() => doctorTrends.modeChanged());');
+    // What is over is taken out of the file without a look: at the start, every hour, and when a private session ends.
+    expect(statements).toContain('void doctorTrends.expire();');
+    expect(statements).toContain(
+      'setInterval(() => void doctorTrends.expire(), 60 * 60_000).unref();',
+    );
+    expect(app.text).toContain('if (!on) void doctorTrends.expire();');
     for (const event of ['lock-screen', 'unlock-screen', 'suspend', 'resume']) {
       expect(statements).toContain(`powerMonitor.on('${event}', () => doctorMonitor.refresh());`);
     }

@@ -1803,6 +1803,15 @@ export const WALK_CASES: readonly WalkCase[] = [
     reads: { without: [SECRET_MARK], with: ['Panel'] },
   },
   {
+    key: 'a classic edit box that is a pane and has nothing under it is no step that failed, as a password box that Windows knows to be one is none: a read that says that it failed sends the model to the screen (c-wire 123812 F1)',
+    nodes: [
+      { id: 'Pass', parent: 'root', name: `${SECRET_MARK}TYPED`, className: 'Edit' },
+      { id: 'Next', parent: 'root' },
+    ],
+    facts: { listed: ['', 'Next'], failed: false, withheld: false },
+    reads: { without: [SECRET_MARK], with: ['Next'] },
+  },
+  {
     key: 'a pane whose class cannot be read cannot be told from an edit box, and is left alone',
     nodes: [
       { id: 'Odd', parent: 'root', name: `${SECRET_MARK}ODD`, fails: ['ClassName'] },

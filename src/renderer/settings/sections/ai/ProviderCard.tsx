@@ -1,5 +1,6 @@
 import { SettingRow, SettingsGroup, StatusPill, ToggleRow } from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
+import { isLoopbackUrl } from '@shared/ai/providers';
 import { llmKeyName, type LlmProvider } from '@shared/ai/settings';
 import { useController, useSectionUpdater, useView } from '../../context';
 import { friendlyError } from '../../lib/errors';
@@ -19,6 +20,7 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
   const providers = ai.llmProviders;
   const keyHint = secrets.llmKeys[provider.id] ?? null;
   const place = placeOf(provider);
+  const ownServer = isLoopbackUrl(provider.baseUrl);
   const missing = whatIsMissing(provider, keyHint);
 
   const change = (values: Partial<LlmProvider>): void =>
@@ -102,7 +104,7 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
         stacked
         label="API key"
         description={
-          place === 'this-pc'
+          ownServer
             ? 'Only if your server asks for one. Stored encrypted on this PC; never shown again.'
             : 'Stored encrypted on this PC. It is never shown again.'
         }
@@ -125,7 +127,8 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
       />
       <ConnectionTest
         provider={provider.id}
-        canTest={provider.enabled && (place === 'this-pc' || keyHint !== null)}
+        // Whether a key is needed goes by the address: a server on this PC needs none, also for a model that it passes on to the cloud.
+        canTest={provider.enabled && (ownServer || keyHint !== null)}
         missingHint="Switch the model on, and add its key if it is in the cloud, to test it."
         signature={`${provider.baseUrl}|${provider.model}|${provider.enabled}|${keyHint ?? ''}`}
         description="Asks it one tiny question with the saved settings."

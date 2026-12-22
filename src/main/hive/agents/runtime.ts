@@ -260,7 +260,7 @@ function stateOf(result: PlanResult): AgentState {
 
 /** The most characters of what a bee of this role answered that are kept and told. */
 const answerBound = (role: AgentRole): number =>
-  role.longAnswer === true ? LONG_ANSWER_CHARS : MAX_ANSWER_CHARS;
+  role.longAnswer !== undefined ? LONG_ANSWER_CHARS : MAX_ANSWER_CHARS;
 
 /** What a bee answered, as it is kept and told: plain words on one line, without what a person cannot see, cut to what the Queen is told. */
 function cleanAnswer(answer: string, role: AgentRole): string {
@@ -441,7 +441,7 @@ export class AgentRuntime {
     // One desktop and one mouse: what changes things on this PC, or works the screen, works alone.
     if (beside && !mayRunBeside(role)) {
       return refused(
-        `The ${role.name} works alone, because it changes things on this PC: hand its part over by itself with delegate.`,
+        `The ${role.name} works alone, because it changes things on this PC or uses the screen: hand its part over by itself with delegate.`,
       );
     }
 
@@ -469,11 +469,15 @@ export class AgentRuntime {
     // The Memory Bee is given the memories and nothing else: with none that match, there is nothing for it to say, and no model is asked.
     if (role.id === 'memory' && (await memoryOf(run.memory, this.deps.logger)) === undefined) {
       if (signal.aborted) return stopped(role.name);
-      return outcome(
-        'done',
-        `${role.name}: nothing to say`,
-        'Nothing that Beekeeper remembers matches this request, so the Memory Bee had nothing to say.',
-      );
+      return {
+        ...outcome(
+          'done',
+          `${role.name}: nothing to say`,
+          'Nothing that Beekeeper remembers matches this request, so the Memory Bee had nothing to say.',
+        ),
+        // Fixed words: nothing of it expires, so it does not make what a sibling cleared expire again (c-cor 094732 F4).
+        accounted: true as const,
+      };
     }
     return {
       role,

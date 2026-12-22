@@ -18,7 +18,7 @@ import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
 import { developerInvokeSchemas } from './areas/developer.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
-import { doctorInvokeSchemas } from './areas/doctor.contract';
+import { doctorEventSchemas, doctorInvokeSchemas } from './areas/doctor.contract';
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { focusEventSchemas, focusInvokeSchemas } from './areas/focus.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
@@ -332,6 +332,7 @@ export const eventSchemas = {
   ...focusEventSchemas,
   ...workspacesEventSchemas,
   ...liveEventSchemas,
+  ...doctorEventSchemas,
   'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),

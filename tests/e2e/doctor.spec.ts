@@ -1,9 +1,65 @@
 /**
  * The PC doctor in the real app: Settings > Doctor is off at a fresh install, and once on it shows the figures of this PC and checks it on request (UX-14, DO-01, DO-06), with the helpers
- * of the PC, and its switches for remembering (DO-16) and for the notices (DO-17) are kept in the settings.
+ * of the PC, and its switches for remembering (DO-16) and for the notices (DO-17) are kept in the settings. A complaint becomes a task of the Queen that asks before it looks and gives the
+ * model the evidence of this PC (the doctor's done-when), with a model of the test on this machine.
  */
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { ElectronApplication } from '@playwright/test';
-import { expect, launchApp, pageFor, test } from './fixtures';
+import { expect, launchApp, openAssistant, pageFor, test } from './fixtures';
+
+const ANSWER = 'E2E: the check of the PC was made.';
+
+/** A model on this PC that speaks the OpenAI-compatible streaming protocol: it asks for the check of the PC, and answers once it has been told what the check found. */
+async function startPlanner(): Promise<{ url: string; told: string[]; close: () => void }> {
+  const told: string[] = [];
+  const server = createServer((request, response) => {
+    let body = '';
+    request.setEncoding('utf8');
+    request.on('data', (part: string) => (body += part));
+    request.on('end', () => {
+      if (!request.url?.endsWith('/chat/completions')) {
+        response.writeHead(404).end();
+        return;
+      }
+      const { messages } = JSON.parse(body) as {
+        messages: Array<{ role: string; content: unknown }>;
+      };
+      const results = messages.filter((message) => message.role === 'tool');
+      told.push(...results.map((message) => String(message.content)));
+      const call = {
+        index: 0,
+        id: 'call_1',
+        type: 'function',
+        function: { name: 'check_pc', arguments: '{}' },
+      };
+      const choices =
+        results.length === 0
+          ? [
+              { index: 0, delta: { tool_calls: [call] }, finish_reason: null },
+              { index: 0, delta: {}, finish_reason: 'tool_calls' },
+            ]
+          : [
+              { index: 0, delta: { content: ANSWER }, finish_reason: null },
+              { index: 0, delta: {}, finish_reason: 'stop' },
+            ];
+      response.writeHead(200, { 'content-type': 'text/event-stream' });
+      for (const choice of choices)
+        response.write(`data: ${JSON.stringify({ choices: [choice] })}\n\n`);
+      response.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
+  const { port } = server.address() as AddressInfo;
+  return {
+    url: `http://127.0.0.1:${port.toString()}/v1`,
+    told,
+    close: () => {
+      server.closeAllConnections();
+      server.close();
+    },
+  };
+}
 
 interface Hooks {
   __beekeeper: {
@@ -43,11 +99,16 @@ test.describe('the PC doctor page', () => {
       await expect(page.getByText(/^\d{1,3}% \(.+ of .+\)$/)).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText(/ free of /)).toBeVisible();
 
-      // The check starts Windows PowerShell twice, which takes a while the first time.
+      // The check starts Windows PowerShell three times, which takes a while the first time.
       await page.getByRole('button', { name: 'Check now' }).click();
       await expect(page.getByText(/Checked at /)).toBeVisible({ timeout: 120_000 });
       await expect(page.getByText('Memory in use', { exact: true })).toBeVisible();
-      await expect(page.getByText(/Could not read:/)).toHaveCount(0);
+      // A virtual PC has no counters of a graphics processor, which is said (DO-02); nothing else may be unread.
+      await expect(
+        page.getByText(
+          /Could not read: (?!the graphics processor \(it is not available on this PC\)\.$)/,
+        ),
+      ).toHaveCount(0);
     } finally {
       await launched.close();
     }
@@ -71,6 +132,42 @@ test.describe('the PC doctor page', () => {
       await expect(page.getByText('Nothing yet')).toBeVisible();
     } finally {
       await launched.close();
+    }
+  });
+
+  test('takes a complaint about a slow PC as a task, asks before it looks, and gives the model the evidence of this PC', async () => {
+    test.setTimeout(240_000);
+    const model = await startPlanner();
+    const launched = await launchApp({
+      settings: {
+        doctor: { enabled: true },
+        ai: {
+          agentEnabled: true,
+          llmProviders: [
+            { id: 'test', label: 'Test model', baseUrl: model.url, model: 'test-planner' },
+          ],
+        },
+      },
+    });
+    try {
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill('why is my pc slow');
+      await input.press('Enter');
+
+      // Guardian asks before the PC is looked at, and says that the model is told what is found.
+      await expect(page.getByText(/tell the AI model that plans it what it finds/)).toBeVisible({
+        timeout: 30_000,
+      });
+      await page.getByRole('button', { name: 'Allow', exact: true }).click();
+
+      await expect(page.getByText(ANSWER).first()).toBeVisible({ timeout: 150_000 });
+      const told = model.told.join('\n');
+      expect(told).toContain('PC check:');
+      expect(told).toContain('Memory in use');
+    } finally {
+      await launched.close();
+      model.close();
     }
   });
 });

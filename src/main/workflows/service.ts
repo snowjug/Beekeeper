@@ -96,6 +96,8 @@ export interface WorkflowServiceDeps {
     clear(revision: number): Promise<ClearOutcome>;
     repair(revision: number): Promise<RepairOutcome>;
     startFresh(revision: number): Promise<StartFreshOutcome>;
+    /** A stop: what was asked and is not made yet is not made. */
+    stopped(): void;
     modeChanged(): void;
   };
   approvals: {
@@ -108,6 +110,7 @@ export interface WorkflowServiceDeps {
     view(): HistoryView;
     clear(): Promise<ClearHistoryOutcome>;
     startFresh(): Promise<StartFreshOutcome>;
+    stopped(): void;
   };
   manager: {
     startWorkflow(approved: ApprovedRun): WorkflowStartResult;
@@ -207,7 +210,7 @@ type Kept =
 
 /** What a request to a model for a draft came to: its calls, or why there is no draft. */
 type Asked =
-  | { readonly ok: true; readonly calls: readonly RecordedCall[] }
+  | { readonly ok: true; readonly calls: readonly RecordedCall[]; readonly over: number }
   | {
       readonly ok: false;
       readonly reason: 'model' | 'changed' | 'stopped';
@@ -488,20 +491,29 @@ export class WorkflowService {
   }
 
   /**
-   * The phrases and the times of workflows that were deleted are taken away with them. A file that cannot be written keeps them: they match nothing and offer nothing, for the workflow is not there.
+   * The phrases and the times of workflows that were deleted are taken away with them; says whether the phrases, which are the user's words, are gone. What cannot be taken away is left: it matches nothing and
+   * offers nothing, for the workflow is not there, and the phrases are taken away again once the file can be written (`compose`).
    */
-  private async forget(...removals: ReadonlyArray<() => Promise<boolean>>): Promise<void> {
-    for (const remove of removals) {
-      try {
-        await remove();
-      } catch (error) {
-        this.deps.logger.warn(
-          'The phrase or the time of a deleted workflow could not be taken away',
-          failureForLog(error),
-        );
-      }
-    }
+  private async forget(
+    phrases: () => Promise<boolean>,
+    times: () => Promise<boolean>,
+  ): Promise<boolean> {
+    const gone = await this.attempt(phrases, 'phrase');
+    await this.attempt(times, 'time');
     this.deps.offers.set(this.deps.schedules.all());
+    return gone;
+  }
+
+  private async attempt(remove: () => Promise<boolean>, what: 'phrase' | 'time'): Promise<boolean> {
+    try {
+      return await remove();
+    } catch (error) {
+      this.deps.logger.warn(
+        `The ${what} of a deleted workflow could not be taken away`,
+        failureForLog(error),
+      );
+      return false;
+    }
   }
 
   private start(
@@ -601,12 +613,17 @@ export class WorkflowService {
       if (tools.length === 0 || !this.deps.model.isAvailable(DRAFT_OPTIONS)) {
         return { ok: false, reason: 'no-model' };
       }
+      const stops = this.stops;
       const asked = await this.askModel(description, tools);
       if (!asked.ok) return asked;
-      // Looked at again before a window is opened, whoever told of a change of the mode.
+      // Looked at again before a window is opened, whoever told of a change of the mode, and a stop that came once the model had answered.
       if (!this.allowed()) return { ok: false, reason: 'changed' };
+      if (this.stops !== stops) return { ok: false, reason: 'stopped' };
+      // A workflow holds the tools that were offered and no other: a call of another one, which a model may make up, is left out.
+      const offered = new Set(tools.map((tool) => tool.name));
+      const calls = asked.calls.filter((call) => offered.has(call.tool));
       const collected = collectWorkflow(
-        { instruction: description, memoriesGiven: false, words: [], calls: asked.calls },
+        { instruction: description, memoriesGiven: false, words: [], calls },
         { schemaOf: this.deps.schemaOf, describe: this.deps.describe },
         'drafted',
       );
@@ -615,7 +632,8 @@ export class WorkflowService {
       }
       const { workflow, skipped } = collected;
       const review = reviewWorkflow(workflow, {}, this.deps.describe);
-      const confirmation = draftConfirmation(review, description, skipped.length);
+      const leftOut = skipped.length + asked.over + (asked.calls.length - calls.length);
+      const confirmation = draftConfirmation(review, description, leftOut);
       if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
       return await this.askToKeep(workflow, confirmation.pages, 'settings', () => true);
     } catch (error) {
@@ -627,6 +645,11 @@ export class WorkflowService {
   /** Whether a model is being asked for a draft now, which a stop ends. */
   isDrafting(): boolean {
     return this.drafting !== null;
+  }
+
+  /** The page that asked for a draft is gone: the model is not waited for, and no window is opened about a draft that nobody there waits for (c-win 120811 F1). */
+  abandonDraft(): void {
+    this.drafting?.abort();
   }
 
   private async askModel(description: string, tools: readonly ToolSpec[]): Promise<Asked> {
@@ -641,7 +664,7 @@ export class WorkflowService {
         if (answer.finish === 'length' || answer.finish === 'filtered') {
           return { ok: false, reason: 'model', message: UNFINISHED_ANSWER };
         }
-        return { ok: true, calls: answer.calls };
+        return { ok: true, calls: answer.calls, over: answer.over };
       }
     } catch (error) {
       if (!controller.signal.aborted) {
@@ -676,6 +699,10 @@ export class WorkflowService {
     if (this.stops !== stops) return { ok: false, reason: 'declined' };
 
     const outcome = await this.deps.store.save(workflow);
+    // A stop while it waited for its turn or for the file kept it from being kept: that is what the stop asked for.
+    if (outcome.outcome === 'failed' && this.stops !== stops) {
+      return { ok: false, reason: 'declined' };
+    }
     switch (outcome.outcome) {
       case 'saved':
       case 'unchanged':
@@ -706,13 +733,12 @@ export class WorkflowService {
       },
       async () => {
         const answer = answerOf((await this.deps.store.delete(id, revision)).outcome);
-        if (answer.ok) {
-          await this.forget(
-            () => this.deps.phrases.remove(id),
-            () => this.deps.schedules.remove(id),
-          );
-        }
-        return answer;
+        if (!answer.ok) return answer;
+        const gone = await this.forget(
+          () => this.deps.phrases.remove(id),
+          () => this.deps.schedules.remove(id),
+        );
+        return gone ? answer : refused('phrase-kept');
       },
     );
   }
@@ -732,13 +758,12 @@ export class WorkflowService {
             }),
       async () => {
         const answer = answerOf((await this.deps.store.clear(revision)).outcome);
-        if (answer.ok) {
-          await this.forget(
-            () => this.deps.phrases.clear(),
-            () => this.deps.schedules.clear(),
-          );
-        }
-        return answer;
+        if (!answer.ok) return answer;
+        const gone = await this.forget(
+          () => this.deps.phrases.clear(),
+          () => this.deps.schedules.clear(),
+        );
+        return gone ? answer : refused('phrase-kept');
       },
     );
   }
@@ -892,11 +917,18 @@ export class WorkflowService {
       if (!same) return refused('changed');
       // A stop that came between the yes and here is a no: nothing is changed.
       if (this.stops !== stops) return refused('declined');
-      return await make();
+      return this.unlessStopped(await make(), stops);
     } catch (error) {
       this.deps.logger.error('A change of the workflows could not be made', failureForLog(error));
       return refused('unavailable');
     }
+  }
+
+  /** A change that a stop kept from being made, while it waited for its turn or for the file, is what the stop asked for: a no of the user. */
+  private unlessStopped(answer: WorkflowChangeAnswer, stops: number): WorkflowChangeAnswer {
+    return !answer.ok && answer.reason === 'failed' && this.stops !== stops
+      ? refused('declined')
+      : answer;
   }
 
   /**
@@ -930,7 +962,7 @@ export class WorkflowService {
       if (answer === 'no') return refused(same ? 'declined' : 'changed');
       if (!same) return refused('changed');
       if (this.stops !== stops) return refused('declined');
-      return await make();
+      return this.unlessStopped(await make(), stops);
     } catch (error) {
       this.deps.logger.error(
         'A change of the history of the runs could not be made',
@@ -966,6 +998,8 @@ export class WorkflowService {
    */
   stopped(): number {
     this.stops += 1;
+    this.deps.store.stopped();
+    this.deps.history.stopped();
     this.undoing?.abort();
     const drafting = this.drafting;
     drafting?.abort();

@@ -42,6 +42,14 @@ const programsReply = {
   gaps: [],
 };
 
+const activityReply = {
+  takenAt: NOW,
+  windowMs: 1000,
+  disks: [{ disk: 0, drives: ['C:'], busyPercent: 4 }],
+  gpu: { percent: 2, programs: [] },
+  gaps: [],
+};
+
 const signal = (): AbortSignal => new AbortController().signal;
 
 const networkReply = {
@@ -807,6 +815,8 @@ describe('the doctor, put together as the app does it', () => {
         return { stdout: successReply(healthReply), stderr: '' };
       if (script.endsWith('doctor-programs.ps1'))
         return { stdout: successReply(programsReply), stderr: '' };
+      if (script.endsWith('doctor-activity.ps1'))
+        return { stdout: successReply(activityReply), stderr: '' };
       if (script.endsWith('doctor-close.ps1')) {
         return {
           stdout: successReply({ verified: 2, ended: 2, remaining: 0, denied: 0, gone: 0 }),
@@ -859,14 +869,16 @@ describe('the doctor, put together as the app does it', () => {
     expect(runs.map((run) => run.script)).toEqual([
       'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-health.ps1',
       'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-programs.ps1',
+      'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-activity.ps1',
       'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-close.ps1',
       'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-health.ps1',
     ]);
     expect(runs[0]?.file).toBe('C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
     expect(runs[0]?.rest).toEqual(['-SampleMs', '1000']);
     expect(runs[1]?.rest).toEqual(['-SampleMs', '1000', '-SkipPid', '999']);
+    expect(runs[2]?.rest).toEqual(['-SampleMs', '1000']);
     // The closing helper is told which processes, as they were measured, and where it keeps what it compiles.
-    expect(runs[2]?.rest).toEqual([
+    expect(runs[3]?.rest).toEqual([
       '-Targets',
       `4100:${NOW - 3_600_000}:${hexOf('chrome')}|4188:${NOW - 3_599_000}:${hexOf('chrome')}`,
       '-Mode',
@@ -1061,6 +1073,8 @@ describe('the doctor, put together as the app does it', () => {
         return { stdout: successReply(healthReply), stderr: '' };
       if (script.endsWith('doctor-programs.ps1'))
         return { stdout: successReply(programsReply), stderr: '' };
+      if (script.endsWith('doctor-activity.ps1'))
+        return { stdout: successReply(activityReply), stderr: '' };
       controller.abort(new Error('stop'));
       throw childProcessError({ code: 'ABORT_ERR' });
     });
@@ -1088,7 +1102,9 @@ describe('the doctor, put together as the app does it', () => {
     const result = await doctor.service.diagnose('task:t1', signal());
     expect(result).toMatchObject({
       ok: true,
-      diagnosis: { gaps: [{ code: 'unsupported' }, { code: 'unsupported' }] },
+      diagnosis: {
+        gaps: [{ code: 'unsupported' }, { code: 'unsupported' }, { code: 'unsupported' }],
+      },
     });
     expect(exec.calls).toEqual([]);
   });

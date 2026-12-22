@@ -36,6 +36,9 @@ export const GAP_PARTS = [
   'startup',
   'services',
   'background',
+  'activity',
+  'drive-activity',
+  'gpu',
 ] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
 
@@ -79,6 +82,30 @@ export interface HealthReading {
   memory: MemoryReading | null;
   disks: DiskReading[];
   uptimeSeconds: number | null;
+  gaps: Gap[];
+}
+
+/** A physical drive over a moment: its number, the letters on it and the share of the time that it was not idle, 0 to 100. */
+export interface DriveActivity {
+  disk: number;
+  drives: string[];
+  busyPercent: number;
+}
+
+/** The busiest engine of the graphics processor over a moment, and the programs that used it. */
+export interface GpuActivity {
+  percent: number;
+  programs: Array<{ name: string; percent: number }>;
+}
+
+/** How busy the drives and the graphics processor were over a moment (DO-02). A part that could not be measured is null and said in the gaps. */
+export interface ActivityReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  /** How long the counters were watched. */
+  windowMs: number;
+  disks: DriveActivity[] | null;
+  gpu: GpuActivity | null;
   gaps: Gap[];
 }
 
@@ -307,13 +334,17 @@ export interface CrashesReading {
   gaps: Gap[];
 }
 
-/** Where the programs that start with Windows are read from: the Run keys (of the account, of all accounts, and of all accounts for 32-bit programs) and the two Startup folders. */
+/**
+ * Where the programs that start with Windows are read from: the Run keys (of the account, of all accounts, and of all accounts for 32-bit programs), the two Startup folders, and the startup
+ * switches of the apps from the Microsoft Store (`packaged`).
+ */
 export const STARTUP_SOURCES = [
   'run-user',
   'run-machine',
   'run-machine32',
   'folder-user',
   'folder-common',
+  'packaged',
 ] as const;
 export type StartupSource = (typeof STARTUP_SOURCES)[number];
 

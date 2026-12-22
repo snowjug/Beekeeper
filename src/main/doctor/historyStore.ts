@@ -1,6 +1,6 @@
 /**
- * Where what the doctor remembers is kept (DO-16, ME-06): a file of its own that is sealed for this user of Windows, as the memory is. Nothing is made or read for a user who did
- * not switch it on: the files are read when the doctor first needs them or the page of the settings asks, and a folder is made only when there is something to keep.
+ * Where what the doctor remembers is kept (DO-16, ME-06): a file of its own that is sealed for this user of Windows, as the memory is. Nothing is made for a user who did not switch
+ * it on: a folder is made only when there is something to keep, and a file that is not there is all that is looked for.
  */
 import { randomBytes } from 'node:crypto';
 import {
@@ -14,9 +14,9 @@ import type { Logger } from '@shared/logger';
 import { SealedFile, type SealedCodec } from '../hive/extras/sealed/file';
 import { SealedStore } from '../hive/extras/sealed/store';
 import { createMemoryCipher } from '../memory/cipher';
-import { createDiskMemoryFiles } from '../memory/diskFiles';
 import type { MemoryFiles } from '../memory/ports';
 import type { SecretCipher } from '../services/secureKeys';
+import { createDoctorFiles } from './files';
 
 export const historyCodec: SealedCodec<DoctorHistory> = {
   magic: 'BKDOC',
@@ -46,7 +46,7 @@ export function createHistoryStore(deps: HistoryStoreDeps): SealedStore<DoctorHi
   return new SealedStore<DoctorHistory>({
     file: new SealedFile<DoctorHistory>({
       codec: historyCodec,
-      files: deps.files ?? createDiskMemoryFiles(deps.dir),
+      files: deps.files ?? createDoctorFiles(deps.dir),
       cipher: createMemoryCipher(deps.secret),
       random: deps.random ?? ((bytes) => randomBytes(bytes)),
     }),

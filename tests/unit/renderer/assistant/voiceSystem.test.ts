@@ -5684,10 +5684,10 @@ describe('the voice system: the answer to the question of a task', () => {
   // c-cor 112245 F1 [P1]: the words of a capture are asked about (`assistant:readsAsStop`) before they are sent or given to the question, and a stop, or a capture of its own, that comes meanwhile withdraws them:
   // what was said to a capture that is over is no one's, and not an answer that advances a task or a request that cancels newer work.
   describe.each([
-    ['says that they are a stop', () => Promise.resolve(true)],
-    ['says that they are no stop', () => Promise.resolve(false)],
-    ['cannot say', () => Promise.reject(new Error('not answered'))],
-  ] as const)('when the main process %s after the capture was over', (_what, outcome) => {
+    ['says that they are a stop', () => Promise.resolve(true), true],
+    ['says that they are no stop', () => Promise.resolve(false), false],
+    ['cannot say', () => Promise.reject(new Error('not answered')), false],
+  ] as const)('when the main process %s after the capture was over', (_what, outcome, isStop) => {
     const classifying = async (): Promise<{
       bed: Bed;
       mic: FakeMic;
@@ -5747,10 +5747,18 @@ describe('the voice system: the answer to the question of a task', () => {
     });
 
     // c-adv 171335 F3: the question can close while the words are asked about, with no stop and no newer capture.
+    const answeredByTyping: TaskView = { ...QUESTION, question: undefined, questionId: undefined };
     it.each([
       [
-        'was answered by typing, or the task ended',
-        () => store().upsertTask({ ...QUESTION, question: undefined, questionId: undefined }),
+        'ended with its task',
+        () => store().upsertTask({ ...answeredByTyping, state: 'cancelled' }),
+      ],
+      [
+        'ended with its task, while another task goes on,',
+        () => {
+          store().upsertTask({ ...answeredByTyping, state: 'succeeded' });
+          store().upsertTask({ ...answeredByTyping, id: 't2' });
+        },
       ],
       [
         'was cleared from the bar',
@@ -5768,6 +5776,33 @@ describe('the voice system: the answer to the question of a task', () => {
         expect(bed.answer).not.toHaveBeenCalled();
         expect(bed.submit).not.toHaveBeenCalled();
         expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+        // The loop is free: it says what it is asked to say.
+        bed.hooks.speak('Done.');
+        await settle();
+        expect(bed.synth.speak).toHaveBeenCalled();
+      },
+    );
+
+    // c-adv 074652 F2: a typed answer closes the question and not its task, so a stop that was said is still the user's.
+    it.each([
+      ['was answered by typing', () => store().upsertTask(answeredByTyping)],
+      [
+        'was followed by the next one',
+        () => store().upsertTask({ ...QUESTION, question: 'Which day?', questionId: 4 }),
+      ],
+      [
+        'was answered by typing before the task paused',
+        () => store().upsertTask({ ...answeredByTyping, state: 'paused' }),
+      ],
+    ])(
+      'gives no words to a question that %s meanwhile, and sends only a stop while its task goes on',
+      async (_how, close) => {
+        const { bed, finish } = await classifying();
+        close();
+        await finish();
+        expect(bed.answer).not.toHaveBeenCalled();
+        expect(bed.submit.mock.calls.map(([text]) => text)).toEqual(isStop ? ['stop'] : []);
+        expect(ui()).toMatchObject({ listening: false, ...(isStop ? {} : { orb: 'idle' }) });
         // The loop is free: it says what it is asked to say.
         bed.hooks.speak('Done.');
         await settle();
@@ -6356,10 +6391,38 @@ describe('the voice system and a live conversation', () => {
     expect(bed.live.starts).toHaveLength(1);
   });
 
+  it('does nothing more when main says that the bar is gone or the screen is locked: no microphone is opened', async () => {
+    await talking({ outcomes: [{ ok: false, reason: 'hidden', kind: null }] });
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(store().notice).toBeNull();
+    expect(store().live).toBeNull();
+  });
+
   it('does nothing more when a stop came while it was starting', async () => {
     await talking({ outcomes: [{ ok: false, reason: 'stopped', kind: null }] });
     expect(store().notice).toBeNull();
     expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('says nothing of a start that fails after something else has taken the loop', async () => {
+    let finish: (outcome: LiveStartOutcome) => void = () => undefined;
+    const fake = fakeLive();
+    const bed = await boot({
+      settings: LIVE_ON,
+      live: (handlers) => ({
+        ...fake.make(handlers),
+        start: () => new Promise<LiveStartOutcome>((done) => (finish = done)),
+      }),
+    });
+    bed.system.toggleConversation();
+    await settle();
+    // The hotkey comes while the live conversation is still starting.
+    void bed.hooks.startListening('hotkey');
+    await settle();
+    finish({ ok: false, reason: 'failed', kind: 'network' });
+    await settle();
+    expect(store().notice).toBeNull();
+    expect(hoisted.openMic).toHaveBeenCalledOnce();
   });
 
   it('opens no second microphone from a button that an earlier failure left, which it takes away', async () => {

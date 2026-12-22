@@ -113,6 +113,8 @@ export interface ClipboardHistory {
   list(query?: string): Outcome<Listing>;
   /** Puts an item on the clipboard again. */
   recopy(ref: ItemRef, signal: AbortSignal): Promise<Outcome<ClipboardEntry>>;
+  /** The whole text of an item, for what is done with it when the user asks (TO-05). */
+  textOf(ref: ItemRef): Outcome<string>;
   pin(ref: ItemRef, pinned: boolean): Outcome<ClipboardEntry>;
   /** What the user kept is theirs to delete: read-only mode does not hold it back (it is a deletion of what Beekeeper kept, not a step on the PC). It waits for the file on the disk to be written without the item. */
   remove(ref: ItemRef): Promise<Removal>;
@@ -414,6 +416,14 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
           query,
         },
       };
+    },
+
+    textOf(ref) {
+      const refusal = refusalToRead();
+      if (refusal !== null) return fail(refusal);
+      prune();
+      const found = resolve(ref);
+      return typeof found === 'string' ? fail(found) : { ok: true, value: found.item.text };
     },
 
     async recopy(ref, signal) {

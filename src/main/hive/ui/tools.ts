@@ -19,6 +19,7 @@ import { MAX_LABEL_CHARS, type PixelRect, type Shape, type WindowInfo } from '@s
 import type { UiControl, UiRect, UiWindow } from '@shared/hive/ui';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
+import { isWithinTask } from '../../guardian/tree';
 import { DesktopError, type DesktopPort } from '../drive/ports';
 import type { ProbedWindow, WindowProbe } from '../drive/windows';
 import { line } from '../tools/text';
@@ -977,7 +978,7 @@ export function createUiTools(host: UiToolsHost): UiTools {
     tools: [readWindow, highlightControl, waitForChange] as HiveTool[],
     modules,
     forget: (taskId) => {
-      tasks.delete(taskId);
+      for (const id of tasks.keys()) if (isWithinTask(id, taskId)) tasks.delete(id);
     },
   };
 }

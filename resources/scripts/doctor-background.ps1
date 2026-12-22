@@ -36,6 +36,12 @@ try {
           if ($rank[$signature] -gt $rank[$found[$key].Signature]) { $found[$key].Signature = $signature }
         } elseif ($found.Count -ge $maxRows) {
           $cut = $true
+          # What is worse takes the place of what is better: a file with no signature is not left out for one with a signature.
+          $better = @($found.Keys | Where-Object { $rank[$found[$_].Signature] -lt $rank[$signature] }) | Select-Object -First 1
+          if ($null -ne $better) {
+            $found.Remove($better)
+            $found[$key] = @{ Name = [string]$one.Name; Where = $where; Signature = $signature }
+          }
         } else {
           $found[$key] = @{ Name = [string]$one.Name; Where = $where; Signature = $signature }
         }

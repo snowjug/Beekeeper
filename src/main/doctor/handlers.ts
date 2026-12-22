@@ -12,6 +12,7 @@ import type {
 import { helpedFixes, remembered, type DoctorHistory } from '@shared/hive/doctor/history';
 import type { Logger } from '@shared/logger';
 import { failureForLog } from '@shared/failure';
+import { pruneExpired } from '../hive/doctor/recurrence';
 import type { DiagnoseResult } from '../hive/doctor/service';
 import type { SealedStore } from '../hive/extras/sealed/store';
 import type { IpcRouter } from '../ipc/router';
@@ -24,7 +25,7 @@ export interface DoctorHandlerDeps {
   sample: () => Promise<LiveHealth>;
   look: (signal: AbortSignal) => Promise<DiagnoseResult>;
   /** What the doctor remembers (DO-16); without it there is nothing to show or forget. */
-  history?: Pick<SealedStore<DoctorHistory>, 'view' | 'forgetAll' | 'startFresh'>;
+  history?: Pick<SealedStore<DoctorHistory>, 'view' | 'edit' | 'forgetAll' | 'startFresh'>;
   now?: () => number;
   logger: Logger;
 }
@@ -42,7 +43,10 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
     const reason = refusal();
     if (reason !== null) return { ok: false, reason };
     try {
-      return { ok: true, health: await sample() };
+      const health = await sample();
+      // Switched off or set to Never while it was read: nothing of it is shown (c-adv 100525 F7).
+      const after = refusal();
+      return after === null ? { ok: true, health } : { ok: false, reason: after };
     } catch (error) {
       logger.warn('The figures of this PC could not be read', failureForLog(error));
       return { ok: false, reason: 'failed' };
@@ -71,12 +75,17 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
     }
   });
 
-  router.handle('doctor:memory', () => memoryView(deps.history, (deps.now ?? Date.now)()));
+  router.handle('doctor:memory', async () => {
+    const now = (deps.now ?? Date.now)();
+    // What is over is taken out of the file before it is shown, so that the page and the file say the same.
+    if (deps.history !== undefined) await pruneExpired(deps.history, now);
+    return memoryView(deps.history, now);
+  });
 
   router.handle('doctor:forgetMemory', async () => {
     const history = deps.history;
     if (history === undefined) return { ok: true };
-    // A file that cannot be opened is put aside, as the memory's is; anything else is emptied.
+    // A file that cannot be opened is removed (createDoctorFiles puts no copy aside); anything else is emptied.
     const { state } = history.view();
     const done =
       state === 'locked' || state === 'damaged' ? history.startFresh() : history.forgetAll();

@@ -36,6 +36,18 @@ export class Relinked extends FakeOps {
     return this;
   }
 
+  /** Every folder that was listed, by the path that was asked. */
+  readonly listed: string[] = [];
+
+  /** What a junction leads to holds what is at its path: listing where it leads lists that. */
+  override names(path: string): Promise<readonly string[] | null> {
+    this.listed.push(path);
+    const source = this.has(path)
+      ? undefined
+      : [...this.leads].find(([, real]) => this.key(real) === this.key(path))?.[0];
+    return super.names(source ?? path);
+  }
+
   override async facts(path: string): Promise<FileFacts | null> {
     const found = await super.facts(path);
     return found !== null && this.asLink.has(this.key(path)) ? { ...found, kind: 'other' } : found;

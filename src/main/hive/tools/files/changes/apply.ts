@@ -110,6 +110,8 @@ export interface Applied {
   stranded?: number;
   /** How many of the files counted in `failed` were not moved because their folder could not be made. Not there when there is none. */
   unmade?: number;
+  /** How many of the files counted in `skipped` were left because their folder could not take them any more (hidden, only in the cloud, a link, protected or gone). Not there when there is none. */
+  shut?: number;
   stoppedBy: 'stop' | 'hold' | null;
   /** The folders that files were put in. */
   folders: string[];
@@ -161,6 +163,8 @@ export async function applyPlan(
   let failed = 0;
   /** Of the `failed`, the files whose folder could not be made. */
   let notMade = 0;
+  /** The files that are left because their folder could not take them any more. */
+  let shutOut = 0;
   let stoppedBy: Applied['stoppedBy'] = null;
   const filled = new Set<string>();
   /** The moves whose file is left under the name that it waits under: neither at its old name nor at its new one. */
@@ -231,6 +235,7 @@ export async function applyPlan(
       }
       if (refused.has(folder)) {
         move.state = 'skipped';
+        shutOut += 1;
         continue;
       }
       // The file may have changed while the ones before it were moved.
@@ -247,6 +252,7 @@ export async function applyPlan(
           : await folderStaysInside(ops, env.places, plan.root, rootReal, into, true);
       if (!stays) {
         move.state = 'skipped';
+        shutOut += 1;
         continue;
       }
       const result = await ops.move(move.from, move.to, proceed);
@@ -329,6 +335,7 @@ export async function applyPlan(
     failed,
     ...(stranded.size > 0 ? { stranded: stranded.size } : {}),
     ...(notMade > 0 ? { unmade: notMade } : {}),
+    ...(shutOut > 0 ? { shut: shutOut } : {}),
     stoppedBy,
     folders: plan.folders
       .filter((folder) => filled.has(folder.name.toLowerCase()))

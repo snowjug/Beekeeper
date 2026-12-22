@@ -74,6 +74,14 @@ export class SettingsController {
   private driveReads = 0;
   /** Paints the newest of the looks (the theme and the accent) that the window is told. */
   private readonly keepLook = createLookKeeper();
+  /** How many things that a stop ends are under way for the pages now: Esc stops while there is one. */
+  private stoppable = 0;
+  private readonly stopKey = (event: KeyboardEvent): void => {
+    if (event.key !== 'Escape' || event.isComposing) return;
+    // Esc is taken here: it does not leave full screen as well (`useFullScreen`).
+    event.preventDefault();
+    this.stopEverything();
+  };
 
   constructor(
     readonly bridge: SettingsBridge,
@@ -422,6 +430,39 @@ export class SettingsController {
       return true;
     });
     if (copied) showToast({ title: `${what} copied`, tone: 'success', durationMs: 2500 });
+  }
+
+  /**
+   * Esc stops while something that a stop ends is under way for a page (a draft being asked for, changes being put back), whichever page is shown now: the Esc of the bar does not reach this window.
+   * Says how to let go of it, once it is over.
+   */
+  stopWithEscape(): () => void {
+    if (this.stoppable === 0) window.addEventListener('keydown', this.stopKey);
+    this.stoppable += 1;
+    let held = true;
+    return () => {
+      if (!held) return;
+      held = false;
+      this.stoppable -= 1;
+      if (this.stoppable === 0) window.removeEventListener('keydown', this.stopKey);
+    };
+  }
+
+  /** A stop, as Esc in the bar is. A stop that could not end all that it reached is said, for something may still be running. */
+  stopEverything(): void {
+    void this.bridge.invoke('guardian:stop').then(
+      (result) => {
+        if (!result.incomplete) return;
+        showToast({
+          title: 'Not everything could be stopped',
+          message:
+            'Something may still be running. Press Stop again, and if it stays, restart Beekeeper.',
+          tone: 'warning',
+          durationMs: 10_000,
+        });
+      },
+      (error: unknown) => this.report('guardian:stop', error),
+    );
   }
 
   /**

@@ -140,8 +140,9 @@ export class UsageCounters implements UsageService {
       // The same: a private session is no session of what was learned.
       const mode = this.deps.store.mode();
       if (!mode.enabled || mode.private) return null;
-      // What was begun before a private session, a switch or a forget is not given what was kept after it.
+      // What was begun before a private session, a switch or a forget is not given what was kept after it, and nothing that is being taken out is done by itself.
       if (ticket !== undefined && this.deps.store.epoch !== ticket) return null;
+      if (this.deps.store.forgetting) return null;
       const view = this.deps.store.view();
       if (view.state !== 'ready') return null;
       const kept = keptAppFor(view.value.prefs, query);

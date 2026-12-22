@@ -213,6 +213,24 @@ describe('a summary asked from the bar', () => {
     expect(w.calls.prepare).toEqual([`${DOWNLOADS}\\report.txt`]);
   });
 
+  it('names each choice whole, so that names that differ at their ends are told apart, and says words that choose', async () => {
+    const long = 'quarterly planning notes for the finance team and the board';
+    const documents = [`${long} first draft.docx`, `${long} final approved.docx`].map((name) => ({
+      path: `${DOWNLOADS}\\${name}`,
+      name,
+      where: 'Downloads',
+    }));
+    const result = await run(world({ documents }), 'summarize the quarterly file');
+    const card = statusCardOf(result.cards[0]);
+    expect(card.actions?.map((action) => action.label)).toEqual(
+      documents.map((document, index) => `${String(index + 1)}. ${document.name} in Downloads`),
+    );
+    expect(card.detail).toBe('Press one, or say “summarize 1”.');
+    expect(
+      idFor('summarize 1', [turn('summarize-document', 'x', { context: result.context! })]),
+    ).toBe('summarize-document');
+  });
+
   it('asks before a model in the cloud gets anything, and shows the summary after the yes', async () => {
     const w = world({ local: false });
     const result = await run(w, 'summarize budget.docx');

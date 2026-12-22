@@ -11,6 +11,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
+import { failureForLog } from '@shared/failure';
 import { workflowDigest, type Sha256 } from '@shared/hive/workflow';
 import type { WorkflowRunRefusal, WorkflowsView } from '@shared/hive/workflowPage';
 import { isWorkflowTool, WORKFLOW_TOOLS } from '@shared/hive/workflowReview';
@@ -125,6 +126,8 @@ export interface Workflows {
   offersChanged: () => void;
   /** The PC woke: the times are worked out again, for the timer of a PC that slept runs late. */
   woke: () => void;
+  /** The page of the settings is gone (closed, or its process died): a draft that it asked for is dropped. */
+  settingsGone: () => void;
   /** The end of the program: no more offers are made, and the file of the times is not looked at again. */
   dispose: () => void;
   /** Whether a window of the workflows is open now, or what a run changed is being put back, which a stop would end: the assistant does not give "forget that" to the memory while one is. It needs no `attach`. */
@@ -211,6 +214,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         now: () => new Date(deps.now()),
       });
       const schedules = new WorkflowSchedules(deps.schedules);
+      const phrases = new WorkflowPhrases(deps.phrases);
       const clock = deps.clock ?? PC_CLOCK;
       offers = new WorkflowOffers({
         now: deps.now,
@@ -259,7 +263,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         reveal: deps.reveal,
         enabled: deps.enabled,
         isPrivate: deps.isPrivate,
-        phrases: new WorkflowPhrases(deps.phrases),
+        phrases,
         schedules,
         offers,
         reads: deps.reads,
@@ -267,6 +271,23 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         logger: deps.logger,
       });
       offers.set(schedules.all());
+      // The voice command of a workflow that is not there any more (a deletion could not take it off the disk) is taken away once both files can be read: at the start, and when that of the phrases can be.
+      const prune = (): void => {
+        if (deps.isPrivate() || !phrases.any()) return;
+        const { state, dropped, workflows } = store.view();
+        if (state !== 'ready' || dropped > 0) return;
+        const kept = new Set(workflows.map((one) => one.id));
+        phrases
+          .prune((id) => kept.has(id))
+          .catch((error: unknown) => {
+            deps.logger.warn(
+              'The voice commands of deleted workflows could not be taken away',
+              failureForLog(error),
+            );
+          });
+      };
+      deps.phrases.onRecovered?.(prune);
+      prune();
       // A file of the times that cannot be read now (a program has it open) is looked at again until it can be, and its times are armed then.
       deps.schedules.onRecovered?.(() => {
         offers?.set(schedules.all());
@@ -313,12 +334,14 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       publish();
     },
     woke: () => offers?.rearm(),
+    settingsGone: () => service?.abandonDraft(),
     dispose: () => {
       looks?.cancel();
       offers?.dispose();
     },
     stopped: (source, context) => {
       if (source !== undefined) offers?.stopped(source, context);
+      transfer?.stopped();
       const closed = service?.stopped() ?? 0;
       if (source === 'takeover') publish();
       return closed;

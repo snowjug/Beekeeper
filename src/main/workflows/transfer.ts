@@ -119,7 +119,15 @@ export function valuesForReview(params: readonly Param[]): ParamValues {
 }
 
 export class WorkflowTransfer {
+  /** How many stops there were: what a transfer was about to do before one is not done after it. */
+  private stops = 0;
+
   constructor(private readonly deps: WorkflowTransferDeps) {}
+
+  /** A stop (Esc, "stop"): a transfer that is under way does nothing more. The picker or the window that is open is closed by the confirmer. */
+  stopped(): void {
+    this.stops += 1;
+  }
 
   private allowed(): boolean {
     return this.deps.enabled() && !this.deps.isPrivate();
@@ -132,6 +140,7 @@ export class WorkflowTransfer {
       const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
       if (record === null) return { ok: false, reason: 'missing' };
       const text = workflowFileText(record.workflow, this.deps.sha256);
+      const stops = this.stops;
       const held = await this.deps.confirmer.hold((signal) =>
         this.deps.ports.chooseToSave(fileNameOf(record.workflow.name), signal),
       );
@@ -140,6 +149,7 @@ export class WorkflowTransfer {
       if (chosen === null)
         return { ok: false, reason: this.deps.enabled() ? 'declined' : 'changed' };
       if (!this.deps.enabled()) return { ok: false, reason: 'changed' };
+      if (this.stops !== stops) return { ok: false, reason: 'declined' };
       return (await this.deps.ports.write(chosen, text))
         ? { ok: true }
         : { ok: false, reason: 'failed' };
@@ -154,6 +164,7 @@ export class WorkflowTransfer {
     try {
       if (!this.deps.enabled()) return { ok: false, reason: 'off' };
       if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      const stops = this.stops;
       const held = await this.deps.confirmer.hold(async (signal): Promise<Opened> => {
         const chosen = await this.deps.ports.chooseToOpen(signal);
         // A path that was chosen after a stop, a private session or the switch is not used, and the file is not read: nor is one that is read when the signal ends while it is.
@@ -165,6 +176,7 @@ export class WorkflowTransfer {
       if (held.value === null || !this.allowed()) {
         return { ok: false, reason: this.allowed() ? 'declined' : 'changed' };
       }
+      if (this.stops !== stops) return { ok: false, reason: 'declined' };
 
       const read = held.value;
       if (!read.ok) return { ok: false, reason: read.reason };
@@ -192,8 +204,13 @@ export class WorkflowTransfer {
       const same = this.allowed() && this.deps.store.generation === generation;
       if (answer === 'no') return { ok: false, reason: same ? 'declined' : 'changed' };
       if (!same) return { ok: false, reason: 'changed' };
+      if (this.stops !== stops) return { ok: false, reason: 'declined' };
 
       const outcome = await this.deps.store.save(parsed.workflow);
+      // A stop while it waited for its turn or for the file kept it from being kept: that is what the stop asked for.
+      if (outcome.outcome === 'failed' && this.stops !== stops) {
+        return { ok: false, reason: 'declined' };
+      }
       switch (outcome.outcome) {
         case 'saved':
         case 'unchanged':

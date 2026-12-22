@@ -100,7 +100,7 @@ export function delegateManyTool(bees: Bees): HiveTool {
   return defineTool({
     name: DELEGATE_MANY,
     get description(): string {
-      return `Hand two or three independent parts of the request to bees that work at the same time, and get every answer back together. Only for parts that do not depend on each other and that only look things up: a bee that changes something on this PC always works alone, with delegate. Each part is a bee and a note, as for delegate, and may name answers of earlier bees in "inputs". The bees: ${listing(beesNow(bees))}`;
+      return `Hand two or three independent parts of the request to bees that work at the same time, and get every answer back together. Only for parts that do not depend on each other and that only look things up: a bee that changes something on this PC, or looks at the screen, always works alone, with delegate. Each part is a bee and a note, as for delegate, and may name answers of earlier bees in "inputs". The bees: ${listing(beesNow(bees))}`;
     },
     get args() {
       return delegateManyArgs(beesNow(bees));
