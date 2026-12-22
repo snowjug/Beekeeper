@@ -24,6 +24,8 @@ function world() {
   /** The folders that are watched, with what tells the watch of a change and of its failure. */
   const watched = new Map<string, { happened: () => void; failed: () => void }>();
   const files = new Map<string, string[]>();
+  /** What the listing of each folder cannot ask about. */
+  const unsure = new Map<string, string[]>();
   const broken = { watch: new Set<string>(), list: new Set<string>() };
   const screen = {
     windows: [] as SeenWindow[] | null,
@@ -47,10 +49,11 @@ function world() {
       watched.set(path, { happened, failed });
       return () => void watched.delete(path);
     },
-    filesIn: (path) =>
-      broken.list.has(path)
-        ? Promise.reject(new Error('EPERM'))
-        : Promise.resolve([...(files.get(path) ?? [])]),
+    filesIn: (path, cannotTell) => {
+      if (broken.list.has(path)) return Promise.reject(new Error('EPERM'));
+      for (const name of unsure.get(path) ?? []) cannotTell?.(name);
+      return Promise.resolve([...(files.get(path) ?? [])]);
+    },
     windows: async (programs) => {
       screen.looks.push([...programs].sort());
       if (screen.wait !== null) await screen.wait;
@@ -81,7 +84,20 @@ function world() {
     watched.get(path)?.happened();
     await pass(FOLDER_SETTLE_MS);
   };
-  return { watch, pass, put, watched, files, broken, screen, told, changes, logger, timers };
+  return {
+    watch,
+    pass,
+    put,
+    watched,
+    files,
+    unsure,
+    broken,
+    screen,
+    told,
+    changes,
+    logger,
+    timers,
+  };
 }
 
 describe('a folder of a trigger', () => {
@@ -241,6 +257,27 @@ describe('a folder of a trigger', () => {
     w.watch.set([], true);
     expect(w.watch.unwatched().size).toBe(0);
     expect(w.changes).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps what it cannot ask about as it was: there if it was there, and not a new file if it was not (c-cor 211131 F1)', async () => {
+    const w = world();
+    w.files.set('/in', ['old.docx']);
+    w.unsure.set('/in', ['busy.docx']);
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    const look = async (files: string[], cannotTell: string[]): Promise<void> => {
+      w.files.set('/in', files);
+      w.unsure.set('/in', cannotTell);
+      w.watched.get('/in')?.happened();
+      await w.pass(FOLDER_SETTLE_MS);
+    };
+    // A junction, which was left out, cannot be asked about now any more than the files.
+    await look([], ['old.docx', 'busy.docx', 'junction']);
+    await look(['old.docx', 'busy.docx'], []);
+    await look(['old.docx', 'busy.docx'], ['late.pdf']);
+    expect(w.told).toEqual([]);
+    await look(['old.docx', 'busy.docx', 'late.pdf'], []);
+    expect(w.told).toEqual(['wf-1']);
   });
 
   it('takes a folder that could not be listed at first as it is when it can be: no file that was there is new', async () => {

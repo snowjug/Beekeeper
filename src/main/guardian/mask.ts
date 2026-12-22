@@ -483,6 +483,51 @@ export function hideJoined(text: string): string {
   return joined.count === 0 ? text : joined.text;
 }
 
+/** The most lines that a value is looked for over, as a card number whose groups each stand on a line of their own. */
+export const MOST_LINES = 8;
+
+/**
+ * The lines of each value that runs over lines: of every run of lines that reads differently joined than cut in two after its first line and before its last, all of them, and each line that
+ * reads differently once its wide blanks are one. A value on one line reads the same either way.
+ */
+export function linesOfSplitValues(lines: readonly string[]): Set<number> {
+  const seen = new Map<string, string>();
+  // Blank lines and blanks at the ends of a line are no part of a value: a run is joined with each stretch of them as one blank.
+  const joined = (parts: readonly string[]): string => parts.join(' ').replace(/\s+/g, ' ').trim();
+  const hidden = (run: readonly string[]): string => {
+    const text = joined(run);
+    let told = seen.get(text);
+    if (told === undefined) {
+      told = hideSensitive(text).text;
+      seen.set(text, told);
+    }
+    return told;
+  };
+  const found = new Set<number>();
+  for (let first = 0; first < lines.length; first += 1) {
+    const line = lines.slice(first, first + 1);
+    if (hidden(line) !== joined([hideSensitive(line.join('')).text])) found.add(first);
+    for (let end = first + 2; end <= Math.min(lines.length, first + MOST_LINES); end += 1) {
+      const run = lines.slice(first, end);
+      const whole = hidden(run);
+      if (
+        whole !== joined([hidden(run.slice(0, 1)), hidden(run.slice(1))]) &&
+        whole !== joined([hidden(run.slice(0, -1)), hidden(run.slice(-1))])
+      ) {
+        for (let line = first; line < end; line += 1) found.add(line);
+      }
+    }
+  }
+  return found;
+}
+
+/** The lines of a text with what is hidden from tasks hidden, as many lines as before: a line of a value that runs over lines is hidden whole. */
+export function hideLines(lines: readonly string[]): string[] {
+  const over = linesOfSplitValues(lines);
+  const kept = lines.map((line, at) => (over.has(at) ? '[hidden]' : line));
+  return hideSensitive(kept.join('\n'), { keepLines: true }).text.split('\n');
+}
+
 /** What was hidden, for the audit log: how many of what, and nothing of the values. */
 export function describeHidden(hidden: Partial<Record<HiddenKind, number>>): string {
   const parts: string[] = [];

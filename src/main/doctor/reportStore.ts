@@ -66,27 +66,28 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   const files = deps.files ?? DISK_REPORT_FILES;
   const sleep =
     deps.sleep ?? ((milliseconds) => new Promise<void>((done) => setTimeout(done, milliseconds)));
-  // What kind of drive each root that Documents has been on is: looked at the start and at each check, since the question about a report is asked at once.
+  // What kind of drive each root that Documents has been on is: looked at the start and at each check, since the question about a report is asked at once. Never rejects: what
+  // Windows cannot say now is left as it was known.
   const kinds = new Map<string, DriveKind>();
-  const lookAtDrive = (): void => {
+  const learnDrive = async (documents?: string): Promise<void> => {
     try {
-      const root = win32.parse(folder()).root;
-      void deps.drives?.kindOf(root).then((kind) => kinds.set(root, kind));
+      const base = documents ?? moved ?? deps.documents();
+      const root = win32.parse(join(base, 'Beekeeper', 'Reports')).root;
+      const kind = await deps.drives?.kindOf(root);
+      if (kind !== undefined) kinds.set(root, kind);
     } catch {
-      // Windows cannot say where Documents is just now: nothing is learnt, and a check goes on.
+      // Windows cannot say where Documents is, or what its drive is: nothing is learnt, and a check goes on.
     }
   };
-  lookAtDrive();
+  void learnDrive();
   // Numbered, so that a look that answers late does not put back a folder that a later one saw moved.
   let looks = 0;
-  const look = (): void => {
-    lookAtDrive();
-    const asked = (looks += 1);
-    void deps.current?.().then((now) => {
-      if (now === null || asked !== looks) return;
-      moved = now;
-      lookAtDrive();
-    });
+  const look = async (): Promise<void> => {
+    const number = (looks += 1);
+    const now = deps.current === undefined ? null : await deps.current().catch(() => null);
+    // The drive of a folder that moved is known before the folder is taken, so that no question names a folder whose drive is not known.
+    await learnDrive(now ?? undefined);
+    if (now !== null && number === looks) moved = now;
   };
 
   /** Removes a file of the store, again while Windows holds it; a file that stays is told, never taken for one that is gone (c-sec 094625 F1, c-win 085514 F1). */
@@ -125,11 +126,11 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
     folder,
     look,
     remote: () => kinds.get(win32.parse(folder()).root) === 'remote',
-    async save(name, text, guard) {
+    async save(name, text, guard, planned) {
       const mayWrite = async (): Promise<boolean> =>
         !guard.signal.aborted && (await guard.mayWrite()) && !guard.signal.aborted;
       if (!(await mayWrite())) return null;
-      const reports = folder();
+      const reports = planned ?? folder();
       // Each folder is looked at before anything is made in it, so that nothing is made through a link (c-win 085514 F3).
       for (const part of [dirname(reports), reports]) {
         await files.mkdir(part);

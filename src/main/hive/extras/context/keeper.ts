@@ -233,14 +233,21 @@ export class ContextKeeper {
       this.mayExist = true;
       written = await this.write();
     }
+    if (written.ok) {
+      this.forgetOwed();
+      // A mark that stays and is not named would have it erased at the next start: it is written again, naming what stayed.
+      if (this.leftOut(written.result)) written = await this.write();
+    }
     // A switch or a private session that came while it was written is no failure.
-    this.missed = !written.ok && !['off', 'private', 'stale'].includes(written.reason);
+    this.missed = written.ok
+      ? this.leftOut(written.result)
+      : !['off', 'private', 'stale'].includes(written.reason);
     // A write that did not happen leaves an older conversation, which may hold what was forgotten since: it goes.
     if (!written.ok) await this.erase();
-    else this.forgetOwed();
   }
 
-  private write(): Promise<SealedResult<undefined>> {
+  /** A write that resolves to the marks that it named. */
+  private write(): Promise<SealedResult<readonly string[]>> {
     return this.deps.store.record(() => {
       const after = (this.deps.mark.read() ?? [])
         .filter((token) => token !== '')
@@ -252,9 +259,13 @@ export class ContextKeeper {
           turns: keptOf(this.deps.turns()),
           ...(after.length === 0 ? {} : { after }),
         },
-        result: undefined,
+        result: after,
       };
     });
+  }
+
+  private leftOut(named: readonly string[]): boolean {
+    return (this.deps.mark.read() ?? []).some((token) => !named.includes(token));
   }
 
   private forgetOwed(): void {

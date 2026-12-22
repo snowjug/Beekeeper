@@ -854,7 +854,7 @@ architecture is built around "renderers cannot do anything the main process has 
   `project_test` takes no arguments, so no word of a model reaches the command line, and it is the Queen's alone. Each run is a `code.run` step, high risk: asked at every level, in the one native window, with the
   folder, the command as written and the files that the task changed; refused in read-only and suggest-only mode, and not run if the command, the folder or a switch changed while you were asked, or if the folder
   has become a link since. It is run as
-  you would type it (`cmd /d /s /c`), held before it starts in a Windows job object that ends everything it started when it ends, is stopped (Stop, Esc in Beekeeper, the tray) or passes 5 minutes; if it
+  you would type it (`cmd /d /s /c`, in UTF-8), held before it starts in a Windows job object that ends everything it started when it ends, is stopped (Stop, Esc in Beekeeper, the tray, read-only mode switched on) or passes 5 minutes; if it
   cannot be held, it is not run. Windows is told not to look for a program in the folder (`NoDefaultCurrentDirectoryInExePath`, so that a planted `npm.cmd` is not run), the variables whose names say that they
   hold keys, tokens or passwords, and those whose values carry a password (an address with one, a connection string), are not given to it, and the end of what it writes is data from the project (taint, hidden secrets, orders flagged), never an order. **It is not a sandbox**: the command and
   the code it runs have your rights, files that it loads may have been changed by others, and a program that asks Windows to start it outside the job (a service, a scheduled task) is not ended.
@@ -1053,7 +1053,7 @@ architecture is built around "renderers cannot do anything the main process has 
   made of still stands: nothing of it over its time, the doctor not switched off meanwhile, no memory in it forgotten since): a no, or a stop while it is written, leaves no file, and only a file that this save made
   is ever removed; a file that Windows holds is removed again for about a second, and one that still cannot be is named to the user as left behind (by a notice of the PC too, as a stop can drop the answer). A
   Documents folder on a network drive (a mapped letter too) or
-  in OneDrive is said in the question. **What this does not promise:** the check for a link and the write are two steps, so software running as the same user that swaps the folder between them is not caught.
+  in OneDrive is said in the question. Each check asks Windows where Documents is (Electron keeps the first answer), and the report is written into the very folder that the question named. **What this does not promise:** the check for a link and the write are two steps, so software running as the same user that swaps the folder between them is not caught.
 - **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only (the dashboard of Settings
   reads `doctor:live` too, only while the doctor is on). The figures that are
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while

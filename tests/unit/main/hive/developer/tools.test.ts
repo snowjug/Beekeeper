@@ -778,6 +778,49 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
     expect(asked).toEqual([false]);
   });
 
+  // c-adv 205104 F2: the command can change files for as long as it runs, so read-only mode ends it.
+  it('is ended when read-only mode is switched on while it runs', async () => {
+    const signals: AbortSignal[] = [];
+    const runner: CommandRunner = {
+      run: (request) => {
+        signals.push(request.signal);
+        return new Promise<RunResult>((resolve) => {
+          request.signal.addEventListener('abort', () => resolve({ ok: false, reason: 'stopped' }));
+        });
+      },
+    };
+    const w = world({ testCommand: 'npm test', runner });
+    const running = runTests(w);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]?.aborted).toBe(false);
+
+    w.state.guardian = GuardianSchema.parse({ readOnly: true });
+    const outcome = await running;
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(outcome.observation).toContain('Read-only mode was switched on while the test command');
+  });
+
+  // c-adv 205104 F3, c-sec 213428 F2: also where its groups are padded, spaced wide or have blank lines between them.
+  it.each([
+    '4111\n1111\n1111\n1111',
+    '4111\n 1111\n 1111\n 1111',
+    '4111 \n1111 \n1111 \n1111 ',
+    '4111\n\n1111\n\n1111\n\n1111',
+    'total 4111  1111  1111  1111',
+  ])('hides a card number that the command wrote as %j, while hiding is on', async (card) => {
+    const output = `before\n${card}\nafter`;
+    const w = testing(
+      { guardian: { hideSecrets: true } },
+      { ok: true, code: 0, output, cut: false, timedOut: false },
+    );
+    const outcome = await runTests(w);
+    expect(outcome.observation).not.toContain('4111');
+    expect(outcome.observation).not.toContain('1111');
+    expect(outcome.observation).toContain('before');
+    expect(outcome.observation).toContain('after');
+  });
+
   it('lists the files that the task changed, which the command may run', async () => {
     const w = testing({ editable: true });
     await w.run(w.call('project_create', { path: 'src\\util.test.ts', content: 'x' }), w.task);

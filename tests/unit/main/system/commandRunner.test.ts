@@ -48,9 +48,9 @@ const gone = async (pid: number): Promise<boolean> => {
 };
 
 describe('the line of a command', () => {
-  it('waits for a line before it runs, and on Windows gives the exit status of the last command', () => {
+  it('waits for a line before it runs, and on Windows runs a second cmd with the console in UTF-8 and gives its exit status', () => {
     expect(gated('npm test', 'win32')).toBe(
-      'set /p BK_GO=& %SystemRoot%\\System32\\chcp.com 65001 >nul& npm test & call exit %^errorlevel%',
+      'set /p BK_GO=& %SystemRoot%\\System32\\chcp.com 65001 >nul& %SystemRoot%\\System32\\cmd.exe /d /v:off /s /c "!BK_LINE!"& call exit %^errorlevel%',
     );
     expect(gated('npm test', 'linux')).toBe('read -r BK_GO; npm test');
   });
@@ -138,6 +138,19 @@ describe('a run that cannot be held', () => {
     });
     expect(sent).toEqual([]);
     expect(killed.length).toBeLessThanOrEqual(1);
+  });
+
+  // Windows run of 2db8920: cmd's own `echo` wrote in the old code page, which it had read before `chcp` changed it.
+  it('hands the command on Windows to a second cmd that starts after the console was set to UTF-8', async () => {
+    const { spawn } = child();
+    const contain = (): Promise<Contain> => Promise.resolve(() => null);
+    const runner = createCommandRunner({ platform: 'win32', spawn, contain, env: () => ({}) });
+    await runner.run(request('echo é & node x.js'));
+    const [file, args, options] = vi.mocked(spawn).mock.calls[0]!;
+    expect(file).toBe('C:\\Windows\\System32\\cmd.exe');
+    expect(args).toEqual(['/d', '/v:on', '/s', '/c', `"${gated('echo é & node x.js', 'win32')}"`]);
+    expect(options.windowsVerbatimArguments).toBe(true);
+    expect(options.env?.['BK_LINE']).toBe('echo é & node x.js & call exit %^errorlevel%');
   });
 
   it('is not started, and nothing runs, when the last word says no once it is held', async () => {

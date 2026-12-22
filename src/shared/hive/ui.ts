@@ -140,6 +140,11 @@ export interface UiWindow {
   pid: number;
   title: string;
   /**
+   * The title as it is told, where hiding something in a long title changes it (GU-07): the rules for apps are held to `title`, which stays as it was read and cut. Left out when nothing
+   * was hidden.
+   */
+  shownTitle?: string;
+  /**
    * The whole of the title, as it was read (what cannot be seen taken out and the spaces made one), when what is shown of it
    * (`title`) is shorter: two reads of a window whose titles differ only past the end of what is shown are told apart by this, and
    * by nothing else. It is for comparing, and is never shown. Left out when `title` is the whole of it.
