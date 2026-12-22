@@ -635,6 +635,16 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 
 ### Fixed
 
+- **What the clipboard history kept on the disk is read before anything is written over it (TO-04).** A private session that began while the file was being read, and a file that could not be opened when Beekeeper started,
+  left the history in memory without what was kept, and the next copy wrote that over the file: what you had kept (pinned items too) was gone for good. Nothing is written now until the file has been read, found not to
+  be there, or removed; a read that a private session dropped is made again when the session ends, and one that could not be made after half a minute, and what was copied meanwhile is put above what the file holds. Settings
+  says that the history is not on its disk yet while the file cannot be read. A copy from a program that you forbade while its text was being read is not kept, and a card number that was copied from a table, a PDF or a mail (in cells
+  apart by a tab, a line break, several or non-breaking spaces, or a dash of any kind: an en dash, a minus, a non-breaking hyphen) is held back as one written with plain spaces.
+- **Focus mode takes no time with a minus sign, and the countdown follows a clock that was set (TO-16).** "Focus for -25 minutes" started 25 minutes, and "extend focus by -10 minutes" added ten; a time with a sign in front
+  of it is no time now. When the clock of the PC was set back or forward, the chip went on counting down to the end that it had been told, which was not the end any more; the end that is, is told again.
+- **A window that gives its handle to another program while Beekeeper waits for it is not touched (TO-10).** Between two calls to Windows there are waits (400 to 500 milliseconds for a window to settle, a second and a half for
+  a program to answer), and a window that was closed in one could have its handle given to a window of another program, which was then looked at and moved or put back. Who the window is is asked again before every look at it and
+  every call that changes it, and a window that is not the one that was asked about is left alone and told as gone or not the same.
 - **Turning off the suggestions in the bar voids what was offered (ME-14).** An offer that the bar had been given could still be taken by the main process after the switch was turned off (and was still good when it was turned
   on again): the time that it was shown could be kept, and an answer could be taken. The switch (and Guardian's read-only mode) is looked at when the bar says that it drew the card and when the user answers, and again
   right before the file is put in place; turning the switch off or on lets the offer go. The history of a Hindi request that opened an app that you kept now has its summary in Hindi too.
