@@ -80,6 +80,9 @@ const MAX_QUERY_LENGTH = 100;
 /** taskkill exit code for "the process was not found". */
 const TASKKILL_NOT_FOUND = 128;
 
+/** How long a shortcut whose program could not be told is left before it is read again: what stopped the read (a scanner that held the file, a drive that was not ready) may be over. */
+const UNTOLD_RETRY_MS = 5000;
+
 function parseRemainingPids(reply: unknown): Set<number> {
   if (!isRecord(reply) || !Array.isArray(reply.remaining)) {
     throw new SystemError('failed', 'The "close-windows" helper returned an unexpected reply.');
@@ -180,17 +183,23 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
 
   /**
    * What each shortcut of the list starts, kept for as long as the shortcut is in the list that was scanned (a scan makes new entries, which are read again): the Start menu is read once for all the programs that
-   * are asked about, and not once for each.
+   * are asked about, and not once for each. A shortcut whose program could not be told is read again a little later.
    */
-  const leads = new WeakMap<InstalledApp, Promise<Lead>>();
+  const leads = new WeakMap<InstalledApp, { lead: Promise<Lead>; until: number }>();
 
   function leadOfListed(app: InstalledApp): Promise<Lead> {
-    let lead = leads.get(app);
-    if (lead === undefined) {
-      lead = leadOfShortcut(app.target);
-      leads.set(app, lead);
-    }
-    return lead;
+    const kept = leads.get(app);
+    if (kept !== undefined && options.now() < kept.until) return kept.lead;
+    const entry = {
+      // A read that failed for a cause that is not told (the drive did not answer) is one more read that told nothing.
+      lead: leadOfShortcut(app.target).catch((): Lead => ({ program: null, opaque: false })),
+      until: Number.POSITIVE_INFINITY,
+    };
+    leads.set(app, entry);
+    void entry.lead.then(({ program }) => {
+      if (program === null) entry.until = options.now() + UNTOLD_RETRY_MS;
+    });
+    return entry.lead;
   }
 
   /**

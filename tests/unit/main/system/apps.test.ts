@@ -57,6 +57,8 @@ interface Options {
   programForFile?: (path: string) => Promise<string | null>;
   /** Paths on the disk that are links (a symbolic link or a junction), which can lead anywhere. */
   links?: readonly string[];
+  /** The time, in milliseconds; it stands still unless the test gives it. */
+  now?: () => number;
   /** What a drive is, when it is not a drive of this PC ("X:": "remote", a share that is mapped to a letter). */
   drives?: Readonly<Record<string, DriveKind>>;
   /** The environment of the process, where it is not the plain one (the folder of the aliases of Store apps, for one). */
@@ -100,7 +102,7 @@ function setup(options: Options = {}) {
     env: options.env ?? ENV,
     paths: PATHS,
     logger: options.logger ?? silentLogger,
-    now: () => 0,
+    now: options.now ?? (() => 0),
     sleep: options.sleep ?? (() => Promise.resolve()),
     selfPid: SELF,
     ...(options.readShortcut === undefined ? {} : { readShortcut: options.readShortcut }),
@@ -749,6 +751,51 @@ describe('findAppsByProgram', () => {
     await api.refreshApps();
     expect(await api.findAppsByProgram('winword')).toEqual([]);
     expect(namesOf(await api.findAppsByProgram('chrome'))).toEqual(['Word']);
+  });
+
+  it.each([
+    [
+      'cannot be read',
+      (): string | null => {
+        throw new Error('the file is held');
+      },
+    ],
+    ['leads to nothing that can be told of', (): string | null => null],
+  ])(
+    'reads a shortcut that %s again a little later, and not only when the list of apps is scanned again',
+    async (_what, failure) => {
+      let clock = 0;
+      let failing = true;
+      const read = vi.fn((path: string) =>
+        failing && path === `${MENU}\\Word.lnk` ? failure() : (leads[path] ?? null),
+      );
+      const { api } = startMenu({ readShortcut: read, now: () => clock });
+      expect(await api.findAppsByProgram('winword')).toEqual([]);
+      failing = false;
+      // Not at once: a shortcut that could not be read is not asked about over and over in one breath.
+      const reads = read.mock.calls.length;
+      clock = 4000;
+      expect(await api.findAppsByProgram('winword')).toEqual([]);
+      expect(read).toHaveBeenCalledTimes(reads);
+      clock = 6000;
+      expect(namesOf(await api.findAppsByProgram('winword'))).toEqual(['Word']);
+      // What could be told is kept: later only the one that is handed out is read again.
+      const told = read.mock.calls.length;
+      clock = 60_000;
+      expect(namesOf(await api.findAppsByProgram('winword'))).toEqual(['Word']);
+      expect(read).toHaveBeenCalledTimes(told + 1);
+    },
+  );
+
+  it('takes a shortcut whose target cannot be looked at for one that told nothing, and looks again a little later', async () => {
+    let clock = 0;
+    const { api, fs } = startMenu({ now: () => clock });
+    const driveKind = fs.driveKind;
+    fs.driveKind = () => Promise.reject(new Error('the drive did not answer'));
+    expect(await api.findAppsByProgram('winword')).toEqual([]);
+    fs.driveKind = driveKind;
+    clock = 6000;
+    expect(namesOf(await api.findAppsByProgram('winword'))).toEqual(['Word']);
   });
 
   it('waits for the packaged apps only when nothing else starts the program, and gives up on a list that never comes', async () => {
