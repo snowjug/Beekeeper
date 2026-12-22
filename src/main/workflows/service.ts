@@ -36,7 +36,10 @@ import {
   type WorkflowChangeAnswer,
   type WorkflowChangeRefusal,
   type WorkflowItem,
+  type WorkflowPhraseAnswer,
+  type WorkflowPhraseRefusal,
   type WorkflowRunAnswer,
+  type WorkflowRunRefusal,
   type WorkflowSaveTaskAnswer,
   type WorkflowUndoAnswer,
   type WorkflowUndoRefusal,
@@ -45,6 +48,7 @@ import {
 import type { ClearHistoryOutcome, HistoryView } from '@shared/hive/workflowHistory';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { reportOf, type Report } from '@shared/hive/workflowReport';
+import { phraseKey, phraseProblem } from '@shared/hive/workflowPhrase';
 import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
 import {
   isWorkflowId,
@@ -70,6 +74,7 @@ import {
   type ConfirmPage,
 } from './confirmation';
 import type { ConfirmOwner, Confirmer } from './confirmer';
+import type { WorkflowPhrases } from './phrases';
 import type { StoredWorkflow } from './ports';
 
 export interface WorkflowServiceDeps {
@@ -123,10 +128,38 @@ export interface WorkflowServiceDeps {
   enabled: () => boolean;
   /** A private session is on. */
   isPrivate: () => boolean;
+  /** The phrases that the user gave to workflows (LE-06). */
+  phrases: WorkflowPhrases;
+  /** Whether Beekeeper reads these words as something of its own (a command, a stop, a request to the memory), so that they cannot be the phrase of a workflow. */
+  reads: (words: string) => boolean;
+  /** Told when a run that a phrase asked for was refused after its window was open, for a reason that the user did not choose. */
+  notice: (reason: WorkflowRunRefusal) => void;
   logger: Logger;
 }
 
+/** What the phrase of a workflow came to: the name of the workflow, and why its window was not opened, or null when it was. */
+export interface WorkflowAsk {
+  readonly name: string;
+  readonly refusal: WorkflowRunRefusal | null;
+}
+
+/** What a run needs before a window can be opened for it, or why there is none. */
+type Ready =
+  | { readonly ok: false; readonly reason: WorkflowRunRefusal }
+  | {
+      readonly ok: true;
+      readonly record: StoredWorkflow;
+      readonly values: ParamValues;
+      readonly review: ReturnType<typeof reviewWorkflow>;
+      readonly pages: readonly ConfirmPage[];
+    };
+
 const refused = (reason: WorkflowChangeRefusal): WorkflowChangeAnswer => ({ ok: false, reason });
+
+const phraseRefused = (reason: WorkflowPhraseRefusal): WorkflowPhraseAnswer => ({
+  ok: false,
+  reason,
+});
 
 const undoRefused = (reason: WorkflowUndoRefusal): WorkflowUndoAnswer => ({ ok: false, reason });
 
@@ -211,10 +244,12 @@ export class WorkflowService {
     const base = this.deps.store.view();
     const workflows: WorkflowItem[] = base.workflows.map((summary) => {
       const taskId = this.lastRuns.get(summary.id);
+      const phrase = this.deps.phrases.of(summary.id);
       return {
         ...summary,
         params: this.deps.store.get(summary.id)?.workflow.params ?? [],
         undoable: taskId === undefined ? 0 : this.undoable(taskId),
+        ...(phrase === null ? {} : { phrase }),
       };
     });
     const names = new Map(base.workflows.map((one) => [one.id, one.name]));
@@ -262,23 +297,13 @@ export class WorkflowService {
     owner: ConfirmOwner,
   ): Promise<WorkflowRunAnswer> {
     try {
-      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
-      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
-      // A putting back that is under way is busy too, of a run or of a single change from Settings > Guardian: it would go over what a new run changes.
-      if (this.deps.confirmer.busy || this.deps.manager.current() !== null || this.puttingBack()) {
-        return { ok: false, reason: 'busy' };
-      }
-      const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
-      if (record === null) return { ok: false, reason: 'missing' };
-      const resolved = resolveParams(record.workflow, given);
-      if (!resolved.ok) return { ok: false, reason: 'values' };
-      const review = reviewWorkflow(record.workflow, resolved.values, this.deps.describe);
-      const confirmation = runConfirmation(review);
-      if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
+      const ready = this.ready(id, given);
+      if (!ready.ok) return ready;
+      const { record, values, review, pages } = ready;
 
       const generation = this.deps.store.generation;
       const stops = this.stops;
-      const answer = await this.deps.confirmer.ask(confirmation.pages, owner);
+      const answer = await this.deps.confirmer.ask(pages, owner);
       if (answer === 'busy') return { ok: false, reason: 'busy' };
       const same = this.allowed() && this.deps.store.generation === generation;
       if (answer === 'no') return { ok: false, reason: same ? 'declined' : 'changed' };
@@ -291,10 +316,89 @@ export class WorkflowService {
       // A stop that came between the yes and here stops the run that the yes asked for, and a putting back that began meanwhile goes first.
       if (this.stops !== stops) return { ok: false, reason: 'declined' };
       if (this.puttingBack()) return { ok: false, reason: 'busy' };
-      return this.start(id, again, resolved.values, review);
+      return this.start(id, again, values, review);
     } catch (error) {
       this.deps.logger.error('A workflow could not be run', failureForLog(error));
       return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  private ready(id: string, given: Readonly<Record<string, unknown>>): Ready {
+    if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+    if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+    // A putting back that is under way is busy too, of a run or of a single change from Settings > Guardian: it would go over what a new run changes.
+    if (this.deps.confirmer.busy || this.deps.manager.current() !== null || this.puttingBack()) {
+      return { ok: false, reason: 'busy' };
+    }
+    const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+    if (record === null) return { ok: false, reason: 'missing' };
+    const resolved = resolveParams(record.workflow, given);
+    if (!resolved.ok) return { ok: false, reason: 'values' };
+    const review = reviewWorkflow(record.workflow, resolved.values, this.deps.describe);
+    const confirmation = runConfirmation(review);
+    if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
+    return { ok: true, record, values: resolved.values, review, pages: confirmation.pages };
+  }
+
+  /**
+   * What was said or typed is the phrase of a workflow (LE-06): the window of its steps is opened for it, as Run does with no values (a parameter that has no default is asked for in the settings). Null when the words
+   * are no phrase, and while workflows are off. A run that starts is told by the card of its task.
+   */
+  askByPhrase(said: string): WorkflowAsk | null {
+    if (!this.deps.enabled()) return null;
+    const id = this.deps.phrases.find(said, (one) => this.deps.store.get(one) !== null);
+    const record = id === null ? null : this.deps.store.get(id);
+    if (id === null || record === null) return null;
+    const { name } = record.workflow;
+    const ready = this.ready(id, {});
+    if (!ready.ok) return { name, refusal: ready.reason };
+    void this.run(id, {}, 'assistant').then((answer) => {
+      if (!answer.ok && answer.reason !== 'declined') this.deps.notice(answer.reason);
+    });
+    return { name, refusal: null };
+  }
+
+  /**
+   * Gives the workflow `id` the phrase (a custom voice command, LE-06), or takes its phrase away (`null`). A phrase is kept apart from the workflow, and nothing is asked in a window: giving one runs nothing. It is
+   * refused when Beekeeper reads the words as something of its own, when another workflow has them, and in a private session, which writes nothing. It is said to be done only when it is on the disk.
+   */
+  async setPhrase(id: string, phrase: string | null): Promise<WorkflowPhraseAnswer> {
+    try {
+      if (this.deps.isPrivate()) return phraseRefused('private');
+      if (!isWorkflowId(id) || this.deps.store.get(id) === null) return phraseRefused('missing');
+      const kept = (one: string): boolean => this.deps.store.get(one) !== null;
+      let onDisk: Promise<boolean>;
+      if (phrase === null) {
+        onDisk = this.deps.phrases.remove(id);
+      } else {
+        const words = phrase.trim();
+        const wrong = phraseProblem(words);
+        if (wrong !== null) return phraseRefused(wrong);
+        if (this.deps.reads(words) || this.deps.reads(phraseKey(words))) {
+          return phraseRefused('reserved');
+        }
+        const other = this.deps.phrases.find(words, (one) => one !== id && kept(one));
+        if (other !== null) return phraseRefused('taken');
+        onDisk = this.deps.phrases.set(id, words, kept);
+      }
+      const written = await onDisk;
+      this.deps.changed();
+      return written ? { ok: true } : phraseRefused('unsaved');
+    } catch (error) {
+      this.deps.logger.error('The phrase of a workflow could not be kept', failureForLog(error));
+      return phraseRefused('unavailable');
+    }
+  }
+
+  /** The phrases of workflows that were deleted are taken away with them. A file that cannot be written keeps them, and they match nothing. */
+  private async forgetPhrases(forget: () => Promise<boolean>): Promise<void> {
+    try {
+      await forget();
+    } catch (error) {
+      this.deps.logger.warn(
+        'The phrase of a deleted workflow could not be taken away',
+        failureForLog(error),
+      );
     }
   }
 
@@ -415,7 +519,11 @@ export class WorkflowService {
           ? 'missing'
           : destructiveConfirmation({ kind: 'delete', name: found.name });
       },
-      async () => answerOf((await this.deps.store.delete(id, revision)).outcome),
+      async () => {
+        const answer = answerOf((await this.deps.store.delete(id, revision)).outcome);
+        if (answer.ok) await this.forgetPhrases(() => this.deps.phrases.remove(id));
+        return answer;
+      },
     );
   }
 
@@ -432,7 +540,11 @@ export class WorkflowService {
               count: view.workflows.length,
               dropped: view.dropped,
             }),
-      async () => answerOf((await this.deps.store.clear(revision)).outcome),
+      async () => {
+        const answer = answerOf((await this.deps.store.clear(revision)).outcome);
+        if (answer.ok) await this.forgetPhrases(() => this.deps.phrases.clear());
+        return answer;
+      },
     );
   }
 

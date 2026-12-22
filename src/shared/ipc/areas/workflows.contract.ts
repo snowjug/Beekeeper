@@ -4,6 +4,7 @@ import { TaskIdSchema } from '../../hive/task';
 import { WORKFLOW_LIMITS } from '../../hive/workflow';
 import type {
   WorkflowChangeAnswer,
+  WorkflowPhraseAnswer,
   WorkflowRunAnswer,
   WorkflowSaveTaskAnswer,
   WorkflowUndoAnswer,
@@ -59,6 +60,13 @@ export const workflowsInvokeSchemas = {
     output: out<WorkflowExportAnswer>(),
   },
   'workflows:import': { input: z.void(), output: out<WorkflowImportAnswer>() },
+  'workflows:setPhrase': {
+    // What the service takes is shorter (`PHRASE_LIMITS`): a longer text is refused there, and the page is told that it is too long.
+    input: z
+      .object({ id: z.string().refine(isWorkflowId), phrase: z.string().max(200).nullable() })
+      .strict(),
+    output: out<WorkflowPhraseAnswer>(),
+  },
   'workflows:undoRun': {
     input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
     output: out<WorkflowUndoAnswer>(),

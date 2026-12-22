@@ -1622,6 +1622,20 @@ nothing was put back.`, and **Undo…** is off while the private session lasts. 
 8. Run A, quit Beekeeper from the tray and start it again: the row of A has no **Undo…** and says nothing of it (the register is kept in memory only: what a restart forgets is not offered, and no word of it is on the page).
 9. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test, fake changes that the register is told of, and, for the stop, the real register and the real stop with changes that do nothing.
 
+### LE-06: A voice command for a workflow
+
+Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a task that opens Notepad (call it A), and another kept from a task that changes the volume (call it B).
+
+1. On the row of A press **Add a voice command…**, type `begin the morning routine` and press Enter: the row says `Say “begin the morning routine” to ask for it.` and the focus is back on the button. Say
+   **Hey Beekeeper, begin the morning routine** (or type it in the bar): the window of the steps of A opens over the bar, with **Cancel** lit, and the bar says `Asked in a window to run “…”`. Press **Run workflow**:
+   the task runs. Say it again and press Esc: nothing runs, and nothing more is said of it.
+2. The words as they are heard: say it with a pause in the middle, and with `please`: it is the same phrase. Say `begin the evening routine`: it is no phrase, and the request goes on as any other does.
+3. Refusals on the row: `standup` (one word), `open notepad` and `stop` (Beekeeper reads them as its own), and the phrase of A typed on B each say why, and nothing is saved.
+4. Start a private session and say the phrase: the bar says that no workflow is run in a private session, no window opens, and **Change…** on the row is off. Turn **Keep tasks as workflows** off and say the phrase:
+   it is no phrase, and goes on as any other request.
+5. Delete A: its phrase is gone with it (look at `%APPDATA%\Beekeeper\workflow-phrases.json`), and saying it does nothing more than any other request does.
+6. What the speech recognizer makes of the phrase is for Windows to show: check that it is heard as it was typed, in the voice and language that you use. None of this has been seen on Windows.
+
 ## The Hive: specialized agents
 
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)

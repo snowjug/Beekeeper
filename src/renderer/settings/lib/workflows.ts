@@ -3,6 +3,7 @@ import type { HistoryState, RunEnding } from '@shared/hive/workflowHistory';
 import type {
   HistoryTrouble,
   WorkflowChangeRefusal,
+  WorkflowPhraseRefusal,
   WorkflowRunRefusal,
   WorkflowUndoRefusal,
 } from '@shared/hive/workflowPage';
@@ -77,6 +78,20 @@ export const IMPORT_KEPT_WORDS: Readonly<Record<'saved' | 'unchanged', string>> 
   saved:
     'The workflow is kept, and it is in the list below. It runs only after you confirm every step in a window of Windows.',
   unchanged: 'You have this workflow already, so nothing was changed.',
+};
+
+/** What the page says of a voice command that was not saved. */
+export const PHRASE_REFUSAL_WORDS: Readonly<Record<WorkflowPhraseRefusal, string>> = {
+  private: 'A private session is on, so nothing was saved. End it to change a voice command.',
+  missing: 'That workflow is not there any more, so nothing was saved.',
+  short: 'Use two words or more, so that it is not said in passing. Nothing was saved.',
+  long: 'That is too long: use 80 characters or fewer. Nothing was saved.',
+  reserved:
+    'Beekeeper already reads those words as something of its own, so nothing was saved. Choose other words.',
+  taken: 'Another workflow has those words, so nothing was saved. Choose other words.',
+  unsaved:
+    'It works now, but it could not be written to this PC yet, because another program has the file: Beekeeper keeps trying.',
+  unavailable: 'Something went wrong, so nothing was saved.',
 };
 
 /**

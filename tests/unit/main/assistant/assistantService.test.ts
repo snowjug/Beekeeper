@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { HistoryEntry } from '@shared/cards';
+import type { CommandResult, HistoryEntry } from '@shared/cards';
 import { wantsAction } from '@shared/hive/intent';
 import { taskCardOf, taskStatusOf, type TaskStatus, type TaskView } from '@shared/hive/task';
 import type { StreamEvent } from '@shared/ipc/types';
@@ -74,6 +74,8 @@ function setup(
     notify?: (notice: { title: string; body: string }) => void;
     /** The memory, which is asked first of what is said to it. */
     memory?: MemoryPort | null;
+    /** The phrases of the workflows. */
+    workflowPhrase?: (said: string) => CommandResult | null;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
@@ -116,6 +118,7 @@ function setup(
     ...(options.isPrivate ? { isPrivate: options.isPrivate } : {}),
     ...(options.notify === undefined ? {} : { notify: options.notify }),
     ...(options.memory === undefined ? {} : { memory: options.memory }),
+    ...(options.workflowPhrase === undefined ? {} : { workflowPhrase: options.workflowPhrase }),
     now: () => NOW,
     newId: () => `id-${(counter += 1)}`,
   });
@@ -1044,6 +1047,95 @@ describe('AI fallback streaming', () => {
       expect(services.ui.copyToClipboard).toHaveBeenCalledWith('Bees dance.');
       expect(copied.cards[0]).toMatchObject({ kind: 'status', title: 'Copied to clipboard' });
     });
+  });
+});
+
+describe('the phrase of a workflow (LE-06)', () => {
+  const PHRASE = 'begin the morning routine';
+  const CARD: CommandResult = {
+    cards: [
+      {
+        kind: 'status',
+        id: 'phrase-1',
+        createdAt: NOW.getTime(),
+        tone: 'neutral',
+        icon: 'sparkle',
+        title: 'Asked in a window to run “Morning”',
+        detail: 'It runs only if you press Run workflow there.',
+      },
+    ],
+    speech: 'Check the window to run it.',
+  };
+
+  it.each(['text', 'voice'] as const)(
+    'is asked for words that no command matches, given by %s, and its card is the answer: nothing goes to a search or to a model',
+    async (source) => {
+      const workflowPhrase = vi.fn((said: string) => (said === PHRASE ? CARD : null));
+      const stream = vi.fn(() => Promise.resolve());
+      const { service, effects } = setup({
+        workflowPhrase,
+        streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+        ai: true,
+      });
+
+      const result = await service.submit(PHRASE, source);
+
+      expect(result.cards).toEqual(CARD.cards);
+      expect(result.speech).toBe(CARD.speech);
+      expect(stream).not.toHaveBeenCalled();
+      expect(effects).toEqual([]);
+    },
+  );
+
+  it('gives way to a command that matches the words', async () => {
+    const workflowPhrase = vi.fn(() => CARD);
+    const { service } = setup({ workflowPhrase });
+
+    const result = await service.submit('calculate 15% of 2400', 'text');
+
+    expect(result.cards[0]).toMatchObject({ kind: 'calc' });
+    expect(workflowPhrase).not.toHaveBeenCalled();
+  });
+
+  it.each(['chip', 'circle'] as const)(
+    'is not asked for what comes from a %s: the words are not the ones that the user said or typed',
+    async (source) => {
+      const workflowPhrase = vi.fn(() => CARD);
+      const { service } = setup({ workflowPhrase });
+
+      const result = await service.submit(PHRASE, source);
+
+      expect(workflowPhrase).not.toHaveBeenCalled();
+      expect(result.cards).not.toEqual(CARD.cards);
+    },
+  );
+
+  it('goes on when the words are no phrase', async () => {
+    const workflowPhrase = vi.fn(() => null);
+    const { service } = setup({ workflowPhrase });
+
+    const result = await service.submit(PHRASE, 'text');
+
+    expect(workflowPhrase).toHaveBeenCalledWith(PHRASE);
+    expect(result.cards.length).toBeGreaterThan(0);
+  });
+
+  it('tells whether words are read as something of its own, which cannot be a phrase', async () => {
+    const { service } = setup();
+
+    for (const own of [
+      'calculate 15% of 2400',
+      'stop',
+      'never mind',
+      'remember that my desk is blue',
+      'what time is it',
+    ]) {
+      expect(service.readsAsRequest(own)).toBe(true);
+    }
+    expect(service.readsAsRequest(PHRASE)).toBe(false);
+    // A question that waits for the text of a note would take any words: they are read on their own.
+    await service.submit('take a note', 'text');
+    expect(service.readsAsRequest(PHRASE)).toBe(false);
   });
 });
 

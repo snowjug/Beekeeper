@@ -20,12 +20,14 @@ import { toolboxDescriber } from '@main/hive/workflows/describe';
 import type { ConfirmPage } from '@main/workflows/confirmation';
 import { Confirmer, type ConfirmOwner, type ConfirmPort } from '@main/workflows/confirmer';
 import { WorkflowFile } from '@main/workflows/file';
+import { WorkflowPhrases } from '@main/workflows/phrases';
 import { WorkflowService, type WorkflowServiceDeps } from '@main/workflows/service';
 import type { WorkflowStore } from '@main/workflows/store';
 import { createFakeLogger, loggedText } from '../commands/helpers';
 import { runIdOf, runOf } from './historySupport';
 import {
   errno,
+  fakePhrases,
   FakeWorkflowFiles,
   flush,
   idOf,
@@ -222,6 +224,10 @@ function world(
   const undo = fakeUndo();
   const changed = vi.fn();
   const reveal = vi.fn();
+  const phrases = fakePhrases();
+  /** The words that Beekeeper reads as something of its own. */
+  const own = new Set(['open notepad', 'stop']);
+  const notice = vi.fn();
   const service = new WorkflowService({
     store,
     history: history.port,
@@ -235,6 +241,9 @@ function world(
     reveal,
     enabled: () => mode.enabled,
     isPrivate: () => mode.isPrivate,
+    phrases: new WorkflowPhrases(phrases.document),
+    reads: (words) => own.has(words.toLowerCase()),
+    notice,
     logger,
   });
   const keep = async (n: number, change?: Parameters<typeof workflowOf>[1]): Promise<string> => {
@@ -264,6 +273,8 @@ function world(
     saving,
     logger,
     keep,
+    phrases,
+    notice,
   };
 }
 
@@ -2594,5 +2605,215 @@ describe('changes that cannot be taken back', () => {
       expect(loggedText(w.logger)).toContain('could not be made');
       expect(loggedText(w.logger)).not.toContain('Priya');
     });
+  });
+});
+
+describe('the voice command of a workflow (LE-06)', () => {
+  const PHRASE = 'begin the morning routine';
+
+  const phraseOf = (w: ReturnType<typeof world>, id: string): string | undefined =>
+    w.service.view().workflows.find((one) => one.id === id)?.phrase;
+
+  it('is kept for a workflow that is there, shown in its row, and taken away when asked', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const changes = w.changed.mock.calls.length;
+
+    await expect(w.service.setPhrase(id, `  ${PHRASE}  `)).resolves.toEqual({ ok: true });
+    expect(phraseOf(w, id)).toBe(PHRASE);
+    expect(w.changed.mock.calls.length).toBe(changes + 1);
+
+    await expect(w.service.setPhrase(id, null)).resolves.toEqual({ ok: true });
+    expect(phraseOf(w, id)).toBeUndefined();
+    expect(w.phrases.file.phrases).toEqual({});
+  });
+
+  it.each([
+    ['standup', 'short'],
+    [`a ${'b'.repeat(90)}`, 'long'],
+    ['open notepad', 'reserved'],
+    ['Open Notepad!', 'reserved'],
+  ] as const)('is not given when %j is %s', async (phrase, reason) => {
+    const w = world();
+    const id = await w.keep(1);
+
+    await expect(w.service.setPhrase(id, phrase)).resolves.toEqual({ ok: false, reason });
+    expect(phraseOf(w, id)).toBeUndefined();
+  });
+
+  it('is not given to two workflows, however it is written, and may be written again for its own', async () => {
+    const w = world();
+    const first = await w.keep(1);
+    const second = await w.keep(2);
+    await w.service.setPhrase(first, PHRASE);
+
+    await expect(w.service.setPhrase(second, 'Begin the morning routine.')).resolves.toEqual({
+      ok: false,
+      reason: 'taken',
+    });
+    await expect(w.service.setPhrase(first, 'Begin the morning routine.')).resolves.toEqual({
+      ok: true,
+    });
+    expect(phraseOf(w, second)).toBeUndefined();
+  });
+
+  it('is not given in a private session, nor to a workflow that is not there, and a file that cannot be written is told', async () => {
+    const w = world();
+    const id = await w.keep(1);
+
+    w.mode.isPrivate = true;
+    await expect(w.service.setPhrase(id, PHRASE)).resolves.toEqual({
+      ok: false,
+      reason: 'private',
+    });
+    w.mode.isPrivate = false;
+    await expect(w.service.setPhrase('wf-999999', PHRASE)).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+    w.phrases.locked = true;
+    await expect(w.service.setPhrase(id, PHRASE)).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(w.phrases.file.phrases).toEqual({});
+  });
+
+  it('does not say that a phrase was taken away while its file cannot be read, for it is still there', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+    w.phrases.locked = true;
+    await expect(w.service.setPhrase(id, null)).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(w.phrases.file.phrases).toEqual({ [id]: PHRASE });
+  });
+
+  it('says that a phrase is not on the disk yet when its write did not go, and drops the phrases of workflows that are gone at the next write', async () => {
+    const w = world();
+    const first = await w.keep(1);
+    const second = await w.keep(2);
+    await w.service.setPhrase(first, PHRASE);
+    await w.store.delete(first);
+
+    w.phrases.unsaved = true;
+    await expect(w.service.setPhrase(second, 'begin the evening routine')).resolves.toEqual({
+      ok: false,
+      reason: 'unsaved',
+    });
+    expect(Object.keys(w.phrases.file.phrases)).toEqual([second]);
+  });
+
+  it('opens the window of the workflow over the bar when it is said, and runs it on a yes', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+
+    expect(w.service.askByPhrase('Hey Beekeeper, begin the morning routine.')).toEqual({
+      name: workflowOf(1).name,
+      refusal: null,
+    });
+    await flush();
+    expect(w.windows.opened).toHaveLength(1);
+    expect(w.windows.opened[0]?.owner).toBe('assistant');
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+
+    w.windows.press(0, true);
+    await flush();
+    expect(w.manager.startWorkflow).toHaveBeenCalledTimes(1);
+    expect(w.notice).not.toHaveBeenCalled();
+  });
+
+  it('runs nothing on a Cancel, and says nothing of it: the user knows', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+
+    w.service.askByPhrase(PHRASE);
+    await flush();
+    w.windows.press(0, false);
+    await flush();
+
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    expect(w.notice).not.toHaveBeenCalled();
+  });
+
+  it('tells a refusal that comes after its window was open, for a reason that the user did not choose', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+
+    w.service.askByPhrase(PHRASE);
+    await flush();
+    await w.store.delete(id);
+    w.windows.press(0, true);
+    await flush();
+
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    expect(w.notice).toHaveBeenCalledWith('changed');
+  });
+
+  it('says why it cannot be asked for now, with no window: a private session, a task under way, values that must be given', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+
+    w.mode.isPrivate = true;
+    expect(w.service.askByPhrase(PHRASE)?.refusal).toBe('private');
+    w.mode.isPrivate = false;
+    w.running.view = taskView('task-9');
+    expect(w.service.askByPhrase(PHRASE)?.refusal).toBe('busy');
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('is no phrase while workflows are off, nor once its workflow is gone, nor for other words', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+
+    expect(w.service.askByPhrase('begin the evening routine')).toBeNull();
+    w.mode.enabled = false;
+    expect(w.service.askByPhrase(PHRASE)).toBeNull();
+    w.mode.enabled = true;
+    await w.store.delete(id);
+    expect(w.service.askByPhrase(PHRASE)).toBeNull();
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('is taken away with its workflow when that is deleted, and with all of them when they are', async () => {
+    const w = world();
+    const first = await w.keep(1);
+    const second = await w.keep(2);
+    await w.service.setPhrase(first, PHRASE);
+    await w.service.setPhrase(second, 'begin the evening routine');
+
+    const one = w.service.delete(first, w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(0, true);
+    await expect(one).resolves.toEqual({ ok: true });
+    expect(Object.keys(w.phrases.file.phrases)).toEqual([second]);
+
+    const all = w.service.clear(w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(1, true);
+    await expect(all).resolves.toEqual({ ok: true });
+    expect(w.phrases.file.phrases).toEqual({});
+  });
+
+  it('still deletes the workflow when the file of the phrases cannot be written: what is left of it matches nothing', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+    w.phrases.locked = true;
+
+    const deleted = w.service.delete(id, w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(0, true);
+    await expect(deleted).resolves.toEqual({ ok: true });
+    expect(w.phrases.file.phrases).toEqual({ [id]: PHRASE });
+    expect(w.service.askByPhrase(PHRASE)).toBeNull();
+    expect(loggedText(w.logger)).toContain('could not be taken away');
   });
 });

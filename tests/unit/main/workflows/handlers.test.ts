@@ -27,6 +27,7 @@ function setup() {
     clearHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
     startFreshHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
     undoRun: vi.fn((_id: string, _owner: string) => ({ ok: true, undone: 2, left: 0 })),
+    setPhrase: vi.fn((_id: string, _phrase: string | null) => ({ ok: true })),
   };
   const transfer = {
     exportWorkflow: vi.fn((_id: string) => ({ ok: true })),
@@ -66,6 +67,7 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:export'), `${role} export`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:import'), `${role} import`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:undoRun'), `${role} undoRun`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:setPhrase'), `${role} setPhrase`).toBe(role === 'settings');
       for (const channel of [
         'workflows:delete',
         'workflows:clear',
@@ -173,6 +175,34 @@ describe('the IPC of the workflows', () => {
     expect(call('workflows:undoRun', { id: ID })).toEqual({ ok: true, undone: 2, left: 0 });
     expect(service.undoRun).toHaveBeenCalledTimes(1);
     expect(service.undoRun).toHaveBeenCalledWith(ID, 'settings');
+  });
+
+  it('takes the id of a workflow and its phrase, or none, to give it a voice command, and nothing else', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:setPhrase', payload).ok;
+    expect(takes({ id: ID, phrase: 'start my day' })).toBe(true);
+    expect(takes({ id: ID, phrase: null })).toBe(true);
+    for (const bad of [
+      undefined,
+      {},
+      { id: ID },
+      { phrase: 'start my day' },
+      { id: 'short', phrase: 'start my day' },
+      { id: ID, phrase: 'x'.repeat(201) },
+      { id: ID, phrase: 7 },
+      { id: ID, phrase: 'start my day', run: true },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('asks the service to give a workflow its phrase, or to take it away, and hands it nothing else', () => {
+    const { call, service } = setup();
+    expect(call('workflows:setPhrase', { id: ID, phrase: 'start my day' })).toEqual({ ok: true });
+    expect(call('workflows:setPhrase', { id: ID, phrase: null })).toEqual({ ok: true });
+    expect(service.setPhrase.mock.calls).toEqual([
+      [ID, 'start my day'],
+      [ID, null],
+    ]);
   });
 
   it('takes nothing to import: no path, no file and no text come from a page, for the user names the file in a window of Windows', () => {

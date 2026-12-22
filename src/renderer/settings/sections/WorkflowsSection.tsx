@@ -12,6 +12,7 @@ import {
   EXPORT_REFUSAL_WORDS,
   IMPORT_KEPT_WORDS,
   IMPORT_REFUSAL_WORDS,
+  PHRASE_REFUSAL_WORDS,
   RUN_REFUSAL_WORDS,
   STORE_STATE_WORDS,
   UNDO_REFUSAL_WORDS,
@@ -180,6 +181,36 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
       .invoke('guardian:stop')
       .catch((error: unknown) => controller.report('guardian:stop', error));
   }, [controller]);
+
+  /** Gives a workflow its voice command, or takes it away, and says why when it could not. */
+  const setPhrase = useCallback(
+    async (item: WorkflowItem, phrase: string | null): Promise<boolean> => {
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:setPhrase', {
+          id: item.id,
+          phrase,
+        });
+        if (!answer.ok) {
+          setSaid({ key: item.id, text: PHRASE_REFUSAL_WORDS[answer.reason], tone: 'warning' });
+          return false;
+        }
+        setSaid({
+          key: item.id,
+          text:
+            phrase === null ? 'The voice command was taken away.' : 'The voice command was saved.',
+          tone: 'success',
+        });
+        return true;
+      } catch (error) {
+        controller.report('workflows:setPhrase', error);
+        setSaid({ key: item.id, text: PHRASE_REFUSAL_WORDS.unavailable, tone: 'warning' });
+        return false;
+      }
+    },
+    [controller],
+  );
 
   /** Brings in a file that the user names in a window of Windows, and keeps it as a workflow when the user confirms every step in another: the page sends and learns nothing of the file. */
   const importOne = useCallback(async (): Promise<void> => {
@@ -452,6 +483,7 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
                 onUndo={undoOne}
                 onStop={stopEverything}
                 onDelete={deleteOne}
+                onPhrase={setPhrase}
                 deleteRef={(node) => {
                   if (node === null) deletes.current.delete(item.id);
                   else deletes.current.set(item.id, node);

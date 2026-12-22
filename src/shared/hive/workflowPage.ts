@@ -15,7 +15,28 @@ export interface WorkflowItem extends WorkflowSummary {
   readonly params: readonly Param[];
   /** How many changes that the last run of this workflow made in this session can still be put back (0: it was not run, it changed nothing that can be put back, or all of it was put back or forgotten). */
   readonly undoable: number;
+  /** The phrase that the user gave the workflow (a custom voice command), as they wrote it, when it has one. */
+  readonly phrase?: string;
 }
+
+/**
+ * Why a phrase was not given to a workflow: a private session is on (`private`), there is no such workflow (`missing`), it is one word or none (`short`) or too long (`long`), Beekeeper reads the words as something of
+ * its own (`reserved`), another workflow has them (`taken`), it is in use but could not be written to the disk yet (`unsaved`), or the file of the phrases cannot be written (`unavailable`).
+ */
+export const WORKFLOW_PHRASE_REFUSALS = [
+  'private',
+  'missing',
+  'short',
+  'long',
+  'reserved',
+  'taken',
+  'unsaved',
+  'unavailable',
+] as const;
+export type WorkflowPhraseRefusal = (typeof WORKFLOW_PHRASE_REFUSALS)[number];
+
+export type WorkflowPhraseAnswer =
+  { readonly ok: true } | { readonly ok: false; readonly reason: WorkflowPhraseRefusal };
 
 /** How many runs of the history the page is told of: the newest ones (the history keeps 200, and `HistoryPage.total` says how many). */
 export const HISTORY_PAGE_RUNS = 50;

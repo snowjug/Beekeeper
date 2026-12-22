@@ -1,14 +1,16 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Param } from '@shared/hive/workflow';
 import {
   WORKFLOW_CHANGE_REFUSALS,
+  WORKFLOW_PHRASE_REFUSALS,
   WORKFLOW_UNDO_REFUSALS,
   type HistoryPage,
   type HistoryRunItem,
   type WorkflowChangeAnswer,
   type WorkflowItem,
+  type WorkflowPhraseAnswer,
   type WorkflowRunAnswer,
   type WorkflowUndoAnswer,
   type WorkflowsView,
@@ -26,6 +28,7 @@ import {
   historyDroppedWords,
   IMPORT_KEPT_WORDS,
   IMPORT_REFUSAL_WORDS,
+  PHRASE_REFUSAL_WORDS,
   RUN_REFUSAL_WORDS,
   STORE_STATE_WORDS,
   stepsWords,
@@ -2163,5 +2166,100 @@ describe('Workflows page: the words of an undo', () => {
       expect(text as string).toMatch(/nothing was put back|nothing of the last run/i);
     }
     expect(new Set(words).size).toBe(words.length);
+  });
+});
+
+describe('Workflows page: the voice command of a workflow (LE-06)', () => {
+  type Input = { id: string; phrase: string | null };
+  const speaking = (answer: (input: Input) => WorkflowPhraseAnswer) =>
+    ({ 'workflows:setPhrase': ((input: Input) => answer(input)) as never }) satisfies Handlers;
+  const voiceButton = (name: string) =>
+    screen.getByRole('button', { name: `Voice command: ${name}` });
+  const field = (name: string) =>
+    screen.getByRole('textbox', { name: `Voice command for ${name}` });
+
+  it('shows what to say for a workflow that has a voice command, and offers to add one to a workflow that has none', async () => {
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { phrase: 'start my day' }), workflow(2)] }),
+    });
+    await screen.findByText('Workflow 1');
+    expect(screen.getByText('Say “start my day” to ask for it.').closest('li')).toHaveTextContent(
+      'Workflow 1',
+    );
+    expect(voiceButton('Workflow 1')).toHaveTextContent('Change…');
+    expect(voiceButton('Workflow 2')).toHaveTextContent('Add a voice command…');
+    h.stop();
+  });
+
+  it('saves what is typed when Enter is pressed, says so under its workflow, and puts the focus back on the button that opened the form', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: speaking(() => ({ ok: true })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(voiceButton('Workflow 1'));
+    expect(field('Workflow 1')).toHaveFocus();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.type(field('Workflow 1'), 'start my day{Enter}');
+
+    expect(h.inputsOf('workflows:setPhrase')).toEqual([
+      { id: 'wf-000001', phrase: 'start my day' },
+    ]);
+    expect(await screen.findByText('The voice command was saved.')).toBeVisible();
+    expect(screen.queryByRole('textbox')).toBeNull();
+    await waitFor(() => expect(voiceButton('Workflow 1')).toHaveFocus());
+    h.stop();
+  });
+
+  it.each(WORKFLOW_PHRASE_REFUSALS)(
+    'says why it was not saved (%s), and keeps what was typed',
+    async (reason) => {
+      const user = userEvent.setup();
+      const h = await mount({
+        main: view({ workflows: [workflow(1)] }),
+        handlers: speaking(() => ({ ok: false, reason })),
+      });
+      await screen.findByText('Workflow 1');
+      await user.click(voiceButton('Workflow 1'));
+      await user.type(field('Workflow 1'), 'start my day{Enter}');
+
+      expect(await screen.findByText(PHRASE_REFUSAL_WORDS[reason])).toBeVisible();
+      expect(field('Workflow 1')).toHaveValue('start my day');
+      h.stop();
+    },
+  );
+
+  it('takes it away with Remove, and leaves it as it is on Cancel or Escape', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { phrase: 'start my day' })] }),
+      handlers: speaking(() => ({ ok: true })),
+    });
+    await screen.findByText('Workflow 1');
+
+    await user.click(voiceButton('Workflow 1'));
+    expect(field('Workflow 1')).toHaveValue('start my day');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(voiceButton('Workflow 1'));
+    // The Escape that ends the composition of a character is the input method's: the form stays.
+    fireEvent.keyDown(field('Workflow 1'), { key: 'Escape', isComposing: true });
+    expect(screen.getByRole('textbox')).toBeInTheDocument();
+    await user.type(field('Workflow 1'), ' again{Escape}');
+    expect(screen.queryByRole('textbox')).toBeNull();
+    expect(h.inputsOf('workflows:setPhrase')).toEqual([]);
+
+    await user.click(voiceButton('Workflow 1'));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(h.inputsOf('workflows:setPhrase')).toEqual([{ id: 'wf-000001', phrase: null }]);
+    expect(await screen.findByText('The voice command was taken away.')).toBeVisible();
+    h.stop();
+  });
+
+  it('cannot be changed in a private session', async () => {
+    const h = await mount({ main: view({ private: true, workflows: [workflow(1)] }) });
+    await screen.findByText('Workflow 1');
+    expect(voiceButton('Workflow 1')).toBeDisabled();
+    h.stop();
   });
 });

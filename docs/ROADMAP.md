@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **104** built, **15** with a foundation, **19** planned.
+**179 requirements** in 11 pillars: **41** shipped, **105** built, **15** with a foundation, **18** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -40,14 +40,14 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveVision                   |          4 |        8 |             1 |          0 |      13 |
 | HiveLive                     |          9 |        3 |             2 |          0 |      14 |
 | HiveMemory                   |          0 |       13 |             0 |          1 |      14 |
-| HiveLearn                    |          0 |        5 |             2 |          9 |      16 |
+| HiveLearn                    |          0 |        6 |             2 |          8 |      16 |
 | HiveDoctor                   |          0 |       11 |             3 |          3 |      17 |
 | HiveTools                    |          4 |        9 |             2 |          4 |      19 |
 | The Hive                     |          0 |       14 |             2 |          1 |      17 |
 | HiveGuardian                 |          6 |       10 |             2 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        8 |             1 |          1 |      25 |
-| **All pillars**              |     **41** |  **104** |        **15** |     **19** | **179** |
+| **All pillars**              |     **41** |  **105** |        **15** |     **18** | **179** |
 
 <!-- snapshot:end -->
 
@@ -142,7 +142,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | LE-03 | Convert demonstrations into reusable automations                          |   🧪   | Built, on a narrow reading: a task that went well can be kept as a workflow (**Keep as a workflow** on its card; Settings > Workflows, off until you turn it on), which holds the steps of it that can be in a workflow (none that works the screen) and runs only after you confirm every step in a window of Windows. Nothing is learned by watching you (LE-01, LE-02) ([check](WINDOWS-VERIFICATION.md#le-03-keep-a-task-as-a-workflow-and-the-window-that-asks)). |
 | LE-04 | Understand the purpose of a workflow rather than blindly replaying clicks |   🔜   | The planner replays goals and re-grounds each step.                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | LE-05 | Create workflows using natural language                                   |   🔜   | Depends on the planner (Phase 1).                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| LE-06 | Save custom voice commands                                                |   🔜   | Needs the plug-in command and recipe format from the 1.x roadmap.                                                                                                                                                                                                                                                                                                                                                                                                      |
+| LE-06 | Save custom voice commands                                                |   🧪   | A workflow can have a voice command of your own (**Add a voice command…** on its row, such as `begin the morning routine`): saying or typing it opens the window of its steps, as **Run** does, and nothing runs without a yes there. Commands of other kinds cannot be saved. Unit-tested with fakes, never run on Windows ([check](WINDOWS-VERIFICATION.md#le-06-a-voice-command-for-a-workflow)).                                                                   |
 | LE-07 | Schedule approved recurring tasks                                         |   🟡   | Timers, alarms and reminders persist across restarts, but only one-shot: "daily" is refused with a message. A scheduler that would only offer a workflow at a time is built and tested; nothing offers it yet.                                                                                                                                                                                                                                                         |
 | LE-08 | Event-triggered automations                                               |   🔜   | Triggers such as a file appearing, a time, a window opening.                                                                                                                                                                                                                                                                                                                                                                                                           |
 | LE-09 | Adapt workflows when application interfaces change                        |   🔜   | Re-grounding steps against the live UI.                                                                                                                                                                                                                                                                                                                                                                                                                                |

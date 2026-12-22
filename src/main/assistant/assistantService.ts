@@ -95,6 +95,8 @@ export interface AssistantServiceDeps {
    * disk), when the request that was stopped has closed the bar, and what a stop could not end (`tellOfIncompleteStop`). Default: nowhere.
    */
   notify?: (notice: { title: string; body: string }) => void;
+  /** A phrase that the user gave to a workflow (LE-06): what was said or typed is one, and what came of it, or null. It is asked only for words that no command matches. */
+  workflowPhrase?: (said: string) => CommandResult | null;
   now?: () => Date;
   newId: () => string;
 }
@@ -325,8 +327,9 @@ export class AssistantService {
     text: string,
     spoken: ReturnType<typeof normalizeUtterance>,
     now: Date,
+    turns: readonly ConversationTurn[] = this.turns,
   ): ParsedIntent | null {
-    const parseContext = { now, turns: this.turns };
+    const parseContext = { now, turns };
     const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
     const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
     if (!spoken.changed) return rewritten();
@@ -348,6 +351,18 @@ export class AssistantService {
     const now = (this.deps.now ?? (() => new Date()))();
     const intent = this.matchOf(text, normalizeUtterance(text), now);
     return intent?.command.id === 'stop' && endsWhatIsGoingOn(text);
+  }
+
+  /**
+   * Whether Beekeeper reads these words as something of its own (a command, a stop, or a request to the memory), so that they cannot be the phrase of a workflow. They are read on their own, with no conversation
+   * before them (a question that waits for the text of a note would take any words). It runs nothing and keeps nothing.
+   */
+  readsAsRequest(text: string): boolean {
+    const now = (this.deps.now ?? (() => new Date()))();
+    return (
+      parseMemoryRequest(text) !== null ||
+      this.matchOf(text, normalizeUtterance(text), now, []) !== null
+    );
   }
 
   async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<SubmitResult> {
@@ -391,10 +406,17 @@ export class AssistantService {
     let result: CommandResult;
     this.underway = controller;
     try {
-      result = intent
-        ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
-          (await runIntent(intent, context)))
-        : await this.fallback(text, context, settings, generation);
+      // A phrase of a workflow asks only for its window, which is what starts it. It gives way to every command (and to the memory, above), and is read from what was said or typed, never from the text of a screen.
+      const asked =
+        matched === null && (source === 'voice' || source === 'text')
+          ? (this.deps.workflowPhrase?.(text) ?? null)
+          : null;
+      result =
+        asked ??
+        (intent
+          ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
+            (await runIntent(intent, context)))
+          : await this.fallback(text, context, settings, generation));
     } finally {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;

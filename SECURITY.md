@@ -218,7 +218,7 @@ architecture is built around "renderers cannot do anything the main process has 
   is damaged, and the history of the runs is listed with **Delete history…** and, for a file that is damaged, **Start the history again…**. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
   window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the
   assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
-  `workflows:import` are the settings window's too and are told of below, and each of the twelve
+  `workflows:import` are the settings window's too and are told of below, `workflows:setPhrase` is the settings window's as well and asks nothing, since it runs nothing (it is told of below), and each of the thirteen
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
@@ -266,6 +266,14 @@ architecture is built around "renderers cannot do anything the main process has 
   note that holds a secret is a secret in a file that anyone who can read your profile can read; a stop ends the run and closes the window, and cannot undo a call that
   Windows already took; "my browser" is the browser that Beekeeper remembers when the step runs, and the review says so; and a page that was taken over could send
   what it reads (the summaries) out through `app:openExternal` or `app:log` as it could any text that it shows.
+- **A voice command only asks for a workflow, and the window of its steps is still what starts it (LE-06).** The settings window gives a workflow a phrase or takes it away
+  (`workflows:setPhrase`, an id and up to 200 characters or nothing; refused in a private session, for a workflow that is not there, for one word, for more than 80 characters, for words that Beekeeper reads as a
+  command, a stop or a request to the memory, and for another workflow's words). The phrase is the user's own words, kept apart from the workflows in
+  `%APPDATA%\Beekeeper\workflow-phrases.json`, so that a workflow file that is brought in cannot give itself one, and it is deleted with its workflow. What is said
+  or typed to the bar (never the text of a screen or of a suggestion) that no command matches is compared with the phrases; a phrase opens the same window of the steps
+  over the bar that Run opens, with Cancel as the default, and nothing runs without a yes in it. With workflows off there are no phrases, and in a private session
+  nothing is run. While the file of the phrases cannot be read (a program has it open) no phrase is known, and the words are treated as any other request; a change of a phrase is said to be done only when it is on the
+  disk. A voice that is not the user's (a video, someone in the room) can at most open that window, which a yes is needed for.
 - **A workflow goes to a file and comes from one only in windows of Windows in which the user names the file, and a file is never trusted.** `workflows:export` takes
   the id of a workflow and `workflows:import` takes nothing, and both are the settings window's: no page names a path, sends the text of a file or learns where a file is or
   what is in it (the answer is a word of a closed list). The save window and the open window are the operating system's (`dialog.showSaveDialog`, which asks before it

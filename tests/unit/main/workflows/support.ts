@@ -6,6 +6,8 @@ import type {
   RepairOutcome,
   StartFreshOutcome,
 } from '@shared/hive/workflowStore';
+import { StoreLockedError } from '@shared/storeLocked';
+import { emptyPhraseFile, type PhraseDocument } from '@main/workflows/phrases';
 import {
   WorkflowWriteError,
   type StoredWorkflow,
@@ -113,6 +115,23 @@ export function gate(): Gate {
     open = resolve;
   });
   return { promise, open };
+}
+
+/** The document of the phrases, in memory, which can be held by a program as the file of it can (it then reads as empty, as a `JsonStore` does, and takes no change), and whose writes can fail to reach the disk. */
+export function fakePhrases() {
+  const held = { file: emptyPhraseFile(), locked: false, unsaved: false };
+  const document: PhraseDocument = {
+    get: () => (held.locked ? emptyPhraseFile() : held.file),
+    update: (mutate) => {
+      if (held.locked) throw new StoreLockedError();
+      const result = mutate(held.file);
+      if (result !== undefined) held.file = result;
+      return held.file;
+    },
+    isReady: () => !held.locked,
+    flush: () => Promise.resolve(!held.unsaved),
+  };
+  return Object.assign(held, { document });
 }
 
 /** What the next write of a file does: it puts the file in place, fails before that, fails after it, or waits to be let go on. */

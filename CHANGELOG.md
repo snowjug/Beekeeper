@@ -32,6 +32,12 @@ All notable changes to Beekeeper are documented here. The format follows
   had the keys, and the model that plans a task is told its name from a short list of common programs ("Notepad", "Google Chrome", "File Explorer"), never a window's title or anything in it. It needs **Let tasks use
   the screen** on, Guardian's **Your screen** set to Always and no private session; a command line, a password manager, the desktop, the taskbar, a program that Beekeeper does not know and a window that a Guardian
   rule says never are not named. The card of the task says what was told. Unit-tested, never run on Windows.
+- **A voice command for a workflow (Settings > Workflows, LE-06).** **Add a voice command…** on the row of a workflow gives it words of your own, such as `begin the morning routine`. Said or typed to the bar, they open
+  the window of its steps, exactly as **Run** does, and only **Run workflow** in it starts it: the words run nothing by themselves. They are two words or more, not a command, a stop or a request to the memory of
+  Beekeeper's own, and no other workflow's; they are read only when no command matches what was said, never from the text of a screen, and not while workflows are off. They are kept apart from the workflows, so
+  that a file that is brought in cannot give itself one, and are deleted with their workflow. A workflow whose values have no default is run from the settings. Unit-tested with fake windows, never heard or run on
+  Windows: see LE-06 in `docs/WINDOWS-VERIFICATION.md`.
+
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
   never splits a conversation; a filter shows only what was typed, said, or made with the circle. A request, or all the requests of a conversation (it asks first, and says how many are hidden by the search or the filter), can

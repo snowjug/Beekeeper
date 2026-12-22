@@ -11,7 +11,7 @@ import { createWorkflows } from '@main/workflows/compose';
 import type { TransferPorts } from '@main/workflows/transfer';
 import { createFakeLogger } from '../commands/helpers';
 import { historyText, inputOf } from './historySupport';
-import { FakeWorkflowFiles, flush, NOW, sha256, workflowOf } from './support';
+import { fakePhrases, FakeWorkflowFiles, flush, NOW, sha256, workflowOf } from './support';
 
 // Phase 6, P6-F: the workflows as the application puts them together, over the real store, history, approvals, window and service, with fakes only where Windows begins.
 
@@ -74,6 +74,7 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     signals: Array<AbortSignal | undefined>;
   } = { entries: [], asked: [], signals: [] };
   const told = { throws: false };
+  const phrases = fakePhrases();
   let ids = 0;
   let tokens = 0;
   const workflows = createWorkflows({
@@ -81,6 +82,9 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     enabled: () => mode.enabled,
     history: () => mode.history,
     isPrivate: () => mode.isPrivate,
+    phrases: phrases.document,
+    reads: (words) => words.toLowerCase() === 'open notepad',
+    notice: () => undefined,
     changed: (view) => {
       views.push(view);
       if (told.throws) throw new Error('the page is gone');
@@ -189,7 +193,7 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the twelve of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the thirteen of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
@@ -203,6 +207,7 @@ describe('the stages', () => {
       'workflows:repair',
       'workflows:run',
       'workflows:saveTask',
+      'workflows:setPhrase',
       'workflows:startFresh',
       'workflows:startFreshHistory',
       'workflows:undoRun',
@@ -458,6 +463,35 @@ describe('putting back what a run changed, over the real service and window', ()
     const w = make();
     expect(() => w.workflows.undoChanged()).not.toThrow();
     expect(w.views).toEqual([]);
+  });
+
+  it('give a workflow a voice command, and open its window when it is said, over the assistant; nothing is a phrase before the Queen is made', async () => {
+    const w = make();
+    expect(w.workflows.askByPhrase('begin the morning routine')).toBeNull();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    await expect(
+      w.call('workflows:setPhrase', { id: saved.id, phrase: 'open notepad' }),
+    ).resolves.toEqual({ ok: false, reason: 'reserved' });
+    await expect(
+      w.call('workflows:setPhrase', { id: saved.id, phrase: 'begin the morning routine' }),
+    ).resolves.toEqual({ ok: true });
+    expect((w.call('workflows:view') as WorkflowsView).workflows[0]?.phrase).toBe(
+      'begin the morning routine',
+    );
+    expect(w.views.at(-1)?.workflows[0]?.phrase).toBe('begin the morning routine');
+
+    expect(w.workflows.askByPhrase('Begin the morning routine.')).toEqual({
+      name: 'Workflow 1',
+      refusal: null,
+    });
+    await flush();
+    expect(w.windows.opened).toHaveLength(1);
+    expect(w.windows.opened[0]?.page.detail).toContain('| Open app-1');
+    w.windows.press(0, true);
+    await flush();
+    expect(w.started).toHaveLength(1);
   });
 
   it('tells the page, when a run has begun, how many changes of it can be put back, though the register held them before the page was told of the run', async () => {
