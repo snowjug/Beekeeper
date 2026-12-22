@@ -22,7 +22,7 @@ import { sizeText } from '@shared/hive/tools/fileQuery';
 import { statusCard } from '../../commands/lib/status';
 import { maskQuotes } from '../../commands/lib/thisPc';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
-import { hasHiddenLabel, hideSensitive } from '../../guardian/mask';
+import { hasHiddenLabel, hideLines, hideSensitive, MOST_LINES } from '../../guardian/mask';
 import { previewWidth, WRITE_PREVIEW_LINES } from '../../workflows/confirmation';
 import type { ToolFamily } from '../tools/family';
 import { hiddenModule } from '../tools/hidden';
@@ -66,6 +66,20 @@ const RUN_OFF_MESSAGE =
   'The project folder or its test command was switched off or changed, or read-only mode was switched on, while this step was waiting, so nothing was run.';
 const RUN_UNREAD_MESSAGE =
   'The test command ran, but reading the project was switched off (or the folder changed) meanwhile, so nothing of what it wrote is given.';
+const RUN_ENDED_MESSAGE =
+  'Read-only mode was switched on while the test command ran, so it was stopped. It may have done part of its work.';
+
+/** The most lines of what a command wrote that are shown: each is looked at with the lines around it for a number that runs over them. */
+const SHOWN_LINES = 500;
+
+/** The end of what a command wrote, as it is told: with what is hidden from tasks hidden while the user asked for that, also where a number runs over lines. */
+function shownOutput(output: string, hiding: boolean): { text: string; cut: boolean } {
+  const lines = readable(output).split('\n');
+  const recent = lines.slice(-(SHOWN_LINES + MOST_LINES)).map(stripHidden);
+  const told = hiding ? hideLines(recent) : recent;
+  const tail = tailOf(told.slice(-SHOWN_LINES).join('\n'), RUN_SHOWN_CHARS);
+  return { text: tail.text, cut: tail.cut || lines.length > SHOWN_LINES };
+}
 
 /** The most files that a question about a run lists, of those that its task changed. */
 const LISTED_CHANGES = 90;
@@ -611,20 +625,30 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
     if (ctx.beforeHandoff !== undefined && !(await ctx.beforeHandoff())) {
       return refused(RUN_OFF_MESSAGE);
     }
-    const result = await runner.run({
-      command,
-      cwd: root,
-      signal: ctx.signal,
-      timeoutMs: RUN_TIMEOUT_MS,
-      maxBytes: RUN_KEPT_BYTES,
-      proceed: () => allowed() && deps.reader.inPlace(root),
-    });
+    // Read-only mode ends the run, as a stop does: the command can change files for as long as it runs.
+    const held = ctx.holdEffect?.(ctx.signal);
+    let result: RunResult;
+    try {
+      result = await runner.run({
+        command,
+        cwd: root,
+        signal: held?.signal ?? ctx.signal,
+        timeoutMs: RUN_TIMEOUT_MS,
+        maxBytes: RUN_KEPT_BYTES,
+        proceed: () => allowed() && deps.reader.inPlace(root),
+      });
+    } finally {
+      held?.release();
+    }
     if (!result.ok) {
+      if (result.reason === 'stopped' && held?.endedByMode() === true) {
+        return refused(RUN_ENDED_MESSAGE);
+      }
       return refused(result.reason === 'held' ? RUN_OFF_MESSAGE : NOT_RUN[result.reason]);
     }
     // What it wrote is of the project: it goes to the model only while the project may still be read.
     if (!still(root)) return refused(RUN_UNREAD_MESSAGE);
-    const written = tailOf(hide()(readable(result.output)), RUN_SHOWN_CHARS);
+    const written = shownOutput(result.output, deps.hide());
     return {
       cards: [textOf(ctx, renderRun(command, result, written.text, written.cut || result.cut))],
       sensitive: 'project-files',

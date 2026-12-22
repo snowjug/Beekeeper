@@ -778,6 +778,42 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
     expect(asked).toEqual([false]);
   });
 
+  // c-adv 205104 F2: the command can change files for as long as it runs, so read-only mode ends it.
+  it('is ended when read-only mode is switched on while it runs', async () => {
+    const signals: AbortSignal[] = [];
+    const runner: CommandRunner = {
+      run: (request) => {
+        signals.push(request.signal);
+        return new Promise<RunResult>((resolve) => {
+          request.signal.addEventListener('abort', () => resolve({ ok: false, reason: 'stopped' }));
+        });
+      },
+    };
+    const w = world({ testCommand: 'npm test', runner });
+    const running = runTests(w);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]?.aborted).toBe(false);
+
+    w.state.guardian = GuardianSchema.parse({ readOnly: true });
+    const outcome = await running;
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(outcome.observation).toContain('Read-only mode was switched on while the test command');
+  });
+
+  // c-adv 205104 F3
+  it('hides a card number that the command wrote over several lines, while hiding is on', async () => {
+    const split = `before\n4111\n1111\n1111\n1111\nafter`;
+    const w = testing(
+      { guardian: { hideSecrets: true } },
+      { ok: true, code: 0, output: split, cut: false, timedOut: false },
+    );
+    const outcome = await runTests(w);
+    expect(outcome.observation).not.toContain('4111');
+    expect(outcome.observation).toContain('before');
+    expect(outcome.observation).toContain('after');
+  });
+
   it('lists the files that the task changed, which the command may run', async () => {
     const w = testing({ editable: true });
     await w.run(w.call('project_create', { path: 'src\\util.test.ts', content: 'x' }), w.task);
