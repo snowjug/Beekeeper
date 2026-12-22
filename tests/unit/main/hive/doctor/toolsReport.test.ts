@@ -391,6 +391,28 @@ describe('a report of what the doctor found', () => {
     );
   });
 
+  // c-sec 224812 F1: a junction from Documents into OneDrive syncs what is saved there, though the path itself names no OneDrive.
+  it('says that a report goes to OneDrive when a link leads Documents there', async () => {
+    const disk = createReportStore({
+      documents: () => 'C:\\Users\\me\\Documents',
+      drives: { kindOf: () => Promise.resolve('local') },
+      readLink: (path) =>
+        path === 'C:\\Users\\me\\Documents'
+          ? Promise.resolve('C:\\Users\\me\\OneDrive\\Documents')
+          : Promise.reject(Object.assign(new Error('not a link'), { code: 'EINVAL' })),
+    });
+    const s = setup();
+    const w = queenWorld({
+      turns: [asks('check_pc', {}), asks('save_report', {}), says('All right.')],
+      families: [createDoctorTools({ service: s.service, enabled: () => true, reports: disk })],
+    });
+    w.approvals.autoAnswer = null;
+    w.approvals.onAsk = (asked) =>
+      asked.answer(asked.prompt.title.startsWith('Save') ? 'declined' : 'approved');
+    await w.say(REQUEST);
+    expect(w.approvals.asked.at(-1)?.prompt.detail).toContain('synced with OneDrive');
+  });
+
   it('is the Queen’s alone, and there is no such tool without a folder to save to', () => {
     expect(QUEEN_ONLY_TOOLS).toContain('save_report');
     const s = setup();
