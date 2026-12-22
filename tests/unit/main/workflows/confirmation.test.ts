@@ -5,6 +5,7 @@ import {
   CONFIRMATION_LIMITS,
   DATA_MARKER,
   destructiveConfirmation,
+  draftConfirmation,
   importConfirmation,
   runConfirmation,
   saveConfirmation,
@@ -281,6 +282,18 @@ describe('the window that asks before a task is kept, when steps of it are left 
     expect(told.indexOf('1 step of the task did not finish, and was left out.')).toBeLessThan(
       told.indexOf('2 steps of the task cannot be in a workflow, and were left out.'),
     );
+  });
+});
+
+describe('the window that asks before a drafted workflow is kept', () => {
+  it('says at the top of a window that goes on with what the user wrote that it is still what they wrote (c-win 120811 F2)', () => {
+    const wrote = Array.from({ length: 24 }, (_, at) => `line ${at + 1}`).join('\n');
+    const pages = pagesOf(draftConfirmation(review([step(1)], { source: 'drafted' }), wrote));
+    expect(pages.length).toBeGreaterThan(1);
+    expect(linesOf(pages[1] as ConfirmPage)[0]).toBe('You wrote, continued:');
+    // Nothing of it is lost, and the steps still name themselves.
+    expect(written(pages)).toContain('line 24');
+    expect(allLines(pages)).toContain('Step 1 of 1:');
   });
 });
 

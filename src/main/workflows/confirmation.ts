@@ -44,6 +44,8 @@ interface Line {
   readonly text: string;
   readonly step: number;
   readonly opens?: true;
+  /** What the line quotes, said again at the top of a window that goes on with it. */
+  readonly of?: string;
 }
 
 const LINE_BREAKS = /\r\n|[\n\r\u2028\u2029]/u;
@@ -210,14 +212,12 @@ function paged(
       pages.push(current);
       current = [];
     }
-    if (
-      current.length === 0 &&
-      before !== undefined &&
-      line.step !== 0 &&
-      before.step === line.step &&
-      line.opens !== true
-    ) {
-      current.push({ text: `${unit} ${line.step}, continued:`, step: line.step });
+    if (current.length === 0 && before !== undefined && line.opens !== true) {
+      if (line.step !== 0 && before.step === line.step) {
+        current.push({ text: `${unit} ${line.step}, continued:`, step: line.step });
+      } else if (line.of !== undefined && before.of === line.of) {
+        current.push({ text: `${line.of}, continued:`, step: 0 });
+      }
     }
     current.push(line);
     before = line;
@@ -238,6 +238,10 @@ function paged(
 
 const plain = (texts: readonly string[]): Line[] => texts.map((text) => ({ text, step: 0 }));
 
+/** Lines that quote `of` (what the user wrote, say), under their heading. */
+const quotedAs = (of: string, lines: readonly string[]): Line[] =>
+  [`${of}:`, ...lines].map((text) => ({ text, step: 0, of }));
+
 /** What is said of the values that a model copied: how many, and that they are to be checked. */
 function copiedNote(count: number, origin: Origin): string[] {
   if (count === 0) return [];
@@ -254,7 +258,7 @@ function reviewed(
   ok: string,
   notes: readonly string[] = [],
   /** Lines that are laid out already, such as data that the user wrote, placed after the introduction. */
-  quoted: readonly string[] = [],
+  quoted: readonly Line[] = [],
   /** Where the values to check came from, when the source of the workflow does not say. */
   from?: Origin,
 ): Confirmation {
@@ -267,7 +271,7 @@ function reviewed(
   return paged(
     [
       ...plain(said(intro)),
-      ...plain(quoted),
+      ...quoted,
       ...plain([label, ...datumLines(review.name)]),
       ...plain(notes.flatMap(said)),
       ...plain(copiedNote(review.copiedCount, origin)),
@@ -327,7 +331,7 @@ export function draftConfirmation(
     'Save this drafted workflow?',
     'Save workflow',
     leftOutLines(cannot, 'cannot be in a workflow', 'draft'),
-    ['You wrote:', ...datumLines(written)],
+    quotedAs('You wrote', datumLines(written)),
   );
 }
 
@@ -435,7 +439,7 @@ export function editConfirmation(
     'Save the changes to this workflow?',
     'Save changes',
     leftOutLines(cannot, 'cannot be in a workflow', 'draft'),
-    added === null ? [] : ['For new steps you wrote:', ...datumLines(added)],
+    added === null ? [] : quotedAs('For new steps you wrote', datumLines(added)),
     'edit',
   );
 }
