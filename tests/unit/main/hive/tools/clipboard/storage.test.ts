@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { ClipboardItem } from '@shared/hive/tools/clipboard/item';
+import { CLIPBOARD_LIMITS, type ClipboardItem } from '@shared/hive/tools/clipboard/item';
 import { LOAD_RETRY_MS } from '@main/hive/tools/clipboard/history';
 import type { StorageLoad } from '@main/hive/tools/clipboard/ports';
 import { historyWorld, HOUR, NOW, notepad, type FakeStorage, type HistoryWorld } from './support';
@@ -353,6 +353,39 @@ describe('what is kept on the disk is read before anything is written over it', 
     await world.baseline();
     expect(world.texts()).toEqual(['pinned long ago']);
     expect(storage.saved).toEqual([]);
+  });
+
+  it('keeps the pin limit when the file is read: the pins of the file that are alive stay, then the newest of memory, and no text is lost', async () => {
+    const { world, storage } = await unreadFile();
+    const names = Array.from(
+      { length: CLIPBOARD_LIMITS.pinned },
+      (_unused, index) => `${String(index)}`,
+    );
+    for (const [index, name] of names.entries()) {
+      await world.copyAndPoll(`new ${name}`);
+      world.history.list();
+      expect(world.history.pin({ number: index + 1 }, true).ok).toBe(true);
+    }
+    await readAgain(world, storage, {
+      state: 'ready',
+      // The first of them was pinned longer ago than a pin is kept.
+      items: names.map((name, index) =>
+        kept(`old ${name}`, NOW - (index === 0 ? 8 * 24 : 2) * HOUR, { pinned: true }),
+      ),
+    });
+    const listing = world.history.list();
+    const entries = listing.ok ? listing.value.entries : [];
+    expect(entries.filter((entry) => entry.pinned).map((entry) => entry.preview)).toEqual([
+      'new 4',
+      'old 1',
+      'old 2',
+      'old 3',
+      'old 4',
+    ]);
+    expect(entries).toHaveLength(2 * CLIPBOARD_LIMITS.pinned - 1);
+    expect(storage.saved.at(-1)?.filter((item) => item.pinned)).toHaveLength(
+      CLIPBOARD_LIMITS.pinned,
+    );
   });
 
   it('does not read the file at every look while it cannot be read: one try for each time that has gone by', async () => {

@@ -97,7 +97,7 @@ describe('mergeKept', () => {
   it('puts what was kept on the disk under what is in memory, each in its own order', () => {
     const memory = [make('new 2', NOW), make('new 1', NOW - 1_000)];
     const disk = [make('old 2', NOW - 2 * HOUR), make('old 1', NOW - 3 * HOUR)];
-    expect(texts(mergeKept(memory, disk))).toEqual(['new 2', 'new 1', 'old 2', 'old 1']);
+    expect(texts(mergeKept(memory, disk, NOW))).toEqual(['new 2', 'new 1', 'old 2', 'old 1']);
   });
 
   it('keeps a text that is in both once: the item in memory, with the pin of either and the id that it has', () => {
@@ -106,12 +106,12 @@ describe('mergeKept', () => {
       make('same', NOW - HOUR, { pinned: true, id: 'from-disk' }),
       make('only on disk', NOW - 2 * HOUR),
     ];
-    const merged = mergeKept(memory, disk);
+    const merged = mergeKept(memory, disk, NOW);
     expect(texts(merged)).toEqual(['same', 'only in memory', 'only on disk']);
     expect(merged[0]).toMatchObject({ id: 'id-same', pinned: true, at: NOW });
     // Nothing that was pinned is unpinned by a merge.
     expect(
-      mergeKept([make('same', NOW, { pinned: true })], [make('same', NOW - HOUR)])[0]?.pinned,
+      mergeKept([make('same', NOW, { pinned: true })], [make('same', NOW - HOUR)], NOW)[0]?.pinned,
     ).toBe(true);
   });
 
@@ -123,19 +123,70 @@ describe('mergeKept', () => {
       make('pinned on disk', NOW - 5 * HOUR, { pinned: true }),
       make('old on disk', NOW - 6 * HOUR),
     ];
-    const merged = mergeKept(memory, disk);
+    const merged = mergeKept(memory, disk, NOW);
     expect(merged).toHaveLength(CLIPBOARD_LIMITS.items);
     expect(texts(merged)).toContain('pinned on disk');
     expect(texts(merged)).not.toContain('old on disk');
     expect(texts(merged)).not.toContain(`memory ${String(CLIPBOARD_LIMITS.items - 1)}`);
   });
 
+  /** As many pinned items as may be, newest first, the first of them copied then. */
+  const pins = (prefix: string, at: number): ClipboardItem[] =>
+    Array.from({ length: CLIPBOARD_LIMITS.pinned }, (_unused, index) =>
+      make(`${prefix} ${String(index)}`, at - index, { pinned: true }),
+    );
+  const pinnedTexts = (items: readonly ClipboardItem[]): string[] =>
+    texts(items.filter((entry) => entry.pinned));
+
+  it('keeps no more pins than may be: those of the file stay, then the newest of memory, and a pin that is taken off takes no text', () => {
+    const memory = pins('memory', NOW);
+    const disk = pins('disk', NOW - HOUR).slice(2);
+    const merged = mergeKept(memory, disk, NOW);
+    expect(pinnedTexts(merged)).toEqual([
+      'memory 0',
+      'memory 1',
+      'disk 2',
+      'disk 3',
+      'disk 4',
+    ]);
+    expect(texts(merged)).toEqual([...texts(memory), ...texts(disk)]);
+    // A copy that lost its pin and has time left is not made new.
+    expect(merged[2]).toEqual({ ...make('memory 2', NOW - 2), pinned: false });
+  });
+
+  it('counts a text that the file has pinned as pinned there, though memory holds it', () => {
+    const memory = [make('new pin', NOW, { pinned: true }), make('disk 4', NOW - 1_000)];
+    const merged = mergeKept(memory, pins('disk', NOW - HOUR), NOW);
+    expect(pinnedTexts(merged)).toEqual(['disk 4', 'disk 0', 'disk 1', 'disk 2', 'disk 3']);
+  });
+
+  it('does not let what has expired take a place or a pin, in the file or in memory', () => {
+    const week = CLIPBOARD_LIMITS.pinnedTtlMs;
+    const memory = [make('pinned', NOW, { pinned: true }), make('old', NOW - 2 * 24 * HOUR)];
+    const merged = mergeKept(memory, pins('expired', NOW - week - 1), NOW);
+    expect(merged).toEqual([memory[0]]);
+    // A pin of the file that has expired pins no copy of its text.
+    const copy = [make('expired 0', NOW)];
+    expect(mergeKept(copy, pins('expired', NOW - week - 1), NOW)).toEqual(copy);
+  });
+
+  it('keeps for a day more what would be gone at once without the pin that it lost', () => {
+    const longAgo = NOW - 2 * CLIPBOARD_LIMITS.ttlMs;
+    const merged = mergeKept(
+      [make('pinned in a long outage', longAgo, { pinned: true })],
+      pins('disk', NOW - HOUR),
+      NOW,
+    );
+    expect(merged[0]).toEqual(make('pinned in a long outage', NOW));
+    expect(expireItems(merged, NOW)).toEqual(merged);
+  });
+
   it('changes nothing in the lists that it was given, and is the list of memory when the disk holds nothing', () => {
     const memory = Object.freeze([Object.freeze(make('a', NOW))]);
     const disk = Object.freeze([Object.freeze(make('b', NOW - HOUR))]);
-    expect(texts(mergeKept(memory, disk))).toEqual(['a', 'b']);
-    expect(mergeKept(memory, [])).toEqual(memory);
-    expect(texts(mergeKept([], disk))).toEqual(['b']);
+    expect(texts(mergeKept(memory, disk, NOW))).toEqual(['a', 'b']);
+    expect(mergeKept(memory, [], NOW)).toEqual(memory);
+    expect(texts(mergeKept([], disk, NOW))).toEqual(['b']);
   });
 });
 

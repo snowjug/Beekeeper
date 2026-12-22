@@ -201,8 +201,8 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     if (found.state === 'unavailable') return;
     const onFile = found.state === 'ready' ? found.items : [];
     // Nothing is recorded until this is read (the look waits for it), so what was kept is all there is, or lies under what was copied while the file could not be read. What expired while the program was not
-    // running goes with the next look, from the file too.
-    items = mergeKept(items, onFile);
+    // running is dropped here.
+    items = mergeKept(items, onFile, deps.now());
     loaded = true;
     // A file that cannot be opened is of no use, and holds what the user once copied: it goes.
     if (found.state === 'damaged') void erase();
