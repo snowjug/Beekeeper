@@ -2,7 +2,7 @@
  * The notices of the doctor (DO-17): a look once a minute while they are on, and only then; a notice after the level has held, seldom, and never in a private session, under Guardian's
  * Never, on a locked screen, from a look that was under way when something changed, or when its time could not be written first.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDoctorMonitor, createSampler } from '@main/doctor/monitor';
 import { createNoticeStore } from '@main/doctor/noticeStore';
 import { createTrendStore } from '@main/doctor/trendStore';
@@ -41,6 +41,7 @@ function world() {
     sampled: 0,
     opened: 0,
     history: false,
+    answer: 'shown' as 'shown' | 'held',
   };
   const files = new FakeFiles();
   const trendFiles = new FakeFiles();
@@ -76,7 +77,7 @@ function world() {
       notifier: {
         notify: (notice) => {
           notices.push(notice);
-          return 'shown';
+          return state.answer;
         },
         holding: () => state.holding,
       },
@@ -243,6 +244,33 @@ describe('the looks', () => {
     expect(w.notices).toEqual([]);
     await w.pass(1);
     expect(w.notices).toHaveLength(1);
+  });
+
+  // c-adv 120211 F3, c-cor 105851 F1: a notice that was never shown counted for the day and the week.
+  it('does not count a notice that a lock or focus mode keeps from being shown, while or after its time is written', async () => {
+    for (const block of ['locked', 'holding'] as const) {
+      const w = world();
+      let open = (): void => undefined;
+      w.files.plan('memory.bin', { wait: new Promise<void>((resolve) => (open = resolve)) });
+      await w.pass(2);
+      const third = w.pass(1);
+      await vi.waitFor(() => expect(w.files.log).toContain('write memory.bin'));
+      w.state[block] = true;
+      open();
+      await third;
+      expect(w.notices, block).toEqual([]);
+      w.state[block] = false;
+      await w.pass(3);
+      expect(w.notices, block).toHaveLength(1);
+    }
+
+    const held = world();
+    held.state.answer = 'held';
+    await held.pass(3);
+    expect(held.store.view().value).toEqual({ version: 1, last: null, kinds: {} });
+    held.state.answer = 'shown';
+    await held.pass(1);
+    expect(held.notices).toHaveLength(2);
   });
 
   it('puts a damaged file aside, and waits as if a notice had just been made', async () => {

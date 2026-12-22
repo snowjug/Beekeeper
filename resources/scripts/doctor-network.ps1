@@ -19,8 +19,8 @@ param(
 # functions at the end of _doctor.ps1) and what is printed is the word that they came to.
 
 $MaxAdapters = 8
-# The gateway that the router is asked through: the first way out of an adapter that is up and has an address that a network gave it.
-$script:FirstGateway = $null
+# The router that is asked is the one of the way that Windows uses to the internet: the ways out of the adapters that are up with an address that a network gave them, by interface.
+$script:Gateways = @{}
 
 function Read-Adapters {
   $rows = [System.Collections.Generic.List[string]]::new()
@@ -51,7 +51,11 @@ function Read-Adapters {
       $address = Get-AddressState $addresses
       $gateway = Test-HasGateway $gateways
       $dns = Get-DnsKind $servers $gateways
-      if ($null -eq $script:FirstGateway -and $address -eq 'assigned' -and $gateway) { $script:FirstGateway = Get-FirstGateway $gateways }
+      if ($address -eq 'assigned' -and $gateway) {
+        $index = $null
+        try { $index = [int]$properties.GetIPv4Properties().Index } catch { $index = $null }
+        if ($null -ne $index -and -not $script:Gateways.ContainsKey($index)) { $script:Gateways[$index] = Get-FirstGateway $gateways }
+      }
     }
     $rows.Add('{"kind":"' + $kind + '","up":' + (ConvertTo-JsonBool $up) + ',"speed":' + $speed +
       ',"address":"' + $address + '","gateway":' + (ConvertTo-JsonBool $gateway) + ',"dns":"' + $dns + '"}')
@@ -89,13 +93,17 @@ function Read-Proxy {
   }
 }
 
-# The internet checks: the router (when there is a way out to ask through), the lookup of the name, and, only when the name was found, a small page. Only called with -Probe 1.
+# The internet checks: the lookup of the name, the router of the way to it (when it can be told), and, only when the name was found, a small page. Only called with -Probe 1.
 function Read-Probes {
-  $router = 'null'
-  if ($null -ne $script:FirstGateway) { $router = Invoke-PingProbe $script:FirstGateway 4 1000 }
   $lookup = Invoke-DnsProbe $script:ProbeHost 5000
+  $router = 'null'
+  $way = Get-RouterOfRoute $lookup.V4 $script:Gateways
+  if ($null -ne $way) { $router = Invoke-PingProbe $way 4 1000 }
   $fetch = 'null'
-  if ($lookup.Ok) { $fetch = Invoke-WebProbe $script:ProbeUrl $script:ProbePage 5000 }
+  if ($lookup.Ok) {
+    $fetch = Invoke-WebProbe $script:ProbeUrl $script:ProbePage 5000
+    $fetch = Get-PageByAddress $fetch $lookup.V4
+  }
   return '{"router":' + $router + ',"lookup":' + $lookup.Json + ',"fetch":' + $fetch + '}'
 }
 

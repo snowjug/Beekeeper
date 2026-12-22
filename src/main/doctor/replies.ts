@@ -268,7 +268,11 @@ function programOf(name: string, rows: readonly ProcessRow[]): ProgramUse {
  * tells, and its processes are left out), the heaviest first, as many as a reading holds. The list holds the biggest users of the processor and then the biggest
  * of the memory, so that what a rule looks for in either is in it.
  */
-export function parsePrograms(data: unknown, now: number): Reading<ProgramReading> {
+export function parsePrograms(
+  data: unknown,
+  now: number,
+  pick?: 'windowless',
+): Reading<ProgramReading> {
   const parsed = ProgramsReplySchema.safeParse(data);
   if (!parsed.success) return invalid('programs');
   const reply = parsed.data;
@@ -282,7 +286,10 @@ export function parsePrograms(data: unknown, now: number): Reading<ProgramReadin
     if (group === undefined) groups.set(key, { name, rows: [row] });
     else group.rows.push(row);
   }
-  const all = [...groups.values()].map(({ name, rows }) => programOf(name, rows));
+  // The background check takes the heaviest of those without a window, not those of them that happen to be among the heaviest of all (c-cor 105851 F2).
+  const all = [...groups.values()]
+    .map(({ name, rows }) => programOf(name, rows))
+    .filter((use) => pick === undefined || (!use.hasWindow && use.unsureWindow !== true));
 
   const byMemory = [...all].sort((a, b) => (b.workingSetBytes ?? 0) - (a.workingSetBytes ?? 0));
   const byCpu = [...all].sort((a, b) => (b.cpuPercent ?? 0) - (a.cpuPercent ?? 0));

@@ -1110,11 +1110,45 @@ function Get-Rows {
         (found) => `${found[1] ?? ''}: ${(found[2] ?? '').trim()}`,
       );
       expect(calls).toEqual([
-        'Ping: $script:FirstGateway 4 1000',
         'Dns: $script:ProbeHost 5000',
+        'Ping: $way 4 1000',
         'Web: $script:ProbeUrl $script:ProbePage 5000',
       ]);
     });
+
+    // c-cor 170352 F2.
+    it('asks the router of the way that Windows uses, and none when that way goes through none of the real adapters', () => {
+      const ran = command(
+        [
+          `$gateways = @{ 5 = 'home'; 9 = 'other' }`,
+          `function Get-BestInterfaceIndex { param($Address) if ($Address -eq '203.0.113.7') { return 9 }; if ($Address -eq '0.0.0.0') { return 5 }; return 22 }`,
+          `$found = @((Get-RouterOfRoute '203.0.113.7' $gateways), (Get-RouterOfRoute $null $gateways), [string](Get-RouterOfRoute '198.51.100.1' $gateways))`,
+          `[Console]::Out.Write($found -join ',')`,
+        ].join('; '),
+      );
+      expect(ran.stdout.trim()).toBe('other,home,');
+    }, 120_000);
+
+    // c-win 192342 F3.
+    it('asks for the page by the address of the name only when it did not come by the name and no proxy is used', () => {
+      const ran = command(
+        [
+          `$q = [string][char]34`,
+          `function said($word) { return '{' + $q + 'result' + $q + ':' + $q + $word + $q + '}' }`,
+          `function Invoke-WebProbe { param($Url, $Expected, $TimeoutMs, $HostName) [Console]::Error.WriteLine($Url + ' by ' + $HostName); return (said 'ok') }`,
+          `function Test-NoProxy { param($Url) return $true }`,
+          `$first = Get-PageByAddress (said 'timeout') '192.0.2.1'`,
+          `$second = Get-PageByAddress (said 'portal') '192.0.2.1'`,
+          `function Test-NoProxy { param($Url) return $false }`,
+          `$third = Get-PageByAddress (said 'timeout') '192.0.2.1'`,
+          `[Console]::Out.Write(($first + $second + $third).Replace($q, ''))`,
+        ].join('; '),
+      );
+      expect(ran.stdout.trim()).toBe('{result:ok}{result:portal}{result:timeout}');
+      // Asked once: the page that another came of, and the one that a proxy would be asked for, are not asked again.
+      expect(ran.stderr.match(/by /g)).toHaveLength(1);
+      expect(ran.stderr).toContain(`http://192.0.2.1/connecttest.txt by ${INTERNET_CHECK_HOST}`);
+    }, 120_000);
 
     it('asks a router that is the machine itself, says how many answered, and never more than it was told to ask', () => {
       const ran = command(
@@ -2058,8 +2092,9 @@ function Test-LocalFolder { param([string]$Path) return $true }
 $says = [ordered]@{}
 try { $list = Get-StartupFolderFiles '${startup}' 40; $says.locked = @($list).Count } catch { $says.locked = Get-GapCode $_.Exception }
 try { $list = Get-StartupFolderFiles '${join(elsewhere, 'nowhere')}' 40; $says.missing = @($list).Count } catch { $says.missing = Get-GapCode $_.Exception }
+try { $list = Get-StartupFolderFiles '' 40; $says.none = @($list).Count } catch { $says.none = Get-GapCode $_.Exception }
 [Console]::Out.Write(($says | ConvertTo-Json -Compress))`);
-          expect(JSON.parse(ran.stdout)).toEqual({ locked: 'denied', missing: 0 });
+          expect(JSON.parse(ran.stdout)).toEqual({ locked: 'denied', missing: 0, none: 'failed' });
         } finally {
           chmodSync(parent, 0o700);
           rmSync(parent, { recursive: true, force: true });
@@ -2853,6 +2888,22 @@ function Write-StartupApproval {
             // Never answers within the time that the helper is given.
             setTimeout(() => response.writeHead(200).end(PAGE), 8000).unref();
             break;
+          case '/trickle': {
+            // Answers at once and then sends the page a byte at a time, each well within the time that one read is given.
+            response.writeHead(200);
+            let sent = 0;
+            const next = (): void => {
+              if (response.destroyed || sent >= PAGE.length) return void response.end();
+              response.write(PAGE.charAt(sent));
+              sent += 1;
+              setTimeout(next, 250).unref();
+            };
+            next();
+            break;
+          }
+          case '/sign-in':
+            response.writeHead(511).end('sign in first');
+            break;
           default:
             response.writeHead(200).end(PAGE);
         }
@@ -2894,6 +2945,18 @@ function Write-StartupApproval {
       expect(answers[at('/error')]).toEqual({ result: 'failed', ms: null });
       expect(answers[nobody]).toEqual({ result: 'failed', ms: null });
       expect(answers[at('/slow')]).toEqual({ result: 'timeout', ms: null });
+    }, 120_000);
+
+    // c-cor 170352 F1, F3.
+    it('gives the whole page one time, headers and body, and takes "network authentication required" for a sign-in page', async () => {
+      const at = (path: string): string => `http://127.0.0.1:${port.toString()}${path}`;
+      const started = Date.now();
+      const answers = await fetchEach([at('/trickle'), at('/sign-in')], 1000);
+
+      expect(answers[at('/trickle')]).toEqual({ result: 'timeout', ms: null });
+      expect(answers[at('/sign-in')]).toMatchObject({ result: 'portal' });
+      // The page would take more than five seconds to come: the helper did not wait for it.
+      expect(Date.now() - started).toBeLessThan(60_000);
     }, 120_000);
 
     it('asks as itself and as no user: a plain GET, no credentials, no cookie, and no more than it asks', async () => {
@@ -3001,6 +3064,46 @@ ${more}`);
       expect(ran.stdout.trim()).toBe(
         'C:\\Users\\ana\\AppData\\Local\\Temp;C:\\Windows\\Temp|C:\\Users\\ana\\Downloads',
       );
+    }, 120_000);
+
+    // c-cor 105851 F3: the value of the registry is kept unexpanded.
+    it('expands a moved Downloads folder, and leaves out one that names a variable that is not set', () => {
+      const downloads = (value: string): string => {
+        const ran = command(
+          [
+            `$env:USERPROFILE = 'C:\\Users\\ana'`,
+            `function Get-ItemProperty { param($LiteralPath, $Name, $ErrorAction) return [pscustomobject]@{ $Name = '${value}' } }`,
+            '$roots = Get-UnusualRoots',
+            "[Console]::Out.Write(($roots.downloads -join ';'))",
+          ].join('; '),
+        );
+        return ran.stdout.trim();
+      };
+      expect(downloads('%USERPROFILE%\\OneDrive\\Downloads')).toBe(
+        'C:\\Users\\ana\\OneDrive\\Downloads;C:\\Users\\ana\\Downloads',
+      );
+      expect(downloads('%NoSuchVariable%\\Downloads')).toBe('C:\\Users\\ana\\Downloads');
+    }, 120_000);
+
+    // c-adv 120211 F4: a file that could not be read was told as one with no signature.
+    it('says unknown, and not absent, of a file that it could not read', () => {
+      const ran = command(
+        `[Console]::Out.Write((Get-SignatureState '${join(folder, 'gone.exe')}'))`,
+      );
+      expect(ran.stdout.trim()).toBe('unknown');
+    }, 120_000);
+
+    // c-cor 105851 F4: past the cap, one with no signature is not left out for one with a signature.
+    it('keeps the programs with no signature when there are more than the list holds', () => {
+      const many = Array.from({ length: 41 }, (_unused, index) =>
+        running(`signed${index.toString()}`, `${AT}\\Temp\\a\\signed${index.toString()}.exe`),
+      );
+      const copy = windows([...many, running('late', `${AT}\\Temp\\unsigned\\late.exe`)].join(','));
+      const data = dataOf(run(copy)) as { programs: Array<{ name: string }>; cut: boolean };
+
+      expect(data.cut).toBe(true);
+      expect(data.programs).toHaveLength(40);
+      expect(data.programs.map((one) => one.name)).toContain('late');
     }, 120_000);
   });
 });

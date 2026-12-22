@@ -1,8 +1,8 @@
 /**
  * What the doctor remembers of its checks (DO-16, ME-06): the kinds of problem, on how many days each was found, the fixes that helped, and a way to forget all of it. Read when
- * the group is shown and again after forgetting.
+ * the group is shown, after forgetting, when it changes and when a private session ends; hidden as soon as one begins.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DoctorMemoryView } from '@shared/hive/doctor/health';
 import { showToast } from '@renderer/components/Toast';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
@@ -14,10 +14,14 @@ import { InlineNotice } from '../../ui/InlineNotice';
 export function RememberedGroup({ on }: { on: boolean }) {
   const controller = useController();
   const [view, setView] = useState<DoctorMemoryView | null>(null);
+  // Only the answer of the last question is shown: one that was asked before a private session began says what it hides.
+  const asked = useRef(0);
 
   const load = useCallback(async (): Promise<void> => {
+    const mine = (asked.current += 1);
     try {
-      setView(await controller.bridge.invoke('doctor:memory'));
+      const next = await controller.bridge.invoke('doctor:memory');
+      if (mine === asked.current) setView(next);
     } catch (error) {
       controller.report('doctor:memory', error);
     }
@@ -26,6 +30,24 @@ export function RememberedGroup({ on }: { on: boolean }) {
   useEffect(() => {
     void load();
   }, [load, on]);
+
+  useEffect(() => {
+    const offSession = controller.bridge.on('guardian:state', ({ privateSession }) => {
+      if (!privateSession) {
+        void load();
+        return;
+      }
+      // Hidden at once, and whatever is on its way is dropped.
+      asked.current += 1;
+      setView({ state: 'private', problems: [], helped: [] });
+    });
+    const offMemory = controller.bridge.on('doctor:memoryChanged', () => void load());
+    return () => {
+      asked.current += 1;
+      offSession();
+      offMemory();
+    };
+  }, [controller, load]);
 
   const forget = async (): Promise<void> => {
     const result = await controller.run('Could not forget what the doctor remembers', (bridge) =>
