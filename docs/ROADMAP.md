@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **126** built, **4** with a foundation, **8** planned.
+**179 requirements** in 11 pillars: **41** shipped, **127** built, **4** with a foundation, **7** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -40,14 +40,14 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveVision                   |          4 |        9 |             0 |          0 |      13 |
 | HiveLive                     |          9 |        5 |             0 |          0 |      14 |
 | HiveMemory                   |          0 |       14 |             0 |          0 |      14 |
-| HiveLearn                    |          0 |        8 |             1 |          7 |      16 |
+| HiveLearn                    |          0 |        9 |             1 |          6 |      16 |
 | HiveDoctor                   |          0 |       17 |             0 |          0 |      17 |
 | HiveTools                    |          4 |       12 |             2 |          1 |      19 |
 | The Hive                     |          0 |       16 |             1 |          0 |      17 |
 | HiveGuardian                 |          6 |       12 |             0 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |       10 |             0 |          0 |      25 |
-| **All pillars**              |     **41** |  **126** |         **4** |      **8** | **179** |
+| **All pillars**              |     **41** |  **127** |         **4** |      **7** | **179** |
 
 <!-- snapshot:end -->
 
@@ -146,7 +146,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | LE-07 | Schedule approved recurring tasks                                         |   🧪   | A workflow can be given a time, every day or on some days (Settings > Workflows, **Offer workflows at their times**): a notification says that it is due, and a click opens the window of its steps, which is what runs it. Timers, alarms and reminders stay one-shot. Unit-tested with a fake clock, never run on Windows ([check](WINDOWS-VERIFICATION.md#le-07-a-workflow-offered-at-its-time)).                                                                   |
 | LE-08 | Event-triggered automations                                               |   🔜   | Triggers such as a file appearing, a time, a window opening.                                                                                                                                                                                                                                                                                                                                                                                                           |
 | LE-09 | Adapt workflows when application interfaces change                        |   🔜   | Re-grounding steps against the live UI.                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| LE-10 | Automatically recover from workflow failures                              |   🔜   | Shares the recovery logic of DR-10.                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| LE-10 | Automatically recover from workflow failures                              |   🧪   | A run tries once more, after two seconds, a step that did not work and that can be done twice without doing anything twice (a volume, a brightness or a theme that is set to a value, a page of Windows Settings, a look-up), and says which steps worked then; anything else stops the run and says which step. No other way of doing a step is looked for ([check](WINDOWS-VERIFICATION.md#le-10-a-step-that-did-not-work-is-tried-once-more)).                      |
 | LE-11 | Editable visual workflow builder                                          |   🔜   | A window in the full-screen dashboard.                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | LE-12 | Import and export workflows                                               |   🧪   | A workflow goes to a file and comes from one in windows of Windows in which you name the file. A file is checked strictly (a closed list of tools, its digest) and kept only after you confirm every step. The format is written down in [WORKFLOW-FORMAT.md](WORKFLOW-FORMAT.md) ([check](WINDOWS-VERIFICATION.md#le-12-take-a-workflow-out-to-a-file-and-bring-one-in)).                                                                                             |
 | LE-13 | Reusable workflow templates                                               |   🧪   | A workflow can have typed parameters (text, number, yes or no, a choice): its row asks for them, and the window shows the steps with them. A workflow file can carry them; **Keep as a workflow** does not make them ([check](WINDOWS-VERIFICATION.md#le-13-a-workflow-with-values)).                                                                                                                                                                                  |

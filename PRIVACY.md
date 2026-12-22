@@ -108,7 +108,8 @@ do in a task (a web address or a search is handed to your browser, as it is when
 times and the words "done", "failed" and the like, never a word of what a step said. A private session keeps nothing and runs nothing. Settings > Workflows deletes one workflow, all of them
 or the history of the runs, each after you confirm in a window of Windows.
 You can give a workflow a voice command (**Add a voice command…** on its row): words of your own that, said or typed to the bar, open the same window of its steps. The words are kept as plain text in
-`%APPDATA%\Beekeeper\workflow-phrases.json`, apart from the workflows, so that an imported file cannot give itself one, and are deleted when their workflow is (or with **Remove** on the row). What you say or type
+`%APPDATA%\Beekeeper\workflow-phrases.json`, apart from the workflows, so that an imported file cannot give itself one, and are deleted when their workflow is (or with **Remove** on the row). When that file cannot be
+written then (another program holds it), the page says so, and the words are taken away once it can be, at the latest when Beekeeper next starts. What you say or type
 is compared with them on this PC, only when no command of Beekeeper matches it.
 You can also write what a new workflow should do and press **Draft it…** on the Workflows page. Your words, a short fixed instruction, and the names and descriptions of the tools that a workflow can use are sent to
 the language model that you use (one on this PC when you keep questions on this PC; if it cannot answer, to another that you have set up, as any question is), and nothing else of yours is: no memory, no file, no
@@ -488,8 +489,8 @@ either. E-mail addresses and phone numbers stay as they are. The audit log says 
   (counts only, never what was asked or answered) and clears it; with no model left it stays while anything is counted.
   When another program holds `usage.json` (an antivirus, a backup), what is spent meanwhile is kept in memory and in
   `%APPDATA%\Beekeeper\usage.unsaved.json` next to it, so that quitting does not forget it and a limit still holds at the next
-  start: the same counts and nothing else, made only when something is owed, and emptied when it is written to `usage.json`
-  or when you clear the usage.
+  start: the same counts and nothing else. A count is in that file as well until `usage.json` has it on the disk, and it is
+  emptied then, or when you clear the usage.
 - Private session (the lock button in the assistant bar, or Settings > Guardian): until you end it or quit Beekeeper,
   nothing you ask is added to the history, and when it ends the conversation so far is forgotten, a request that is
   still being worked on at that moment included. It lives in memory

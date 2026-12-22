@@ -76,6 +76,8 @@ export class WorkflowHistory {
   private switchEpoch = 0;
   /** How many times `modeChanged` was told of a change that had not been seen: it cannot be said which it was. */
   private otherEpoch = 0;
+  /** How many stops there were: a clear or a start again that was asked before one, and has not been made, is not made. */
+  private halts = 0;
   private seen: { enabled: boolean; isPrivate: boolean } | null = null;
   private readonly tickets = new WeakMap<RunTicket, Begun>();
 
@@ -141,14 +143,16 @@ export class WorkflowHistory {
    */
   clear(): Promise<ClearHistoryOutcome> {
     this.cleared += 1;
+    const halts = this.halts;
     return this.locked<ClearHistoryOutcome>(
       async () => {
         if (this.deps.isPrivate()) return { outcome: 'private' };
+        if (this.halts !== halts) return { outcome: 'failed' };
         const open = this.readable();
         if (open === null) return { outcome: 'unreadable' };
         // A list with nothing in it, and a file with no record that was left out, have nothing to clear, and no file is made for that.
         if (open.runs.length === 0 && open.dropped === 0) return { outcome: 'cleared' };
-        const written = await this.write([], () => !this.deps.isPrivate());
+        const written = await this.write([], () => !this.deps.isPrivate() && this.halts === halts);
         if (written === 'written') return { outcome: 'cleared' };
         if (written === 'refused') return { outcome: this.deps.isPrivate() ? 'private' : 'failed' };
         return { outcome: written };
@@ -157,14 +161,21 @@ export class WorkflowHistory {
     );
   }
 
+  /** A stop (Esc, "stop"): a clear or a start again that was asked before it and is not made yet is not made. A run that is being recorded is recorded all the same. */
+  stopped(): void {
+    this.halts += 1;
+  }
+
   /**
    * For a file that is damaged: it is put aside (never deleted) and the history begins again. Only a damaged file is: one that is locked or not readable may be fine at the next look. And only the file
    * that was seen: one that came in its place keeps its name, the page is told to look again, and what it holds is read at that look.
    */
   startFresh(): Promise<StartFreshOutcome> {
+    const halts = this.halts;
     return this.locked<StartFreshOutcome>(
       () => {
         if (this.deps.isPrivate()) return { outcome: 'private' };
+        if (this.halts !== halts) return { outcome: 'failed' };
         const load = this.known();
         if (load.state !== 'damaged') return { outcome: 'not-needed' };
         let outcome: 'started' | 'changed' = 'started';

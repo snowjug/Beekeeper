@@ -261,7 +261,7 @@ architecture is built around "renderers cannot do anything the main process has 
   being put back: the register begins no change after the one that was stopped (for a private session the service ends the series by the signal that it gave the register), so that no change after either is put
   back (the page says how many were put back before it). The register keeps nothing on the disk, so a restart forgets it all and the row has no button then, and says nothing of it. No tool of a model calls it; the service does
   it whatever the switch of the workflows says (the page shows the row only while the switch is on), and it is refused in a private session. Every step passes the same gate as any task's step, under the
-  ceiling of its workflow; the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
+  ceiling of its workflow (a step that did not work and that can be done twice without doing anything twice, such as setting the volume to a value, is tried once more, through the same gate); the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
   and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
   volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
@@ -302,8 +302,9 @@ architecture is built around "renderers cannot do anything the main process has 
   replaces a file, and `dialog.showOpenDialog`, over the window that asked), held under the one slot of the workflows, so that no window of confirmation is opened while one is waited for. A stop, a private
   session or the switch turned off ends the signal of the one that is open (Electron cannot close a window of this kind, so Windows keeps it on the screen), and the path that is chosen in it after that is not used,
   and the file is neither read nor written. What is
-  written is the canonical text that the main process makes from its one frozen copy of the workflow, and nothing else, to a file of its own beside the path that the user chose that is then put in place by a rename,
-  so that a write that fails leaves the file that the user agreed to replace as it was; it is allowed in a private session, which keeps nothing in Beekeeper's own folders and writes only what the user names. What is read is a regular file of at most 256 KB, read
+  written is the canonical text that the main process makes from its one frozen copy of the workflow, and nothing else, to a file of its own in the folder of the path that the user chose, which is flushed and then
+  put in place by the move of Windows that is on the disk when it returns (`MoveFileExW` with write-through), so that a write that fails before that leaves the file that the user agreed to replace as it was, and one
+  that is not known to be on the disk is not said to be done; a read-only file that the user agreed to replace is made writable for it; it is allowed in a private session, which keeps nothing in Beekeeper's own folders and writes only what the user names. What is read is a regular file of at most 256 KB, read
   as far as that and no further, under the same slot (a stop that comes while it is read ends the import before the window of confirmation), as strict UTF-8 (a byte order mark is dropped); it is parsed as a workflow is (no field that is not allowed at any level, no `source` of its own,
   every text and the whole bounded, no hidden or direction-changing character, a digest that is the SHA-256 of what it holds when it has one), and the answer for a file that is not
   one says nothing of what it held. A workflow that comes of it is `imported`: its steps pass the same allow-list of tools and the same review as any, and, because nothing vouches for

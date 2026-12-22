@@ -1657,6 +1657,7 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
 8. Begin a private session: **Import** is off and **Export** is on, and the file is written. Press Export, and say `stop` while the save window is open (Windows keeps a window of this kind on the screen: write down whether it stays):
    whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
    confirmation opens, and nothing is kept.
+9. `npm run verify:windows` writes an export on the real file system: over a read-only file, under a name of 255 characters, and over a file that another program holds for a moment. The windows of Windows are not in it.
 
 ### LE-13: A workflow with values
 
@@ -1712,6 +1713,16 @@ Set-up: **Keep tasks as workflows, and run them** on, and a model that can call 
 5. Start a private session: **Draft it…** is off.
 6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
 7. None of this has been seen on Windows or with a real model: the tests use a fake one.
+
+### LE-10: A step that did not work is tried once more
+
+Set-up: **Keep tasks as workflows, and run them** on. Save this as `dim.workflow.json` and import it (**Import a workflow…**):
+`{"format":"beekeeper-workflow","version":1,"name":"Dim","steps":[{"id":"dim","tool":"set_brightness","args":{"action":"set","percent":40},"maxRisk":"low"}]}`
+
+1. On a PC whose screen has no brightness that Windows can set (a desktop PC with a separate monitor), run it: the card shows the step, and about two seconds later the step again, and the answer is
+   `Step 1 did not work, even on a second try, so the rest of the workflow was not run.` On a PC with a brightness that Windows can set, the step runs once.
+2. Run it again and press **Cancel** on the card (or say `stop`) during the two seconds: the step is not tried again, and the answer says that it was stopped.
+3. None of this has been seen on Windows: the tests use a fake tool that fails.
 
 ### LE-07: A workflow offered at its time
 

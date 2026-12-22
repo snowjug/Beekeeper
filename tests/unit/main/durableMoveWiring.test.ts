@@ -1,5 +1,5 @@
 /**
- * The move that is on the disk when it returns is what the memory and the workflows are put in place with, as the application makes their files (c-sec 082655 F3, c-wire 094311 F2, c-cor
+ * The move that is on the disk when it returns is what the memory and the workflows (and a workflow that is exported, c-win 074035 F1) are put in place with, as the application makes their files (c-sec 082655 F3, c-wire 094311 F2, c-cor
  * 083709 F2): `createDurableMove` was written, tested and never asked for by the factories, so every write was a rename and a flush that is no promise that the rename is on the disk, and a forget
  * that was said to be done could be undone by a power loss. Here the files are the real ones over a real folder, on the platform that Windows is, with only the native module (koffi) faked: the
  * move that is asked of it is the call that the application makes, `MoveFileExW` with the write-through flag, and nothing is given to the factories to use it.
@@ -40,6 +40,9 @@ const local = (path: string): string => {
   const plain = path.replace(/^\\\\\?\\/, '');
   return native.host ? plain : plain.replaceAll('\\', '/');
 };
+
+// The ports of a transfer of a workflow also show windows of Windows, which are not looked at here.
+vi.mock('electron', () => ({ dialog: {} }));
 
 vi.mock('@main/system/win32', async (original) => {
   const real = await original<typeof Win32>();
@@ -100,6 +103,7 @@ vi.mock('node:fs/promises', async (original) => {
 
 const { createDiskMemoryFiles } = await import('@main/memory/diskFiles');
 const { createDiskWorkflowFiles } = await import('@main/workflows/diskFiles');
+const { createElectronTransferPorts } = await import('@main/workflows/electronFiles');
 const { createMemory } = await import('@main/memory/compose');
 
 /** MOVEFILE_REPLACE_EXISTING and MOVEFILE_WRITE_THROUGH: put the file over the one that is there, and do not return before the move is on the disk. */
@@ -237,6 +241,23 @@ describe('the files of the workflows, as the factory makes them', () => {
     expect(renamed).toEqual(['workflows.json']);
     expect(native.calls).toEqual([]);
     expect(native.loads).toBe(0);
+  });
+});
+
+describe('the file that a workflow is exported to, by the ports that the application makes', () => {
+  it('is put in place by MoveFileExW with write-through, followed by the flush of its folder', async () => {
+    const path = join(dir, 'day.workflow.json');
+    const ports = createElectronTransferPorts(() => undefined);
+    expect(native.loads).toBe(0);
+
+    await expect(ports.write(path, 'the workflow')).resolves.toBe(true);
+
+    expect(native.calls.map((call) => [call.to, call.flags])).toEqual([
+      [path, REPLACE_AND_WRITE_THROUGH],
+    ]);
+    expect(native.folders).toEqual([dir]);
+    expect([native.flushes, native.closes]).toEqual([1, 1]);
+    expect(readFileSync(path, 'utf8')).toBe('the workflow');
   });
 });
 

@@ -185,6 +185,7 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     registered,
     model,
     schedules,
+    phrases,
     offering,
     notices,
     refusals,
@@ -414,6 +415,42 @@ describe('the transfer to and from files, over the real store and window', () =>
     expect(w.transfers.saves[1]?.signal.aborted).toBe(true);
     w.transfers.saves[1]?.choose(null);
     await expect(again).resolves.toEqual({ ok: false, reason: 'declined' });
+  });
+
+  it('takes away the phrase of a workflow that is not there any more, at the start and once a held file of the phrases can be read (c-cor, c-win 095501 F2)', async () => {
+    const w = make();
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    w.phrases.file = {
+      version: 1,
+      phrases: { [saved.id]: 'start my day', 'wf-000099': 'left behind' },
+    };
+    attached(w);
+    await flush();
+    expect(w.phrases.file.phrases).toEqual({ [saved.id]: 'start my day' });
+
+    const later = make();
+    later.phrases.locked = true;
+    later.phrases.file = { version: 1, phrases: { 'wf-000099': 'left behind' } };
+    attached(later);
+    expect(later.phrases.file.phrases).toEqual({ 'wf-000099': 'left behind' });
+    later.phrases.locked = false;
+    later.workflows.askByPhrase('left behind');
+    await flush();
+    expect(later.phrases.file.phrases).toEqual({});
+  });
+
+  it('writes nothing when a stop comes as the file was named, before the export goes on (c-adv 074652 F1)', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const exported = w.call('workflows:export', { id: saved.id }) as Promise<unknown>;
+    await flush();
+    w.transfers.saves[0]?.choose('C:\\day.workflow.json');
+    w.workflows.stopped();
+    await expect(exported).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.transfers.files.has('C:\\day.workflow.json')).toBe(false);
   });
 
   it('imports the file that the user names, and keeps it as an imported workflow when the user confirms it in a window of Windows', async () => {
@@ -698,6 +735,60 @@ describe('the mode', () => {
     w.workflows.stopped();
     expect(w.workflows.stoppable()).toBe(false);
     await run;
+  });
+
+  it('leaves out, and counts, a call of a tool that was not offered, which a model may make up (c-adv 122650 F2)', async () => {
+    const w = make();
+    attached(w);
+    w.model.calls = [{ name: 'get_time', args: { focus: 'time' } }];
+    await expect(w.call('workflows:draft', { description: 'tell me the time' })).resolves.toEqual({
+      ok: false,
+      reason: 'nothing',
+    });
+    expect(w.windows.opened).toHaveLength(0);
+
+    w.model.calls = [
+      { name: 'open_app', args: { name: 'notepad' } },
+      { name: 'get_time', args: { focus: 'time' } },
+    ];
+    const answer = w.call('workflows:draft', { description: 'open notepad' }) as Promise<unknown>;
+    await flush();
+    expect(w.windows.opened[0]?.page.detail).toContain(
+      '1 step of the draft cannot be in a workflow',
+    );
+    w.windows.press(0, false);
+    await answer;
+  });
+
+  it('counts the calls that are past the most that are kept among the steps that are left out (c-adv 122650 F3)', async () => {
+    const w = make();
+    attached(w);
+    w.model.calls = Array.from({ length: 101 }, () => ({
+      name: 'open_app',
+      args: { name: 'notepad' },
+    }));
+    const answer = w.call('workflows:draft', { description: 'open notepad' }) as Promise<unknown>;
+    await flush();
+    const shown = w.windows.opened.map((one) => one.page.detail).join('\n');
+    expect(shown).toContain('51 steps of the draft cannot be in a workflow');
+    w.windows.press(0, false);
+    await answer;
+  });
+
+  it('drops a draft when the page of the settings is gone, and opens no window about it', async () => {
+    const w = make();
+    attached(w);
+    w.model.calls = [{ name: 'open_app', args: { name: 'notepad' } }];
+    const held = gate();
+    w.model.wait = held.promise;
+    const answer = w.call('workflows:draft', { description: 'open notepad' }) as Promise<unknown>;
+    await flush();
+    w.workflows.settingsGone();
+    held.open();
+    await flush();
+    expect(w.windows.opened).toHaveLength(0);
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.workflows.stoppable()).toBe(false);
   });
 
   it('says that a draft under way is something that a stop would end, and a stop ends it', async () => {

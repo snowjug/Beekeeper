@@ -46,7 +46,7 @@ export const EXPORT_REFUSAL_WORDS: Readonly<Record<WorkflowExportRefusal, string
   changed:
     'The switch of the workflows was turned off while the window was open, so nothing was exported.',
   failed:
-    'The file could not be written there, so nothing was exported. Choose another place and try again.',
+    'The file could not be written there, or it is not known that it was kept. Check the file that you chose, or choose another place and try again.',
   unavailable: 'Something went wrong, so nothing was exported.',
 };
 
@@ -229,6 +229,8 @@ export function changeRefusalWords(
       return `It is not known whether the change was made: the write failed after the file was put in place. The ${list} below is what the file holds now.`;
     case 'unavailable':
       return `Something went wrong, so ${notDone}.`;
+    case 'phrase-kept':
+      return `${change === 'clear' ? 'The workflows were deleted' : 'The workflow was deleted'}, but the file of the voice commands cannot be written right now, so a voice command may still be on this PC. Beekeeper takes it away once the file can be written, at the latest when it next starts.`;
   }
 }
 

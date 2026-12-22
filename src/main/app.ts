@@ -461,8 +461,7 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => UsageFileSchema.parse(raw),
     logger,
   });
-  // What was counted while a program held `usage.json`, and could not be written to it, is kept here as well, so that the end of the program does not lose it and the next start counts it. Nothing is made
-  // on the disk until a count could not be written.
+  // What is counted is kept here as well until `usage.json` has it on the disk, so that a program that holds that file, or the end of the program, does not lose it: the next start counts it.
   const usageLeftover = new JsonStore<UsageFile>({
     filePath: join(paths.userData, 'usage.unsaved.json'),
     defaults: emptyUsageFile,
@@ -593,6 +592,10 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   privateSession.onChange(() => workflows.modeChanged());
+  // A draft of a workflow is for the page that asked for it, which the user can close while the model is asked.
+  windows.onGone((role) => {
+    if (role === 'settings') workflows.settingsGone();
+  });
   // Esc and "stop" close the window in which a workflow is being confirmed, as they stop everything else; a stop of the user's also passes the offers, and an emergency stop holds them back (LE-07).
   stop.register({
     id: STOP_OPERATIONS.workflows,
