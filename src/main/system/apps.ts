@@ -113,7 +113,11 @@ const programKey = (text: string): string =>
 interface Lead {
   program: string | null;
   opaque: boolean;
+  /** Whether the shortcut leads to the file of the program, and not to something that the program opens (a document, a folder). */
+  own: boolean;
 }
+
+const UNTOLD: Lead = { program: null, opaque: false, own: false };
 
 export function createAppsApi(options: AppsApiOptions): AppsApi {
   const { runner, exec, spawnDetached, fs, paths, logger, selfPid, readShortcut, programForFile } =
@@ -154,24 +158,26 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
    * of a shortcut are not read, so what it starts is not known either.
    */
   async function leadOfShortcut(path: string): Promise<Lead> {
-    const notKnown = { program: null, opaque: false };
-    if (readShortcut === undefined) return notKnown;
+    if (readShortcut === undefined) return UNTOLD;
     let target: string | null;
     try {
       target = readShortcut(path);
     } catch {
-      return notKnown;
+      return UNTOLD;
     }
-    if (target === null) return notKnown;
+    if (target === null) return UNTOLD;
     const kind = await plainKind(fs, target);
-    if (kind === 'folder') return { program: 'explorer', opaque: false };
-    if (kind !== 'file') return notKnown;
+    if (kind === 'folder') return { program: 'explorer', opaque: false, own: false };
+    if (kind !== 'file') return UNTOLD;
     const program = programOfShortcutTarget(target);
-    if (program !== null) return { program, opaque: hidesWhatItRuns(program, target) };
+    if (program !== null) {
+      return { program, opaque: hidesWhatItRuns(program, target), own: true };
+    }
     // A file that opens in a script host or a shell is started by it, which does what the file says, as it does for a shortcut to the host
     // itself: the program that Windows names is held to the same.
     const opens = await programOfFile(target);
-    return { program: opens, opaque: opens !== null && hidesWhatItRuns(opens, target) };
+    const opaque = opens !== null && hidesWhatItRuns(opens, target);
+    return { program: opens, opaque, own: false };
   }
 
   /** What `findApps` gives for a match: a shortcut is given the program that it starts. */
@@ -192,7 +198,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     if (kept !== undefined && options.now() < kept.until) return kept.lead;
     const entry = {
       // A read that failed for a cause that is not told (the drive did not answer) is one more read that told nothing.
-      lead: leadOfShortcut(app.target).catch((): Lead => ({ program: null, opaque: false })),
+      lead: leadOfShortcut(app.target).catch((): Lead => UNTOLD),
       until: Number.POSITIVE_INFINITY,
     };
     leads.set(app, entry);
@@ -203,8 +209,9 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
   }
 
   /**
-   * Whether an app of the list starts this program, told by what it starts and never by what it is called: a shortcut by where it leads (one that does not tell what it runs is left out), a built-in app by the
-   * program that its entry says shows its windows, and a packaged app, whose program is not read, by the programs that its name stands for (`aliases` are the ones whose apps show their windows as the program).
+   * Whether an app of the list starts this program, told by what it starts and never by what it is called: a shortcut by where it leads, a built-in app by the program that its entry says shows its windows, and a
+   * packaged app, whose program is not read, by the programs that its name stands for (`aliases` are the ones whose apps show their windows as the program). A shortcut that does not tell what it runs is left out, and
+   * one that leads to a document or a folder that the program opens, and, where Beekeeper knows what the app of the program is called, one that is not called so (a web app of a browser is not the browser).
    */
   async function starts(
     app: InstalledApp,
@@ -214,7 +221,12 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     switch (app.kind) {
       case 'shortcut': {
         const lead = await leadOfListed(app);
-        return lead.program === program && !lead.opaque;
+        return (
+          lead.program === program &&
+          lead.own &&
+          !lead.opaque &&
+          (aliases.length === 0 || scoreForProgram(program, app) > 0)
+        );
       }
       case 'builtin':
         return app.program === program;

@@ -64,42 +64,42 @@ function installed() {
   return { ports, spawned };
 }
 
+const SYSTEM32 = 'C:\\Windows\\System32';
+const POWERSHELL = `${SYSTEM32}\\WindowsPowerShell\\v1.0\\powershell.exe`;
+
+/** A PC whose Start menu has one shortcut, which leads to `target`; what is no program there opens in `opensWith`. */
+function withShortcut(name: string, target: string, opensWith: string) {
+  const spawned = vi.fn<SpawnDetachedFn>(() => Promise.resolve());
+  const link = `${MENU}\\${name}.lnk`;
+  const api = createAppsApi({
+    runner: fakeRunner(() => []).runner,
+    exec: fakeExec().exec,
+    spawnDetached: spawned,
+    fs: createMemoryFs([link, target, `${SYSTEM32}\\cmd.exe`, POWERSHELL]),
+    env: ENV,
+    paths: PATHS,
+    logger: silentLogger,
+    now: () => 0,
+    sleep: () => Promise.resolve(),
+    selfPid: 4242,
+    readShortcut: (path) => (path === link ? target : null),
+    programForFile: () => Promise.resolve(opensWith),
+  });
+  const ports: OpenPorts = {
+    findApps: (query, limit) => api.findApps(query, limit),
+    findAppsByProgram: (program, limit) => api.findAppsByProgram(program, limit),
+    launchApp: (app, signal, lastLook) => api.launchApp(app, signal, lastLook),
+    openFile: () => Promise.resolve({ ok: true, value: true }),
+    openUrl: () => Promise.resolve(true),
+  };
+  return { ports, spawned, link };
+}
+
 /** What was started, as the launcher was told: the file that was run, and what it was given. */
 const startedWith = (spawned: ReturnType<typeof installed>['spawned']) =>
   spawned.mock.calls.map(([file, args]) => ({ file, args }));
 
 describe('a shell that a workspace names, over the real list of apps', () => {
-  const SYSTEM32 = 'C:\\Windows\\System32';
-  const POWERSHELL = `${SYSTEM32}\\WindowsPowerShell\\v1.0\\powershell.exe`;
-
-  /** A PC whose Start menu has one shortcut, which leads to `target`. */
-  function withShortcut(name: string, target: string) {
-    const spawned = vi.fn<SpawnDetachedFn>(() => Promise.resolve());
-    const link = `${MENU}\\${name}.lnk`;
-    const api = createAppsApi({
-      runner: fakeRunner(() => []).runner,
-      exec: fakeExec().exec,
-      spawnDetached: spawned,
-      fs: createMemoryFs([link, target, `${SYSTEM32}\\cmd.exe`, POWERSHELL]),
-      env: ENV,
-      paths: PATHS,
-      logger: silentLogger,
-      now: () => 0,
-      sleep: () => Promise.resolve(),
-      selfPid: 4242,
-      readShortcut: (path) => (path === link ? target : null),
-      programForFile: () => Promise.resolve('powershell'),
-    });
-    const ports: OpenPorts = {
-      findApps: (query, limit) => api.findApps(query, limit),
-      findAppsByProgram: (program, limit) => api.findAppsByProgram(program, limit),
-      launchApp: (app, signal, lastLook) => api.launchApp(app, signal, lastLook),
-      openFile: () => Promise.resolve({ ok: true, value: true }),
-      openUrl: () => Promise.resolve(true),
-    };
-    return { ports, spawned };
-  }
-
   it.each([
     ['cmd', 'Deploy', 'C:\\scripts\\deploy.bat', `${SYSTEM32}\\cmd.exe`],
     ['cmd', 'VS Command Prompt', `${SYSTEM32}\\cmd.exe`, `${SYSTEM32}\\cmd.exe`],
@@ -108,7 +108,7 @@ describe('a shell that a workspace names, over the real list of apps', () => {
   ])(
     'opens the shell of Windows for "%s", and not the shortcut "%s" that runs what it was given in it',
     async (app, name, target, shell) => {
-      const pc = withShortcut(name, target);
+      const pc = withShortcut(name, target, 'powershell');
       const world = workspacesWorld({
         workspaces: [workspace('Writing', [{ kind: 'app', app }], 1)],
       });
@@ -117,6 +117,35 @@ describe('a shell that a workspace names, over the real list of apps', () => {
       expect(startedWith(pc.spawned)).toEqual([
         { file: PATHS.cmd, args: ['/d', '/s', '/c', `"start "" "${shell}""`] },
       ]);
+    },
+  );
+});
+
+describe('a document or a web app of the Start menu that runs in a program, over the real list of apps', () => {
+  it.each([
+    ['chrome', 'Gmail', CHROME],
+    ['winword', 'Quarterly Budget', 'C:\\Users\\me\\Documents\\budget.docx'],
+    ['winword', 'Word notes', 'C:\\Users\\me\\Documents\\notes.docx'],
+  ])(
+    'is not taken for "%s": "%s" is opened by its own name only, and a window of the program is kept by the name of the program',
+    async (program, name, target) => {
+      const pc = withShortcut(name, target, 'winword');
+      const world = workspacesWorld({
+        workspaces: [
+          workspace('Program', [{ kind: 'app', app: program }], 1),
+          workspace('Shortcut', [{ kind: 'app', app: name }], 2),
+        ],
+        windows: [listed('1', `${program}.exe`, snapRect(FULL.work, 'left'))],
+      });
+      const byProgram = await world.service.start(idOf(1), pc.ports, world.signal);
+      expect(byProgram).toMatchObject({ ok: true, items: [{ result: 'not-found' }] });
+      const made = await world.service.capture('Reading', pc.ports, world.signal);
+      expect(made).toMatchObject({ ok: true, workspace: { items: [{ app: program }] } });
+      expect(pc.spawned).not.toHaveBeenCalled();
+
+      const byName = await world.service.start(idOf(2), pc.ports, world.signal);
+      expect(byName).toMatchObject({ ok: true, items: [{ result: 'opened' }] });
+      expect(startedWith(pc.spawned)).toEqual([{ file: PATHS.explorer, args: [pc.link] }]);
     },
   );
 });

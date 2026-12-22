@@ -48,7 +48,8 @@ export interface OpenPorts {
   findApps(query: string, limit: number): Promise<readonly AppMatchRef[]>;
   /**
    * The installed apps that start a program, told by what each starts and not by what it is called, the one whose name also fits best first: the name of the program that a window has ("winword") is no name of an app
-   * ("Word"), and `findApps` does not find an app by it. A shortcut that does not tell what it runs (a batch file, a shell with arguments of its own) is not among them.
+   * ("Word"), and `findApps` does not find an app by it. A shortcut that does not tell what it runs (a batch file, a shell with arguments of its own), one that opens a document or a folder, and, for a program whose
+   * app Beekeeper knows by name, one that is not called so (a web app of a browser) are not among them.
    */
   findAppsByProgram(program: string, limit: number): Promise<readonly AppMatchRef[]>;
   /** Starts an app that `findApps` gave. `lastLook` is asked right before it is started and throws to say no. */
