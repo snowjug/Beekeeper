@@ -150,6 +150,7 @@ import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyWindowProbe } from './system/windowProbe';
+import { trackScreenUse } from './screenIndicator';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
 import { UpdateController } from './updater';
@@ -710,6 +711,9 @@ export function bootstrap(mainDir: string): AppContext {
       openSettings: () => openers.openSettings(),
       setStartWithWindows: (enabled) => settings.update({ general: { startWithWindows: enabled } }),
       endFocus: () => endFocus(),
+      stopScreen: () => {
+        stop.trigger('ui');
+      },
       checkForUpdates: () => {
         void updates.check(true).then((state) => {
           const message = updateNotification(state);
@@ -1154,6 +1158,8 @@ export function bootstrap(mainDir: string): AppContext {
     pickFolder: createFolderPicker(() => windows.get('settings')),
     notSaved: NOT_SAVED,
   });
+  // The tray shows that a task is working the screen (GU-02), beside what the card of the task says, and has an item that stops it.
+  queen.manager.onChange(trackScreenUse((inUse) => tray.setScreenInUse(inUse)));
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));
