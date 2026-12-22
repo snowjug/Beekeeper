@@ -103,11 +103,18 @@ export function ClipboardGroup() {
     setClearFailed(!result.diskCleared);
     change((current) => ({ ...current, count: 0, diskProblem: !result.diskCleared }));
     if (unread) void retry();
-    showToast({
-      title:
-        result.cleared === 0 ? 'Nothing to clear' : `Cleared ${pluralize(result.cleared, 'item')}`,
-      tone: 'success',
-    });
+    // Files that are still there are not said to be done with: the title of the bar's card for the same, as a warning.
+    showToast(
+      result.diskCleared
+        ? {
+            title:
+              result.cleared === 0
+                ? 'Nothing to clear'
+                : `Cleared ${pluralize(result.cleared, 'item')}`,
+            tone: 'success',
+          }
+        : { title: 'Cleared, but a file is still there', tone: 'warning', durationMs: 8000 },
+    );
   };
 
   const count = status?.count ?? 0;
@@ -166,7 +173,7 @@ export function ClipboardGroup() {
           description={holdingWords(status, tools.clipboardHistory, unread)}
           below={
             problem ? (
-              <InlineNotice tone="warning">
+              <InlineNotice tone="warning" live>
                 Beekeeper could not remove everything that it kept. Press “Clear now” to try again.
               </InlineNotice>
             ) : undefined

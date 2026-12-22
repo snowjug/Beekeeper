@@ -378,6 +378,11 @@ describe('Settings > Tools > Clipboard history', () => {
     await user.click(screen.getByRole('button', { name: 'Clear now' }));
     await user.click(screen.getByRole('button', { name: 'Yes, forget all' }));
     expect(await screen.findByText(/could not remove everything that it kept/)).toBeInTheDocument();
+    // The files are still there, so it is not said to be done: a warning, and the notice is told to a screen reader.
+    expect(toastTitles()).toEqual(['Cleared, but a file is still there']);
+    expect(
+      screen.getByText(/could not remove everything that it kept/).closest('[role="status"]'),
+    ).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Clear now' })).toBeEnabled();
     // Once main can be asked again, what it says of the disk is the word that counts: the files are gone by now.
     broken = false;
