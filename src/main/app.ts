@@ -1185,7 +1185,7 @@ export function bootstrap(mainDir: string): AppContext {
     if (on) doctor.service.privateBegan();
   });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
-  registerDoctorHandlers({
+  const doctorPage = registerDoctorHandlers({
     router,
     enabled: () => settings.get().doctor.enabled,
     allowed: () => settings.get().guardian.diagnosticsAccess !== 'deny',
@@ -1194,6 +1194,10 @@ export function bootstrap(mainDir: string): AppContext {
     history: doctorHistory,
     trends: doctorTrends,
     logger,
+  });
+  // What a check of the Doctor page finds after a private session began is shown to no page that asks later.
+  privateSession.onChange((on) => {
+    if (on) doctorPage.letGo();
   });
   // The notices of the doctor (DO-17), off until "Tell me when something needs attention" is on: the figures are looked at once a minute, with no helper and no program named, and only the
   // times of the notices are kept, sealed. Nothing is looked at in a private session, while Guardian says Never for what runs on this PC, or while the session is locked.
@@ -1833,6 +1837,14 @@ export function bootstrap(mainDir: string): AppContext {
     // Turned off, the history is removed; turned on, it begins with nothing.
     if (trendsWere !== trendsAre) void doctorTrends.forget();
     else if (previous.doctor.historyDays !== next.doctor.historyDays) void doctorTrends.expire();
+    // A switch that deletes turned: what a check of the Doctor page holds of it is shown to no page that asks later (c-cor 192159 F1).
+    if (
+      previous.doctor.enabled !== next.doctor.enabled ||
+      previous.doctor.remember !== next.doctor.remember ||
+      trendsWere !== trendsAre
+    ) {
+      doctorPage.letGo();
+    }
     if (
       doctorSwitches(previous.doctor).notify !== doctorSwitches(next.doctor).notify ||
       trendsWere !== trendsAre ||

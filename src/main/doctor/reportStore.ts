@@ -49,7 +49,7 @@ export interface ReportStoreDeps {
    * The same folder as Windows has it now, or null when it cannot be told: Electron asks Windows once and keeps the answer while it runs, so a folder moved since (to OneDrive, to
    * another drive) is learnt from here, at each check of the doctor. A report goes to the folder that the question about it named.
    */
-  current?: () => Promise<string | null>;
+  current?: (signal?: AbortSignal) => Promise<string | null>;
   files?: ReportFiles;
   /** What kind of drive a root is, so that a mapped network drive is said to be one (c-win 085514 F2). */
   drives?: DrivePort;
@@ -90,9 +90,9 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   void learnDrive();
   // Numbered, so that a look that answers late does not put back a folder that a later one saw moved.
   let looks = 0;
-  const look = async (): Promise<void> => {
+  const look = async (signal?: AbortSignal): Promise<void> => {
     const number = (looks += 1);
-    const now = deps.current === undefined ? null : await deps.current().catch(() => null);
+    const now = deps.current === undefined ? null : await deps.current(signal).catch(() => null);
     // The drive of a folder that moved is known before the folder is taken, so that no question names a folder whose drive is not known.
     await learnDrive(now ?? undefined);
     if (now !== null && number === looks) moved = now;

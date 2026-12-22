@@ -8,6 +8,10 @@ export const DOCTOR_INVOKE = {
   'doctor:live': ['settings'],
   /** One check of this PC, asked for with a click: the findings and the figures in words. Nothing is offered or changed. */
   'doctor:check': ['settings'],
+  /** Whether such a check is under way: it goes on when its page is left or its window closed. */
+  'doctor:checkUnderWay': ['settings'],
+  /** Waits for the check that is under way and gives what it found; null when there is none, or when what it holds was let go meanwhile. */
+  'doctor:pendingCheck': ['settings'],
   /** What the doctor remembers of its checks: the kinds of problem and on how many days. */
   'doctor:memory': ['settings'],
   /** Forgets all of it. */

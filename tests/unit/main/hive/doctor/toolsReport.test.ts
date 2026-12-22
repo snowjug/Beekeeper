@@ -291,6 +291,38 @@ describe('a report of what the doctor found', () => {
     expect(written).toEqual([FOLDER]);
   });
 
+  // c-sec 215840 F1: the permission to look can go while the check still waits for where Documents is; what was read is then told to no one.
+  it.each<[string, (w: ReturnType<typeof world>) => void]>([
+    ['the permission to look is taken away', (w) => w.s.service.revoke()],
+    [
+      'the doctor is switched off and on again',
+      (w) => {
+        w.s.state.enabled = false;
+        w.s.service.disable();
+        w.s.state.enabled = true;
+      },
+    ],
+  ])('tells no model what a check read when %s while Documents is looked up', async (_, revoke) => {
+    const late: { w?: ReturnType<typeof world> } = {};
+    late.w = world([asks('check_pc', {}), says('Done.')], {
+      store: {
+        folder: () => FOLDER,
+        look: () =>
+          new Promise((resolve) =>
+            setImmediate(() => {
+              if (late.w !== undefined) revoke(late.w);
+              resolve();
+            }),
+          ),
+        save: (name) => Promise.resolve(`${FOLDER}\\${name}`),
+      },
+    });
+    await late.w.say(REQUEST);
+    expect(late.w.requests).toHaveLength(2);
+    expect(last(late.w)).not.toContain('mem.used');
+    expect(last(late.w)).toContain('The check was stopped');
+  });
+
   // c-win 204845 F1, through the doctor as the app puts it together: the check asks Windows where Documents is, and the question is about that folder.
   it('asks Windows where Documents is with the check, and says when that is on a network drive', async () => {
     const exec = fakeExec(({ args }) => {
@@ -329,6 +361,9 @@ describe('a report of what the doctor found', () => {
     const question = w.approvals.asked.at(-1)?.prompt;
     expect(question?.title).toBe('Save a diagnostic report in your Documents folder');
     expect(question?.detail).toContain('is on a network drive');
+    // The look ends with the step's stop (c-cor 215416 F2).
+    const asked = exec.calls.find((call) => call.args.join(' ').includes('doctor-documents.ps1'));
+    expect(asked?.options?.signal).toBeDefined();
   });
 
   it('is the Queen’s alone, and there is no such tool without a folder to save to', () => {
