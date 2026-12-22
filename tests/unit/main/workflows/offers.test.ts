@@ -43,10 +43,11 @@ function world(
     enabled: over.enabled ?? true,
     isPrivate: false,
     name: over.name === undefined ? 'Morning' : over.name,
+    zone: 'UTC',
   };
   const offers = new WorkflowOffers({
     now: () => clock.now,
-    timeZone: () => 'UTC',
+    timeZone: () => mode.zone,
     setTimer: (run, ms) => {
       ids += 1;
       timers.set(ids, { at: clock.now + ms, run });
@@ -221,6 +222,17 @@ describe('a due time of a workflow', () => {
     w.offers.set([EIGHT]);
     w.pass(w.at(9));
     expect(w.notices).toEqual([]);
+  });
+
+  it('offers at the time of the new zone once the zone of the PC changes (c-cor 142657 F3)', () => {
+    const w = world();
+    w.offers.set([EIGHT]);
+    // Eight in the Azores is nine in UTC in December.
+    w.mode.zone = 'Atlantic/Azores';
+    w.pass(w.at(8, 30));
+    expect(w.notices).toEqual([]);
+    w.pass(w.at(9));
+    expect(w.notices).toHaveLength(1);
   });
 
   it('is worked out again after the PC woke, and offered when it is within the grace', () => {

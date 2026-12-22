@@ -12,7 +12,12 @@ import type { Logger } from '@shared/logger';
 import type { StopContext, StopSource } from '../guardian/stop';
 import type { Notice } from '../notifier';
 import type { ClearTimer, SetTimer } from '../services/timers';
-import { SCHEDULER_GRACE_MS, WorkflowScheduler, type ScheduleDue } from './scheduler';
+import {
+  SCHEDULER_GRACE_MS,
+  SCHEDULER_LOOK_MS,
+  WorkflowScheduler,
+  type ScheduleDue,
+} from './scheduler';
 
 /** How long after its time a notice may still be clicked to open the window. */
 export const OFFER_CLICK_MS = 60 * 60 * 1000;
@@ -88,6 +93,7 @@ export class WorkflowOffers {
       epoch: () => 0,
       offer: (due) => this.offer(due),
       logger: deps.logger,
+      maxWaitMs: SCHEDULER_LOOK_MS,
     });
   }
 
