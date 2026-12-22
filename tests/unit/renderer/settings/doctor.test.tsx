@@ -279,6 +279,25 @@ describe('PC doctor page', () => {
     h.stop();
   });
 
+  it('keeps a history only when it is turned on, with one key, and says for how long and that turning it off deletes it', async () => {
+    const off = await mount();
+    const name = 'Keep a history of how busy this PC is';
+    expect(screen.queryByRole('switch', { name })).toBeNull();
+    off.h.stop();
+    off.unmount();
+
+    const { h } = await mount((view) => {
+      view.doctor.enabled = true;
+      view.doctor.historyDays = 3;
+    });
+    const history = screen.getByRole('switch', { name });
+    expect(history).not.toBeChecked();
+    expect(screen.getByText(/for 3 days\. .*deletes the history/)).toBeInTheDocument();
+    await userEvent.setup().click(history);
+    expect(h.inputsOf('settings:update').map(asPatch)).toEqual([{ doctor: { history: true } }]);
+    h.stop();
+  });
+
   describe('what the doctor remembers', () => {
     const on = (view: View) => {
       view.doctor.enabled = true;

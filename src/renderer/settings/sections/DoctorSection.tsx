@@ -134,6 +134,14 @@ export function DoctorSection() {
             onChange={(on) => updateDoctor({ monitor: on, notify: on })}
           />
         ) : null}
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Keep a history of how busy this PC is"
+            description={`While Beekeeper runs, it looks once a minute at how busy the processor is, how much memory is in use and how much room the drive of Windows has (no program and no file), and keeps only those numbers, ten minutes at a time, on this PC and sealed for your Windows account, for ${doctor.historyDays.toString()} days. A check of your PC then says what kept happening, such as memory that was often almost full, and that goes with the rest of what a check found to the model that plans the task, a model in the cloud too. Turning this or the doctor off deletes the history. Nothing is looked at while the screen is locked, in a private session or while what runs on this PC is set to Never.`}
+            checked={doctor.history}
+            onChange={(on) => setDoctor('history', on)}
+          />
+        ) : null}
       </SettingsGroup>
 
       {doctor.enabled ? <HealthGroup /> : null}

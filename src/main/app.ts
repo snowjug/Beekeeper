@@ -89,6 +89,7 @@ import { createHistoryStore } from './doctor/historyStore';
 import { createLiveSampler } from './doctor/live';
 import { createDoctorMonitor } from './doctor/monitor';
 import { createNoticeStore } from './doctor/noticeStore';
+import { createTrendStore } from './doctor/trendStore';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
@@ -977,6 +978,19 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   privateSession.onChange(() => doctorHistory.modeChanged());
+  // How busy this PC is over time (DO-11), off until "Keep a history of how busy this PC is" is on: ten-minute numbers only, sealed, and nothing of a private session. While it
+  // is off, what was kept is removed, also what a run that ended early could not remove.
+  const doctorTrends = createTrendStore({
+    dir: join(paths.userData, 'doctor-trends'),
+    secret: safeStorage,
+    enabled: () => doctorSwitches(settings.get().doctor).history,
+    isPrivate: () => privateSession.isOn(),
+    days: () => settings.get().doctor.historyDays,
+    now: Date.now,
+    logger,
+  });
+  privateSession.onChange(() => doctorTrends.modeChanged());
+  if (!doctorSwitches(settings.get().doctor).history) void doctorTrends.forget();
   // The PC doctor: off until the user turns it on in Settings > Doctor. It reads the PC with helper scripts and offers fixes, which the Queen's tools put to the user through
   // the gate. Esc and the switch end what it is doing, and it never touches Windows, its security, the shell's own process or Beekeeper (what the commands already keep).
   const doctor = createDoctor({
@@ -991,6 +1005,7 @@ export function bootstrap(mainDir: string): AppContext {
     privateNow: () => privateSession.isOn(),
     mayChange: () => !isGuideOnly(settings.get().guardian),
     history: doctorHistory,
+    trends: doctorTrends,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
@@ -1015,6 +1030,7 @@ export function bootstrap(mainDir: string): AppContext {
   privateSession.onChange(() => doctorNotices.modeChanged());
   const doctorMonitor = createDoctorMonitor({
     on: () => doctorSwitches(settings.get().doctor).notify,
+    history: { on: () => doctorSwitches(settings.get().doctor).history, store: doctorTrends },
     allowed: () => !privateSession.isOn() && settings.get().guardian.diagnosticsAccess !== 'deny',
     locked: () => powerMonitor.getSystemIdleState(60) === 'locked',
     store: doctorNotices,
@@ -1023,6 +1039,11 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   privateSession.onChange(() => doctorMonitor.refresh());
+  // A look that spans a lock or a sleep is not one stretch with what was seen before: it begins again.
+  powerMonitor.on('lock-screen', () => doctorMonitor.refresh());
+  powerMonitor.on('unlock-screen', () => doctorMonitor.refresh());
+  powerMonitor.on('suspend', () => doctorMonitor.refresh());
+  powerMonitor.on('resume', () => doctorMonitor.refresh());
   doctorMonitor.refresh();
   // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
   // port, an address of the public internet only), follows no redirect, sends no cookie and reads text only; each page is asked about with the whole address in the question. A stop ends a read that is
@@ -1486,12 +1507,18 @@ export function bootstrap(mainDir: string): AppContext {
     // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
     if (previous.doctor.internetChecks && !next.doctor.internetChecks)
       doctor.service.stopInternet();
-    // The notices of the doctor turned, or the permission for what runs on this PC did: what is under way is worthless, and it begins again or stops.
+    // The notices or the history of the doctor turned, or the permission for what runs on this PC did: what is under way is worthless, and it begins again or stops.
+    const trendsWere = doctorSwitches(previous.doctor).history;
+    const trendsAre = doctorSwitches(next.doctor).history;
+    // Turned off, the history is removed; turned on, it begins with nothing.
+    if (trendsWere !== trendsAre) void doctorTrends.forget();
     if (
       doctorSwitches(previous.doctor).notify !== doctorSwitches(next.doctor).notify ||
+      trendsWere !== trendsAre ||
       previous.guardian.diagnosticsAccess !== next.guardian.diagnosticsAccess
     ) {
       doctorNotices.modeChanged();
+      doctorTrends.modeChanged();
       doctorMonitor.refresh();
     }
     if (next.general.startWithWindows !== previous.general.startWithWindows) {

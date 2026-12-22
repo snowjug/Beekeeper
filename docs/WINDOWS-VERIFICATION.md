@@ -2333,6 +2333,16 @@ Set-up: Settings > Doctor on and **Tell me when something needs attention** on; 
 4. Open `%APPDATA%\Beekeeper\doctor-notices`: a `memory.bin` and a `memory.key`, neither readable as text. Turn the switch off: nothing is looked at again (Process Monitor shows no new process for it either way,
    the figures come from Beekeeper itself), and after turning it on again a notice may come at once after the three looks, as the times were forgotten.
 
+### DO-11: What kept happening over time
+
+`npm run verify:windows` makes a ten-minute record of the real figures, writes it to a folder of its own, reads it back and removes the folder. The rest needs hours and Electron:
+
+Set-up: Settings > Doctor on and **Keep a history of how busy this PC is** on.
+
+1. After 20 minutes `%APPDATA%\Beekeeper\doctor-trends` holds a `memory.bin` and a `memory.key`, neither readable as text. Lock the PC or put it to sleep for a while: nothing is noted for that time.
+2. With one program holding most of the memory for six hours or more, ask `my pc is slow`: the answer also says that memory was often almost full in the hours that Beekeeper watched.
+3. Turn the switch off: the folder `doctor-trends` is gone at once. Turn it on again: it begins with nothing. In a private session nothing is added.
+
 ## HiveGuardian
 
 ### GU-01: Explicit microphone and screen capture permissions
