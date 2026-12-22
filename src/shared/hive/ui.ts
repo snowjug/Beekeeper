@@ -93,6 +93,11 @@ export interface UiControl {
    */
   fullName?: string;
   /**
+   * The whole of the name as it was read, where what is told of it has something hidden in it (GU-07): two controls whose names are told alike are told apart by it. It is for comparing,
+   * and is never shown. Left out when nothing was hidden.
+   */
+  identity?: string;
+  /**
    * The helper itself cut the name short: what is left of it cannot tell this control from another, and no control is
    * found again by it. Left out when it did not.
    */
@@ -116,6 +121,8 @@ export interface UiText {
   /** The name of the control that holds them. */
   control: string;
   text: string;
+  /** The words as they were read, where `text` has something hidden in it: for comparing, never shown (see `UiControl.identity`). */
+  identity?: string;
   /** Where the control is that holds them, in the pixels of the screen: what tells whether another window lies over it. */
   rect: UiRect;
   /**

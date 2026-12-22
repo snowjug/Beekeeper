@@ -150,6 +150,10 @@ export function hasTwin(control: UiControl, read: readonly UiControl[]): boolean
   return read.filter((other) => other.kind === control.kind && sameName(other, control)).length > 1;
 }
 
+/** What a control is compared by: the whole of its name, as far as it was kept, also where something in it is hidden from what is told. */
+const comparedName = (control: UiControl): string =>
+  plain(control.identity ?? control.fullName ?? control.name);
+
 /**
  * Whether two controls are called the same: by the whole of the name, as far as it was kept (what is shown of a long name is
  * cut short, and two names that differ past the end of it are two names), and never by a name that the helper cut short
@@ -157,7 +161,7 @@ export function hasTwin(control: UiControl, read: readonly UiControl[]): boolean
  */
 function sameName(left: UiControl, right: UiControl): boolean {
   if (left.nameCut === true || right.nameCut === true) return false;
-  return plain(left.fullName ?? left.name) === plain(right.fullName ?? right.name);
+  return comparedName(left) === comparedName(right);
 }
 
 /**
@@ -553,7 +557,7 @@ function pairUp(
   // end of it are two names. A name that the helper cut short is a key of its own: it is the same as another of its kind only
   // up to where it was cut, which is not told apart from a name that is whole.
   const keyOf = (control: UiControl): string =>
-    `${control.kind}\u0000${control.nameCut === true ? 'cut' : 'whole'}\u0000${plain(control.fullName ?? control.name)}`;
+    `${control.kind}\u0000${control.nameCut === true ? 'cut' : 'whole'}\u0000${comparedName(control)}`;
   const groupsBefore = new Map<string, number[]>();
   const groupsAfter = new Map<string, number[]>();
   before.forEach((control, at) => {
@@ -644,6 +648,9 @@ function pairUp(
   return { pairs, gone, added, undecided };
 }
 
+/** What the words of a box are compared by: as they were read, also where something in them is hidden from what is told. */
+const comparedWords = (block: UiText): string => asRead(block.identity ?? block.text);
+
 /**
  * Which block of words of the later read is the one of the earlier read, for blocks of one control name. A program lists boxes that
  * are called the same (or not at all) in any order, so nothing is paired by where it comes in the list: the blocks that are as
@@ -662,7 +669,7 @@ function pairWords(
   ];
   const apart = (was: number, now: number): number => gap(...place(was, now));
   const asWas = (was: number, now: number): boolean =>
-    sameWords(asRead((earlier[was] as UiText).text), asRead((later[now] as UiText).text)) &&
+    sameWords(comparedWords(earlier[was] as UiText), comparedWords(later[now] as UiText)) &&
     !moved(...place(was, now));
   const unchanged = pairNear([...earlier.keys()], [...later.keys()], (was, now) =>
     asWas(was, now) ? apart(was, now) : null,
@@ -670,7 +677,7 @@ function pairWords(
   // Blocks that slid by one distance, with their words, are as they were as well (the window was scrolled): the pairing by
   // where they lie that follows would pair each with the one that lies where it lay.
   const slid = pairSlid(unchanged.earlierLeft, unchanged.laterLeft, (was, now) => {
-    if (!sameWords(asRead((earlier[was] as UiText).text), asRead((later[now] as UiText).text))) {
+    if (!sameWords(comparedWords(earlier[was] as UiText), comparedWords(later[now] as UiText))) {
       return null;
     }
     const [from, to] = place(was, now);
@@ -792,9 +799,11 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
         `${labelOf(earlier)} is called ${later.name === '' ? '(no name)' : quote(later.name)} now.`,
       );
     } else if (named === 'past what is shown') {
-      strong.push(
-        `${labelOf(earlier)} is called something else now: its name differs past the end of what is shown.`,
-      );
+      const where =
+        earlier.identity === undefined && later.identity === undefined
+          ? 'past the end of what is shown'
+          : 'in what is hidden from you';
+      strong.push(`${labelOf(earlier)} is called something else now: its name differs ${where}.`);
     } else if (named === 'unknown') {
       namesUnknown = true;
     }
@@ -843,7 +852,7 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
     for (const [at, next] of blocks.pairs) {
       const earlier = was[at] as UiText;
       const later = now[next] as UiText;
-      if (!sameWords(asRead(earlier.text), asRead(later.text))) {
+      if (!sameWords(comparedWords(earlier), comparedWords(later))) {
         edited.push({ place: inside(earlier.rect, frameBefore), words: readable(later.text) });
       }
     }
