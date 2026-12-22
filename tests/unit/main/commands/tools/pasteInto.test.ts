@@ -34,12 +34,15 @@ const PREPARED: PreparedTransfer = {
   session: 0,
 };
 
-function world(options: { off?: boolean } = {}) {
+function world(options: { off?: boolean; duringPrepare?: () => void } = {}) {
   const ran: PreparedTransfer[] = [];
   const transfer: ClipboardTransfer = {
     unavailable: () => (options.off === true ? 'off' : null),
     noteForeground: () => undefined,
-    prepare: () => Promise.resolve({ ok: true, prepared: PREPARED }),
+    prepare: () => {
+      options.duringPrepare?.();
+      return Promise.resolve({ ok: true, prepared: PREPARED });
+    },
     run: (prepared) => {
       ran.push(prepared);
       return Promise.resolve({ ok: true, app: 'notepad', chars: 18, source: prepared.source });
@@ -58,10 +61,13 @@ function world(options: { off?: boolean } = {}) {
       transfer,
     },
   });
-  const run = (text: string) => {
+  const run = (text: string, signal?: AbortSignal) => {
     const match = matchOf(pasteIntoCommand, text, parseContext());
     if (match === null) throw new Error(`not understood: ${text}`);
-    return pasteIntoCommand.run(match.slots, runContext({ services }));
+    return pasteIntoCommand.run(
+      match.slots,
+      runContext({ services, ...(signal === undefined ? {} : { signal }) }),
+    );
   };
   const asked = (): ConfirmRequest[] =>
     (services.confirm.request as unknown as { mock: { calls: ConfirmRequest[][] } }).mock.calls.map(
@@ -157,6 +163,14 @@ describe('what the command answers', () => {
     const w = world({ off: true });
     const result = await w.run('paste what I copied into Notepad');
     expect(result.cards[0]).toMatchObject({ title: 'Pasting into other apps is off' });
+    expect(w.asked()).toEqual([]);
+  });
+
+  // A question that is asked after the stop is never shown, and keeps the words until it expires.
+  it('asks nothing of a request that was stopped while the window was looked for (c-adv 184342 F3)', async () => {
+    const stop = new AbortController();
+    const w = world({ duringPrepare: () => stop.abort() });
+    await w.run('paste what I copied into Notepad', stop.signal);
     expect(w.asked()).toEqual([]);
   });
 });

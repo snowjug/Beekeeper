@@ -6,6 +6,7 @@ import type { AppRef } from '@shared/hive/tools/clipboard/capture';
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import {
   createClipboardTransfer,
+  type ClipboardTransfer,
   type PasteOutcome,
   type PasteVerdict,
   type PreparedTransfer,
@@ -56,6 +57,8 @@ function pc(items: string[] = []) {
     /** Who the copy that Ctrl+C brings is from, when it is not the window in front. */
     copiedBy: null as AppRef | null,
     beforeCopy: () => undefined as void,
+    /** What happens while the engine waits for the copy. */
+    duringWait: () => undefined as void,
     copies: 0,
     held: 0,
     now: 0,
@@ -126,7 +129,10 @@ function pc(items: string[] = []) {
       world.held += 1;
       return () => void (world.held -= 1);
     },
-    sleep: () => Promise.resolve(),
+    sleep: () => {
+      world.duringWait();
+      return Promise.resolve();
+    },
     now: () => world.now,
     programsOfName: (name) => (name === 'word' ? ['winword'] : []),
     // A rule of the user's for a title, asked about the window as it stands.
@@ -448,5 +454,72 @@ describe('pasting what is selected in one app into another (TO-18)', () => {
       reason: 'no-source',
     });
     expect([late.world.copies, off.world.copies]).toEqual([0, 0]);
+  });
+
+  describe('a private session that ends while the copy is made (c-sec 173752 F1, c-adv 184342 F1, c-cor 173828 F2)', () => {
+    /** A private session that was on ends: the app tells the engine, and the switch is off. */
+    const end = (world: { private: boolean }, transfer: ClipboardTransfer): void => {
+      world.private = false;
+      transfer.endPrivateSession();
+    };
+    const wordless = (notes: readonly TransferNote[]): boolean =>
+      notes.length > 0 && notes.every((note) => note.private === true);
+
+    it('presses no Ctrl+C once it has ended, and writes no words of the request', async () => {
+      const { world, transfer } = pc();
+      world.windows = [WORD, NOTEPAD];
+      world.private = true;
+      world.beforeCopy = () => end(world, transfer);
+      expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+        ok: false,
+        reason: 'session-ended',
+      });
+      expect(world.copies).toBe(0);
+      expect(wordless(world.notes)).toBe(true);
+    });
+
+    it('takes no preview of a copy that arrives after it has ended, and writes no words of it', async () => {
+      const { world, transfer } = pc();
+      world.windows = [WORD, NOTEPAD];
+      world.private = true;
+      world.duringWait = () => end(world, transfer);
+      expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+        ok: false,
+        reason: 'session-ended',
+      });
+      expect(world.copies).toBe(1);
+      expect(wordless(world.notes)).toBe(true);
+    });
+
+    it('holds a request that a session began in the middle of to that session, and drops one that a whole session passed', async () => {
+      const during = pc();
+      during.world.windows = [WORD, NOTEPAD];
+      during.world.beforeCopy = () => void (during.world.private = true);
+      const ready = await during.transfer.prepare('notepad', selection('word'), signal);
+      expect(ready).toMatchObject({ ok: true, prepared: { private: true } });
+      if (!ready.ok) return;
+      end(during.world, during.transfer);
+      expect(await during.transfer.run(ready.prepared, signal)).toMatchObject({
+        reason: 'session-ended',
+      });
+      const passed = pc();
+      passed.world.windows = [WORD, NOTEPAD];
+      passed.world.duringWait = () => end(passed.world, passed.transfer);
+      expect(await passed.transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+        reason: 'session-ended',
+      });
+      expect([during.world.keys, passed.world.keys]).toEqual([0, 0]);
+    });
+  });
+
+  it('makes no question of a copy that was stopped while it was waited for (c-adv 184342 F3)', async () => {
+    const { world, transfer } = pc();
+    world.windows = [WORD, NOTEPAD];
+    const stop = new AbortController();
+    world.duringWait = () => stop.abort();
+    expect(await transfer.prepare('notepad', selection('word'), stop.signal)).toEqual({
+      ok: false,
+      reason: 'stopped',
+    });
   });
 });

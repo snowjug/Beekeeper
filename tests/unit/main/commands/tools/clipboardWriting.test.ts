@@ -44,7 +44,7 @@ const MODEL: ProviderInfo = {
   price: null,
 };
 
-function world(options: { local?: boolean } = {}) {
+function world(options: { local?: boolean; duringPrepare?: () => void } = {}) {
   const model = options.local === false ? { ...MODEL, label: 'Azure', local: false } : MODEL;
   const ran: PreparedWriting[] = [];
   const written: Written = {
@@ -57,8 +57,9 @@ function world(options: { local?: boolean } = {}) {
   };
   const writing: ClipboardWriting = {
     unavailable: () => null,
-    prepare: (task, source) =>
-      Promise.resolve({
+    prepare: (task, source) => {
+      options.duringPrepare?.();
+      return Promise.resolve({
         ok: true,
         prepared: {
           task,
@@ -69,7 +70,8 @@ function world(options: { local?: boolean } = {}) {
           private: false,
           session: 0,
         },
-      }),
+      });
+    },
     run: (prepared) => {
       ran.push(prepared);
       return Promise.resolve(written);
@@ -88,10 +90,13 @@ function world(options: { local?: boolean } = {}) {
       writing,
     },
   });
-  const run = (text: string) => {
+  const run = (text: string, signal?: AbortSignal) => {
     const match = matchOf(clipboardWritingCommand, text, parseContext());
     if (match === null) throw new Error(`not understood: ${text}`);
-    return clipboardWritingCommand.run(match.slots, runContext({ services }));
+    return clipboardWritingCommand.run(
+      match.slots,
+      runContext({ services, ...(signal === undefined ? {} : { signal }) }),
+    );
   };
   const asked = (): ConfirmRequest[] =>
     (services.confirm.request as unknown as { mock: { calls: ConfirmRequest[][] } }).mock.calls.map(
@@ -263,6 +268,14 @@ describe('what the command answers', () => {
     expect(card.sensitive).toBeUndefined();
     expect(card.footnote).toBe('By Ollama llama3, on this PC. Your clipboard is unchanged.');
     expect(result.speech).toBe('Here is the translation.');
+    expect(w.asked()).toEqual([]);
+  });
+
+  // A question that is asked after the stop is never shown, and keeps the words until it expires.
+  it('asks nothing of a request that was stopped while the copy was read (c-adv 184342 F3)', async () => {
+    const stop = new AbortController();
+    const w = world({ local: false, duringPrepare: () => stop.abort() });
+    await w.run('proofread my clipboard', stop.signal);
     expect(w.asked()).toEqual([]);
   });
 
