@@ -170,15 +170,16 @@ export class SettingsController {
    * (the memory, Guardian, privacy): that change holds until Beekeeper is started again, so a refusal is not a rollback. The window
    * shows what the main process has (it is asked). The words of the refusal are kept by the setting (`saveFailures`) for the page to say
    * next to the switch whenever it is open, said once in a toast when the page that made the change is no longer the open one, and
-   * given back.
+   * given back. A change that the window already shows is not sent (there is nothing to change), unless `again` says to send it: after a refusal the main process has the change in memory and
+   * the window shows it, and only another request makes it write what it holds (the page asks again for the change whose words it still says).
    */
-  save(patch: SettingsPatch): Promise<SaveResult> {
-    return this.track(this.saving(patch));
+  save(patch: SettingsPatch, options: { again?: boolean } = {}): Promise<SaveResult> {
+    return this.track(this.saving(patch, options.again === true));
   }
 
-  private async saving(patch: SettingsPatch): Promise<SaveResult> {
+  private async saving(patch: SettingsPatch, again: boolean): Promise<SaveResult> {
     const current = this.store.getState().view;
-    if (current === null || isNoopPatch(current, patch)) return { saved: true };
+    if (current === null || (!again && isNoopPatch(current, patch))) return { saved: true };
 
     const page = this.store.getState().section;
     const id = this.begin(patch);

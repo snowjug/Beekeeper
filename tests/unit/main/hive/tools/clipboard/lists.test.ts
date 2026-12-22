@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LIST_LIFETIME_MS, MAX_LISTED } from '@main/hive/tools/clipboard/history';
 import { chrome, historyWorld, notepad, type HistoryWorld } from './support';
 
@@ -91,7 +91,7 @@ describe('the items are named by their number in the list that was shown last, a
   it('keeps the numbers when an item of the list is removed: the others do not move up', async () => {
     const world = await holding();
     world.history.list();
-    expect(world.history.remove({ number: 1 }).ok).toBe(true);
+    expect((await world.history.remove({ number: 1 })).ok).toBe(true);
     expect(world.history.pin({ number: 1 }, true)).toEqual({ ok: false, reason: 'not-found' });
     const second = world.history.pin({ number: 2 }, true);
     expect(second.ok && second.value.preview).toBe('beta');
@@ -170,6 +170,119 @@ describe('recopy: putting an item on the clipboard again', () => {
     });
     expect(world.clipboard.writes).toEqual([]);
   });
+
+  describe('while the clipboard is being written', () => {
+    /** The history after a copy of "alpha" (number 3 of the list) that is under way: the clipboard waits until the test lets it go. */
+    async function underWay(options: Parameters<typeof historyWorld>[0] = {}) {
+      const world = await holding(options);
+      world.history.list();
+      let release: () => void = () => undefined;
+      world.clipboard.writeGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      const copying = world.history.recopy({ number: 3 }, world.signal);
+      await vi.waitFor(() => expect(world.clipboard.writes).toEqual(['alpha']));
+      return { world, copying, release };
+    }
+
+    it.each([
+      [
+        'the history is cleared',
+        (world: HistoryWorld) => world.history.clear().then(() => undefined),
+      ],
+      [
+        'the history is switched off and on again',
+        (world: HistoryWorld) => {
+          world.policy.enabled = false;
+          world.history.refresh();
+          world.policy.enabled = true;
+          world.history.refresh();
+          return Promise.resolve();
+        },
+      ],
+    ])(
+      'does not put the item back in the history, or on the disk, when %s',
+      async (_what, change) => {
+        const { world, copying, release } = await underWay({
+          storage: true,
+          policy: { keepOnDisk: true },
+        });
+        await change(world);
+        const written = world.storage?.saved.length;
+        release();
+        // The clipboard has the text that was asked for, and the history has nothing of it.
+        expect((await copying).ok).toBe(true);
+        expect(world.texts()).toEqual([]);
+        expect(world.storage?.saved).toHaveLength(written ?? -1);
+      },
+    );
+
+    it('does not put the item back in the history when a private session began and ended, and keeps the order that it had', async () => {
+      const { world, copying, release } = await underWay({
+        storage: true,
+        policy: { keepOnDisk: true },
+      });
+      world.flags.private = true;
+      world.history.refresh();
+      world.flags.private = false;
+      world.history.refresh();
+      const written = world.storage?.saved.length;
+      release();
+      expect((await copying).ok).toBe(true);
+      expect(world.texts()).toEqual(['gamma', 'beta', 'alpha']);
+      expect(world.storage?.saved).toHaveLength(written ?? -1);
+    });
+
+    it('does not bring back an item that the user deleted while the clipboard was being written', async () => {
+      const { world, copying, release } = await underWay({
+        storage: true,
+        policy: { keepOnDisk: true },
+      });
+      expect((await world.history.remove({ number: 3 })).ok).toBe(true);
+      const written = world.storage?.saved.length;
+      release();
+      expect((await copying).ok).toBe(true);
+      expect(world.texts()).toEqual(['gamma', 'beta']);
+      expect(world.storage?.saved).toHaveLength(written ?? -1);
+    });
+
+    it('does not write the history to the disk for an item that came back after the history was switched off, though the disk is still asked for', async () => {
+      const { world, copying, release } = await underWay({
+        storage: true,
+        policy: { keepOnDisk: true },
+      });
+      // The switch goes off and the settings still say "keep it on the disk": nothing is written for what is not kept.
+      world.policy.enabled = false;
+      const written = world.storage?.saved.length;
+      release();
+      await copying;
+      expect(world.storage?.saved).toHaveLength(written ?? -1);
+    });
+
+    it('puts the item at the front as it always did when nothing changed', async () => {
+      const { world, copying, release } = await underWay();
+      release();
+      expect((await copying).ok).toBe(true);
+      await world.history.poll();
+      expect(world.texts()).toEqual(['alpha', 'gamma', 'beta']);
+    });
+
+    it('says that it was stopped, and leaves the order of the history as it was, when the signal says stop while the clipboard is being written', async () => {
+      const world = await holding();
+      world.history.list();
+      let release: () => void = () => undefined;
+      world.clipboard.writeGate = new Promise((resolve) => {
+        release = resolve;
+      });
+      const stopped = new AbortController();
+      const copying = world.history.recopy({ number: 3 }, stopped.signal);
+      await vi.waitFor(() => expect(world.clipboard.writes).toEqual(['alpha']));
+      stopped.abort();
+      release();
+      expect(await copying).toEqual({ ok: false, reason: 'stopped' });
+      expect(world.texts()).toEqual(['gamma', 'beta', 'alpha']);
+    });
+  });
 });
 
 describe('pin, remove and clear', () => {
@@ -198,7 +311,7 @@ describe('pin, remove and clear', () => {
     world.history.list();
     world.policy.readOnly = true;
     expect(world.history.pin({ number: 1 }, true)).toEqual({ ok: false, reason: 'read-only' });
-    const removed = world.history.remove({ number: 1 });
+    const removed = await world.history.remove({ number: 1 });
     expect(removed.ok && removed.value.preview).toBe('gamma');
     expect(world.texts()).toEqual(['beta', 'alpha']);
     expect(await world.history.clear()).toEqual({ cleared: 2, diskCleared: true });
@@ -208,7 +321,7 @@ describe('pin, remove and clear', () => {
   it('removes one item and keeps the rest', async () => {
     const world = await holding();
     world.history.list();
-    expect(world.history.remove({ number: 2 }).ok).toBe(true);
+    expect((await world.history.remove({ number: 2 })).ok).toBe(true);
     expect(world.texts()).toEqual(['gamma', 'alpha']);
   });
 
@@ -227,7 +340,7 @@ describe('pin, remove and clear', () => {
     world.history.list();
     world.flags.private = true;
     world.history.refresh();
-    expect(world.history.remove({ number: 1 })).toEqual({ ok: false, reason: 'private' });
+    expect(await world.history.remove({ number: 1 })).toEqual({ ok: false, reason: 'private' });
     expect(world.history.pin({ number: 1 }, true)).toEqual({ ok: false, reason: 'private' });
     expect(await world.history.recopy({ number: 1 }, world.signal)).toEqual({
       ok: false,
@@ -236,7 +349,7 @@ describe('pin, remove and clear', () => {
     world.flags.private = false;
     world.policy.enabled = false;
     world.history.refresh();
-    expect(world.history.remove({ number: 1 })).toEqual({ ok: false, reason: 'off' });
+    expect(await world.history.remove({ number: 1 })).toEqual({ ok: false, reason: 'off' });
   });
 
   it('forgets the numbers of a list that was shown once the history is cleared', async () => {

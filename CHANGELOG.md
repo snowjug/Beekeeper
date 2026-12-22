@@ -8,6 +8,12 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
+  out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
+  never splits a conversation; a filter shows only what was typed, said, or made with the circle. A request, or all the requests of a conversation (it asks first, and says how many are hidden by the search or the filter), can
+  be deleted, and the page says "Deleted" only when the file holds it. Deleting or clearing also makes Beekeeper forget those requests in the last five exchanges that it keeps in memory (what a model is given as the earlier
+  requests, and what "copy that" copies), and a request that began before a clear is not saved after it. The rows ME-03 and ME-09 are built on this narrow reading: the saved requests, as conversations and as a timeline
+  (restoring a conversation after a restart is LV-14; tasks in the same list are UX-15).
 - **Suggestions in the bar (ME-14, off by default).** A second switch in Settings > Memory, **Suggest things based on what Beekeeper learned**, which works only while "Learn from how I use Beekeeper" is on: now and then,
   when the bar is open and idle, a card says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory, with **Look at it** (opens that page), **Not now**
   (it waits a week, then a month, then for ever) and **Not again**. The card names no app, no word and no number; nothing that was learned or decided is changed by it. It comes only when Settings > Memory has a suggestion
@@ -469,7 +475,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   "copy number 2 again", "pin number 1" or "delete number 3", and "clear my clipboard history" (which asks first). It keeps the text that you copied lately (up to 50 items for a
   day, a pinned one for a week), in memory: it is gone when you turn the switch off, when Beekeeper closes, and when you press **Clear now** on the page, unless you also turn on **Keep it when
   Beekeeper closes**: then it is written to a file of Beekeeper's data folder, sealed (AES-256-GCM, with a key that Windows seals for your account, which no other user of the PC can open) so that it is
-  still there at the next start, and the file is removed when you turn either switch off or press **Clear now**. It keeps no copy that looks
+  still there at the next start, and the file is removed when you turn either switch off or press **Clear now** (and, if it could not be removed, at the next start while that switch is off). A copy that is being
+  read, or an item that is being put back, when you press **Clear now** or switch the history off is dropped and does not come back; "delete number 3" writes the file again without that item and says when that
+  could not be done; the list says "pinned first, then the newest" when something is pinned, and a pin says that a pinned item is kept for a week and the others for a day. It keeps no copy that looks
   like a password, a key or a card number, none that a password manager or another program marks as not to be recorded (the formats that Windows' own history looks at), none from a
   program of Guardian's never-touch list or one that your rules for apps say never or ask about, none from a program that cannot be told, and none that Beekeeper made itself. What
   was on the clipboard when the history was switched on, or when a private session ended, is not in it, and a private session records and shows nothing. The page and the bar say how
@@ -501,6 +509,22 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   The workspaces are in `%APPDATA%\Beekeeper\workspaces.json`, plain, with names, paths and addresses only; a file that cannot be read is left alone and a file that is not one is put aside. Not built: a tool for the
   Queen. Built and tested with simulated programs, files and windows, never run on Windows: see TO-11 in `docs/WINDOWS-VERIFICATION.md`. A confirmation that only makes Beekeeper forget what it kept (the clipboard
   history, a workspace) is no longer held back by read-only mode, as the Forget buttons are not.
+- **Focus mode: a time with your own notices held back and your distractions out of the way (Settings > Tools > Focus, off until you turn on "Focus mode").** Say "focus for 25 minutes" (a minute to eight hours;
+  "start focus mode" is 25 minutes), "extend focus by 10 minutes", "how long is left in focus mode" or "end focus": it always ends by itself, and a focus of more than a few minutes tells you a minute before the end.
+  While it is on, the notices of Beekeeper's own that arrive by themselves are held back: they are counted and dropped, and what they said is not kept (today that is the "Update ready" toast of an update that the
+  automatic check downloaded; the end of a task, a timer, a screenshot that was saved and a question that a task waits on are still shown), and the windows of the programs that you name in Settings > Tools > Focus
+  (ten at most, by the whole name of the program: `winword` for Word, and "word" is not "winword"; Settings can list the programs that have a window) are kept minimized, a few at a time, every two seconds. That also
+  needs "Arrange my windows"; a window that you bring back is left alone for the rest of the focus (and so is one that was minimized or hidden by its program when the focus began), a window that has no button in
+  the taskbar (a dialog that its program owns) is never minimized, and nothing is
+  closed or moved. The bar shows "Focus: 12 minutes left" with an End button (it is not read out every minute), the tray says "Focus until 4:20 PM" with an End focus item, and Settings says until when. It never
+  switches on the Do Not Disturb of Windows, which no program can: "do not disturb" gets a card that says so, with a button that starts focus mode for the time that you said. A stop (the words "stop" or "cancel", a Stop
+  button, the double Escape of a task that works the screen) ends the keeping of the windows and leaves the rest of focus on, and leaves the line that every stop leaves in the audit log ("cancelled focus 1": no program,
+  no window, none in a private session); Escape alone, the words that only close the bar ("close", "never mind", "be quiet") and quitting are not a stop of it. Read-only mode refuses a start (and says what "do not
+  disturb" is, for that begins nothing), and read-only mode turned on or the switch turned off ends it at once; ending is never refused. It is in memory only: nothing about it is written to the disk (the list of programs
+  is a setting), quitting ends it, and a focus that was on while a private session was on makes no notice of Windows and leaves nothing in the audit log. Not built: a tool for the Queen. Also: every notice of the
+  PC is now made in one place (`src/main/notifier.electron.ts`, and a test fails for any other), the "Update ready" toast of an update that you asked for with "Check for updates" is shown as always, and
+  the buttons of "which one did you mean?" still answer it when the words were handed on from workspaces or focus to opening an app. Built and tested with simulated windows and notices, never run on Windows:
+  see TO-16 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
@@ -556,6 +580,16 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   was said, it is kept in memory for this session only (the newest 200 tasks, none on the disk, gone when Beekeeper closes), it follows **Save conversation history** and is not kept in a private
   session, and **Clear the record** here or **Clear history** in Settings > Privacy erases it, and lets go of the tasks that ended that **Right now** lists. The checks of Guardian Bee are not counted in a task. Unit-tested with the real Queen, the real chat runner
   and the real meter, never run on Windows (see AG-15 in `docs/WINDOWS-VERIFICATION.md`).
+- **Bees of your own (AG-14, none until you make one).** Settings > AI has a new card, **Your own bees**, there while **Let bees help** is on and while you have a bee: you describe a bee with a name, one
+  line that says what it is for (the Queen reads it to choose a bee), instructions in your own words (800 characters at most), the tools that you choose from nine (sums, weather and dictionary, web pages,
+  opening apps and sites, what is on this PC, timers, notes, volume and brightness, e-mail drafts) and how many steps it may take. You may have six, each with a switch, **Edit** and **Remove**. What a bee may
+  do is made from its tools, in code, and not from your words, which can only narrow it: every step goes through Guardian as for the other bees. A bee that reads this PC (the system, the names of files, the
+  notes and the timers, which tell the bee what they deleted or cancelled) is never also given the internet, your browser or your mail app, and the form does not offer them together and says why; a bee that has
+  one of those is never handed, by name, what another bee found on this PC. A task card says "Standup (custom bee)", and Settings > Hive names the bee from your settings (the record of how tasks went keeps
+  only an id). A bee that is at work when you change, switch off or remove it stops its task, and the card says so; a bee that was removed while a task was getting its parts ready is not started. Words that
+  look like a key or a password are not taken in a bee. The words stay in your settings file on this PC and go to the language model that you chose, as the words of a task do, and a model may repeat them in an
+  answer: nothing is shared or exported. A bee in the settings file that is not well formed is left out, and the others stay. Unit-tested with the real Queen, runtime and Guardian, never run on Windows (see AG-14
+  in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 
@@ -615,6 +649,46 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **The Hive page keeps long names in their cells, its keyboard focus can be seen, and Privacy follows the tasks that end (UX-11, AG-15, AG-16).** The name of a bee of 24 letters and a model identifier of 100 characters ran
+  out of their cell and their card, over the cell next to it; they break where they must now, and the mark keeps its size. The focus of a cell is drawn in the colour that is made for the focus (which has contrast in both themes),
+  and not in amber, which was 1.8 to 1 on the light card. **Clear history** in Settings > Privacy asked for its counts once, when the page was opened, so a task that ended while the page stayed open left the button off until
+  the page was opened again; it is told of every change of the Hive now. The words under **How tasks went** no longer say it backwards: it is turning off Save conversation history that stops new records.
+- **Reading a page (AG-03) is held to what a browser shows, reaches a site whose first address leads nowhere, and reads the letters that the page has.** An element that hides stays hidden until its own end tag when more than 512
+  elements are opened in it (the end tags of the last ones ended it too early and showed what it hid), and what a browser does not show though nothing on the page hides it is given to no model (it is only checked for orders): a
+  dialog that is not open, what is folded in a `details` that is not open (its summary is shown), the suggestions of a field, the brackets of a ruby, the fallback of a video or a sound and the words for a browser with no frames. A box of
+  text is read as text, as a browser does, so that an example of a tag in it is no longer dropped. A page of a million blanks after the words that filled the room no longer takes seconds to read. The connection tries the other addresses of a name,
+  at most four, the two kinds taking turns, when one of them leads nowhere (an IPv6 route that is broken is no reason for a site that has an address of IPv4 not to be read), the certificate being checked for each, and a stop that comes as the
+  look-up ends is no longer lost: no connection is made. The letters of a page are read from the byte order mark first, so that what Windows PowerShell wrote as UTF-16 is read, and, for a page of HTML only, from a `<meta>` among its first 1024
+  bytes that is not in a comment, a script, a title or the value of an attribute: JSON that holds an example of a tag, or a comment, no longer turns `café` into `cafÃ©`.
+- **No page is read once a model was given the memories, even when the turn that it was given them in failed; the title of a page hides what it should; and a page that the Scout read is in how tasks ended (AG-03, ME-04).** The mark that
+  keeps a page from being read is made when a provider is given the memories, and not when its turn is over (a local model that fails and a cloud model that answers without them, or a bee that is still being answered, no longer
+  leave it open). The title of a page and the words of a picture are cut to 200 characters after the card numbers and keys in them were hidden, and not before, which left 14 digits of a card number that stood across the cut.
+  And the record of how a task ended, which finds the tools of a step among those that the Queen's box has, finds `fetch_page` when the Scout read the page (the box does not offer it to the Queen while the bees help): the tool and the kind
+  of work, web, are kept as for any other.
+- **A bee of your own does no more than its steps say, and the log knows it by its id (AG-14).** A bee that may take one step could do two things when the model asked for two tools in one turn: the limit of
+  calls was twice the number of steps. It is the number of steps now, and a call beyond it is skipped. The name of a bee was written to the audit log on the disk, in the line that says what part of the task was
+  handed to it; the line is the same for every bee of yours now, and the log knows a bee by its id alone, as the page says. And while the form of a bee is open, the words of a refusal of a switch or of Remove
+  are said beside the list, where they were hidden until the form was closed. A key that fits in a name (an access key id, a token of 20 letters) is refused there too, as it is in the line and the instructions: the name goes
+  to the models as they do.
+- **A password with a bracket in front of it, and the `Authorization` of a JSON text, are hidden (GU-07).** A value that began with a bracket (`password: [demo]Pr1vatePart`) was taken for a value that was hidden
+  already, and was kept whole, and so was a credential whose value is in quotes in JSON (`{"Authorization":"Bearer abc"}`). What is left as it is now is a value that is a label of what was hidden
+  (`[password hidden]`) and nothing else, and the words that say that there is no value, bare or in brackets (`[REDACTED]`, `required`, `removed`); a value that only begins with a bracket, or holds a label and more (a
+  key that was hidden inside a password), is hidden to its end.
+- **"Clear history" and "Clear the record" erase the text of the tasks that ended in two cases where they did not (AG-15, AG-16).** When the rows of the history were deleted and only the copy that the end of the program
+  leaves could not be, the clear told the error and left the requests and the steps that **Right now** lists (the last ten tasks that ended); the tasks are let go of now, as the rows are, and the error is still
+  told. And with **Save conversation history** off, a task that ended was listed with its request and steps but nothing was recorded, so that both buttons were switched off and nothing in Settings could erase it:
+  they stay on while an ended task is listed, and the row of Privacy says "and 1 ended task that Settings > Hive lists". A task that has just ended is also in the list that the history is told about (it was
+  missing for a quarter of a second).
+- **What the clipboard history kept on the disk is read before anything is written over it (TO-04).** A private session that began while the file was being read, and a file that could not be opened when Beekeeper started,
+  left the history in memory without what was kept, and the next copy wrote that over the file: what you had kept (pinned items too) was gone for good. Nothing is written now until the file has been read, found not to
+  be there, or removed; a read that a private session dropped is made again when the session ends, and one that could not be made after half a minute, and what was copied meanwhile is put above what the file holds. Settings
+  says that the history is not on its disk yet while the file cannot be read. A copy from a program that you forbade while its text was being read is not kept, and a card number that was copied from a table, a PDF or a mail (in cells
+  apart by a tab, a line break, several or non-breaking spaces, or a dash of any kind: an en dash, a minus, a non-breaking hyphen) is held back as one written with plain spaces.
+- **Focus mode takes no time with a minus sign, and the countdown follows a clock that was set (TO-16).** "Focus for -25 minutes" started 25 minutes, and "extend focus by -10 minutes" added ten; a time with a sign in front
+  of it is no time now. When the clock of the PC was set back or forward, the chip went on counting down to the end that it had been told, which was not the end any more; the end that is, is told again.
+- **A window that gives its handle to another program while Beekeeper waits for it is not touched (TO-10).** Between two calls to Windows there are waits (400 to 500 milliseconds for a window to settle, a second and a half for
+  a program to answer), and a window that was closed in one could have its handle given to a window of another program, which was then looked at and moved or put back. Who the window is is asked again before every look at it and
+  every call that changes it, and a window that is not the one that was asked about is left alone and told as gone or not the same.
 - **Turning off the suggestions in the bar voids what was offered (ME-14).** An offer that the bar had been given could still be taken by the main process after the switch was turned off (and was still good when it was turned
   on again): the time that it was shown could be kept, and an answer could be taken. The switch (and Guardian's read-only mode) is looked at when the bar says that it drew the card and when the user answers, and again
   right before the file is put in place; turning the switch off or on lets the offer go. The history of a Hindi request that opened an app that you kept now has its summary in Hindi too.
@@ -681,6 +755,11 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   contradicted: when a page of Microsoft came and Windows says that the internet is not reached, it says that the two do not agree. What the doctor offered (the name of a program,
   the ids and start times of its processes) is let go when its time is over, a newer reading voids it, the doctor is switched off or the fix is done, and not only marked as over;
   and the Doctor page and PRIVACY.md say that what the answer of a task says of it stays with the finished task, in memory only, as any answer does.
+- **The window that asks before a workflow runs shows the text that the step is given, to the tab.** It showed each text with the characters that no reader sees taken out, and took out the joiners that the gate keeps as well (the
+  half-space of Persian, the joiner of an emoji of several or of a conjunct of India, the selector of a picture), so that the text that you confirmed was not the text that a step of low risk was given when Beekeeper asks only for risky
+  steps or runs on its own; it also showed a tab as a blank and left off the blanks at the ends of a line, so that two notes that are kept apart were one window. It shows what the gate keeps now, and a text that its lines show as another
+  is written out once more after them, between quotes and with its tabs and line breaks as escapes ("The same text, with its tabs and blanks written out"): what a step says and carries, what a model copied, and the name of a workflow, in
+  the window that asks to run it and in the one that asks to delete it.
 - What you forgot, or switched off, is not sent to a model afterwards, and that holds for a task that is under way. Forgetting a memory,
   forgetting all of them, starting afresh, switching Memory off or beginning a private session now holds for the very next request of the
   task. Before, a model on this PC that was slow to fail could hand the task to a model in the cloud with the memories as they were when the

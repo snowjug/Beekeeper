@@ -6,7 +6,7 @@ export interface HiveHandlerDeps {
   router: Pick<IpcRouter, 'handle'>;
   manager: Pick<TaskManager, 'control' | 'amend' | 'answer' | 'list'>;
   /** What the page of the Hive in Settings is shown, and its clear (AG-15, AG-16). */
-  monitor: Pick<HiveMonitor, 'snapshot' | 'clear' | 'kept'>;
+  monitor: Pick<HiveMonitor, 'snapshot' | 'clear' | 'kept' | 'held'>;
 }
 
 /**
@@ -25,5 +25,5 @@ export function registerHiveHandlers(deps: HiveHandlerDeps): void {
   // The page of Settings, which is the only window that is shown the activity: asked for when it opens, and told of every change after.
   router.handle('hive:activity', () => monitor.snapshot());
   router.handle('hive:clearActivity', () => monitor.clear());
-  router.handle('hive:kept', () => ({ kept: monitor.kept() }));
+  router.handle('hive:kept', () => ({ kept: monitor.kept(), held: monitor.held() }));
 }

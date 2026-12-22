@@ -3,17 +3,11 @@ import { stopCommand } from '@main/commands/assistant/stop';
 import { createFakeServices, matchOf, runContext } from '../helpers';
 
 describe('stop: phrases', () => {
+  // The words that stop what Beekeeper does ("stop", "cancel"): they are an emergency stop in every sense.
   it.each([
     'stop',
     'Stop',
     'cancel',
-    'never mind',
-    'nevermind',
-    'nvm',
-    'forget it',
-    'forget about it',
-    'be quiet',
-    'quiet',
     'stop talking',
     'stop listening',
     'stop speaking',
@@ -22,6 +16,21 @@ describe('stop: phrases', () => {
     'stop now',
     'cancel that',
     'cancel it',
+    'Hey Beekeeper, stop please',
+  ])('%s', (text) => {
+    expect(matchOf(stopCommand, text)).toEqual({ slots: {}, score: 0.98 });
+  });
+
+  // The words that close the bar or quiet it. They stop everything that is under way, as they always did, and say so: what works in the background for the person's own purpose (focus mode keeping windows out of
+  // the way) is not what they are said to.
+  it.each([
+    'never mind',
+    'nevermind',
+    'nvm',
+    'forget it',
+    'forget about it',
+    'be quiet',
+    'quiet',
     "that's all",
     'that will be all',
     "that's enough",
@@ -30,10 +39,9 @@ describe('stop: phrases', () => {
     'close',
     'close that',
     'hush',
-    'Hey Beekeeper, stop please',
     'Okay, never mind!',
   ])('%s', (text) => {
-    expect(matchOf(stopCommand, text)).toEqual({ slots: {}, score: 0.98 });
+    expect(matchOf(stopCommand, text)).toEqual({ slots: { dismissal: true }, score: 0.98 });
   });
 
   it.each([
@@ -74,6 +82,16 @@ describe('stop: answers', () => {
     const result = await stopCommand.run({}, runContext({ services }));
     expect(services.ui.stopSpeaking).toHaveBeenCalledTimes(1);
     expect(services.ui.cancelPending).toHaveBeenCalledTimes(1);
+    expect(services.ui.cancelPending).toHaveBeenCalledWith();
+    expect(result).toEqual({ cards: [], closeNow: true });
+  });
+
+  it('says that it is a dismissal when the words only close the bar or quiet it, and does the same besides', async () => {
+    const services = createFakeServices();
+    const result = await stopCommand.run({ dismissal: true }, runContext({ services }));
+    expect(services.ui.stopSpeaking).toHaveBeenCalledTimes(1);
+    expect(services.ui.cancelPending).toHaveBeenCalledTimes(1);
+    expect(services.ui.cancelPending).toHaveBeenCalledWith({ dismissal: true });
     expect(result).toEqual({ cards: [], closeNow: true });
   });
 });

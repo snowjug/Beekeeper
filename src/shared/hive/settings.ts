@@ -1,6 +1,7 @@
 /** The settings of the Queen, which sit in the AI section: each has a default, so older files still load. */
 import { z } from 'zod';
 import { REVIEW_MODES } from '../guardian/review';
+import { CustomBeesSchema } from './agents/custom';
 
 /** The fewest and most steps (tool calls) one task may take, and what it takes when the user does not say. */
 export const AGENT_STEPS = { min: 4, max: 40, fallback: 24 } as const;
@@ -68,4 +69,10 @@ export const aiAgentShape = {
    * going on as it would without it. Off until the user says so; it does nothing while `guardianReview` is off.
    */
   guardianReviewRequired: z.boolean().default(false),
+  /**
+   * The bees that the user made (AG-14; see `src/shared/hive/agents/custom.ts`): at most six, each with a name, what it is for, instructions in the user's words and the kits of tools that it may
+   * use. What a bee may do is made from its kits in code, so what is written here can only narrow it. They are read one by one from the file (`parseStoredSettings`), and one that is not well formed
+   * is left out. Only the settings window is given them. The words go to the language model that does the task, as the standing instructions do.
+   */
+  customBees: CustomBeesSchema.default([]),
 };

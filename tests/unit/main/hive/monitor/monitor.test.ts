@@ -91,6 +91,24 @@ describe('counting the records', () => {
     expect(monitor.kept()).toBe(1);
     expect(manager.overview).not.toHaveBeenCalled();
   });
+
+  it('counts, apart from the records, the tasks that ended and are still listed, whether a record of them was made or not, and not the task that runs', () => {
+    const { monitor, activity } = setup([
+      { view: view('task-1'), isPrivate: false },
+      { view: view('task-0', { state: 'succeeded', endedAt: 2_000 }), isPrivate: false },
+      { view: view('task-8', { state: 'cancelled', endedAt: 1_000 }), isPrivate: false },
+      { view: view('task-7', { state: 'failed', endedAt: 900 }), isPrivate: false },
+    ]);
+
+    expect(monitor.held()).toBe(3);
+    expect(monitor.kept()).toBe(0);
+    expect(activity.kept()).toBe(0);
+  });
+
+  it('counts none when nothing ended, and only the task that runs is listed', () => {
+    const { monitor } = setup([{ view: view('task-1'), isPrivate: false }]);
+    expect(monitor.held()).toBe(0);
+  });
 });
 
 describe('clearing the history', () => {

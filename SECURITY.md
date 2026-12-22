@@ -183,6 +183,18 @@ architecture is built around "renderers cannot do anything the main process has 
   again right before the file is put in place (`record(change, ticket, also)`), so that a write that waits for the disk across the switch is refused (c-cor F2). The page lists what was noticed and offers **Show suggestions
   again** (`learned:forget` with `suggestions`), which, as every forget of a part, voids what was begun before it. What is limited: it says that something was noticed about apps, which is a little (a shoulder-surfer learns that
   Beekeeper learns how apps are opened); and it is not run on Windows (see ME-14 in `docs/WINDOWS-VERIFICATION.md`).
+- **Deleting a request from the history reaches what the program holds in memory, is told as done only when the file holds it, and the grouping and the search are the page's own.** (ME-03, ME-09.)
+  `assistant:deleteHistory` is a channel for the `assistant` window only (Settings has the clear of all of them), with a strict schema: 1 to 200 names of 1 to 200 characters, and nothing else in the message. The handler
+  takes the names out of the history (`HistoryServiceImpl.remove`: it needs a file that can be read, as a clear does, and it takes away the copy that the end of the program could not put in place, also when none of the
+  names matched, so that a retry after a copy was left is not "0 deleted" while the copy is on the disk, and the error then says that the requests are gone and when the copy goes), makes
+  `AssistantService.forgetHistory` drop the turns that were made for those rows (a turn carries `historyId`; the text of the earlier turns is what a model is given as the earlier requests) and the last answer, and answers
+  `{ removed, saved }`, where `saved` is what `JsonStore.flush()` says; the page says "Deleted" only when it is true. A clear of the history forgets the conversation as well (the turns, the last answer, the generation),
+  also when it says that a copy is left (the history was cleared then) and not when the file could not be read (nothing was). `submit` takes its generation before its first await, and the save to the history is
+  guarded by it, so that a request that began before a clear or the end of a private session is not saved or remembered after it. The conversations are worked out in the page from the whole list (200) and only
+  then searched and filtered, and a delete of a conversation sends the names of all of its requests as they were drawn (the id of a conversation is a name for the page, and is never sent); what the main process is
+  sent are names and never words, and the words of a search are never sent at all. The words that matched are marked as pieces of the text that React puts in as text (`markWords`: no `innerHTML`, no pattern made of the
+  words of the user; a test puts `<img onerror>` in a request). What is limited: an answer that is still being written when the row of its request is deleted sets the last answer when it ends; and what a backup or a
+  synchronisation already copied of `history.json` is not reached. Not run on Windows (see ME-03 and ME-09 in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
@@ -195,8 +207,8 @@ architecture is built around "renderers cannot do anything the main process has 
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
   the window closes it). The text of the window is made in the main process from a review of the one frozen copy of the workflow (`reviewWorkflow`: what each
   step does is what the plan of its tool says, never what the workflow says of itself, and a summary that does not fit its line is a step that is not run), and
-  everything that a workflow, a page or a model wrote is on lines that begin with `| ` (nothing hidden, no tab, a line break of the writer on a line of its own,
-  lines of at most 64 characters, broken by character), so that a value cannot forge a heading or the line that asks to run. Nothing is cut: a review is shown over
+  everything that a workflow, a page or a model wrote is on lines that begin with `| ` (nothing that no reader sees, as the gate says it, so that what it keeps by its effect, such as the half-space of Persian, stays; no tab; a line break of the writer on a line of its own,
+  lines of at most 64 characters, broken by character; and a text that its lines show as another, because it has a tab or a line that begins or ends with a blank, is written out once more after them, between quotes), so that a value cannot forge a heading or the line that asks to run, and two texts that the step is given as two are two windows. Nothing is cut: a review is shown over
   as many pages as it takes (16 lines each), and one that would take more than twelve is not confirmed, and so is not run or kept. After the last page, in the
   same turn and with nothing to wait for, the mode, the generation of the store and the digest of the workflow are compared with what was shown, and the
   approval is issued, redeemed and handed to the manager, which holds the one slot (`WorkflowService.run`): a workflow that was deleted or cleared, a private
@@ -656,7 +668,9 @@ architecture is built around "renderers cannot do anything the main process has 
   memories that a planner is given) has a private key, a key of a known
   shape (AWS, GitHub, Slack, Stripe, OpenAI, Google, a JWT), a bearer token, a password in an address, a value after the
   name of a password or a key ("password: ...", "api_key=...", "the password is hunter2", whatever its length, to the closing
-  quote when it is in quotes, and to the end of the line for the words of a recovery phrase), the number of a card that
+  quote when it is in quotes, and to the end of the line for the words of a recovery phrase; a bracket that opens a value is part of
+  it, and only a value that is a label of what was hidden, or a word that says that none is there such as `[REDACTED]` or `required`, is left as it is), the credential of
+  an `Authorization` header (in quotes too, as a member of a JSON text is), the number of a card that
   passes its check and begins as a card's does, an IBAN that passes its check, a Social Security number and an Aadhaar
   number replaced by a label such as `[card number hidden]`. The scan for orders reads the text as it was, so a value that
   is part of an order is still found; the hiding comes before the text is cut, so a number that stands across the cut is
@@ -676,8 +690,13 @@ architecture is built around "renderers cannot do anything the main process has 
   once, EVERY address that it has must be one of the public internet (the blocks of IPv4 that are not, and of IPv6 only 2000::/3
   less the blocks for documentation, protocols and tests, an IPv4 address inside a mapped, NAT64 or 6to4 one being held to the
   rules of IPv4) and lie on none of the networks that the adapters of this PC are on (the printer of a home network has a number
-  of the same /64 as the PC, though it looks public), and the connection goes to the address that was checked, with the name
+  of the same /64 as the PC, though it looks public), and the connection goes to an address that was checked, with the name
   kept for the certificate and the Host line, so that a name that changes its answer in between (DNS rebinding) leads nowhere.
+  The addresses of a name are tried one after another when one of them leads nowhere (a route of IPv6 that is broken is no reason for a
+  site that has an address of IPv4 not to be read): the two kinds take turns, at most four are tried, each of them is one of those that were
+  checked, every connection verifies the certificate for the name of the site, an address that is not the last one has 3 seconds to
+  answer, all of it is inside the 10 seconds, and once an answer has begun the page is read from it or not at all. A stop that comes as the
+  look-up ends is not lost: no connection is made for it.
   What Beekeeper cannot know is how Windows routes a number that looks public and is on none of those networks (a service of a
   company that is reached over a VPN, on numbers of the public internet, with a certificate for its name): it is read when the
   user approved the address, which the question shows whole, and that approval is the last line (c-sec review of AG-03, alert 1). It sends no cookie, no sign-in, no
@@ -687,14 +706,23 @@ architecture is built around "renderers cannot do anything the main process has 
   question waits ends it; read-only mode and suggest-only mode are held again after the answer (by the gate), and not in the few
   seconds of the look-up and the connection that follow, as for every step that is under way (a stop ends them). Once what the user
   asked Beekeeper to remember was given to a model of the request, no step that sends an address is done (`memory-given`): the
-  address could carry it. The mark is made when the turn of a model that was given the memories is over: a bee that runs beside the
+  address could carry it. The mark is made at the moment that a model is given the memories (the `memory` event of the run, `TaskTree.markMemoryGiven`),
+  and not when its turn is over: a model that failed after it, a fallback that answers without them and a bee that is still being answered
+  while another asks for a step were all given them. A bee that runs beside the
   Memory Bee has no way to get what it says (a part is given the answers of earlier bees only), and every step that begins after it
   is dropped. The words are what a reader would see (`htmlToText`: scripts, styles, frames, drawings, objects, canvases and
   templates are dropped, with the templates, drawings, objects and canvases that are in one inside it as a browser has them, and a
   slash before the `>` means nothing but in a drawing or a formula, so that `<script src="a.js" />` has the rest of the page in it
   and `<div hidden/>` hides what follows; comments, hidden elements and tooltips are not given to the model and are only checked for
-  orders; the markup is read once, forwards, and the markup that ends inside a tag is not words, so that no page costs more than its
-  length), they come in a block of the web, and a finding taints the request. A style sheet is not read: what it hides is shown. A page is
+  orders, and so is what a browser does not show though nothing hides it: a dialog that is not open, the body of a details that is not
+  open (its summary is shown), the suggestions of a field, the brackets of a ruby, the fallback of a video or a sound and the words for a
+  browser with no frames; an element stays hidden until its own end tag, whatever is opened in it, though only 512 open elements are kept: the end tags of those that were not
+  kept are counted by name and end them first; a box of text is read to its own end tag as text, with its character references and none of its tags; the markup is read once, forwards,
+  and the markup that ends inside a tag is not words, so that no page costs more than its
+  length), the title and the words of a picture are cut to 200 characters after what they hold was hidden (the switch of Guardian, `guardian.hideSecrets`, is asked as the page is read), so that a number that stands across the
+  cut is not left as a piece that no longer looks like one, they come in a block of the web, and a finding taints the request. The letters of a page are read from a byte
+  order mark first (a PowerShell that writes UTF-16 puts one), then from the header, then, for a page of HTML only, from a `<meta>` among its first 1024 bytes that is not in a comment, a script, a style, a title,
+  a box of text or the value of an attribute; a page of JSON or of text is never read for a tag, and UTF-8 is the last. A style sheet is not read: what it hides is shown. A page is
   never run, saved or shown as it is. This does not keep a page from telling the model what to do: the gate does, as for any text
   that is read.
 - **What runs on this PC has a permission of its own.** The look of a task at the programs that run, the startup items, the
@@ -1185,18 +1213,21 @@ architecture is built around "renderers cannot do anything the main process has 
   in front, that Windows will not name means a copy of unknown origin and is not kept; a copy of Beekeeper's own process is not kept; a program of Guardian's never-touch list (password managers, the
   shells, the registry editor, Task Manager) and a program that your rules for apps say **never** or **ask** about (by name, and by a word of its caption, which is the owner's own only when the owner
   is the window in front) is not kept. Then the text: not text (a picture, files), blank, longer than 20,000 characters, anything that `looksSecret` knows (tokens, keys, `password=`) and a number of a
-  payment card (13 to 19 digits in the shapes of one, which pass the card check) are not kept. The questions to Windows are the number that counts the changes of the clipboard, its owner and whether a
+  payment card (13 to 19 digits that pass the card check, written solid or in groups apart by blanks of any kind (a space, a tab, a line break, a non-breaking space) or by a dash of any kind) are not kept. The questions to Windows are the number that counts the changes of the clipboard, its owner and whether a
   format is there: none opens the clipboard, so a program that has it open is not disturbed. What is on the clipboard when the history is switched on, or when a private session ends, is never recorded
   (the first look only notes where the clipboard stands); a read that was begun before the switch or the private session changed, or during which the clipboard changed again, is dropped; a private session
   records nothing and shows nothing, and the list and "copy it again" refuse in it. What is kept is in memory, 50 items for a day (five pinned items for a week), and is gone when the switch is turned
   off, when "Clear now" is pressed and when Beekeeper closes. Only if the user also turns on "Keep it when Beekeeper closes" is it written to the disk (`src/main/hive/tools/clipboard/sealed.ts`): `clipboard.bin` in
   a folder of the user data is `BKCLP`, a byte for the version, a nonce of 12 bytes, the ciphertext and the 16-byte tag of AES-256-GCM, the header being the associated data, so that a changed byte, another key or a
   file that is not ours is never read as a history (it is removed); the key is 32 random bytes in `clipboard.key`, sealed by `safeStorage` (DPAPI) for this user of Windows, made before anything is sealed with it and
-  made again after every erase, so that a copy of an old file stays shut. Nothing is ever written in the clear: where the machine cannot seal, nothing is written and the page says so. Writes and erases are done one at
+  made again after every erase, so that a copy of an old file stays shut. What the file holds is read before anything is written over it (`loaded` in `src/main/hive/tools/clipboard/history.ts`): until it has been read, found not to be there or removed, nothing is written, because a write of what is in memory would put it in place of a file that was never read and what was kept would be gone for good. A read that a private session dropped is made again when the session ends, and one that could not be made (nothing can be opened, or sealed, here) after half a minute, and what was copied meanwhile is put above what the file holds (`mergeKept`: a text once, with the pin of either) before both are written; the page says so while the file cannot be read. Nothing is ever written in the clear: where the machine cannot seal, nothing is written and the page says so. Writes and erases are done one at
   a time in the order in which they were asked for, only the last of the writes that wait is made, and a write that was asked for before an erase is never made after it; a file is put in place through a temporary file
   that is flushed (a reader sees the old file or the new one), a removal or a replacement that a program is holding up (an antivirus, a backup) is tried again for about a second and then reported, and what a write
-  that was cut off left behind is removed with the rest. The files are removed when either switch is turned off, when "Clear now" is pressed, and at the start of a program that finds the history off; what could not be
-  removed is said on the page and tried again. A quit that comes while a write is under way may lose the last copies (the file is never half written), and a quit while an erase is under way leaves it to the next start. The clipboard is looked at every three-quarters of a second, so a copy that is replaced within that time is
+  that was cut off left behind is removed with the rest. The files are removed when either switch is turned off, when "Clear now" is pressed, and at the start of a program that finds the history off or
+  that finds it on with "Keep it when Beekeeper closes" off (a run that was stopped before it could remove them); what could not be removed is said on the page and tried again. Everything that is under way when "Clear now" is pressed
+  (a look that is reading the clipboard, what is being read from the disk, an item that is being put back) is dropped by the generation that every clear, switch and private session counts, and the clipboard as it stands then is where the history begins again; what an item that is
+  being put back finds when its write is done (a cleared, switched-off or private history, a deleted item) is not put back, and nothing is written for a history that is switched off. Deleting one item
+  writes the file again and waits for it (`flush` of the storage); when that could not be done the card says that the item may be there again at the next start. A quit that comes while a write is under way may lose the last copies (the file is never half written), and a quit while an erase is under way leaves it to the next start. The clipboard is looked at every three-quarters of a second, so a copy that is replaced within that time is
   missed. The page of the settings (`clipboard:status`, `clipboard:clear`, for the settings window only, the second one with `confirm: true`) gets a count and flags, never a word of what was copied. The
   words of a copy are shown only in the list that you ask for in the bar, as plain code (a copy that reads as a link, a picture or a heading shows as it is, and no card of it can be clicked); the card
   before the list says in words that the code wrote how many items there are, and it is the only part of the answer that the history of the bar keeps (it also keeps what you typed, as it does for every
@@ -1215,7 +1246,7 @@ architecture is built around "renderers cannot do anything the main process has 
   (`SetWindowPos` with `SWP_ASYNCWINDOWPOS`, `ShowWindowAsync`), and putting a window back, which has no such call, uses `SetWindowPlacement` through the asynchronous call of koffi, on a worker thread that is
   waited for a second and a half at most (and for no more than three such calls at once, which is what Node's own threads leave to it), so that a window that hangs can never keep the main process, which runs the
   emergency stop, from answering; the result is read again (a window that did not land is asked once more, with its borders measured again, as a monitor with another scaling has others) and a
-  window that did not end up where it was put is said so, not claimed; a handle that belongs to another process than the one that was looked at is left alone, and a program that runs as administrator
+  window that did not end up where it was put is said so, not claimed; a handle that belongs to another process than the one that was looked at is left alone (asked again before every look at the window and every call that changes it, as the waits between the calls may have let the window close and Windows give its handle to a window of another program: such a window is not looked at, moved or put back, and the answer is that it is not the same one), and a program that runs as administrator
   refuses and is told as refused. The switch of Settings > Tools, read-only mode and the emergency stop are looked at again right before each window is changed, as any of them may have come since the request began, and a request
   that is under way (arranging or putting back) is ended at once when the switch is turned off or read-only mode is turned on: what it had done stands, and the windows that it had not reached are left as they are and said
   to be (the ones that a putting back had not reached stay on the list, and are put back when read-only mode is off). What was moved is written down with how every window stood before and after (the raw
@@ -1247,6 +1278,26 @@ architecture is built around "renderers cannot do anything the main process has 
   have chosen without this one (so "open citrix workspace" opens the app), after the check of read-only mode that was made for the words as a start; this adds no authority, since what runs then is the command
   that would have run. A compromised assistant window can submit a request and
   press a confirm button as it can for every question of the bar. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): focus mode and the one notifier.** Focus mode (Settings > Tools > Focus, off) is one service
+  (`src/main/hive/tools/focus/service.ts`) that the bar, the tray, the chip of the bar, Settings and the emergency stop all end in. It begins only with its switch on and read-only mode off (the effect kind of
+  its start and extend is `window.arrange`, so read-only mode refuses them before the command begins), it always ends by itself (25 minutes when none is said, 8 hours at most), and ending is never refused. It looks
+  at the time, the switch and read-only mode every two seconds against two clocks (the clock of the PC, which goes on while it sleeps and may be set back, and one that only goes forward; the time is up when either
+  says so), and what asks Windows to keep windows out of the way is begun and not waited for, so that a call that sticks cannot keep focus from ending. The keeping is done by the windows service (`keeper`): it
+  minimizes only windows of the programs that were named, by the whole name of the program and never by a title, that are on the list of windows that can be arranged (not Beekeeper's own, not the shell, titled,
+  large enough, not letting clicks through, not always on top) and that have a button in the taskbar (`recoverable`, from `GetWindow` and the extended style: a dialog or a tool window that its program owns is left
+  as it is, since nobody could bring it back and its owner is blocked behind it), at most five windows per look and three tries per window, looks at the switch and read-only mode again right before each window,
+  never touches again a window that was brought back, keeps no record to put back, and never closes, moves or types into a window. Windows of those programs that are minimized or hidden are looked at too (the same
+  facts of each: program and frame, and only for the programs that were named, by `notShown` of the probe) at the first look that can tell, so that one that was put away before focus began, or by the person, is left
+  alone when it comes back; one that a program makes hidden and shows later is a new window, and is minimized. A stop (the Stop buttons, the words "stop" and "cancel", and the double Escape that stops a task that works the screen) ends the
+  keeping and leaves the rest of focus on; Esc, which closes the bar, the words that only close the bar or quiet it ("close", "never mind", "be quiet": `dismissal`) and the app quitting are not a stop of it
+  (`src/main/hive/tools/focus/stop.ts`). A stop that ended the keeping leaves the line that every stop leaves in the audit log ("cancelled focus 1": no program and no window), and none in a private session.
+  The notices that arrive by themselves are held by `src/main/notifier.ts`, the one place that decides: every notice of the PC is made in `src/main/notifier.electron.ts` and sent with a kind
+  (`informational`, `own` or `essential`), a test fails for any other file of `src/main` that makes one or imports `Notification` from Electron, only `informational` notices are held, a held notice is counted
+  and dropped (its title, its words and what a click does are not kept), and a kind that is not known is shown. The end of a task, a question that a task waits on, a timer and the answer to what a person just asked
+  (the toast of an update that the person asked for with "Check for updates" among them) are never held. The IPC of focus: `focus:status`, `focus:end` and the event `focus:changed` carry when focus ends and what it does
+  of the windows, never a name of a program or a notice; `focus:programs` carries the names of the programs that have a window (the name of the file, never a title) and answers the settings window alone. Focus does
+  not switch on the Do Not Disturb of Windows (there is no supported way to), and the words say so ("do not disturb" begins nothing, so read-only mode lets it be answered). A focus that was on while a private
+  session was on makes no notice of Windows and no entry of the audit log. Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.
@@ -1352,7 +1403,7 @@ architecture is built around "renderers cannot do anything the main process has 
   session ends). A task that is not private is what its card in the bar shows: the request cut to 300 characters, the newest 100 steps with the line that each wrote (which can hold words of the
   request or of what a tool touched, such as a file name or a search), the bees and what they used; not what a model said with its tool calls, the question that the task asked (a step that asked one is told
   as "Asked you a question", for its line holds the question), the answer or the detail of a step. The projection is explicit because the schemas of the router (`out<T>()`) only type what is returned and do not
-  check it. `hive:activity`, `hive:clearActivity`, `hive:kept` (a number, for the words of "Clear history" in Settings > Privacy, which is not sent the tasks) and the event `hive:activityChanged` are for the
+  check it. `hive:activity`, `hive:clearActivity`, `hive:kept` (two numbers, how many tasks are in the record and how many ended tasks the page lists, for the words and the button of "Clear history" in Settings > Privacy, which is not sent the tasks) and the event `hive:activityChanged` are for the
   Settings window alone (the bar, which steers a task, is not given them, and Settings is not given `hive:control`, `hive:amend`, `hive:answer` or `hive:tasks`). The monitor
   (`src/main/hive/monitor/monitor.ts`) sends only while the Settings window is loaded, at most four times a second and always the newest snapshot, each with a number that grows so that the page drops one
   that comes late; the preload does not keep what comes before the page of the Hive listens (`keepsBacklog`), since the page asks for the picture when it opens and an older one may hold what has been made
@@ -1363,9 +1414,44 @@ architecture is built around "renderers cannot do anything the main process has 
   `WorkflowHistory` does for its runs; a change that was told and cannot be said to be either is counted as one). The manager does not offer a private task for a record, and a run of a workflow is never
   recorded. Turning the switch off stops new records and does not erase those that are kept. "Clear the record" and "Clear history" (Settings > Privacy and the history of the bar) erase them, let go of the
   tasks that ended that the bar and the page list (`TaskManager.forgetFinished`, with what was kept of them for the draft of a workflow), and are never refused (the conversation history is cleared first, and
-  when it cannot be, nothing of the Hive is). What the counts are: the meter's own count of each attempt, by the Queen's planner and by each bee, added to a picodollar as the meter adds (so they equal what
+  when it cannot be, nothing of the Hive is, but for one case: when the rows were deleted and only the copy that the end of the program leaves could not be, the tasks are let go of too, as the rows are, and the
+  error is told). Both buttons stay on as long as a task that ended is listed, even when nothing was recorded (the switch was off), as that is the text of a request that a button must be able to erase. What the counts are: the meter's own count of each attempt, by the Queen's planner and by each bee, added to a picodollar as the meter adds (so they equal what
   Settings > AI says); the checks of Guardian Bee are not attributed to a task, and a cost is an estimate at the prices that the user entered. What it does not do: the times are how long a task or a part took and
   not how long it was busy, a page that is left open shows what it was told last, and the Settings window holds the live view in memory for as long as its page is open.
+- **A bee that the user makes is a record, and what it may do is made from its tools in code, never from its words (AG-14).** `src/shared/hive/agents/custom.ts` holds the whole of it. A bee is one entry of
+  `ai.customBees` in the settings (at most six, off until the user makes one, and asked for only while "Plan tasks" and "Let bees help" are on): an id, a name (letters, digits, single blanks and hyphens of
+  the alphabet of the machine, 2 to 24 of them: a letter that only looks like another is refused), one line that says what it is for, instructions of at most 800 characters (plain text: no hidden or
+  control character), kits from a closed list of nine (`CUSTOM_KITS`: not the kits that close, erase or switch the PC off, not the screen, the memory, the doctor or the developer) and at most eight steps.
+  There is no field for a ceiling, a permission, a network, a mode or a budget, and the schema is strict, so there is none to forge: `compileCustomBee` makes the role from the record alone, the ceiling is the
+  highest risk of the kinds of step that its kits may ask, its permissions are the ones that those kinds need, it goes on the internet when a kit can carry words out, its mode is the quick one and its budget is
+  made from its steps (one tool call and 45 seconds for each, three minutes at most: a model may ask for several tools in one turn, so the calls are what is counted). The words of the user can therefore only narrow what the bee does: the rules that every bee has come first in its prompt (`agentPrompt`),
+  its toolbox is the tools of its kits and nothing else, and the gate holds it to the limits of its kits for every step whatever those words say (`AgentLimits`, as for the built-in bees). **The wall of
+  the built-in bees holds on the kits:** a bee that reads what is on this PC (`READER_KITS`: `local-info`, which reads the system, the battery and the names of files, and the notes and the timers, whose
+  tools tell the bee the note that it deleted and the label of the timer that it cancelled) never has a kit that can carry words out of it (`EGRESS_KITS`): the weather and the dictionary, a page of the web,
+  the launcher (the opening of a site and a search hand their words to the browser) and the mail kit (a draft is handed to whatever opens `mailto:`, which may be a web site). The schema refuses the two together
+  (a test runs the real tools of the notes and the timers, so that a kit that gives back what is kept on this PC is not taken for one that only writes), the page of Settings does not offer them together and says
+  why, and a bee that has a kit that carries counts as one that goes on the internet, so that `mayRead` does not hand it, by name, anything that a bee found on this PC. (The built-in Worker Bee keeps
+  the launcher and `local-info` together, as before.) The id is a `b` and five characters made at random when the bee is made, is never used for another and holds no word, so that no bee can be taken for
+  a built-in one, and the name that a question, the card and the report of a task show is "name (custom bee)"; the Memory Bee is set apart by its id and by nothing else, so no name gives a bee its way to
+  the memories. The list is read bee by bee when the settings are read (`recoverBees`, before the sections are checked): a record that is not well formed, or that breaks the rule of the list (a name used
+  twice, more than six), is left out, with one line in the log that has no word of it, and the rest of the settings and the other bees stay; a change that arrives from a window is not repaired but
+  refused whole. A change of the bees is one of what restricts (`restricts` in the handlers): it is written to the disk before the page is told, and refused in fixed words when it cannot be; the page keeps the
+  words of the refusal and, while they are there, sends the same change again when it is asked for it (`SettingsController.save` with `again`, for the window already shows what the main process holds in memory),
+  and closes the form only when the main process confirms the write. The roles are
+  made again each time that one is needed, from the settings as they are then, so a bee that was removed or switched off cannot be asked for (the tool does not offer it, its schema does not take its id,
+  and the runtime asks again), and a bee that is at work when it is changed, switched off or removed stops its task (`TaskManager.revokeBees`, called from the change of the settings, and the card says why),
+  since what it was given was taken when it began. A call that hands several parts over at once (`delegate_many`) is looked at again after the memories of its parts were asked for, which takes time in
+  which the settings may change (`unchanged` in the runtime, and the switch of the bees): a bee that was changed, taken away or switched off in the meantime is not begun with what it had, and the call is
+  refused whole. Only the Settings window is given the bees (no list of another window has the field). What this does not do: the name, the line and the instructions
+  go with the task to the language model that plans it and to the one that runs the bee, as the words of any task do (the routing, "Keep questions on this PC" and the spending limit apply as ever), a model
+  may repeat them in an answer that the bar shows (as it may the standing instructions), so words that have the shape of a key or a password are refused (`looksSecret`) and the page says not to write one, and
+  they are kept in the settings file of this PC as the user wrote them; nothing of them is shared or exported by Beekeeper. That file is the root of trust, as for the standing instructions and the level of
+  Guardian that are in it: a program that can write it can write a bee, and the line of a bee is read by the Queen as part of what she is told of the bees. The wall holds what a bee finds and what is passed
+  on by name; what the Queen writes in a note to a bee, or does with her own tools (she has the same ones that carry words out), is her own, as for the built-in bees (AG-10 above), and taking
+  that away is a matter of tracking what the planner has read, which is not part of this. Two reads that the kits make are left as they are, since the built-in Worker Bee has them too and neither carries the words of the user: the
+  launcher tells the model which installed app matched the name that the model sent, and the daily briefing of `local-info` asks the weather service for the place that the user set. A bee of the user does not
+  widen what the user allowed: every step of it is
+  put to Guardian, a step that it may not take is refused before anyone is asked, and "ask before each step" still asks.
 
 ## Dependencies
 

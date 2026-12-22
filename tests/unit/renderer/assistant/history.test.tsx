@@ -35,6 +35,16 @@ const LIST: HistoryEntry[] = [
   row('a', when(15, 8, 0), 'weather in Paris', 'text'),
 ];
 
+/** Two conversations today (three requests, and one alone earlier) and one of two requests yesterday: more than one conversation with a line of its own. */
+const BUSY: HistoryEntry[] = [
+  row('e', when(22, 9, 40), 'open calculator', 'voice'),
+  row('d', when(22, 9, 20), 'what time is it', 'text'),
+  row('c', when(22, 9, 0), 'open notepad', 'text'),
+  row('x', when(22, 7, 0), 'good morning', 'text'),
+  row('g', when(21, 22, 10), 'set a timer', 'voice'),
+  row('f', when(21, 21, 55), 'weather in Paris', 'text'),
+];
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
@@ -155,6 +165,18 @@ describe('the days and the conversations', () => {
     await open();
     expect(status()).toHaveTextContent('5 requests in 3 conversations');
     expect(status()).toHaveAttribute('aria-live', 'polite');
+  });
+
+  it('counts the conversations and not the days, and gives a conversation of two requests its line', async () => {
+    await open({ list: BUSY });
+    // Two days, and three conversations in them: one of three requests and one alone today, one of two yesterday.
+    expect(status()).toHaveTextContent('6 requests in 3 conversations.');
+    expect(within(day('Today')).getByText('3 requests')).toBeInTheDocument();
+    expect(within(day('Yesterday')).getByText('2 requests')).toBeInTheDocument();
+    expect(within(day('Today')).getAllByRole('button', { name: /^Delete these/ })).toHaveLength(1);
+    expect(
+      within(day('Yesterday')).getByRole('button', { name: 'Delete these 2 requests' }),
+    ).toBeInTheDocument();
   });
 
   it('says that nothing is there yet when the history is empty, and has no filter or status of a list', async () => {
@@ -302,9 +324,53 @@ describe('the filter by how a request was said', () => {
     expect(screen.getByText('one')).toBeInTheDocument();
     expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
   });
+
+  it('goes back to all when the last request of the way that was chosen is deleted and others ways are left, which still have a filter', async () => {
+    const { user } = await open({
+      list: [
+        row('p', when(22, 9, 0), 'one', 'text'),
+        row('q', when(21, 9, 0), 'two', 'voice'),
+        row('r', when(20, 9, 0), 'three', 'circle'),
+      ],
+    });
+    await user.click(screen.getByRole('button', { name: 'Circle' }));
+    expect(shownIds()).toEqual(['r']);
+    await user.click(screen.getByRole('button', { name: 'Delete "three"' }));
+    await waitFor(() => expect(shownIds()).toEqual(['p', 'q']));
+    const filter = screen.getByRole('group', { name: 'Show' });
+    expect(within(filter).getByRole('button', { name: 'All' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(filter).queryByRole('button', { name: 'Circle' })).toBeNull();
+  });
+
+  it('is a page of its own each time it is opened: what was searched for and the way that was chosen are not kept', async () => {
+    const { controller, user } = await open();
+    const field = screen.getByRole('textbox', { name: 'Search history' });
+    await user.type(field, 'open');
+    await user.click(screen.getByRole('button', { name: 'Voice' }));
+    expect(shownIds()).toEqual(['e']);
+
+    controller.closeHistory();
+    await controller.openHistory();
+
+    await waitFor(() =>
+      expect(screen.getByRole('textbox', { name: 'Search history' })).toHaveValue(''),
+    );
+    expect(shownIds()).toEqual(['e', 'd', 'c', 'b', 'a']);
+    expect(screen.getByRole('button', { name: 'All' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });
 
 describe('deleting one request', () => {
+  it('deletes the one request of a conversation that is meant, and not the conversation', async () => {
+    const { fake, user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Delete "what time is it"' }));
+    await waitFor(() => expect(shownIds()).toEqual(['e', 'c', 'b', 'a']));
+    expect(fake.inputsOf('assistant:deleteHistory')).toEqual([{ ids: ['d'] }]);
+  });
+
   it('takes it out at once, by the name that the history gave it, says it in the status with the count of what is left, and puts the focus on the list and not on a button that would run a request', async () => {
     const { fake, user } = await open();
 
@@ -383,6 +449,32 @@ describe('deleting one request', () => {
 });
 
 describe('deleting a conversation', () => {
+  it('asks about one conversation at a time: the question of one is not the question of the others', async () => {
+    const { fake, user } = await open({ list: BUSY });
+    await user.click(within(day('Today')).getByRole('button', { name: 'Delete these 3 requests' }));
+
+    expect(screen.getAllByText(/^Delete the \d requests of this conversation\?/)).toHaveLength(1);
+    expect(
+      within(day('Today')).getByText('Delete the 3 requests of this conversation?'),
+    ).toBeInTheDocument();
+    expect(
+      within(day('Yesterday')).getByRole('button', { name: 'Delete these 2 requests' }),
+    ).toBeInTheDocument();
+    expect(fake.inputsOf('assistant:deleteHistory')).toEqual([]);
+
+    // Asking about the other closes the first: there is one question at a time.
+    await user.click(
+      within(day('Yesterday')).getByRole('button', { name: 'Delete these 2 requests' }),
+    );
+    expect(screen.getAllByText(/^Delete the \d requests of this conversation\?/)).toHaveLength(1);
+    expect(
+      within(day('Yesterday')).getByText('Delete the 2 requests of this conversation?'),
+    ).toBeInTheDocument();
+    expect(
+      within(day('Today')).getByRole('button', { name: 'Delete these 3 requests' }),
+    ).toBeInTheDocument();
+  });
+
   it('asks first, about all of its requests, and Keep leaves it as it was and the focus on the button that was pressed', async () => {
     const { fake, user } = await open();
     const today = day('Today');

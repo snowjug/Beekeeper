@@ -67,6 +67,8 @@ const BUSY =
   'A bee is working on a part already: wait for its answer before you hand over another.';
 const TOO_LONG =
   'The request, with what the user said since, has grown too long to hand a part of it to a bee, so do this part yourself.';
+const CHANGED =
+  'A bee that was asked for was changed or taken away while the parts were being prepared, so none of them began. Hand the parts over again.';
 
 /** The tools of a bee and what runs them. */
 export interface AgentKit {
@@ -270,6 +272,15 @@ async function memoryOf(memory: Memory | undefined, logger: Logger): Promise<str
   }
 }
 
+/**
+ * Whether a bee is still what it was when its part was checked: the roles are made again from the settings at each call, so the one that is made now is not the object that was checked, and is
+ * compared by what it holds (a role is plain data). A bee of the user that was changed holds other tools, words or limits; one that was taken away or switched off is not among the roles.
+ */
+function unchanged(role: AgentRole, live: readonly AgentRole[]): boolean {
+  const now = live.find((candidate) => candidate.id === role.id);
+  return now !== undefined && (now === role || JSON.stringify(now) === JSON.stringify(role));
+}
+
 export class AgentRuntime {
   constructor(private readonly deps: AgentRuntimeDeps) {}
 
@@ -376,6 +387,12 @@ export class AgentRuntime {
     }
     // The memories of the parts were asked for after the first was checked, and that took time of the task: no bee begins when it is spent, and the call is refused whole.
     if (this.timeLeft(run) <= 0) return refused(NO_TIME);
+    // That time is also the time in which the settings may change: a bee of the user that was removed, switched off or given other tools in the meantime is not begun with what it had (the roles are made again from the settings at each call).
+    if (!this.deps.enabled()) return refused(OFF);
+    const live = this.deps.roles();
+    if (planned.some((made) => !('status' in made) && !unchanged(made.role, live))) {
+      return refused(CHANGED);
+    }
     const parts = planned.map((made) =>
       'status' in made ? made : this.commit(run, counted, made),
     );
@@ -563,7 +580,11 @@ export class AgentRuntime {
     const child = this.deps.gate.beginTask({
       taskId: childTaskId(run.task.taskId, id),
       actor: role.id,
-      instruction: `A part of the task, handed to the ${role.name}`,
+      // The audit log is on the disk and knows a bee of the user by its id alone (the actor): the name is the user's own word and stays in the settings.
+      instruction:
+        role.custom === true
+          ? 'A part of the task, handed to a bee that the user made'
+          : `A part of the task, handed to the ${role.name}`,
       // The Guardian Bee holds a bee's steps against what the user asked, as the Queen's are, and never against the note that the Queen wrote. It is given all of it, the later words of the user included.
       request: () => run.request(),
       tree: run.task.tree,

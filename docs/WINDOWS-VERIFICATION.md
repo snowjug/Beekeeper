@@ -1282,6 +1282,41 @@ and read again after the program is made again, on the real file system of Windo
    runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
 7. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
 
+### ME-03: Remember previous conversations
+
+What is built (on a narrow reading of the row: the saved requests, as conversations; restoring one after a restart is LV-14): with **Save conversation history** on (Settings > Privacy, as it always was), the History of the bar
+groups the saved requests by day and, in a day, by conversation, which is the requests with no more than half an hour between them, worked out when the list is drawn from the whole list of 200 and kept nowhere. A request,
+or all the requests of a conversation (the trash button of its line asks first), can be deleted; the page says "Deleted" only when `history.json` holds it, and the requests are taken out of the last five exchanges that Beekeeper
+keeps in memory too, as **Clear** does. `npm run verify:windows` runs one check that a delete is written over `history.json` on the real file system of Windows and that no temporary file is left, and lists the manual check
+of step 6 under "Manual checks".
+
+1. Settings > Privacy: switch **Save conversation history** on. In the bar ask `what time is it`, `open notepad` and `calculate 2 + 2` one after the other within a few minutes (close Notepad), and `what is the weather`
+   after more than half an hour, or the next day. Open the History of the bar: the day is a heading ("Today"), the three close requests are under one line that says their times and "3 requests", and the later one is alone.
+2. Press the trash button at the right of that line (for a screen reader: "Delete these 3 requests"). The line says "Delete the 3 requests of this conversation?" and the focus is on **Keep**. Press **Keep**: the question goes
+   and the focus is back on the trash button. Press it again and press **Delete**: the focus is on the list of requests, and the status line says "Deleted 3 requests." and how many are left.
+3. Open `%APPDATA%\Beekeeper\history.json` in Notepad: the words of the three requests are not in it, and there is no `history.json.tmp` and no `history.json.exit.tmp` beside it. (If another program has the file open,
+   the bar says that nothing was deleted, and the requests are there when that program lets go.)
+4. Ask a follow-up that needs the earlier request after deleting it (`what is the weather` and delete it, then `and in Paris?`; or say `copy that` after deleting the last request): it is not understood from the deleted
+   request, and "copy that" has nothing to copy.
+5. Make a request that takes a while (`what is the weather in Paris` with the network off, or any question to a model), and press **Clear** and confirm while it is still being answered: when its answer comes it is not in the History.
+6. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-03 (the groups, the delete and the screen reader in the packaged app): do it as its text says.
+
+### ME-09: Searchable personal memory timeline
+
+What is built (the same narrow reading: a timeline of the saved requests; tasks in the same list are UX-15, and nothing from the memory is in the bar): the History of the bar is searched on the page, over the whole list, by every
+word that you type (in the request or the first line of its answer, in any case), and the words that matched are marked in the text as plain letters. **Typed**, **Voice** and **Circle** (with **All**) show only the requests that
+were made that way, when more than one way was used; a conversation is what it was whatever is shown, and its line says "2 of 4 requests" when some are hidden. The status line, which a screen reader reads, says how many
+requests and conversations are shown.
+
+1. In the History of the bar, press Tab to the search box (**Search history**) and type `note`: the requests that have `note` in them (also `Notepad`, in any case) are listed with those letters marked, and the status line
+   under the filter says how many requests there are. Type `zzz`: "Nothing matches your search." and "No requests."
+2. Clear the box and press **Voice**: only what was said is listed; a conversation that holds other requests says how many of its requests are shown ("2 of 4 requests"), and deleting it asks about all of them and says how
+   many are hidden by the filter. Press **All**.
+3. Type `<b>bold</b>` and `<img src=x onerror=alert(1)>` as requests in the bar, and look for them in the History: they are the letters that were typed, and nothing is bold or loaded.
+4. With the keyboard: Tab through a row: the buttons that run it again, copy it and delete it show when the row has the focus. Enter on the delete button deletes that one request only, and the focus is on the list.
+5. With Narrator: the day is a heading, a conversation is a line with its times and count, and the count under the filter is read when the search or the filter changes (and not the whole list).
+6. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-09: do it as its text says.
+
 ### ME-08: Contextual memory retrieval during execution
 
 Needs what typing in a window needs (see "HiveDrive: working the screen" and DR-02), because the task types a greeting in Notepad: a model that can use tools **and** see pictures, **Plan tasks**
@@ -1522,6 +1557,15 @@ default level "Ask every time", Settings > Memory off until step 6. The PC must 
 9. Press Esc twice while a page is being read (use a slow site, or a page of your own that takes its time): the card says "Stopped" and the connection is closed.
 10. Ask step 1 and leave the question open. In Settings > AI switch **Let tasks read web pages** off, go back and allow the question: nothing is read, the step says that it did not work (the card says
     that reading web pages is switched off), and the audit log has no connection to the site. Switch it on again.
+11. (A name with an address that leads nowhere.) On a PC where IPv6 is on but does not reach the internet (an IPv6 address on the adapter and no route out, which some networks do), ask step 1 for a
+    site that has both kinds of address (`example.com` does): the page is read, a few seconds later at most (the address that does not answer has 3 seconds), and not "could not be reached". The audit log has the one
+    entry as before. With the cable of the PC out, the task says that the site could not be reached and nothing is left running.
+12. (Letters.) Put a text file of your own that Windows PowerShell 5.1 wrote (`"café 中文" | Out-File x.txt`, which is UTF-16 with a mark) where a site serves it as `text/plain` with no `charset`, and ask to read it: the words are
+    `café 中文`, and not boxes or `ÿþc`. Put a page of your own that has `<!-- <meta charset=windows-1252> --><meta charset=utf-8><p>café</p>` and a JSON file that holds `"<meta charset=windows-1252>"` and `café`: the words are right in both.
+13. (What a browser does not show.) Put `<p>Seen</p><dialog>Dialog words</dialog><details><summary>More</summary>Folded words</details><textarea><b>literal</b></textarea>` in a page of your own and ask what it says: the
+    answer has `Seen`, `More` and `<b>literal</b>`, and not the words of the dialog or of the folded details. Then the same page with `<dialog open>` and `<details open>`: now they are given.
+14. (A card number in a title.) With Settings > Guardian > **Hide passwords and card numbers from tasks** on, give a page of your own whose `<title>` is 182 letters and then ` 4111 1111 1111 1111`: the answer has no
+    digit of the number (it may end in a part of `[card number hidden]`). With the switch off the title is cut at 200 characters as before.
 
 ### AG-08: The Guardian Bee gives each step a second look
 
@@ -1562,13 +1606,46 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 5. Switch **Save conversation history** off: a notice says that the record is off; run a task: it shows right now, and when it is over it is not added to the table. Switch it on again and run one: it is.
 6. Press **Clear the record** (and **Yes, clear it**): the table and the list are gone, the tasks that ended under **Right now** are gone too (a task that still runs stays), and "Nothing recorded yet" is
    back. Run a task, then press **Clear history** in Settings > Privacy: the text of the row says that it deletes the saved conversations "and how 1 task went", and after it the table of the Hive is empty
-   and so are the tasks that ended under **Right now**.
+   and so are the tasks that ended under **Right now**. Switch **Save conversation history** off, run a task and let it end: nothing is recorded, but **Clear the record** here and **Clear history** in
+   Settings > Privacy are both on, the row of Privacy says "and 1 ended task that Settings > Hive lists", and pressing either empties the list under **Right now**; with nothing recorded and nothing listed both are off.
 7. Start a private session (the lock button of the bar, or Settings > Guardian > **Private session**) and run a task with the Hive page open: a notice says that a private session is on and nothing is
    kept, and the task is shown as "A private task" with how it stands, with no request, no bees and no steps. When the session ends, the task is not in the table and not under **Right now**. Then start a
    task that hands parts to bees, switch the private session on while it runs, and let it hand over another part: the page shows it as "A private task" from then on, and it is not kept when it ends.
 8. Ask a task a question that makes it ask you one (`open a file for me`, with a name that it has to ask for): under **Right now** the step says "Asked you a question" and not the question, which the card
    in the bar has. Close Settings and open it again while a task runs: the page shows the task at once. Quit Beekeeper and start it again: the table is empty (it is kept in memory only; there is no file in
    `%APPDATA%\Beekeeper` for it).
+9. (Long words, and the keyboard.) Make a bee of your own with a name of 24 letters and no space (`Abcdefghijklmnopqrstuvwx`), and in light mode (Settings > General > Theme) run a task that hands it a part: under
+   **Right now** its cell shows the whole name broken over two lines, with the mark in front of it, and the cells next to it are not covered. Press Tab through the cells: the ring of the focus is violet, as everywhere in
+   Beekeeper, and can be seen on the light card (it was amber, which can hardly be seen). Settings > Privacy open in one window of Settings while a task ends in the bar: **Clear history** is on at once (with **Save
+   conversation history** off it says "and 1 ended task that Settings > Hive lists"), without leaving the page.
+
+### AG-14: Bees of your own
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. The card **Your own bees** is under that card. Keep Settings > Hive open in a second
+window for step 7.
+
+1. The card says "No bees of your own yet" and that you can make up to 6. Press **Add a bee** (the cursor is in **Name**; the other buttons of the card wait while the form is open). Press **Save bee** at
+   once: each field says what is wrong ("Give the bee a name.", "Choose at least one tool."), and the cursor goes to the first one. Narrator reads the problem with the field.
+2. Name it `Standup`, say `Writes my daily standup note from what I tell it.`, write `Keep it to three short lines.` as instructions (the counter says how many of 800), choose **Notes** and **Save bee**. The form
+   closes, the list has the bee with **Reads this PC** and **Does things on this PC** (no colour is the only sign), and the cursor is on **Edit Standup**. Close Settings and open it again: the bee is there.
+   Open `%APPDATA%\Beekeeper\settings.json`: the bee is in `ai.customBees` with an id of the form `bk3j9x` (a `b` and five characters) and the words that you wrote.
+3. In the form choose **What is on this PC** and try **Web pages**, **Weather and dictionary**, **Open apps, sites and files** and **E-mail drafts**: each is greyed out, and Narrator says why ("A bee that
+   reads this PC cannot also use the internet, your browser or your mail app"). **Notes** and **Timers** count as reading this PC (their tools say what they delete or cancel): choose **Notes** and the same four are
+   greyed out. Take the choice off: they work again. Choose **Web pages**: **What is on this PC**, **Notes** and **Timers** are greyed out. Press Esc: the form closes with nothing saved, and the cursor is on the
+   button that opened it.
+4. Write `My password: hunter2swordfish` as the line: the page says that it looks like a password or a key and does not save. Press Esc.
+5. Ask `write a note that says buy milk and call mum, use my Standup bee`. The Queen hands the part to the bee: the card in the bar says **Standup (custom bee)** and the note is saved; Guardian asks for the
+   note as for any bee ("Standup (custom bee): Save a note ..."). Open Settings > **Guardian** > the audit log: the entries of the task name the bee by its id (`bk3j9x`), not by `Standup`.
+6. Make a second bee with **Open apps, sites and files** only (name it `Opener`) and ask `open example.com with my Opener bee`: the question names the bee, and nothing opens until you allow it. Ask the
+   Queen to read your notes with the Worker Bee and then hand what it found to `Opener` by name: the step is refused ("works with the internet").
+7. Start a task that your bee takes longer over (a reminder and a note), and while it runs open Settings and switch **Use Standup** off (or press **Edit** and save a change, or **Remove**): the task stops and
+   its card says that a bee of your own that was at work was changed or taken away. In Settings > Hive, after the task, **How tasks went** names the bee `Standup (custom bee)`; remove the bee: the row says
+   "A bee that was removed".
+8. With six bees made, **Add a bee** is greyed out and the card says to remove one. Switch **Let bees help** off: the card stays, with a notice that your bees are only asked for while Plan tasks and Let
+   bees help are both on, and the Queen no longer has a bee to hand a part to. Remove the bees one by one (two presses each).
+9. Have two bees (make a second one if you have one only), close Beekeeper, and in `%APPDATA%\Beekeeper\settings.json` change the `"id"` of one bee to `"standup"` (an id that Beekeeper never makes: keep the file valid
+   JSON, since a file that is not valid JSON is put aside whole and every setting is back to its default) and start it again: the other bee and every other setting are there, the changed bee is not, and
+   `%APPDATA%\Beekeeper\logs` has a line that says that 1 bee of your own could not be read and was left out, with none of its words.
 
 ## HiveDoctor
 
@@ -2692,6 +2769,51 @@ browser installed; a second monitor for step 12. Nothing of this was run on Wind
 13. A file that cannot be read. Open `workspaces.json` in a program that keeps it open and shut to others (a backup or an antivirus scan does so for a moment): `list my workspaces` says that Beekeeper cannot use the workspaces right now, Settings says that they cannot be read, and nothing is written over the file.
     When the program lets go it all works again. A file that is not JSON (quit Beekeeper, put `{` in it, start it): the file is put aside as `workspaces.json.corrupt-<time>`, there are no workspaces, and a new one can be kept.
 14. History. After `start my writing workspace` the History of the bar lists what you typed and the first card ("The writing workspace opens 3 things"), and never a path, an address or a title of a window; Beekeeper's log holds no name of a file or address either.
+
+### TO-16: Focus mode
+
+Set-up: the packaged app on a Windows 11 PC, **Focus mode** and **Arrange my windows** switched on in Settings > Tools (both off at a fresh install). Notepad, File Explorer and Calculator (a program of the Store)
+installed, and Word if you have it. Nothing of this was run on Windows when it was written. TO-16 asks Windows for one thing of its own: whether a window has a button in the taskbar (`GetWindow` with `GW_OWNER`, and the
+extended style of the window, in `src/main/system/windowPlacer.ts`). `npm run verify:windows` checks that both bind and that its throw-away window (nothing owns it, and it is no tool window) is told to have one, and lists the
+manual check of step 6; minimizing a window is the placer of TO-10, and the notices of Windows are simulated by the unit tests, so the rest of this list is by hand.
+
+1. Off means off. In a fresh install say `focus for 25 minutes`: the bar says "Focus mode is off" and where to turn it on, no window moves, and the menu of the tray has no focus line.
+2. Beginning. Add `notepad` in Settings > Tools > Focus (type it and press **Add program**), open Notepad, and say `focus for 25 minutes`: the card says "Focus is on for 25 minutes", that Beekeeper's own notices that
+   arrive by themselves are held, that the Do Not Disturb of Windows is not switched on (Settings > System > Notifications), and that `notepad` is kept minimized; Notepad goes to the taskbar within two seconds. Open the
+   bar: above its field a line says "Focus: 25 minutes left" and has a button **End focus**, and a screen reader does not read the minutes out as they go by.
+3. The tray and Settings. Right-click the icon of Beekeeper in the tray: the menu has a grey line "Focus until <the time>" and an item **End focus**, and the hover text ends with "focus until <the time>". Settings > Tools >
+   Focus says "Focus is on", until when and how long is left, and "The programs below are kept minimized".
+4. A window that you bring back. Bring Notepad back from the taskbar: it stays where it is for as long as the focus lasts (wait more than ten seconds). Open another Notepad window (File > New window): it is minimized within
+   two seconds, and when you bring that one back it stays too. A window that was put away before the focus began is the person's: minimize a Notepad window yourself, start a focus, and bring it back: it is not minimized
+   again (the same for a window that a program hides in the tray and shows again, if you have one in the list, such as Slack or Teams).
+5. Whole names. Replace `notepad` in the list by `note` and start a focus: Notepad is NOT minimized (a part of a name is not a name). Type `Notepad.exe` instead: it is (the ending and the capitals do not count). With Word
+   open, name `word`: Word is not minimized; name `winword`: it is. Name `explorer`: the windows of File Explorer go to the taskbar, and the taskbar and the desktop do not.
+6. A window that has no button in the taskbar. With `notepad` in the list, open Notepad, choose File > Open (a dialog that Notepad owns, with no button of its own in the taskbar) and leave it open, and say `focus for 5 minutes`
+   in the bar: the dialog is not minimized, and Notepad is not left blocked behind a window that cannot be found. Close the dialog and wait ten seconds: write down whether Notepad goes to the taskbar then.
+7. A program that runs as administrator. Start Notepad as administrator, name `notepad`, and start a focus: the window is not minimized (Windows does not let a program with less rights do it; it is tried at three
+   looks in a row, six seconds or so, and then left alone), the focus goes on, Beekeeper keeps answering, and the other programs of the list are still minimized.
+8. Ending. Say `end focus`: the card says "Focus ended" with how long it ran and how many notices it held back, the chip and the tray lose their focus lines, and Notepad stays where it is (Beekeeper does not bring windows back).
+   Start again and end it with the button **End focus** of the bar, then of the tray, then of Settings: each ends it.
+9. By itself. `focus for 5 minutes`: a notice of Windows says "Focus has 1 minute left" at four minutes (silent), and "Focus is over" with "You focused for 5 minutes." at the end, and how many notices were held back.
+   `focus for 2 minutes` says nothing a minute before, only at the end. `focus for 10 minutes`, then `extend focus by 10 minutes`: the end is ten minutes later, and `how long is left in focus mode` says how long
+   and until when. `focus for 30 seconds` and `focus for 9 hours` are refused with the reason.
+10. Sleep and the clock. `focus for 10 minutes`, put the PC to sleep for twelve minutes and wake it: focus has ended within a few seconds of waking, and says so. Start again and set the time of Windows back by an hour: the
+    end is not an hour later. Set it forward by an hour: it ends.
+11. The switch and read-only mode. During a focus turn **Focus mode** off in Settings: it ends at once and says "Focus mode was turned off in Settings." During another turn Settings > Guardian > **Read-only mode** on: it ends at once
+    and says "Read-only mode was turned on."; with the mode on, `focus for 25 minutes` is refused, and `end focus` is not.
+12. Notices. With focus on, set a timer (`set a timer for 1 minute`) and save a screenshot with Capture Studio: both notices of Windows are shown, not held. If an update is downloaded in the background while focus is on, no
+    "Update ready" toast comes up in the bar and Settings > Updates says that it is ready; write down what you saw, and that the notice at the end counts it among the notices that were held. An update that you asked for with
+    **Check for updates** (Settings > Updates) shows its toast as always, whether focus is on or not.
+13. A stop. With a focus that keeps Notepad minimized, say `stop` (or press **Stop everything now** in Settings > Guardian): focus is still on (the chip, the tray), a new Notepad window is not minimized any more, Settings
+    says "Keeping windows out of the way was stopped", and the audit log has a line "cancelled focus 1". Start again: one Escape that only closes the bar does not do it, and nor do the words `close`, `never mind` and
+    `be quiet` (say each in turn: a new Notepad window is minimized after each).
+14. "Do not disturb". Say `do not disturb for an hour`: the card says that Beekeeper cannot switch on Do Not Disturb in Windows and what focus mode does instead, with a button "Start focus for 1 hour"; nothing has started and the Do
+    Not Disturb of Windows is as it was. Press the button: focus begins for an hour.
+15. A private session (GU-14). Start a private session, say `focus for 3 minutes` and wait: no notice of Windows comes at the end (look in the Notification Center), and the audit log of Settings > Guardian has no line about focus.
+16. What it keeps. `settings.json` holds the list of programs (names) and nothing else of focus, and no other file is made; History lists what you typed and "Focus is on for 25 minutes" and no name from the list; Beekeeper's log and the audit
+    log hold no name from the list and no title of a window. Quit Beekeeper from the tray during a focus: Notepad stays minimized, and at the next start focus is not on.
+17. The picker. In Settings > Tools > Focus press **Choose from open programs**: the programs that have a window are listed by name (in lower case, without .exe, each once) with a button for each, and the one that you press is added.
+    With **Arrange my windows** off it says to turn it on.
 
 ## HiveGuardian: action previews and rollback
 

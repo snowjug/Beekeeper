@@ -37,6 +37,12 @@ export interface WebToolsDeps {
   fetcher: PageFetcher;
   /** Whether reading pages is switched on, asked at every look-up of the tools: a switch in Settings takes effect on the very next call. */
   enabled: () => boolean;
+  /**
+   * What is done to the title of a page and to the words of its pictures before they are cut short, asked at each page: the secrets in them are hidden, when the user asked for that (`guardian.hideSecrets`).
+   * The executor hides what it hides in the whole of what the model is shown, but a title is cut to a number of characters before it gets there, and a number that stands across the cut is not
+   * one any more. Default: nothing.
+   */
+  hide?: (text: string) => string;
 }
 
 /** Why the page was not read, in words of ours, for the model and for the card of the step (nothing of the page, which was not read). */
@@ -146,7 +152,11 @@ export function createWebTools(deps: WebToolsDeps): ToolFamily {
         }
         const host = new URL(url).hostname;
         const page = MARKUP.test(got.contentType)
-          ? htmlToText(got.body, { base: url, maxChars: READ_CHARS })
+          ? htmlToText(got.body, {
+              base: url,
+              maxChars: READ_CHARS,
+              ...(deps.hide === undefined ? {} : { hide: deps.hide }),
+            })
           : plainToText(got.body, READ_CHARS);
         const header = `Page: ${page.title === '' ? host : `${page.title} (${host})`}`;
         const goesOn =

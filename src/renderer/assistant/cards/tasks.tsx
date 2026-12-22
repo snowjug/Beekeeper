@@ -47,8 +47,8 @@ const STEP_WORDS: Record<StepState, string> = {
 
 const STEP_ICON: Record<Exclude<StepState, 'running'>, { icon: IconName; tone: string }> = {
   done: { icon: 'check', tone: 'text-success' },
-  refused: { icon: 'shield', tone: 'text-accent-text' },
-  denied: { icon: 'shield', tone: 'text-accent-text' },
+  refused: { icon: 'shield', tone: 'text-warning-text' },
+  denied: { icon: 'shield', tone: 'text-warning-text' },
   declined: { icon: 'close', tone: 'text-fg-muted' },
   stopped: { icon: 'stop', tone: 'text-fg-muted' },
   failed: { icon: 'warning', tone: 'text-danger' },
@@ -487,7 +487,7 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
       {task.warning === undefined ? null : (
         <p
           role="alert"
-          className="mt-2 rounded-control bg-accent/15 px-3 py-2 text-[12.5px] text-accent-text"
+          className="mt-2 rounded-control bg-warning/15 px-3 py-2 text-[12.5px] text-warning-text"
         >
           {task.warning}
         </p>
@@ -496,7 +496,7 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
         <p className="mt-1.5 text-[12px] text-fg-faint">{task.notice}</p>
       )}
       {task.usingScreen === true && !finished ? (
-        <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-accent-text">
+        <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-warning-text">
           <Icon name="screenshot" size={14} />
           Using your screen. Press Esc twice to stop it.
         </p>

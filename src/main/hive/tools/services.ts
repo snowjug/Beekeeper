@@ -5,6 +5,7 @@
 import type { FileChanges, HoldReason } from './files/changes/engine';
 import type { FileToolsService } from './files/service';
 import type { ClipboardHistory } from './clipboard/history';
+import type { Focus } from './focus/service';
 import type { WindowArranger } from './windows/service';
 import type { Workspaces } from './workspaces/service';
 
@@ -28,4 +29,6 @@ export interface ToolsServices {
   windows?: WindowArranger;
   /** Workspaces (TO-11); absent in a build that keeps no document: the commands then say that they are off. */
   workspaces?: Workspaces;
+  /** Focus mode (TO-16); absent where the notices of the PC cannot be held back: the commands then say that it is off. */
+  focus?: Focus;
 }

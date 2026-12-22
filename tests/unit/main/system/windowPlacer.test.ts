@@ -34,6 +34,8 @@ const FIXED_STYLE = 0x14cb0000;
 const HANDLE = 1001;
 const PID = 4242;
 const KEY: WindowKey = { id: '1001', pid: PID };
+/** The calls that ask who a window is: whether the handle names a window, and the process that it is attributed to. */
+const WHO_IT_IS = ['isWindow', 'getWindowThreadProcessId', 'findWindowExW'];
 
 interface Edges {
   left: number;
@@ -64,6 +66,10 @@ interface FakeWindow {
   /** What that rectangle holds around the frame that is drawn, in its normal state. */
   borders: Edges;
   style: number;
+  /** The extended style (WS_EX_...): absent, none. */
+  exStyle?: number;
+  /** The handle of the window that owns it (a dialog has its owner): absent, none. */
+  owner?: number;
   /** The least size that it takes: it is given more than it is asked for, when it is asked for less. */
   minWidth: number;
   minHeight: number;
@@ -450,8 +456,15 @@ class FakeDesktop implements Win32Placer {
 
   getWindowLongPtrW = (handle: number, index: number): number => {
     this.enter('getWindowLongPtrW');
-    // GWL_STYLE is -16.
-    return index === -16 ? (this.windows.get(handle)?.style ?? 0) : 0;
+    // GWL_STYLE is -16 and GWL_EXSTYLE is -20.
+    if (index === -16) return this.windows.get(handle)?.style ?? 0;
+    return index === -20 ? (this.windows.get(handle)?.exStyle ?? 0) : 0;
+  };
+
+  getWindow = (handle: number, command: number): number => {
+    this.enter('getWindow');
+    // GW_OWNER is 4.
+    return command === 4 ? (this.windows.get(handle)?.owner ?? 0) : 0;
   };
 
   dwmGetWindowAttribute = (
@@ -546,6 +559,7 @@ describe('how a window stands', () => {
       // The rectangle of the window is 100, 100 to 900, 700: the frame is what is drawn inside it.
       frame: { x: 107, y: 100, width: 786, height: 593 },
       resizable: true,
+      recoverable: true,
       token: desktop.placementOf(HANDLE).toString('base64'),
     });
   });
@@ -602,6 +616,23 @@ describe('how a window stands', () => {
     expect((await sizable.placer.read(KEY))?.resizable).toBe(true);
     const fixed = scene({ window: { style: FIXED_STYLE } });
     expect((await fixed.placer.read(KEY))?.resizable).toBe(false);
+  });
+
+  it('can be brought back from the taskbar when nothing owns it and it is no tool window, or when it asks for a button of its own, and cannot be when a dialog is owned or a tool window has no button', async () => {
+    const WS_EX_TOOLWINDOW = 0x80;
+    const WS_EX_APPWINDOW = 0x40000;
+    const recoverable = async (window: { owner?: number; exStyle?: number }) =>
+      (await scene({ window }).placer.read(KEY))?.recoverable;
+    expect(await recoverable({})).toBe(true);
+    // A dialog is owned by the window that it blocks: it has no button, and its owner cannot be reached while it is there.
+    expect(await recoverable({ owner: 777 })).toBe(false);
+    expect(await recoverable({ exStyle: WS_EX_TOOLWINDOW })).toBe(false);
+    expect(await recoverable({ exStyle: WS_EX_TOOLWINDOW, owner: 777 })).toBe(false);
+    // A window that asks for a button has one, owned or not (it is the rule that the taskbar keeps).
+    expect(await recoverable({ exStyle: WS_EX_APPWINDOW })).toBe(true);
+    expect(await recoverable({ exStyle: WS_EX_APPWINDOW | WS_EX_TOOLWINDOW, owner: 777 })).toBe(
+      true,
+    );
   });
 
   it('is not told of a window that is gone, one of another process, or a name that is no handle, and nothing more is asked of Windows then', async () => {
@@ -752,6 +783,7 @@ describe('putting a window in a place', () => {
         state: 'normal',
         frame: LEFT_HALF,
         resizable: true,
+        recoverable: true,
         token: desktop.placementOf(HANDLE).toString('base64'),
       },
     });
@@ -760,15 +792,27 @@ describe('putting a window in a place', () => {
   it('checks who the window is before it looks at it, and puts it once', async () => {
     const { desktop, placer } = scene();
     await placer.place(KEY, { rect: LEFT_HALF }, signal);
-    expect(desktop.calls.slice(0, 4)).toEqual([
-      'isWindow',
-      'getWindowThreadProcessId',
-      'findWindowExW',
-      'getWindowPlacement',
-    ]);
+    expect(desktop.calls.slice(0, 3)).toEqual(WHO_IT_IS);
     expect(desktop.calls.filter((call) => call === 'setWindowPos')).toHaveLength(1);
     expect(desktop.calls).not.toContain('showWindowAsync');
     expect(desktop.calls).not.toContain('setWindowPlacement');
+  });
+
+  it('asks who the window is again just before every look at it and every call that changes it, so that a handle that was given to another window during a wait is not looked at or moved', async () => {
+    const { desktop, placer } = scene({
+      quirks: { ignoresRequests: 1 },
+      window: { show: SW_SHOWMAXIMIZED },
+    });
+    await placer.place(KEY, { rect: LEFT_HALF }, signal);
+    const asks = ['getWindowPlacement', 'setWindowPos', 'showWindowAsync', 'setWindowPlacement'];
+    const calls = desktop.calls.flatMap((call, index) => (asks.includes(call) ? [index] : []));
+    // A window that is restored, put, and put again has many looks, one restore and two moves.
+    expect(calls.length).toBeGreaterThan(10);
+    for (const index of calls) {
+      expect(desktop.calls.slice(index - 3, index), `before the call ${String(index)}`).toEqual(
+        WHO_IT_IS,
+      );
+    }
   });
 
   it('restores a window that is maximized first, and measures the borders on it once it is in its normal state', async () => {
@@ -886,6 +930,7 @@ describe('putting a window in a place', () => {
         state: 'maximized',
         frame: { x: 0, y: 0, width: 1920, height: 1040 },
         resizable: true,
+        recoverable: true,
         token: desktop.placementOf(HANDLE).toString('base64'),
       },
     });
@@ -952,6 +997,7 @@ describe('putting a window in a place', () => {
         state: 'normal',
         frame: { x: 10, y: 20, width: 486, height: 200 },
         resizable: true,
+        recoverable: true,
         token: desktop.placementOf(HANDLE).toString('base64'),
       },
     });
@@ -1076,6 +1122,7 @@ describe('asking again, when a window that was put in a place did not land', () 
         state: 'normal',
         frame: LEFT_HALF,
         resizable: true,
+        recoverable: true,
         token: desktop.placementOf(HANDLE).toString('base64'),
       },
     });
@@ -1107,6 +1154,7 @@ describe('asking again, when a window that was put in a place did not land', () 
         state: 'normal',
         frame: { x: 50, y: 0, width: 910, height: 1040 },
         resizable: true,
+        recoverable: true,
         token: desktop.placementOf(HANDLE).toString('base64'),
       },
     });
@@ -1466,14 +1514,17 @@ describe('putting a window back, by a call that is made on a worker thread', () 
       standing: { state: 'maximized' },
     });
     expect(desktop.sleeps).toEqual([1500]);
+    // Who the window is is asked as the call is made, again just before the placement is set, and again before the first look after the answer.
     expect(desktop.calls).toEqual([
-      'isWindow',
-      'getWindowThreadProcessId',
-      'findWindowExW',
+      ...WHO_IT_IS,
+      ...WHO_IT_IS,
       'setWindowPlacement',
+      ...WHO_IT_IS,
       'getWindowPlacement',
       'dwmGetWindowAttribute',
       'getWindowLongPtrW',
+      'getWindowLongPtrW',
+      'getWindow',
     ]);
   });
 
@@ -1610,6 +1661,91 @@ describe('a window that is not the one that was looked at', () => {
       expect(desktop.calls).toEqual([]);
     });
   });
+
+  describe('whose handle is given to a window of another program while it is worked on', () => {
+    /** The window of the key is closed, and Windows gives its handle to a window of another program. */
+    const takenOver = (desktop: FakeDesktop, window: Partial<FakeWindow> = {}): void => {
+      desktop.windows.set(HANDLE, { ...standardWindow(), pid: PID + 1, ...window });
+    };
+
+    it('is not moved: who it is is asked again just before the call that moves it', async () => {
+      const { desktop, placer } = scene();
+      desktop.onCall = (count) => {
+        // The borders are measured as the last thing before the window is asked to move.
+        if (desktop.calls[count - 1] === 'dwmGetWindowAttribute') takenOver(desktop);
+      };
+      expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toEqual({
+        ok: false,
+        reason: 'not-the-same',
+      });
+      expect(desktop.positions).toEqual([]);
+    });
+
+    it('is not put back: who it is is asked again just before the call that sets its placement', async () => {
+      const { desktop, placer } = scene();
+      let asked = 0;
+      desktop.onCall = (count) => {
+        // Who it is is asked when the call is made, and again just before the placement is set.
+        if (desktop.calls[count - 1] === 'isWindow' && (asked += 1) === 2) takenOver(desktop);
+      };
+      const token = placementBytes(SW_SHOWMAXIMIZED, WORK).toString('base64');
+      expect(await placer.restore(KEY, token, signal)).toEqual({
+        ok: false,
+        reason: 'not-the-same',
+      });
+      expect(desktop.placementsSet).toEqual([]);
+    });
+
+    it('is not asked to show itself again: a window that is restored once more is asked when it is the one that was asked about', async () => {
+      const { desktop, placer } = scene({
+        window: { show: SW_SHOWMINIMIZED, flags: WPF_RESTORETOMAXIMIZED },
+      });
+      desktop.onWait = (count) => {
+        if (count === 1) takenOver(desktop, { show: SW_SHOWMAXIMIZED });
+      };
+      expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toEqual({
+        ok: false,
+        reason: 'not-the-same',
+      });
+      expect(desktop.shows).toEqual([SW_RESTORE]);
+      expect(desktop.positions).toEqual([]);
+    });
+
+    it('is not asked to move again after the first request did not land, and the wait for it went on while the handle changed hands', async () => {
+      const { desktop, placer } = scene({ quirks: { ignoresRequests: 1 } });
+      desktop.onWait = (count) => {
+        if (count === 10) takenOver(desktop);
+      };
+      expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toEqual({
+        ok: false,
+        reason: 'not-the-same',
+      });
+      expect(desktop.positions).toHaveLength(1);
+    });
+
+    it('is not taken for the window that was asked about because it stands as that window was asked to stand', async () => {
+      const { desktop, placer } = scene();
+      desktop.onWait = (count) => {
+        if (count === 1) takenOver(desktop, { show: SW_SHOWMAXIMIZED });
+      };
+      expect(await placer.place(KEY, { state: 'maximize' }, signal)).toEqual({
+        ok: false,
+        reason: 'not-the-same',
+      });
+    });
+
+    it('is gone, and no more is asked of Windows, when the window is closed while it is waited for', async () => {
+      const { desktop, placer } = scene();
+      desktop.onWait = (count) => {
+        if (count === 1) desktop.windows.delete(HANDLE);
+      };
+      expect(await placer.place(KEY, { state: 'maximize' }, signal)).toEqual({
+        ok: false,
+        reason: 'gone',
+      });
+      expect(desktop.calls.at(-1)).toBe('isWindow');
+    });
+  });
 });
 
 interface Operation {
@@ -1693,7 +1829,12 @@ describe('a call to Windows that fails', () => {
     failure: unknown;
   }
   const identity = ['isWindow', 'getWindowThreadProcessId', 'findWindowExW'] as const;
-  const look = ['getWindowPlacement', 'dwmGetWindowAttribute', 'getWindowLongPtrW'] as const;
+  const look = [
+    'getWindowPlacement',
+    'dwmGetWindowAttribute',
+    'getWindowLongPtrW',
+    'getWindow',
+  ] as const;
   const maximized: Setup = { window: { show: SW_SHOWMAXIMIZED } };
   const attempts: Record<string, Attempt> = {
     'tells the window in front': {
@@ -1805,6 +1946,7 @@ function koffiOf(desktop: FakeDesktop): KoffiLike {
     SetWindowPos: desktop.setWindowPos,
     ShowWindowAsync: desktop.showWindowAsync,
     GetWindowLongPtrW: desktop.getWindowLongPtrW,
+    GetWindow: desktop.getWindow,
     DwmGetWindowAttribute: desktop.dwmGetWindowAttribute,
   };
   return {
@@ -1941,12 +2083,13 @@ describe('the placer of this PC', () => {
       ],
       ['user32.dll', 'int ShowWindowAsync(intptr_t hWnd, int nCmdShow)'],
       ['user32.dll', 'intptr_t GetWindowLongPtrW(intptr_t hWnd, int nIndex)'],
+      ['user32.dll', 'intptr_t GetWindow(intptr_t hWnd, uint32 uCmd)'],
       [
         'dwmapi.dll',
         'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
       ],
     ]);
-    expect(Object.keys(functions)).toHaveLength(12);
+    expect(Object.keys(functions)).toHaveLength(13);
   });
 });
 

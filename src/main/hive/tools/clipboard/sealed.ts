@@ -251,6 +251,8 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
       });
     },
 
+    flush: () => inTurn(() => Promise.resolve(!failed)),
+
     failed: () => failed,
   };
 }

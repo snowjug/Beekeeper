@@ -55,7 +55,7 @@ function forgettingToo<T>(forget: () => void, take: () => T): T {
 
 /**
  * Whether a change is of what restricts what Beekeeper may keep or do: the memory, the workflows, the doctor (it records and watches the PC), the everyday tools (the clipboard history keeps what the
- * user copies), Guardian, the privacy settings and "keep questions on this PC". A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow, a
+ * user copies), Guardian, the privacy settings, "keep questions on this PC" and the bees that the user made (one that is turned off, or has tools taken away, must not come back with them). A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow, a
  * history or a watch of the PC that comes back on.
  */
 function restricts(patch: SettingsPatch): boolean {
@@ -66,7 +66,8 @@ function restricts(patch: SettingsPatch): boolean {
     patch.tools !== undefined ||
     patch.guardian !== undefined ||
     patch.privacy !== undefined ||
-    patch.ai?.localOnly !== undefined
+    patch.ai?.localOnly !== undefined ||
+    patch.ai?.customBees !== undefined
   );
 }
 
@@ -224,12 +225,19 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
     return { entries, total: ctx.history.list(undefined, 1000).length };
   });
   // How the tasks went (numbers, no words) is history as well, and goes with it: after the history, which is the one that can be refused, so that a clear that says that nothing was deleted deleted none of it.
+  // When the rows were taken out and a copy that the end of the program left could not be (`ExitCopyLeftError`), the history is cleared as far as the user can tell, and so are the tasks: they are forgotten and the error is told.
   router.handle('assistant:clearHistory', () =>
     forgettingToo(
       () => ctx.assistantService.forgetConversation(),
       () =>
         clearing(() => {
-          const cleared = ctx.history.clear();
+          let cleared: number;
+          try {
+            cleared = ctx.history.clear();
+          } catch (error) {
+            if (error instanceof ExitCopyLeftError) ctx.hiveActivity.clear();
+            throw error;
+          }
           return cleared + ctx.hiveActivity.clear();
         }),
     ),

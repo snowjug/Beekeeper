@@ -30,7 +30,7 @@ function cardNumber(random: Random, length: number): string {
 }
 
 const apart = (random: Random, number: string): string => {
-  const separator = random.pick([' ', '-']);
+  const separator = random.pick([' ', '-', '\t', '\n', '  ', '\u00a0', '\u2011', '\u2013', ' - ']);
   if (number.length === 15 && random.chance(0.5)) {
     return [number.slice(0, 4), number.slice(4, 10), number.slice(10)].join(separator);
   }

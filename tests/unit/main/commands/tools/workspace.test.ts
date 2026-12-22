@@ -440,6 +440,35 @@ describe('words that are about an app and not about a workspace', () => {
     expect(titles(result.cards)).toEqual(['Read-only mode is on']);
     expect(w.open.launched).toEqual([]);
   });
+
+  it('keeps the question that opening an app asked, when it was the workspaces that handed the words on: a press of one of its buttons is still the answer to it, and the app is not looked for again', async () => {
+    const w = world();
+    w.open.apps.set('citrix workspace', [
+      found(shortcut('Citrix Workspace', 'wfica32'), 0.85),
+      found(shortcut('Citrix Workspace Updater', 'wfupd'), 0.85),
+    ]);
+    const asked = await w.say('open citrix workspace');
+    // The question comes first, and what the workspaces have to say of the words follows it (nothing was opened).
+    expect(titles(asked.cards)[0]).toBe('Which one did you mean?');
+    expect(w.open.queries).toEqual(['citrix workspace']);
+    // The turn that the bar writes down is the one of the command that took the words, with what the question left.
+    const turn = {
+      id: 'asked',
+      at: NOW.getTime() - 5_000,
+      text: 'open citrix workspace',
+      commandId: 'workspace',
+      context: asked.context ?? {},
+    };
+    const pressed = engine.parse('open citrix workspace', parseContext([turn]));
+    expect(pressed?.command.id).toBe('workspace');
+    const result = await pressed?.command.run(
+      pressed.slots,
+      runContext({ services: w.services, now: NOW, signal: w.signal, turns: [turn] }),
+    );
+    expect(titles(result?.cards ?? [])).toEqual(['Opening Citrix Workspace']);
+    expect(w.open.launched).toEqual(['Citrix Workspace']);
+    expect(w.open.queries).toEqual(['citrix workspace']);
+  });
 });
 
 describe('making a workspace of the windows on the screen', () => {

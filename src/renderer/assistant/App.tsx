@@ -8,6 +8,7 @@ import { useAnnouncement } from './announcement';
 import { AutoHeight } from './AutoHeight';
 import { CardView } from './cards/CardView';
 import { useController } from './context';
+import { FocusChip } from './FocusChip';
 import { HistoryPanel } from './HistoryPanel';
 import { IdleHome } from './IdleHome';
 import { InputBar } from './InputBar';
@@ -131,6 +132,7 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
                 {showSuggestions ? <IdleHome /> : null}
               </AutoHeight>
             )}
+            <FocusChip />
             <InputBar
               levelRef={levelRef}
               onToggleListening={onToggleListening}

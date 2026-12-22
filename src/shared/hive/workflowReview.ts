@@ -11,7 +11,7 @@
  *   a tool says is put on one line and the whole of what it carries (the text of a note) is shown whole, or the step is not run, and what a model copied is listed as data.
  */
 import { riskRank, type Risk } from '../guardian/actions';
-import { singleLineCut, stripHidden } from '../guardian/text';
+import { asAsked, askedLineCut } from '../guardian/text';
 import {
   literalAt,
   literalPlaces,
@@ -78,7 +78,7 @@ export type StepProblem =
 /** A literal that a model copied from what it read, shown as data for the user to confirm. */
 export interface CopiedLiteral {
   readonly place: string;
-  /** The literal as text, whole, with nothing hidden in it. */
+  /** The literal as text, whole, with nothing in it that no reader sees (see `asAsked`). */
   readonly shown: string;
 }
 
@@ -115,11 +115,15 @@ export interface WorkflowReview {
 
 const SAID_CHARS = 300;
 
+/**
+ * A literal as the user is shown it: what no reader sees is left out, and what a reader sees by its effect stays (the half-space of Persian, the joiners of an emoji of several): it is
+ * the text that the gate lets through and the step is given, and a window that left them out would show another text than the one that is kept (c-sec 192847 F1).
+ */
 function shownLiteral(value: string | number | boolean | null): string {
-  return stripHidden(String(value));
+  return asAsked(String(value));
 }
 
-/** What a step is, as the tool says it: asked only for a tool that is allowed, and never trusted to answer well (what it says is cut to a line and has nothing hidden in it). */
+/** What a step is, as the tool says it: asked only for a tool that is allowed, and never trusted to answer well (what it says is cut to a line, and has nothing in it that no reader sees). */
 function reviewStep(
   step: Workflow['steps'][number],
   position: number,
@@ -154,9 +158,9 @@ function reviewStep(
   }
   if ('problem' in described) return refused('cannot-say');
   // What the line would leave off cannot be read, so a summary that is longer than the line is not cut: the step is not run, for the user would confirm what they were not shown.
-  const said = singleLineCut(described.said, SAID_CHARS);
+  const said = askedLineCut(described.said, SAID_CHARS);
   if (said.cut) return refused('cannot-say');
-  const detail = described.detail === null ? null : stripHidden(described.detail);
+  const detail = described.detail === null ? null : asAsked(described.detail);
   if (detail !== null && Array.from(detail).length > WORKFLOW_LIMITS.textChars)
     return refused('cannot-say');
   const risk = described.risk;

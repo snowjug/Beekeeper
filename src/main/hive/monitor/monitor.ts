@@ -5,7 +5,7 @@
  * pile of old ones: it is told the newest, and every snapshot carries a number that grows, so that an older one that arrives late is dropped).
  */
 import { liveOf, type ActivitySnapshot } from '@shared/hive/activity';
-import type { TaskView } from '@shared/hive/task';
+import { isTaskFinished, type TaskView } from '@shared/hive/task';
 import {
   defaultClearTimer,
   defaultSetTimer,
@@ -49,6 +49,11 @@ export class HiveMonitor {
   /** How many records are kept, and nothing of the tasks. */
   kept(): number {
     return this.deps.activity.kept();
+  }
+
+  /** How many tasks that ended the manager still lists (the page shows their requests and steps whether a record of them was made or not), and nothing of them. */
+  held(): number {
+    return this.deps.manager.overview().filter(({ view }) => isTaskFinished(view.state)).length;
   }
 
   /** Forgets the history, and answers with the snapshot that follows (a newer one than any that was told before it). */

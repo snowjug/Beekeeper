@@ -260,6 +260,31 @@ describe('what the manager hands to the runtime of the bees', () => {
   });
 });
 
+// AG-15: a page that is told when the history is given the end of a task must see the task among those that ended: it is listed before the history is told, so that it does not leave the page for a moment.
+describe('the task that ended, as it is listed when the history is given its end', () => {
+  it('is already listed as ended, so that a snapshot that the history makes at that moment has it', async () => {
+    const holder: { tasks?: TaskManager } = {};
+    let listed: string[] | undefined;
+    const { tasks } = manager(
+      () => () => Promise.resolve(answer('Ok.')),
+      { now: 1_000_000 },
+      {
+        activity: {
+          recording: () => () => {
+            listed = (holder.tasks?.overview() ?? []).map((one) => one.view.state);
+          },
+        },
+      },
+    );
+    holder.tasks = tasks;
+
+    tasks.start('Plan my morning');
+    await tasks.idle();
+
+    expect(listed).toEqual(['succeeded']);
+  });
+});
+
 // AG-15: a task that began in public and was made private by Guardian when a part of it was handed to a bee during a private session (the tree of the request keeps it) is private for everything that
 // looks at tasks: the monitor of the Hive, what is kept of the tasks that ended, the history and the listeners.
 describe('a task that Guardian made private when a part was handed to a bee', () => {
@@ -363,5 +388,119 @@ describe('a task that Guardian made private when a part was handed to a bee', ()
     expect(recorded).toHaveLength(1);
     expect(tasks.overview().map((one) => one.isPrivate)).toEqual([false]);
     expect(tasks.list()).toHaveLength(1);
+  });
+});
+
+// AG-14: a bee is not changed while it works. What it was given (its tools, its words, its steps) was taken when it began, and a change of the settings does not reach it: the task that has a bee of
+// the user at work, when that bee is changed or taken away, is stopped, and the card says why.
+describe('a bee of the user that is at work when it is changed or taken away', () => {
+  const clock = () => ({ now: 1_000_000 });
+  const started = {
+    type: 'agent-started' as const,
+    id: 'bk3j9x-1',
+    role: 'bk3j9x',
+    name: 'Standup (custom bee)',
+  };
+
+  /** A bee that works until the task is stopped, and says so when it is. */
+  function working(options: { ends?: boolean } = {}) {
+    let signal: AbortSignal | undefined;
+    const made = manager(
+      (run) => async () => {
+        signal = run.task.signal;
+        run.emit(started);
+        if (options.ends === true) {
+          run.emit({ type: 'agent-finished', id: 'bk3j9x-1', state: 'done' });
+          return answer('It ended.');
+        }
+        await new Promise<void>((resolve) => {
+          if (run.task.signal.aborted) resolve();
+          run.task.signal.addEventListener('abort', () => resolve(), { once: true });
+        });
+        return answer('Stopped.');
+      },
+      clock(),
+    );
+    return { ...made, aborted: () => signal?.aborted ?? false };
+  }
+
+  it('stops the task, and says why on the card', async () => {
+    const { tasks, aborted } = working();
+    tasks.start('Plan my morning');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    const stopped = tasks.revokeBees(new Set(['bk3j9x']));
+    await tasks.idle();
+
+    expect(stopped).toBe(true);
+    expect(aborted()).toBe(true);
+    const last = tasks.list()[0];
+    expect(last).toMatchObject({ state: 'cancelled' });
+    expect(last?.notice).toBe(
+      'A bee of your own that was at work in this task was changed or taken away, so the task was stopped.',
+    );
+  });
+
+  it('leaves the task alone, and it goes on to its end, when the bee has done its part and only the Queen is still at work', async () => {
+    let told: boolean | undefined;
+    const { tasks } = manager(
+      (run) => () => {
+        run.emit(started);
+        run.emit({ type: 'agent-finished', id: 'bk3j9x-1', state: 'done' });
+        return Promise.resolve(answer('It ended.'));
+      },
+      clock(),
+      {
+        // The Queen is about to say her last words: the bee is done, and the task is still on.
+        onFinalTurn: () => {
+          told = tasks.revokeBees(new Set(['bk3j9x']));
+        },
+      },
+    );
+
+    tasks.start('Plan my morning');
+    await tasks.idle();
+
+    expect(told).toBe(false);
+    expect(tasks.list()[0]).toMatchObject({ state: 'succeeded' });
+  });
+
+  it('does not stop again, and does not change what the card says, a task that was stopped already and is only being cleaned up', async () => {
+    const { tasks } = working();
+    tasks.start('Plan my morning');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    const id = tasks.current()?.id ?? '';
+
+    expect(id).not.toBe('');
+    expect(tasks.control(id, 'cancel')).toBe(true);
+    // The stop is seen at once; the run ends a moment later.
+    expect(tasks.revokeBees(new Set(['bk3j9x']))).toBe(false);
+    await tasks.idle();
+
+    expect(tasks.list()[0]).toMatchObject({ state: 'cancelled' });
+    expect(tasks.list()[0]?.notice ?? '').not.toMatch(/bee of your own/);
+  });
+
+  it('leaves the task alone when it is another bee that was changed, when the bee is not at work any more, and when there is no task', async () => {
+    const other = working();
+    other.tasks.start('Plan my morning');
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(other.tasks.revokeBees(new Set(['bk3j9y']))).toBe(false);
+    expect(other.tasks.revokeBees(new Set())).toBe(false);
+    expect(other.aborted()).toBe(false);
+    // Let it go: the same task is stopped by the bee that is at work, so that the test ends.
+    other.tasks.revokeBees(new Set(['bk3j9x']));
+    await other.tasks.idle();
+
+    const done = working({ ends: true });
+    done.tasks.start('Plan my morning');
+    await done.tasks.idle();
+    expect(done.tasks.revokeBees(new Set(['bk3j9x']))).toBe(false);
+
+    expect(
+      manager(() => () => Promise.resolve(answer('x')), clock()).tasks.revokeBees(
+        new Set(['bk3j9x']),
+      ),
+    ).toBe(false);
   });
 });

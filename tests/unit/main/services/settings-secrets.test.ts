@@ -56,6 +56,61 @@ describe('SettingsStore', () => {
     expect(saved.hotkeys.circle).toBe('Ctrl+Alt+C');
   });
 
+  // AG-14: a bee of the user that is not well formed is left out of the file when it is read, and said so in the log in numbers and no word of it, and the rest of the settings is as it was.
+  it('leaves out a bee that is not well formed, keeps the rest of the section, and logs how many, never what was in it', () => {
+    const filePath = join(dir, 'bees.json');
+    const bee = (id: string, name: string, kits: string[]) => ({
+      id,
+      name,
+      purpose: 'Zq7purpose',
+      prompt: 'Zq7prompt',
+      kits,
+      maxSteps: 3,
+      enabled: true,
+    });
+    writeFileSync(
+      filePath,
+      JSON.stringify({
+        ai: {
+          localOnly: true,
+          agentMaxSteps: 9,
+          customBees: [
+            bee('bk3j9a', 'Good', ['notes']),
+            bee('bk3j9b', 'Bad', ['local-info', 'web']),
+          ],
+        },
+      }),
+      'utf8',
+    );
+    const logger = createFakeLogger();
+
+    const store = new SettingsStore({ filePath, logger });
+
+    expect(store.get().ai.customBees.map((one) => one.id)).toEqual(['bk3j9a']);
+    expect(store.get().ai).toMatchObject({ localOnly: true, agentMaxSteps: 9 });
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    const said = loggedText(logger);
+    expect(said).toContain('1 bee of your own could not be read and was left out');
+    expect(said).not.toContain('Zq7');
+    expect(said).not.toContain('bk3j9b');
+  });
+
+  it('says how many, in the plural, when more than one was left out', () => {
+    const filePath = join(dir, 'two.json');
+    writeFileSync(filePath, JSON.stringify({ ai: { customBees: ['garbage', null] } }), 'utf8');
+    const logger = createFakeLogger();
+    new SettingsStore({ filePath, logger });
+    expect(loggedText(logger)).toContain('2 bees of your own could not be read and were left out');
+  });
+
+  it('logs nothing of bees when none was left out', () => {
+    const filePath = join(dir, 'fine.json');
+    writeFileSync(filePath, JSON.stringify({ ai: { customBees: [] } }), 'utf8');
+    const logger = createFakeLogger();
+    new SettingsStore({ filePath, logger });
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
   it('rejects patches that break validation', () => {
     const store = new SettingsStore({ filePath: join(dir, 'v.json') });
     expect(() => store.update({ voice: { ttsRate: 99 } })).toThrow();

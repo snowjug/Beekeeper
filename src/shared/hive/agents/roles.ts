@@ -11,9 +11,11 @@ import type { AgentLimits } from '../../guardian/agent';
 import type { AnswerMode } from '../../ai/settings';
 import { KITS, kindsOfKits, type ToolKit } from './kits';
 
-/** The roles that the Queen may hand a step to, by the id that she names (and that the audit log and the timeline carry). */
+/** The built-in roles that the Queen may hand a step to, by the id that she names (and that the audit log and the timeline carry). */
 export const ROLE_IDS = ['worker', 'scout', 'memory', 'doctor'] as const;
-export type RoleId = (typeof ROLE_IDS)[number];
+
+/** The id of a bee: one of `ROLE_IDS`, or that of a bee that the user made (see `custom.ts`: a b and five letters or digits). */
+export type RoleId = string;
 
 /** What a step on the timeline is tagged with when it was not the Queen's: the id of the bee that took it. A step with no tag is the Queen's. */
 export type AgentId = RoleId;
@@ -43,6 +45,8 @@ export interface AgentRole {
   readonly network: boolean;
   readonly mode: AnswerMode;
   readonly budget: RoleBudget;
+  /** A bee that the user made (see `custom.ts`): what it is called and what it is for are the user's words, and what it may do is made from its kits. */
+  readonly custom?: true;
 }
 
 const WORKER: AgentRole = {

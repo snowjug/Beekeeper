@@ -1,4 +1,5 @@
 import type { ActivitySnapshot } from '@shared/hive/activity';
+import { isTaskFinished } from '@shared/hive/task';
 import {
   averageMs,
   successRate,
@@ -6,9 +7,10 @@ import {
   type TaskHistoryRecord,
 } from '@shared/hive/monitor';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
+import { useView } from '../../context';
 import { formatWhen } from '../../lib/audit';
 import { formatPercent, pluralize } from '../../lib/format';
-import { costText, durationText, tokensText } from '../../lib/hive';
+import { costText, durationText, roleName, tokensText } from '../../lib/hive';
 import { ConfirmButton } from '../../ui/ConfirmButton';
 import { TaskPill } from './RightNow';
 
@@ -16,12 +18,12 @@ const NONE = '—';
 
 const COLUMNS = ['Who', 'Taken', 'Finished well', 'Average time', 'Steps', 'Tokens', 'Cost'];
 
-function RoleRow({ stats }: { stats: RoleStats }) {
+function RoleRow({ stats, name }: { stats: RoleStats; name: string }) {
   const rate = successRate(stats);
   return (
     <tr className="border-t border-line align-top">
-      <th scope="row" className="px-3 py-2 text-left font-medium text-fg">
-        {stats.name}
+      <th scope="row" className="px-3 py-2 text-left font-medium text-fg [overflow-wrap:anywhere]">
+        {name}
       </th>
       <td className="px-3 py-2">
         {pluralize(stats.tasks, stats.role === 'queen' ? 'task' : 'part')}
@@ -35,8 +37,9 @@ function RoleRow({ stats }: { stats: RoleStats }) {
   );
 }
 
-/** How each role did over every task that is kept: the Queen over each task, a bee over each part that it took. */
+/** How each role did over every task that is kept: the Queen over each task, a bee over each part that it took. A bee that the user made is named from their settings, as the record keeps no name. */
 function RolesTable({ roles }: { roles: readonly RoleStats[] }) {
+  const { ai } = useView();
   return (
     <div className="overflow-x-auto px-1 py-1">
       <table className="w-full min-w-[560px] border-collapse text-[12.5px] text-fg-muted tabular-nums">
@@ -52,7 +55,7 @@ function RolesTable({ roles }: { roles: readonly RoleStats[] }) {
         </thead>
         <tbody>
           {roles.map((stats) => (
-            <RoleRow key={stats.role} stats={stats} />
+            <RoleRow key={stats.role} stats={stats} name={roleName(stats, ai.customBees)} />
           ))}
         </tbody>
       </table>
@@ -93,10 +96,12 @@ export function HistoryGroup({
   onClear: () => Promise<void>;
 }) {
   const { kept, recording } = snapshot;
+  // The tasks that ended and are still listed under Right now go with the clear whether a record of them was made or not (with the history off none is).
+  const held = snapshot.tasks.filter((task) => isTaskFinished(task.state)).length;
   return (
     <SettingsGroup
       title="How tasks went"
-      footer="Kept only in memory for this session, never written to the disk: the numbers of each task and how it ended, with no word of what you asked or what was said. It is gone when Beekeeper closes. Saving conversation history in Privacy turns it off, and a private session keeps none. Times are how long it took, not how long it was busy, and a cost is an estimate at the prices you entered."
+      footer="Kept only in memory for this session, never written to the disk: the numbers of each task and how it ended, with no word of what you asked or what was said. It is gone when Beekeeper closes. Turning off “Save conversation history” in Privacy stops new records, and a private session keeps none. Times are how long it took, not how long it was busy, and a cost is an estimate at the prices you entered."
     >
       {kept === 0 ? (
         <SettingRow
@@ -121,7 +126,7 @@ export function HistoryGroup({
           label="Clear the record"
           confirmLabel="Yes, clear it"
           icon="trash-can"
-          disabled={kept === 0}
+          disabled={kept === 0 && held === 0}
           onConfirm={onClear}
         />
       </SettingRow>

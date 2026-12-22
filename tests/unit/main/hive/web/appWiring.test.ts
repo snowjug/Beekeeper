@@ -47,6 +47,8 @@ describe('app.ts puts the reading of web pages in', () => {
     expect(made[0]).toEqual({
       fetcher: 'createPageFetcher()',
       enabled: '() => settings.get().ai.agentReadPages',
+      // The title of a page is cut short before the executor hides what it hides: it is hidden first here, when the user asked for it, as the switch is when the page is read.
+      hide: '(text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text)',
     });
     // Nothing else makes a connection for a task to a site that a model chose.
     const fetchers = everyNode(app).filter(
@@ -59,5 +61,12 @@ describe('app.ts puts the reading of web pages in', () => {
     const queens = givenTo('createQueen');
     expect(queens).toHaveLength(1);
     expect(queens[0]?.['families']).toBe('[hiveTools.family, doctor.family, pageReader]');
+  });
+
+  // c-wire F3: how a task ended is found among the tools that the Queen's box has, not among those that she is offered: the Scout reads the pages while the bees help, and she is not offered the tool then.
+  it('gives the record of how tasks ended every tool that the Queen has, and not only those that she is offered at the moment', () => {
+    const made = givenTo('createLearned');
+    expect(made).toHaveLength(1);
+    expect(made[0]?.['toolNames']).toBe('() => queen?.toolbox.registered() ?? []');
   });
 });
