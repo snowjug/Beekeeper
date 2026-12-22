@@ -737,6 +737,22 @@ describe('the mode', () => {
     await run;
   });
 
+  it('drops a draft when the page of the settings is gone, and opens no window about it', async () => {
+    const w = make();
+    attached(w);
+    w.model.calls = [{ name: 'open_app', args: { name: 'notepad' } }];
+    const held = gate();
+    w.model.wait = held.promise;
+    const answer = w.call('workflows:draft', { description: 'open notepad' }) as Promise<unknown>;
+    await flush();
+    w.workflows.settingsGone();
+    held.open();
+    await flush();
+    expect(w.windows.opened).toHaveLength(0);
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.workflows.stoppable()).toBe(false);
+  });
+
   it('says that a draft under way is something that a stop would end, and a stop ends it', async () => {
     const w = make();
     attached(w);

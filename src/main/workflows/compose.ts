@@ -125,6 +125,8 @@ export interface Workflows {
   offersChanged: () => void;
   /** The PC woke: the times are worked out again, for the timer of a PC that slept runs late. */
   woke: () => void;
+  /** The page of the settings is gone (closed, or its process died): a draft that it asked for is dropped. */
+  settingsGone: () => void;
   /** The end of the program: no more offers are made, and the file of the times is not looked at again. */
   dispose: () => void;
   /** Whether a window of the workflows is open now, or what a run changed is being put back, which a stop would end: the assistant does not give "forget that" to the memory while one is. It needs no `attach`. */
@@ -324,6 +326,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       publish();
     },
     woke: () => offers?.rearm(),
+    settingsGone: () => service?.abandonDraft(),
     dispose: () => {
       looks?.cancel();
       offers?.dispose();

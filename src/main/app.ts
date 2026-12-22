@@ -576,6 +576,10 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   privateSession.onChange(() => workflows.modeChanged());
+  // A draft of a workflow is for the page that asked for it, which the user can close while the model is asked.
+  windows.onGone((role) => {
+    if (role === 'settings') workflows.settingsGone();
+  });
   // Esc and "stop" close the window in which a workflow is being confirmed, as they stop everything else; a stop of the user's also passes the offers, and an emergency stop holds them back (LE-07).
   stop.register({
     id: STOP_OPERATIONS.workflows,

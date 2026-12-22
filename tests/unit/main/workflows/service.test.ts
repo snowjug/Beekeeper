@@ -1868,6 +1868,23 @@ describe('drafting a workflow from words (LE-05)', () => {
     expect(w.service.stopped()).toBe(0);
   });
 
+  it('is dropped when the page that asked for it is gone, and what a model that goes on in spite of it answers is not shown (c-win 120811 F1)', async () => {
+    const w = drafting();
+    const held = gate();
+    w.model.wait = held.promise;
+    w.model.deaf = true;
+    const answer = w.service.draft(SAID);
+    await flush();
+    w.service.abandonDraft();
+    expect(w.model.requests[0]?.signal.aborted).toBe(true);
+    held.open();
+    await flush();
+    expect(w.windows.opened).toHaveLength(0);
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.store.list()).toHaveLength(0);
+    expect(w.service.isDrafting()).toBe(false);
+  });
+
   it('is ended when the switch or a private session changes', async () => {
     const w = drafting();
     w.model.wait = gate().promise;

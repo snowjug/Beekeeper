@@ -641,6 +641,11 @@ export class WorkflowService {
     return this.drafting !== null;
   }
 
+  /** The page that asked for a draft is gone: the model is not waited for, and no window is opened about a draft that nobody there waits for (c-win 120811 F1). */
+  abandonDraft(): void {
+    this.drafting?.abort();
+  }
+
   private async askModel(description: string, tools: readonly ToolSpec[]): Promise<Asked> {
     const controller = new AbortController();
     const stops = this.stops;
