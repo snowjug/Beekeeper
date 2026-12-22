@@ -221,6 +221,22 @@ export function placeBoxes(
   return placed;
 }
 
+/** What is drawn of a translation over the screen. */
+export interface Drawn {
+  boxes: Rect[];
+  /** Pieces that could not be drawn so that they can be read. */
+  crowded: number;
+  bar?: BarPlace;
+}
+
+/** How many pieces are only in the results: those that did not fit, and those that the bar must cover. */
+export function onlyInResults(drawn: Drawn | undefined): number {
+  if (!drawn) return 0;
+  const band = drawn.bar?.band;
+  const covered = band ? drawn.boxes.filter((box) => rectIntersection(box, band)).length : 0;
+  return drawn.crowded + covered;
+}
+
 /** Where the translation bar stands, from the top of the screen. */
 export interface BarPlace {
   top: number;
