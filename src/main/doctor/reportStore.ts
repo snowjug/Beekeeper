@@ -70,8 +70,9 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   const sleep =
     deps.sleep ?? ((milliseconds) => new Promise<void>((done) => setTimeout(done, milliseconds)));
   // Whether each folder that reports have had is on a network drive, or is reached by a link that leads to one (or to somewhere that cannot be told): looked at the start and
-  // at each check, since the question about a report is asked at once. Never rejects: what Windows cannot say now is left as it was known.
-  const network = new Map<string, boolean>();
+  // at each check, since the question about a report is asked at once. 'unknown' when Windows cannot say what drive it is on. Never rejects: what Windows cannot say now is
+  // left as it was known.
+  const network = new Map<string, boolean | 'unknown'>();
   const learnDrive = async (documents?: string): Promise<void> => {
     const { drives } = deps;
     if (drives === undefined) return;
@@ -79,10 +80,14 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
       const reports = join(documents ?? moved ?? deps.documents(), 'Beekeeper', 'Reports');
       const kind = await drives.kindOf(win32.parse(reports).root);
       // Links are followed only from a disk of this PC, and only by what is read of each: nothing on a share is asked (the security review of the phase gate).
-      const remote =
-        kind === 'remote' ||
-        (kind === 'local' && (await leadsAway(reports, deps.readLink ?? readlink, drives)));
-      network.set(reports, remote);
+      network.set(
+        reports,
+        kind === 'local'
+          ? await leadsAway(reports, deps.readLink ?? readlink, drives)
+          : kind === 'remote'
+            ? true
+            : 'unknown',
+      );
     } catch {
       // Windows cannot say where Documents is, or what its drive is: nothing is learnt, and a check goes on.
     }
@@ -133,7 +138,7 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   return {
     folder,
     look,
-    remote: () => network.get(folder()) === true,
+    remote: () => network.get(folder()) ?? false,
     async save(name, text, guard, planned) {
       const mayWrite = async (): Promise<boolean> =>
         !guard.signal.aborted && (await guard.mayWrite()) && !guard.signal.aborted;

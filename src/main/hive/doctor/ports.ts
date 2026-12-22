@@ -89,8 +89,8 @@ export class ReportStays extends Error {
 export interface ReportStore {
   /** The folder of the reports, as a full path. */
   folder(): string;
-  /** The folder is on a network drive (a letter that is mapped to a share) or a link leads it to one, as far as is known. */
-  remote?(): boolean;
+  /** The folder is on a network drive (a letter that is mapped to a share) or a link leads it to one, as far as is known; 'unknown' when Windows cannot say what drive it is on. */
+  remote?(): boolean | 'unknown';
   /**
    * Finds out where Documents is now and what kind of drive that is, for the question about a report: it is made at once, with no time to find out then, so a check
    * waits for this. `signal` gives it up. Never rejects.

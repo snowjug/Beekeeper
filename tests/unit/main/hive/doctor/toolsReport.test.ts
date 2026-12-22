@@ -15,6 +15,7 @@ import { createDoctor } from '@main/doctor';
 import { createReportStore, DISK_REPORT_FILES } from '@main/doctor/reportStore';
 import { createDoctorTools } from '@main/hive/doctor/tools';
 import { ReportStays, type ReportStore } from '@main/hive/doctor/ports';
+import { createLazyDrivePort } from '@main/system/drives';
 import { createFakeLogger } from '../../commands/helpers';
 import { childProcessError, fakeExec, successReply } from '../../system/support';
 import { queenWorld } from '../agents/support/queen';
@@ -364,6 +365,30 @@ describe('a report of what the doctor found', () => {
     // The look ends with the step's stop (c-cor 215416 F2).
     const asked = exec.calls.find((call) => call.args.join(' ').includes('doctor-documents.ps1'));
     expect(asked?.options?.signal).toBeDefined();
+  });
+
+  // c-adv 221155 F3: where Windows cannot be asked what drive Documents is on, the question says so rather than take it for a disk of this PC.
+  it('says when it cannot be told what drive Documents is on', async () => {
+    const disk = createReportStore({
+      documents: () => 'C:\\Users\\me\\Documents',
+      current: () => Promise.resolve('Z:\\Documents'),
+      drives: createLazyDrivePort({
+        platform: 'win32',
+        load: () => Promise.reject(new Error('native module unavailable')),
+      }),
+    });
+    const s = setup();
+    const w = queenWorld({
+      turns: [asks('check_pc', {}), asks('save_report', {}), says('All right.')],
+      families: [createDoctorTools({ service: s.service, enabled: () => true, reports: disk })],
+    });
+    w.approvals.autoAnswer = null;
+    w.approvals.onAsk = (asked) =>
+      asked.answer(asked.prompt.title.startsWith('Save') ? 'declined' : 'approved');
+    await w.say(REQUEST);
+    expect(w.approvals.asked.at(-1)?.prompt.detail).toContain(
+      'Whether your Documents folder is on a network drive could not be told.',
+    );
   });
 
   it('is the Queen’s alone, and there is no such tool without a folder to save to', () => {

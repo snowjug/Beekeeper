@@ -395,13 +395,16 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
             const folder = reports.folder();
             asked.set(`${scope}/${name}`, folder);
             if (ctx.isPrivate !== undefined) service.notePrivacy(scope, ctx.isPrivate);
-            // Where it goes is said when it is not only this PC: a folder on a network drive, or one that OneDrive syncs.
+            // Where it goes is said when it is not only this PC: a folder on a network drive, one that OneDrive syncs, or one whose drive cannot be told.
+            const remote = reports.remote?.() ?? false;
             const elsewhere =
-              folder.startsWith('\\\\') || reports.remote?.() === true
+              folder.startsWith('\\\\') || remote === true
                 ? ' Your Documents folder is on a network drive, or a link leads it to one, so the report goes there.'
                 : /onedrive/i.test(folder)
                   ? ' Your Documents folder is synced with OneDrive, so the report goes there too.'
-                  : '';
+                  : remote === 'unknown'
+                    ? ' Whether your Documents folder is on a network drive could not be told.'
+                    : '';
             return {
               ok: true,
               command: 'doctor-report',
