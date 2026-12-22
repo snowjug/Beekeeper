@@ -120,7 +120,8 @@ export interface DoctorService {
   /**
    * Reads what starts when the user signs in (the startup lists and the Startup folders) and judges that. For an entry of the user's own list that is on and starts a program of the
    * closed table of programs that are optional, an offer is made to turn it off (the one fix of this kind, for the identity that the reading made of the entry), in a group of its own:
-   * a newer check of this kind takes back what the earlier one offered, and the offers that a check of the PC made stand. Nothing else is changed, and nothing is sent. A source that
+   * a newer check of this kind takes back what the earlier one offered and does not offer again (an entry that is the same keeps its offer and its id), and the offers that a check of the PC
+   * made stand. Nothing else is changed, and nothing is sent. A source that
    * could not be read is told as one and never as empty.
    */
   diagnoseStartup(scope: Scope, signal: AbortSignal): Promise<DiagnoseResult>;

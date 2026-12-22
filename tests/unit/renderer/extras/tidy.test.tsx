@@ -204,9 +204,9 @@ describe('Settings > Memory: Tidying up (ME-13)', () => {
       .map((item) => item.textContent);
     expect(lines).toEqual([
       'Folded 3 tasks into the totals of their months. 2 hours ago',
-      'Forgot 1 app that was not used for 90 days. 2 hours ago',
-      'Forgot 2 picks of an app for some words that were not made for 90 days. 2 days ago',
-      'Forgot 1 folder that was not used for 90 days. 2 days ago',
+      'Forgot 1 app that was used more than 90 days before the latest thing that was counted. 2 hours ago',
+      'Forgot 2 picks of an app for some words that were made more than 90 days before the latest thing that was counted. 2 days ago',
+      'Forgot 1 folder that was used more than 90 days before the latest thing that was counted. 2 days ago',
       'Dropped the totals of 2 months that were more than 2 years older than the latest. 2 days ago',
     ]);
   });
@@ -252,6 +252,12 @@ describe('Settings > Memory: Tidying up (ME-13)', () => {
       const tidying = await region();
       await user.click(within(tidying).getByRole('button', { name: TIDY_BUTTON }));
       expect(within(tidying).getByText(/This cannot be undone\./)).toBeInTheDocument();
+      // The question says the rule that is made, which is relative to the latest thing that was counted and not to the clock (c-cor F4).
+      expect(
+        within(tidying).getByText(
+          'Tidy up now? Tasks that ended more than 30 days before your latest one are folded into totals, and apps, folders and picks that you used more than 90 days before the latest thing that Beekeeper counted are forgotten. This cannot be undone.',
+        ),
+      ).toBeInTheDocument();
       expect(held.main.tidied).toBe(0);
       await user.click(within(tidying).getByRole('button', { name: 'Cancel' }));
       expect(held.main.tidied).toBe(0);
@@ -297,7 +303,7 @@ describe('Settings > Memory: Tidying up (ME-13)', () => {
       [
         'a private session is on',
         { ok: false, reason: 'private' },
-        /A private session is on, so nothing is forgotten now/,
+        'A private session is on, so nothing is tidied now. End the private session first.',
       ],
       [
         'something changed while it waited',

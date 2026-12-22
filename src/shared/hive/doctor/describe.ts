@@ -28,6 +28,8 @@ const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
   unsupported: 'this PC does not offer it',
   unavailable: 'it is not available on this PC',
   denied: 'Windows did not allow it',
+  declined:
+    'it is kept on another computer or drive, or reached through a link, so it was not looked at',
   timeout: 'it took too long',
   failed: 'it did not work',
   invalid: 'Windows gave an answer that could not be used',

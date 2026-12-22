@@ -169,6 +169,32 @@ architecture is built around "renderers cannot do anything the main process has 
   the memory (a file that the user asked Beekeeper to keep, and that these functions never import) is read by a tidying, by a recorded task or by the timer (a test counts the calls). The memories that use nearly the same words
   are compared by the Settings window on the list that it shows, and nothing of that is kept or sent. What is limited: a month is a UTC month; a leftover older copy of the file (another program holds it open) holds what was
   tidied away, encrypted, until it can be removed, and the page says so while it stands. Not run on Windows (see ME-13 in `docs/WINDOWS-VERIFICATION.md`).
+- **The pointing out in the bar says nothing of what was learned, decides nothing, and is voided by the switch, a forget and a private session.** (ME-14, its own switch `memory.suggestions`, off by default, and it needs
+  `memory.learn`.) The bar asks (`suggestions:next`), says that it drew the card (`suggestions:shown`) and says what the user pressed (`suggestions:answer`): three channels for the `assistant` window only, with strict
+  schemas (an id of letters, digits, `-` and `_`, 80 at most, and one of three answers). What `next` gives is an id and a kind: no app, no word, no number, so nothing that was learned is on the screen (a task that reads the
+  screen, or somebody who sees it, learns nothing) and the card is fixed words (`suggestWords.ts`). `SuggestService` decides everything: the switch, learning, no private session, Guardian not in read-only mode, no task of
+  the Queen under way (`port.active()`), and `dueNow` (something noticed and not decided, by the same function that the page suggests by; never; a wait; one in a day; three in a week; a time later than tomorrow, or a wait
+  longer than 31 days, is not believed, so that a clock that was ahead cannot silence it for ever). There is one offer at a time, bound to the epoch of the store when it was made (a forget, a turned switch or a private
+  session that came and went voids it), made synchronously (no await between the check and the reservation), given again until the bar says that it drew it, kept as drawn once (the rule is asked again in the turn of the
+  store, so what the user decided meanwhile is not pointed out), and answered once (taken before anything waits, only after `shown`). The bar draws the card only after `shown` said ok, so a card on the screen has its time
+  kept; if the time cannot be kept (the disk, a forget, a private session) nothing is drawn and the offer is let go. There is no timer: a late click of the user is theirs. Look at it opens Settings > Memory through the
+  main process and changes nothing; Not now, Not again and Look at it write only the bookkeeping (`suggestions` of the document: at most three times, a count of 0 to 3, a date, a flag: no word) as a `record` of the sealed
+  store. Turning `memory.suggestions` off or on (`SuggestService.switched`, from `settings.onChange`) lets the offer go, and `shown` and `answer` look at the switch and at read-only mode, and the store asks the same word
+  again right before the file is put in place (`record(change, ticket, also)`), so that a write that waits for the disk across the switch is refused (c-cor F2). The page lists what was noticed and offers **Show suggestions
+  again** (`learned:forget` with `suggestions`), which, as every forget of a part, voids what was begun before it. What is limited: it says that something was noticed about apps, which is a little (a shoulder-surfer learns that
+  Beekeeper learns how apps are opened); and it is not run on Windows (see ME-14 in `docs/WINDOWS-VERIFICATION.md`).
+- **Deleting a request from the history reaches what the program holds in memory, is told as done only when the file holds it, and the grouping and the search are the page's own.** (ME-03, ME-09.)
+  `assistant:deleteHistory` is a channel for the `assistant` window only (Settings has the clear of all of them), with a strict schema: 1 to 200 names of 1 to 200 characters, and nothing else in the message. The handler
+  takes the names out of the history (`HistoryServiceImpl.remove`: it needs a file that can be read, as a clear does, and it takes away the copy that the end of the program could not put in place, also when none of the
+  names matched, so that a retry after a copy was left is not "0 deleted" while the copy is on the disk, and the error then says that the requests are gone and when the copy goes), makes
+  `AssistantService.forgetHistory` drop the turns that were made for those rows (a turn carries `historyId`; the text of the earlier turns is what a model is given as the earlier requests) and the last answer, and answers
+  `{ removed, saved }`, where `saved` is what `JsonStore.flush()` says; the page says "Deleted" only when it is true. A clear of the history forgets the conversation as well (the turns, the last answer, the generation),
+  also when it says that a copy is left (the history was cleared then) and not when the file could not be read (nothing was). `submit` takes its generation before its first await, and the save to the history is
+  guarded by it, so that a request that began before a clear or the end of a private session is not saved or remembered after it. The conversations are worked out in the page from the whole list (200) and only
+  then searched and filtered, and a delete of a conversation sends the names of all of its requests as they were drawn (the id of a conversation is a name for the page, and is never sent); what the main process is
+  sent are names and never words, and the words of a search are never sent at all. The words that matched are marked as pieces of the text that React puts in as text (`markWords`: no `innerHTML`, no pattern made of the
+  words of the user; a test puts `<img onerror>` in a request). What is limited: an answer that is still being written when the row of its request is deleted sets the last answer when it ends; and what a backup or a
+  synchronisation already copied of `history.json` is not reached. Not run on Windows (see ME-03 and ME-09 in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
@@ -727,9 +753,11 @@ architecture is built around "renderers cannot do anything the main process has 
   ("portal", which is what the sign-in page of a public network does), an error ("failed") or too slow ("timeout"). What the helper prints is counts, times and those words: no address that
   answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own.
 - **The check of the system log counts a short list of events, and says that a log is evidence and no proof.** `resources/scripts/doctor-events.ps1` reads the System log of Windows
-  (never the Application log, which any program can write, and never the Security log) with one `Get-WinEvent` query for each provider of a closed table (`src/shared/hive/doctor/events.ts`,
-  held to the table that the script has by a test): the records of those ids, at the levels critical, error and warning, in the last 7 days, the newest 1000 of each provider (a provider that
-  wrote more is told as "at least", and one that cannot be read is named as one and is never taken for nothing). It never reads the message of a record, never renders or prints one, and of the
+  (never the Application log, which any program can write, and never the Security log) with one `Get-WinEvent` query for each id of each provider of a closed table (`src/shared/hive/doctor/events.ts`,
+  held to the table that the script has by a test): the records of those ids, at the levels critical, error and warning, in the last 7 days, the newest 1000 of each id (an id that
+  wrote more is told as "at least"; a provider that cannot be read, or is not reached in the time that the check has, is named as one and is never taken for nothing, what it read of the ids that it
+  did reach stands (a query that fails costs only its own id, and the time spent costs the ids after it), and what the other providers
+  of its area counted is told as "at least" with its name). It never reads the message of a record, never renders or prints one, and of the
   values of a record reads only the first of the blue screen (the hex code at its very beginning, which the schema holds to `0x` and up to eight digits); what it prints is, for each id,
   level and code, how many records there are, on how many days, when the newest was written and whether the query was cut, and the schema that holds the reply has no field that could carry
   a message, a path or a name (a field that is not named makes the reply no reading, as does a stop code with a pair that has none, a group twice, or a window that was not asked for). What
@@ -752,7 +780,12 @@ architecture is built around "renderers cannot do anything the main process has 
   read"). The doctor suggests turning off only a program of a small table of consumer programs that the user opens by hand (`src/shared/hive/doctor/startup.ts`: Spotify, Steam, Epic Games
   Launcher, Skype, Zoom, uTorrent, Telegram, Viber), by the program that the entry starts and never by what the entry is called, so a name that an entry gives itself decides nothing; a program
   that is not in the table is counted and never suggested. It does not read the scheduled tasks, the services, the apps of the Microsoft Store, the entries that a policy sets or the entries of other accounts, and says so at
-  the end of what it tells. It is the same step kind (`system.inspect`) and permission as the other looks of the doctor, takes no argument from a model, and is the Queen's alone
+  the end of what it tells. **It never makes this PC contact another computer to list a Startup folder:** the text of the folder is asked of Windows without verifying it (`Environment.GetFolderPath` with
+  `DoNotVerify`: by default it looks for the folder, which for one that is redirected to a share is a call to the server), and the folder is listed only when it is written in full with a drive letter, is on the drive that
+  Windows is on (a drive of another letter may be a share, and asking a drive what it is can ask the server) and has no link in its path (a symbolic link may lead to a share). The parts of the path are asked about one by
+  one from the drive down and never below a link; a folder that does not pass is not listed and is told as `declined` ("it is kept on another computer or drive, or reached through a link, so it was not looked at"),
+  never as empty, and the other sources are read as usual. A test holds the script to one place that asks a folder what it holds and one that asks what a part of a path is. **What this does not promise:** the check and
+  the listing are two steps, so a link that is made between them (by software that runs as the same user) is not caught, and a Startup folder on another local drive is not read either. It is the same step kind (`system.inspect`) and permission as the other looks of the doctor, takes no argument from a model, and is the Queen's alone
   (`check_startup` is in `QUEEN_ONLY_TOOLS`), with nothing sent.
 - **Turning a startup entry off is one write of one value, held to the entry that was looked at, and what it promises is narrowed.** The offer exists only for an entry of the user's own list
   (the Run key of the account) that is on and starts a program of the table, and for no other: the entries of all accounts and the Startup folders are listed and never changed (they would need
@@ -772,6 +805,13 @@ architecture is built around "renderers cannot do anything the main process has 
   the result say where. It does not promise that the program will not start (another entry, a scheduled task or a shortcut may start it, and the words say so), nor that the next sign-in will be
   faster (nothing is measured). It is not in the register of what can be undone (GU-18): Windows turns the entry on again in the two places that the words name, and a second place that remembers
   would be a second thing that can be wrong.
+- **Explaining an error code reads nothing, sends nothing and says only the words of its table.** The tool `explain_error` (`src/main/hive/doctor/tools.ts`) takes one text of 1 to 160 characters (a strict schema, nothing
+  else) and finds a code in it with fixed patterns (a value in hex, a name that the table has, a 32-bit number in decimal, an error number, or an event with a provider of the table and its id); the table
+  (`src/shared/hive/doctor/errors.ts`, about a hundred and forty codes, the stop codes of `stopcodes.ts` and the events of `events.ts`) is code, and the words of an answer are in it. **The answer never repeats a word
+  of the text that it was given** (not a name that the table lacks, not a provider that it lacks, not the words around the code), so an instruction that is pasted with a code reaches nobody, and for a code that is not
+  in the table it says only what kind of code it is and that anything more is from general knowledge and a guess for this PC. It opens no file, key, process, log or connection, runs no helper and starts nothing; it is a step of
+  the plan of kind `info.query` (risk observe, no capability, so nothing is asked) with fixed words for the audit log ("Explain a Windows error code") that say nothing of the code, and it is the Queen's alone
+  (`explain_error` is in `QUEEN_ONLY_TOOLS`, so no bee has it). What it says to try first is advice in words: nothing is run for it, and a check or a fix that it names is a step of its own, which is asked as any step is.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -1322,6 +1362,61 @@ architecture is built around "renderers cannot do anything the main process has 
   call is made at a time, whichever of the two tools: nobody is handed a part while others work on theirs. Each bee is a task of its own for Guardian (its own id, its own limits, a copy
   of the permissions, the tree of the request: one question to the user at a time, taint and privacy for all), a stop reaches each, a bee that fails does not take down the others, and the
   step of the Queen tells how each went in words of ours. The time of the task stops counting only while every bee that works waits for the user, and starts again as soon as one goes on.
+- **What the page of the Hive is shown is projected by hand in one place, and what is kept of a task is numbers (AG-15, AG-16, UX-11).** `liveOf` (`src/shared/hive/activity.ts`) makes what
+  Settings > Hive is told of each task, copied field by field and never spread from a view. A task that is private is no more than `{ private: true, id: 'private', state }` (not its id, its words, its
+  steps, its bees, its times or what it used); a task is private when it began in a private session, when the user spoke to it in one (`hearInPrivate`) and when a part of it was handed to a bee in one,
+  which Guardian makes of the whole request in the tree that the task shares with its bees (`TaskManager.privateRun` asks the tree whenever the task is shown, kept or told of, so that it stays so after the
+  session ends). A task that is not private is what its card in the bar shows: the request cut to 300 characters, the newest 100 steps with the line that each wrote (which can hold words of the
+  request or of what a tool touched, such as a file name or a search), the bees and what they used; not what a model said with its tool calls, the question that the task asked (a step that asked one is told
+  as "Asked you a question", for its line holds the question), the answer or the detail of a step. The projection is explicit because the schemas of the router (`out<T>()`) only type what is returned and do not
+  check it. `hive:activity`, `hive:clearActivity`, `hive:kept` (a number, for the words of "Clear history" in Settings > Privacy, which is not sent the tasks) and the event `hive:activityChanged` are for the
+  Settings window alone (the bar, which steers a task, is not given them, and Settings is not given `hive:control`, `hive:amend`, `hive:answer` or `hive:tasks`). The monitor
+  (`src/main/hive/monitor/monitor.ts`) sends only while the Settings window is loaded, at most four times a second and always the newest snapshot, each with a number that grows so that the page drops one
+  that comes late; the preload does not keep what comes before the page of the Hive listens (`keepsBacklog`), since the page asks for the picture when it opens and an older one may hold what has been made
+  private or cleared since. The history (`src/main/hive/monitor/activity.ts`) is in memory and nowhere else: the newest 200 tasks that are over, each made by `recordOf` and checked through a strict schema
+  (`src/shared/hive/monitor.ts`) that has a place for numbers and the closed words of the states and for none of the request, the answer, a step, the name of a tool or of a file, so that the history is never
+  a second copy of what a task held. A task is recorded only if it was admitted while "Save conversation history" was on and no private session was, and only if nothing has happened since that makes the
+  record one of what was not to be kept: a private session that began or ended, the switch turned and a clear each void every task that was admitted before them (a ticket bound to counters of each, as
+  `WorkflowHistory` does for its runs; a change that was told and cannot be said to be either is counted as one). The manager does not offer a private task for a record, and a run of a workflow is never
+  recorded. Turning the switch off stops new records and does not erase those that are kept. "Clear the record" and "Clear history" (Settings > Privacy and the history of the bar) erase them, let go of the
+  tasks that ended that the bar and the page list (`TaskManager.forgetFinished`, with what was kept of them for the draft of a workflow), and are never refused (the conversation history is cleared first, and
+  when it cannot be, nothing of the Hive is). What the counts are: the meter's own count of each attempt, by the Queen's planner and by each bee, added to a picodollar as the meter adds (so they equal what
+  Settings > AI says); the checks of Guardian Bee are not attributed to a task, and a cost is an estimate at the prices that the user entered. What it does not do: the times are how long a task or a part took and
+  not how long it was busy, a page that is left open shows what it was told last, and the Settings window holds the live view in memory for as long as its page is open.
+- **A bee that the user makes is a record, and what it may do is made from its tools in code, never from its words (AG-14).** `src/shared/hive/agents/custom.ts` holds the whole of it. A bee is one entry of
+  `ai.customBees` in the settings (at most six, off until the user makes one, and asked for only while "Plan tasks" and "Let bees help" are on): an id, a name (letters, digits, single blanks and hyphens of
+  the alphabet of the machine, 2 to 24 of them: a letter that only looks like another is refused), one line that says what it is for, instructions of at most 800 characters (plain text: no hidden or
+  control character), kits from a closed list of nine (`CUSTOM_KITS`: not the kits that close, erase or switch the PC off, not the screen, the memory, the doctor or the developer) and at most eight steps.
+  There is no field for a ceiling, a permission, a network, a mode or a budget, and the schema is strict, so there is none to forge: `compileCustomBee` makes the role from the record alone, the ceiling is the
+  highest risk of the kinds of step that its kits may ask, its permissions are the ones that those kinds need, it goes on the internet when a kit can carry words out, its mode is the quick one and its budget is
+  made from its steps (two tool calls and 45 seconds for each, three minutes at most). The words of the user can therefore only narrow what the bee does: the rules that every bee has come first in its prompt (`agentPrompt`),
+  its toolbox is the tools of its kits and nothing else, and the gate holds it to the limits of its kits for every step whatever those words say (`AgentLimits`, as for the built-in bees). **The wall of
+  the built-in bees holds on the kits:** a bee that reads what is on this PC (`READER_KITS`: `local-info`, which reads the system, the battery and the names of files, and the notes and the timers, whose
+  tools tell the bee the note that it deleted and the label of the timer that it cancelled) never has a kit that can carry words out of it (`EGRESS_KITS`): the weather and the dictionary, a page of the web,
+  the launcher (the opening of a site and a search hand their words to the browser) and the mail kit (a draft is handed to whatever opens `mailto:`, which may be a web site). The schema refuses the two together
+  (a test runs the real tools of the notes and the timers, so that a kit that gives back what is kept on this PC is not taken for one that only writes), the page of Settings does not offer them together and says
+  why, and a bee that has a kit that carries counts as one that goes on the internet, so that `mayRead` does not hand it, by name, anything that a bee found on this PC. (The built-in Worker Bee keeps
+  the launcher and `local-info` together, as before.) The id is a `b` and five characters made at random when the bee is made, is never used for another and holds no word, so that no bee can be taken for
+  a built-in one, and the name that a question, the card and the report of a task show is "name (custom bee)"; the Memory Bee is set apart by its id and by nothing else, so no name gives a bee its way to
+  the memories. The list is read bee by bee when the settings are read (`recoverBees`, before the sections are checked): a record that is not well formed, or that breaks the rule of the list (a name used
+  twice, more than six), is left out, with one line in the log that has no word of it, and the rest of the settings and the other bees stay; a change that arrives from a window is not repaired but
+  refused whole. A change of the bees is one of what restricts (`restricts` in the handlers): it is written to the disk before the page is told, and refused in fixed words when it cannot be; the page keeps the
+  words of the refusal and, while they are there, sends the same change again when it is asked for it (`SettingsController.save` with `again`, for the window already shows what the main process holds in memory),
+  and closes the form only when the main process confirms the write. The roles are
+  made again each time that one is needed, from the settings as they are then, so a bee that was removed or switched off cannot be asked for (the tool does not offer it, its schema does not take its id,
+  and the runtime asks again), and a bee that is at work when it is changed, switched off or removed stops its task (`TaskManager.revokeBees`, called from the change of the settings, and the card says why),
+  since what it was given was taken when it began. A call that hands several parts over at once (`delegate_many`) is looked at again after the memories of its parts were asked for, which takes time in
+  which the settings may change (`unchanged` in the runtime, and the switch of the bees): a bee that was changed, taken away or switched off in the meantime is not begun with what it had, and the call is
+  refused whole. Only the Settings window is given the bees (no list of another window has the field). What this does not do: the name, the line and the instructions
+  go with the task to the language model that plans it and to the one that runs the bee, as the words of any task do (the routing, "Keep questions on this PC" and the spending limit apply as ever), a model
+  may repeat them in an answer that the bar shows (as it may the standing instructions), so words that have the shape of a key or a password are refused (`looksSecret`) and the page says not to write one, and
+  they are kept in the settings file of this PC as the user wrote them; nothing of them is shared or exported by Beekeeper. That file is the root of trust, as for the standing instructions and the level of
+  Guardian that are in it: a program that can write it can write a bee, and the line of a bee is read by the Queen as part of what she is told of the bees. The wall holds what a bee finds and what is passed
+  on by name; what the Queen writes in a note to a bee, or does with her own tools (she has the same ones that carry words out), is her own, as for the built-in bees (AG-10 above), and taking
+  that away is a matter of tracking what the planner has read, which is not part of this. Two reads that the kits make are left as they are, since the built-in Worker Bee has them too and neither carries the words of the user: the
+  launcher tells the model which installed app matched the name that the model sent, and the daily briefing of `local-info` asks the weather service for the place that the user set. A bee of the user does not
+  widen what the user allowed: every step of it is
+  put to Guardian, a step that it may not take is refused before anyone is asked, and "ask before each step" still asks.
 
 ## Dependencies
 

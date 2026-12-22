@@ -395,6 +395,8 @@ export interface ConversationTurn {
   slots?: unknown;
   /** Context returned by the command (see CommandResult.context). */
   context?: Record<string, unknown>;
+  /** The row of the history that was made for the request, when one was: deleting the row takes the turn out of the context (ME-03). */
+  historyId?: string;
 }
 
 /** Persisted history row (last 200 interactions). */

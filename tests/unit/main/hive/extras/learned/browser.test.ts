@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { SecretCipher } from '@main/services/secureKeys';
+import { browserSuggestion } from '@shared/hive/extras/prefs';
+import { noUsage, withAppOpened } from '@shared/hive/extras/usage';
 import { browserMemoryOf } from '@main/hive/extras/learned/browser';
 import { createMemory } from '@main/memory/compose';
 import { Draws, FakeFiles } from '../support/fakes';
@@ -41,6 +43,41 @@ describe('the memory as the preference of a browser sees it', () => {
     expect(adapter.browserOf('Google Chrome')).toBe('Chrome');
     expect(adapter.browserOf('Opera GX')).toBe('Opera GX');
     expect(adapter.browserOf('Notepad')).toBeNull();
+  });
+
+  it('says that a shortcut with the word "Browser" after the name of a browser is that browser, as the launch of the browser of the user does, and the rule then suggests it (c-win F1)', () => {
+    const { adapter } = world();
+    expect(adapter.browserOf('Opera Browser')).toBe('Opera');
+    expect(adapter.browserOf('Opera GX Browser')).toBe('Opera GX');
+    expect(adapter.browserOf('opera   gx  browser')).toBe('Opera GX');
+    expect(adapter.browserOf('Microsoft Edge Browser')).toBe('Edge');
+    // The word alone, or after a name that is no browser, makes none.
+    expect(adapter.browserOf('Browser')).toBeNull();
+    expect(adapter.browserOf('Notepad Browser')).toBeNull();
+    expect(adapter.browserOf('Chrome Remote Desktop')).toBeNull();
+    // Only the last word is read so: "Browser" in the middle of a name is the name of another program.
+    expect(adapter.browserOf('Opera Browser GX')).toBeNull();
+    expect(adapter.browserOf('Opera Browser Updater')).toBeNull();
+
+    let parts = noUsage();
+    const open = (name: string, times: number) => {
+      for (let n = 0; n < times; n += 1) {
+        const next = withAppOpened(
+          parts,
+          { key: name.toLowerCase(), name, kind: 'shortcut' },
+          1 + n,
+        );
+        if (next === null) throw new Error('not counted');
+        parts = next;
+      }
+    };
+    open('Opera GX Browser', 8);
+    open('Microsoft Edge', 2);
+    expect(browserSuggestion(parts.apps, (name) => adapter.browserOf(name))).toEqual({
+      value: 'Opera GX',
+      opened: 8,
+      of: 10,
+    });
   });
 
   it('keeps the browser as the memory keeps it for the user who says it, and then the memory knows the browser', async () => {

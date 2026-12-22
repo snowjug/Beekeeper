@@ -42,13 +42,15 @@ function Get-WmiGapCode {
 }
 
 # Why something could not be read, as one word: denied (Windows did not allow it), unavailable (this PC does not have what is asked: a class of WMI that is
-# missing or broken), timeout, or failed. The exceptions are told by the name of their type, so that this runs where the types of Windows are not.
+# missing or broken), declined (a folder that was not looked at, because it is not a plain folder of this PC: see Test-LocalFolder), timeout, or failed. The exceptions are told by the name of
+# their type, so that this runs where the types of Windows are not.
 function Get-GapCode {
   param($Exception)
   $current = $Exception
   $depth = 0
   while ($null -ne $current -and $depth -lt 6) {
     $type = $current.GetType().FullName
+    if ($type -eq 'System.InvalidOperationException' -and $current.Message -ceq $script:DeclinedMessage) { return 'declined' }
     if ($type -eq 'System.UnauthorizedAccessException' -or $type -eq 'System.Security.SecurityException') { return 'denied' }
     if ($type -eq 'System.ComponentModel.Win32Exception' -and $current.NativeErrorCode -eq 5) { return 'denied' }
     if ($type -eq 'System.TimeoutException') { return 'timeout' }
@@ -494,19 +496,25 @@ function Get-StopCodeOf {
   return '0x' + $found.Groups[1].Value.Substring(2).ToLowerInvariant().PadLeft(8, '0')
 }
 
-# The most groups that one provider may give: a provider that is made to write records of many ids or codes cannot make the reply long.
+# The most groups that one provider may give (apart from the group with no code that takes the rest of them, see Get-EventGroups): a provider that is made to write records of many ids or
+# codes cannot make the reply long.
 $script:MaxGroupsPerProvider = 32
 
 # What the records of ONE provider come to, as one line of JSON for each id, level and (for the provider that has one) stop code: how many records, on how many different days of
 # this PC, when the newest was written, and whether the query that made them reached its limit. `$Watch` is a row of the table of doctor-events.ps1: @{ Provider; Ids; StopCodeId }.
-# A record of an id that is not in the row, of a level that is no level, or with no time, is not counted. The lines are returned as a list (never unrolled), the largest group first.
+# The log is asked once for each id of a row (see Read-WatchedEvents), so the limit `$Max` is for each id: an id that has as many records as the limit has been cut (the older ones were
+# not given), and another id of the same row, that has fewer, has not. A record of an id that is not in the row, of a level that is no level, or with no time, is not counted. The lines
+# are returned as a list (never unrolled), the largest group first.
 function Get-EventGroups {
-  param($Watch, $Records, [bool]$Cut)
+  param($Watch, $Records, [int]$Max)
   $groups = @{}
+  $returned = @{}
   foreach ($record in $Records) {
     $id = 0
     try { $id = [int]$record.Id } catch { continue }
     if ($Watch.Ids -notcontains $id) { continue }
+    # What the log gave for this id, whatever the level and the time of the record: it is what the limit was asked of.
+    $returned[[string]$id] = [int]$returned[[string]$id] + 1
     $level = ConvertTo-LevelWord $record.Level
     if ($null -eq $level) { continue }
     $when = $null
@@ -527,27 +535,61 @@ function Get-EventGroups {
   }
   $lines = [System.Collections.Generic.List[string]]::new()
   $ordered = @($groups.Values | Sort-Object -Property @{ Expression = { $_.Total }; Descending = $true }, @{ Expression = { $_.Id } }, @{ Expression = { $_.Level } }, @{ Expression = { [string]$_.Code } })
-  foreach ($group in ($ordered | Select-Object -First $script:MaxGroupsPerProvider)) {
+  $kept = @($ordered | Select-Object -First $script:MaxGroupsPerProvider)
+  if ($ordered.Count -gt $kept.Count) {
+    # What the cap leaves out is not dropped (a crash history with many codes would be told as a smaller one, and as a whole): it is added to the group of the same id and level that has no
+    # code, which is made when there is none, so that the records are all counted and the codes of the smaller groups are not told.
+    $rest = @{}
+    foreach ($group in $kept) { if ($null -eq $group.Code) { $rest[[string]$group.Id + '|' + [string]$group.Level] = $group } }
+    foreach ($group in @($ordered | Select-Object -Skip $script:MaxGroupsPerProvider)) {
+      $key = [string]$group.Id + '|' + [string]$group.Level
+      if (-not $rest.ContainsKey($key)) {
+        $rest[$key] = [pscustomobject]@{ Id = $group.Id; Level = $group.Level; Code = $null; Total = 0; Seen = @{}; Newest = [long]0 }
+        $kept += $rest[$key]
+      }
+      $into = $rest[$key]
+      $into.Total = [int]$into.Total + [int]$group.Total
+      foreach ($day in $group.Seen.Keys) { $into.Seen[$day] = $true }
+      if ([long]$group.Newest -gt [long]$into.Newest) { $into.Newest = [long]$group.Newest }
+    }
+  }
+  foreach ($group in $kept) {
     $codeJson = 'null'
     if ($null -ne $group.Code) { $codeJson = '"' + $group.Code + '"' }
+    $cut = $Max -gt 0 -and [int]$returned[[string]$group.Id] -ge $Max
     $lines.Add('{"provider":"' + $Watch.Provider + '","id":' + [string]$group.Id + ',"level":"' + $group.Level + '","count":' + [string]$group.Total +
-      ',"days":' + [string]$group.Seen.Count + ',"lastAt":' + [string]$group.Newest + ',"code":' + $codeJson + ',"cut":' + (ConvertTo-JsonBool $Cut) + '}')
+      ',"days":' + [string]$group.Seen.Count + ',"lastAt":' + [string]$group.Newest + ',"code":' + $codeJson + ',"cut":' + (ConvertTo-JsonBool $cut) + '}')
   }
   return , $lines
 }
 
-# One query for one provider: the records of its ids in the last days, at the levels that are taken, the newest `$Max` of them at most. A provider that wrote none of them gives
-# none, and that is no failure (Windows says it as an error that is known by its id, never by its text). The one place that asks the log of Windows: the tests of this helper put
-# their own records in its place.
+# The records of ONE provider: the log is asked once for each id of its row, in the order of the row, each time for the records of that id in the last days, at the levels that are taken,
+# the newest `$Max` of them at most. (One query for the whole row gives the newest `$Max` of ALL its ids: a week of one noisy id fills it, and an older bad block or a predicted failure
+# of a quiet id never comes: that provider is told as read all the same.) The records of all the ids come back together, as a list that is not unrolled. An id that wrote none gives none, and
+# that is no failure (Windows says it as an error that is known by its id, never by its text). The time of the whole script (`$script:EventsDeadline`, set by doctor-events.ps1) is looked at
+# before each id: when it is spent nothing more is asked. What was read of the ids that were reached STANDS (a confirmed bad block is not lost because a later id could not be asked): the reader
+# keeps it and says why it did not read the rest in `$script:EventsStopped` (a time out, or the exception of the first query that failed: a query that fails costs only its own id), which is
+# $null when every id was read. The caller tells the provider as one that was not read in full, with the word for that reason, so that what was counted is a lower bound. The one place that asks
+# the log of Windows: the tests of this helper put their own records in its place.
+$script:EventsStopped = $null
 function Read-WatchedEvents {
   param($Watch, [DateTime]$Since, [int]$Max)
-  $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int[]]$Watch.Ids; Level = [int[]]@(1, 2, 3); StartTime = $Since }
-  try {
-    return , @(Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop)
-  } catch {
-    if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return , @() }
-    throw
+  $script:EventsStopped = $null
+  $all = [System.Collections.Generic.List[object]]::new()
+  foreach ($id in $Watch.Ids) {
+    if ($null -ne $script:EventsDeadline -and [DateTime]::UtcNow -gt $script:EventsDeadline) {
+      $script:EventsStopped = [System.TimeoutException]::new('The time for the system log is spent.')
+      break
+    }
+    $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int]$id; Level = [int[]]@(1, 2, 3); StartTime = $Since }
+    try {
+      foreach ($record in @(Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop)) { $all.Add($record) }
+    } catch {
+      if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { continue }
+      if ($null -eq $script:EventsStopped) { $script:EventsStopped = $_.Exception }
+    }
   }
+  return , $all
 }
 
 # ---- What starts with Windows (doctor-startup) ------------------------------------------------------------------------------------------------------------------------------
@@ -636,16 +678,89 @@ function Open-StartupKey {
   }
 }
 
-# The files of a Startup folder, by name: not a folder, and not desktop.ini (Windows puts one in it, and it starts nothing). A folder that is not there has none. At most `$Max` names, the
-# first of them in the order of their names (upper and lower case are alike), so that the same folder is told the same way wherever it is read. The list is returned as a list (never unrolled).
+# The text of a Startup folder as Windows has it written, and nothing more: it is not looked for. The default of Environment.GetFolderPath is to look for the folder (and to give an empty text for
+# one that is not there), which for a folder that Windows has redirected to a share is a call to the server; DoNotVerify asks Windows for the text that it keeps. The tests put their own text in
+# its place.
+function Get-StartupFolderPath {
+  param([string]$Special)
+  return [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]$Special, [System.Environment+SpecialFolderOption]::DoNotVerify)
+}
+
+# The letter of the drive that Windows is on, from the text of its system folder (no drive is asked), or $null. That drive is on this PC whatever else is: Windows starts from it. The tests say a
+# letter of their own.
+function Get-WindowsDriveLetter {
+  $system = [System.Environment]::SystemDirectory
+  if ($system.Length -ge 3 -and $system[1] -eq [char]':' -and $system[2] -eq [char]'\') { return [string]$system[0] }
+  return $null
+}
+
+# The attributes of one part of a path: of a link, those of the link and not of what it leads to. The tests say what a Windows would.
+function Get-PathAttributes {
+  param([string]$Path)
+  return [System.IO.File]::GetAttributes($Path)
+}
+
+# The paths of the files of a folder. The one place that asks a folder what it holds: it is called only for a folder that Test-LocalFolder let through. The tests put their own files in its place.
+function Get-FolderFilePaths {
+  param([string]$Path)
+  $paths = [System.Collections.Generic.List[string]]::new()
+  foreach ($file in [System.IO.Directory]::EnumerateFiles($Path)) { $paths.Add($file) }
+  return , $paths
+}
+
+# What says that a folder was not looked at, and why (see Get-GapCode): an error that holds this text and no other, so that no path is in it.
+$script:DeclinedMessage = 'BeekeeperDoctor: not a folder on the drive of Windows'
+function New-DeclinedError {
+  return [System.InvalidOperationException]::new($script:DeclinedMessage)
+}
+
+# Whether a folder may be asked what it holds. The doctor uses the network for the internet checks that the user turned on and for nothing else, and a Startup folder that Windows has redirected
+# to a share on another computer (a path that begins with two backslashes, or a drive that is a share) or that is reached through a link (a link may lead to a share) would make this PC contact
+# that computer, and sign in to it, only to list it. So only a folder that is written in full with a drive letter and with backslashes alone (a slash separates parts as well, and a part that held one would
+# be walked through before it was asked about), is on the drive that Windows is on (a drive of another letter may be a share, and asking a drive what it is can ask the server) and has no link in its
+# path is looked at. The parts of the path are asked about one by one from the drive down, so that nothing below a link is ever
+# asked; a part that is not there ends the walk (there is nothing to protect where there is nothing, and the listing says that the folder is not there). The check and the listing are two steps:
+# a link made between them is not caught.
+function Test-LocalFolder {
+  param([string]$Path)
+  if ($Path -notmatch '^[A-Za-z]:\\[^:/]*$') { return $false }
+  if ($Path -match '(^|\\)[. ]+(\\|$)') { return $false }
+  $letter = Get-WindowsDriveLetter
+  if ($null -eq $letter -or -not $Path.Substring(0, 1).Equals($letter, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+  $walked = $Path.Substring(0, 2)
+  foreach ($part in $Path.Substring(3).Split([char]'\')) {
+    if ($part.Length -eq 0) { continue }
+    $walked = $walked + '\' + $part
+    $attributes = $null
+    try {
+      $attributes = Get-PathAttributes $walked
+    } catch [System.IO.FileNotFoundException] {
+      return $true
+    } catch [System.IO.DirectoryNotFoundException] {
+      return $true
+    }
+    if (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+  }
+  return $true
+}
+
+# The files of a Startup folder, by name: not a folder, and not desktop.ini (Windows puts one in it, and it starts nothing). A folder that is not a plain folder of this PC (see Test-LocalFolder) is
+# not looked at: that is an error (told as `declined`, see Get-GapCode), and the caller names the source as one that was not looked at. Only a folder that is not there has none: a folder that this
+# account may not look into, or that cannot be read, is an exception too (the caller names the source as one that was not read, and never as an empty one). At most `$Max` names, the first of
+# them in the order of their names (upper and lower case are alike), so that the same folder is told the same way wherever it is read. The list is returned as a list (never unrolled).
 function Get-StartupFolderFiles {
   param([string]$Path, [int]$Max)
   $names = [System.Collections.Generic.List[string]]::new()
-  if ([string]::IsNullOrEmpty($Path) -or -not [System.IO.Directory]::Exists($Path)) { return , $names }
-  foreach ($file in [System.IO.Directory]::EnumerateFiles($Path)) {
-    $name = [System.IO.Path]::GetFileName($file)
-    if ($name.Equals('desktop.ini', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
-    $names.Add($name)
+  if ([string]::IsNullOrEmpty($Path)) { return , $names }
+  if (-not (Test-LocalFolder $Path)) { throw (New-DeclinedError) }
+  try {
+    foreach ($file in (Get-FolderFilePaths $Path)) {
+      $name = [System.IO.Path]::GetFileName($file)
+      if ($name.Equals('desktop.ini', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+      $names.Add($name)
+    }
+  } catch [System.IO.DirectoryNotFoundException] {
+    return , $names
   }
   $names.Sort([System.StringComparer]::OrdinalIgnoreCase)
   if ($names.Count -gt $Max) { $names.RemoveRange($Max, $names.Count - $Max) }
@@ -660,7 +775,7 @@ function Read-StartupSource {
   param($Source, [int]$Max)
   $found = [System.Collections.Generic.List[object]]::new()
   if ($Source.Kind -eq 'folder') {
-    $files = Get-StartupFolderFiles ([System.Environment]::GetFolderPath([string]$Source.Special)) $Max
+    $files = Get-StartupFolderFiles (Get-StartupFolderPath ([string]$Source.Special)) $Max
     foreach ($file in $files) { $found.Add([pscustomobject]@{ Name = [string]$file; Command = $null }) }
     return , $found
   }

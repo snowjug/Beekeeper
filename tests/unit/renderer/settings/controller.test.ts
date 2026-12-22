@@ -300,6 +300,53 @@ describe('save (a change that holds for now when the disk did not take it)', () 
     h.stop();
   });
 
+  it('sends a change that the window already shows when it is asked to send it again: the main process has it in memory, and only a write that it confirms makes it safe', async () => {
+    let refuse = true;
+    let main = makeView();
+    const h = await startController({
+      view: main,
+      handlers: {
+        'settings:get': () => main,
+        'settings:update': (patch) => {
+          main = applyPatch(main, asPatch(patch));
+          if (refuse) throw new Error(REFUSED);
+          return main;
+        },
+      },
+    });
+    await expect(h.controller.save({ memory: { enabled: true } })).resolves.toEqual({
+      saved: false,
+      message: NOT_SAVED,
+    });
+
+    // Asked as before it is not sent: the window shows the change and says that it was saved.
+    await expect(h.controller.save({ memory: { enabled: true } })).resolves.toEqual({
+      saved: true,
+    });
+    expect(h.inputsOf('settings:update')).toHaveLength(1);
+
+    // Asked to send it again it goes to the main process, which says that the disk still does not take it...
+    await expect(
+      h.controller.save({ memory: { enabled: true } }, { again: true }),
+    ).resolves.toEqual({
+      saved: false,
+      message: NOT_SAVED,
+    });
+    expect(h.inputsOf('settings:update')).toHaveLength(2);
+    expect(h.controller.store.getState().saveFailures['memory.enabled']).toBe(NOT_SAVED);
+
+    // ...and, once the disk takes it, says that it was saved and the words of the refusal are gone.
+    refuse = false;
+    await expect(
+      h.controller.save({ memory: { enabled: true } }, { again: true }),
+    ).resolves.toEqual({
+      saved: true,
+    });
+    expect(h.inputsOf('settings:update')).toHaveLength(3);
+    expect(h.controller.store.getState().saveFailures['memory.enabled']).toBeUndefined();
+    h.stop();
+  });
+
   it('keeps the change that the main process applied when the disk did not take it, and gives back its words, with no toast', async () => {
     const held = applyingThenFailing();
     const h = await startController({ view: held.main.view, handlers: held.handlers });

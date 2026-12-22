@@ -14,11 +14,18 @@ import type {
   StatusCard,
   TimerCard,
 } from '@shared/cards';
+import type { SuggestionAnswer } from '@shared/hive/extras/suggest';
 import { isTaskFinished, taskCardOf, type TaskControl, type TaskView } from '@shared/hive/task';
+import type { SuggestionOffer } from '@shared/ipc/areas/suggestions.contract';
 import type { WorkflowSaveTaskAnswer } from '@shared/hive/workflowPage';
 import { spokenAnswer } from '@shared/speech/text';
 import { showToast } from '@renderer/components/Toast';
-import { describeCard, useAssistantStore } from './store';
+import { friendlyError } from '@renderer/settings/lib/errors';
+import { deletedWords } from './history/words';
+import { describeCard, useAssistantStore, type HistoryFilter } from './store';
+
+/** The history keeps this many requests, and the page asks for all of them. */
+const HISTORY_SHOWN = 200;
 
 export type EarconKind = 'start' | 'stop' | 'error' | 'chime';
 
@@ -763,25 +770,98 @@ export class AssistantController {
     void this.bridge.invoke('window:openSettings', section ? { section } : {});
   }
 
+  // ---- what Beekeeper noticed about how apps are opened (ME-14) ------------------------------
+
+  /** Whether Beekeeper has something to point out now: the offer, or none (also when the main process cannot be asked). */
+  async suggestionOffer(): Promise<SuggestionOffer | null> {
+    const offer = await this.bridge.invoke('suggestions:next').catch(() => null);
+    // What is not an offer (a bridge that answers nothing) is none.
+    return typeof offer?.id === 'string' ? offer : null;
+  }
+
+  /** Says that the card of the offer is on the bar: true when the main process kept it, and the card may stay. */
+  async suggestionShown(id: string): Promise<boolean> {
+    const result = await this.bridge.invoke('suggestions:shown', { id }).catch(() => null);
+    return result?.ok === true;
+  }
+
+  /** What the user answered to the card. The card is gone at once; a refusal changes nothing that the user sees. */
+  async suggestionAnswer(id: string, answer: SuggestionAnswer): Promise<void> {
+    await this.bridge.invoke('suggestions:answer', { id, answer }).catch(() => null);
+  }
+
   // ---- history ------------------------------------------------------------------------------
 
   async openHistory(): Promise<void> {
-    await this.loadHistory('');
+    const state = this.store.getState();
+    state.setHistoryQuery('');
+    state.setHistoryFilter('all');
+    await this.loadHistory();
     this.store.getState().setView('history');
   }
 
-  async loadHistory(query: string): Promise<void> {
-    const state = this.store.getState();
-    state.setHistoryQuery(query);
-    const list = await this.bridge.invoke(
-      'assistant:history',
-      query ? { query, limit: 100 } : { limit: 100 },
-    );
+  /**
+   * The whole list of the saved requests (the history keeps 200). The page makes the conversations of all of it, and only then searches and filters what it has made, so that a search never
+   * splits a conversation; the main process is never given the words of a search (ME-03, ME-09).
+   */
+  async loadHistory(): Promise<void> {
+    const list = await this.bridge.invoke('assistant:history', { limit: HISTORY_SHOWN });
     this.store.getState().setHistory(list.entries);
   }
 
+  setHistoryQuery(query: string): void {
+    this.store.getState().setHistoryQuery(query);
+  }
+
+  setHistoryFilter(filter: HistoryFilter): void {
+    this.store.getState().setHistoryFilter(filter);
+  }
+
+  /**
+   * Deletes requests from the history by the names that the page drew them with (a request that came into a conversation since is not one of them), and tells what came of it in the words of the page, with the
+   * count of what is shown. Says whether it was done. The list is asked for again whatever came of it, so that what is drawn is what the history holds; a delete that could not be made says why in a notice
+   * (the words are the main process's: they say that nothing was deleted, or that a copy is left).
+   */
+  async deleteHistory(ids: readonly string[]): Promise<boolean> {
+    let said: string | null = null;
+    try {
+      const result = await this.bridge.invoke('assistant:deleteHistory', { ids: [...ids] });
+      said = deletedWords(result.removed, result.saved);
+    } catch (error) {
+      showToast({
+        title: 'Could not delete',
+        message: friendlyError(error, 'Beekeeper could not delete that. Try again in a moment.'),
+        tone: 'warning',
+      });
+    }
+    try {
+      const list = await this.bridge.invoke('assistant:history', { limit: HISTORY_SHOWN });
+      this.store.getState().setHistoryDeleted(list.entries, said);
+    } catch {
+      // The history could not be asked: what was deleted is not drawn again, whatever the history says of it.
+      const left =
+        said === null
+          ? this.store.getState().history
+          : this.store.getState().history.filter((entry) => !ids.includes(entry.id));
+      this.store.getState().setHistoryDeleted(left, said);
+    }
+    return said !== null;
+  }
+
   async clearHistory(): Promise<void> {
-    await this.bridge.invoke('assistant:clearHistory');
+    try {
+      await this.bridge.invoke('assistant:clearHistory');
+    } catch (error) {
+      showToast({
+        title: 'Could not clear the history',
+        message: friendlyError(
+          error,
+          'Beekeeper could not clear the history. Try again in a moment.',
+        ),
+        tone: 'warning',
+      });
+      return;
+    }
     this.store.getState().setHistory([]);
     showToast({ title: 'History cleared', tone: 'success', durationMs: 1800 });
   }

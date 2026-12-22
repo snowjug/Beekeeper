@@ -3,6 +3,7 @@
  * never a guess, never a throw). The program names are data written by someone else: a name that is not plain is left out.
  */
 import { describe, expect, it } from 'vitest';
+import { EvidenceBook } from '@shared/hive/doctor/evidence';
 import {
   MAX_ADAPTERS,
   MAX_EVENT_GROUPS,
@@ -20,6 +21,7 @@ import {
   parsePrograms,
   parseStartup,
 } from '@main/doctor/replies';
+import { analyzeStartup } from '@main/hive/doctor/startup';
 import { property } from '../../support/property';
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
@@ -945,6 +947,22 @@ describe('what starts with Windows, as a script says it', () => {
     });
   });
 
+  it('takes the word that says that a folder was left alone for where it is kept, and does not take it for a refusal', () => {
+    expect(
+      parseStartup(
+        startup({
+          items: [],
+          unread: ['folder-user'],
+          gaps: [{ part: 'startup', code: 'declined' }],
+        }),
+        NOW,
+      ),
+    ).toMatchObject({
+      status: 'ok',
+      data: { unread: ['folder-user'], gaps: [{ part: 'startup', code: 'declined' }] },
+    });
+  });
+
   it('keeps an entry whose name or program is not a plain one, as one that has none: it is there, and never cleaned', () => {
     const reading = parseStartup(
       startup({
@@ -1064,10 +1082,46 @@ describe('what starts with Windows, as a script says it', () => {
     });
   });
 
-  it('keeps the name of a program as the doctor has it: without the ending of an executable', () => {
-    const reading = parseStartup(startup({ items: [row({ program: 'Spotify.exe' })] }), NOW);
+  it('keeps the name of the program as the script made it', () => {
+    const reading = parseStartup(startup({ items: [row({ program: 'Spotify' })] }), NOW);
     expect(reading.status === 'ok' ? reading.data.items[0]?.program : null).toBe('Spotify');
   });
+
+  // c-adv F1 (P1): "Spotify.exe.exe", "Spotify .exe" and " Spotify.exe" are what the script says (it takes one ending off and keeps the rest as it is) for three other programs than
+  // Spotify; the reader made each of them "Spotify", and the doctor offered to turn Spotify off for an entry that is called something else. The program is none, and so is the identity.
+  it.each([
+    ['a second ending', 'Spotify.exe'],
+    ['a blank before the ending', 'Spotify '],
+    ['a blank at the start', ' Spotify'],
+  ])(
+    'tells no program, and no identity, when the script gives %s: it is not Spotify',
+    (_what, program) => {
+      const pin = {
+        n: Buffer.from('ImportantBackgroundJob', 'utf8').toString('hex'),
+        k: 's',
+        h: 'ab'.repeat(32),
+        p: 'none',
+      };
+      const reading = parseStartup(
+        startup({ items: [row({ name: 'ImportantBackgroundJob', program, pin })] }),
+        NOW,
+      );
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      expect(reading.data.items).toEqual([
+        {
+          source: 'run-user',
+          name: 'ImportantBackgroundJob',
+          program: null,
+          state: 'on',
+          identity: null,
+        },
+      ]);
+      const outputs = analyzeStartup({ startup: reading.data, book: new EvidenceBook() });
+      expect(outputs.flatMap((output) => output.drafts)).toEqual([]);
+      expect(outputs.map((output) => output.finding.rule)).not.toContain('startup-optional');
+    },
+  );
 
   it('is no reading when the script says what no script that is right says', () => {
     for (const bad of [

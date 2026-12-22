@@ -106,6 +106,78 @@ describe('Privacy section', () => {
     h.stop();
   });
 
+  // AG-16: how the tasks went is kept for the session, follows the history switch and goes with "Clear history".
+  describe('with the record of how the tasks went', () => {
+    const kept = (n: number) => () => ({ kept: n });
+
+    it('says in the words of the switch that the record follows it', async () => {
+      const { h } = await mount(<PrivacySection />, {
+        handlers: { 'assistant:history': history, 'hive:kept': kept(0) },
+      });
+      expect(
+        screen.getByText(/the numbers of how each task went, until Beekeeper closes/),
+      ).toBeInTheDocument();
+      h.stop();
+    });
+
+    it('says that the record goes with the history when there is one, and counts it among what the clear took', async () => {
+      const user = userEvent.setup();
+      const { h } = await mount(<PrivacySection />, {
+        handlers: {
+          'assistant:history': history,
+          'hive:kept': kept(2),
+          'assistant:clearHistory': () => 5,
+        },
+      });
+      expect(
+        await screen.findByText(
+          'Deletes 3 saved conversations from this PC, and how 2 tasks went (Settings > Hive).',
+        ),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Clear history' }));
+      await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+      await waitFor(() => expect(toastTitles()).toEqual(['Cleared 5 items']));
+      expect(
+        await screen.findByText('Deletes 0 saved conversations from this PC.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
+      h.stop();
+    });
+
+    it('can clear when only the record is there: no conversation is saved and the button is not disabled for it', async () => {
+      const { h } = await mount(<PrivacySection />, {
+        handlers: {
+          'assistant:history': () => ({ entries: [], total: 0 }),
+          'hive:kept': kept(4),
+        },
+      });
+      expect(
+        await screen.findByText(
+          'Deletes 0 saved conversations from this PC, and how 4 tasks went (Settings > Hive).',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear history' })).toBeEnabled();
+      h.stop();
+    });
+
+    it('says nothing of the record when there is none, and is not stopped by a record that cannot be read', async () => {
+      const { h } = await mount(<PrivacySection />, {
+        handlers: {
+          'assistant:history': history,
+          'hive:kept': () => {
+            throw new Error('busy');
+          },
+        },
+      });
+      expect(
+        await screen.findByText('Deletes 3 saved conversations from this PC.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear history' })).toBeEnabled();
+      h.stop();
+    });
+  });
+
   it('cancelling the confirmation does nothing', async () => {
     const user = userEvent.setup();
     const { h } = await mount(<PrivacySection />, {

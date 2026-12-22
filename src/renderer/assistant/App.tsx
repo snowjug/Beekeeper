@@ -10,9 +10,9 @@ import { CardView } from './cards/CardView';
 import { useController } from './context';
 import { FocusChip } from './FocusChip';
 import { HistoryPanel } from './HistoryPanel';
+import { IdleHome } from './IdleHome';
 import { InputBar } from './InputBar';
 import { useAssistantStore } from './store';
-import { Suggestions } from './Suggestions';
 
 export interface AppProps {
   levelRef: MutableRefObject<number>;
@@ -129,7 +129,7 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
                     </div>
                   ) : null}
                 </div>
-                {showSuggestions ? <Suggestions /> : null}
+                {showSuggestions ? <IdleHome /> : null}
               </AutoHeight>
             )}
             <FocusChip />

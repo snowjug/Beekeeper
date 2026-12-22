@@ -8,6 +8,18 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
+  out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
+  never splits a conversation; a filter shows only what was typed, said, or made with the circle. A request, or all the requests of a conversation (it asks first, and says how many are hidden by the search or the filter), can
+  be deleted, and the page says "Deleted" only when the file holds it. Deleting or clearing also makes Beekeeper forget those requests in the last five exchanges that it keeps in memory (what a model is given as the earlier
+  requests, and what "copy that" copies), and a request that began before a clear is not saved after it. The rows ME-03 and ME-09 are built on this narrow reading: the saved requests, as conversations and as a timeline
+  (restoring a conversation after a restart is LV-14; tasks in the same list are UX-15).
+- **Suggestions in the bar (ME-14, off by default).** A second switch in Settings > Memory, **Suggest things based on what Beekeeper learned**, which works only while "Learn from how I use Beekeeper" is on: now and then,
+  when the bar is open and idle, a card says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory, with **Look at it** (opens that page), **Not now**
+  (it waits a week, then a month, then for ever) and **Not again**. The card names no app, no word and no number; nothing that was learned or decided is changed by it. It comes only when Settings > Memory has a suggestion
+  that is not decided, never while a task runs, in a private session or in read-only mode, at most once a day and three times in a week, and not after the switch was turned off. What is kept (the times that it was shown, a
+  count, a date and a flag, no word) is in the same sealed file, listed on the page with **Show suggestions again**, and forgotten with everything else. The row ME-14 is built on this narrow reading: Beekeeper points out
+  that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page.
 - **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,
   did not work or was stopped, the kinds of work its steps were of, the tools that were done, how many steps and how many did not work, whether it asked you or used the
   screen, how many bees and how long it took. Never what you asked, what an answer said, a model's name or a name that a model wrote. It is sealed like the memory (AES-256-GCM,
@@ -357,6 +369,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   address is ever asked, and the page is not shown or kept. The tool is held to the same permission as the check of the network ("What runs on this PC": Never refuses it, Ask asks once for the task), is gone on the very next call when you switch the checks off (and ends
   one that is under way), and the check of the network never makes them. See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
   real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
+- **The check of the system log keeps what it read when its time runs out or a query fails (DO-05, review c-cor F1).** A drive that had a bad block was told as nothing when a later id of the same provider could not
+  be asked in time, because the whole provider was thrown away. Now what was read of the ids that were reached is told, the provider is named as one that was not read in full (with the word for why: it took too
+  long, or Windows did not allow it), and what was counted is told as "at least"; a query that fails costs only its own id.
 - **The PC doctor can look at the log of Windows (DO-05).** When you say that your PC restarted or shut down by itself, shows a blue screen or keeps crashing (`why did my pc restart by
 itself`, `i got a blue screen`), or ask about the error log or the event log, a fifth tool, `check_events`, counts what Windows recorded in its **System** log in the last 7 days of a short,
   fixed list of known events and says what they come to, with the evidence under each finding (`ev.shutdown`, `ev.bugcheck`): a shutdown without warning (a power cut, a crash or the
@@ -364,7 +379,8 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   hardware error that was not corrected, hardware errors that the hardware corrected by itself, the graphics driver reset, Windows running short of virtual memory, the processor held back
   by its firmware, and Windows updates that failed. It reads only counts and times: never the text of a record (so no path, no file or program name), never the Security log, and not the
   Application log (the crashes of programs wait for the service diagnostics). A log with nothing that it knows is told as "nothing that I recognise in the system log of the last 7 days", in the
-  past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing. It is the same permission as the other looks at the PC ("What runs on this
+  past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing (what the other providers of the same area counted is told as "at least", with the one
+  that was not read named). The log is asked once for each id of a closed list, so that a noisy id does not hide an older, rarer one of the same provider. It is the same permission as the other looks at the PC ("What runs on this
   PC"), changes nothing, sends nothing and is the Queen's alone. See DO-05 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which
   provider writes which event is Windows' to say, and has not been checked on Windows.
 - **The PC doctor can tell what starts with Windows, and turn off a program that you do not need there (DO-08).** When you say that your PC takes long to start (`my pc takes forever to boot`) or ask what starts with it (`what programs start
@@ -383,6 +399,23 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   program if it is open now, that another entry or another way of starting may still start it, and that what it does to the next sign-in was not measured. See DO-08 in
   `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which first byte of an approval means what, and that Task Manager shows the entry as
   disabled after the change, have not been checked on Windows.
+- **The PC doctor says in plain words what a code that Windows showed means (DO-10).** When you paste or read out a code and ask what it is (`what does error 0x80070005 mean`, `windows update
+failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does event 41 Kernel-Power mean`), a seventh tool, `explain_error`, looks it up in a fixed table of about a hundred and forty
+  codes (system errors, the statuses of the kernel that a crash of a program shows, errors of Windows Update and of the servicing that installs updates, the stop codes of blue screens, and the events
+  of the system log that the doctor counts) and says what it means and what to try first, and that the code says what Windows could not do and not why it happened on this PC. A code can be given as
+  hex (`0x80070005`, or eight digits), by name (`ERROR_ACCESS_DENIED`, `E_ACCESSDENIED`), in decimal as a log or a script writes it (`-2147024891`, `-1073741819`) or as an error number (`error 1603`, a
+  system error); a number that is both a stop code and a system error (`0x7e`) is told as the two, and the user is asked which one they saw. A code that is not in the table is told by its kind, with the
+  words that the model has to say that anything more is from general knowledge and a guess for this PC. The answer is made of the words of the table and never repeats a word of what was pasted, the tool
+  reads nothing of the PC, sends nothing, asks nobody (a look-up) and is the Queen's alone; it is there only when Settings > Doctor is on. See DO-10 in `docs/WINDOWS-VERIFICATION.md`; the table is
+  taken from the public lists of Microsoft and has not been compared with a Windows (`net helpmsg`, Event Viewer).
+- **The check of what starts with Windows no longer makes this PC contact another computer to list a Startup folder (DO-08, review c-docs F1).** The text of a Startup folder was asked of Windows with the default of
+  `Environment.GetFolderPath`, which looks for the folder, and the folder was then listed: a folder that Windows redirects to a share (`\\server\share`), that is a mapped network drive or that is reached through a
+  link would have made this PC look up the server, connect and sign in to it, which PRIVACY.md says that the doctor never does outside the internet checks that you switch on. The text is now asked without looking for the
+  folder, and a folder is listed only when it is written in full with a drive letter, is on the drive that Windows is on and has no link in its path (the parts are asked about one by one, never below a link). A folder
+  that does not pass is not looked at and is told as "the programs that start with Windows (it is kept on another computer or drive, or reached through a link, so it was not looked at)", never as empty (a new word,
+  `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
+  check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
+  request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
@@ -523,6 +556,26 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   to the model and is only checked for orders, but text that only a style sheet or a class hides is shown to the model, since style sheets are not read; what a page says is data
   in a block of the web: orders in it hold every change of the request to your click. A page that is made of tags that never end costs no more time than its length. Once what you asked Beekeeper to remember was given to a model of the request, no page is read. Unit-tested with a fake connection and against a server on this PC, never run on
   Windows (see AG-03 in `docs/WINDOWS-VERIFICATION.md`); a computer that uses a proxy for the internet cannot read pages yet.
+- **Settings > Hive shows what the bees are doing, and how the tasks of this session went (AG-15, AG-16, UX-11).** A new page between Workflows and Privacy. **Right now** shows the task that runs, or
+  the one that ended last (and the others that ended lately, to choose from): the Queen and each bee as the cells of a hive, each with how it stands in words and a mark, how many steps it took and what
+  its calls to a language model came to; choose a cell (a button, reached with the keyboard) to see only its steps, with when each came, or **All agents**. It is told of every change by the main process,
+  at most four times a second, and says nothing of the time that passes. A private task (one begun in a private session, one that you spoke to in one, or one that a bee was handed a part of in one) is shown
+  as no more than that it is there and how it stands, and the question that a task asked you is not in the line of its step. **How tasks went** shows, for the Queen over each task
+  and for each kind of bee over each part it took, how many there were, how many went well, how long they took, how many steps, how many tokens and what that cost (an estimate at the prices you entered;
+  calls that have no price are counted apart; the numbers are those of Settings > AI), and the tasks that ended lately. It is numbers and the states of the tasks and no word of what you asked or what
+  was said, it is kept in memory for this session only (the newest 200 tasks, none on the disk, gone when Beekeeper closes), it follows **Save conversation history** and is not kept in a private
+  session, and **Clear the record** here or **Clear history** in Settings > Privacy erases it, and lets go of the tasks that ended that **Right now** lists. The checks of Guardian Bee are not counted in a task. Unit-tested with the real Queen, the real chat runner
+  and the real meter, never run on Windows (see AG-15 in `docs/WINDOWS-VERIFICATION.md`).
+- **Bees of your own (AG-14, none until you make one).** Settings > AI has a new card, **Your own bees**, there while **Let bees help** is on and while you have a bee: you describe a bee with a name, one
+  line that says what it is for (the Queen reads it to choose a bee), instructions in your own words (800 characters at most), the tools that you choose from nine (sums, weather and dictionary, web pages,
+  opening apps and sites, what is on this PC, timers, notes, volume and brightness, e-mail drafts) and how many steps it may take. You may have six, each with a switch, **Edit** and **Remove**. What a bee may
+  do is made from its tools, in code, and not from your words, which can only narrow it: every step goes through Guardian as for the other bees. A bee that reads this PC (the system, the names of files, the
+  notes and the timers, which tell the bee what they deleted or cancelled) is never also given the internet, your browser or your mail app, and the form does not offer them together and says why; a bee that has
+  one of those is never handed, by name, what another bee found on this PC. A task card says "Standup (custom bee)", and Settings > Hive names the bee from your settings (the record of how tasks went keeps
+  only an id). A bee that is at work when you change, switch off or remove it stops its task, and the card says so; a bee that was removed while a task was getting its parts ready is not started. Words that
+  look like a key or a password are not taken in a bee. The words stay in your settings file on this PC and go to the language model that you chose, as the words of a task do, and a model may repeat them in an
+  answer: nothing is shared or exported. A bee in the settings file that is not well formed is left out, and the others stay. Unit-tested with the real Queen, runtime and Guardian, never run on Windows (see AG-14
+  in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 
@@ -582,6 +635,26 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
 
 ### Fixed
 
+- **Turning off the suggestions in the bar voids what was offered (ME-14).** An offer that the bar had been given could still be taken by the main process after the switch was turned off (and was still good when it was turned
+  on again): the time that it was shown could be kept, and an answer could be taken. The switch (and Guardian's read-only mode) is looked at when the bar says that it drew the card and when the user answers, and again
+  right before the file is put in place; turning the switch off or on lets the offer go. The history of a Hindi request that opened an app that you kept now has its summary in Hindi too.
+- **What you do in the lists of Settings > Memory is not lost from sight, and the box of apps stays inside its card (ME-05, ME-07).** Every request ended by putting the focus on the heading of the whole section, which scrolled the
+  page to the top and left the result at the end of a long page, and a keyboard user lost their place. The focus goes back to the line that you acted on (or to the heading of its list when the line is gone), the page stays
+  where it is, and what was done is said in that line, or under that heading, as well as in the status of the page that a screen reader hears. The box that chooses an app no longer grows as wide as the widest name
+  (an app name may be 80 letters) and pushes out of the window at the smallest width. A refusal of a decision says "nothing was kept", not "nothing was forgotten" or "nothing was tidied".
+- **An app that you kept for some words is not opened when two programs are that app (ME-07).** Two shortcuts of one name were not told apart by what was kept, and the first of them was opened without asking; Beekeeper asks
+  which one, as it does without a kept app.
+- **An answer that names no app is not counted as the choice for the question before it (ME-05, ME-07).** "Open my clock" after a question that offered "the clock" and "a clock" opened one of them and counted it as what you
+  picked for the words of the question; three of those could have suggested an app for the wrong words. It is a request of its own now.
+- **A browser whose shortcut says "Browser" is a browser to the rule that suggests yours (ME-07).** "Opera Browser" and "Opera GX Browser" were not counted as browsers, so that a less used Edge or Chrome could be suggested.
+  The words that you say are kept with an app when they are its name's words in the way that its key was made of them ("notepad++" is "notepad plus plus", "c#" is "c sharp", "node.js" is "node js").
+- **What the tidying says it forgets is what it forgets (ME-13).** The question before "Tidy up now", the page and the list say that apps, folders and picks used more than 90 days before the latest thing that was counted are
+  forgotten (the rule counts from the latest record, and not from the clock of the PC), where they said "not used for 90 days". The picks that go with an app that is forgotten are counted and listed, and so are the
+  months of totals that go when many tasks are folded into the totals at once.
+- **Everything that you decided about a suggestion is listed in Settings > Memory (ME-07).** Only thirty rows were shown, suggestions first, so that a preference that you kept (an app that opens without asking), or a no, could be put out of
+  sight by suggestions, could not be changed or forgotten from the page, and the button that forgets what you decided was off. Only what is suggested is cut to a window now; every decision of yours is shown.
+- **"Stop using it" and "Not this" are about the app that the sentence names (ME-07).** They took the app that the box beside them showed, so that with another app chosen in the box they said no to that app, took away what was kept and
+  suggested the kept app again. Only "Use it" and "Change" take the app of the box now, and the words that are said afterwards say what was done ("Stopped. Beekeeper asks which app you mean ...").
 - **Nothing is counted while a private task has not ended (ME-05).** A task that began in a private session stays private when the session is over, and a task that waits for a question goes on with its next step
   then: the folder of a file that it opened was counted, and shown in Settings > Memory and kept across restarts. The counters now give no ticket while a private task has not ended (the listener of the tasks says so), so
   what the task, or the bar, opens until it ends is not counted.

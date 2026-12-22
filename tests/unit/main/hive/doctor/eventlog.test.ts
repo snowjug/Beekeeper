@@ -208,22 +208,18 @@ describe('a drive that logged errors, and one that retried', () => {
     expect(finding.summary).toMatch(/Back up your files/);
     const all = run(
       reading([
-        group('disk', 7, 'error'),
-        group('disk', 11, 'error'),
-        group('disk', 52, 'warning'),
         group('Ntfs', 55, 'error'),
+        group('disk', 51, 'warning'),
+        group('disk', 52, 'warning'),
+        group('disk', 11, 'error'),
+        group('disk', 7, 'error'),
       ]),
     );
-    const said = only(all.findings, 'ev-disk-failing').summary;
-    for (const sign of [
-      'a bad block',
-      'a controller error',
-      'a failure that the drive predicts',
-      'a damaged file system',
-    ]) {
-      expect(said, sign).toContain(sign);
-    }
-    expect(all.book.get('ev.disk')?.value).toContain('4 reports');
+    // Each sign once, in one order whatever the order of the groups, as a list that ends in "and".
+    expect(only(all.findings, 'ev-disk-failing').summary).toContain(
+      ' of a bad block, a controller error, a failure that the drive predicts, an error while Windows read or wrote its paging file and a damaged file system (the last',
+    );
+    expect(all.book.get('ev.disk')?.value).toContain('5 reports');
   });
 
   it('is a note at three retries, a warning on three days or at twenty, and nothing at two: a retry or two is a cable or a sleep', () => {
@@ -238,11 +234,10 @@ describe('a drive that logged errors, and one that retried', () => {
     expect(THRESHOLDS.events.retries).toEqual({ note: 3, warnDays: 3, warnCount: 20 });
   });
 
-  it('adds up the retries of every kind (not ready, paging, repeated, and a reset by the storage driver), and the days are the most that any of them has', () => {
+  it('adds up the retries of every kind (a repeated one, and a reset by the storage driver of either kind), and the days are the most that any of them has', () => {
     const { findings, book } = run(
       reading([
-        group('disk', 15, 'warning', 1, { days: 1 }),
-        group('disk', 51, 'warning', 1, { days: 2 }),
+        group('disk', 153, 'warning', 2, { days: 2 }),
         group('storahci', 129, 'warning', 1, { days: 3 }),
         group('stornvme', 129, 'warning', 1, { days: 1 }),
       ]),
@@ -257,12 +252,29 @@ describe('a drive that logged errors, and one that retried', () => {
   it('goes by the days of the kind that has the most and not by all of them added: three kinds of retry on one day are one day of retries', () => {
     const { findings } = run(
       reading([
-        group('disk', 15, 'warning', 1, { days: 1 }),
-        group('disk', 51, 'warning', 1, { days: 1 }),
         group('disk', 153, 'warning', 1, { days: 1 }),
+        group('storahci', 129, 'warning', 1, { days: 1 }),
+        group('stornvme', 129, 'warning', 1, { days: 1 }),
       ]),
     );
     expect(only(findings, 'ev-disk-retries').severity).toBe('info');
+  });
+
+  // c-win F2 (P1): event 15 is "the device is not ready for access yet" (a boot, a card reader, an optical drive) and no retry, and event 51 is an error during a paging operation, which is
+  // what a failing drive or a cable does: it belongs with the signs of a failing drive.
+  it('counts an error during paging (disk 51) with the signs of a failing drive, and not among the retries; a drive that is not ready yet (disk 15) is nothing at all', () => {
+    const paging = run(reading([group('disk', 51, 'warning', 1)]));
+    const finding = only(paging.findings, 'ev-disk-failing');
+    expect(finding.severity).toBe('problem');
+    expect(finding.summary).toContain('an error while Windows read or wrote its paging file');
+    expect(finding.summary).toMatch(/Back up your files/);
+    expect(rulesOf(paging.findings)).toEqual(['ev-disk-failing']);
+    expect(paging.book.get('ev.retries')?.value).toBe('none in the last 7 days');
+
+    const notReady = run(reading([group('disk', 15, 'warning', 400, { days: 7 })]));
+    expect(notReady.findings).toEqual([]);
+    expect(notReady.book.get('ev.retries')?.value).toBe('none in the last 7 days');
+    expect(notReady.book.get('ev.disk')?.value).toBe('none in the last 7 days');
   });
 });
 
@@ -361,6 +373,124 @@ describe('the other things that the system log says', () => {
     expect(only(findings, 'ev-display-reset').severity).toBe('warning');
     expect(book.get('ev.display')?.value).toContain('9 resets');
     expect(book.get('ev.shutdown')?.value).toBe('none in the last 7 days');
+  });
+});
+
+// c-cor F1 (P1) of 211456: a log that is slow (the helper gives up after its time and names the providers that it did not reach) dropped a counted bad block or a counted unexpected
+// shutdown because a sibling provider of the area was not read. What was counted is true whatever the sibling says: it is told, as "at least", with the provider that was not read named. Only
+// the words "none" need every provider.
+describe('a provider that was not read', () => {
+  const slow = { gaps: [{ part: 'system-log' as const, code: 'timeout' as const }] };
+
+  it('does not hide what a sibling provider counted: a bad block that was read is told, as at least, with the provider that was not read named', () => {
+    const { findings, book } = run(
+      reading([group('disk', 7, 'error', 1)], { unread: ['Ntfs'], ...slow }),
+    );
+    const finding = only(findings, 'ev-disk-failing');
+    expect(finding).toMatchObject({ severity: 'problem', evidence: ['ev.disk'] });
+    expect(finding.summary).toContain('at least 1 report');
+    expect(finding.summary).toContain('a bad block');
+    expect(finding.summary).toMatch(/Back up your files/);
+    expect(finding.summary).toContain('Ntfs');
+    expect(finding.summary).toMatch(/could not be read, so there may be more/);
+    expect(book.get('ev.disk')?.value).toMatch(/^at least 1 report in the last 7 days/);
+    expect(book.get('ev.disk')?.value).toContain('Ntfs');
+  });
+
+  it('does the same for the two series of one shutdown: the one that was read is told, and the one that was not read is named', () => {
+    const { findings, book } = run(
+      reading([group(POWER, 41, 'critical', 2)], { unread: ['EventLog'], ...slow }),
+    );
+    const finding = only(findings, 'ev-unexpected-shutdown');
+    expect(finding.severity).toBe('warning');
+    expect(finding.summary).toContain('at least 2 times');
+    expect(finding.summary).toContain('EventLog');
+    expect(finding.spoken).toContain('at least twice');
+    expect(book.get('ev.shutdown')?.value).toMatch(/^at least 2 in the last 7 days/);
+    expect(book.get('ev.shutdown')?.value).toContain('EventLog');
+  });
+
+  it('still never says "none" for an area that a provider was not read for, and says it for the areas that were read in full', () => {
+    const { findings, book } = run(
+      reading([group(POWER, 41, 'critical', 1)], { unread: ['disk', 'Ntfs'], ...slow }),
+    );
+    expect(rulesOf(findings)).toEqual(['ev-unexpected-shutdown']);
+    expect(book.has('ev.disk')).toBe(false);
+    expect(book.has('ev.retries')).toBe(false);
+    expect(book.get('ev.display')?.value).toBe('none in the last 7 days');
+    // The shutdown that was read in full is not told as a part.
+    expect(only(findings, 'ev-unexpected-shutdown').summary).not.toContain('could not be read');
+  });
+
+  it('applies the thresholds to what was read, as a lower bound: a count that is already enough is told, and one that is not enough is not made one', () => {
+    const retries = (count: number) =>
+      run(
+        reading([group('disk', 153, 'warning', count, { days: 1 })], {
+          unread: ['storahci'],
+          ...slow,
+        }),
+      ).findings;
+    expect(retries(2)).toEqual([]);
+    expect(only(retries(3), 'ev-disk-retries').summary).toContain('at least 3 times');
+  });
+
+  it('names the provider that was not read as the table calls it, without the prefix that most of them have, and never says the full name', () => {
+    const { findings, book } = run(
+      reading([group('EventLog', 6008, 'error', 2)], { unread: [POWER], ...slow }),
+    );
+    const finding = only(findings, 'ev-unexpected-shutdown');
+    expect(finding.summary).toContain('The records of Kernel-Power could not be read');
+    expect(book.get('ev.shutdown')?.value).toContain('not read: Kernel-Power');
+    expect(JSON.stringify([findings, book.records()])).not.toContain('Microsoft-Windows-');
+  });
+
+  it('names every provider of an area that was not read, in the finding and in the record of each area that it feeds', () => {
+    const { findings, book } = run(
+      reading([group('disk', 7, 'error', 1), group('stornvme', 129, 'warning', 5, { days: 2 })], {
+        unread: ['Ntfs', 'storahci'],
+        ...slow,
+      }),
+    );
+    expect(only(findings, 'ev-disk-failing').summary).toContain(
+      'The records of Ntfs could not be read',
+    );
+    const retries = only(findings, 'ev-disk-retries');
+    expect(retries.summary).toContain('at least 5 times');
+    expect(retries.summary).toContain('The records of storahci could not be read');
+    expect(book.get('ev.retries')?.value).toContain('not read: storahci');
+    const both = run(
+      reading([group('disk', 153, 'warning', 3, { days: 1 })], {
+        unread: ['storahci', 'stornvme'],
+        ...slow,
+      }),
+    );
+    expect(only(both.findings, 'ev-disk-retries').summary).toContain(
+      'The records of storahci and stornvme could not be read',
+    );
+    expect(both.book.get('ev.retries')?.value).toContain('not read: storahci and stornvme');
+  });
+});
+
+describe('a count that the query cut off', () => {
+  // c-cor F2 (P2) of 211456: the summary and the spoken line said "at least" and the title (which the timeline note uses) said the number as if it were exact.
+  it('says at least in the title of the blue screens, as the summary and the spoken line do', () => {
+    const cut = run(
+      reading([group(BUGCHECK, 1001, 'error', 1000, { cut: true, code: '0x00000133' })]),
+    );
+    expect(only(cut.findings, 'ev-bugcheck').title).toBe(
+      'Windows stopped with a blue screen at least 1000 times',
+    );
+    const exact = run(reading([group(BUGCHECK, 1001, 'error', 4, { code: '0x00000133' })]));
+    expect(only(exact.findings, 'ev-bugcheck').title).toBe(
+      'Windows stopped with a blue screen 4 times',
+    );
+    const once = run(reading([group(BUGCHECK, 1001, 'error', 1)]));
+    expect(only(once.findings, 'ev-bugcheck').title).toBe('Windows stopped with a blue screen');
+    // A single record that the query says it was cut at is "at least" one, whatever the limit was.
+    const onceCut = run(reading([group(BUGCHECK, 1001, 'error', 1, { cut: true })]));
+    expect(only(onceCut.findings, 'ev-bugcheck').title).toBe(
+      'Windows stopped with a blue screen at least 1 time',
+    );
   });
 });
 

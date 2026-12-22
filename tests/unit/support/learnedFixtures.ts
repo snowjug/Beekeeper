@@ -77,7 +77,7 @@ export function rollup(month: string, changes: Partial<Rollup> = {}): Rollup {
 
 /**
  * One old task, one stale app with its pick, one fresh app with a recent and an old pick, one stale folder and one fresh, and what the user decided of the stale app: the newest record is
- * `REF`. Tidied as of `NOW` it folds 1 task, forgets 1 app, 1 pick and 1 folder, and keeps the decision.
+ * `REF`. Tidied as of `NOW` it folds 1 task, forgets 1 app, 2 picks (the one of the app and an old one of the app that is kept) and 1 folder, and keeps the decision.
  */
 export function mixed(): LearnedFile {
   return {

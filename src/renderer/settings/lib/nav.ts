@@ -89,6 +89,13 @@ export const SECTIONS: readonly SectionMeta[] = [
     icon: 'bolt',
   },
   {
+    id: 'hive',
+    label: 'Hive',
+    title: 'Hive',
+    description: 'What your bees are doing right now, and how the tasks of this session went.',
+    icon: 'history',
+  },
+  {
     id: 'privacy',
     label: 'Privacy',
     title: 'Privacy',

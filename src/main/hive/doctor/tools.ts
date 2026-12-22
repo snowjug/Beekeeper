@@ -21,7 +21,8 @@ import {
   describeRefusal,
 } from '@shared/hive/doctor/describe';
 import { FIX_KINDS, FIX_SPECS, guardedProgram } from '@shared/hive/doctor/fixes';
-import { asksWhatUses, wantsDoctor } from '@shared/hive/doctor/intent';
+import { asksWhatUses, wantsDoctor, wantsErrorExplained } from '@shared/hive/doctor/intent';
+import { explainError } from '@shared/hive/doctor/errors';
 import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { statusCard } from '../../commands/lib/status';
@@ -37,6 +38,7 @@ export const NETWORK_TOOL = 'check_network';
 export const INTERNET_TOOL = 'test_internet';
 export const EVENTS_TOOL = 'check_events';
 export const STARTUP_TOOL = 'check_startup';
+export const EXPLAIN_TOOL = 'explain_error';
 
 /** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
 const FIX_ID = /^f\d{1,4}$/;
@@ -54,6 +56,9 @@ const CheckSlots = z.object({ scope: z.string().min(1) }).strict();
 /** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The check of the system log is given nothing either: the places, the days and what is read are fixed. */
 const NetworkSlots = z.object({}).strict();
 const EventsSlots = z.object({}).strict();
+/** The code that the user wrote, as a short text: what is made of it (a code of the table or nothing) is decided by code, and no word of it is told again. */
+const ErrorCode = z.string().min(1).max(160);
+const ExplainSlots = z.object({ code: ErrorCode }).strict();
 const ApplySlots = z
   .object({
     scope: z.string().min(1),
@@ -201,6 +206,24 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     },
   });
 
+  const explain = defineTool({
+    name: EXPLAIN_TOOL,
+    description:
+      'Say in plain words what an error code that Windows showed means, and what to try first. Give it the code as the user wrote it: a code in hex such as 0x80070005 or 0xC0000005, an error number such as 1603, the name of an error such as ERROR_ACCESS_DENIED or the name of a blue screen such as DPC_WATCHDOG_VIOLATION, or an event of the system log such as "event 41 Kernel-Power". Use it when the user pastes or reads out a code and asks what it means, or when a check of the doctor tells a code. It looks the code up in a fixed table of the codes that people meet most (the codes of failed updates and installs, of programs that stop, of drives that do not answer, of blue screens) and tells what it means; a code that is not in the table is told by what kind of code it is, and you may explain it from what you know of it if you say that it is from general knowledge and a guess for this PC. A code says what Windows could not do, and not why it happened on this PC: say so, and do not name a cause that the code does not give. It reads nothing of this PC, sends nothing over the network and changes nothing.',
+    args: z.object({ code: ErrorCode }).strict(),
+    plan: ({ code }) => {
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      return {
+        ok: true,
+        command: 'doctor-explain',
+        slots: { code },
+        // A look-up in a table of the program: no permission of the PC is asked, and what the audit log says is fixed (the code that the user wrote is in no word of it).
+        gate: { kind: 'info.query', summary: 'Explain a Windows error code' },
+        observationChars: 2500,
+      };
+    },
+  });
+
   const applyFix = defineTool({
     name: APPLY_TOOL,
     description:
@@ -318,6 +341,16 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
       },
     ),
+    hidden('doctor-explain', 707, 'Explain an error code', (slots, ctx): Promise<CommandResult> => {
+      const { code } = ExplainSlots.parse(slots);
+      // A look-up in a table: nothing of the PC is read, and no word of what the user wrote comes back (a code of the table, or the shape of a number, is all that is told).
+      const said = explainError(code);
+      return Promise.resolve({
+        cards: [words(ctx, said.text)],
+        speech: said.speech,
+        stepNote: said.note,
+      });
+    }),
     hidden('doctor-apply', 702, 'Apply a fix', async (slots, ctx): Promise<CommandResult> => {
       const asked = ApplySlots.parse(slots);
       // What was put to the user is the offer that is carried out: the same kind, done to the same program.
@@ -352,10 +385,19 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
 
   return {
     id: 'doctor',
-    tools: [checkPc, applyFix, checkNetwork, testInternet, checkEvents, checkStartup] as HiveTool[],
+    tools: [
+      checkPc,
+      applyFix,
+      checkNetwork,
+      testInternet,
+      checkEvents,
+      checkStartup,
+      explain,
+    ] as HiveTool[],
     modules,
-    // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools.
-    takes: (text) => enabled() && wantsDoctor(text),
+    // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools. So is a code that Windows showed,
+    // with a question about it.
+    takes: (text) => enabled() && (wantsDoctor(text) || wantsErrorExplained(text)),
     // "What is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it: with the doctor on, that question is for these tools.
     claims: (text, commandId) => enabled() && commandId === 'system-info' && asksWhatUses(text),
     visible: (tool, scope) => {

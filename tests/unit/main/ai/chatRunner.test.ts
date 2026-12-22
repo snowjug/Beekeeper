@@ -7,7 +7,7 @@ import { createChatRunner, type ChatRunnerDeps, type RunOptions } from '@main/ai
 import { AiError } from '@main/ai/errors';
 import type { RunEvent } from '@main/ai/fallback';
 import { createRegistry } from '@main/ai/registry';
-import { UsageMeter, type UsageStore } from '@main/ai/usageMeter';
+import { UsageMeter, type CountedUsage, type UsageStore } from '@main/ai/usageMeter';
 
 const REQUEST: ChatRequest = { messages: [{ role: 'user', content: 'x'.repeat(40) }] };
 
@@ -795,6 +795,41 @@ describe('what an answer costs', () => {
     expect((await ask(harness)).error?.kind).toBe('budget');
     harness.configure({ monthlyLimitUsd: 10 });
     expect((await ask(harness)).error).toBeNull();
+  });
+});
+
+describe('what a run is counted for, told to the one who asked', () => {
+  it('tells what each provider that answered was counted for, the figure that the meter wrote', async () => {
+    const harness = setup([QUICK], {
+      quick: [
+        { type: 'text', delta: 'x' },
+        { type: 'usage', inputTokens: 1_000_000, outputTokens: 0 },
+        { type: 'done', reason: 'stop' },
+      ],
+    });
+    const told: CountedUsage[] = [];
+
+    const { error } = await collect(
+      harness.runner.run(REQUEST, new AbortController().signal, undefined, {
+        counted: (counted) => told.push(counted),
+      }),
+    );
+
+    expect(error).toBeNull();
+    // The provider said 1 000 000 in, and no count for what came out (zero is not one), so the one character that it sent is a token.
+    expect(told).toEqual([{ inputTokens: 1_000_000, outputTokens: 1, costUsd: 1.000001 }]);
+    expect(harness.meter.summary().total).toMatchObject({
+      requests: 1,
+      inputTokens: 1_000_000,
+      outputTokens: 1,
+    });
+  });
+
+  it('runs as before when nobody asked to be told', async () => {
+    const harness = setup([QUICK], { quick: say('ok') });
+    const { error } = await ask(harness);
+    expect(error).toBeNull();
+    expect(harness.meter.summary().total.requests).toBe(1);
   });
 });
 

@@ -4,6 +4,7 @@
  * the same. A plain list and no model, English only, like `wantsAction`: a wrong guess costs little (the task finds nothing wrong, or answers in words). It is only asked
  * while the doctor is on, and it never decides anything that is done: what is read is asked of Guardian, and what is closed is asked of the user.
  */
+import { parseErrorQuery } from './errors';
 
 /** What a person calls the machine that is slow. "system" and "desktop" are left out: they are also an operating system and the picture behind the windows. */
 const SUBJECTS: ReadonlySet<string> = new Set([
@@ -164,18 +165,25 @@ const STOPS =
 const MACHINE_OR_WINDOWS = `(?:${MACHINES}|windows)`;
 
 /**
- * What is asked of the record that Windows keeps of the past (DO-05): a PC that went off or stopped when nobody asked it to ("my pc restarted by itself", "why does my laptop turn off"),
- * a blue screen, the event log or the error log asked about outright, and the errors that the PC has had. An order to do it ("restart my pc") is no such request: its verb comes first,
- * and the machine comes before the verb only in what a PC did.
+ * What the machine itself is said to do ("my pc restarted", "my computer keeps crashing", "why did my laptop blue screen"): a complaint about this PC, whatever it was doing at the time
+ * ("when I play a game", "during a video call", "while playing music"). An order to do it ("restart my pc") is no such request: its verb comes first, and the machine comes before the verb
+ * only in what a PC did.
  */
-const EVENT_ASKS: readonly RegExp[] = [
-  /\b(?:blue ?screen|bsod|stop code|bug ?check)\b/,
+const MACHINE_STOPS: readonly RegExp[] = [
   new RegExp(
     `\\b${MACHINE_OR_WINDOWS} (?:(?:keeps|kept|just|suddenly|randomly|always|sometimes|often|again|constantly|is|was|has been|has|had) )*${STOPS}\\b`,
   ),
   new RegExp(
     `\\bwhy (?:did|does|do|is|has|was) (?:my|the|this|our) ${MACHINE_OR_WINDOWS} (?:(?:keep|just|suddenly|randomly) )*${STOPS}\\b`,
   ),
+];
+
+/**
+ * What else is asked of the record that Windows keeps of the past (DO-05): a blue screen said outright, the event log or the error log asked about, and the errors that the PC has had.
+ * Said with no machine that does something, these are for the doctor only when nothing in the words makes them a title or a topic of something else (see `eventsTroubleOf`).
+ */
+const EVENT_ASKS: readonly RegExp[] = [
+  /\b(?:blue ?screen|bsod|stop code|bug ?check)\b/,
   /\b(?:check|show|open|read|view|see|find|scan|look at|looking at|look in|go through|what(?:'s| is) in|what(?:'s| is) on) (?:me )?(?:the |my |this |our )?(?:windows |pc |computer )?(?:event (?:log|logs|viewer)|error (?:log|logs)|system (?:log|logs)|crash (?:log|logs|reports?))\b/,
   new RegExp(
     `\\b(?:what|which) (?:errors|crashes) (?:does|did|has|have|is|are|were|was) (?:my |the |this |our )?${MACHINE_OR_WINDOWS}\\b`,
@@ -185,9 +193,16 @@ const EVENT_ASKS: readonly RegExp[] = [
   ),
 ];
 
-/** What makes a "blue screen" or a "crash" something else than a fault of this PC: a song, a colour, a game, a course. */
+/** What makes a "blue screen" or a "crash" something else than a fault of this PC, whatever else is said: a colour, a wallpaper, a course, a shirt. */
 const NOT_A_FAULT =
-  /\b(?:play|song|songs|album|music|movie|video|game|wallpaper|background|saver|colou?r|paint|theme|shirt|dress|course|lesson|tutorial)\b/;
+  /\b(?:wallpaper|background|saver|colou?r|paint|theme|shirt|dress|course|lesson|tutorial)\b/;
+
+/** What a PC may be doing when it crashes, and what a title is made of: a song, a film, a game. It says nothing of a fault until the words say whose it is. */
+const MEDIA = /\b(?:play|song|songs|album|music|movie|video|game)\b/;
+
+/** An order to play, watch or listen to something: what a "blue screen" or a "crash" in it is the title of ("play the song blue screen"), and no fault of this PC. */
+const MEDIA_ORDER =
+  /^(?:(?:please|hey|ok|okay|just|can you|could you|would you|will you|i want you to|i would like you to) )*(?:play|queue|put on|watch|listen to|stream|search for)\b/;
 
 const STARTING_WITH = '(?:start(?:s|ing)?|launch(?:es|ing)?|open(?:s|ing)?|load(?:s|ing)?)(?: up)?';
 const STARTING_AT =
@@ -275,7 +290,10 @@ export function wantsEvents(text: string): boolean {
 }
 
 function eventsTroubleOf(flat: string): boolean {
-  if (NOT_A_FAULT.test(flat) || ANOTHER_DEVICE.test(flat)) return false;
+  if (ANOTHER_DEVICE.test(flat) || NOT_A_FAULT.test(flat) || MEDIA_ORDER.test(flat)) return false;
+  // What the PC itself does is a complaint, whatever it was doing at the time (a game, a video call, music).
+  if (MACHINE_STOPS.some((pattern) => pattern.test(flat))) return true;
+  if (MEDIA.test(flat)) return false;
   return EVENT_ASKS.some((pattern) => pattern.test(flat));
 }
 
@@ -323,4 +341,32 @@ function troubleOf(spoken: readonly string[]): boolean {
       return other > at ? other - at <= MAX_WORDS_AFTER : at - other <= MAX_WORDS_BEFORE;
     });
   });
+}
+
+/** What is asked of an error: what it means, what it is, how to fix it, why it came. */
+const ERROR_ASKS =
+  /\b(?:mean|means|meaning|explain|what(?:'s| is| are| does)|why (?:am i getting|do i get|did i get|is it saying)|how (?:do i|can i|to) fix|fix|help|error|errors|code|failed|failure|bsod|bug check|stop code)\b/;
+/** What makes a number a sum or a conversion and no error code ("what is 0x1000 plus 0x20"). */
+const ARITHMETIC =
+  /\b(?:decimal|binary|octal|hexadecimal|hex|convert|calculate|plus|minus|times|divided|sum|multiply)\b/;
+/** A word that says that the number is an error. */
+const ERRORISH = /\b(?:error|errors|code|errno|errorlevel|status|bsod|bug check|blue screen)\b/;
+
+/**
+ * Whether the request is to be told what a code that Windows showed means (DO-10): a code that the user pastes (0x80070005, error 1603, the name of an error, the stop code of a blue
+ * screen, an event of the log) and a question about it. A small number in hex or a number in decimal is an error only when the words say so ("what is 0xff" is not), a sum or a
+ * conversion is not, and neither is a code on another device.
+ */
+export function wantsErrorExplained(text: string): boolean {
+  const asked = askedOf(text);
+  if (asked === null) return false;
+  const { flat } = asked;
+  if (ARITHMETIC.test(flat) || ANOTHER_DEVICE.test(flat) || !ERROR_ASKS.test(flat)) return false;
+  const query = parseErrorQuery(text);
+  if (query === null) return false;
+  if (query.kind === 'value' && query.value < 0x80000000) {
+    // A number below the codes that fail (a failure has the highest bit set) is an error only when the words say so: "what is 0xff" and "what is 0x10000" are not asking about one.
+    return ERRORISH.test(flat);
+  }
+  return true;
 }

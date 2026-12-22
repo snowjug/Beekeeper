@@ -145,6 +145,20 @@ describe('what a model may not do', () => {
 
   it('cannot take up an offer that a newer check voided', async () => {
     const s = setup();
+    // Between the two checks the user closed Chrome and started Edge, which uses as much: the second check offers another effect, so the first offer is not offered any more.
+    let reads = 0;
+    s.world.onRead = (part) => {
+      if (part !== 'programs') return;
+      reads += 1;
+      if (reads === 2) {
+        s.world.world = {
+          ...s.world.world,
+          programs: s.world.world.programs.map((one) =>
+            one.name === 'chrome' ? { ...one, name: 'edge' } : one,
+          ),
+        };
+      }
+    };
     const built = queenFor(s, [
       [call('check_pc', {}, 'a'), done],
       [call('check_pc', {}, 'b'), done],
@@ -156,6 +170,25 @@ describe('what a model may not do', () => {
     expect(toldAfter(built, 3)).toContain('not offered any more');
     // The offer of the second check is the one that works, and the user was asked only about that one.
     expect(toldAfter(built, 4)).toContain('Memory in use went from');
+    expect(built.approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+      ALLOW_LOOK,
+      'Close edge',
+    ]);
+    expect(s.world.closes).toHaveLength(1);
+  });
+
+  // c-adv F3 (P1): the same effect keeps its offer, and its id, through a newer check: what the model was told stays true, and a "no" that was said to it is still the answer.
+  it('can take up, by its id, an offer that a newer check offered again: it is the same effect, measured again', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('check_pc', {}, 'b'), done],
+      [call('apply_fix', { fix: 'f1' }, 'c'), done],
+      [text('Done.'), done],
+    ]);
+    await run(built);
+    expect(toldAfter(built, 2)).toContain('- f1: Close chrome');
+    expect(toldAfter(built, 3)).toContain('Memory in use went from');
     expect(built.approvals.asked.map((asked) => asked.prompt.title)).toEqual([
       ALLOW_LOOK,
       'Close chrome',

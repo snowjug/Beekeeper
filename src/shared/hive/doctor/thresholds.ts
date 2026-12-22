@@ -49,14 +49,15 @@ export const THRESHOLDS = {
   /** How long an offer of a fix stays good. */
   offerMs: 30 * 60_000,
   /**
-   * What the system log is judged by (DO-05). The log is read for the last `windowDays` days, at most `maxPerProvider` records for each provider that the table names (a provider that
-   * wrote more is told as "at least"). Records are not incidents: a single stall of a drive writes dozens of retries, and a processor held back by its firmware writes a report for each
+   * What the system log is judged by (DO-05). The log is read for the last `windowDays` days, at most `maxPerId` records for each id of each provider that the table names (an id that
+   * wrote more is told as "at least": the log is asked once for each id, so that a noisy id does not hide an older, rarer one of its provider). Records are not incidents: a single stall
+   * of a drive writes dozens of retries, and a processor held back by its firmware writes a report for each
    * of its cores, so the numbers go by reports where a report is an event of its own (a blue screen, a hardware error that was not corrected), by days where a repeat is what matters
    * (a drive that retries, a processor that is held back), and the shutdowns are counted as incidents (see `eventlog.ts`). Each is a number of reports in the window unless said.
    */
   events: {
     windowDays: 7,
-    maxPerProvider: 1000,
+    maxPerId: 1000,
     /** Incidents of an unexpected shutdown: a warning at one, a problem at three. */
     shutdown: { warn: 1, problem: 3 },
     /** Retries of a drive: a note at this many reports, a warning at this many days (at least) or this many reports. */

@@ -231,6 +231,8 @@ export interface FakeWorld {
   /** What the next change of a startup entry does, instead of turning it off. */
   startupBehaviour:
     ((request: StartupOffRequest, signal: AbortSignal) => Promise<StartupOutcome>) | null;
+  /** Runs when a reading is begun, with its part ("programs"): a test changes the machine here between two checks. */
+  onRead: ((part: string) => void) | null;
 }
 
 /** A Wi-Fi adapter that is joined, has an address and a router that gives the way out: what a PC that is online has. */
@@ -352,9 +354,11 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
     override: {},
     closeBehaviour: null,
     startupBehaviour: null,
+    onRead: null,
     collectors: {
       health: (signal) => {
         state.reads.push('health');
+        state.onRead?.('health');
         if (signal.aborted) return Promise.resolve(gap('health', 'stopped'));
         return Promise.resolve(
           state.override.health ?? { status: 'ok', data: healthOf(state.world, clock.now) },
@@ -362,6 +366,7 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
       },
       programs: (signal) => {
         state.reads.push('programs');
+        state.onRead?.('programs');
         if (signal.aborted) return Promise.resolve(gap('programs', 'stopped'));
         return Promise.resolve(
           state.override.programs ?? { status: 'ok', data: programsOf(state.world, clock.now) },
@@ -369,6 +374,7 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
       },
       network: (signal, options) => {
         state.reads.push(options.probes ? 'internet' : 'network');
+        state.onRead?.('network');
         state.networkCalls.push({ probes: options.probes });
         if (signal.aborted) return Promise.resolve(gap('network', 'stopped'));
         return Promise.resolve(
@@ -377,6 +383,7 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
       },
       events: (signal) => {
         state.reads.push('events');
+        state.onRead?.('events');
         if (signal.aborted) return Promise.resolve(gap('system-log', 'stopped'));
         return Promise.resolve(
           state.override.events ?? { status: 'ok', data: eventsOf([], {}, clock.now) },
@@ -384,6 +391,7 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
       },
       startup: (signal) => {
         state.reads.push('startup');
+        state.onRead?.('startup');
         if (signal.aborted) return Promise.resolve(gap('startup', 'stopped'));
         return Promise.resolve(
           state.override.startup ?? { status: 'ok', data: startupOf([], {}, clock.now) },

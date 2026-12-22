@@ -60,6 +60,8 @@ export interface AiGroups {
   routing: boolean;
   personality: boolean;
   agent: boolean;
+  /** The bees that the user made: there while the bees help, and while there is one, so that it can be changed or removed. */
+  bees: boolean;
   drive: boolean;
 }
 
@@ -81,11 +83,14 @@ export function aiGroupsShown(
     | 'agentReadPages'
     | 'agentMode'
     | 'guardianReview'
+    | 'customBees'
     | 'driveEnabled'
     | 'personality'
     | 'instructions'
   >,
   engineKept: boolean,
+  /** The last change of the bees of the user was refused: the card stays, with its words, though there is no bee on it now. */
+  beesFailed = false,
 ): AiGroups {
   const withModels = hasModels(ai);
   return {
@@ -99,6 +104,7 @@ export function aiGroupsShown(
       ai.agentReadPages ||
       ai.agentMode !== 'deliberate' ||
       ai.guardianReview !== 'off',
+    bees: ai.agentTeamEnabled || ai.customBees.length > 0 || beesFailed,
     drive: withModels || ai.driveEnabled || engineKept,
   };
 }

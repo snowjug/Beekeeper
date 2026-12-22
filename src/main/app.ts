@@ -18,6 +18,7 @@ import {
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
+import { changedBees } from '@shared/hive/agents/custom';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
 import { isTaskFinished, isTaskStatusActive } from '@shared/hive/task';
@@ -81,6 +82,8 @@ import { kindThrough, withFolderCounting } from './hive/extras/usage/files';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
+import { HiveActivity } from './hive/monitor/activity';
+import { HiveMonitor } from './hive/monitor/monitor';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
 import {
@@ -555,6 +558,8 @@ export function bootstrap(mainDir: string): AppContext {
     streamer: ai,
     queen: {
       takes: (text) => queen?.port.takes(text) ?? false,
+      // A command that is sure of a request (the figure of the whole PC for "what is using my memory") leaves it to the Queen when a family of her tools says that it is for it all the same.
+      claims: (text, commandId) => queen?.port.claims(text, commandId) ?? false,
       start: (text) =>
         queen?.port.start(text) ?? {
           ok: false,
@@ -705,6 +710,22 @@ export function bootstrap(mainDir: string): AppContext {
   });
   assistant.onVisibility((visible) => wake.setAssistantOpen(visible));
 
+  // How the tasks of the Queen went (Settings > Hive): numbers and the states of the tasks, with no word of any of them, kept for the session, and only while "Save conversation history" is on and no private
+  // session is. The page of Settings is told when it changes by the monitor that is made over the Queen's manager below. A private session that begins or ends is told to it as well as seen by it (a round
+  // trip between two looks would leave what was begun before it good), and so is the switch (in `settings.onChange`).
+  let hiveMonitor: HiveMonitor | null = null;
+  const hiveActivity = new HiveActivity({
+    enabled: () => settings.get().privacy.saveHistory,
+    isPrivate: () => privateSession.isOn(),
+    changed: () => hiveMonitor?.changed(),
+    // "Clear history" and "Clear the record" let go of the tasks that ended as well (the Queen is made below).
+    forget: () => queen?.manager.forgetFinished(),
+  });
+  privateSession.onChange(() => {
+    hiveActivity.modeChanged();
+    hiveMonitor?.changed();
+  });
+
   const ctx: AppContext = {
     paths,
     logger,
@@ -725,6 +746,7 @@ export function bootstrap(mainDir: string): AppContext {
     trayState,
     hotkeys,
     history,
+    hiveActivity,
     notes,
     timers,
     confirmations,
@@ -1029,6 +1051,8 @@ export function bootstrap(mainDir: string): AppContext {
     memory: (request) => memory.forPlanner(request),
     // What a task did is kept for a draft of a workflow only while workflows are on, and a run of a workflow starts through her one slot and is put in the history.
     workflows: workflows.forQueen,
+    // What each task that is over is recorded as (the numbers of how it went), when the history allows it.
+    activity: hiveActivity,
     isPrivate: () => privateSession.isOn(),
     logger,
     newId: randomUUID,
@@ -1037,7 +1061,16 @@ export function bootstrap(mainDir: string): AppContext {
   learned.watch(queen.manager);
   // The daily tidying of what was learned: a timer that exists only while learning is on.
   learned.start();
-  registerHiveHandlers({ router, manager: queen.manager });
+  // The page of the Hive in Settings: asked for when it opens, and told of every change after, while the window is there (a window that is not open is not queued for: its page asks when it opens).
+  hiveMonitor = new HiveMonitor({
+    manager: queen.manager,
+    activity: hiveActivity,
+    send: (snapshot) => {
+      if (windows.isLoaded('settings')) windows.send('settings', 'hive:activityChanged', snapshot);
+    },
+  });
+  hiveMonitor.start();
+  registerHiveHandlers({ router, manager: queen.manager, monitor: hiveMonitor });
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));
@@ -1100,6 +1133,17 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
     // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch.
     if (next.memory.learn !== previous.memory.learn) learned.modeChanged();
+    // A bee that the user made is not changed while it works (AG-14): a task that has one of the bees that were changed, or taken away, at work is stopped (the settings do not reach a bee that has begun).
+    if (JSON.stringify(next.ai.customBees) !== JSON.stringify(previous.ai.customBees)) {
+      queen?.manager.revokeBees(changedBees(previous.ai.customBees, next.ai.customBees));
+    }
+    // And for the record of how the tasks went (AG-16), which follows "Save conversation history".
+    if (next.privacy.saveHistory !== previous.privacy.saveHistory) {
+      hiveActivity.modeChanged();
+      hiveMonitor?.changed();
+    }
+    // The switch of the pointing out in the bar (ME-14): what was offered is not what the user turned on, or off.
+    if (next.memory.suggestions !== previous.memory.suggestions) learned.suggest.switched();
     // The same for the workflows. The switch that lets them run, or keep a task, closes the window that is open and takes back what waits; the switch of the history of the runs is told to the history alone, for it
     // changes nothing of what may be run or kept (a task that finished well stays to be kept, and a keep that is being asked about goes on).
     if (next.workflows.enabled !== previous.workflows.enabled) {
@@ -1250,6 +1294,7 @@ export function bootstrap(mainDir: string): AppContext {
     timers.dispose();
     wake.dispose();
     hiveTools.dispose();
+    hiveMonitor?.stop();
     circleService.end();
     void ocr.dispose();
     void features?.dispose();

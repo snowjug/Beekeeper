@@ -1,5 +1,6 @@
 import {
   applySettingsPatch,
+  beesLeftOut,
   parseStoredSettings,
   DEFAULT_SETTINGS,
   type Settings,
@@ -42,12 +43,22 @@ export class SettingsStore {
   private readonly listeners = new Set<SettingsListener>();
 
   constructor(options: SettingsStoreOptions) {
+    const logger = options.logger ?? silentLogger;
     this.store = new JsonStore<Settings>({
       filePath: options.filePath,
       defaults: () => structuredClone(DEFAULT_SETTINGS),
       locked: lockedSettings,
-      parse: parseStoredSettings,
-      logger: options.logger ?? silentLogger,
+      parse: (raw) => {
+        // A bee that the user made and that is not well formed is left out when the file is read (AG-14): how many, and nothing of what was written in them.
+        const left = beesLeftOut(raw);
+        if (left > 0) {
+          logger.warn(
+            `${left} ${left === 1 ? 'bee' : 'bees'} of your own could not be read and ${left === 1 ? 'was' : 'were'} left out of the settings`,
+          );
+        }
+        return parseStoredSettings(raw);
+      },
+      logger,
       ...(options.debounceMs === undefined ? {} : { debounceMs: options.debounceMs }),
       ...(options.retryMs === undefined ? {} : { retryMs: options.retryMs }),
     });

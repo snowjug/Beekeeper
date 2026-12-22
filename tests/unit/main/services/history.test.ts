@@ -113,6 +113,61 @@ describe('history service', () => {
   });
 });
 
+describe('history remove: a request, or the requests of a conversation (ME-03)', () => {
+  function filled() {
+    const history = setup();
+    for (const text of ['a', 'b', 'c', 'd', 'e']) history.add(entry(text, { at: 1_000 }));
+    return history;
+  }
+
+  it('takes the named requests out, says how many there were, and keeps the others in their order', () => {
+    const history = filled();
+    const ids = history.list().map((item) => item.id);
+    // h5 is the newest: e, d, c, b, a.
+    expect(ids).toEqual(['h5', 'h4', 'h3', 'h2', 'h1']);
+    expect(history.remove(['h4', 'h2'])).toBe(2);
+    expect(history.list().map((item) => item.text)).toEqual(['e', 'c', 'a']);
+    expect(history.remove(['h5'])).toBe(1);
+    expect(history.list().map((item) => item.text)).toEqual(['c', 'a']);
+  });
+
+  it('says none for names that are not there, for none, and for a name that was removed; a name given twice is one', () => {
+    const history = filled();
+    expect(history.remove([])).toBe(0);
+    expect(history.remove(['nobody', 'h99'])).toBe(0);
+    expect(history.list()).toHaveLength(5);
+    expect(history.remove(['h3', 'h3', 'h3'])).toBe(1);
+    expect(history.remove(['h3'])).toBe(0);
+    expect(history.list()).toHaveLength(4);
+  });
+
+  it('does not touch a request by the text that it has, and finds the search as it did', () => {
+    const history = filled();
+    history.remove(['h1']);
+    expect(history.list('a')).toEqual([]);
+    expect(history.list('b').map((item) => item.id)).toEqual(['h2']);
+  });
+
+  it('is kept: what was removed does not come back when the file is read again, and the rest does', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'beekeeper-history-remove-'));
+    try {
+      const filePath = join(dir, 'history.json');
+      const store = openHistoryStore(filePath);
+      let counter = 0;
+      const history = createHistoryService({ store, newId: () => `h${(counter += 1)}` });
+      for (const text of ['one', 'two', 'three']) history.add(entry(text));
+      expect(history.remove(['h2'])).toBe(1);
+      // What `flush` says is what the file holds when it comes back.
+      expect(await history.flush()).toBe(true);
+      const reloaded = createHistoryService({ store: openHistoryStore(filePath) });
+      expect(reloaded.list().map((item) => item.text)).toEqual(['three', 'one']);
+      expect(readFileSync(filePath, 'utf8')).not.toContain('two');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('history recall (Up arrow)', () => {
   it('walks back through the most recent user texts', () => {
     const history = setup();

@@ -13,6 +13,7 @@ import {
   slug,
   spokenBytes,
   spokenSpeed,
+  startupProgramName,
 } from '@shared/hive/doctor/text';
 import { property, TROUBLE } from '../../../support/property';
 
@@ -95,6 +96,56 @@ describe('the name of a program', () => {
     expect(plain(name, 200)).toBe(name);
     expect(name).not.toMatch(/["'\\/\n]/);
   });
+});
+
+// c-adv F1 (P1): the script already takes the ending off the name of the program that an entry starts, and the reader took another one off (and trimmed the blanks), so an entry that starts
+// "Spotify.exe.exe" or "Spotify .exe" was taken for Spotify and the doctor offered to turn off Spotify in its place. The name is held to what it is, as it is: a name that cleaning would
+// change is none.
+describe('the name of the program that an entry starts with Windows starts', () => {
+  it.each([
+    ['Spotify', 'Spotify'],
+    ['Code - Insiders', 'Code - Insiders'],
+    ['node.js (x64)', 'node.js (x64)'],
+    ['7zFM', '7zFM'],
+    [
+      '\u0915\u0949\u0932\u0915\u0941\u0932\u0947\u091f\u0930',
+      '\u0915\u0949\u0932\u0915\u0941\u0932\u0947\u091f\u0930',
+    ],
+  ])('keeps %j as the script made it', (raw, name) => {
+    expect(startupProgramName(raw)).toBe(name);
+  });
+
+  it.each([
+    ['a second ending of an executable', 'Spotify.exe'],
+    ['a second ending in upper case', 'Spotify.EXE'],
+    ['a blank at the end', 'Spotify '],
+    ['a blank at the start', ' Spotify'],
+    ['a tab at the end', 'Spotify\t'],
+    ['only blanks', '   '],
+    ['nothing', ''],
+    ['only an ending', '.exe'],
+    ['a path', 'C:\\apps\\Spotify'],
+    ['a name that is too long', 'a'.repeat(MAX_PROGRAM_NAME + 1)],
+    ['a character that is not seen', 'Spot\u200bify'],
+  ])('is none for %s: a name that would be another once it is cleaned is no name', (_what, raw) => {
+    expect(startupProgramName(raw)).toBeNull();
+  });
+
+  it('refuses what is not a text', () => {
+    for (const raw of [undefined, null, 42, {}, [], true])
+      expect(startupProgramName(raw)).toBeNull();
+  });
+
+  property(
+    'is the text as it was given or nothing, and a plain name when it is something',
+    (random) => {
+      const raw = random.text(0, 70);
+      const name = startupProgramName(raw);
+      if (name === null) return;
+      expect(name).toBe(raw);
+      expect(programName(name)).toBe(name);
+    },
+  );
 });
 
 describe('the name of an entry that starts with Windows', () => {

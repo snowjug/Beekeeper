@@ -1,55 +1,57 @@
-import { AnimatePresence, motion } from 'framer-motion';
-import { useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import type { HistoryEntry } from '@shared/cards';
+import { hasWords, searchWords, timelineOf } from '@shared/hive/extras/timeline';
 import { Button, IconButton } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
-import { formatRelativeTime } from '@renderer/lib/format';
-import { staggerContainer, staggerItem } from '@renderer/motion/variants';
 import { useController } from './context';
-import { useAssistantStore } from './store';
+import { ConversationGroup } from './history/ConversationGroup';
+import { dayLabel, shownWords, SOURCE_WORDS } from './history/words';
+import { useAssistantStore, type HistoryFilter } from './store';
 
-function HistoryRow({ entry }: { entry: HistoryEntry }) {
-  const controller = useController();
-  const icon = entry.source === 'voice' ? 'mic' : entry.source === 'circle' ? 'circle' : 'keyboard';
-  return (
-    <motion.li
-      variants={staggerItem}
-      className="group flex items-start gap-3 rounded-control px-3 py-2.5 hover:bg-raised-hover"
-    >
-      <span className="mt-0.5 text-fg-faint">
-        <Icon name={icon} size={16} />
-      </span>
-      <div className="min-w-0 flex-1" data-selectable="true">
-        <p className="truncate text-[15px] font-medium">{entry.text}</p>
-        {entry.summary ? (
-          <p className="truncate text-[13px] text-fg-muted">{entry.summary}</p>
-        ) : null}
-        <p className="text-[12px] text-fg-faint">{formatRelativeTime(entry.at)}</p>
-      </div>
-      <div className="flex shrink-0 gap-1 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-        <IconButton
-          size="sm"
-          icon="refresh"
-          label={`Run "${entry.text}" again`}
-          onClick={() => void controller.submit(entry.text, 'chip')}
-        />
-        <IconButton
-          size="sm"
-          icon="copy"
-          label="Copy"
-          onClick={() => void controller.copyText(entry.text)}
-        />
-      </div>
-    </motion.li>
-  );
-}
+const FILTERS: HistoryFilter[] = ['all', 'text', 'voice', 'circle'];
 
-/** Searchable list of the last 200 interactions (spec 4.9) with a clear button. */
+/**
+ * The saved requests (spec 4.9) as a timeline (ME-03, ME-09): by day and, in a day, by conversation (the requests with no more than half an hour between them, made of the whole list before anything is
+ * searched for or filtered), found by words that are marked in what matched, filtered by how they were said, and deleted one by one or a conversation at a time; and a clear of all of them.
+ */
 export function HistoryPanel() {
   const controller = useController();
   const history = useAssistantStore((state) => state.history);
   const query = useAssistantStore((state) => state.historyQuery);
+  const filter = useAssistantStore((state) => state.historyFilter);
+  const said = useAssistantStore((state) => state.historySaid);
   const [confirmClear, setConfirmClear] = useState(false);
+  /** The conversation whose delete is being asked about. */
+  const [confirming, setConfirming] = useState<string | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  const words = useMemo(() => searchWords(query), [query]);
+  const sources = useMemo(() => new Set(history.map((entry) => entry.source)), [history]);
+  // The filter is there when the requests were said in more than one way, and offers those that there are requests of; a way that no request is left of is no filter.
+  const filtering = sources.size > 1;
+  const active: HistoryFilter = filter === 'all' || sources.has(filter) ? filter : 'all';
+  const days = useMemo(
+    () =>
+      timelineOf(history, {
+        keep: (entry) =>
+          (active === 'all' || entry.source === active) &&
+          hasWords(words, entry.text, entry.summary),
+      }),
+    [history, words, active],
+  );
+  const now = Date.now();
+  const conversations = days.reduce((sum, one) => sum + one.conversations.length, 0);
+  const requests = days.reduce(
+    (sum, one) => sum + one.conversations.reduce((inDay, each) => inDay + each.shown.length, 0),
+    0,
+  );
+  const count = shownWords(requests, conversations);
+
+  /** Takes the requests that were drawn out of the history. The button that was pressed is gone with them, so the focus is put on the list. */
+  const remove = async (ids: readonly string[]): Promise<void> => {
+    setConfirming(null);
+    if (await controller.deleteHistory(ids)) listRef.current?.focus({ preventScroll: true });
+  };
 
   return (
     <section aria-label="History" className="flex min-h-0 flex-1 flex-col px-3 pt-3">
@@ -94,33 +96,73 @@ export function HistoryPanel() {
         <span className="sr-only">Search history</span>
         <input
           value={query}
-          onChange={(event) => void controller.loadHistory(event.target.value)}
+          onChange={(event) => controller.setHistoryQuery(event.target.value)}
           placeholder="Search history"
           className="h-9 w-full bg-transparent text-[14px] placeholder:text-fg-faint focus:outline-none"
         />
       </label>
 
-      <div className="min-h-0 flex-1 overflow-y-auto pb-3">
-        <AnimatePresence mode="wait">
-          {history.length === 0 ? (
-            <motion.p
-              key="empty"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              className="px-3 py-8 text-center text-[14px] text-fg-muted"
+      {filtering ? (
+        <div role="group" aria-label="Show" className="mx-1 mb-2 flex flex-wrap gap-1.5">
+          {FILTERS.filter((one) => one === 'all' || sources.has(one)).map((one) => (
+            <Button
+              key={one}
+              size="sm"
+              variant={active === one ? 'secondary' : 'ghost'}
+              aria-pressed={active === one}
+              onClick={() => controller.setHistoryFilter(one)}
             >
-              {query
-                ? 'Nothing matches your search.'
-                : 'Nothing here yet. Your requests will show up here.'}
-            </motion.p>
-          ) : (
-            <motion.ul key="list" variants={staggerContainer} initial="hidden" animate="visible">
-              {history.map((entry) => (
-                <HistoryRow key={entry.id} entry={entry} />
-              ))}
-            </motion.ul>
-          )}
-        </AnimatePresence>
+              {one === 'all' ? 'All' : SOURCE_WORDS[one]}
+            </Button>
+          ))}
+        </div>
+      ) : null}
+
+      <p role="status" aria-live="polite" className="mx-2 mb-1 text-[12px] text-fg-faint">
+        {said === null ? count : `${said} ${count}`}
+      </p>
+
+      <div
+        ref={listRef}
+        role="group"
+        aria-label="Saved requests"
+        tabIndex={-1}
+        className="min-h-0 flex-1 overflow-y-auto rounded-control pb-3 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[color:var(--bk-focus)]"
+      >
+        {requests === 0 ? (
+          <p className="px-3 py-8 text-center text-[14px] text-fg-muted">
+            {history.length === 0
+              ? 'Nothing here yet. Your requests will show up here.'
+              : 'Nothing matches your search.'}
+          </p>
+        ) : (
+          days.map((one) => (
+            <section key={one.day} aria-labelledby={`history-day-${one.day}`} className="mb-2">
+              <h3
+                id={`history-day-${one.day}`}
+                className="px-3 pt-3 pb-1 text-[13px] font-semibold text-fg-muted"
+              >
+                {dayLabel(one.day, now)}
+              </h3>
+              <ul>
+                {one.conversations.map((conversation) => (
+                  <ConversationGroup
+                    key={conversation.id}
+                    conversation={conversation}
+                    words={words}
+                    confirming={confirming === conversation.id}
+                    onAsk={() => setConfirming(conversation.id)}
+                    onKeep={() => setConfirming(null)}
+                    onDeleteAll={() =>
+                      void remove(conversation.items.map((entry: HistoryEntry) => entry.id))
+                    }
+                    onDeleteRow={(entry) => void remove([entry.id])}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))
+        )}
       </div>
     </section>
   );

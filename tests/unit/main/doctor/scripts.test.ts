@@ -9,12 +9,14 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -23,8 +25,11 @@ import { hostname, networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INTERNET_CHECK_HOST, MAX_ADAPTERS, STARTUP_SOURCES } from '@shared/hive/doctor/readings';
+import { EvidenceBook } from '@shared/hive/doctor/evidence';
 import { WATCHED_PROVIDERS } from '@shared/hive/doctor/events';
 import { KNOWN_STARTUP } from '@shared/hive/doctor/startup';
+import { programName } from '@shared/hive/doctor/text';
+import { analyzeEvents } from '@main/hive/doctor/eventlog';
 import {
   parseEvents,
   parseHealth,
@@ -106,10 +111,10 @@ describe('the scripts of the doctor, as text', () => {
     expect(readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8')).toMatch(
       /^param\(\r?\n {2}\[ValidateRange\(0, 1\)\]\[int\]\$Probe = 0\r?\n\)/m,
     );
-    // The helper of the system log is told how far back to read and how many records to take of each provider, and nothing that names a log, a provider or an id: the table is its own.
-    expect(paramsOf('doctor-events.ps1')).toEqual(['Days', 'MaxPerProvider']);
+    // The helper of the system log is told how far back to read and how many records to take of each id of each provider, and nothing that names a log, a provider or an id: the table is its own.
+    expect(paramsOf('doctor-events.ps1')).toEqual(['Days', 'MaxPerId']);
     expect(readFileSync(join(SCRIPTS, 'doctor-events.ps1'), 'utf8')).toMatch(
-      /^param\(\r?\n {2}\[ValidateRange\(1, 31\)\]\[int\]\$Days = 7,\r?\n {2}\[ValidateRange\(10, 5000\)\]\[int\]\$MaxPerProvider = 1000\r?\n\)/m,
+      /^param\(\r?\n {2}\[ValidateRange\(1, 31\)\]\[int\]\$Days = 7,\r?\n {2}\[ValidateRange\(10, 5000\)\]\[int\]\$MaxPerId = 1000\r?\n\)/m,
     );
     // The helper of the startup entries is told how many entries of a source to tell, and nothing that names a key, a folder or a program: the places are its own table.
     expect(paramsOf('doctor-startup.ps1')).toEqual(['MaxPerSource']);
@@ -268,6 +273,37 @@ describe('the scripts of the doctor, as text', () => {
     expect(script).toMatch(/New-StartupPin \$raw \(\[string\]\$entry\.Command\)/);
     const printed = script.slice(script.indexOf('Write-Result'));
     expect(printed).not.toMatch(/Command|\$raw|\$entry/);
+  });
+
+  // c-docs F1 (P0): the doctor uses the network for the internet checks and for nothing else, so where it looks for a file is decided before it looks, and the only folders that are looked into are
+  // those of the two Startup places.
+  it('ask a Startup folder what it holds in one place, behind the check that it is on this PC, and never let Windows look for a folder that it was not asked about', () => {
+    const doctor = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+    const section = doctor.slice(
+      doctor.indexOf('# ---- What starts with Windows (doctor-startup)'),
+      doctor.indexOf('# ---- Turning off an entry'),
+    );
+    const code = [section, readFileSync(join(SCRIPTS, 'doctor-startup.ps1'), 'utf8')]
+      .join('\n')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    // The text of a folder is asked for without verifying it: the default is to look for the folder, which for one on a share is a call to the server.
+    const asks = code.match(/GetFolderPath\([^)]*\)/g) ?? [];
+    expect(asks).toHaveLength(1);
+    for (const ask of asks) expect(ask).toMatch(/SpecialFolderOption\]::DoNotVerify\)$/);
+    // The folder is listed in one place and the parts of its path are asked about in one place; no other way of asking a path what it is or what it holds is used.
+    expect(code.match(/EnumerateFiles\(/g)).toHaveLength(1);
+    expect(code.match(/GetAttributes\(/g)).toHaveLength(1);
+    expect(code).not.toMatch(
+      /Test-Path|Get-Item\b|Get-ChildItem|Get-PSDrive|DriveInfo|Get-CimInstance|Get-WmiObject|Resolve-Path|Convert-Path|\[System\.IO\.(?:Directory|File)\]::(?!EnumerateFiles|GetAttributes)|\[System\.IO\.(?:DirectoryInfo|FileInfo)\]/,
+    );
+    // The listing is behind the check.
+    const listing = code.slice(code.indexOf('function Get-StartupFolderFiles'));
+    expect(listing).toMatch(/Test-LocalFolder/);
+    expect(listing.indexOf('Test-LocalFolder')).toBeLessThan(
+      listing.indexOf('Get-FolderFilePaths'),
+    );
   });
 
   // DO-08 (the fix): the one change that the doctor makes to what starts with Windows is one write, of the approval of one entry, in the one key of approvals of this account.
@@ -574,6 +610,47 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
         'polite',
       ]);
       expect(dataOf(ran)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
+    }, 120_000);
+
+    // c-win F5, c-adv F4 (P2): the helper held a name to 240 digits (120 bytes), and 41 letters of a script that takes three bytes each are 246, so a name that the doctor measures and offers was
+    // refused when it was approved. A name is at most 60 letters of at most four bytes each: 480 digits.
+    it.each([
+      ['41 letters of three bytes each', '\u6e38'.repeat(41)],
+      [
+        'the longest name that the doctor tells: 60 letters of four bytes each',
+        '\u{20000}'.repeat(60),
+      ],
+    ])(
+      'takes the name of a program that the doctor tells as an argument that it understands: %s',
+      async (_what, name) => {
+        expect(programName(name)).toBe(name);
+        const ran = await scriptAsync('doctor-close.ps1', [
+          '-Targets',
+          `4194000:1766318400000:${hexOf(name)}`,
+          '-Mode',
+          'polite',
+        ]);
+        expect(dataOf(ran)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
+      },
+      120_000,
+    );
+
+    it('refuses a name of more than 480 digits as an argument that was not understood', async () => {
+      // 241 letters are 482 digits, and a name that is good UTF-8: it is the length that is refused, and not what the digits say.
+      const ran = await scriptAsync('doctor-close.ps1', [
+        '-Targets',
+        `4194000:1766318400000:${hexOf('a'.repeat(241))}`,
+        '-Mode',
+        'polite',
+      ]);
+      expect(() => dataOf(ran)).toThrow(/targets were not understood/);
+      const longest = await scriptAsync('doctor-close.ps1', [
+        '-Targets',
+        `4194000:1766318400000:${hexOf('a'.repeat(240))}`,
+        '-Mode',
+        'polite',
+      ]);
+      expect(dataOf(longest)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
     }, 120_000);
 
     // c-win F1 (P0), c-sec F2: a Process that is only asked for its name and its start holds nothing between two questions, so its id could go to another program after the check
@@ -980,7 +1057,7 @@ function Read-WatchedEvents {
     default { return , @() }
   }
 }`);
-      const ran = eventsRun(copy, ['-MaxPerProvider', '10']);
+      const ran = eventsRun(copy, ['-MaxPerId', '10']);
       expect(ran.stdout).not.toContain('SECRET');
       const reading = readingOf(ran);
       expect(reading.status).toBe('ok');
@@ -1005,6 +1082,134 @@ function Read-WatchedEvents {
       ]);
     }, 120_000);
 
+    // c-win F1 (P1): `-MaxEvents` is the newest N records of the WHOLE filter, so a week of one noisy id (disk 153, corrected hardware errors) filled the limit and an older bad block (disk 7),
+    // a predicted failure (52) or a fatal hardware error never reached the reply, while the provider was told as read. The log is now asked once for each id of a provider.
+    it('says that the limit was reached for the id that reached it and for no other id of the provider: a noisy id does not make its quiet neighbours cut', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  if ($Watch.Provider -eq 'disk') {
+    $noisy = @(); foreach ($n in 1..$Max) { $noisy += ,(Rec 153 3 2 $null) }
+    return , @($noisy + @((Rec 7 2 100 $null)))
+  }
+  return , @()
+}`);
+      const reading = readingOf(eventsRun(copy, ['-MaxPerId', '10']));
+      expect(reading.status).toBe('ok');
+      const groups = reading.status === 'ok' ? reading.data.groups : [];
+      expect(groups.map((group) => [group.id, group.count, group.cut])).toEqual([
+        [153, 10, true],
+        [7, 1, false],
+      ]);
+    }, 120_000);
+
+    it('asks the log once for each id of each provider, in the order of the table, each for the days and the limit that it was given: an id that is noisy fills its own share and no other', () => {
+      const asked = join(home, 'asked-ids.txt');
+      const copy = withRows(`
+function Test-WindowsHere { return $true }
+function Get-WinEvent {
+  [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+  $days = [math]::Round(((Get-Date) - $FilterHashtable.StartTime).TotalDays, 1)
+  [System.IO.File]::AppendAllText($env:BK_ASKED, $FilterHashtable.LogName + ' ' + $FilterHashtable.ProviderName + ' ' + (@($FilterHashtable.Id) -join ',') + ' ' + [string]$MaxEvents + ' ' + [string]$days + ' ' + (@($FilterHashtable.Level) -join ',') + [Environment]::NewLine)
+  throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('none'), 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+}`);
+      const ran = eventsRun(copy, ['-Days', '7', '-MaxPerId', '25'], { BK_ASKED: asked });
+      expect(readingOf(ran)).toMatchObject({
+        status: 'ok',
+        data: { groups: [], unread: [], gaps: [] },
+      });
+      const lines = readFileSync(asked, 'utf8').trim().split(/\r?\n/);
+      expect(lines).toEqual(
+        WATCHED_PROVIDERS.flatMap((watched) =>
+          watched.events.map(
+            (event) => `System ${watched.provider} ${event.id.toString()} 25 7 1,2,3`,
+          ),
+        ),
+      );
+    }, 120_000);
+
+    // c-cor F1 (P1): the time ran out between two ids, and the reader threw away the records of the ids that it had read (a confirmed bad block, disk 7, was lost because id 11 could not be asked): what
+    // was read stands, and the provider is told as one that was not read in full, so that what it counted is a lower bound ("at least") and the ids that were not reached are not taken for nothing.
+    it('keeps what was read of the ids that were reached when the time is spent between two ids: the provider is told as unread with a time out, and the failing drive is told as at least what was counted', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Get-WinEvent {
+  [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 7) {
+    $script:EventsDeadline = [DateTime]::UtcNow.AddMilliseconds(-1)
+    return @((Rec 7 2 5 $null))
+  }
+  if ($FilterHashtable.ProviderName -eq 'Microsoft-Windows-Kernel-Power') { return @((Rec 41 1 5 $null)) }
+  throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('none'), 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+}`);
+      const reading = readingOf(eventsRun(copy));
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      // The record of disk 7 that was read is told, and the provider that it comes from is one that was not read in full, as is every provider after it.
+      expect(reading.data.groups.map((group) => [group.provider, group.id])).toEqual([
+        ['Microsoft-Windows-Kernel-Power', 41],
+        ['disk', 7],
+      ]);
+      const names = WATCHED_PROVIDERS.map((watched) => watched.provider);
+      expect(reading.data.unread).toEqual(names.slice(names.indexOf('disk')));
+      expect(reading.data.gaps).toEqual([{ part: 'system-log', code: 'timeout' }]);
+      const failing = analyzeEvents({ events: reading.data, book: new EvidenceBook() }).find(
+        (output) => output.finding.rule === 'ev-disk-failing',
+      )?.finding;
+      expect(failing?.severity).toBe('problem');
+      expect(failing?.summary).toMatch(/Windows wrote at least 1 report/);
+    }, 120_000);
+
+    // c-cor F1 (P1): one id whose query fails is the only id that is lost; the others are asked.
+    it('goes on with the ids that are left when the query of one id fails, keeps what they gave, and tells the provider as unread with the reason of the first failure', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Get-WinEvent {
+  [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 11) { throw [System.UnauthorizedAccessException]::new('SECRET-WORDS C:\\Users\\ana') }
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 7) { return @((Rec 7 2 5 $null)) }
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 52) { return @((Rec 52 2 3 $null)) }
+  throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('none'), 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+}`);
+      const ran = eventsRun(copy);
+      expect(ran.stdout).not.toContain('SECRET');
+      const reading = readingOf(ran);
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      expect(reading.data.groups.map((group) => [group.provider, group.id])).toEqual([
+        ['disk', 7],
+        ['disk', 52],
+      ]);
+      expect(reading.data.unread).toEqual(['disk']);
+      expect(reading.data.gaps).toEqual([{ part: 'system-log', code: 'denied' }]);
+    }, 120_000);
+
+    // c-adv F6 (P2): the groups over the cap of 32 were dropped and told as nothing, so 40 blue screens of 40 different codes were told as 32, as if that were all of them.
+    it('counts every record when a provider has more groups than the cap: 40 blue screens of 40 codes are told as 40, the ones over the cap as one group with no code', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  if ($Watch.Provider -eq 'Microsoft-Windows-WER-SystemErrorReporting') {
+    $all = @(); foreach ($n in 1..40) { $all += ,(Rec 1001 2 3 ('0x{0:x8}' -f $n)) }
+    return , $all
+  }
+  return , @()
+}`);
+      const reading = readingOf(eventsRun(copy));
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      const bugchecks = reading.data.groups.filter((group) => group.id === 1001);
+      expect(bugchecks.reduce((sum, group) => sum + group.count, 0)).toBe(40);
+      expect(bugchecks.filter((group) => group.code === null)).toHaveLength(1);
+      const finding = analyzeEvents({ events: reading.data, book: new EvidenceBook() }).find(
+        (output) => output.finding.rule === 'ev-bugcheck',
+      )?.finding;
+      expect(finding?.title).toBe('Windows stopped with a blue screen 40 times');
+      expect(finding?.summary).toContain('40 times');
+    }, 120_000);
+
     it('asks each provider once, in the order of the table, for the days and the limit that it was given', () => {
       const asked = join(home, 'asked.txt');
       const copy = withRows(`
@@ -1015,7 +1220,7 @@ function Read-WatchedEvents {
   [System.IO.File]::AppendAllText($env:BK_ASKED, $Watch.Provider + ' ' + [string]$Max + ' ' + [string]$days + ' ' + (($Watch.Ids | ForEach-Object { [string]$_ }) -join ',') + [Environment]::NewLine)
   return , @()
 }`);
-      const ran = eventsRun(copy, ['-Days', '3', '-MaxPerProvider', '25'], { BK_ASKED: asked });
+      const ran = eventsRun(copy, ['-Days', '3', '-MaxPerId', '25'], { BK_ASKED: asked });
       expect(readingOf(ran)).toMatchObject({ status: 'gap' });
       const lines = readFileSync(asked, 'utf8').trim().split(/\r?\n/);
       expect(lines).toEqual(
@@ -1047,6 +1252,29 @@ function Read-WatchedEvents { param($Watch, [DateTime]$Since, [int]$Max) return 
       expect(unread).toEqual(WATCHED_PROVIDERS.map((watched) => watched.provider));
     }, 120_000);
 
+    it('gives the reader of the records the end of its whole time, counted from its budget: one moment for every id of every provider, which is looked at before each id', () => {
+      const seen = join(home, 'deadline.txt');
+      const copy = withRows(`
+function Test-WindowsHere { return $true }
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  [System.IO.File]::AppendAllText($env:BK_SEEN, [string](([DateTime]$script:EventsDeadline - [DateTime]::UtcNow).TotalSeconds) + [Environment]::NewLine)
+  return , @()
+}`);
+      eventsRun(copy, [], { BK_SEEN: seen });
+      const left = readFileSync(seen, 'utf8')
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => Number(line));
+      expect(left).toHaveLength(WATCHED_PROVIDERS.length);
+      for (const seconds of left) {
+        expect(seconds).toBeGreaterThan(20);
+        expect(seconds).toBeLessThanOrEqual(40);
+      }
+      // The same moment all along: what is left only goes down.
+      expect(left).toEqual([...left].sort((a, b) => b - a));
+    }, 120_000);
+
     it('counts nothing that the table does not name, even when Windows hands it over: a record of another id, another level or with no time is not counted', () => {
       const copy = withRows(`${RECORDS}
 function Test-WindowsHere { return $true }
@@ -1067,8 +1295,8 @@ function Read-WatchedEvents {
       for (const args of [
         ['-Days', '0'],
         ['-Days', '32'],
-        ['-MaxPerProvider', '9'],
-        ['-MaxPerProvider', '5001'],
+        ['-MaxPerId', '9'],
+        ['-MaxPerId', '5001'],
         ['-Log', 'Security'],
       ]) {
         const ran = eventsRun(folder, args);
@@ -1100,6 +1328,157 @@ function Test-WindowsHere { return $true }`;
       const unread = reading.status === 'ok' ? reading.data.unread : [];
       expect(unread).toEqual([...STARTUP_SOURCES]);
     }, 120_000);
+
+    // c-docs F1 (P0): the doctor uses the network for the internet checks and for nothing else. A Startup folder that Windows redirects to a share, to a drive that is a share or through a
+    // link is not asked what it holds (that would make this PC contact the other computer, and sign in to it): the source is told as one that was not looked at, and nothing is asked of it.
+    describe('a Startup folder that is not a plain folder on the drive of Windows', () => {
+      const PLAIN_USER =
+        'C:\\Users\\ana\\AppData\\Roaming\\Microsoft\\Windows\\Start Menu\\Programs\\Startup';
+      const COMMON = 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs\\StartUp';
+
+      /** Windows as the cases say it: no registry, the user's Startup folder where the case puts it, and what is asked of a path written down (to a file, as the collector prints nothing of it). */
+      const where = (userStartup: string): string => `${ENTRIES}
+$script:UserStartup = '${userStartup}'
+function Open-StartupKey { param($Hive, $Path) return $null }
+function Get-StartupFolderPath {
+  param([string]$Special)
+  if ($Special -eq 'Startup') { return $script:UserStartup }
+  return '${COMMON}'
+}
+function Get-WindowsDriveLetter { return 'C' }
+function Get-PathAttributes {
+  param([string]$Path)
+  [System.IO.File]::AppendAllText($env:BK_TOUCH_LOG, 'ATTR ' + $Path + [char]10)
+  if ($Path -like '*Link*') { return ([System.IO.FileAttributes]::Directory -bor [System.IO.FileAttributes]::ReparsePoint) }
+  return [System.IO.FileAttributes]::Directory
+}
+function Get-FolderFilePaths {
+  param([string]$Path)
+  [System.IO.File]::AppendAllText($env:BK_TOUCH_LOG, 'LIST ' + $Path + [char]10)
+  $names = [System.Collections.Generic.List[string]]::new()
+  # A slash: the PowerShell that runs this is on Linux, which takes only that for the end of a folder name (Windows takes both).
+  $names.Add($Path + '/Welcome.lnk')
+  $names.Add($Path + '/desktop.ini')
+  return , $names
+}`;
+
+      const readOf = (userStartup: string) => {
+        const log = join(mkdtempSync(join(home, 'touch-')), 'touched.txt');
+        writeFileSync(log, '');
+        const ran = startupRun(withRows(where(userStartup)), [], { BK_TOUCH_LOG: log });
+        const reading = readingOf(ran);
+        if (reading.status !== 'ok') throw new Error(`not read: ${ran.stdout}`);
+        const touched = readFileSync(log, 'utf8').split('\n').filter(Boolean);
+        return { ran, reading, touched };
+      };
+
+      it('lists a plain folder of the drive of Windows, as it is, after asking about each part of its path', () => {
+        const { reading, touched } = readOf(PLAIN_USER);
+        expect(reading.data).toMatchObject({ cut: [], unread: [], gaps: [] });
+        expect(reading.data.items.map((item) => [item.source, item.name])).toEqual([
+          ['folder-user', 'Welcome.lnk'],
+          ['folder-common', 'Welcome.lnk'],
+        ]);
+        expect(touched).toContain(`ATTR ${PLAIN_USER}`);
+        expect(touched).toContain(`LIST ${PLAIN_USER}`);
+      }, 120_000);
+
+      const NOT_HERE: ReadonlyArray<readonly [string, string, RegExp]> = [
+        ['a share', '\\\\files\\home\\ana\\Startup', /files|home/i],
+        [
+          'a share written as a device path',
+          '\\\\?\\UNC\\files\\home\\ana\\Startup',
+          /files|home/i,
+        ],
+        ['a drive of another letter (a mapped drive is one)', 'Z:\\Startup', /Z:/],
+        [
+          'a path through a link (a link may lead to a share)',
+          'C:\\Users\\ana\\Link\\Start Menu\\Startup',
+          /Start Menu\\Startup/,
+        ],
+      ];
+
+      it.each(NOT_HERE)(
+        'does not ask %s what it holds, names the source as one that was not looked at and keeps the other folder',
+        (_name, userStartup, secret) => {
+          const { ran, reading, touched } = readOf(userStartup);
+          expect(reading.data.unread).toEqual(['folder-user']);
+          expect(reading.data.gaps).toEqual([{ part: 'startup', code: 'declined' }]);
+          // What is on this PC is told as it is, and the folder that was not looked at is no empty one.
+          expect(reading.data.items.map((item) => [item.source, item.name])).toEqual([
+            ['folder-common', 'Welcome.lnk'],
+          ]);
+          expect(touched.filter((line) => secret.test(line))).toEqual([]);
+          expect(ran.stdout).not.toMatch(secret);
+        },
+        120_000,
+      );
+
+      it('stops at the link: the parts above it are asked about, and no part below it', () => {
+        const { touched } = readOf('C:\\Users\\ana\\Link\\Start Menu\\Startup');
+        const mine = touched.filter((line) => line.includes('Users'));
+        expect(mine).toEqual([
+          'ATTR C:\\Users',
+          'ATTR C:\\Users\\ana',
+          'ATTR C:\\Users\\ana\\Link',
+        ]);
+      }, 120_000);
+
+      // The cases above say what a Windows would of a drive and of a link; these two helpers are the ones that really ask, so they are asked here of a real folder and a real link (a symbolic link is
+      // a link on Linux as a junction or a symbolic link is on Windows), and what they answer is what the check goes by.
+      it.skipIf(process.platform === 'win32')(
+        'asks the real file system through its two helpers: a link is told as one, a folder gives the files that it holds, and a part that is not there is not found',
+        () => {
+          const base = mkdtempSync(join(home, 'real-'));
+          const target = join(base, 'target');
+          mkdirSync(target);
+          writeFileSync(join(target, 'A.lnk'), 'x');
+          symlinkSync(target, join(base, 'link'));
+          const ran = command(`
+$says = [ordered]@{}
+$says.plain = [string](Get-PathAttributes '${target}')
+$says.link = [string](Get-PathAttributes '${join(base, 'link')}')
+$list = Get-FolderFilePaths '${target}'
+$says.files = @($list)
+try { [void](Get-PathAttributes '${join(base, 'nowhere')}'); $says.missing = 'no error' } catch [System.IO.FileNotFoundException] { $says.missing = 'not found' }
+[Console]::Out.Write(($says | ConvertTo-Json -Compress))`);
+          const said = JSON.parse(ran.stdout) as Record<string, unknown>;
+          expect(said['plain']).toBe('Directory');
+          expect(String(said['link'])).toMatch(/ReparsePoint/);
+          expect(said['files']).toEqual([join(target, 'A.lnk')]);
+          expect(said['missing']).toBe('not found');
+        },
+        120_000,
+      );
+    });
+
+    // c-adv F5 (P1): `Directory.Exists` is false for a folder that this account may not look into, and the reader told it as empty: the entries of an unreadable Startup folder vanished
+    // from the list and from the notice of what was not read. Only a folder that is not there is empty; any other failure is the collector's, which names the source as unread.
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'does not take a Startup folder that it may not look into for an empty one (it is denied), and takes one that is not there for empty',
+      () => {
+        const parent = mkdtempSync(join(home, 'locked-'));
+        const startup = join(parent, 'Startup');
+        mkdirSync(startup);
+        writeFileSync(join(startup, 'Important.lnk'), 'x');
+        const elsewhere = mkdtempSync(join(home, 'open-'));
+        chmodSync(parent, 0);
+        try {
+          const ran = command(`
+function Test-LocalFolder { param([string]$Path) return $true }
+$says = [ordered]@{}
+try { $list = Get-StartupFolderFiles '${startup}' 40; $says.locked = @($list).Count } catch { $says.locked = Get-GapCode $_.Exception }
+try { $list = Get-StartupFolderFiles '${join(elsewhere, 'nowhere')}' 40; $says.missing = @($list).Count } catch { $says.missing = Get-GapCode $_.Exception }
+[Console]::Out.Write(($says | ConvertTo-Json -Compress))`);
+          expect(JSON.parse(ran.stdout)).toEqual({ locked: 'denied', missing: 0 });
+        } finally {
+          chmodSync(parent, 0o700);
+          rmSync(parent, { recursive: true, force: true });
+          rmSync(elsewhere, { recursive: true, force: true });
+        }
+      },
+      120_000,
+    );
 
     it('tells each entry by its name, the program that it starts and whether Windows has it on, and never a command, a path or an argument', () => {
       const copy = withRows(`${ENTRIES}

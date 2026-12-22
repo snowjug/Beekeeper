@@ -47,6 +47,11 @@ export function canonicalBrowser(called: string): string | null {
   return null;
 }
 
+/** The name that is kept for the browser that a program is called, as Windows lists it: the shortcut of some browsers says "Browser" after the name ("Opera Browser", "Opera GX Browser"). */
+export function browserCalled(program: string): string | null {
+  return canonicalBrowser(program) ?? canonicalBrowser(program.replace(/\s+browser$/i, ''));
+}
+
 /** What asks to open the browser of the user, whichever it is: no name of one, with the few words that are put with it. */
 const BROWSER_REQUEST =
   /^(?:(?:my|the) )?(?:(?:default web|default|main|favou?rite|preferred|usual|web|internet) )?browser[.!?]?$/;
