@@ -804,6 +804,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **The question of a task about sorting or renaming shows all of it.** Guardian's question holds 600 characters and cuts the middle of what is longer, and the task's question was written for 1,900: a renaming
   padded with steps that change nothing could hide the one that does. The steps of a renaming are all in the question or there is no question and nothing is done, the examples and folders are only as many as fit,
   and names and words are written so that they cannot add to the question.
+- **Nothing waits between the calls that take a file back.** The call that moves files waited and tried again to put a stranded file back, without looking at the folder: a folder replaced by a link during the wait had a file of
+  another place renamed. The adapter tries once, at once; every later try is the engine's, which looks at the folder and the file again first.
 - **A file that waits under its temporary name is taken back only through the folder that was changed.** The recovery of a case-only rename that was cut off moved the file without looking at the folder again, so a
   folder that had been moved into a protected place, with a link put where it was, had the file renamed there. It is looked at as before every move; when it is not as it was, the file stays where it waits and the move
   stays in the record for another undo.
