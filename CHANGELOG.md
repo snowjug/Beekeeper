@@ -490,6 +490,22 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   The workspaces are in `%APPDATA%\Beekeeper\workspaces.json`, plain, with names, paths and addresses only; a file that cannot be read is left alone and a file that is not one is put aside. Not built: a tool for the
   Queen. Built and tested with simulated programs, files and windows, never run on Windows: see TO-11 in `docs/WINDOWS-VERIFICATION.md`. A confirmation that only makes Beekeeper forget what it kept (the clipboard
   history, a workspace) is no longer held back by read-only mode, as the Forget buttons are not.
+- **Focus mode: a time with your own notices held back and your distractions out of the way (Settings > Tools > Focus, off until you turn on "Focus mode").** Say "focus for 25 minutes" (a minute to eight hours;
+  "start focus mode" is 25 minutes), "extend focus by 10 minutes", "how long is left in focus mode" or "end focus": it always ends by itself, and a focus of more than a few minutes tells you a minute before the end.
+  While it is on, the notices of Beekeeper's own that arrive by themselves are held back: they are counted and dropped, and what they said is not kept (today that is the "Update ready" toast of an update that the
+  automatic check downloaded; the end of a task, a timer, a screenshot that was saved and a question that a task waits on are still shown), and the windows of the programs that you name in Settings > Tools > Focus
+  (ten at most, by the whole name of the program: `winword` for Word, and "word" is not "winword"; Settings can list the programs that have a window) are kept minimized, a few at a time, every two seconds. That also
+  needs "Arrange my windows"; a window that you bring back is left alone for the rest of the focus (and so is one that was minimized or hidden by its program when the focus began), a window that has no button in
+  the taskbar (a dialog that its program owns) is never minimized, and nothing is
+  closed or moved. The bar shows "Focus: 12 minutes left" with an End button (it is not read out every minute), the tray says "Focus until 4:20 PM" with an End focus item, and Settings says until when. It never
+  switches on the Do Not Disturb of Windows, which no program can: "do not disturb" gets a card that says so, with a button that starts focus mode for the time that you said. A stop (the words "stop" or "cancel", a Stop
+  button, the double Escape of a task that works the screen) ends the keeping of the windows and leaves the rest of focus on, and leaves the line that every stop leaves in the audit log ("cancelled focus 1": no program,
+  no window, none in a private session); Escape alone, the words that only close the bar ("close", "never mind", "be quiet") and quitting are not a stop of it. Read-only mode refuses a start (and says what "do not
+  disturb" is, for that begins nothing), and read-only mode turned on or the switch turned off ends it at once; ending is never refused. It is in memory only: nothing about it is written to the disk (the list of programs
+  is a setting), quitting ends it, and a focus that was on while a private session was on makes no notice of Windows and leaves nothing in the audit log. Not built: a tool for the Queen. Also: every notice of the
+  PC is now made in one place (`src/main/notifier.electron.ts`, and a test fails for any other), the "Update ready" toast of an update that you asked for with "Check for updates" is shown as always, and
+  the buttons of "which one did you mean?" still answer it when the words were handed on from workspaces or focus to opening an app. Built and tested with simulated windows and notices, never run on Windows:
+  see TO-16 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's

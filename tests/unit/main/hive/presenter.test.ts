@@ -71,6 +71,7 @@ describe('keeping the bar up to date about a task', () => {
     expect(notify).toHaveBeenCalledWith({
       title: 'Beekeeper has a question',
       body: 'Which Priya?',
+      question: true,
     });
 
     change(view());
@@ -79,6 +80,7 @@ describe('keeping the bar up to date about a task', () => {
     expect(notify).toHaveBeenLastCalledWith({
       title: 'Beekeeper has a question',
       body: 'What is her address?',
+      question: true,
     });
   });
 
@@ -143,6 +145,7 @@ describe('a task that is private', () => {
     expect(notify).toHaveBeenCalledWith({
       title: 'Beekeeper has a question',
       body: 'Open the bar to answer.',
+      question: true,
     });
   });
 
@@ -194,6 +197,7 @@ describe('a task that is private', () => {
     expect(notify).toHaveBeenLastCalledWith({
       title: 'Beekeeper has a question',
       body: 'Which Priya?',
+      question: true,
     });
   });
 });

@@ -8,6 +8,7 @@ import type { Settings } from '@shared/settings';
 import type { Logger } from '@shared/logger';
 import type { ToolsSwitch } from '@shared/hive/tools/settings';
 import type { IpcRouter } from '../../ipc/router';
+import type { Notifier } from '../../notifier';
 import { createFileChanges, type AuditNote, type HoldReason } from './files/changes/engine';
 import { createUndoJournal, type JournalStorage } from './files/changes/journal';
 import type { FileOpsPort } from './files/changes/ports';
@@ -18,6 +19,8 @@ import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
 import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
+import { createFocus } from './focus/service';
+import { registerFocusHandlers } from './focus/handlers';
 import type { FileChangesService, ToolsServices } from './services';
 import type { MonitorsPort, WindowPlacerPort } from './windows/ports';
 import { createWindowArranger, type WindowArrangerDeps } from './windows/service';
@@ -53,7 +56,27 @@ export interface HiveToolsDeps {
   windows?: WindowsDeps;
   /** What workspaces need from the PC (TO-11): where they are kept. Without it none is kept, and the commands that would say that workspaces are off. */
   workspaces?: WorkspacesDeps;
+  /** What focus mode needs (TO-16): the notifier that holds back what arrives by itself. Without it there is no focus mode, and the commands that would say that it is off. */
+  focus?: FocusDeps;
 }
+
+/** What focus mode needs of the PC: the one way to tell the user of something (which can hold back the notices that arrive by themselves), whether a private session is on, the time, and a way to run something later. */
+export interface FocusDeps {
+  notifier: Pick<Notifier, 'notify' | 'hold'>;
+  /** Whether a private session is on: focus that was on while it was makes no notice of the PC. */
+  isPrivate?: () => boolean;
+  now?: () => number;
+  /** A clock that only goes forward. */
+  monotonic?: () => number;
+  schedule?: (run: () => void, ms: number) => () => void;
+  logger?: Logger;
+}
+
+/** Runs something after a time, with the way to take it back. */
+const realSchedule = (run: () => void, ms: number): (() => void) => {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+};
 
 /** What workspaces need of the PC: a document of the user data folder, the id of a new workspace and whether a private session is on. The windows that a workspace arranges are the ones of `windows`. */
 export interface WorkspacesDeps {
@@ -187,6 +210,27 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
           newId: deps.workspaces.newId,
           ...(deps.workspaces.logger === undefined ? {} : { logger: deps.workspaces.logger }),
         });
+  // Focus mode has its own switch too, and keeps the windows of its programs minimized only while arranging windows is on as well.
+  const focus =
+    deps.focus === undefined
+      ? undefined
+      : createFocus({
+          policy: () => {
+            const settings = deps.settings();
+            return {
+              enabled: settings.tools.focus,
+              readOnly: settings.guardian.readOnly,
+              apps: settings.tools.focusApps,
+            };
+          },
+          now: deps.focus.now ?? Date.now,
+          ...(deps.focus.monotonic === undefined ? {} : { monotonic: deps.focus.monotonic }),
+          schedule: deps.focus.schedule ?? realSchedule,
+          notifier: deps.focus.notifier,
+          ...(deps.focus.isPrivate === undefined ? {} : { isPrivate: deps.focus.isPrivate }),
+          ...(windows === undefined ? {} : { windows }),
+          ...(deps.focus.logger === undefined ? {} : { logger: deps.focus.logger }),
+        });
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
   const switchOf = new Map<string, ToolsSwitch>(
@@ -200,6 +244,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       ...(clipboard === undefined ? {} : { clipboard }),
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),
+      ...(focus === undefined ? {} : { focus }),
     },
     family: {
       id: 'tools',
@@ -222,14 +267,17 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       clipboard?.refresh();
       windows?.refresh();
       workspaces?.refresh();
+      focus?.refresh();
     },
     handle(router) {
       if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });
       if (workspaces !== undefined) registerWorkspacesHandlers({ router, workspaces });
+      if (focus !== undefined) registerFocusHandlers({ router, focus });
     },
     dispose() {
       clipboard?.dispose();
       changes?.dispose();
+      focus?.dispose();
     },
   };
 }

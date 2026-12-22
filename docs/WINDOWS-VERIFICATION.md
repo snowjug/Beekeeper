@@ -2668,6 +2668,51 @@ browser installed; a second monitor for step 12. Nothing of this was run on Wind
     When the program lets go it all works again. A file that is not JSON (quit Beekeeper, put `{` in it, start it): the file is put aside as `workspaces.json.corrupt-<time>`, there are no workspaces, and a new one can be kept.
 14. History. After `start my writing workspace` the History of the bar lists what you typed and the first card ("The writing workspace opens 3 things"), and never a path, an address or a title of a window; Beekeeper's log holds no name of a file or address either.
 
+### TO-16: Focus mode
+
+Set-up: the packaged app on a Windows 11 PC, **Focus mode** and **Arrange my windows** switched on in Settings > Tools (both off at a fresh install). Notepad, File Explorer and Calculator (a program of the Store)
+installed, and Word if you have it. Nothing of this was run on Windows when it was written. TO-16 asks Windows for one thing of its own: whether a window has a button in the taskbar (`GetWindow` with `GW_OWNER`, and the
+extended style of the window, in `src/main/system/windowPlacer.ts`). `npm run verify:windows` checks that both bind and that its throw-away window (nothing owns it, and it is no tool window) is told to have one, and lists the
+manual check of step 6; minimizing a window is the placer of TO-10, and the notices of Windows are simulated by the unit tests, so the rest of this list is by hand.
+
+1. Off means off. In a fresh install say `focus for 25 minutes`: the bar says "Focus mode is off" and where to turn it on, no window moves, and the menu of the tray has no focus line.
+2. Beginning. Add `notepad` in Settings > Tools > Focus (type it and press **Add program**), open Notepad, and say `focus for 25 minutes`: the card says "Focus is on for 25 minutes", that Beekeeper's own notices that
+   arrive by themselves are held, that the Do Not Disturb of Windows is not switched on (Settings > System > Notifications), and that `notepad` is kept minimized; Notepad goes to the taskbar within two seconds. Open the
+   bar: above its field a line says "Focus: 25 minutes left" and has a button **End focus**, and a screen reader does not read the minutes out as they go by.
+3. The tray and Settings. Right-click the icon of Beekeeper in the tray: the menu has a grey line "Focus until <the time>" and an item **End focus**, and the hover text ends with "focus until <the time>". Settings > Tools >
+   Focus says "Focus is on", until when and how long is left, and "The programs below are kept minimized".
+4. A window that you bring back. Bring Notepad back from the taskbar: it stays where it is for as long as the focus lasts (wait more than ten seconds). Open another Notepad window (File > New window): it is minimized within
+   two seconds, and when you bring that one back it stays too. A window that was put away before the focus began is the person's: minimize a Notepad window yourself, start a focus, and bring it back: it is not minimized
+   again (the same for a window that a program hides in the tray and shows again, if you have one in the list, such as Slack or Teams).
+5. Whole names. Replace `notepad` in the list by `note` and start a focus: Notepad is NOT minimized (a part of a name is not a name). Type `Notepad.exe` instead: it is (the ending and the capitals do not count). With Word
+   open, name `word`: Word is not minimized; name `winword`: it is. Name `explorer`: the windows of File Explorer go to the taskbar, and the taskbar and the desktop do not.
+6. A window that has no button in the taskbar. With `notepad` in the list, open Notepad, choose File > Open (a dialog that Notepad owns, with no button of its own in the taskbar) and leave it open, and say `focus for 5 minutes`
+   in the bar: the dialog is not minimized, and Notepad is not left blocked behind a window that cannot be found. Close the dialog and wait ten seconds: write down whether Notepad goes to the taskbar then.
+7. A program that runs as administrator. Start Notepad as administrator, name `notepad`, and start a focus: the window is not minimized (Windows does not let a program with less rights do it; it is tried at three
+   looks in a row, six seconds or so, and then left alone), the focus goes on, Beekeeper keeps answering, and the other programs of the list are still minimized.
+8. Ending. Say `end focus`: the card says "Focus ended" with how long it ran and how many notices it held back, the chip and the tray lose their focus lines, and Notepad stays where it is (Beekeeper does not bring windows back).
+   Start again and end it with the button **End focus** of the bar, then of the tray, then of Settings: each ends it.
+9. By itself. `focus for 5 minutes`: a notice of Windows says "Focus has 1 minute left" at four minutes (silent), and "Focus is over" with "You focused for 5 minutes." at the end, and how many notices were held back.
+   `focus for 2 minutes` says nothing a minute before, only at the end. `focus for 10 minutes`, then `extend focus by 10 minutes`: the end is ten minutes later, and `how long is left in focus mode` says how long
+   and until when. `focus for 30 seconds` and `focus for 9 hours` are refused with the reason.
+10. Sleep and the clock. `focus for 10 minutes`, put the PC to sleep for twelve minutes and wake it: focus has ended within a few seconds of waking, and says so. Start again and set the time of Windows back by an hour: the
+    end is not an hour later. Set it forward by an hour: it ends.
+11. The switch and read-only mode. During a focus turn **Focus mode** off in Settings: it ends at once and says "Focus mode was turned off in Settings." During another turn Settings > Guardian > **Read-only mode** on: it ends at once
+    and says "Read-only mode was turned on."; with the mode on, `focus for 25 minutes` is refused, and `end focus` is not.
+12. Notices. With focus on, set a timer (`set a timer for 1 minute`) and save a screenshot with Capture Studio: both notices of Windows are shown, not held. If an update is downloaded in the background while focus is on, no
+    "Update ready" toast comes up in the bar and Settings > Updates says that it is ready; write down what you saw, and that the notice at the end counts it among the notices that were held. An update that you asked for with
+    **Check for updates** (Settings > Updates) shows its toast as always, whether focus is on or not.
+13. A stop. With a focus that keeps Notepad minimized, say `stop` (or press **Stop everything now** in Settings > Guardian): focus is still on (the chip, the tray), a new Notepad window is not minimized any more, Settings
+    says "Keeping windows out of the way was stopped", and the audit log has a line "cancelled focus 1". Start again: one Escape that only closes the bar does not do it, and nor do the words `close`, `never mind` and
+    `be quiet` (say each in turn: a new Notepad window is minimized after each).
+14. "Do not disturb". Say `do not disturb for an hour`: the card says that Beekeeper cannot switch on Do Not Disturb in Windows and what focus mode does instead, with a button "Start focus for 1 hour"; nothing has started and the Do
+    Not Disturb of Windows is as it was. Press the button: focus begins for an hour.
+15. A private session (GU-14). Start a private session, say `focus for 3 minutes` and wait: no notice of Windows comes at the end (look in the Notification Center), and the audit log of Settings > Guardian has no line about focus.
+16. What it keeps. `settings.json` holds the list of programs (names) and nothing else of focus, and no other file is made; History lists what you typed and "Focus is on for 25 minutes" and no name from the list; Beekeeper's log and the audit
+    log hold no name from the list and no title of a window. Quit Beekeeper from the tray during a focus: Notepad stays minimized, and at the next start focus is not on.
+17. The picker. In Settings > Tools > Focus press **Choose from open programs**: the programs that have a window are listed by name (in lower case, without .exe, each once) with a button for each, and the one that you press is added.
+    With **Arrange my windows** off it says to turn it on.
+
 ## HiveGuardian: action previews and rollback
 
 ### GU-18: Action previews and supported rollback mechanisms

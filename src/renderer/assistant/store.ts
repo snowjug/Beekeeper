@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Card, HistoryEntry } from '@shared/cards';
+import type { FocusView } from '@shared/hive/tools/focus/ipc';
 import { isTaskFinished, taskCardOf, type TaskView } from '@shared/hive/task';
 import type { AssistantShowEvent } from '@shared/ipc/types';
 import type { SettingsViewFor } from '@shared/settingsViews';
@@ -53,6 +54,8 @@ export interface AssistantState {
   theme: 'light' | 'dark';
   /** A private session is on: what you ask is not saved. Lives in the main process; this mirrors it. */
   privateSession: boolean;
+  /** Where focus mode stands (TO-16): when it ends, and what it does of the windows. Lives in the main process; this mirrors it, for the chip. */
+  focus: FocusView;
   /** Notice shown under the cards (mic problems, model download hints). */
   notice: Notice | null;
   /** Increments on every TTS word boundary; the orb pulses on change. */
@@ -77,6 +80,7 @@ export interface AssistantActions {
   setSettings: (settings: AssistantSettings) => void;
   setTheme: (theme: 'light' | 'dark') => void;
   setPrivateSession: (on: boolean) => void;
+  setFocus: (focus: FocusView) => void;
   setNotice: (notice: Notice | null) => void;
   addCards: (cards: Card[]) => void;
   replaceCard: (match: (card: Card) => boolean, replacement: Card | null) => void;
@@ -142,6 +146,7 @@ const initial: AssistantState = {
   settings: null,
   theme: 'dark',
   privateSession: false,
+  focus: { active: false },
   notice: null,
   pulse: 0,
   showCount: 0,
@@ -165,6 +170,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   setSettings: (settings) => set({ settings }),
   setTheme: (theme) => set({ theme }),
   setPrivateSession: (privateSession) => set({ privateSession }),
+  setFocus: (focus) => set({ focus }),
   setNotice: (notice) => set({ notice }),
   addCards: (cards) =>
     set((state) => {
@@ -240,6 +246,8 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       settings: state.settings,
       theme: state.theme,
       privateSession: state.privateSession,
+      // Where focus mode stands is main's to say, and a new showing of the bar does not end it.
+      focus: state.focus,
       // Whether a conversation is on is the voice loop's to say, and a new showing of the bar does not end it.
       conversation: state.conversation,
       history: state.history,

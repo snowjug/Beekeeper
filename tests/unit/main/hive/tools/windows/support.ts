@@ -76,7 +76,7 @@ export class FakePlacer implements WindowPlacerPort {
   private active = 0;
 
   add(id: string, frame: Rect, extra: Partial<Standing> = {}): void {
-    const base = { state: 'normal' as const, frame, resizable: true, ...extra };
+    const base = { state: 'normal' as const, frame, resizable: true, recoverable: true, ...extra };
     this.standings.set(id, { ...base, token: tokenOf(base) });
   }
 
@@ -149,22 +149,45 @@ export interface WindowsWorld {
   placer: FakePlacer;
   policy: WindowsPolicy;
   clock: { now: number };
-  /** What the probe lists, the window on top first. */
-  screen: { windows: ProbedWindow[] | null };
+  /** What the probe lists, the window on top first, and the windows that exist and are not shown (hidden by their program, on another desktop): minimized ones are told by the placer. */
+  screen: { windows: ProbedWindow[] | null; hidden: ProbedWindow[] };
   /** Holds the answer of the probe until it is released: a request whose look at the windows is slow. */
-  probe: { gate: Promise<void> | null };
+  probe: {
+    gate: Promise<void> | null;
+    notShownAsked: number;
+    /** The probe cannot tell which windows are not shown, for as long as this is set. */
+    notShownFails: boolean;
+    /** The probe tells of every window that is not shown, whatever program was asked for. */
+    ignoresWanted: boolean;
+    /** The question that was asked last of the windows that are not shown: which programs it wants to hear of. */
+    lastWanted: ((app: string) => boolean) | undefined;
+  };
   monitors: { list: Monitor[] };
   signal: AbortSignal;
 }
 
-/** Windows on one monitor (or the monitors that are given), each standing where the probe says. */
+/**
+ * Windows on one monitor (or the monitors that are given), each standing where the probe says. `hideMinimized`: the probe lists a window only while the placer has it on the screen, as the real one does, and
+ * tells the windows that are minimized, and those of `screen.hidden`, as the ones that exist and are not shown. `notShown: false`: a probe that cannot tell which windows are not shown.
+ */
 export function windowsWorld(
   windows: readonly ProbedWindow[],
-  options: { monitors?: Monitor[]; policy?: Partial<WindowsPolicy> } = {},
+  options: {
+    monitors?: Monitor[];
+    policy?: Partial<WindowsPolicy>;
+    hideMinimized?: boolean;
+    notShown?: boolean;
+  } = {},
 ): WindowsWorld {
   const placer = new FakePlacer();
-  const screen = { windows: [...windows] as ProbedWindow[] | null };
-  const probe = { gate: null as Promise<void> | null };
+  const screen = { windows: [...windows] as ProbedWindow[] | null, hidden: [] as ProbedWindow[] };
+  const probe = {
+    gate: null as Promise<void> | null,
+    notShownAsked: 0,
+    notShownFails: false,
+    ignoresWanted: false,
+    lastWanted: undefined as ((app: string) => boolean) | undefined,
+  };
   for (const window of windows) placer.add(window.id, window.bounds);
   const policy: WindowsPolicy = { enabled: true, readOnly: false, ...options.policy };
   const clock = { now: NOW };
@@ -173,8 +196,29 @@ export function windowsWorld(
     probe: {
       visible: async () => {
         if (probe.gate !== null) await probe.gate;
-        return screen.windows;
+        if (screen.windows === null || options.hideMinimized !== true) return screen.windows;
+        return screen.windows.filter(
+          (window) => placer.standings.get(window.id)?.state !== 'minimized',
+        );
       },
+      ...(options.hideMinimized === true && options.notShown !== false
+        ? {
+            notShown: (_signal: AbortSignal, wanted?: (app: string) => boolean) => {
+              probe.notShownAsked += 1;
+              probe.lastWanted = wanted;
+              if (probe.notShownFails) return Promise.resolve(null);
+              const minimized = (screen.windows ?? []).filter(
+                (window) => placer.standings.get(window.id)?.state === 'minimized',
+              );
+              const away = [...minimized, ...screen.hidden];
+              return Promise.resolve(
+                wanted === undefined || probe.ignoresWanted
+                  ? away
+                  : away.filter((window) => window.app !== null && wanted(window.app)),
+              );
+            },
+          }
+        : {}),
     },
     placer,
     monitors: () => monitors.list,

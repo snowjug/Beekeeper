@@ -10,6 +10,7 @@ export const STOP_OPERATIONS = {
   memory: 'memory',
   workflows: 'workflows',
   doctor: 'doctor',
+  focus: 'focus',
 } as const;
 
 /** Things that were actually cancelled (a confirmation, an answer, a task), not merely asked to stop. */

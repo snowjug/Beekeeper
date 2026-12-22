@@ -249,6 +249,21 @@ describe('programs that are named', () => {
     expect(none).toEqual({ ok: false, reason: 'no-windows' });
   });
 
+  it('names a program that is called in letters that are not Latin, and tells a name that differs by an accent from another', async () => {
+    const world = windowsWorld([listed('1', 'яндекс'), listed('2', 'rsum')]);
+    const snap = (name: string): ArrangeRequest => ({
+      operation: { kind: 'snap', where: 'left' },
+      subject: { kind: 'apps', names: [name], byProgram: true },
+    });
+    const outcome = await world.arranger.arrange(snap('Яндекс'), world.signal);
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'яндекс', result: 'moved' }] });
+    // "résumé" is not "rsum": the letters with an accent are letters, and not left out of a name.
+    expect(await world.arranger.arrange(snap('résumé'), world.signal)).toEqual({
+      ok: false,
+      reason: 'no-windows',
+    });
+  });
+
   it.each([
     ['the whole name of a program', 'chrome', 'chrome.exe', 'New tab', true],
     [
@@ -605,6 +620,7 @@ describe('what Windows says to a window', () => {
         state: 'normal',
         frame: { x: 5, y: 5, width: 300, height: 300 },
         resizable: true,
+        recoverable: true,
         token: 't',
       },
     });

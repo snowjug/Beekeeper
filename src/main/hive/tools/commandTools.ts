@@ -682,4 +682,6 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It works on "this window", which is the one that was in front when the user opened the bar, and it puts the windows back with a word of the user: neither means anything to a model. A task will arrange windows with a tool of its own that names them and asks Guardian for its own step.',
   workspace:
     'It asks the user on a card whether to start, replace or delete a workspace, and what a yes is given to is what that card showed: a model has no such card. A task will not start a workspace in one step either: it will open the apps, files and pages one by one with the tools for them, each step asked of Guardian.',
+  focus:
+    'It begins and ends a mode that the user asks for in words, with a time, and ending it is a word of the user that no model may say for them. A task will get tools of its own for focus (start, end, ask), each asked of Guardian, and a mode that a task began stays until the user ends it.',
 };

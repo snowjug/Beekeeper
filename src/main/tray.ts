@@ -1,9 +1,17 @@
 import { execFile } from 'node:child_process';
 import { basename, join } from 'node:path';
-import { Menu, nativeImage, Tray, type NativeImage } from 'electron';
+import {
+  Menu,
+  nativeImage,
+  Tray,
+  type MenuItemConstructorOptions,
+  type NativeImage,
+} from 'electron';
 import { failureForLog } from '@shared/failure';
+import type { FocusView } from '@shared/hive/tools/focus/ipc';
 import type { Logger } from '@shared/logger';
 import { namedWakePhrase } from '@shared/wake/phrase';
+import { formatClock } from './commands/timeparse';
 import { parseTaskbarTheme, TASKBAR_THEME_QUERY_ARGS } from './taskbarTheme';
 
 export type TrayState = 'idle' | 'listening' | 'armed';
@@ -18,6 +26,8 @@ export interface TrayActions {
   openSettings(): void;
   setStartWithWindows(enabled: boolean): void;
   checkForUpdates(): void;
+  /** Ends focus mode (TO-16): the menu has the item while it is on, and only where there is a way to end it. */
+  endFocus?(): void;
   quit(): void;
 }
 
@@ -31,6 +41,10 @@ export interface TrayDeps {
    * the tooltip is made, since a change of the settings rebuilds it (`refresh`). Missing: the built-in one.
    */
   wakePhrase?: () => string;
+  /** Where focus mode stands (TO-16), asked every time the menu and the tooltip are made: while it is on they say when it ends. Missing: the tray knows of no focus mode. */
+  focus?: () => FocusView;
+  /** The time, for the hour at which focus ends. Default: `Date.now`. */
+  now?: () => number;
   version: string;
   logger: Logger;
 }
@@ -118,9 +132,18 @@ export class TrayController {
         : this.state === 'armed'
           ? ` - listening for ${this.armedPhrase()}`
           : '';
-    const text = `Beekeeper ${this.deps.version} (${this.deps.assistantHotkey()})${suffix}`;
+    const until = this.focusUntil();
+    const focus = until === null ? '' : ` - focus ${until}`;
+    const text = `Beekeeper ${this.deps.version} (${this.deps.assistantHotkey()})${suffix}${focus}`;
     // The longest phrase beside a long hotkey does not fit: it is cut here, with a sign that it was, and not by Windows without one.
     return text.length <= TOOLTIP_MAX ? text : `${text.slice(0, TOOLTIP_MAX - 1)}\u2026`;
+  }
+
+  /** "until 4:20 PM" while focus mode is on (the hour is of the day, so that it stays right with no tick), or null. */
+  private focusUntil(): string | null {
+    const view = this.deps.focus?.();
+    if (view === undefined || !view.active) return null;
+    return `until ${formatClock(new Date(view.endsAt), new Date(this.deps.now?.() ?? Date.now()))}`;
   }
 
   /** What is listened for, in quotes. A phrase that cannot be one is not written: the tooltip takes no other text. */
@@ -156,12 +179,24 @@ export class TrayController {
 
   private buildMenu(): Menu {
     const { actions } = this.deps;
+    const until = this.focusUntil();
+    const focus: MenuItemConstructorOptions[] =
+      until === null
+        ? []
+        : [
+            { label: `Focus ${until}`, enabled: false },
+            ...(actions.endFocus === undefined
+              ? []
+              : [{ label: 'End focus', click: () => actions.endFocus?.() }]),
+            { type: 'separator' },
+          ];
     return Menu.buildFromTemplate([
       { label: 'Open Beekeeper', click: () => actions.toggleAssistant() },
       { label: 'Circle to Search', click: () => actions.openCircle() },
       { label: 'Capture screen', click: () => actions.captureScreen() },
       { label: 'Dictate (type with your voice)', click: () => actions.startDictation() },
       { type: 'separator' },
+      ...focus,
       { label: 'Notes', click: () => actions.openNotes() },
       { label: 'Timers', click: () => actions.openTimers() },
       { label: 'Settings', click: () => actions.openSettings() },

@@ -44,8 +44,11 @@ export function createUiBridge(deps: UiBridgeDeps): UiBridge {
     stopSpeaking() {
       deps.windows.send('assistant', 'assistant:stopSpeaking', {});
     },
-    cancelPending() {
-      const result = deps.stop.trigger('voice');
+    cancelPending(options) {
+      const result = deps.stop.trigger(
+        'voice',
+        options?.dismissal === true ? { dismissal: true } : undefined,
+      );
       // The command closes the bar with the stop: what the stop could not end is told in a notice.
       deps.getAssistant().tellOfIncompleteStop(result);
       return pendingCounts(result);
