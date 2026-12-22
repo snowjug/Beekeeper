@@ -91,20 +91,15 @@ test.describe('The Hive', () => {
       settings: { ai: { ...tasks(model.url), agentTeamEnabled: true } },
     });
     try {
-      const page = await openAssistant(launched.app);
-      const box = page.getByRole('textbox', { name: 'Ask Beekeeper' });
-      await box.fill('find out what time it is and then tell me what the bees saw');
-      await box.press('Enter');
+      const page = await ask(
+        launched.app,
+        'find out what time it is and then tell me what the bees saw',
+      );
       await expect(page.getByText('Both bees are done.').first()).toBeVisible({ timeout: 60_000 });
       const worker = model.asked.find((body) => body.includes('You are the Worker Bee'));
       expect(worker).toContain(SCOUT_SAID);
 
-      await launched.app.evaluate(() => {
-        const hooks = globalThis as unknown as {
-          __beekeeper: { ctx: { openers: { openSettings: (section?: string) => void } } };
-        };
-        hooks.__beekeeper.ctx.openers.openSettings('hive');
-      });
+      await openSettings(launched.app, 'hive');
       const settings = await pageFor(launched.app, 'settings');
       const cells = settings.getByRole('list', { name: 'Agents of this task' });
       await expect(cells.getByRole('button', { name: /Worker Bee/ })).toBeVisible({
@@ -381,17 +376,8 @@ test.describe('What Guardian keeps from a task and from a page', () => {
       settings: { guardian: { hideSecrets: true }, ai: tasks(model.url) },
     });
     try {
-      await launched.app.evaluate((_electron, text) => {
-        const hooks = globalThis as unknown as {
-          __beekeeper: { services: { notes: { add: (note: string) => void } } };
-        };
-        hooks.__beekeeper.services.notes.add(text);
-      }, `pay the plumber with ${CARD}`);
-      const page = await openAssistant(launched.app);
-      const box = page.getByRole('textbox', { name: 'Ask Beekeeper' });
-      // Not "my notes": what asks about the user's own things is answered on this PC and never given to a model.
-      await box.fill('go over the notes that were saved and then tell me how many there are');
-      await box.press('Enter');
+      await addNote(launched.app, `pay the plumber with ${CARD}`);
+      const page = await ask(launched.app, 'go over my notes and then tell me how many there are');
       await expect(page.getByText('You have one note.').first()).toBeVisible({ timeout: 60_000 });
       const read = model.asked.at(-1) ?? '';
       expect(read).toContain('pay the plumber with');
@@ -419,12 +405,7 @@ test.describe('What Guardian keeps from a task and from a page', () => {
       };
       expect(await asked()).toBe('given');
 
-      await launched.app.evaluate(() => {
-        const hooks = globalThis as unknown as {
-          __beekeeper: { ctx: { openers: { openSettings: (section?: string) => void } } };
-        };
-        hooks.__beekeeper.ctx.openers.openSettings('guardian');
-      });
+      await openSettings(launched.app, 'guardian');
       const settings = await pageFor(launched.app, 'settings');
       const allow = settings.getByRole('switch', { name: 'Allow the microphone' });
       await allow.click();
