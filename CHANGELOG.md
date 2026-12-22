@@ -849,6 +849,11 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A folder that cannot be watched is said so on the Workflows page, and tried again by itself,** less and less often, until it can be or is no longer wanted. Triggers are also armed once a file of the workflows that another program held at the start can be read.
+- **A recording whose apps cannot be found just now is not thrown away.** Reviewing it says so and keeps it, so that it can be reviewed again; a program that was left out for that is named in the window that asks about saving.
+- **A change of the time zone is worked out before anything that waited is offered,** so that a time of the old zone is not offered early or late.
+- **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
+- **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.
 - **A program you set to Never touch is left alone by what a task had already begun.** A task's focus mode went on minimizing a program, and a task's arrangement went on to it, when you set it to Never touch after you had allowed
   the task. Both now look at your rules for apps again at every window, right before changing it, and the card says which program it left alone. Your own commands are not held to these rules, as before. Never run on Windows.
 - **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
