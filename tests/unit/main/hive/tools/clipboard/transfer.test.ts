@@ -34,6 +34,8 @@ function pc(items: string[] = []) {
     classes: new Map<string, string | null>(),
     elevated: false,
     activates: true,
+    /** Whether the native module of the clipboard is loaded: until it is, the lazy probe tells nothing. */
+    loaded: true,
     sequence: 7,
     clipboard: 'Hello from Beekeeper',
     owner: { pid: 100, app: 'winword.exe' } as AppRef | null,
@@ -60,9 +62,13 @@ function pc(items: string[] = []) {
   };
   const transfer = createClipboardTransfer({
     probe: {
-      sequence: () => world.sequence,
+      sequence: () => (world.loaded ? world.sequence : null),
       owner: () => world.owner,
       excluded: () => false,
+      ready: () =>
+        Promise.resolve().then(() => {
+          world.loaded = true;
+        }),
     },
     text: {
       read: () => Promise.resolve(world.clipboard),
@@ -357,6 +363,16 @@ describe('pasting what is selected in one app into another (TO-18)', () => {
       [undefined, 'begin', 'notepad', undefined],
       [undefined, 'end', 'notepad', true],
     ]);
+  });
+
+  it('loads the module of the clipboard before it counts, so that the first selection after a start is copied (c-cor 173828 F1)', async () => {
+    const { world, transfer } = pc();
+    world.loaded = false;
+    world.windows = [WORD, NOTEPAD];
+    expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+      ok: true,
+      prepared: { original: 'the selected words' },
+    });
   });
 
   it('copies from the app that is named, and pastes into another window than that one', async () => {
