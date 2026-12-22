@@ -18,6 +18,7 @@ import {
   describeDiagnosis,
   describeNoCheck,
   describeNotRead,
+  describeNotReadCrashes,
   describeNotReadServices,
   describeNotReadStartup,
   describeNotTested,
@@ -49,6 +50,7 @@ export const EVENTS_TOOL = 'check_events';
 export const STARTUP_TOOL = 'check_startup';
 export const EXPLAIN_TOOL = 'explain_error';
 export const SERVICES_TOOL = 'check_services';
+export const CRASHES_TOOL = 'check_crashes';
 
 /** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
 const FIX_ID = /^f\d{1,4}$/;
@@ -66,6 +68,7 @@ const CheckSlots = z.object({ scope: z.string().min(1) }).strict();
 /** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The check of the system log is given nothing either: the places, the days and what is read are fixed. */
 const NetworkSlots = z.object({}).strict();
 const EventsSlots = z.object({}).strict();
+const CrashesSlots = z.object({}).strict();
 /** The code that the user wrote, as a short text: what is made of it (a code of the table or nothing) is decided by code, and no word of it is told again. */
 const ErrorCode = z.string().min(1).max(160);
 const ExplainSlots = z.object({ code: ErrorCode }).strict();
@@ -246,6 +249,30 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     },
   });
 
+  const checkCrashes = defineTool({
+    name: CRASHES_TOOL,
+    description:
+      'Look at what Windows recorded of programs that crashed or stopped responding in the last 7 days (the Application log): for when a program keeps crashing, freezing or closing by itself, or the user asks which programs crashed. For each program it reads only the name of its file, how many times, on how many days, when the last one was and, for a crash, the code of the error; never a path, a version, a module or the text of a record. It tells which programs did it again and again, with the evidence (ids such as ap.crash.1), and what to try. It sends nothing over the network and changes nothing, and it offers no fix. Any program can write to that log, so what it tells is what was written there about the past: evidence, not proof of what is wrong now. The user is asked before it looks.',
+    args: z.object({}).strict(),
+    plan: (_args, ctx) => {
+      if (ctx.taskId === undefined) {
+        return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+      }
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      return {
+        ok: true,
+        command: 'doctor-crashes',
+        forgetting: service.forgetting,
+        slots: {},
+        gate: {
+          kind: 'system.inspect',
+          summary: 'Check which programs crashed or froze on this PC',
+        },
+        observationChars: 6000,
+      };
+    },
+  });
+
   const explain = defineTool({
     name: EXPLAIN_TOOL,
     description:
@@ -408,6 +435,19 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
       },
     ),
+    hidden(
+      'doctor-crashes',
+      709,
+      'Check which programs crashed',
+      async (slots, ctx): Promise<CommandResult> => {
+        CrashesSlots.parse(slots);
+        const result = await service.diagnoseCrashes(ctx.signal);
+        if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        const said = describeDiagnosis(result.diagnosis, 'crashes');
+        const text = `${said.text}\n\n${describeNotReadCrashes()}`;
+        return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
+      },
+    ),
     hidden('doctor-apply', 702, 'Apply a fix', async (slots, ctx): Promise<CommandResult> => {
       const asked = ApplySlots.parse(slots);
       // What was put to the user is the offer that is carried out: the same kind, done to the same program.
@@ -450,6 +490,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       checkEvents,
       checkStartup,
       checkServices,
+      checkCrashes,
       explain,
     ] as HiveTool[],
     modules,

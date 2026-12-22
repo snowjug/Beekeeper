@@ -13,6 +13,7 @@ import type { Logger } from '@shared/logger';
 import { namedWakePhrase } from '@shared/wake/phrase';
 import { formatClock } from './commands/timeparse';
 import { parseTaskbarTheme, TASKBAR_THEME_QUERY_ARGS } from './taskbarTheme';
+import { withDot } from './trayDot';
 
 export type TrayState = 'idle' | 'listening' | 'armed';
 
@@ -28,6 +29,8 @@ export interface TrayActions {
   checkForUpdates(): void;
   /** Ends focus mode (TO-16): the menu has the item while it is on, and only where there is a way to end it. */
   endFocus?(): void;
+  /** Stops the task that works the screen (GU-02): the menu has the item while one does, and only where there is a way to stop it. */
+  stopScreen?(): void;
   quit(): void;
 }
 
@@ -73,6 +76,7 @@ export function readTaskbarTheme(): Promise<'light' | 'dark'> {
 export class TrayController {
   private tray: Tray | null = null;
   private state: TrayState = 'idle';
+  private screen = false;
   private theme: 'light' | 'dark' = 'dark';
   private frame = 0;
   private timer: NodeJS.Timeout | null = null;
@@ -92,6 +96,13 @@ export class TrayController {
     this.state = state;
     this.stopAnimation();
     if (state === 'listening') this.startAnimation();
+    this.refresh();
+  }
+
+  /** A task works the screen, or no longer does (GU-02): the icon carries a dot, and the hover text and the menu say so. It goes with whatever the icon shows of the microphone. */
+  setScreenInUse(inUse: boolean): void {
+    if (inUse === this.screen) return;
+    this.screen = inUse;
     this.refresh();
   }
 
@@ -134,7 +145,8 @@ export class TrayController {
           : '';
     const until = this.focusUntil();
     const focus = until === null ? '' : ` - focus ${until}`;
-    const text = `Beekeeper ${this.deps.version} (${this.deps.assistantHotkey()})${suffix}${focus}`;
+    const screen = this.screen ? ' - using your screen' : '';
+    const text = `Beekeeper ${this.deps.version} (${this.deps.assistantHotkey()})${suffix}${screen}${focus}`;
     // The longest phrase beside a long hotkey does not fit: it is cut here, with a sign that it was, and not by Windows without one.
     return text.length <= TOOLTIP_MAX ? text : `${text.slice(0, TOOLTIP_MAX - 1)}\u2026`;
   }
@@ -168,12 +180,32 @@ export class TrayController {
   private icon(): NativeImage {
     const name = this.state === 'listening' ? `listening-${this.frame}` : this.state;
     const file = join(this.deps.assetsDir, 'tray', `tray-${name}-${this.theme}.ico`);
+    const plain = this.load(file);
+    return this.screen ? this.marked(file, plain) : plain;
+  }
+
+  private load(file: string): NativeImage {
     const cached = this.cache.get(file);
     if (cached) return cached;
     const image = nativeImage.createFromPath(file);
     // The name of the icon only: the folder of a per-user installation holds the Windows user name.
     if (image.isEmpty()) this.deps.logger.warn(`Tray icon missing: ${basename(file)}`);
     this.cache.set(file, image);
+    return image;
+  }
+
+  /** The icon with the dot of a task that works the screen; a missing icon stays as it is. */
+  private marked(file: string, plain: NativeImage): NativeImage {
+    const key = `${file}+screen`;
+    const cached = this.cache.get(key);
+    if (cached) return cached;
+    if (plain.isEmpty()) return plain;
+    const { width, height } = plain.getSize();
+    const image = nativeImage.createFromBitmap(withDot(plain.toBitmap(), width, height), {
+      width,
+      height,
+    });
+    this.cache.set(key, image);
     return image;
   }
 
@@ -190,7 +222,18 @@ export class TrayController {
               : [{ label: 'End focus', click: () => actions.endFocus?.() }]),
             { type: 'separator' },
           ];
+    const screen: MenuItemConstructorOptions[] =
+      this.screen && actions.stopScreen !== undefined
+        ? [
+            {
+              label: 'Stop the task that is using your screen',
+              click: () => actions.stopScreen?.(),
+            },
+            { type: 'separator' },
+          ]
+        : [];
     return Menu.buildFromTemplate([
+      ...screen,
       { label: 'Open Beekeeper', click: () => actions.toggleAssistant() },
       { label: 'Circle to Search', click: () => actions.openCircle() },
       { label: 'Capture screen', click: () => actions.captureScreen() },

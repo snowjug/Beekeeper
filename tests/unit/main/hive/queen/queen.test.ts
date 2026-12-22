@@ -418,6 +418,8 @@ describe('the Queen and the screen', () => {
       pollMs?: number;
       /** Whether a model could answer, as `setup` takes it. */
       available?: boolean | ((runOptions?: RunOptions) => boolean);
+      /** What paints over a picture, when the user hides passwords and card numbers from tasks. */
+      cover?: NonNullable<QueenDeps['drive']>['cover'];
     } = {},
   ) {
     const acts: DesktopAction[] = [];
@@ -495,6 +497,7 @@ describe('the Queen and the screen', () => {
         },
         // The screen needs no real moment to show what a step did, here.
         sleep: () => Promise.resolve(),
+        ...(options.cover === undefined ? {} : { cover: options.cover }),
         ...(options.stopAll === undefined ? {} : { stopAll: options.stopAll }),
         ...(options.pollMs === undefined ? {} : { pollMs: options.pollMs }),
         ...(options.idleMs === undefined ? {} : { idleMs: options.idleMs }),
@@ -775,6 +778,33 @@ describe('the Queen and the screen', () => {
       'Click the Save button',
       'Checked the result',
     ]);
+  });
+
+  it('paints over what the pictures show of a card number while the user hides such things from tasks, and not otherwise', async () => {
+    const card = ['4111', '1111', '1111', '1111'].map((part, at) => wordAt(part, 10 + at * 70, 10));
+    for (const hideSecrets of [true, false]) {
+      const cover = vi.fn(() => Promise.resolve('covered'));
+      const { queen, requests } = withScreen({
+        guardian: { hideSecrets },
+        reading: readingOf(...card),
+        cover,
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          [text('Done.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+
+      const sent = (requests[2]?.messages ?? []).flatMap((message) =>
+        typeof message.content === 'string'
+          ? []
+          : message.content.flatMap((part) => (part.type === 'image' ? [part.data] : [])),
+      );
+      expect(sent, String(hideSecrets)).toEqual([hideSecrets ? 'covered' : 'one']);
+      expect(cover).toHaveBeenCalledTimes(hideSecrets ? 1 : 0);
+    }
   });
 
   it('looks at the monitor the model chose, and the check before the step and the looks after it stay on that monitor', async () => {

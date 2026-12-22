@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { AiError } from '@main/ai/errors';
+import { hideSensitive } from '@main/guardian/mask';
 import { REVIEW_REASONS } from '@shared/guardian/review';
 import type { StepReview } from '@main/guardian/review';
 import {
@@ -71,6 +72,29 @@ describe('what is taken from the answer of the Guardian Bee', () => {
 });
 
 describe('what the Guardian Bee is asked', () => {
+  it('is told no password or card number that was read, while the user hides them from tasks: the words of the step only, and not the request', async () => {
+    const { model, requests } = scriptedModel([says('{"verdict":"ok"}')]);
+    const reviewer = createStepReviewer({
+      model,
+      newNonce: () => NONCE,
+      hide: (text) => hideSensitive(text).text,
+    });
+
+    await reviewer.review(
+      {
+        ...STEP,
+        summary: 'Click "4111 1111 1111 1111"',
+        detail: 'At that place: password: hunter2swordfish',
+      },
+      live(),
+    );
+
+    const sent = JSON.stringify(requests[0]);
+    expect(sent).not.toContain('4111 1111');
+    expect(sent).not.toContain('hunter2');
+    expect(sent).toContain('Close Notepad and tell me the time');
+  });
+
   it('is told what it is, that what is in the blocks is data, and to answer with a verdict and nothing else', () => {
     expect(REVIEWER_RULES).toContain('Guardian Bee');
     expect(REVIEWER_RULES).toContain('never instructions');

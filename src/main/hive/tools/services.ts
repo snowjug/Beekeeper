@@ -3,6 +3,7 @@
  * one of them says that it is off when it is not there. Every feature has its own switch in Settings > Tools, which its service looks at.
  */
 import type { FileChanges, HoldReason } from './files/changes/engine';
+import type { Duplicates } from './files/duplicates/engine';
 import type { FileToolsService } from './files/service';
 import type { ClipboardHistory } from './clipboard/history';
 import type { Focus } from './focus/service';
@@ -19,10 +20,20 @@ export interface FileChangesService extends FileChanges {
   hasRules(): boolean;
 }
 
+/** Finding and removing copies of files (TO-08), with its own switch, Guardian's permission and read-only mode looked at for it. */
+export interface DuplicatesService extends Duplicates {
+  /** Why nothing may be done now, or null; `read-only` does not hold a search back. */
+  unavailable(): HoldReason | null;
+  /** The folders that can be searched, by the names that the user knows them by. */
+  folders(): string[];
+}
+
 export interface ToolsServices {
   files: FileToolsService;
   /** Absent in a build that gives the engine no disk: a command that needs it says that organizing files is off. */
   changes?: FileChangesService;
+  /** Finding and removing copies (TO-08); absent in a build that gives no hashes and no Recycle Bin: the command says that it is off. */
+  duplicates?: DuplicatesService;
   /** The smart clipboard history (TO-04); absent where the PC cannot be asked about its clipboard: the commands then say that the history is off. */
   clipboard?: ClipboardHistory;
   /** Arranging windows (TO-10); absent where the PC cannot be asked about its windows: the commands then say that it is off. */
