@@ -3,7 +3,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { Card, ConversationTurn, TextCard } from '@shared/cards';
 import { DEFAULT_SETTINGS } from '@shared/settings';
@@ -44,7 +44,7 @@ const MODEL: ProviderInfo = {
   price: null,
 };
 
-function world(options: { local?: boolean } = {}) {
+function world(options: { local?: boolean; duringPrepare?: () => void } = {}) {
   const model = options.local === false ? { ...MODEL, label: 'Azure', local: false } : MODEL;
   const ran: PreparedWriting[] = [];
   const written: Written = {
@@ -57,8 +57,9 @@ function world(options: { local?: boolean } = {}) {
   };
   const writing: ClipboardWriting = {
     unavailable: () => null,
-    prepare: (task, source) =>
-      Promise.resolve({
+    prepare: (task, source) => {
+      options.duringPrepare?.();
+      return Promise.resolve({
         ok: true,
         prepared: {
           task,
@@ -69,7 +70,8 @@ function world(options: { local?: boolean } = {}) {
           private: false,
           session: 0,
         },
-      }),
+      });
+    },
     run: (prepared) => {
       ran.push(prepared);
       return Promise.resolve(written);
@@ -88,10 +90,13 @@ function world(options: { local?: boolean } = {}) {
       writing,
     },
   });
-  const run = (text: string) => {
+  const run = (text: string, signal?: AbortSignal) => {
     const match = matchOf(clipboardWritingCommand, text, parseContext());
     if (match === null) throw new Error(`not understood: ${text}`);
-    return clipboardWritingCommand.run(match.slots, runContext({ services }));
+    return clipboardWritingCommand.run(
+      match.slots,
+      runContext({ services, ...(signal === undefined ? {} : { signal }) }),
+    );
   };
   const asked = (): ConfirmRequest[] =>
     (services.confirm.request as unknown as { mock: { calls: ConfirmRequest[][] } }).mock.calls.map(
@@ -114,8 +119,8 @@ function assistantOver(services: CommandServices): AssistantService {
   });
 }
 
-/** A rewrite by a model in the cloud that has been asked for and waits for the yes, with the confirmations wired to the assistant as `app.ts` wires them. */
-async function cloudAsked() {
+/** A rewrite by a model in the cloud, with the confirmations wired to the assistant as `app.ts` wires them: `ask` asks for it and gives the yes of its card. */
+function cloudAssistant() {
   const w = world({ local: false });
   let assistant: AssistantService | null = null;
   const confirmations = createConfirmationService({
@@ -128,9 +133,32 @@ async function cloudAsked() {
   const made = assistantOver({ ...w.services, confirm: confirmations });
   assistant = made;
   w.services.ui.getLastAnswerText.mockImplementation(() => made.getLastAnswerText());
-  const [card] = (await made.submit('proofread my clipboard', 'text')).cards;
-  if (card?.kind !== 'confirm') throw new Error('not asked');
-  return { w, assistant: made, yes: () => confirmations.confirm(card.confirmId) };
+  const ask = async () => {
+    const [card] = (await made.submit('proofread my clipboard', 'text')).cards;
+    if (card?.kind !== 'confirm') throw new Error('not asked');
+    return () => confirmations.confirm(card.confirmId);
+  };
+  return { w, assistant: made, ask };
+}
+
+/** A rewrite by a model in the cloud that has been asked for and waits for the yes. */
+async function cloudAsked() {
+  const { ask, ...made } = cloudAssistant();
+  return { ...made, yes: await ask() };
+}
+
+/** Makes "open notepad" a request that stays under way: its look for the app waits until it is let go. */
+function slowRequest(w: ReturnType<typeof world>) {
+  let release = (): void => undefined;
+  const entered = new Promise<void>((began) => {
+    vi.spyOn(w.services.system, 'findApps').mockImplementation(() => {
+      began();
+      return new Promise((found) => {
+        release = () => found([]);
+      });
+    });
+  });
+  return { entered, release: () => release() };
 }
 
 const textCard = (card: Card | undefined): TextCard => {
@@ -193,16 +221,20 @@ describe('the words that the checklist of TO-05 says to type', () => {
   const doc = readFileSync(join(process.cwd(), 'docs', 'WINDOWS-VERIFICATION.md'), 'utf8');
   const start = doc.indexOf('### TO-05:');
   const section = doc.slice(start, doc.indexOf('\n### ', start + 5));
-  const spans = [...section.matchAll(/`([^`\n]+)`/g)]
-    .map((match) => match[1] ?? '')
-    .filter((span) => /^(?:summari[sz]e|make|translate|fix)\b/.test(span));
 
-  it('are all this command, a bare item number after the list', () => {
-    expect(spans.length).toBeGreaterThan(5);
-    for (const span of spans) {
-      const bareItem = /\bitem\b/.test(span) && !span.includes('clipboard');
-      expect(idFor(span, bareItem ? LIST : []), span).toBe('clipboard-writing');
+  // Said one after another, as the checklist says them: a bare item number counts only right after the list was shown (c-docs 174500 F4).
+  it('are all this command, said in the order of the checklist', () => {
+    const turns: ConversationTurn[] = [];
+    let asked = 0;
+    for (const [, span = ''] of section.matchAll(/`([^`\n]+)`/g)) {
+      const id = idFor(span, turns);
+      if (/^(?:summari[sz]e|make|translate|fix)\b/.test(span)) {
+        expect(id, span).toBe('clipboard-writing');
+        asked += 1;
+      }
+      if (id !== null) turns.push(turn(id, span));
     }
+    expect(asked).toBeGreaterThan(5);
   });
 });
 
@@ -228,6 +260,40 @@ describe('"copy that" after a model in the cloud answered (c-wire 165355 F1)', (
     await yes();
     await assistant.submit('copy that', 'voice');
     expect(w.services.ui.copyToClipboard).toHaveBeenCalledWith('बैठक **शुक्रवार** को है।\nधन्यवाद');
+  });
+
+  it('keeps no word of the answer in the history when it is copied (c-sec 183544 F1)', async () => {
+    const { w, assistant, ask } = cloudAssistant();
+    const saved = vi.spyOn(w.services.history, 'add');
+    const yes = await ask();
+    await yes();
+    await assistant.submit('copy that', 'voice');
+    expect(saved.mock.calls.map(([entry]) => entry.summary).join(' | ')).not.toMatch(
+      /बैठक|धन्यवाद/u,
+    );
+  });
+
+  it('takes no answer once another request has begun, also one that is not over yet (c-adv 184342 F2)', async () => {
+    const { w, assistant, yes } = await cloudAsked();
+    const slow = slowRequest(w);
+    const newer = assistant.submit('open notepad', 'text');
+    await slow.entered;
+    await yes();
+    slow.release();
+    await newer;
+    expect(assistant.getLastAnswerText()).toBeNull();
+  });
+
+  it('keeps to the newest request when an older one that it replaced returns after it (c-adv 184342 F2)', async () => {
+    const { w, assistant, ask } = cloudAssistant();
+    const slow = slowRequest(w);
+    const older = assistant.submit('open notepad', 'text');
+    await slow.entered;
+    const yes = await ask();
+    slow.release();
+    await older;
+    await yes();
+    expect(assistant.getLastAnswerText()).toContain('बैठक');
   });
 
   it('does not take an answer of a request after which another was said, or that was deleted or forgotten since', async () => {
@@ -263,6 +329,14 @@ describe('what the command answers', () => {
     expect(card.sensitive).toBeUndefined();
     expect(card.footnote).toBe('By Ollama llama3, on this PC. Your clipboard is unchanged.');
     expect(result.speech).toBe('Here is the translation.');
+    expect(w.asked()).toEqual([]);
+  });
+
+  // A question that is asked after the stop is never shown, and keeps the words until it expires.
+  it('asks nothing of a request that was stopped while the copy was read (c-adv 184342 F3)', async () => {
+    const stop = new AbortController();
+    const w = world({ local: false, duringPrepare: () => stop.abort() });
+    await w.run('proofread my clipboard', stop.signal);
     expect(w.asked()).toEqual([]);
   });
 

@@ -367,6 +367,31 @@ describe('Let tasks read a project folder', () => {
     ).toBeInTheDocument();
     h.stop();
   });
+
+  // c-ui 190153 F2: a command that was too long to keep emptied the saved one, which switched the tests off with a tick beside it.
+  it('refuses a test command that is too long to keep, and keeps the saved one', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(
+      withAi({
+        llmProviders: [OLLAMA],
+        agentEnabled: true,
+        agentDeveloper: true,
+        developerFolder: 'C:\\Users\\Ana\\code\\shop',
+        developerTestCommand: 'npm test',
+      }),
+    );
+    const field = within(card()).getByRole('textbox', { name: 'Test command of the project' });
+
+    await user.clear(field);
+    await user.click(field);
+    await user.paste(`npm test -- ${'x'.repeat(200)}`);
+    await user.keyboard('{Enter}');
+
+    expect(within(card()).getByRole('alert')).toHaveTextContent('At most 200 characters.');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    h.stop();
+  });
 });
 
 describe('The Guardian Bee', () => {

@@ -8,6 +8,8 @@ import { folderProblem } from './developer/paths';
 export const AGENT_STEPS = { min: 4, max: 40, fallback: 24 } as const;
 /** The fewest and most minutes of work one task may take; a pause and waiting for an answer do not count. */
 export const AGENT_MINUTES = { min: 1, max: 30, fallback: 10 } as const;
+/** The longest test command of a project folder that can be kept (AG-07c). */
+export const TEST_COMMAND_CHARS = 200;
 
 /**
  * How the Queen thinks about a task (AI-05): with the careful models first (what she always did, and the default), with the quick ones first, or automatically: quick for a short
@@ -83,7 +85,7 @@ export const aiAgentShape = {
    */
   developerTestCommand: z
     .string()
-    .max(200)
+    .max(TEST_COMMAND_CHARS)
     .regex(/^[^\r\n\0]*$/)
     .catch('')
     .default(''),

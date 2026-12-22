@@ -399,6 +399,53 @@ describe('what a list of the folder holds', () => {
     expect(result).toEqual({ ok: false, reason: 'unreadable' });
   });
 
+  // c-cor 123647 F1, c-sec 122528 F1: where a link leads is written in several ways, and a `..` after a link in it leads elsewhere than the text says.
+  it.each([
+    ['with the prefix of Win32', `\\\\?\\${ROOT}\\keys`, 'protected'],
+    ['with the prefix of NT and the other slashes', '/??/C:/Users/Ana/code/app/keys', 'protected'],
+    ['with a `..` after a link', '\\??\\C:\\Users\\Ana\\moved\\..\\keys', 'protected'],
+    ['as a volume by its identifier', '\\??\\Volume{6f2c}\\keys', 'unreadable'],
+  ])('is held to where a protected link leads, written %s', async (_how, target, reason) => {
+    const disk = project();
+    disk.mkdir(`${ROOT}\\deep\\er`);
+    disk.link('C:\\Users\\Ana\\moved', `${ROOT}\\deep\\er`);
+    disk.link('C:\\Users\\Ana\\.ssh', target);
+    expect(await reader(disk).check(ROOT, signal)).toEqual({ ok: false, reason });
+  });
+
+  // c-adv 132639 F2, c-sec 122528 F1: a substituted drive is no link, so only resolving tells which folder a place on it stands for.
+  it.each([
+    ['a protected place', { protectedRoots: () => ['X:\\Roaming\\gh'] }, 'protected'],
+    ['the profile', { profile: () => 'X:\\Ana' }, 'too-broad'],
+  ])(
+    'is refused when it is the real folder of %s on a substituted drive',
+    async (_what, extra, reason) => {
+      const disk = project();
+      disk.mkdir('X:\\Roaming\\gh');
+      disk.mkdir('X:\\Ana');
+      const realpath = disk.realpath.bind(disk);
+      disk.realpath = (path) =>
+        path.startsWith('X:\\')
+          ? Promise.resolve(path === 'X:\\Ana' ? ROOT : `${ROOT}\\keys`)
+          : realpath(path);
+      expect(await reader(disk, extra).check(ROOT, signal)).toEqual({ ok: false, reason });
+    },
+  );
+
+  // c-adv 132639 F4: a stop ends the look at where the protected places lead.
+  it('asks nothing more about where a protected place leads once the task is stopped', async () => {
+    const disk = project();
+    const stop = new AbortController();
+    disk.before = (op) => {
+      if (op === 'readlink') stop.abort();
+    };
+    const result = await reader(disk, {
+      protectedRoots: () => ['C:\\Users\\Ana\\AppData\\Roaming\\gh'],
+    }).list(ROOT, [], 1, stop.signal);
+    expect(result).toEqual({ ok: false, reason: 'stopped' });
+    expect(disk.calls.filter((call) => call.startsWith('readlink'))).toHaveLength(1);
+  });
+
   it.each([
     ['kept out of sight', { hidden: true }, 'hidden'],
     ['not on this PC', { placeholder: true }, 'not-here'],
@@ -645,6 +692,18 @@ describe('what is read of a file', () => {
       return { ...file, facts: async () => ({ ...(await file.facts()), id: '' }) };
     };
     expect(await read(disk, ['src', 'main.ts'])).toEqual({ ok: false, reason: 'unreadable' });
+  });
+
+  // c-adv 132639 F3: an index is unique on one volume only, and a junction that is changed as a file is opened could lead to the same index on another.
+  it('is not read from a file on another volume, though it has the same index', async () => {
+    const disk = project();
+    const open = disk.open.bind(disk);
+    disk.open = async (path) => {
+      const file = await open(path);
+      return { ...file, facts: async () => ({ ...(await file.facts()), volume: 'Z' }) };
+    };
+    expect(await read(disk, ['src', 'main.ts'])).toEqual({ ok: false, reason: 'changed' });
+    expect(disk.calls.filter((call) => call.startsWith('read '))).toEqual([]);
   });
 
   it('is not read past the bound when it grows as it is read', async () => {

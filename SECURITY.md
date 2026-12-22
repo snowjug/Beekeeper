@@ -214,9 +214,10 @@ architecture is built around "renderers cannot do anything the main process has 
 - **The kept conversation (LV-14, off by default) holds no words, is made anew from memory, and is brought back only when it says what came last.** With Settings > Privacy > Keep the last conversation after a
   restart, `userData\context` is a sealed document (the memory's cipher and writes) of history ids, times, command ids and, for the weather, the question, place and day. It is written whole from the turns in memory
   after every change of them, and erased (the key first, so that what stays cannot be opened; an empty document if it cannot be removed) by a private session, a clear, either switch, a write that fails and a
-  newest turn that may not be kept. Before each erase a file of its own beside the folder (`context.erase`) is given a new random token, which every document written after it carries. While that mark is there and the
-  document does not carry its token (neither way worked: another program holds the files), nothing is brought back and it is erased again, at the end of the program and at the next start; so is it when the mark cannot
-  be read. A mark that could not be taken away after the erase does not hold back a later document, which carries its token.
+  newest turn that may not be kept. Before each erase a new empty file is made beside the folder (`context.erase.<random>`), and every document written after names the marks that are there. While a mark that the
+  document does not name is there (neither way worked: another program holds the files), nothing is brought back and it is erased again, at the end of the program and at the next start; so is it when the folder cannot
+  be listed or a mark names nothing. A mark that could not be taken away after the erase does not hold back a later document, which names it, and a program that holds an older mark does not stop a new one being made.
+  (Best effort only when no new mark can be made and both ways of erasing fail.)
   At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
   come from the row, and a row that looks like it holds a secret gives no words. With the switch on those words go to the model of the next question or task, also a cloud one, as they did before the restart; the
   switch says so. A program that edits `history.json` can change the words of a kept row, which reach a model's context, as editing the standing instructions in `settings.json` already can. (`src/main/hive/extras/context`.)
@@ -825,11 +826,11 @@ architecture is built around "renderers cannot do anything the main process has 
   `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is changed unless the second switch below is on, and nothing is run unless you gave a test command (below). A project that was cloned or downloaded can
   hold any name, any link and any text, so both are held to rules. The folder is named by the folder window of the main process, never by a page (a page can only take it away): a folder of this PC (not a share, not a
   drive that is not known to be local), never a drive, the profile or a folder above it, one that holds, is or lies in a place that agents are kept out of (`protectedPaths`), or one in a folder of keys or of a version control, and
-  reached through no link and leading where it says (a junction put on the way after it was looked at, and a drive that stands for another folder, are refused; a protected place that is itself a link is also held to
-  where it leads). A step is bound to the folder that was chosen when it was planned, and ends with nothing read when the switch is turned off, the folder is changed or looking at files is switched off in Guardian,
+  reached through no link and leading where it says (a junction put on the way after it was looked at, and a drive that stands for another folder, are refused; a protected place is also held to
+  where the links on the way to it lead and, on a substituted drive, to the folder that it stands for, and while that cannot be told, no folder is taken). A step is bound to the folder that was chosen when it was planned, and ends with nothing read when the switch is turned off, the folder is changed or looking at files is switched off in Guardian,
   also while it reads. Every name on the way is
   looked at without following it: a symbolic link or a junction is refused where it stands, as are files that have a second name (a hard link), that Windows hides or keeps only in the cloud, and names that Windows would
-  read as something else (devices, streams, short names, a dot or a blank at the end). A file is opened and then checked again (the same file, under a name that is still inside the folder), and read through what was
+  read as something else (devices, streams, short names, a dot or a blank at the end). A file is opened and then checked again (the same file on the same drive, under a name that is still inside the folder), and read through what was
   opened. Files that hold secrets by their name, and folders of installed, built and version-control files and of keys, are never listed, searched or read, also when a search is aimed at one. A search reads at most 1,500 files and 4 MB in 5 seconds, a
   read at most 400 lines of a file of 512 KB or less, a stop ends either, and a disk that does not answer is not waited for past the time. What is not seen (zero-width and direction characters) is taken out of a file
   before it is searched or read, and with **Hide passwords and card numbers from tasks** on, the whole file is then masked before it is cut into lines or searched. **The text of a file is
@@ -935,8 +936,7 @@ architecture is built around "renderers cannot do anything the main process has 
   not passed to another bee after it. What this does not reach: what the model of a cloud provider was already sent is with that provider, and the answer and the cards of the task stay with the finished task as above.
 - **The check of the network says words and numbers, and sends nothing.** `resources/scripts/doctor-network.ps1` reads what Windows already knows (the network interfaces of
   .NET, the answer of the network list manager that Windows keeps for its own icon, and the proxy values of the user in the registry) and, told `-Probe 0` (what it is told, unless the
-  user switched the internet checks on), sends no packet and no request. It takes no argument from a model but that one (a number that is 0 or 1; anything else is refused; the app also
-  hands it the folder where its compiled helper is kept), and what it prints is a
+  user switched the internet checks on), sends no packet and no request. It takes no argument but that one (a number that is 0 or 1; anything else is refused), and what it prints is a
   word of a closed list for each thing (the kind of adapter, whether it has an address that a network gave, a way out, whose name servers it uses, what Windows says that it reaches, the
   kind of proxy) and a speed: the name of an adapter, the name of a network, an address, the name of a server and the text of a proxy setting are read to be told apart and are never
   printed, and the schema that holds the reply has no field that could carry them (a field that is not named makes the reply no reading). It is the same step kind (`system.inspect`) and

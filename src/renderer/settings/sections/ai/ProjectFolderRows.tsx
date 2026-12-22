@@ -1,10 +1,17 @@
 import { useState } from 'react';
 import { Button } from '@renderer/components/Button';
 import { SettingRow, ToggleRow } from '@renderer/components/forms';
+import { TEST_COMMAND_CHARS } from '@shared/hive/settings';
 import { useController, useView } from '../../context';
 import { TextField } from '../../ui/fields';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { useRestrictiveSetting } from './restrictive';
+
+/** A command that is too long is not kept: the settings would take it for none, which switches the tests off. */
+const tooLong = (command: string): string | null =>
+  command.length > TEST_COMMAND_CHARS
+    ? `At most ${TEST_COMMAND_CHARS} characters. Put a longer command in a script of the project.`
+    : null;
 
 /**
  * The project folder that a task may read (AG-07): the switch, and the folder, which this page cannot name: it asks the main process to show the folder dialog of Windows, or takes the folder away. The
@@ -118,6 +125,7 @@ export function ProjectFolderRows() {
             placeholder="npm test"
             value={ai.developerTestCommand}
             onCommit={testing.change}
+            validate={tooLong}
             debounceMs={0}
             mono
           />

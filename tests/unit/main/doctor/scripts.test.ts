@@ -124,9 +124,9 @@ describe('the scripts of the doctor, as text', () => {
     expect(paramsOf('doctor-close.ps1')).toEqual(['CacheDir', 'Mode', 'Targets', 'WaitMs']);
     // What the network helper reads is its own business: it is handed nothing to look at, so that no word of a model or of a task can name what it reads. It is told one thing, whether to
     // make the internet checks, and that is a number that is 0 or 1.
-    expect(paramsOf('doctor-network.ps1')).toEqual(['CacheDir', 'Probe']);
+    expect(paramsOf('doctor-network.ps1')).toEqual(['Probe']);
     expect(readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8')).toMatch(
-      /^param\(\r?\n {2}\[ValidateRange\(0, 1\)\]\[int\]\$Probe = 0,\r?\n {2}\[string\]\$CacheDir = ''\r?\n\)/m,
+      /^param\(\r?\n {2}\[ValidateRange\(0, 1\)\]\[int\]\$Probe = 0\r?\n\)/m,
     );
     // The helper of the system log is told how far back to read and how many records to take of each id of each provider, and nothing that names a log, a provider or an id: the table is its own.
     expect(paramsOf('doctor-events.ps1')).toEqual(['Days', 'MaxPerId']);

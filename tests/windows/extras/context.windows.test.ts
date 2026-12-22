@@ -1,11 +1,11 @@
 /**
  * The kept conversation (LV-14) on the real file system of Windows, where another program can hold its files: a write that is
- * refused and an erase that goes only half way, and an erase mark that can be written but not removed. The key is sealed by a
- * cipher that only scrambles (the real one is `safeStorage`, DPAPI). Switched on by `npm run verify:windows`.
+ * refused and an erase that goes only half way, and a mark of an erase that can be written but not removed. The key is sealed
+ * by a cipher that only scrambles (the real one is `safeStorage`, DPAPI). Switched on by `npm run verify:windows`.
  */
 import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createContextKeeper } from '@main/hive/extras/context/compose';
 import type { SecretCipher } from '@main/services/secureKeys';
@@ -105,18 +105,22 @@ describe.skipIf(!enabled)('the kept conversation, on the real file system of Win
     expect(await restored('c', 'b', 'a')).toEqual(['a', 'b', 'c']);
   });
 
-  it('[LV-14] brings back what was kept after an erase whose mark another program would not let be removed', async () => {
+  it('[LV-14] brings back what was kept after an erase while another program would not let an older mark be removed', async () => {
     const { dir, state, keeper, restored } = kept();
     state.turns = [turn('a')];
     await keeper.sync();
-    const mark = `${dir}.erase`;
-    writeFileSync(mark, '');
-    const holder = await holding(mark, 'ReadWrite');
+    const stuck = `${dir}.erase.stuck`;
+    writeFileSync(stuck, '');
+    const holder = await holding(stuck, 'ReadWrite');
+    const marks = (): string[] =>
+      readdirSync(dirname(dir)).filter((name) => name.startsWith('context.erase'));
 
     state.isPrivate = true;
     await keeper.sync();
     expect(existsSync(dir)).toBe(false);
-    expect(existsSync(mark), 'the mark that could not be removed').toBe(true);
+    expect(marks(), 'the mark of this erase goes, the held one stays').toEqual([
+      'context.erase.stuck',
+    ]);
     state.isPrivate = false;
     state.turns = [turn('b')];
     await keeper.sync();
@@ -125,6 +129,6 @@ describe.skipIf(!enabled)('the kept conversation, on the real file system of Win
 
     await holder.stop();
     expect(await restored('b')).toEqual(['b']);
-    expect(existsSync(mark)).toBe(false);
+    expect(marks()).toEqual([]);
   });
 });
