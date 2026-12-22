@@ -790,6 +790,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
   a task that reads a window got every box as a plain pane named by its text, a password box's included. The helper registers them now where Windows can, and takes an edit box that it cannot tell from one for a secret. Found by the tests on
   real Windows.
+- **A stop after a yes is obeyed while the change waits.** A workflow that you agreed to delete, keep, import or export, and then stopped (Esc or **Stop**), is left alone when it was still waiting, for a file that
+  another program holds or for its turn. A transfer no longer goes on after a stop.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had

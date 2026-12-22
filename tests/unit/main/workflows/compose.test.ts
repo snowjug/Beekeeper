@@ -416,6 +416,19 @@ describe('the transfer to and from files, over the real store and window', () =>
     await expect(again).resolves.toEqual({ ok: false, reason: 'declined' });
   });
 
+  it('writes nothing when a stop comes as the file was named, before the export goes on (c-adv 074652 F1)', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const exported = w.call('workflows:export', { id: saved.id }) as Promise<unknown>;
+    await flush();
+    w.transfers.saves[0]?.choose('C:\\day.workflow.json');
+    w.workflows.stopped();
+    await expect(exported).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.transfers.files.has('C:\\day.workflow.json')).toBe(false);
+  });
+
   it('imports the file that the user names, and keeps it as an imported workflow when the user confirms it in a window of Windows', async () => {
     const w = make();
     attached(w);

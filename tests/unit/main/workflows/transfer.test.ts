@@ -19,7 +19,16 @@ import {
   type TransferPorts,
 } from '@main/workflows/transfer';
 import { createFakeLogger, loggedText } from '../commands/helpers';
-import { FakeWorkflowFiles, flush, idOf, NOW, PageStore, sha256, workflowOf } from './support';
+import {
+  FakeWorkflowFiles,
+  flush,
+  gate,
+  idOf,
+  NOW,
+  PageStore,
+  sha256,
+  workflowOf,
+} from './support';
 
 // Phase 6, LE-12: a workflow goes out to a file that the user names in a window of Windows, and a file that the user names there comes in, and is kept only when the user confirms every step.
 
@@ -119,6 +128,7 @@ function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
     logger,
     keep,
     file,
+    files,
   };
 }
 
@@ -296,6 +306,71 @@ describe('taking a workflow out to a file', () => {
     expect(w.saves[0]?.signal.aborted).toBe(true);
     w.saves[0]?.choose(null);
     await expect(exported).resolves.toEqual({ ok: false, reason: 'declined' });
+  });
+});
+
+describe('a stop between the stages of a transfer (c-adv 074652 F1)', () => {
+  /** A stop that comes as the window, or the file picker, has just closed: before what waits for it goes on. */
+  const stopAfter = (w: ReturnType<typeof world>, method: 'hold' | 'ask'): void => {
+    const original = w.confirmer[method].bind(w.confirmer) as unknown as (
+      ...args: unknown[]
+    ) => Promise<unknown>;
+    vi.spyOn(w.confirmer, method).mockImplementationOnce((async (...args: unknown[]) => {
+      const result = await original(...args);
+      w.transfer.stopped();
+      w.store.stopped();
+      return result;
+    }) as never);
+  };
+
+  it('writes no file when the stop comes after the file was named', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    stopAfter(w, 'hold');
+    const exporting = w.transfer.exportWorkflow(id);
+    await flush();
+    w.saves[0]?.choose('C:\\out.json');
+    await expect(exporting).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.write).not.toHaveBeenCalled();
+  });
+
+  it('shows no window of the steps when the stop comes after the file was read', async () => {
+    const w = world();
+    w.file(textOf(5));
+    stopAfter(w, 'hold');
+    const brought = w.transfer.importWorkflow();
+    await flush();
+    w.opens[0]?.choose('C:\\x.json');
+    await expect(brought).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('keeps nothing when the stop comes after the yes, or while the file of the workflows is waited for', async () => {
+    const w = world();
+    w.file(textOf(5));
+    stopAfter(w, 'ask');
+    const brought = w.transfer.importWorkflow();
+    await flush();
+    w.opens[0]?.choose('C:\\x.json');
+    await flush();
+    w.windows.press(0, true);
+    await expect(brought).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.store.list()).toHaveLength(0);
+
+    w.file(textOf(6));
+    const held = gate();
+    const again = w.transfer.importWorkflow();
+    await flush();
+    w.opens[1]?.choose('C:\\y.json');
+    await flush();
+    w.files.plan('workflows.json', { wait: held.promise });
+    w.windows.press(1, true);
+    await flush();
+    w.transfer.stopped();
+    w.store.stopped();
+    held.open();
+    await expect(again).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.store.list()).toHaveLength(0);
   });
 });
 

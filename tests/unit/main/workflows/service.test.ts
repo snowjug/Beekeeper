@@ -95,8 +95,13 @@ function fakeHistory(mode: { enabled: boolean; isPrivate: boolean }) {
     clearsTo: 'cleared' as ClearHistoryOutcome['outcome'],
     freshensTo: 'started' as StartFreshOutcome['outcome'],
     breaks: null as Error | null,
+    /** How many stops the history was told of. */
+    stops: 0,
   };
   const port = {
+    stopped: (): void => {
+      held.stops += 1;
+    },
     view: (): HistoryView => ({
       state: held.state,
       enabled: held.enabled,
@@ -201,6 +206,7 @@ function world(
     clear: (revision: number) => realStore.clear(revision),
     repair: (revision: number) => realStore.repair(revision),
     startFresh: (revision: number) => realStore.startFresh(revision),
+    stopped: () => realStore.stopped(),
     modeChanged,
   };
   let tokens = 0;
@@ -1612,6 +1618,21 @@ describe('keeping a task as a workflow', () => {
     await save;
   });
 
+  it('keeps nothing when a stop comes while it waits for the file, and says that the user declined (c-sec 075450 F1)', async () => {
+    const w = world();
+    w.records.set('task-9', taskRecord());
+    const save = w.service.saveTask('task-9');
+    await flush();
+    const held = gate();
+    w.files.plan('workflows.json', { wait: held.promise });
+    w.windows.press(0, true);
+    await flush();
+    w.service.stopped();
+    held.open();
+    await expect(save).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.store.list()).toHaveLength(0);
+  });
+
   it('keeps nothing when the window answers busy', async () => {
     const w = world();
     w.records.set('task-9', taskRecord());
@@ -2008,6 +2029,22 @@ describe('changes that cannot be taken back', () => {
       await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
       expect(present).toBe(true);
       expect(w.store.get(id)).not.toBeNull();
+    });
+
+    it('deletes nothing when a stop comes while the change waits for the file, and says that the user declined (c-sec 075450 F1)', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      const held = gate();
+      w.files.plan('workflows.json', { wait: held.promise });
+      w.windows.press(0, true);
+      await flush();
+      w.service.stopped();
+      held.open();
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.store.get(id)).not.toBeNull();
+      expect(w.history.stops).toBe(1);
     });
 
     it('does not ask, and deletes nothing, for a list that is not the one that the page saw', async () => {

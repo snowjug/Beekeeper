@@ -311,6 +311,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
     },
     stopped: (source, context) => {
       if (source !== undefined) offers?.stopped(source, context);
+      transfer?.stopped();
       const closed = service?.stopped() ?? 0;
       if (source === 'takeover') publish();
       return closed;

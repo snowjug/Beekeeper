@@ -96,6 +96,8 @@ export interface WorkflowServiceDeps {
     clear(revision: number): Promise<ClearOutcome>;
     repair(revision: number): Promise<RepairOutcome>;
     startFresh(revision: number): Promise<StartFreshOutcome>;
+    /** A stop: what was asked and is not made yet is not made. */
+    stopped(): void;
     modeChanged(): void;
   };
   approvals: {
@@ -108,6 +110,7 @@ export interface WorkflowServiceDeps {
     view(): HistoryView;
     clear(): Promise<ClearHistoryOutcome>;
     startFresh(): Promise<StartFreshOutcome>;
+    stopped(): void;
   };
   manager: {
     startWorkflow(approved: ApprovedRun): WorkflowStartResult;
@@ -676,6 +679,10 @@ export class WorkflowService {
     if (this.stops !== stops) return { ok: false, reason: 'declined' };
 
     const outcome = await this.deps.store.save(workflow);
+    // A stop while it waited for its turn or for the file kept it from being kept: that is what the stop asked for.
+    if (outcome.outcome === 'failed' && this.stops !== stops) {
+      return { ok: false, reason: 'declined' };
+    }
     switch (outcome.outcome) {
       case 'saved':
       case 'unchanged':
@@ -892,11 +899,18 @@ export class WorkflowService {
       if (!same) return refused('changed');
       // A stop that came between the yes and here is a no: nothing is changed.
       if (this.stops !== stops) return refused('declined');
-      return await make();
+      return this.unlessStopped(await make(), stops);
     } catch (error) {
       this.deps.logger.error('A change of the workflows could not be made', failureForLog(error));
       return refused('unavailable');
     }
+  }
+
+  /** A change that a stop kept from being made, while it waited for its turn or for the file, is what the stop asked for: a no of the user. */
+  private unlessStopped(answer: WorkflowChangeAnswer, stops: number): WorkflowChangeAnswer {
+    return !answer.ok && answer.reason === 'failed' && this.stops !== stops
+      ? refused('declined')
+      : answer;
   }
 
   /**
@@ -930,7 +944,7 @@ export class WorkflowService {
       if (answer === 'no') return refused(same ? 'declined' : 'changed');
       if (!same) return refused('changed');
       if (this.stops !== stops) return refused('declined');
-      return await make();
+      return this.unlessStopped(await make(), stops);
     } catch (error) {
       this.deps.logger.error(
         'A change of the history of the runs could not be made',
@@ -966,6 +980,8 @@ export class WorkflowService {
    */
   stopped(): number {
     this.stops += 1;
+    this.deps.store.stopped();
+    this.deps.history.stopped();
     this.undoing?.abort();
     const drafting = this.drafting;
     drafting?.abort();
