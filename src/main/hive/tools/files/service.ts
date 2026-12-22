@@ -27,7 +27,11 @@ export interface FileToolsService {
    */
   open(path: string, signal: AbortSignal, beforeHandoff?: BeforeHandoff): Promise<Attempt<boolean>>;
   /** Shows a file or a folder that a search found in File Explorer: held back by read-only mode and looked at again at the end, as `open` is. */
-  reveal(path: string, signal: AbortSignal): Promise<Attempt<boolean>>;
+  reveal(
+    path: string,
+    signal: AbortSignal,
+    beforeHandoff?: BeforeHandoff,
+  ): Promise<Attempt<boolean>>;
 }
 
 export interface FileToolsDeps {
@@ -84,10 +88,10 @@ export function createFileToolsService(deps: FileToolsDeps): FileToolsService {
       return { ok: true, value: await deps.files.open(path, signal, lastWord(beforeHandoff)) };
     },
 
-    reveal: async (path, signal) => {
+    reveal: async (path, signal, beforeHandoff) => {
       const reason = handoffBlocked();
       if (reason !== null) return { ok: false, reason };
-      return { ok: true, value: await deps.files.reveal(path, signal, lastWord(undefined)) };
+      return { ok: true, value: await deps.files.reveal(path, signal, lastWord(beforeHandoff)) };
     },
   };
 }

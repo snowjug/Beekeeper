@@ -12,6 +12,7 @@ export const STOP_OPERATIONS = {
   doctor: 'doctor',
   focus: 'focus',
   live: 'live',
+  palette: 'palette',
 } as const;
 
 /** Things that were actually cancelled (a confirmation, an answer, a task), not merely asked to stop. */

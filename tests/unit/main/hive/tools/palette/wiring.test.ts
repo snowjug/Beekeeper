@@ -2,7 +2,7 @@
  * The palette as the app puts it together: its channels, the file search and its switches, and what forgets the files that it listed (the bar going away, a change of the
  * settings, the end of a private session).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { PaletteAnswer, PaletteItem, PaletteOpenResult } from '@shared/hive/tools/palette';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { createHiveTools } from '@main/hive/tools/compose';
@@ -61,6 +61,21 @@ describe('the palette under the settings', () => {
       expect.any(AbortSignal),
       expect.any(Function),
     );
+  });
+
+  it('answers a stop with the number of opens that it ended', async () => {
+    const world = setup();
+    let release: () => void = () => undefined;
+    world.files.open.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(false))),
+    );
+    await world.listed();
+    const opening = world.open();
+    await vi.waitFor(() => expect(world.files.open).toHaveBeenCalled());
+    expect(world.hive.stopPalette()).toBe(1);
+    release();
+    await opening;
+    expect(world.hive.stopPalette()).toBe(0);
   });
 
   it.each(['barHidden', 'refresh', 'endPrivateSession'] as const)(

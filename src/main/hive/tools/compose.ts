@@ -177,6 +177,8 @@ export interface HiveTools {
   refresh(): void;
   /** The bar went away: what the palette looked for is stopped and the files that it listed are forgotten. */
   barHidden(): void;
+  /** A stop: what the palette is opening is not opened. Returns how many there were. */
+  stopPalette(): number;
   /** The channels of the settings window that belong to these tools (the clipboard history's status and "Clear now"). */
   handle(router: Pick<IpcRouter, 'handle'>): void;
   /** The program ends: what runs by itself stops. */
@@ -437,7 +439,10 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       palette?.end();
     },
     barHidden() {
-      palette?.end();
+      palette?.hide();
+    },
+    stopPalette() {
+      return palette?.end() ?? 0;
     },
     handle(router) {
       if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });

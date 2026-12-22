@@ -242,6 +242,8 @@ describe('the palette', () => {
     const search = w.deps.files.search;
     const palette = createPalette({
       ...w.deps,
+      // The walk before is waited for, and this test lets it end only after a while: a short time would give up on it under load.
+      timeoutMs: 10_000,
       files: {
         ...w.deps.files,
         search: (query, limit, signal) =>
@@ -283,6 +285,52 @@ describe('the palette', () => {
     await expect(palette.open('ref1')).resolves.toEqual({ ok: false, why: 'gone' });
     palette.end();
     await expect(palette.open('ref4')).resolves.toEqual({ ok: false, why: 'gone' });
+  });
+
+  it('does not hand a file to Windows that a stop or a switch reached first, but one that the bar left behind', async () => {
+    const w = world();
+    const handed: string[] = [];
+    let release: () => void = () => undefined;
+    // As the file port does it: after everything that it awaited, the signal and then the last word.
+    const slowly = async (
+      path: string,
+      signal: AbortSignal,
+      beforeHandoff?: () => Promise<boolean>,
+    ) => {
+      await new Promise<void>((resolve) => (release = resolve));
+      if (signal.aborted || (await beforeHandoff?.()) === false) {
+        return { ok: true as const, value: false };
+      }
+      handed.push(path);
+      return { ok: true as const, value: true };
+    };
+    const palette = createPalette({
+      ...w.deps,
+      files: { ...w.deps.files, open: slowly, reveal: slowly },
+    });
+    const opened = async (ref: string, meanwhile: () => void) => {
+      await palette.query('budget', 'slow');
+      const opening = palette.open(ref);
+      meanwhile();
+      release();
+      return opening;
+    };
+    // A stop, of a file and of a folder to show.
+    for (const ref of ['ref1', 'ref5']) {
+      await expect(opened(ref, () => expect(palette.end()).toBe(1))).resolves.toEqual({
+        ok: false,
+        why: 'failed',
+      });
+    }
+    await expect(opened('ref7', () => (w.settings.tools.paletteFiles = false))).resolves.toEqual({
+      ok: false,
+      why: 'failed',
+    });
+    w.settings.tools.paletteFiles = true;
+    expect(handed).toEqual([]);
+    await expect(opened('ref10', () => palette.hide())).resolves.toEqual({ ok: true });
+    expect(handed).toEqual(['C:\\Users\\me\\Documents\\budget.xlsx']);
+    expect(palette.end()).toBe(0);
   });
 
   it('forgets everything when it is told that the bar has gone, also what was still being looked for', async () => {

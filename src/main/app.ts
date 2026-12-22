@@ -1321,10 +1321,11 @@ export function bootstrap(mainDir: string): AppContext {
       isPrivate: () => privateSession.isOn(),
     },
   });
-  // What the palette looked for and listed is forgotten with the bar.
+  // What the palette looked for and listed is forgotten with the bar, and a stop ends what it is opening.
   assistant.onVisibility((visible) => {
     if (!visible) hiveTools.barHidden();
   });
+  stop.register({ id: STOP_OPERATIONS.palette, cancel: () => hiveTools.stopPalette() });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();
   const focus = hiveTools.services.focus;

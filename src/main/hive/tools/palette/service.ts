@@ -57,8 +57,10 @@ export interface PaletteDeps {
 export interface Palette {
   query(text: string, part: PalettePart): Promise<PaletteAnswer>;
   open(ref: string): Promise<PaletteOpenResult>;
-  /** The bar went away, the settings changed or a private session ended: what is under way stops and the files that were listed are forgotten. */
-  end(): void;
+  /** The bar went away: the walk stops and the files that were listed are forgotten. A file that is being opened is still opened, since what opens it takes the bar's place. */
+  hide(): void;
+  /** A stop, a change of the settings or the end of a private session: as `hide`, and what is being opened is not. Returns how many opens that ended. */
+  end(): number;
 }
 
 /** The words of a text, as they are matched: lower case, by letters and digits. */
@@ -99,6 +101,14 @@ export function createPalette(deps: PaletteDeps): Palette {
   let walk = new AbortController();
   /** The walk that is under way; it never rejects. */
   let walking: Promise<void> | null = null;
+  /** The opens that are under way: a stop or a change of the settings ends them. */
+  const opening = new Set<AbortController>();
+
+  const hide = (): void => {
+    newest += 1;
+    walk.abort();
+    refs = new Map();
+  };
 
   const commands = (words: readonly string[]): PaletteItem[] => {
     const found = deps.commands().flatMap((command) => {
@@ -257,23 +267,36 @@ export function createPalette(deps: PaletteDeps): Palette {
       if (!tools.palette || !tools.paletteFiles) return { ok: false, why: 'off' };
       const entry = refs.get(ref);
       if (entry === undefined) return { ok: false, why: 'gone' };
-      const signal = AbortSignal.timeout(OPEN_MS);
+      const own = new AbortController();
+      opening.add(own);
+      const signal = AbortSignal.any([own.signal, AbortSignal.timeout(OPEN_MS)]);
+      // The last word before Windows is handed the file: still wanted, and file names still to be listed.
+      const wanted = (): Promise<boolean> => {
+        const now = deps.settings().tools;
+        return Promise.resolve(!signal.aborted && now.palette && now.paletteFiles);
+      };
       try {
         const attempt =
           entry.action === 'open'
-            ? await deps.files.open(entry.path, signal)
-            : await deps.files.reveal(entry.path, signal);
+            ? await deps.files.open(entry.path, signal, wanted)
+            : await deps.files.reveal(entry.path, signal, wanted);
         if (!attempt.ok) return { ok: false, why: attempt.reason };
         return attempt.value ? { ok: true } : { ok: false, why: 'failed' };
       } catch {
         return { ok: false, why: 'failed' };
+      } finally {
+        opening.delete(own);
       }
     },
 
+    hide,
+
     end() {
-      newest += 1;
-      walk.abort();
-      refs = new Map();
+      hide();
+      const ended = opening.size;
+      for (const one of opening) one.abort();
+      opening.clear();
+      return ended;
     },
   };
 }
