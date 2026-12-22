@@ -30,6 +30,9 @@ function setup() {
     setPhrase: vi.fn((_id: string, _phrase: string | null) => ({ ok: true })),
     editable: vi.fn((_id: string) => ({ ok: false, reason: 'missing' })),
     edit: vi.fn((_edit: unknown) => ({ ok: true, kept: 'saved' })),
+    record: vi.fn(() => ({ ok: true })),
+    reviewRecording: vi.fn(() => ({ ok: false, reason: 'nothing' })),
+    discardRecording: vi.fn(() => undefined),
     setTrigger: vi.fn((_id: string, _trigger: unknown) => ({ ok: true })),
     chooseTriggerFolder: vi.fn((_id: string) => ({ ok: true })),
     programs: vi.fn(() => ['winword.exe']),
@@ -76,6 +79,13 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:draft'), `${role} draft`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:editable'), `${role} editable`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:edit'), `${role} edit`).toBe(role === 'settings');
+      for (const channel of [
+        'workflows:record',
+        'workflows:reviewRecording',
+        'workflows:discardRecording',
+      ] as const) {
+        expect(canInvoke(role, channel), `${role} ${channel}`).toBe(role === 'settings');
+      }
       expect(canInvoke(role, 'workflows:setSchedule'), `${role} setSchedule`).toBe(
         role === 'settings',
       );
@@ -299,6 +309,24 @@ describe('the IPC of the workflows', () => {
     expect(service.edit).toHaveBeenCalledWith(edit);
     call('workflows:editable', { id: ID });
     expect(service.editable).toHaveBeenCalledWith(ID);
+  });
+
+  it('passes a recording to the service with nothing: the channels take no words', () => {
+    for (const channel of [
+      'workflows:record',
+      'workflows:reviewRecording',
+      'workflows:discardRecording',
+    ] as const) {
+      expect(validateInvoke(channel, undefined).ok, channel).toBe(true);
+      expect(validateInvoke(channel, { programs: ['x.exe'] }).ok, channel).toBe(false);
+    }
+    const { call, service } = setup();
+    call('workflows:record');
+    call('workflows:reviewRecording');
+    call('workflows:discardRecording');
+    expect(service.record).toHaveBeenCalledTimes(1);
+    expect(service.reviewRecording).toHaveBeenCalledTimes(1);
+    expect(service.discardRecording).toHaveBeenCalledTimes(1);
   });
 
   it('passes a program to the service as the trigger of its kind, nothing as taking it away, and for the window of the folders the id alone', () => {

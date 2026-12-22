@@ -27,6 +27,7 @@ import { createFakeLogger, createFakeServices, createFakeSystem, NOW } from '../
 import {
   fakeModel,
   fakePhrases,
+  fakeRecording,
   fakeSchedules,
   fakeTriggers,
   fakeWatched,
@@ -164,6 +165,7 @@ function workflowsWorld(
     triggers: fakeTriggers().document,
     watch: fakeWatched().ports,
     chooseFolder: () => Promise.resolve(null),
+    recording: fakeRecording().ports,
     offersEnabled: () => false,
     notify: () => undefined,
     changed: () => undefined,

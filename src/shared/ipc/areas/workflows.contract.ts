@@ -23,6 +23,7 @@ import { scheduleRuleSchema } from '../../hive/workflowSchedule';
 import { isProgramName } from '../../hive/workflowTrigger';
 import type { WorkflowExportAnswer, WorkflowImportAnswer } from '../../hive/workflowTransfer';
 import { isWorkflowId } from '../../hive/workflowStore';
+import type { WorkflowRecordAnswer, WorkflowRecordStartAnswer } from '../../hive/workflowRecording';
 
 const out = <T>() => z.custom<T>();
 
@@ -70,6 +71,9 @@ export const workflowsInvokeSchemas = {
     input: z.object({ description: z.string().trim().min(1).max(DRAFT_MAX_CHARS) }).strict(),
     output: out<WorkflowDraftAnswer>(),
   },
+  'workflows:record': { input: z.void(), output: out<WorkflowRecordStartAnswer>() },
+  'workflows:reviewRecording': { input: z.void(), output: out<WorkflowRecordAnswer>() },
+  'workflows:discardRecording': { input: z.void(), output: out<void>() },
   'workflows:editable': {
     input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
     output: out<WorkflowEditableAnswer>(),

@@ -10,6 +10,7 @@ import type { ConfirmPage } from '@main/workflows/confirmation';
 import type { ConfirmPort } from '@main/workflows/confirmer';
 import { createWorkflows } from '@main/workflows/compose';
 import { FOLDER_SETTLE_MS, WINDOW_LOOK_MS } from '@main/workflows/triggerWatch';
+import { RECORDING_LIMITS } from '@shared/hive/workflowRecording';
 import type { Notice } from '@main/notifier';
 import type { TransferPorts } from '@main/workflows/transfer';
 import { createFakeLogger } from '../commands/helpers';
@@ -17,6 +18,7 @@ import { historyText, inputOf } from './historySupport';
 import {
   fakeModel,
   fakePhrases,
+  fakeRecording,
   fakeSchedules,
   fakeTriggers,
   fakeWatched,
@@ -94,6 +96,8 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
   const triggers = fakeTriggers();
   const watched = fakeWatched();
   const folder = { next: null as string | null };
+  const recording = fakeRecording();
+  const shownRecording: boolean[] = [];
   const offering = { on: true };
   const notices: Notice[] = [];
   const refusals: string[] = [];
@@ -114,6 +118,8 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     triggers: triggers.document,
     watch: watched.ports,
     chooseFolder: () => Promise.resolve(folder.next),
+    recording: recording.ports,
+    recordingShown: (on) => void shownRecording.push(on),
     offersEnabled: () => offering.on,
     notify: (notice) => void notices.push(notice),
     clock: {
@@ -197,6 +203,8 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     triggers,
     watched,
     folder,
+    recording,
+    shownRecording,
     phrases,
     offering,
     notices,
@@ -246,7 +254,7 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the twenty of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the twenty-three of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
@@ -256,13 +264,16 @@ describe('the stages', () => {
       'workflows:clear',
       'workflows:clearHistory',
       'workflows:delete',
+      'workflows:discardRecording',
       'workflows:draft',
       'workflows:edit',
       'workflows:editable',
       'workflows:export',
       'workflows:import',
       'workflows:programs',
+      'workflows:record',
       'workflows:repair',
+      'workflows:reviewRecording',
       'workflows:run',
       'workflows:saveTask',
       'workflows:setPhrase',
@@ -1068,5 +1079,76 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     w.workflows.dispose();
     expect(w.watched.watched.size).toBe(0);
     expect(w.clock.timers).toHaveLength(0);
+  });
+});
+
+describe('learning a workflow by watching (LE-01, LE-02)', () => {
+  /** Runs the first timer of this wait, as the clock of the PC does when it is due. */
+  const fire = (w: ReturnType<typeof make>, ms: number): void => {
+    const at = w.clock.timers.findIndex((timer) => timer.ms === ms);
+    expect(at).toBeGreaterThanOrEqual(0);
+    w.clock.timers.splice(at, 1)[0]?.run();
+  };
+
+  const recordingWorld = async () => {
+    const w = make();
+    attached(w);
+    const started = w.call('workflows:record') as Promise<unknown>;
+    await flush();
+    w.windows.press(0, true);
+    await expect(started).resolves.toEqual({ ok: true });
+    return w;
+  };
+
+  it('watches after the yes, shows it in the tray and in a notice, and keeps what was opened on the yes to its steps', async () => {
+    const w = await recordingWorld();
+    expect(w.shownRecording).toEqual([true]);
+    expect(w.notices).toMatchObject([{ title: 'Beekeeper is recording what you do' }]);
+    expect(w.views.at(-1)?.recording).toMatchObject({ state: 'recording', apps: 0 });
+    w.recording.windows.push({ id: '9', app: 'notepad.exe' });
+    fire(w, RECORDING_LIMITS.lookMs);
+    await flush();
+    expect(w.views.at(-1)?.recording).toMatchObject({ apps: 1 });
+
+    const kept = w.call('workflows:reviewRecording') as Promise<unknown>;
+    await flush();
+    expect(w.shownRecording).toEqual([true, false]);
+    expect(w.windows.opened[1]?.page.detail).toContain('| Open Notepad');
+    w.windows.press(1, true);
+    await expect(kept).resolves.toMatchObject({ ok: true, kept: 'saved' });
+    expect(w.views.at(-1)?.recording).toBeNull();
+    expect(w.workflows.store.list()).toMatchObject([{ source: 'recorded' }]);
+  });
+
+  it('ends the watching at a stop of the user, not at the Escape that closes the bar, and keeps what was noticed to be reviewed', async () => {
+    const w = await recordingWorld();
+    w.workflows.stopped('esc');
+    w.workflows.stopped('voice', { dismissal: true });
+    await flush();
+    expect(w.views.at(-1)?.recording?.state).toBe('recording');
+    w.workflows.stopped('ui');
+    await flush();
+    expect(w.views.at(-1)?.recording?.state).toBe('ended');
+    expect(w.shownRecording).toEqual([true, false]);
+    w.workflows.dispose();
+    expect(w.clock.timers.map((timer) => timer.ms)).not.toContain(RECORDING_LIMITS.lookMs);
+  });
+
+  it('is stopped from the tray, says when its ten minutes are over, and is thrown away when a private session begins', async () => {
+    const w = await recordingWorld();
+    w.workflows.stopRecording();
+    await flush();
+    expect(w.views.at(-1)?.recording?.state).toBe('ended');
+
+    const again = w.call('workflows:record') as Promise<unknown>;
+    await flush();
+    w.windows.press(1, true);
+    await expect(again).resolves.toEqual({ ok: true });
+    fire(w, RECORDING_LIMITS.ms);
+    await flush();
+    expect(w.notices.at(-1)).toMatchObject({ title: 'The recording ended' });
+    w.mode.isPrivate = true;
+    w.workflows.modeChanged();
+    expect(w.views.at(-1)?.recording).toBeNull();
   });
 });

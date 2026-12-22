@@ -63,6 +63,10 @@ import {
 } from '@shared/hive/workflowPage';
 import type { ClearHistoryOutcome, HistoryView, RunRecord } from '@shared/hive/workflowHistory';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
+import type {
+  WorkflowRecordAnswer,
+  WorkflowRecordStartAnswer,
+} from '@shared/hive/workflowRecording';
 import { reportOf, type Report, type StepReport } from '@shared/hive/workflowReport';
 import { phraseKey, phraseProblem } from '@shared/hive/workflowPhrase';
 import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
@@ -96,6 +100,8 @@ import {
   destructiveConfirmation,
   draftConfirmation,
   editConfirmation,
+  recordConfirmation,
+  RECORDING_PERMISSION,
   runConfirmation,
   saveConfirmation,
   type ConfirmPage,
@@ -106,6 +112,7 @@ import { editedWorkflow, editStepsOf } from './edit';
 import { mayBeOffered, type WorkflowOffers } from './offers';
 import type { WorkflowPhrases } from './phrases';
 import type { StoredWorkflow } from './ports';
+import type { WorkflowRecorder } from './recorder';
 import type { WorkflowSchedules } from './schedules';
 import { valuesForReview } from './transfer';
 import type { WorkflowTriggers } from './triggers';
@@ -183,6 +190,8 @@ export interface WorkflowServiceDeps {
   reads: (words: string) => boolean;
   /** Told when a run that a phrase asked for was refused after its window was open, for a reason that the user did not choose. */
   notice: (reason: WorkflowRunRefusal) => void;
+  /** Watches what the user does while a recording is on (LE-01, LE-02). */
+  recorder: Pick<WorkflowRecorder, 'view' | 'start' | 'finish' | 'discard'>;
   logger: Logger;
 }
 
@@ -261,6 +270,17 @@ type Drafted =
       readonly reason: 'no-model' | 'model' | 'changed' | 'stopped' | 'nothing' | 'unavailable';
       readonly message?: string;
     };
+
+/** The name of a workflow that was recorded, until the user gives it another: when it began, on the clock of the PC. */
+function recordedName(since: number): string {
+  const when = new Date(since).toLocaleString('en-GB', {
+    day: 'numeric',
+    month: 'long',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+  return `Recorded on ${when}`;
+}
 
 const undoRefused = (reason: WorkflowUndoRefusal): WorkflowUndoAnswer => ({ ok: false, reason });
 
@@ -409,6 +429,7 @@ export class WorkflowService {
       confirming: this.deps.confirmer.busy,
       drafting: this.drafting !== null,
       offersPaused: this.deps.offers.paused(),
+      recording: this.deps.recorder.view(),
     };
   }
 
@@ -1249,9 +1270,87 @@ export class WorkflowService {
     this.deps.confirmer.abort();
     this.deps.approvals.withdraw();
     if (this.deps.isPrivate()) this.undoing?.abort();
-    if (!this.allowed()) this.deps.manager.cancelWorkflow();
+    if (!this.allowed()) {
+      this.deps.manager.cancelWorkflow();
+      this.deps.recorder.discard();
+    }
     this.deps.manager.captureChanged();
     this.deps.store.modeChanged();
+  }
+
+  /**
+   * Begins to watch what the user does (LE-01, LE-02), once they have said yes to it in a native window: nothing is noted before that. A recording that waits is replaced.
+   */
+  async record(): Promise<WorkflowRecordStartAnswer> {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      if (this.deps.confirmer.busy || this.deps.recorder.view()?.state === 'recording') {
+        return { ok: false, reason: 'busy' };
+      }
+      const stops = this.stops;
+      const answer = await this.deps.confirmer.ask([RECORDING_PERMISSION], 'settings');
+      if (answer === 'busy') return { ok: false, reason: 'busy' };
+      if (answer === 'no' || !this.allowed() || this.stops !== stops) {
+        return { ok: false, reason: 'declined' };
+      }
+      if (!(await this.deps.recorder.start())) return { ok: false, reason: 'unavailable' };
+      // The mode may have turned, or a stop come, while the windows were read.
+      if (!this.allowed() || this.stops !== stops) {
+        this.deps.recorder.discard();
+        return { ok: false, reason: 'declined' };
+      }
+      return { ok: true };
+    } catch (error) {
+      this.deps.logger.error('A recording could not begin', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /**
+   * Ends the watching and keeps what was done as a workflow when the user confirms every step in a native window. The recording waits until it is kept or thrown away, so that it can be looked at again.
+   */
+  async reviewRecording(): Promise<WorkflowRecordAnswer> {
+    try {
+      if (!this.deps.enabled()) return { ok: false, reason: 'off' };
+      if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
+      if (this.deps.confirmer.busy) return { ok: false, reason: 'busy' };
+      const recorded = await this.deps.recorder.finish();
+      if (recorded === null) return { ok: false, reason: 'not-recording' };
+      const { since, calls } = recorded;
+      const collected = collectWorkflow(
+        { instruction: recordedName(since), memoriesGiven: false, words: [], calls },
+        { schemaOf: this.deps.schemaOf, describe: this.deps.describe },
+        'recorded',
+      );
+      if (!collected.ok) {
+        // Nothing in it can be a step, however often it is looked at: it is not kept to be reviewed again.
+        if (collected.reason === 'nothing' && this.deps.recorder.view()?.since === since) {
+          this.deps.recorder.discard();
+        }
+        return { ok: false, reason: collected.reason === 'nothing' ? 'nothing' : 'unavailable' };
+      }
+      // Nothing of it was chosen by a model: the user did it.
+      const workflow: Workflow = {
+        ...collected.workflow,
+        steps: collected.workflow.steps.map((step) => ({ ...step, derived: [] })),
+      };
+      const review = reviewWorkflow(workflow, {}, this.deps.describe);
+      const confirmation = recordConfirmation(review, collected.skipped.length);
+      if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
+      const still = (): boolean => this.deps.recorder.view()?.since === since;
+      const kept = await this.askToKeep(workflow, confirmation.pages, 'settings', still);
+      if (kept.ok && still()) this.deps.recorder.discard();
+      return kept;
+    } catch (error) {
+      this.deps.logger.error('A recording could not be kept', failureForLog(error));
+      return { ok: false, reason: 'unavailable' };
+    }
+  }
+
+  /** Throws away what is watched or waits. */
+  discardRecording(): void {
+    this.deps.recorder.discard();
   }
 
   /** Whether what was changed is being put back now, of a run or of a single change (the register says), which a stop ends. */

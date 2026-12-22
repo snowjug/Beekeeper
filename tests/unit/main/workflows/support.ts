@@ -14,6 +14,9 @@ import type { DraftModel } from '@main/workflows/draft';
 import { emptyPhraseFile, type PhraseDocument } from '@main/workflows/phrases';
 import { emptyScheduleFile, type ScheduleDocument } from '@main/workflows/schedules';
 import { emptyTriggerFile, type TriggerDocument } from '@main/workflows/triggers';
+import type { RecorderPorts, SeenSettings } from '@main/workflows/recorder';
+import type { RecordedCall } from '@main/hive/workflows/collect';
+import type { RecordingView } from '@shared/hive/workflowRecording';
 import type { SeenWindow, TriggerWatchDeps } from '@main/workflows/triggerWatch';
 import {
   WorkflowWriteError,
@@ -290,6 +293,54 @@ export function fakeWatched() {
       held.looks += 1;
       return Promise.resolve([...held.windows]);
     },
+  };
+  return Object.assign(held, { ports });
+}
+
+/** A recorder (LE-01, LE-02) that watches nothing: what it noticed is what the test says, and what was asked of it is counted. */
+export function fakeRecorder() {
+  const held = {
+    current: null as RecordingView | null,
+    recorded: [] as readonly RecordedCall[],
+    startable: true,
+    starts: 0,
+  };
+  const port = {
+    view: () => held.current,
+    start: () => {
+      if (!held.startable) return Promise.resolve(false);
+      held.starts += 1;
+      held.current = { state: 'recording', since: NOW, apps: 0 };
+      return Promise.resolve(true);
+    },
+    finish: () => {
+      if (held.current === null) return Promise.resolve(null);
+      held.current = { ...held.current, state: 'ended' };
+      return Promise.resolve({ since: held.current.since, calls: held.recorded });
+    },
+    discard: () => {
+      held.current = null;
+    },
+  };
+  return Object.assign(held, { port, begin: () => port.start() });
+}
+
+/** The PC that a recording watches: no window, and settings that stay as they are, unless the test says so. */
+export function fakeRecording() {
+  const held = {
+    windows: [] as Array<{ id: string; app: string | null }>,
+    settings: {
+      volume: { percent: 40, muted: false },
+      brightness: 70,
+      theme: 'light',
+    } as SeenSettings,
+    apps: new Map([['notepad.exe', 'Notepad']]),
+  };
+  const ports: RecorderPorts = {
+    windows: () => Promise.resolve([...held.windows]),
+    putAway: () => Promise.resolve([]),
+    settings: () => Promise.resolve(held.settings),
+    appName: (program) => Promise.resolve(held.apps.get(program) ?? null),
   };
   return Object.assign(held, { ports });
 }

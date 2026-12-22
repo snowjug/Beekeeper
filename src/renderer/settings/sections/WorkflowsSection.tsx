@@ -21,6 +21,8 @@ import {
   IMPORT_KEPT_WORDS,
   IMPORT_REFUSAL_WORDS,
   PHRASE_REFUSAL_WORDS,
+  RECORD_REFUSAL_WORDS,
+  RECORD_START_WORDS,
   RUN_REFUSAL_WORDS,
   SCHEDULE_REFUSAL_WORDS,
   STORE_STATE_WORDS,
@@ -33,6 +35,7 @@ import {
 import { InlineNotice, type NoticeTone } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { DraftForm } from './workflows/DraftForm';
+import { RecordingPanel } from './workflows/RecordingPanel';
 import { WorkflowHistory } from './workflows/WorkflowHistory';
 import { WorkflowRow, type Said } from './workflows/WorkflowRow';
 
@@ -323,6 +326,56 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
     } catch (error) {
       controller.report('workflows:programs', error);
       return [];
+    }
+  }, [controller]);
+
+  /** Asks to watch what the user does (LE-01, LE-02), which they allow in a window of Windows. */
+  const startRecording = useCallback(async (): Promise<void> => {
+    setBusy(true);
+    setSaid(null);
+    setImported(null);
+    try {
+      const answer = await controller.bridge.invoke('workflows:record');
+      if (!answer.ok) {
+        const words = RECORD_START_WORDS[answer.reason];
+        if (words !== null) setImported({ tone: 'warning', text: words });
+      }
+    } catch (error) {
+      controller.report('workflows:record', error);
+      setImported({ tone: 'warning', text: RECORD_START_WORDS.unavailable ?? '' });
+    } finally {
+      setBusy(false);
+    }
+  }, [controller]);
+
+  /** Ends the watching and asks for what was noticed to be kept, which the user confirms in a window of Windows that shows every step. */
+  const reviewRecording = useCallback(async (): Promise<void> => {
+    setBusy(true);
+    setSaid(null);
+    setImported(null);
+    try {
+      const answer = await controller.bridge.invoke('workflows:reviewRecording');
+      if (answer.ok) {
+        setImported({ tone: 'success', text: IMPORT_KEPT_WORDS[answer.kept] });
+      } else {
+        const words = RECORD_REFUSAL_WORDS[answer.reason];
+        if (words !== null) setImported({ tone: 'warning', text: words });
+      }
+    } catch (error) {
+      controller.report('workflows:reviewRecording', error);
+      setImported({ tone: 'warning', text: RECORD_REFUSAL_WORDS.unavailable ?? '' });
+    } finally {
+      setBusy(false);
+    }
+  }, [controller]);
+
+  const discardRecording = useCallback(async (): Promise<void> => {
+    setSaid(null);
+    setImported(null);
+    try {
+      await controller.bridge.invoke('workflows:discardRecording');
+    } catch (error) {
+      controller.report('workflows:discardRecording', error);
     }
   }, [controller]);
 
@@ -636,6 +689,15 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
           disabled={blocked}
           onDraft={draftOne}
           onStop={stopEverything}
+        />
+      ) : null}
+      {view.state === 'ready' && enabled ? (
+        <RecordingPanel
+          recording={view.recording}
+          disabled={blocked}
+          onRecord={() => void startRecording()}
+          onReview={() => void reviewRecording()}
+          onDiscard={() => void discardRecording()}
         />
       ) : null}
       {view.state === 'ready' && enabled ? (

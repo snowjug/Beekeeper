@@ -301,7 +301,11 @@ export interface LeftOut {
 const NONE_LEFT_OUT: LeftOut = { notDone: 0, cannot: 0 };
 
 /** One line for a number of steps that were left out, and why. */
-function leftOutLines(count: number, why: string, of: 'task' | 'draft' = 'task'): string[] {
+function leftOutLines(
+  count: number,
+  why: string,
+  of: 'task' | 'draft' | 'recording' = 'task',
+): string[] {
   if (count <= 0) return [];
   const steps = count === 1 ? `step of the ${of}` : `steps of the ${of}`;
   return [`${count} ${steps} ${why}, and ${count === 1 ? 'was' : 'were'} left out.`];
@@ -433,6 +437,29 @@ export function editConfirmation(
     leftOutLines(cannot, 'cannot be in a workflow', 'draft'),
     added === null ? [] : ['For new steps you wrote:', ...datumLines(added)],
     'edit',
+  );
+}
+
+/** What is asked before anything is watched (LE-01, LE-02): what a recording notes, and what it does not. */
+export const RECORDING_PERMISSION: ConfirmPage = {
+  message: 'Record what you do?',
+  detail: said(
+    'Until you press Stop (10 minutes at most), Beekeeper notes which programs you open and how you change the volume, the brightness and dark mode. It does not record keys, clicks, screens, files or the titles of windows. Nothing is saved until you have checked the steps.',
+  ).join('\n'),
+  ok: 'Start recording',
+};
+
+/**
+ * What the user is shown before what was recorded is kept as a workflow (LE-01, LE-02): each step, as the tools say it, and how many of the steps that were noticed are left out. Nothing is run.
+ */
+export function recordConfirmation(review: WorkflowReview, cannot = 0): Confirmation {
+  return reviewed(
+    review,
+    'Beekeeper noticed these steps while you recorded. Nothing has been run. Check every step: they are kept as a workflow only if you say so, and it runs only when you ask, and you are asked again then.',
+    'Name:',
+    'Save what you did as a workflow?',
+    'Save workflow',
+    leftOutLines(cannot, 'cannot be in a workflow', 'recording'),
   );
 }
 

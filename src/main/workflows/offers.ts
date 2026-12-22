@@ -58,6 +58,13 @@ interface Shown {
   readonly stops: number;
 }
 
+/** A stop that the user made of what Beekeeper does: said or pressed, not only to close the bar (its Escape says nothing of it), or the screen taken back. */
+export function isUserStop(source: StopSource, context?: StopContext): boolean {
+  return (
+    source === 'takeover' || source === 'ui' || (source === 'voice' && context?.dismissal !== true)
+  );
+}
+
 export class WorkflowOffers {
   private readonly scheduler: WorkflowScheduler;
   /** The times as they were last handed in, as text, by workflow: a notice of a time that has changed since has passed. */
@@ -142,13 +149,7 @@ export class WorkflowOffers {
       this.scheduler.pause();
       this.keep(true);
     }
-    if (
-      source === 'takeover' ||
-      source === 'ui' ||
-      (source === 'voice' && context?.dismissal !== true)
-    ) {
-      this.stops += 1;
-    }
+    if (isUserStop(source, context)) this.stops += 1;
   }
 
   dispose(): void {

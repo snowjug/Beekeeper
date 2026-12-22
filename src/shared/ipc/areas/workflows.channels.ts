@@ -12,6 +12,12 @@ export const WORKFLOWS_INVOKE = {
   'workflows:saveTask': ['assistant'],
   /** Asks a model, once, for the steps that do what the user wrote (LE-05), and keeps them as a workflow when the user confirms every step in a native window. Nothing is run, and the draft is never sent to a page. Only the settings window. */
   'workflows:draft': ['settings'],
+  /** Begins to watch which programs the user opens and how they change the volume, the brightness and dark mode (LE-01, LE-02), after they say yes in a native window. Only the settings window. */
+  'workflows:record': ['settings'],
+  /** Ends the watching, and keeps what was noticed as a workflow when the user confirms every step in a native window. Only the settings window. */
+  'workflows:reviewRecording': ['settings'],
+  /** Throws away what is watched or waits to be reviewed. Only the settings window. */
+  'workflows:discardRecording': ['settings'],
   /** The steps of one workflow as they are edited (LE-11): what each does, in the words of its tool, and its values. Only the settings window. */
   'workflows:editable': ['settings'],
   /** Keeps an edit of a workflow (LE-11): the order of the steps that are kept, the values that were changed, the name, the purpose and words for new steps, when the user confirms every step in a native window. Only the settings window. */

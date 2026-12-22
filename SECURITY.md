@@ -219,8 +219,8 @@ architecture is built around "renderers cannot do anything the main process has 
   window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the
   assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
   `workflows:import` are the settings window's too and are told of below, `workflows:setPhrase` is the settings window's as well and asks nothing, since it runs nothing (it is told of below), `workflows:draft` is
-  the settings window's and asks in a window before it keeps anything (it is told of below), `workflows:setSchedule` and `workflows:setTrigger` are the settings window's and ask nothing, since they run nothing, and `workflows:chooseFolder`, `workflows:programs`, `workflows:editable` and `workflows:edit` are its too (they are told of below), and
-  each of the twenty
+  the settings window's and asks in a window before it keeps anything (it is told of below), `workflows:setSchedule` and `workflows:setTrigger` are the settings window's and ask nothing, since they run nothing, and `workflows:chooseFolder`, `workflows:programs`, `workflows:editable`, `workflows:edit`, `workflows:record`, `workflows:reviewRecording` and `workflows:discardRecording` are its too (they are told of below), and
+  each of the twenty-three
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
@@ -290,6 +290,12 @@ architecture is built around "renderers cannot do anything the main process has 
   skipped) a notification names it; nothing is run. A click on it, within the hour, with no stop since that the user made (said or pressed; the Escape that only closes the bar is none), the offers still on and the time
   still as it was, puts the bar in front and opens the same window of the steps as **Run**, with Cancel as the default. An emergency stop (the screen taken back) holds the offers back, across a restart too, until the
   switch is turned off and on. No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
+- **A recording notes only what it says it notes, and keeps nothing without a yes to every step (LE-01, LE-02).** **Record what you do…** asks (`workflows:record`) in a native window, which says what is
+  noted and what is not, with Cancel as the default; nothing is watched before a yes, and workflows off or a private session record nothing. While it watches, the tray icon carries a dot and says so, and a
+  notification said that it began. It notes the names of the programs that are opened (a program that had a window when it began is not noted), and reads the volume, the brightness and whether apps are shown in
+  dark mode at the start and at the end: no key, click, screen, file or title of a window, and nothing is written to the disk. It ends at **Stop and review…**, at **Stop recording what you do** in the tray, at a
+  stop of yours (said or pressed) or after 10 minutes, and is thrown away at **Discard**, when workflows are switched off or when a private session begins. `workflows:reviewRecording` makes the steps of what was
+  noted (an app that starts a program, and the settings that changed) and shows each in a native window; only a yes keeps them, and they run only as any workflow does.
 - **An edit of a workflow is kept only after every step of it is confirmed in a window of Windows (LE-11).** The settings window asks for the steps of one workflow to edit them (`workflows:editable`: an id):
   each as its tool says it, its values as fields and the questions that it asks at a run. It sends back (`workflows:edit`) the id, the digest of what it read, the name, the purpose, the steps to keep, by where
   they stand, in their new order, with the values that were changed, and words for new steps: never a tool, a step, a risk or a parameter. The main process rebuilds the workflow from the one that it keeps: a

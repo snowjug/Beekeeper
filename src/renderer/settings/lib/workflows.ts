@@ -12,6 +12,10 @@ import type {
   WorkflowUndoRefusal,
 } from '@shared/hive/workflowPage';
 import type { WorkflowEditRefusal } from '@shared/hive/workflowEdit';
+import type {
+  WorkflowRecordRefusal,
+  WorkflowRecordStartRefusal,
+} from '@shared/hive/workflowRecording';
 import type { WorkflowStoreState } from '@shared/hive/workflowStore';
 import type { WorkflowExportRefusal, WorkflowImportRefusal } from '@shared/hive/workflowTransfer';
 import { pluralize } from './format';
@@ -192,6 +196,38 @@ export function fieldLabel(key: string): string {
   return FIELD_LABELS[key] ?? `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
 }
 
+/** What the page says of a recording that did not begin (LE-02). Nothing is said of one that the user did not allow: they pressed Cancel, and know it. */
+export const RECORD_START_WORDS: Readonly<Record<WorkflowRecordStartRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was recorded. Turn them on above.',
+  private: 'A private session is on, so nothing is recorded. End it to record.',
+  busy: 'Beekeeper is busy with a window that asks you something, or records already. Try again when it is done.',
+  declined: null,
+  unavailable: 'Beekeeper could not see your windows, so nothing was recorded.',
+};
+
+/** What the page says of a recording that was not kept (LE-01). Nothing is said of one that the user did not confirm: it waits, and can be reviewed again or thrown away. */
+export const RECORD_REFUSAL_WORDS: Readonly<Record<WorkflowRecordRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was kept.',
+  private: 'A private session is on, so nothing was kept.',
+  busy: 'Beekeeper is busy with a window that asks you something, so nothing was kept. Try again when it is done.',
+  'not-recording': 'There is no recording to review.',
+  nothing:
+    'Nothing that a workflow can do was noticed: open a program, or change the volume, the brightness or dark mode, while you record.',
+  'not-runnable': 'A recorded step cannot run in a workflow, so nothing was kept.',
+  'too-long':
+    'What was recorded is too long to confirm in the windows of Windows, so nothing was kept.',
+  declined: null,
+  changed:
+    'Something changed while the window was open (your workflows, a private session or the switch), so nothing was kept.',
+  full: 'You keep as many workflows as Beekeeper can hold. Delete one, then review the recording again.',
+  'needs-repair':
+    'The file of your workflows has to be repaired before anything is kept in it, so nothing was kept.',
+  unreadable: 'The file of your workflows cannot be read right now, so nothing was kept.',
+  failed: 'The workflow could not be written to your disk, so nothing was kept.',
+  unknown: 'It is not known whether the workflow was kept. Look at the list below.',
+  unavailable: 'Something went wrong, so nothing was kept.',
+};
+
 /** What the page says of a voice command that was not saved. */
 export const PHRASE_REFUSAL_WORDS: Readonly<Record<WorkflowPhraseRefusal, string>> = {
   private: 'A private session is on, so nothing was saved. End it to change a voice command.',
@@ -248,6 +284,7 @@ export const SOURCE_WORDS: Readonly<Record<WorkflowSource, string>> = {
   'saved-task': 'kept from a task',
   written: 'written by hand',
   drafted: 'drafted from your words',
+  recorded: 'recorded from what you did',
   imported: 'imported from a file',
 };
 

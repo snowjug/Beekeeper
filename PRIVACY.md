@@ -113,6 +113,8 @@ You can also write what a new workflow should do and press **Draft it…** on th
 the language model that you use (one on this PC when you keep questions on this PC; if it cannot answer, to another that you have set up, as any question is), and nothing else of yours is: no memory, no file, no
 screen and no conversation. What the model answers is turned into steps that you see, with what you wrote, in a window of Windows before anything is kept, and nothing is run. If you keep the workflow, the first
 words of what you wrote are its name. Words for new steps that you write while you edit a workflow (**Edit steps…**) are sent to the model in the same way.
+While you record what you do (**Record what you do…**, after you allow it in a window of Windows), Beekeeper keeps in memory the names of the programs that you open and reads the volume, the brightness and dark
+mode at the start and the end; it records no key, click, screen, file or title of a window, sends nothing anywhere, and writes nothing to the disk unless you keep the steps as a workflow.
 A workflow that you give a time (**Offer it at a time…**, with **Offer workflows when they are due** on) keeps that time in `%APPDATA%\Beekeeper\workflow-schedules.json`, on this PC, and at that time a Windows
 notification with the name of the workflow says that it is due (Windows may show it on the lock screen, as your notification settings say).
 A workflow that you give a trigger (**Offer it when something happens…**) keeps what you chose in `%APPDATA%\Beekeeper\workflow-triggers.json`, on this PC: the path of the folder, or the name of the file of the

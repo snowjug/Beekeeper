@@ -1717,6 +1717,18 @@ Set-up: **Keep tasks as workflows, and run them** on. Save this as `dim.workflow
 2. Run it again and press **Cancel** on the card (or say `stop`) during the two seconds: the step is not tried again, and the answer says that it was stopped.
 3. None of this has been seen on Windows: the tests use a fake tool that fails.
 
+### LE-01, LE-02: A workflow recorded from what you do
+
+Set-up: **Keep tasks as workflows, and run them** on; Notepad closed; the volume at 40 and Windows in light mode.
+
+1. In Settings > Workflows press **Record what you do…**: a window of Windows says what is noted and what is not, with **Cancel** lit. Press **Start recording**: a notification says that Beekeeper records, the
+   tray icon carries a dot and its hover text says `recording what you do`, and the page says `Recording what you do. No program yet.`
+2. Open Notepad, set the volume to 20 and switch Windows to dark mode. The page says `1 program noticed so far.` Restore a window that was minimised before the recording began: the count stays.
+3. Press **Stop and review…**: a window shows `Open Notepad`, the volume set to 20 and dark mode. Press **Save workflow**: the workflow is listed as recorded from what you did, and **Run** does the same.
+4. Record again, then right-click the tray icon and press **Stop recording what you do**: the page offers **Review…**; **Discard** removes it. Record again and say `Hey Beekeeper, stop`: the recording ends and
+   waits. Record again and start a private session: the recording is gone.
+5. None of this has been seen on Windows: the tests use fake windows and settings.
+
 ### LE-11: A workflow edited
 
 Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a task that opens Notepad and sets the volume to 20, and a model set up in Settings > AI.

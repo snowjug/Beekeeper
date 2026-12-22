@@ -35,6 +35,7 @@ import {
   errno,
   fakeModel,
   fakePhrases,
+  fakeRecorder,
   fakeSchedules,
   fakeTriggers,
   FakeWorkflowFiles,
@@ -255,6 +256,7 @@ function world(
   };
   /** The programs that have a window now, or null when they cannot be listed. */
   const programs = { next: [] as readonly string[] | null };
+  const recorder = fakeRecorder();
   /** The words that Beekeeper reads as something of its own. */
   const own = new Set(['open notepad', 'stop']);
   const notice = vi.fn();
@@ -266,6 +268,7 @@ function world(
     history: history.port,
     undo: start.register ?? undo.port,
     approvals,
+    recorder: recorder.port,
     manager,
     describe: describeStep,
     schemaOf: (tool) => toolbox.get(tool)?.args,
@@ -330,6 +333,7 @@ function world(
     armTriggers,
     folder,
     programs,
+    recorder,
   };
 }
 
@@ -1824,6 +1828,137 @@ describe('keeping a task as a workflow', () => {
     });
     expect(loggedText(w.logger)).toContain('could not be kept as a workflow');
     expect(loggedText(w.logger)).not.toContain('Priya');
+  });
+});
+
+describe('recording what the user does (LE-01, LE-02)', () => {
+  const CALLS = [
+    { tool: 'open_app', arguments: JSON.stringify({ name: 'Notepad' }), status: 'done' as const },
+    {
+      tool: 'set_volume',
+      arguments: JSON.stringify({ action: 'set', percent: 20 }),
+      status: 'done' as const,
+    },
+  ];
+  const shown = (w: ReturnType<typeof world>): string =>
+    w.windows.opened.map((one) => one.page.detail).join('\n');
+  const press = async (w: ReturnType<typeof world>, yes: boolean): Promise<void> => {
+    for (let page = 0; page < w.windows.opened.length; page += 1) {
+      w.windows.press(page, yes);
+      await flush();
+    }
+  };
+
+  it('asks in a native window what a recording notes before anything is watched, and watches only on a yes', async () => {
+    const w = world();
+    const refused = w.service.record();
+    await flush();
+    expect(w.windows.opened[0]?.owner).toBe('settings');
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Record what you do?',
+      ok: 'Start recording',
+    });
+    expect(shown(w).replace(/\n/g, ' ')).toContain('It does not record keys, clicks, screens');
+    w.windows.press(0, false);
+    await expect(refused).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.recorder.starts).toBe(0);
+
+    const allowed = w.service.record();
+    await flush();
+    w.windows.press(1, true);
+    await expect(allowed).resolves.toEqual({ ok: true });
+    expect(w.recorder.starts).toBe(1);
+    expect(w.service.view().recording).toMatchObject({ state: 'recording' });
+    await expect(w.service.record()).resolves.toEqual({ ok: false, reason: 'busy' });
+  });
+
+  it('watches nothing while workflows are off or private, after a stop or a mode that came while asked, and says when it cannot watch', async () => {
+    const w = world();
+    w.mode.enabled = false;
+    await expect(w.service.record()).resolves.toEqual({ ok: false, reason: 'off' });
+    w.mode.enabled = true;
+    w.mode.isPrivate = true;
+    await expect(w.service.record()).resolves.toEqual({ ok: false, reason: 'private' });
+    w.mode.isPrivate = false;
+
+    const stopped = w.service.record();
+    await flush();
+    w.windows.press(0, true);
+    w.service.stopped();
+    await expect(stopped).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.recorder.starts).toBe(0);
+
+    w.recorder.startable = false;
+    const blind = w.service.record();
+    await flush();
+    w.windows.press(1, true);
+    await expect(blind).resolves.toEqual({ ok: false, reason: 'unavailable' });
+  });
+
+  it('keeps what was noticed only when every step of it is confirmed, as the user’s own, and then forgets the recording', async () => {
+    const w = world();
+    w.recorder.recorded = CALLS;
+    await w.recorder.begin();
+    const answer = w.service.reviewRecording();
+    await flush();
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Save what you did as a workflow?',
+      ok: 'Save workflow',
+    });
+    await press(w, true);
+    await expect(answer).resolves.toMatchObject({ ok: true, kept: 'saved' });
+    expect(shown(w)).toContain('| Open Notepad');
+    expect(shown(w)).not.toContain('words:');
+    const [kept] = w.store.list();
+    expect(kept).toMatchObject({ source: 'recorded', stepCount: 2 });
+    expect(kept?.name).toMatch(/^Recorded on \d{1,2} \w+/);
+    expect(w.store.get(kept!.id)?.workflow.steps.every((one) => one.derived.length === 0)).toBe(
+      true,
+    );
+    expect(w.recorder.current).toBeNull();
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('leaves the recording to be looked at again when the user says no, and keeps nothing that was thrown away while the window was open', async () => {
+    const w = world();
+    w.recorder.recorded = CALLS;
+    await w.recorder.begin();
+    const no = w.service.reviewRecording();
+    await flush();
+    await press(w, false);
+    await expect(no).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.recorder.current).toMatchObject({ state: 'ended' });
+
+    const gone = w.service.reviewRecording();
+    await flush();
+    w.service.discardRecording();
+    w.windows.press(w.windows.opened.length - 1, true);
+    await flush();
+    await expect(gone).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.store.list()).toHaveLength(0);
+  });
+
+  it('says that there is nothing to keep, or no recording at all, and asks no window then', async () => {
+    const w = world();
+    await expect(w.service.reviewRecording()).resolves.toEqual({
+      ok: false,
+      reason: 'not-recording',
+    });
+    w.recorder.recorded = [];
+    await w.recorder.begin();
+    await expect(w.service.reviewRecording()).resolves.toEqual({ ok: false, reason: 'nothing' });
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.recorder.current).toBeNull();
+  });
+
+  it('throws the recording away when workflows are switched off or a private session begins', async () => {
+    const w = world();
+    await w.recorder.begin();
+    w.service.modeChanged();
+    expect(w.recorder.current).not.toBeNull();
+    w.mode.isPrivate = true;
+    w.service.modeChanged();
+    expect(w.recorder.current).toBeNull();
   });
 });
 

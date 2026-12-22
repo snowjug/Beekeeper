@@ -21,6 +21,9 @@ export interface WorkflowHandlerDeps {
     | 'run'
     | 'saveTask'
     | 'draft'
+    | 'record'
+    | 'reviewRecording'
+    | 'discardRecording'
     | 'editable'
     | 'edit'
     | 'delete'
@@ -44,6 +47,9 @@ export function registerWorkflowHandlers({ router, service, transfer }: Workflow
   router.handle('workflows:run', ({ id, values }) => service.run(id, values, 'settings'));
   router.handle('workflows:saveTask', ({ taskId }) => service.saveTask(taskId));
   router.handle('workflows:draft', ({ description }) => service.draft(description));
+  router.handle('workflows:record', () => service.record());
+  router.handle('workflows:reviewRecording', () => service.reviewRecording());
+  router.handle('workflows:discardRecording', () => service.discardRecording());
   router.handle('workflows:editable', ({ id }) => service.editable(id));
   router.handle('workflows:edit', (edit) => service.edit(edit));
   router.handle('workflows:export', ({ id }) => transfer.exportWorkflow(id));

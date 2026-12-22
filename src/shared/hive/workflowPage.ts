@@ -8,6 +8,7 @@
  */
 import type { Param } from './workflow';
 import type { HistoryState, RunEnding } from './workflowHistory';
+import type { RecordingView } from './workflowRecording';
 import type { ScheduleRule } from './workflowSchedule';
 import type { WorkflowStoreView, WorkflowSummary } from './workflowStore';
 
@@ -176,6 +177,8 @@ export interface WorkflowsView extends Omit<WorkflowStoreView, 'workflows'> {
   readonly drafting: boolean;
   /** An emergency stop holds back the offers of the workflows that have a time, until the offers are turned on again (LE-07). */
   readonly offersPaused: boolean;
+  /** What is being watched, or waits to be reviewed (LE-01, LE-02); null when there is no recording. */
+  readonly recording: RecordingView | null;
 }
 
 /**

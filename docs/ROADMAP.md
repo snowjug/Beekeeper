@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **126** built, **6** with a foundation, **6** planned.
+**179 requirements** in 11 pillars: **41** shipped, **128** built, **6** with a foundation, **4** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -40,14 +40,14 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveVision                   |          4 |        9 |             0 |          0 |      13 |
 | HiveLive                     |          9 |        4 |             1 |          0 |      14 |
 | HiveMemory                   |          0 |       14 |             0 |          0 |      14 |
-| HiveLearn                    |          0 |       12 |             0 |          4 |      16 |
+| HiveLearn                    |          0 |       14 |             0 |          2 |      16 |
 | HiveDoctor                   |          0 |       16 |             1 |          0 |      17 |
 | HiveTools                    |          4 |       11 |             2 |          2 |      19 |
 | The Hive                     |          0 |       15 |             2 |          0 |      17 |
 | HiveGuardian                 |          6 |       12 |             0 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |       10 |             0 |          0 |      25 |
-| **All pillars**              |     **41** |  **126** |         **6** |      **6** | **179** |
+| **All pillars**              |     **41** |  **128** |         **6** |      **4** | **179** |
 
 <!-- snapshot:end -->
 
@@ -137,8 +137,8 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 
 | ID    | Requirement                                                               | Status | Today (1.1.1) and what is new                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----- | ------------------------------------------------------------------------- | :----: | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| LE-01 | Learn workflows by watching user demonstrations                           |   🔜   | Needs recording (LE-02) and a way to generalise it.                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| LE-02 | Record desktop actions with user permission                               |   🔜   | Opt-in recorder with Guardian prompts and visible indicators.                                                                                                                                                                                                                                                                                                                                                                                                                |
+| LE-01 | Learn workflows by watching user demonstrations                           |   🧪   | **Record what you do…** (Settings > Workflows) notes the programs you open and your changes to the volume, brightness and dark mode (LE-02); those steps are kept as a workflow after you check them. It learns no clicks or typing. Unit-tested with fakes, never run on Windows ([check](WINDOWS-VERIFICATION.md#le-01-le-02-a-workflow-recorded-from-what-you-do)).                                                                                                       |
+| LE-02 | Record desktop actions with user permission                               |   🧪   | A native window asks first and says what is noted; the tray shows a dot while it records, **Stop** or a spoken stop ends it, and nothing is written unless you keep the steps. Unit-tested with fakes, never run on Windows ([check](WINDOWS-VERIFICATION.md#le-01-le-02-a-workflow-recorded-from-what-you-do)).                                                                                                                                                             |
 | LE-03 | Convert demonstrations into reusable automations                          |   🧪   | Built, on a narrow reading: a task that went well can be kept as a workflow (**Keep as a workflow** on its card; Settings > Workflows, off until you turn it on), which holds the steps of it that can be in a workflow (none that works the screen) and runs only after you confirm every step in a window of Windows. Nothing is learned by watching you (LE-01, LE-02) ([check](WINDOWS-VERIFICATION.md#le-03-keep-a-task-as-a-workflow-and-the-window-that-asks)).       |
 | LE-04 | Understand the purpose of a workflow rather than blindly replaying clicks |   🔜   | The planner replays goals and re-grounds each step.                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | LE-05 | Create workflows using natural language                                   |   🧪   | Write what a new workflow should do (Settings > Workflows) and a model turns it into steps that you confirm in a window of Windows before anything is kept; nothing is run while it is drafted, and values that you did not write are marked. Unit-tested with a fake model, never run with a real one ([check](WINDOWS-VERIFICATION.md#le-05-a-workflow-from-words)).                                                                                                       |

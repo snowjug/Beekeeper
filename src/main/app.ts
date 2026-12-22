@@ -190,6 +190,7 @@ import { emptyPhraseFile, PhraseFileSchema, type PhraseFile } from './workflows/
 import { emptyScheduleFile, ScheduleFileSchema, type ScheduleFile } from './workflows/schedules';
 import { emptyTriggerFile, TriggerFileSchema, type TriggerFile } from './workflows/triggers';
 import { createTriggerPorts } from './system/triggerPorts';
+import { createRecordingPorts } from './system/recordingPorts';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -557,6 +558,7 @@ export function bootstrap(mainDir: string): AppContext {
     selfPid: process.pid,
     ownImages: () => [process.execPath],
   });
+  const triggerPorts = createTriggerPorts(triggerWindows);
   const workflows = createWorkflows({
     dir: join(paths.userData, 'workflows'),
     enabled: () => settings.get().workflows.enabled,
@@ -565,7 +567,14 @@ export function bootstrap(mainDir: string): AppContext {
     phrases: phrasesStore,
     schedules: schedulesStore,
     triggers: triggersStore,
-    watch: createTriggerPorts(triggerWindows),
+    watch: triggerPorts,
+    // What a recording watches (LE-01, LE-02), which the tray shows while it does.
+    recording: createRecordingPorts({
+      windows: triggerPorts.windows,
+      probe: triggerWindows,
+      system,
+    }),
+    recordingShown: (watching) => tray.setRecording(watching),
     chooseFolder: createFolderPicker(() => windows.get('settings'), {
       title: 'Choose the folder to watch',
       buttonLabel: 'Watch this folder',
@@ -865,6 +874,10 @@ export function bootstrap(mainDir: string): AppContext {
       endFocus: () => endFocus(),
       stopScreen: () => {
         stop.trigger('ui');
+      },
+      stopRecording: () => {
+        workflows.stopRecording();
+        openers.openSettings('workflows');
       },
       checkForUpdates: () => {
         void updates.check(true).then((state) => {

@@ -43,6 +43,8 @@ import {
   IMPORT_KEPT_WORDS,
   IMPORT_REFUSAL_WORDS,
   PHRASE_REFUSAL_WORDS,
+  RECORD_REFUSAL_WORDS,
+  RECORD_START_WORDS,
   RUN_REFUSAL_WORDS,
   SCHEDULE_REFUSAL_WORDS,
   STORE_STATE_WORDS,
@@ -132,6 +134,7 @@ function view(over: Partial<WorkflowsView> = {}): WorkflowsView {
     confirming: false,
     drafting: false,
     offersPaused: false,
+    recording: null,
     ...over,
   };
 }
@@ -2600,6 +2603,74 @@ describe('Workflows page: the time of a workflow (LE-07)', () => {
     await screen.findByText('Workflow 1');
     expect(screen.queryByText(/An emergency stop holds back the offers/)).toBeNull();
     off.stop();
+  });
+});
+
+describe('Workflows page: learning a workflow by watching (LE-01, LE-02)', () => {
+  const recordButton = () => screen.getByRole('button', { name: 'Record what you do…' });
+  const recording = (state: 'recording' | 'ended', apps: number) =>
+    view({ recording: { state, since: Date.now(), apps } });
+
+  it('asks to record, shows what has been noticed while it does, and keeps it on Stop and review', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      handlers: {
+        'workflows:record': () => ({ ok: true }),
+        'workflows:reviewRecording': () => ({ ok: true, id: 'wf-000009', kept: 'saved' }),
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Record what you do…' }));
+    expect(h.inputsOf('workflows:record')).toHaveLength(1);
+    h.emit('workflows:changed', recording('recording', 0));
+    expect(await screen.findByText('Recording what you do. No program yet.')).toBeVisible();
+    h.emit('workflows:changed', recording('recording', 2));
+    expect(
+      await screen.findByText('Recording what you do. 2 programs noticed so far.'),
+    ).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Stop and review…' }));
+    expect(h.inputsOf('workflows:reviewRecording')).toHaveLength(1);
+    expect(await screen.findByText(IMPORT_KEPT_WORDS.saved)).toBeVisible();
+    h.emit('workflows:changed', view());
+    expect(recordButton()).toBeEnabled();
+    h.stop();
+  });
+
+  it('keeps a recording that was not kept, to review again or to discard, and says why', async () => {
+    const user = userEvent.setup();
+    let reason: 'declined' | 'nothing' = 'declined';
+    const h = await mount({
+      main: recording('ended', 1),
+      handlers: {
+        'workflows:reviewRecording': () => ({ ok: false, reason }),
+        'workflows:discardRecording': () => undefined,
+      },
+    });
+    // The page fades in: the panel is visible once it has.
+    await waitFor(() =>
+      expect(
+        screen.getByText('A recording waits to be reviewed. 1 program noticed.'),
+      ).toBeVisible(),
+    );
+    await user.click(screen.getByRole('button', { name: 'Review…' }));
+    expect(screen.queryByRole('alert')).toBeNull();
+    reason = 'nothing';
+    await user.click(screen.getByRole('button', { name: 'Review…' }));
+    expect(await screen.findByText(RECORD_REFUSAL_WORDS.nothing ?? '')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Discard' }));
+    expect(h.inputsOf('workflows:discardRecording')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('says why a recording did not begin, and cannot begin one in a private session', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      handlers: { 'workflows:record': () => ({ ok: false, reason: 'unavailable' }) },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Record what you do…' }));
+    expect(await screen.findByText(RECORD_START_WORDS.unavailable ?? '')).toBeVisible();
+    h.emit('workflows:changed', view({ private: true }));
+    await waitFor(() => expect(recordButton()).toBeDisabled());
+    h.stop();
   });
 });
 

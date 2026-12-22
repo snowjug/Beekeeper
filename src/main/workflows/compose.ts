@@ -38,8 +38,9 @@ import { WorkflowFile } from './file';
 import { registerWorkflowHandlers } from './handlers';
 import { WorkflowHistory } from './history';
 import { HistoryFile } from './historyFile';
-import { mayBeOffered, WorkflowOffers } from './offers';
+import { isUserStop, mayBeOffered, WorkflowOffers } from './offers';
 import { WorkflowPhrases, type PhraseDocument } from './phrases';
+import { WorkflowRecorder, type RecorderPorts } from './recorder';
 import { TriggerWatch, type TriggerWatchDeps } from './triggerWatch';
 import { WorkflowTriggers, type TriggerDocument } from './triggers';
 import type { WorkflowFiles } from './ports';
@@ -77,6 +78,10 @@ export interface WorkflowsDeps {
   offersEnabled: () => boolean;
   /** A notice of the PC that a workflow is due, or that an offer of it has passed. */
   notify: (notice: Notice) => void;
+  /** What a recording watches (LE-01, LE-02). */
+  recording: RecorderPorts;
+  /** A recording is watching now, or no longer is: what shows it on the PC (the tray) is told. */
+  recordingShown?: (watching: boolean) => void;
   /** The clock of the times (`PC_CLOCK`), where a test puts its own. */
   clock?: { setTimer: SetTimer; clearTimer: ClearTimer; timeZone: () => string };
   /** The page of the settings is told that the workflows changed, with the view as it stands. What this does or throws is of no concern to the change. */
@@ -138,6 +143,8 @@ export interface Workflows {
   settingsGone: () => void;
   /** The end of the program: no more offers are made, and the file of the times is not looked at again. */
   dispose: () => void;
+  /** Ends the watching of a recording (LE-02); what was noticed waits to be reviewed. */
+  stopRecording: () => void;
   /** Whether a window of the workflows is open now, or what a run changed is being put back, which a stop would end: the assistant does not give "forget that" to the memory while one is. It needs no `attach`. */
   stoppable: () => boolean;
   /** The one native window of the app, over Settings, for what else is confirmed there (a plug-in, AG-17): a stop, a private session or the switch of the workflows closes it, and its answer is then a no. */
@@ -197,6 +204,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
   // The watch of the triggers runs only while offers may be made; it is set again at every change of that, and of the triggers.
   let armTriggers: () => void = () => undefined;
   let watch: TriggerWatch | null = null;
+  let recorder: WorkflowRecorder | null = null;
 
   return {
     store,
@@ -244,10 +252,41 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         holds: schedules,
         logger: deps.logger,
       });
+      let shown = false;
+      const watching = new WorkflowRecorder({
+        ports: deps.recording,
+        now: deps.now,
+        setTimer: clock.setTimer,
+        clearTimer: clock.clearTimer,
+        logger: deps.logger,
+        changed: () => {
+          const on = watching.view()?.state === 'recording';
+          if (on !== shown) {
+            shown = on;
+            deps.recordingShown?.(on);
+            if (on) {
+              deps.notify({
+                title: 'Beekeeper is recording what you do',
+                body: 'Press Stop and review in Settings > Workflows when you are done.',
+                kind: 'own',
+              });
+            }
+          }
+          publish();
+        },
+        timedOut: () =>
+          deps.notify({
+            title: 'The recording ended',
+            body: 'Review or discard it in Settings > Workflows.',
+            kind: 'own',
+          }),
+      });
+      recorder = watching;
       service = new WorkflowService({
         store,
         history,
         approvals,
+        recorder: watching,
         manager: queen.manager,
         undo: {
           list: () => deps.undo().list(),
@@ -382,9 +421,14 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       looks?.cancel();
       offers?.dispose();
       watch?.dispose();
+      recorder?.discard();
     },
     stopped: (source, context) => {
-      if (source !== undefined) offers?.stopped(source, context);
+      if (source !== undefined) {
+        offers?.stopped(source, context);
+        // A stop of the user's ends the watching; what was noticed waits to be reviewed.
+        if (isUserStop(source, context)) void recorder?.stopWatching();
+      }
       transfer?.stopped();
       const closed = service?.stopped() ?? 0;
       if (source === 'takeover') {
@@ -393,6 +437,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       }
       return closed;
     },
+    stopRecording: () => void recorder?.stopWatching(),
     stoppable: () =>
       confirmer.busy || (service?.puttingBack() ?? false) || (service?.isDrafting() ?? false),
     confirmInSettings: (pages) => confirmer.ask(pages, 'settings'),
