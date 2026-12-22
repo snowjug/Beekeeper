@@ -285,6 +285,10 @@ Search everything (Settings > Tools > Search everything, one switch for each pla
 a button searches it in its own way. Nothing is indexed or kept, nothing leaves the PC, the results are not copied by "copy that", and the history holds what you asked and "Searched your things". Tasks cannot use it,
 and a request that names this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") is never sent to a search engine or a website, whatever else it says.
 
+A request about your own files, notes or history ("... in my documents", "what did I write in my notes about ...") is not given to a search engine, a website, the chat model or, by itself, to a task. When it goes on to do
+something with what is found ("... and send it to Sam") and tasks with several steps are on, the bar asks whether to start a task, shows your words and says that they go to the AI model that plans tasks, and gives them to
+it only after your yes.
+
 The palette of the bar (Settings > Tools, **Suggest matches as you type**, off until you turn it on) looks, while you type there, at the names of commands, of pages of Settings, of your installed apps and workspaces and, with
 **Also suggest file names** (and **Look for files and folders**) on, of the files and folders in your Documents, Desktop, Downloads and Pictures folders. What you type is not kept, logged or sent by it; a private session
 lists no files or workspaces.

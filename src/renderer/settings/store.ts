@@ -50,6 +50,8 @@ export interface SettingsState {
   driveError: string | null;
   /** Latest report of the wake-word worker; null until it has reported once. */
   wake: WorkerStatus | null;
+  /** The main process runs a health check of the PC doctor page: it goes on while the page is left, so the button stays busy (c-wire 211304 F2). */
+  healthCheckUnderWay: boolean;
   section: SettingsPage;
 }
 
@@ -81,6 +83,7 @@ export function createSettingsStore(section: SettingsPage = DEFAULT_SECTION): Se
     drive: null,
     driveError: null,
     wake: null,
+    healthCheckUnderWay: false,
     section,
   }));
 }

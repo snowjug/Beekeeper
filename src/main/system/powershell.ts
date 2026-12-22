@@ -21,6 +21,7 @@ export type PowerShellScript =
   | 'doctor-programs'
   | 'doctor-services'
   | 'doctor-crashes'
+  | 'doctor-documents'
   | 'doctor-startup'
   | 'doctor-startup-off'
   | 'recycle-bin'

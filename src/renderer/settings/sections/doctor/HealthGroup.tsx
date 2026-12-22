@@ -13,7 +13,7 @@ import type {
 import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
 import { formatBytes, formatUptime } from '@renderer/lib/format';
-import { useController } from '../../context';
+import { useController, useSettingsStore } from '../../context';
 import { InlineNotice } from '../../ui/InlineNotice';
 
 export const LIVE_EVERY_MS = 2000;
@@ -126,10 +126,12 @@ function CheckResult({ check }: { check: HealthCheck }) {
 
 /**
  * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only until a private session begins (c-sec 141535 F2, c-adv 144934 F3); the page
- * begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1). Whether a check is under way is told to `onChecking`, which outlives that.
+ * begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1). Whether a check is under way is kept with the window: the main process runs one at a time,
+ * whatever is begun anew or left meanwhile (c-cor 200833 F1, c-wire 211304 F2).
  */
-function useCheck(onChecking: (checking: boolean) => void) {
+function useCheck() {
   const controller = useController();
+  const checking = useSettingsStore((state) => state.healthCheckUnderWay);
   const [sessions, setSessions] = useState(0);
   const [check, setCheck] = useState<{ under: number; result: HealthCheck } | null>(null);
 
@@ -142,7 +144,7 @@ function useCheck(onChecking: (checking: boolean) => void) {
   );
 
   const run = async (): Promise<void> => {
-    onChecking(true);
+    controller.store.setState({ healthCheckUnderWay: true });
     let result: HealthCheck;
     try {
       result = await controller.bridge.invoke('doctor:check');
@@ -151,10 +153,10 @@ function useCheck(onChecking: (checking: boolean) => void) {
       result = { ok: false, reason: 'failed' };
     }
     setCheck({ under: sessions, result });
-    onChecking(false);
+    controller.store.setState({ healthCheckUnderWay: false });
   };
 
-  return { check: check?.under === sessions ? check.result : null, run };
+  return { check: check?.under === sessions ? check.result : null, checking, run };
 }
 
 /** What a screen reader is told of the check that was asked for, whatever came of it (c-ui 100918 F3). */
@@ -168,16 +170,8 @@ function saidOf(result: HealthCheck | null): string {
 }
 
 /** The button of one check and what it found. */
-function OneCheck({
-  refused,
-  checking,
-  onChecking,
-}: {
-  refused: boolean;
-  checking: boolean;
-  onChecking: (checking: boolean) => void;
-}) {
-  const { check, run } = useCheck(onChecking);
+function OneCheck({ refused }: { refused: boolean }) {
+  const { check, checking, run } = useCheck();
   return (
     <>
       <span role="status" className="sr-only">
@@ -199,8 +193,6 @@ function OneCheck({
 /** `generation` changes at a turn of a switch or a forgetting: the check begins anew then, and the figures stay. */
 export function HealthGroup({ generation }: { generation: string }) {
   const live = useLiveHealth();
-  // The main process runs one check at a time, so the button stays busy until the one under way ends, whatever is begun anew meanwhile (c-cor 200833 F1).
-  const [checking, setChecking] = useState(false);
   // Once nothing may be shown (the doctor off, Guardian set to Never), what was found before is not shown either.
   const refused =
     live !== null && !live.ok && (live.reason === 'off' || live.reason === 'not-allowed');
@@ -224,7 +216,7 @@ export function HealthGroup({ generation }: { generation: string }) {
       ) : (
         <InlineNotice tone="warning">{REFUSALS[live.reason]}</InlineNotice>
       )}
-      <OneCheck key={generation} refused={refused} checking={checking} onChecking={setChecking} />
+      <OneCheck key={generation} refused={refused} />
     </SettingsGroup>
   );
 }

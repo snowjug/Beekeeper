@@ -2487,10 +2487,10 @@ computer is slow, find out why`) and no other bee has `explain_error`: only the 
 
 ### DO-15: Generate detailed diagnostic reports
 
-`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction. The rest needs the app:
+`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction; and it asks Windows for the Documents folder with the app's helper. The end-to-end test `tests/e2e/doctor.spec.ts` asks a model of its own for a check and a report, allows both, and reads the report in your Documents folder (then removes it). The rest needs the app:
 
-Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script), from what the checks of
-the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents has not been tried on Windows.**
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself, from what the checks of
+the same request found: ask for the checks and the report in one request. With each check a helper script asks Windows where Documents is, so that a folder moved while Beekeeper runs is followed. **This has not been tried with a moved folder on Windows.**
 
 1. Ask `my pc is slow, check it and save a diagnostic report`. Guardian asks to look at the PC, then "Save a diagnostic report in your Documents folder" with the name `Documents\Beekeeper\Reports\Beekeeper report
 <date> <time>.md` and no path of your account. Allow: the answer says where it was saved. Open it in Notepad: a heading, when it was made, that it is a record and no proof, the check with its findings and its Evidence
@@ -2498,6 +2498,7 @@ the same request found: ask for the checks and the report in one request. **Whic
 2. In one request: ask to check, accept the close of a program that it offers, and ask for a report. The report ends with "Fixes that were carried out", with what was closed and whether it was seen to help.
 3. Refuse the question: no file. Turn on **Read-only mode** (or "Suggest only"): refused, no file. In a private session: refused ("In a private session nothing is saved, so no report was written."), no file.
 4. **Your Documents folder.** When OneDrive backs up Documents, the question says that the report goes to OneDrive too, and it does. When Documents is on a network share, the question says that.
+   While Beekeeper runs, move Documents (its **Properties > Location** in File Explorer, or turn OneDrive's backup of it on), then ask to check and save a report: it is saved in the folder that Documents is now.
 5. **A junction.** Delete `Documents\Beekeeper\Reports` and make a junction there (`mklink /J "%USERPROFILE%\Documents\Beekeeper\Reports" C:\Temp\elsewhere`): the report is refused and nothing is written to the other folder.
    Remove the junction after (`rmdir`, which removes the junction and not what it points at).
 6. Ask twice within one second (or make a file of the same name first): the second file ends in ` (2).md` and the first is unchanged.
@@ -3056,6 +3057,8 @@ video of more than 100 MB in Downloads. Nothing of this was run on Windows when 
 
 ### TO-06: Intelligent file organization
 
+`tests/e2e/fileChanges.spec.ts` sorts a folder of its own (given to the app as Downloads) in the built app, undoes the sorting, renames its files and puts the names back. By hand:
+
 Set-up: **Organize files and folders** switched on in Settings > Tools (it is a switch of its own: **Look for files and folders** does not turn it on). In Downloads, all of them last
 changed more than a minute ago: `Report 2026.pdf`, `photo café.JPG`, `budget.xlsx`, `talk.pptx`, `song.mp3`, `clip.mp4`, `setup.exe`, `old.zip`, `notes` (no extension), `movie.mp4.crdownload`, a
 file `hidden.txt` whose **Hidden** box is ticked (Properties in File Explorer), a folder `Old stuff` with a file in it, a junction to it (in `cmd`, `mklink /J "%USERPROFILE%\Downloads\old junction" "%USERPROFILE%\Downloads\Old stuff"`),
@@ -3162,7 +3165,7 @@ own, and that was not run on Windows either.
 ### TO-08: Duplicate file detection
 
 Set-up: **Find duplicate files** switched on in Settings > Tools. In Downloads, all of them last changed more than a minute ago: a file `report.pdf`, copied in File Explorer twice beside itself (Windows names the copies `report - Copy.pdf` and `report - Copy (2).pdf`); a folder `Trip` with a photo `photo.jpg`, and a
-copy of that photo at the top of Downloads; a folder `app` holding a file `package.json` and two identical files; and a shortcut. Nothing of this was run on Windows when it was written; `npm run verify:windows` searches a real folder as the app does and hands the copies to a stand-in bin, so what the Recycle Bin of Windows does is checked here.
+copy of that photo at the top of Downloads; a folder `app` holding a file `package.json` and two identical files; and a shortcut. Nothing of this was run on Windows when it was written; `npm run verify:windows` searches a real folder as the app does and hands the copies to a stand-in bin, so what the Recycle Bin of Windows does is checked here. `tests/e2e/fileChanges.spec.ts` moves one copy to the real Recycle Bin in the built app (not the restore from it).
 
 1. Type `find duplicate files in downloads`. A card says "2 copies in Downloads", how much the 2 files take in all (nothing says that any space was freed), that 1 file which is the same as another is in another folder and stays, and that the folder of a program was left alone. The list says "Keep `report.pdf` · remove `report - Copy.pdf`, `report - Copy (2).pdf`". A question asks "Move 2 copies in Downloads to the Recycle Bin?". Look in Downloads: nothing has moved. Close the question and look again.
 2. Say it again and press **Move to Recycle Bin**. The card says "Moved 2 files to the Recycle Bin". Open the Recycle Bin: both copies are there, and **Restore** puts them back into Downloads. `report.pdf` is where it was. Settings > Guardian > Audit log has "Recycling up to 2 files in Downloads" and "Recycled 2 files in Downloads", and no file name.
@@ -3224,6 +3227,7 @@ Set-up: in Settings > Tools > **Search everything** every place switched on, **L
 2. Say `open 1`: the file opens. `find budget everywhere` gives the same list. `search everything for notepad` offers **Open Notepad**.
 3. `copy that` after a search does not copy the results; the history holds your words and "Searched your things".
 4. Switch a place off: its results are gone and the card says it was not chosen. In a private session the clipboard history says "private session". With every place off the card says where to choose.
+5. With **Tasks with several steps** on: `look through my documents for the budget and send it to sam`. A card asks "Start a task about your own files?" with your words and says they go to the model that plans tasks; the audit log shows no task before the press. **Cancel**: nothing happens. Say it again and press **Start the task**: the card becomes the task. `look through my documents for the budget` alone says "That asks about your own PC" and asks nothing.
 
 ### TO-01: Command palette
 

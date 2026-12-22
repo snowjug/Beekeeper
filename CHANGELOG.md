@@ -11,6 +11,10 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Meetings and the routine of a day (TO-17).** With **Meetings and daily routines** on (Settings > Tools, off until you turn it on), `start a meeting`, `meeting note ...` and `action item ...` keep a meeting's notes as ordinary
   notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each of the first five action items, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
   `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes, never run on Windows.
+- **The Developer Bee can run your project's test command (AG-07c).** Type a **Test command** in Settings > AI (empty, so off): a task may then ask to run it, and each time a window of Windows shows the folder,
+  the command as written and the files the task changed. It runs in a job object that ends everything it started when it ends, on Stop, when read-only mode is switched on or after 5 minutes; variables that carry keys
+  or passwords are not given to it, and the end of what it writes is read as data of your project. It is not a sandbox: the command and your code run with your rights. Unit-tested; its Windows checks run on a
+  Windows runner of GitHub, and no person has tried it.
 - **The Developer Bee's folder can be changed, with your confirmation (AG-07).** With **Let tasks change files of that folder** (Settings > AI, off) the Queen may replace whole lines of a file or make a new one,
   each time after a window of Windows showed every line that is taken out or put in. Never a file of secrets, a link or a file with two names; never over a file that changed meanwhile. Never run on Windows.
 - **A Vision Bee that looks at your screen (AG-04).** With **Let bees help** and **Let tasks use the screen** on, and a model that can be shown pictures, the Queen can hand it a question such as
@@ -42,10 +46,10 @@ All notable changes to Beekeeper are documented here. The format follows
   is using your screen**, beside the line that the card of the task already shows; the card of a task that looked at your screen still says so after it ends. Never run on Windows.
 - **The Developer Bee reads a project folder (AG-07, read-only, off by default).** A new switch in Settings > AI, **Let tasks read a project folder**, and a folder that you choose with the folder window of Windows: a task
   may then list, read and search its files, so that you can ask where something is done in your code or what a function does. The Developer Bee does it while the bees help, the Queen herself when they are off; it asks once
-  for a task, as for any look at your files. Nothing is changed or run. Files that hold keys or passwords by their name, installed and built files, version-control folders, links and hidden or online-only files are not
+  for a task, as for any look at your files. Reading changes and runs nothing. Files that hold keys or passwords by their name, installed and built files, version-control folders, links and hidden or online-only files are not
   read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
-  internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
-  Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+  internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Git and a
+  terminal are not built. Unit-tested against a fake disk; never run on Windows.
 - **Command palette (TO-01, off by default).** Settings > Tools, **Suggest matches as you type**: while you type in the bar, commands, pages of Settings, your apps and your workspaces (and, with **Also suggest file
   names**, your files) are listed over the field. The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent. Unit-tested against fakes, with
   an end-to-end test; never run on Windows.
@@ -857,9 +861,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 ### Fixed
 
 - **An export that waits for another program to let go of the file is ended by Esc on the Workflows page, and by switching workflows off,** even if you switch them on again before it is let go.
-- **A file of OneDrive that could not be looked at for a moment is not taken for a new one** when it can be again, and no workflow is offered for it.
-- **Triggers are not watched while the file that keeps an emergency stop's hold cannot be read,** and are armed even when the file of the workflows was held only for the very first look at the start.
+- **A file of OneDrive that could not be looked at for a moment is not taken for a new one** when it can be again, and no workflow is offered for it; a junction that cannot be looked at is not counted as a file either.
+- **Triggers are not watched while the file that keeps an emergency stop's hold cannot be read,** nor when the hold is read only while Beekeeper starts; and they are armed even when the file of the workflows was held only for the very first look at the start.
 - **Deleting a workflow no longer says that its trigger is gone while a copy of it that Beekeeper made when it last closed is still on the disk.**
+- **A trigger folder given by a short Windows name (with `~1` in it) no longer ends Beekeeper** when something changes in it.
 - **Privacy now says that a folder of a trigger on a network share is watched over your network.**
 - **A folder that cannot be watched is said so on the Workflows page, and tried again by itself,** less and less often, until it can be or is no longer wanted. Triggers are also armed once a file of the workflows that another program held at the start can be read.
 - **A recording whose apps cannot be found just now is not thrown away.** Reviewing it says so and keeps it, so that it can be reviewed again; a program that was left out for that is named in the window that asks about saving.

@@ -48,6 +48,10 @@ export function labelOf(control: Pick<UiControl, 'kind' | 'name'>): string {
 const appOf = (window: Pick<UiWindow, 'app'>): string =>
   window.app === null || window.app === '' ? '' : ` (${singleLine(window.app, MAX_APP_CHARS)})`;
 
+/** What a window is called, as it is told: a long title has what is hidden from tasks hidden in it. */
+const titleOf = (window: Pick<UiWindow, 'title' | 'shownTitle'>): string =>
+  window.shownTitle ?? window.title;
+
 const nameOfWords = (control: string): string =>
   control === '' ? 'an unnamed control' : quote(control);
 
@@ -254,7 +258,7 @@ export function describeWindow(
 ): WindowDescription {
   const { width, height, x, y } = window.rect;
   const lines = [
-    `Read r${read} of the window in front: ${quote(window.title, MAX_UI_TITLE_CHARS)}${appOf(window)}, ${width}x${height} at ${x},${y}`,
+    `Read r${read} of the window in front: ${quote(titleOf(window), MAX_UI_TITLE_CHARS)}${appOf(window)}, ${width}x${height} at ${x},${y}`,
   ];
   const total = window.controls.length;
   let listed = 0;
@@ -747,7 +751,7 @@ export const STATES_UNKNOWN =
  */
 export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   if (before.handle !== after.handle || before.pid !== after.pid) {
-    const line = `Another window is in front now: ${quote(after.title, MAX_UI_TITLE_CHARS)}${appOf(after)}.`;
+    const line = `Another window is in front now: ${quote(titleOf(after), MAX_UI_TITLE_CHARS)}${appOf(after)}.`;
     return {
       strong: [line],
       weak: [],
@@ -771,11 +775,11 @@ export function changesBetween(before: UiWindow, after: UiWindow): Changes {
   const wholeTitle = (window: UiWindow): string =>
     singleLine(window.fullTitle ?? window.title, Number.POSITIVE_INFINITY);
   if (!sameWords(wholeTitle(before), wholeTitle(after))) {
-    const shownTitle = (window: UiWindow): string => singleLine(window.title, MAX_UI_TITLE_CHARS);
+    const asShown = (window: UiWindow): string => singleLine(titleOf(window), MAX_UI_TITLE_CHARS);
     strong.push(
-      sameWords(shownTitle(before), shownTitle(after))
+      sameWords(asShown(before), asShown(after))
         ? 'The title changed: it differs past the end of what is shown of it.'
-        : `The title changed to ${quote(after.title, MAX_UI_TITLE_CHARS)}.`,
+        : `The title changed to ${quote(titleOf(after), MAX_UI_TITLE_CHARS)}.`,
     );
     // What it changed to is told by the whole of it, which the line does not say: two changes that read alike are told apart by it.
     if (after.fullTitle !== undefined) details.push(`The title\n${wholeTitle(after)}`);

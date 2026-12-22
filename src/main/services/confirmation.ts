@@ -51,9 +51,12 @@ const FORGETTING: ReadonlySet<ConfirmAction> = new Set<ConfirmAction>([
   'workspace-delete',
 ]);
 
-/** Whether read-only mode has nothing to say to a request: the questions of Guardian (the gate looks at the mode again once they are answered), and the forgetting of what was kept. */
+/**
+ * Whether read-only mode has nothing to say to a request: the questions of Guardian (the gate looks at the mode again once they are answered), the start of a task (Guardian holds each of its steps
+ * that would change something) and the forgetting of what was kept.
+ */
 const notHeldByMode = (action: ConfirmAction): boolean =>
-  action === GUARDIAN_QUESTION || FORGETTING.has(action);
+  action === GUARDIAN_QUESTION || action === 'start-task' || FORGETTING.has(action);
 const READ_ONLY_REASON =
   'Read-only mode is on, so nothing was changed. You can turn it off in Settings > Guardian.';
 const READ_ONLY_CANCELLED =
@@ -72,6 +75,7 @@ const COUNTDOWN_TITLES: Readonly<Record<ConfirmAction, string>> = {
   workspace: 'Using the workspace',
   'workspace-delete': 'Deleting the workspace',
   'content-transfer': 'Pasting',
+  'start-task': 'Starting the task',
   'agent-action': 'Running the step',
 };
 
@@ -88,6 +92,7 @@ const FAILURE_PHRASES: Readonly<Record<ConfirmAction, string>> = {
   workspace: 'use the workspace',
   'workspace-delete': 'delete the workspace',
   'content-transfer': 'paste it',
+  'start-task': 'start the task',
   'agent-action': 'do that step',
 };
 

@@ -40,8 +40,8 @@ export interface TriggerWatchDeps {
   clearTimer: ClearTimer;
   /** Watches a folder for what happens in it; the returned function ends the watch. Throws when the folder cannot be watched; `failed` is called when a watch stops working. */
   watchFolder: (folder: string, happened: () => void, failed: () => void) => () => void;
-  /** The names of the files of a folder now, its folders left out. */
-  filesIn: (folder: string) => Promise<readonly string[]>;
+  /** The names of the files of a folder now, its folders left out; one of which it cannot be told now whether it is a file is given to `unsure` instead. */
+  filesIn: (folder: string, unsure?: (name: string) => void) => Promise<readonly string[]>;
   /** The windows that there are now, those of the programs in `programs` that are out of sight included, or null when that cannot be told. */
   windows: (programs: ReadonlySet<string>) => Promise<readonly SeenWindow[] | null>;
   /** The trigger of this workflow happened. */
@@ -137,9 +137,11 @@ export class TriggerWatch {
       return;
     }
     this.folders.set(path, folder);
-    void this.listOf(path).then((files) => {
+    void this.listOf(path).then((listed) => {
       // A look that a change asked for may have been done first, and it is the newer.
-      if (files !== null && folder.known === null) folder.known = new Set(files);
+      if (listed !== null && folder.known === null) {
+        folder.known = new Set([...listed.files, ...listed.unsure]);
+      }
     });
   }
 
@@ -185,19 +187,25 @@ export class TriggerWatch {
   }
 
   private async compare(path: string, folder: Folder): Promise<void> {
-    const files = await this.listOf(path);
-    if (files === null || this.folders.get(path) !== folder) return;
+    const listed = await this.listOf(path);
+    if (listed === null || this.folders.get(path) !== folder) return;
     const before = folder.known;
-    folder.known = new Set(files);
+    // What cannot be asked about now stays as it was: there if it was there, and not if it was not.
+    const kept = listed.unsure.filter((name) => before === null || before.has(name));
+    folder.known = new Set([...listed.files, ...kept]);
     // Without a first look, what was there before cannot be told from what is new.
     if (before === null) return;
-    if (!files.some((name) => !before.has(name) && !UNFINISHED.test(name))) return;
+    if (!listed.files.some((name) => !before.has(name) && !UNFINISHED.test(name))) return;
     this.tell((trigger) => trigger.kind === 'folder' && trigger.folder === path);
   }
 
-  private async listOf(path: string): Promise<readonly string[] | null> {
+  private async listOf(
+    path: string,
+  ): Promise<{ files: readonly string[]; unsure: readonly string[] } | null> {
     try {
-      return await this.deps.filesIn(path);
+      const unsure: string[] = [];
+      const files = await this.deps.filesIn(path, (name) => unsure.push(name));
+      return { files, unsure };
     } catch (error) {
       this.deps.logger.warn('A folder of a trigger could not be read', failureForLog(error));
       return null;
