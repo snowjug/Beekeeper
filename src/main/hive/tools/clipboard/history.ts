@@ -329,8 +329,9 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     const sequence = deps.probe.sequence();
     // Windows saying nothing is a clipboard that cannot be told from one that did not change.
     if (sequence === null || sequence === 0) return;
-    if (baseline || deps.now() < quietUntil) {
-      baseline = false;
+    if (baseline) {
+      // While it is hushed, and at the first look after that, the clipboard as it stands is the new beginning.
+      baseline = deps.now() < quietUntil;
       lastSequence = sequence;
       return;
     }
@@ -567,6 +568,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
 
     hush(ms) {
       quietUntil = Math.max(quietUntil, deps.now() + ms);
+      baseline = true;
     },
 
     dispose() {

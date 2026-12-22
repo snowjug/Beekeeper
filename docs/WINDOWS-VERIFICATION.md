@@ -1803,7 +1803,7 @@ Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when the
    Notepad and restore it: none.
 4. With a private session on, with the offers off, or after an emergency stop (Escape twice during a task that works the screen), a new file or window brings nothing.
 5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered.
-6. None of this has been seen on Windows: the tests use fake windows and notices; only the watch of a real folder is tried by them.
+6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder and on a window that a program opens. The notice itself and the window of the steps are for a person: none of steps 1 to 5 has been seen on Windows.
 
 ### LE-07: A workflow offered at its time
 
@@ -3057,6 +3057,8 @@ video of more than 100 MB in Downloads. Nothing of this was run on Windows when 
 
 ### TO-06: Intelligent file organization
 
+`tests/e2e/fileChanges.spec.ts` sorts a folder of its own (given to the app as Downloads) in the built app, undoes the sorting, renames its files and puts the names back. By hand:
+
 Set-up: **Organize files and folders** switched on in Settings > Tools (it is a switch of its own: **Look for files and folders** does not turn it on). In Downloads, all of them last
 changed more than a minute ago: `Report 2026.pdf`, `photo café.JPG`, `budget.xlsx`, `talk.pptx`, `song.mp3`, `clip.mp4`, `setup.exe`, `old.zip`, `notes` (no extension), `movie.mp4.crdownload`, a
 file `hidden.txt` whose **Hidden** box is ticked (Properties in File Explorer), a folder `Old stuff` with a file in it, a junction to it (in `cmd`, `mklink /J "%USERPROFILE%\Downloads\old junction" "%USERPROFILE%\Downloads\Old stuff"`),
@@ -3163,7 +3165,7 @@ own, and that was not run on Windows either.
 ### TO-08: Duplicate file detection
 
 Set-up: **Find duplicate files** switched on in Settings > Tools. In Downloads, all of them last changed more than a minute ago: a file `report.pdf`, copied in File Explorer twice beside itself (Windows names the copies `report - Copy.pdf` and `report - Copy (2).pdf`); a folder `Trip` with a photo `photo.jpg`, and a
-copy of that photo at the top of Downloads; a folder `app` holding a file `package.json` and two identical files; and a shortcut. Nothing of this was run on Windows when it was written; `npm run verify:windows` searches a real folder as the app does and hands the copies to a stand-in bin, so what the Recycle Bin of Windows does is checked here.
+copy of that photo at the top of Downloads; a folder `app` holding a file `package.json` and two identical files; and a shortcut. Nothing of this was run on Windows when it was written; `npm run verify:windows` searches a real folder as the app does and hands the copies to a stand-in bin, so what the Recycle Bin of Windows does is checked here. `tests/e2e/fileChanges.spec.ts` moves one copy to the real Recycle Bin in the built app (not the restore from it).
 
 1. Type `find duplicate files in downloads`. A card says "2 copies in Downloads", how much the 2 files take in all (nothing says that any space was freed), that 1 file which is the same as another is in another folder and stays, and that the folder of a program was left alone. The list says "Keep `report.pdf` · remove `report - Copy.pdf`, `report - Copy (2).pdf`". A question asks "Move 2 copies in Downloads to the Recycle Bin?". Look in Downloads: nothing has moved. Close the question and look again.
 2. Say it again and press **Move to Recycle Bin**. The card says "Moved 2 files to the Recycle Bin". Open the Recycle Bin: both copies are there, and **Restore** puts them back into Downloads. `report.pdf` is where it was. Settings > Guardian > Audit log has "Recycling up to 2 files in Downloads" and "Recycled 2 files in Downloads", and no file name.

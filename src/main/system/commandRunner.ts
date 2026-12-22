@@ -4,6 +4,7 @@
  * kept to the end of it. A stop, the time limit and its own end all end what is left of it.
  */
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+import { win32 } from 'node:path';
 import type { CommandRunner, RunRequest, RunResult } from '../hive/developer/run';
 import { loadKoffi, type KoffiLike, type KoffiLoader } from './win32';
 
@@ -118,20 +119,31 @@ export function commandEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   return { ...Object.fromEntries(kept), ...SET };
 }
 
+/** The variable that holds the command on Windows, which the first cmd puts in the line of the second. */
+const LINE_VAR = 'BK_LINE';
+
+/** Gives the exit status of what ran before it, which a batch file that ends a line does not always give. */
+const GIVE_EXIT = 'call exit %^errorlevel%';
+
 /**
- * The command after the wait for the line that lets it start. On Windows the console is set to UTF-8 first, in which what is written is read (cmd and PowerShell write in the code page of the
- * console), and its exit status is then given by `exit`, which a batch file that ends the line does not always give.
+ * The line that runs a command once a line that lets it start is sent. On Windows the console is first set to UTF-8, in which what is written is read. cmd reads the code page of the console when
+ * it starts, so the command is run by a second cmd that starts after that (its own `echo` would write in the old one). The first puts it in the line of the second by delayed expansion, as it is,
+ * special characters and all, from `LINE_VAR`.
  */
 export function gated(command: string, platform: string): string {
   return platform === 'win32'
-    ? `set /p BK_GO=& %SystemRoot%\\System32\\chcp.com 65001 >nul& ${command} & call exit %^errorlevel%`
+    ? `set /p BK_GO=& %SystemRoot%\\System32\\chcp.com 65001 >nul& %SystemRoot%\\System32\\cmd.exe /d /v:off /s /c "!${LINE_VAR}!"& ${GIVE_EXIT}`
     : `read -r BK_GO; ${command}`;
 }
 
 /** How long the pipes are waited for after the program ended, for what it wrote last. */
 const PIPES_MS = 2_000;
 
-export type Spawn = (command: string, options: SpawnOptions) => ChildProcess;
+export type Spawn = (
+  command: string,
+  args: readonly string[],
+  options: SpawnOptions,
+) => ChildProcess;
 
 export interface CommandRunnerOptions {
   /** Default: this machine's. */
@@ -175,14 +187,25 @@ export function createCommandRunner(options: CommandRunnerOptions = {}): Command
 
     let child: ChildProcess;
     try {
-      child = spawn(gated(command, platform), {
+      const options: SpawnOptions = {
         cwd,
-        env: commandEnv(env()),
-        shell: true,
         windowsHide: true,
         detached: platform !== 'win32',
         stdio: ['pipe', 'pipe', 'pipe'],
-      });
+      };
+      const given = commandEnv(env());
+      child =
+        platform === 'win32'
+          ? spawn(
+              win32.join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'cmd.exe'),
+              ['/d', '/v:on', '/s', '/c', `"${gated(command, platform)}"`],
+              {
+                ...options,
+                env: { ...given, [LINE_VAR]: `${command} & ${GIVE_EXIT}` },
+                windowsVerbatimArguments: true,
+              },
+            )
+          : spawn(gated(command, platform), [], { ...options, env: given, shell: true });
     } catch {
       return notStarted;
     }
