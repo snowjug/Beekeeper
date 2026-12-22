@@ -3,6 +3,7 @@
  * from. The history looks at the settings again at every look, so that a switch takes effect at once.
  */
 import type { AppRef } from '@shared/hive/tools/clipboard/capture';
+import { withProgramsNamed } from '@shared/guardian/policy';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { createClipboardHistory, type ClipboardHistory, type ClipboardPolicy } from './history';
@@ -16,6 +17,8 @@ export interface ClipboardDeps {
   foreground: () => Promise<AppRef | null>;
   /** The process of Beekeeper itself. */
   selfPid: number;
+  /** The programs that a rule's name stands for ("Google Chrome": chrome); without it a rule holds by its words alone. */
+  programsOf?: (app: string) => readonly string[];
   /** A private session is on: nothing is recorded and nothing is shown. */
   isPrivate: () => boolean;
   every: Every;
@@ -26,13 +29,16 @@ export interface ClipboardDeps {
   logger?: Logger;
 }
 
-/** What the history reads of the settings: its two switches, read-only mode and the rules of the user for apps. */
-export function clipboardPolicy(settings: Settings): ClipboardPolicy {
+/** What the history reads of the settings: its two switches, read-only mode and the rules of the user for apps, each also by the programs that its name stands for. */
+export function clipboardPolicy(
+  settings: Settings,
+  programsOf: (app: string) => readonly string[] = () => [],
+): ClipboardPolicy {
   return {
     enabled: settings.tools.clipboardHistory,
     keepOnDisk: settings.tools.clipboardKeepOnDisk,
     readOnly: settings.guardian.readOnly,
-    rules: settings.guardian.appRules,
+    rules: withProgramsNamed(settings.guardian.appRules, programsOf),
   };
 }
 
@@ -42,7 +48,7 @@ export function createClipboard(settings: () => Settings, deps: ClipboardDeps): 
     text: deps.text,
     foreground: deps.foreground,
     selfPid: deps.selfPid,
-    policy: () => clipboardPolicy(settings()),
+    policy: () => clipboardPolicy(settings(), deps.programsOf),
     isPrivate: deps.isPrivate,
     every: deps.every,
     now: deps.now ?? Date.now,

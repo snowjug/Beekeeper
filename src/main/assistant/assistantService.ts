@@ -9,6 +9,8 @@ import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
+import { asksThisPc } from '../commands/lib/thisPc';
+import { normalizeInput } from '../commands/text';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
 import { incompleteStopNotice } from '../guardian/stopReport';
@@ -421,6 +423,18 @@ export class AssistantService {
     );
   }
 
+  /**
+   * What `submit` would run for these words: the command of them and what it understood, or null when it would run none of its own (a request to the memory or to the Queen, or words
+   * that no command takes). The palette asks it, so that a row does what it says. It runs nothing and keeps nothing.
+   */
+  routesTo(text: string): { commandId: string; slots: unknown } | null {
+    if (parseMemoryRequest(text) !== null) return null;
+    const now = (this.deps.now ?? (() => new Date()))();
+    const intent = this.matchOf(text, normalizeUtterance(text), now);
+    if (intent === null || this.isForTheQueen(intent, text)) return null;
+    return { commandId: intent.command.id, slots: intent.slots };
+  }
+
   async submit(text: string, source: 'text' | 'voice' | 'chip' | 'circle'): Promise<SubmitResult> {
     const now = (this.deps.now ?? (() => new Date()))();
     this.dropStaleRestored(now.getTime());
@@ -447,10 +461,7 @@ export class AssistantService {
     const spoken = normalizeUtterance(text);
     const matched = this.matchOf(text, spoken, now);
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
-    const intent =
-      matched !== null && this.isForTheQueen(matched.score, matched.command.id, text)
-        ? null
-        : matched;
+    const intent = matched !== null && this.isForTheQueen(matched, text) ? null : matched;
     const context: RunContext = {
       now,
       turns: this.turns,
@@ -637,11 +648,14 @@ export class AssistantService {
    * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it.
    * A search of this PC is never hers: a task has tools that could look for the same words on the web.
    */
-  private isForTheQueen(score: number, commandId: string, text: string): boolean {
-    if (commandId === 'search-everything') return false;
+  private isForTheQueen(intent: ParsedIntent, text: string): boolean {
+    const { score, command, input } = intent;
+    // A search of this PC is never hers, whichever command takes it (the file search can, and a family of hers claims it): her tools could look for the same words on the web.
+    if (command.id === 'search-everything' || asksThisPc(input.text)) return false;
+    if (asksThisPc(normalizeInput(text).text)) return false;
     const queen = this.deps.queen;
     if (score < SURE_MATCH) return inSeveralSteps(text) && (queen?.takes(text) ?? false);
-    return queen?.claims?.(text, commandId) ?? false;
+    return queen?.claims?.(text, command.id) ?? false;
   }
 
   /**

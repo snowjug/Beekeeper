@@ -87,6 +87,8 @@ import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { summaryAudit } from './hive/tools/files/summaries/auditNotes';
 import { createSummaryModels } from './hive/tools/files/summaries/models';
 import { writingAudit } from './hive/tools/clipboard/writingAudit';
+import { pasteRules } from './hive/tools/clipboard/pasteRules';
+import { transferAudit } from './hive/tools/clipboard/transferAudit';
 import { createDoctor } from './doctor';
 import { registerDoctorHandlers } from './doctor/handlers';
 import { createHistoryStore } from './doctor/historyStore';
@@ -175,6 +177,7 @@ import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createElectronTrash } from './system/trash.electron';
 import { createLazyWindowPlacer } from './system/windowPlacer';
+import { createLazyPasteTarget } from './system/pasteTarget';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { trackScreenUse } from './screenIndicator';
 import { readTaskbarTheme, TrayController } from './tray';
@@ -1114,10 +1117,17 @@ export function bootstrap(mainDir: string): AppContext {
     drives: createLazyDrivePort(),
     privateNow: () => privateSession.isOn(),
     mayChange: () => !isGuideOnly(settings.get().guardian),
+    notify: ({ title, body }) => {
+      notifier.notify({ title, body, kind: 'essential' });
+    },
     history: doctorHistory,
     trends: doctorTrends,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // A private session that begins makes what the doctor is doing private for good, also when it ends before the doctor is done.
+  privateSession.onChange((on) => {
+    if (on) doctor.service.privateBegan();
+  });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
   registerDoctorHandlers({
     router,
@@ -1271,6 +1281,8 @@ export function bootstrap(mainDir: string): AppContext {
     move: createLazyNoReplaceMove(),
     drives,
   });
+  // Pasting what was copied into another app (Settings > Tools, off until the user turns it on): the windows are the probe's, Ctrl+V is sent with SendInput, and Guardian's rules are asked about the window.
+  const pasteTarget = createLazyPasteTarget();
   const hiveTools = createHiveTools({
     files: filePort,
     settings: () => settings.get(),
@@ -1306,6 +1318,8 @@ export function bootstrap(mainDir: string): AppContext {
       text: createElectronClipboardText(),
       foreground: createClipboardForeground(toolsWindowProbe),
       selfPid: process.pid,
+      // A rule for apps may name a program as Windows shows it.
+      programsOf,
       isPrivate: () => privateSession.isOn(),
       // What the history keeps over a restart, when the user asks for that: sealed, in a folder of the user data, with a key that Windows seals for this user.
       storage: createSealedStorage({
@@ -1365,6 +1379,15 @@ export function bootstrap(mainDir: string): AppContext {
         logger,
       }),
     },
+    // The palette of the bar (Settings > Tools, off until the user turns it on): it offers what the commands, the pages of Settings and the apps of the PC are called, and reads nothing that the other tools do not.
+    palette: {
+      commands: () => allCommands,
+      routes: (text) => assistantService.routesTo(text),
+      apps: system,
+      newId: randomUUID,
+      isPrivate: () => privateSession.isOn(),
+      forget: () => windows.broadcast('palette:forget', null),
+    },
     // Summarizing, rewriting and translating what was copied (Settings > Tools, off until the user turns it on): the same models as a summary of a document, with the same question before the cloud.
     writing: {
       models: createSummaryModels({ chat }),
@@ -1374,7 +1397,34 @@ export function bootstrap(mainDir: string): AppContext {
         logger,
       }),
     },
+    transfer: {
+      windows: {
+        visible: async (signal) => {
+          await pasteTarget.ready();
+          return toolsWindowProbe.visible(signal);
+        },
+        notShown: async (signal, wanted) =>
+          (await toolsWindowProbe.notShown?.(signal, wanted)) ?? null,
+        activate: (window, signal) => toolsWindowProbe.activate(window, signal),
+        foregroundNow: () => toolsWindowProbe.foregroundNow?.() ?? null,
+        classOf: (window) => pasteTarget.classOf(window),
+        blocksInput: (window) => pasteTarget.blocksInput(window),
+      },
+      pasteKeys: (guard) => pasteTarget.pasteKeys(guard),
+      programsOfName: programsOfKnownApp,
+      mayPaste: pasteRules({ guardian: () => settings.get().guardian, programsOf }),
+      audit: transferAudit({
+        append: (record) => guardianCore.audit().append(record),
+        isPrivate: () => privateSession.isOn(),
+        logger,
+      }),
+    },
   });
+  // What the palette looked for and listed is forgotten with the bar, and a stop ends what it is opening.
+  assistant.onVisibility((visible) => {
+    if (!visible) hiveTools.barHidden();
+  });
+  stop.register({ id: STOP_OPERATIONS.palette, cancel: () => hiveTools.stopPalette() });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();
   const focus = hiveTools.services.focus;

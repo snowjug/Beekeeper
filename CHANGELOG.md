@@ -8,6 +8,9 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Meetings and the routine of a day (TO-17).** With **Meetings and daily routines** on (Settings > Tools, off until you turn it on), `start a meeting`, `meeting note ...` and `action item ...` keep a meeting's notes as ordinary
+  notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each action item, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
+  `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes, never run on Windows.
 - **The Developer Bee's folder can be changed, with your confirmation (AG-07).** With **Let tasks change files of that folder** (Settings > AI, off) the Queen may replace whole lines of a file or make a new one,
   each time after a window of Windows showed every line that is taken out or put in. Never a file of secrets, a link or a file with two names; never over a file that changed meanwhile. Never run on Windows.
 - **A Vision Bee that looks at your screen (AG-04).** With **Let bees help** and **Let tasks use the screen** on, and a model that can be shown pictures, the Queen can hand it a question such as
@@ -42,6 +45,9 @@ All notable changes to Beekeeper are documented here. The format follows
   read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
   internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
   Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+- **Command palette (TO-01, off by default).** Settings > Tools, **Suggest matches as you type**: while you type in the bar, commands, pages of Settings, your apps and your workspaces (and, with **Also suggest file
+  names**, your files) are listed over the field. The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent. Unit-tested against fakes, with
+  an end-to-end test; never run on Windows.
 - **Search everything (TO-19, off by default).** "search everything for budget", "find the lease everywhere": one search of the places you switch on in Settings > Tools > Search everything (file names, notes,
   reminders and timers, what you asked before, apps, workspaces), with a button that searches the clipboard history. "open 2" opens a file of the list. Nothing is indexed or kept, nothing leaves the PC, the card is not
   copied by "copy that", and tasks cannot use it. Unit-tested against fakes; never run on Windows.
@@ -55,6 +61,10 @@ All notable changes to Beekeeper are documented here. The format follows
   manager made or one that looks like a password, a key or a card number. A model on this PC answers; a model in the cloud is given the text only with **Let a cloud model read what you ask about** on, "Keep
   questions on this PC" off and your yes to a question that shows how the text begins. The answer is shown as plain text, and your clipboard changes only when you press Copy or say "copy that". Tasks cannot use
   it. Unit-tested against fakes; not yet seen on Windows.
+- **Pasting what you copied into another app (TO-18, off by default).** Settings > Tools, **Paste into other apps**: "paste what I copied into Notepad", "put my clipboard into Word", "send clipboard item 2 to
+  Chrome". The app is found by its program; you see which window gets what and how it begins, and Ctrl+V is pressed there only after your yes. Never into a terminal, a remote desktop, File Explorer, Start or a
+  password manager, and never into a program that runs as administrator. Your clipboard is not rewritten; an item of the history is left on it. Tasks cannot use it. Unit-tested against fakes; not yet seen on
+  Windows.
 - **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
   duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
   the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for
@@ -577,8 +587,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
   button. Undo looks first that the thing is as the step left it, and leaves it alone when it was changed again since (by you or by something else); it is
   refused in read-only mode (and stopped there when the mode comes on while it is under way, which it says), written to the audit log before it is done, ended by
-  the emergency stop (also while it waits behind another undo), done once and one at a time; a volume that was put back only part of the way (the level and not yet the mute) is
-  finished by pressing Undo again. The note that a step wrote or deleted is the one that its own call
+  the emergency stop (also while it waits behind another undo), done once and one at a time; the volume and the mute are put back in one call (muted first and unmuted
+  last, so nothing is heard in between), only on the playback device that they were changed on, and an undo that a stop cut off is finished by pressing Undo again. The note that a step wrote or deleted is the one that its own call
   wrote or took away, and a deleted note is put back only while there is room for it, so that no other note is pushed out. A question about a step that
   matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
   of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends, also what a private task does after

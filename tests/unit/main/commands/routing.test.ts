@@ -293,6 +293,12 @@ const PHRASES: Record<string, readonly string[]> = {
     'translate my clipboard into hindi',
     'translate clipboard item 2 into spanish',
   ],
+  // What was copied, pasted into an app that is named: the words name the clipboard or an item of its list and the app (tried in tests/unit/main/commands/tools/pasteInto.test.ts).
+  'paste-into': [
+    'paste what i copied into notepad',
+    'put my clipboard into word',
+    'send clipboard item 2 to chrome',
+  ],
   // Arranging windows: "this window" is the one that was in front when the bar was opened (tried in tests/unit/main/commands/tools/arrangeWindows.test.ts).
   'arrange-windows': [
     'snap this window left',
@@ -322,6 +328,14 @@ const PHRASES: Record<string, readonly string[]> = {
     'extend focus by 10 minutes',
     'how long is left in focus mode',
     'end focus',
+  ],
+  routines: [
+    'start a meeting',
+    'meeting note we ship on friday',
+    'action item send the report',
+    'show the meeting notes',
+    'end the meeting',
+    'wrap up my day',
   ],
 };
 

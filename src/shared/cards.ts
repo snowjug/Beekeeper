@@ -271,6 +271,8 @@ export type ConfirmAction =
   | 'workspace'
   /** A workspace that is kept is deleted: what Beekeeper kept of the user's own words is forgotten. */
   | 'workspace-delete'
+  /** What was copied is pasted into an app that the user named; the card says which window and how much. */
+  | 'content-transfer'
   /** A step that an agent wants to take; Guardian asks before it runs. */
   | 'agent-action';
 

@@ -453,7 +453,12 @@ describe('webSearchFallback', () => {
 
   it('never opens a search of the user’s own things on this PC, with a verb typed wrong either', async () => {
     const services = createFakeServices();
-    for (const text of ['Search my PC for the payroll file', 'serach my computer about taxes']) {
+    for (const text of [
+      'Search my PC for the payroll file',
+      'serach my computer about taxes',
+      'search for payroll on my pc afterwards',
+      'look up payroll in my documents',
+    ]) {
       const result = await webSearchFallback(text, runContext({ services }));
       expect(result.cards[0]).toMatchObject({ title: 'That asks about your own PC' });
     }

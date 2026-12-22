@@ -50,6 +50,26 @@ describe('audio', () => {
     ]);
   });
 
+  it('puts the volume back with one call that carries the mute and the device, and keeps the device that a reply names', async () => {
+    const device = '{0.0.0.00000000}.{d1b6b0d5-8f3e-4b0a-9f5e-7c1f0a2b3c4d}';
+    const { runner, calls } = fakeRunner(() => ({ percent: 65, muted: true, device }));
+    const audio = createAudioApi(runner);
+    const { signal } = new AbortController();
+
+    expect(await audio.restoreVolume({ percent: 65, muted: true, device }, signal)).toEqual({
+      percent: 65,
+      muted: true,
+      device,
+    });
+    await audio.restoreVolume({ percent: 20.4, muted: false });
+
+    expect(calls.map((call) => [call.script, call.args, call.options.signal])).toEqual([
+      ['audio', { Action: 'restore', Percent: 65, Muted: true, Device: device }, signal],
+      ['audio', { Action: 'restore', Percent: 20, Muted: false, Device: undefined }, undefined],
+    ]);
+    expect(parseVolumeState({ percent: 1, muted: false, device: '' })).not.toHaveProperty('device');
+  });
+
   it('rejects numbers that are not numbers before running anything', async () => {
     const { runner, calls } = fakeRunner(() => ({ percent: 1, muted: false }));
     const audio = createAudioApi(runner);

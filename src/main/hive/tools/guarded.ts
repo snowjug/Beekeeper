@@ -28,6 +28,7 @@ export const GUARDED_CALLS = {
       'setVolume',
       'adjustVolume',
       'setMuted',
+      'restoreVolume',
       'setBrightness',
     ],
     sync: [],
@@ -68,6 +69,7 @@ const GIVEN_THE_SIGNAL: ReadonlyMap<string, GiveTheSignal> = new Map<string, Giv
   ['setVolume', LAST_ARGUMENT],
   ['adjustVolume', LAST_ARGUMENT],
   ['setMuted', LAST_ARGUMENT],
+  ['restoreVolume', LAST_ARGUMENT],
   ['setBrightness', LAST_ARGUMENT],
   [
     'closeApp',

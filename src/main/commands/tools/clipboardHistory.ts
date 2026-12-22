@@ -85,12 +85,19 @@ function numbered(
   return { slots: { action, number }, score: explicit ? 0.97 : 0.93 };
 }
 
+/** A query that is in quotes is what is inside them. */
+const unquoted = (words: string | undefined): string | undefined =>
+  words
+    ?.trim()
+    .replace(/^(["'])(.*)\1$/, '$2')
+    .trim();
+
 function matchSlots(text: string, ctx: ParseContext): { slots: Slots; score: number } | null {
   if (LIST.some((pattern) => pattern.test(text))) {
     return { slots: { action: 'list', query: '' }, score: 0.97 };
   }
   for (const pattern of SEARCH) {
-    const query = pattern.exec(text)?.[1]?.trim();
+    const query = unquoted(pattern.exec(text)?.[1]);
     if (query !== undefined && query !== '') {
       return { slots: { action: 'list', query }, score: 0.96 };
     }
@@ -133,6 +140,7 @@ export const clipboardHistoryCommand = defineCommand<Slots>({
     'Copy clipboard item 2',
     'Clear my clipboard history',
   ],
+  readsQuotedText: true,
 
   match(input, ctx) {
     return matchSlots(input.text, ctx);

@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Card, HistoryEntry } from '@shared/cards';
+import type { PaletteItem } from '@shared/hive/tools/palette';
 import type { FocusView } from '@shared/hive/tools/focus/ipc';
 import { isTaskFinished, taskCardOf, type TaskView } from '@shared/hive/task';
 import type { AssistantShowEvent } from '@shared/ipc/types';
@@ -36,12 +37,22 @@ export interface LiveView {
   words: string;
 }
 
+/** The rows of the palette (TO-01) for `text`, and the one that the keys picked. */
+export interface PaletteView {
+  /** The words that the rows are for: they are run only while these are what is in the field. */
+  text: string;
+  items: PaletteItem[];
+  pick: string | null;
+}
+
 export interface AssistantState {
   /** Drives the enter/exit animation of the bar. */
   visible: boolean;
   view: AssistantView;
   orb: OrbState;
   input: string;
+  /** What the palette lists under the field for the words that were typed, while it is on. */
+  palette: PaletteView | null;
   listening: boolean;
   speaking: boolean;
   /** The voice loop is a conversation: it listens again after every answer until it is ended. The voice system keeps this in step with it. */
@@ -84,6 +95,7 @@ export interface AssistantActions {
   setView: (view: AssistantView) => void;
   setOrb: (orb: OrbState) => void;
   setInput: (input: string) => void;
+  setPalette: (palette: PaletteView | null) => void;
   setListening: (listening: boolean) => void;
   setSpeaking: (speaking: boolean) => void;
   setConversation: (conversation: boolean) => void;
@@ -120,6 +132,22 @@ export interface AssistantActions {
   reset: () => void;
 }
 
+/**
+ * The rows of the palette that are on the screen, or null: while the palette is on, the bar is on its home, and it neither listens nor works. What a key or a click runs is only
+ * ever one of these.
+ */
+export function shownPalette(state: AssistantState): PaletteView | null {
+  const { palette, input, settings, listening, live, pending, view } = state;
+  const away =
+    settings?.tools.palette !== true ||
+    listening ||
+    live !== null ||
+    pending ||
+    view !== 'home' ||
+    input === '';
+  return away || palette === null || palette.items.length === 0 ? null : palette;
+}
+
 const MAX_CARDS = 12;
 
 const suggests = (settings: AssistantSettings | null): boolean =>
@@ -152,6 +180,7 @@ const initial: AssistantState = {
   view: 'home',
   orb: 'idle',
   input: '',
+  palette: null,
   listening: false,
   speaking: false,
   conversation: false,
@@ -183,6 +212,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   setView: (view) => set({ view }),
   setOrb: (orb) => set({ orb }),
   setInput: (input) => set({ input }),
+  setPalette: (palette) => set({ palette }),
   setListening: (listening) => set({ listening }),
   setSpeaking: (speaking) => set({ speaking }),
   setConversation: (conversation) => set({ conversation }),

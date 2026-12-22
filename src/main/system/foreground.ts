@@ -108,18 +108,23 @@ function tokenElevated(win32: Win32Windows, process: number): boolean | null {
   }
 }
 
+/** Whether a process runs as administrator; null when Windows will not say. */
+export function processElevated(win32: Win32Windows, pid: number): boolean | null {
+  const process = win32.openProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+  if (process === 0) return null;
+  try {
+    return tokenElevated(win32, process);
+  } finally {
+    win32.closeHandle(process);
+  }
+}
+
+/** Whether Beekeeper itself runs as administrator, when Windows says so. */
+export const selfElevatedOf = (win32: Win32Windows): boolean =>
+  tokenElevated(win32, win32.getCurrentProcess()) === true;
+
 export function createForegroundApi(win32: Win32Windows): ForegroundApi {
   let selfElevated: boolean | undefined;
-
-  const elevatedProcess = (pid: number): boolean | null => {
-    const process = win32.openProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
-    if (process === 0) return null;
-    try {
-      return tokenElevated(win32, process);
-    } finally {
-      win32.closeHandle(process);
-    }
-  };
 
   return {
     current() {
@@ -168,8 +173,8 @@ export function createForegroundApi(win32: Win32Windows): ForegroundApi {
     },
 
     blocksInput(window) {
-      if (elevatedProcess(window.pid) !== true) return false;
-      selfElevated ??= tokenElevated(win32, win32.getCurrentProcess()) === true;
+      if (processElevated(win32, window.pid) !== true) return false;
+      selfElevated ??= selfElevatedOf(win32);
       return !selfElevated;
     },
   };

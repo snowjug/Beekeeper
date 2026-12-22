@@ -688,10 +688,14 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
   'clipboard-writing':
     'It gives what the user copied to the model that the settings and a click of the user choose, and shows the answer to the user only: what was copied is private text, and a task is not given it this way.',
+  'paste-into':
+    'It puts what the user copied into another app after a question to the user: a model must not choose what of theirs goes where. A task types into apps with the tools of HiveDrive, each step asked of Guardian.',
   'arrange-windows':
     'It works on "this window", which is the one that was in front when the user opened the bar, and it puts the windows back with a word of the user: neither means anything to a model. A task will arrange windows with a tool of its own that names them and asks Guardian for its own step.',
   workspace:
     'It asks the user on a card whether to start, replace or delete a workspace, and what a yes is given to is what that card showed: a model has no such card. A task will not start a workspace in one step either: it will open the apps, files and pages one by one with the tools for them, each step asked of Guardian.',
   focus:
     'It begins and ends a mode that the user asks for in words, with a time, and ending it is a word of the user that no model may say for them. A task will get tools of its own for focus (start, end, ask), each asked of Guardian, and a mode that a task began stays until the user ends it.',
+  routines:
+    'It holds a meeting of the user in memory, made of their own words, and sets a reminder for an action item only when the user presses its button. A task uses add_note, start_timer, set_reminder and daily_briefing for what it is asked.',
 };
