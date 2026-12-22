@@ -2185,6 +2185,8 @@ This covers what a task that works the screen shows. Same set-up as DR-02.
 4. Press Esc twice while the line is showing: the task stops and the line goes away.
 5. Start the task again. From its first look, the tray icon carries a small red dot (on a light and on a dark taskbar, at 100% and 150% display scaling), its hover text ends with "using your screen", and
    right-clicking it has **Stop the task that is using your screen** at the top: choose it and the task stops, the dot goes and the item is gone. The dot also stays while the icon animates for the microphone.
+6. Ask `look at my screen and tell me what is open`. When the task has answered, its card says "This task looked at your screen." under the answer, and a task that did not look (`what time is it`) says
+   nothing of the kind.
 
 ### GU-04: Emergency stop independent of AI reasoning
 

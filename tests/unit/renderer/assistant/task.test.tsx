@@ -675,6 +675,18 @@ describe('the card of a task that runs', () => {
     expect(screen.queryByText(/Using your screen/)).not.toBeInTheDocument();
   });
 
+  // GU-02: a task that looks once and answers is over before the line of the screen can be seen.
+  it('says that it looked at the screen on the card of a task that ended, and of no other task', () => {
+    const card = renderCard(view({ usingScreen: true, lookedAtScreen: true }));
+    expect(screen.queryByText('This task looked at your screen.')).not.toBeInTheDocument();
+    card.show(
+      view({ state: 'succeeded', answer: 'Done.', endedAt: START + 5, lookedAtScreen: true }),
+    );
+    expect(screen.getByText('This task looked at your screen.')).toBeInTheDocument();
+    card.show(view({ state: 'succeeded', answer: 'Done.', endedAt: START + 5 }));
+    expect(screen.queryByText('This task looked at your screen.')).not.toBeInTheDocument();
+  });
+
   it('says which program was in front when it was told to the model, for a task that runs and for one that ended (VI-12)', () => {
     const card = renderCard(view({ told: 'Notepad' }));
     const line = 'Told the model which program was in front: Notepad.';
