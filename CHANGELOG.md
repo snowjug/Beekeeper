@@ -12,12 +12,15 @@ All notable changes to Beekeeper are documented here. The format follows
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
   never splits a conversation; a filter shows only what was typed, said, or made with the circle. A request, or all the requests of a conversation (it asks first, and says how many are hidden by the search or the filter), can
   be deleted, and the page says "Deleted" only when the file holds it. Deleting or clearing also makes Beekeeper forget those requests in the last five exchanges that it keeps in memory (what a model is given as the earlier
-  requests, and what "copy that" copies), and a request that began before a clear is not saved after it. The rows ME-03 and ME-09 are built on this narrow reading: the saved requests, as conversations and as a timeline
+  requests, and what "copy that" copies, also when the answer is still being written), and a request that began before a clear, or while the history was switched off, is not saved after it. A clear is told as made only when the
+  file holds it, and a History that is open in the bar is emptied at once when the history is cleared in Settings. The rows ME-03 and ME-09 are built on this narrow reading: the saved requests, as conversations and as a timeline
   (restoring a conversation after a restart is LV-14; tasks in the same list are UX-15).
 - **Suggestions in the bar (ME-14, off by default).** A second switch in Settings > Memory, **Suggest things based on what Beekeeper learned**, which works only while "Learn from how I use Beekeeper" is on: now and then,
   when the bar is open and idle, a card says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory, with **Look at it** (opens that page), **Not now**
   (it waits a week, then a month, then for ever) and **Not again**. The card names no app, no word and no number; nothing that was learned or decided is changed by it. It comes only when Settings > Memory has a suggestion
-  that is not decided, never while a task runs, in a private session or in read-only mode, at most once a day and three times in a week, and not after the switch was turned off. What is kept (the times that it was shown, a
+  that is not decided, never while a task runs, in a private session or in read-only mode, at most once a day and three times in a week, and not after the switch was turned off. A card that is showing when a private session
+  begins goes at once, and an answer that waits for the disk is not kept across a private session or a switch that was turned off and on again; a Not now or a Not again that could not be kept is told, with a way to Settings,
+  since the card may come back. What is kept (the times that it was shown, a
   count, a date and a flag, no word) is in the same sealed file, listed on the page with **Show suggestions again**, and forgotten with everything else. The row ME-14 is built on this narrow reading: Beekeeper points out
   that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page.
 - **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,

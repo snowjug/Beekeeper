@@ -153,6 +153,12 @@ export function toCommandSettings(settings: Settings, aiConfigured: boolean): Co
   };
 }
 
+/** Whose an answer is: the row of the history of the request that it answers (null when the request was not saved), and whether that row was deleted while the answer was still being written. */
+interface AnswerOwner {
+  row: string | null;
+  withdrawn: boolean;
+}
+
 /**
  * Runs one assistant turn: parse -> command (or AI / web fallback) -> remember the turn (short
  * multi-turn context) -> history. It is pure TypeScript with injected dependencies. Hindi and
@@ -161,7 +167,10 @@ export function toCommandSettings(settings: Settings, aiConfigured: boolean): Co
  */
 export class AssistantService {
   private turns: ConversationTurn[] = [];
-  private lastAnswer: string | null = null;
+  /** The last answer and whose it is: the row of the history of the request that it answers, so that a delete of the row takes the answer out whatever the turns are (they are five). */
+  private last: { text: string; owner: AnswerOwner } | null = null;
+  /** The answers that are being written, by their cards: the row of the request is known only when its turn is made, after the answer has begun. */
+  private readonly writing = new Map<string, AnswerOwner>();
   /** Grows each time what was said so far is forgotten: a request that began before that is not part of what follows. */
   private generation = 0;
   /** Controller of the run that is being executed (a new request aborts the previous one). */
@@ -179,7 +188,7 @@ export class AssistantService {
   constructor(private readonly deps: AssistantServiceDeps) {}
 
   getLastAnswerText(): string | null {
-    return this.lastAnswer;
+    return this.last?.text ?? null;
   }
 
   /**
@@ -231,24 +240,28 @@ export class AssistantService {
   forgetConversation(): void {
     this.generation += 1;
     this.turns = [];
-    this.lastAnswer = null;
+    this.last = null;
   }
 
   /**
-   * Drops the turns of the requests that the user deleted from the history (ME-03), so that what was deleted is not left in the context that a follow-up and an AI answer use (the text of the
-   * earlier requests is part of what a model is given), and the last answer when any turn was dropped (which request an answer was of is not kept, so it is dropped rather than kept). A turn that
-   * has no row (the history was off, or the session was private) is not touched: it is not in the history, and nothing there can name it. Says how many turns it dropped.
+   * Takes out of the memory what the user deleted from the history (ME-03): the turns of those requests, so that they are not left in the context that a follow-up and an AI answer use (the text of the
+   * earlier requests is part of what a model is given), and the last answer when it is the answer of one of them (whether or not its turn is still among the five that are kept), and the
+   * answer of one that is still being written, which writes no more of itself into "copy that". A turn that has no row (the history was off, or the session was private) is not touched: it is not in the
+   * history, and nothing there can name it. Says how many turns it dropped.
    */
   forgetHistory(ids: Iterable<string>): number {
     const going = new Set(ids);
+    for (const owner of this.writing.values()) {
+      if (owner.row !== null && going.has(owner.row)) owner.withdrawn = true;
+    }
+    if (this.last !== null && this.last.owner.row !== null && going.has(this.last.owner.row)) {
+      this.last = null;
+    }
     const kept = this.turns.filter(
       (turn) => turn.historyId === undefined || !going.has(turn.historyId),
     );
     const dropped = this.turns.length - kept.length;
-    if (dropped > 0) {
-      this.turns = kept;
-      this.lastAnswer = null;
-    }
+    if (dropped > 0) this.turns = kept;
     return dropped;
   }
 
@@ -365,7 +378,7 @@ export class AssistantService {
       result = intent
         ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
           (await runIntent(intent, context)))
-        : await this.fallback(text, context, settings);
+        : await this.fallback(text, context, settings, generation);
     } finally {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;
@@ -398,7 +411,11 @@ export class AssistantService {
     const isPrivate = privateAtStart || (this.deps.isPrivate?.() ?? false);
     const commandId = intent?.command.id ?? null;
     const saved =
-      current && settings.privacy.saveHistory && !isPrivate
+      // The history counts as it was when the request began and as it is now: one that was off when it was asked is not saved because it was switched on while it ran, and one that was switched off meanwhile does not get it (the settings are replaced, not changed, so the ones that were read first are not these).
+      current &&
+      settings.privacy.saveHistory &&
+      this.deps.getSettings().privacy.saveHistory &&
+      !isPrivate
         ? services.history.add({
             at: now.getTime(),
             text,
@@ -417,12 +434,21 @@ export class AssistantService {
       // So that the user who deletes the row of this request from the history takes it out of the context as well (`forgetHistory`).
       ...(saved === null ? {} : { historyId: saved.id }),
     };
+    // The answer that is being written belongs to this request, and so to its row.
+    const row = saved === null ? null : saved.id;
+    for (const card of result.cards) {
+      const owner = card.kind === 'answer' ? this.writing.get(card.id) : undefined;
+      if (owner !== undefined) owner.row = row;
+    }
     if (current) {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
       const answer = answerTextOf(result.cards);
-      if (answer) this.lastAnswer = answer;
-      // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
-      else if (result.cards.some((card) => card.sensitive === true)) this.lastAnswer = null;
+      if (answer) {
+        this.last = { text: answer, owner: { row, withdrawn: false } };
+      } else if (result.cards.some((card) => card.sensitive === true)) {
+        // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
+        this.last = null;
+      }
     }
 
     return {
@@ -589,6 +615,7 @@ export class AssistantService {
     text: string,
     context: RunContext,
     settings: Settings,
+    generation: number,
   ): Promise<CommandResult> {
     // A request to get something done that no command knows is the Queen's, when she is on.
     const queen = this.deps.queen;
@@ -630,14 +657,21 @@ export class AssistantService {
       if (owner !== null) this.streamOwners.set(cardId, owner);
       // "Copy that" copies the answer that is on the bar, which is the one that is being written: the text is kept as it comes, so that it is what is copied while the answer is still
       // being written and when it ended short (a stop, a failure), and not the answer that came before it (c-ui 092516 F1). It is the text of this request while no other has begun
-      // (`abort` is the run of the newest request) and what was said is not forgotten (a private session ended).
-      const generation = this.generation;
+      // (`abort` is the run of the newest request) and what was said is not forgotten (a private session ended, the history was cleared: the generation is the one that the request took
+      // when it began, before it waited for anything), and while the row of its request is not deleted from the history (`withdrawn`).
+      const answerOf: AnswerOwner = { row: null, withdrawn: false };
+      this.writing.set(cardId, answerOf);
       let written = '';
       const observed = (event: StreamEvent): void => {
         if (event.delta !== undefined) {
           written += event.delta;
-          if (this.generation === generation && this.abort === owner && written.trim() !== '') {
-            this.lastAnswer = written;
+          if (
+            !answerOf.withdrawn &&
+            this.generation === generation &&
+            this.abort === owner &&
+            written.trim() !== ''
+          ) {
+            this.last = { text: written, owner: answerOf };
           }
         }
         this.deps.emitStream(event);
@@ -651,6 +685,7 @@ export class AssistantService {
         .finally(() => {
           this.activeStreams = Math.max(0, this.activeStreams - 1);
           this.streamOwners.delete(cardId);
+          this.writing.delete(cardId);
           if (this.streamAbort === owner) this.streamAbort = null;
         });
       return { cards: [card], pin: true };

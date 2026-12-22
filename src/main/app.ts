@@ -409,6 +409,7 @@ export function bootstrap(mainDir: string): AppContext {
     suggestions: {
       enabled: () => settings.get().memory.suggestions,
       readOnly: () => settings.get().guardian.readOnly,
+      isPrivate: () => privateSession.isOn(),
       busy: () => queen?.port.active() ?? false,
       openSettings: () => openers.openSettings('memory'),
       newId: randomUUID,
@@ -424,7 +425,11 @@ export function bootstrap(mainDir: string): AppContext {
       }),
     logger,
   });
-  privateSession.onChange(() => learned.modeChanged());
+  privateSession.onChange(() => {
+    learned.modeChanged();
+    // A card that was drawn in the bar before a private session began is not the user's to answer in it, and one that was drawn in it is gone when it ends.
+    learned.suggest.switched();
+  });
 
   // The workflows (steps that the user kept from a task, which run only when they confirm every step in a window of Windows): off until the user turns them on, kept in a folder of their own. They are made in
   // stages, because the service needs the Queen: what she is given is made here, the service is made over her below, and the channels are answered last. A private session begins and ends, and a switch turns,

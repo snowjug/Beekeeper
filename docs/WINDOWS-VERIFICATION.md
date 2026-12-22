@@ -1267,20 +1267,23 @@ Beekeeper learned** on (both off until you turn them on), the bar now and then s
 It names no app, no word that you said and no number. It comes only when something that Settings > Memory suggests (an app for some words) is not decided, the bar is open and idle, no task runs, no private session or
 read-only mode is on; at most once a day and three times in a week. **Look at it** opens Settings > Memory, **Not now** makes it wait a week (then a month, then for ever) and **Not again** is for ever; none of them changes
 anything that was learned or decided. **Show suggestions again** (Settings > Memory, **Suggestions in the bar**) forgets what is kept of it. `npm run verify:windows` runs one check that what is kept is written to the two files
-and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 7 under "Manual checks".
+and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 8 under "Manual checks".
 
 1. In Settings > Memory switch **Learn from how I use Beekeeper** on. The switch **Suggest things based on what Beekeeper learned** is off, and its words say that it names nothing of what was noticed. Say `open micro` (or the first
    letters of two apps of this PC that begin alike) and press one app four times and another once: **What Beekeeper noticed** lists a suggestion. Open the bar: only the chips are there (the switch is off).
 2. Turn **Suggest things based on what Beekeeper learned** on. Close the bar and open it with the hotkey, and wait a second without typing: the card takes the place of the chips. Its words are "Beekeeper noticed something about
    how you open apps." and "You decide what it does with it, in Settings > Memory." and nothing else (no app, no word, no number). The input keeps the focus. A screen reader says the card once, in its own announcement.
 3. Press Shift+Tab from the input: the buttons of the card are reached in the order **Look at it**, **Not now**, **Not again** (the card is before the input in the order of the page, as the chips are). Type a letter in the
-   input: the card goes. Close the bar and open it again: the card is back only if you did not press a button (it is the same offer; it does not count as a new one).
+   input: the card goes. Close the bar and open it again the same day: there is no card, whether or not you pressed a button (a card that was drawn counts for that day, and the main process keeps the time of it when it is drawn;
+   one that nobody answered may come again on another day, at most three times in a week, until a button is pressed). The same offer is given again only when the card was not drawn (the bar was closed before it was idle).
 4. Press **Not now**. The chips come back. Open the bar again, also the next day: no card (it waits a week). In Settings > Memory under **Suggestions in the bar** the page says when it may come again, and **Show suggestions again** is
    on. Press it: the page says "Suggestions can come again." under its heading, the focus is on the heading, and the button goes off. Open the bar: the card comes.
 5. Press **Look at it**: Settings > Memory opens and the suggestion that was noticed is listed there, still undecided (the card changed nothing). Open the bar again: no card (it waits a week).
 6. Press **Not again** (after **Show suggestions again**): the page says that you said Not again and that Beekeeper does not point things out in the bar any more. Start a task (a request that the Queen takes) and open the bar while it
    runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
-7. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
+7. Press **Show suggestions again** and open the bar so that the card shows. With the card showing, start a private session (the lock button of the bar): the card goes at once, and what you press of it before it goes is not kept
+   (look at **Suggestions in the bar** after the private session: nothing new is there). End the private session: the card is asked for again and does not come back at once, since it was drawn that day.
+8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
 
 ### ME-03: Remember previous conversations
 
@@ -1297,8 +1300,10 @@ of step 6 under "Manual checks".
 3. Open `%APPDATA%\Beekeeper\history.json` in Notepad: the words of the three requests are not in it, and there is no `history.json.tmp` and no `history.json.exit.tmp` beside it. (If another program has the file open,
    the bar says that nothing was deleted, and the requests are there when that program lets go.)
 4. Ask a follow-up that needs the earlier request after deleting it (`what is the weather` and delete it, then `and in Paris?`; or say `copy that` after deleting the last request): it is not understood from the deleted
-   request, and "copy that" has nothing to copy.
+   request, and "copy that" has nothing to copy. Deleting an older request leaves the answer of the last one to copy.
 5. Make a request that takes a while (`what is the weather in Paris` with the network off, or any question to a model), and press **Clear** and confirm while it is still being answered: when its answer comes it is not in the History.
+   Ask a long question to a model, and while its answer is still being written open the History and delete that request: when the answer has ended, `copy that` has nothing to copy. Clear the History in Settings while the bar
+   is open on its History: the list in the bar is empty at once.
 6. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-03 (the groups, the delete and the screen reader in the packaged app): do it as its text says.
 
 ### ME-09: Searchable personal memory timeline

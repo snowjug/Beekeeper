@@ -7,3 +7,8 @@ export const HISTORY_INVOKE = {
   /** Takes requests out of the history, and out of what Beekeeper holds of the conversation in memory. Only the list of the bar has requests to delete one by one: Settings has the clear of all of them. */
   'assistant:deleteHistory': ['assistant'],
 } as const satisfies Record<string, Roles>;
+
+export const HISTORY_EVENTS = {
+  /** The saved requests were changed (cleared or deleted, from the bar or from Settings): what the bar holds of them is out of date, and it asks for the list again or lets go of it. Nothing is in it. */
+  'assistant:historyChanged': ['assistant'],
+} as const satisfies Record<string, Roles>;

@@ -3,8 +3,9 @@
  * schema is what keeps the list to what the history can hold: names, not too many, not none, and nothing else in the message.
  */
 import { describe, expect, it } from 'vitest';
-import { canInvoke, INVOKE_CHANNELS } from '@shared/ipc/channels';
+import { canInvoke, canReceive, EVENT_CHANNELS, INVOKE_CHANNELS } from '@shared/ipc/channels';
 import { HISTORY_DELETE_MAX } from '@shared/ipc/areas/history.contract';
+import { eventSchemas } from '@shared/ipc/schemas';
 import { MAX_HISTORY_ENTRIES } from '@main/services/history';
 import { WINDOW_ROLES } from '@shared/windows';
 import { validateInvoke } from '@main/ipc/validate';
@@ -50,5 +51,18 @@ describe('assistant:deleteHistory', () => {
       ok: true,
       data: { ids: ['a', 'a', 'b'] },
     });
+  });
+});
+
+describe('assistant:historyChanged', () => {
+  it('is told to the bar only, and has nothing in it: the bar asks for the list again, so that no word of a request is sent for it', () => {
+    expect(WINDOW_ROLES.filter((role) => canReceive(role, 'assistant:historyChanged'))).toEqual([
+      'assistant',
+    ]);
+    expect(EVENT_CHANNELS['assistant:historyChanged']).toEqual(['assistant']);
+    expect(eventSchemas['assistant:historyChanged'].safeParse(null).success).toBe(true);
+    expect(eventSchemas['assistant:historyChanged'].safeParse({ text: 'a request' }).success).toBe(
+      false,
+    );
   });
 });
