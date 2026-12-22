@@ -255,6 +255,7 @@ function world(
     next: null as string | null,
     wait: null as Promise<string | null> | null,
     asked: 0,
+    onAsk: null as (() => void) | null,
   };
   /** The programs that have a window now, or null when they cannot be listed. */
   const programs = { next: [] as readonly string[] | null };
@@ -298,6 +299,7 @@ function world(
     armTriggers,
     chooseFolder: () => {
       folder.asked += 1;
+      folder.onAsk?.();
       return folder.wait ?? Promise.resolve(folder.next);
     },
     programs: () =>
@@ -3904,6 +3906,18 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
       expect(w.triggers.file.triggers).toEqual({});
     },
   );
+
+  it('keeps no trigger when the stop comes after the window closed, before what waited for it goes on (c-adv 204640 F1)', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.folder.next = FOLDER;
+    w.folder.onAsk = () => queueMicrotask(() => queueMicrotask(() => w.service.stopped()));
+    await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({
+      ok: false,
+      reason: 'declined',
+    });
+    expect(w.triggers.file.triggers).toEqual({});
+  });
 
   it.each([
     ['came from a file', (draft: Record<string, unknown>) => void (draft['source'] = 'imported')],
