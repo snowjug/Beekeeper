@@ -126,6 +126,19 @@ describe('the sets of files that hold the same bytes', () => {
     expect(made.reads).toHaveLength(1);
   });
 
+  it('end a read that is under way when the time is up, and say that not everything was read', async () => {
+    const deadline = new AbortController();
+    const made = disk({ a: 'aa', b: 'aa' });
+    const hashes: HashPort = {
+      hash: (_path, _limit, at) => {
+        deadline.abort();
+        return Promise.resolve(at.aborted ? null : 'x');
+      },
+    };
+    const found = await findSets(made.candidates, hashes, signal, { deadline: deadline.signal });
+    expect(found).toEqual({ sets: [], complete: false, unreadable: 0 });
+  });
+
   it('are what a plain comparison of the contents finds, whatever the files', async () => {
     let seed = 20261222;
     const random = (below: number): number => {

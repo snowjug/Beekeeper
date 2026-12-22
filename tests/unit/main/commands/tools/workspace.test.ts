@@ -549,6 +549,37 @@ describe('making a workspace of the windows on the screen', () => {
   });
 
   it.each([
+    [
+      'deleted and made again under its name',
+      (w: ReturnType<typeof world>) => {
+        w.service.remove(idOf(1));
+        w.service.save({ name: 'Writing', items: [{ kind: 'app', app: 'excel' }] });
+      },
+    ],
+    [
+      'changed',
+      (w: ReturnType<typeof world>) => {
+        w.service.save({ id: idOf(1), name: 'Writing', items: [{ kind: 'app', app: 'excel' }] });
+      },
+    ],
+    ['deleted', (w: ReturnType<typeof world>) => w.service.remove(idOf(1))],
+  ])(
+    'replaces nothing on a yes to a question about a workspace that was %s since it was asked',
+    async (_how, change) => {
+      const w = world();
+      await w.say('save my windows as writing');
+      change(w);
+      const held = w.service.list();
+      const outcome = status(await w.yes());
+      expect(outcome.title).toBe('That changed after you were asked');
+      expect(outcome.detail).toBe(
+        'The Writing workspace was changed or deleted, so nothing was replaced. Ask again to keep the windows that are open then.',
+      );
+      expect(w.service.list()).toEqual(held);
+    },
+  );
+
+  it.each([
     ['off', 'Workspaces are off', false],
     ['read-only', 'Read-only mode is on', false],
     ['windows-off', 'Arranging windows is off', false],

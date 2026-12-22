@@ -22,12 +22,17 @@ export function parseWorkspacesFile(raw: unknown): WorkspacesFile {
   return WorkspacesFileSchema.parse(raw);
 }
 
-export function workspaceStoreOver(document: JsonDocument<WorkspacesFile>): WorkspaceStorePort {
+export function workspaceStoreOver(
+  document: JsonDocument<WorkspacesFile>,
+  /** Told after each change that the document took, whoever made it (the bar or the page of Settings). */
+  changed: () => void = () => undefined,
+): WorkspaceStorePort {
   return {
     read: () => document.get(),
     ready: () => document.isReady(),
     write: (next) => {
       document.set(next);
+      changed();
     },
     flush: () => document.flush(),
   };

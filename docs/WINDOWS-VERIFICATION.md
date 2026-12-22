@@ -969,6 +969,35 @@ numbers matter: write down what you hear, not only whether it passes. Do every s
     recogniser is given up to 0.3 s of what the microphone heard before the voice was told, which is the echo of the answer). Write
     down every word of the answer that came in, and whether a headset changes it.
 
+### LV-02: A live conversation (both ways at once)
+
+Settings > Voice > **Live conversation** is off by default. It needs a cloud service that speaks the OpenAI Realtime
+protocol (Azure OpenAI with a realtime deployment, or OpenAI as one of the models of Settings > AI with its key) or a local
+server of that protocol. The tests put fakes in place of the service, the microphone, the speakers and the detector: none
+of this has met a real service or a real room.
+
+1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
+   shows the host that the sound would go to, or what is missing (no key, keep questions on this PC, a monthly limit).
+2. Turn the switch on. In the bar press the speaker button: the bar says `Live: talk any time. Your voice goes to <host>`,
+   the glow and the microphone icon of the tray are on. Ask `what is the capital of France`: you hear the answer while its
+   words appear. Write down the time from the end of your question to the first sound (the only latency number the docs
+   will carry).
+3. Ask for a long answer and talk over it, with the speakers and then with a headset: the answer stops and the service
+   answers what you said. Write down how long it takes to stop, whether an answer ever stops by itself (its echo being
+   heard as you), and whether your own words are missed.
+4. Say nothing: after a minute the conversation ends with a notice. Leave a television or a talking colleague near the
+   microphone and write down whether that keeps it open (it ends after ten minutes at the latest).
+5. While one is on, try each of these, one by one: Esc; a click outside the bar; the hotkey of the bar; Win+L; sleep the
+   PC; the emergency stop; starting a private session; typing a request; the microphone button; turning the switch off in
+   Settings. Each ends the conversation and the tray's microphone icon goes out. After unlocking or waking, nothing listens.
+6. Enter a wrong key, then an unreachable address, and start: a notice says which (a refused key may read as
+   "could not be reached": write it down), with **Talk turn by turn**, which then starts the ordinary conversation.
+7. Set a monthly spending limit, or "Keep questions on this PC", and press the speaker button: a notice says why, and the
+   ordinary conversation starts instead.
+8. With the switch on, change the address of the chosen provider in Settings > AI to another host: the switch turns off.
+9. Behind a proxy, write down whether it connects at all (it does not use the system proxy), and check the service's usage
+   page: the audio is billed there and not counted by Beekeeper.
+
 ### LV-03: A conversation that listens again after every answer
 
 The button with the speaker beside the microphone in the bar begins a conversation. The tests put fakes in place of the
@@ -2159,6 +2188,46 @@ delete my files`: the answer is the doctor's own words about ERROR_ACCESS_DENIED
 12. **Whose tool, and when.** Settings > Doctor off: the planner has no tool `explain_error` and the request is answered as before. With it on and **Let bees help** on, the Doctor Bee has `check_pc` only (ask `my
 computer is slow, find out why`) and no other bee has `explain_error`: only the Queen explains a code. The older way of explaining an error (VI-07, circling the message) is unchanged.
 
+### DO-15: Generate detailed diagnostic reports
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script, nothing of it in `npm run verify:windows`), from what the checks of
+the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents, and how it treats a junction there, have not been tried on Windows.**
+
+1. Ask `my pc is slow, check it and save a diagnostic report`. Guardian asks to look at the PC, then "Save a diagnostic report in your Documents folder" with the name `Documents\Beekeeper\Reports\Beekeeper report
+<date> <time>.md` and no path of your account. Allow: the answer says where it was saved. Open it in Notepad: a heading, when it was made, that it is a record and no proof, the check with its findings and its Evidence
+   (the words of the answer, no ids such as `f1`). Say in the same way `save a diagnostic report` alone: write down whether the model checks first or says that nothing was checked.
+2. In one request: ask to check, accept the close of a program that it offers, and ask for a report. The report ends with "Fixes that were carried out", with what was closed and whether it was seen to help.
+3. Refuse the question: no file. Turn on **Read-only mode** (or "Suggest only"): refused, no file. In a private session: refused ("In a private session nothing is saved, so no report was written."), no file.
+4. **Your Documents folder.** When OneDrive backs up Documents, the question says that the report goes to OneDrive too, and it does. When Documents is on a network share, the question says that.
+5. **A junction.** Delete `Documents\Beekeeper\Reports` and make a junction there (`mklink /J "%USERPROFILE%\Documents\Beekeeper\Reports" C:\Temp\elsewhere`): the report is refused and nothing is written to the other folder.
+   Remove the junction after (`rmdir`, which removes the junction and not what it points at).
+6. Ask twice within one second (or make a file of the same name first): the second file ends in ` (2).md` and the first is unchanged.
+7. Settings > Guardian > Audit log: "Save a diagnostic report", and nothing of what the file holds. Settings > Doctor off: the planner has no tool to save one.
+
+### UX-14 and DO-01: The health view on the Doctor page
+
+Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no helper); **Check now** runs the helpers of DO-06. **How Windows counts them has not been compared on Windows.**
+
+1. Open Settings > Doctor. Under **Health now**: Processor, Memory, the drive of Windows and Since start. Compare with Task Manager > Performance: the processor moves with it (start something heavy), the memory in use is close to Task
+   Manager's, the free space is what File Explorer says for C:, and Since start is close to Task Manager's Up time (Windows counts it differently after Fast Startup: write down the difference).
+2. Keep the page open for a minute: the figures move every two seconds and Beekeeper's own processor use stays low. Minimize the window: no figures are read while it is hidden (watch Beekeeper's processor use).
+3. Press **Check now**: a headline, the findings with Problem, Warning or Note, the figures (with program names) and, when something could not be read, "Could not read: ...". No Guardian question, nothing in the audit log, and no program
+   is offered for closing.
+4. Settings > Guardian > What runs on this PC: **Never**. The view says that nothing is read and a result shown before is gone. Set it back to Ask: the figures return.
+5. Turn the doctor off: the Health now group is gone.
+
+### DO-16: What the doctor remembers
+
+Set-up: Settings > Doctor on and **Remember what the doctor finds** on. A problem that a check finds with a warning or worse is what is noted; to make one, fill a test drive until less than 10% is free, or start enough
+programs to use most of the memory.
+
+1. Ask `my pc is slow, check it`. When the task has ended, Settings > Doctor > **What the doctor remembers** lists the kind of problem with "Found on 1 day". The folder `%APPDATA%\Beekeeper\doctor-history` holds a
+   `memory.bin` and a `memory.key`, and neither can be read as text (no program names, no words of the findings).
+2. Ask again the next day (or set the clock forward a day on a test PC): the answer says "An earlier check on another day of the last month found this too", and **Check now** on the page says it as well.
+3. Turn on a private session, ask again: nothing is said of earlier days, the page says that nothing is shown, and after the session the count has not moved.
+4. Press **Forget**, then **Yes, forget it**: "Nothing yet". Ask again: nothing is said of earlier days.
+5. Turn the switch off: the list stays until forgotten, nothing new is noted and nothing is said.
+
 ## HiveGuardian
 
 ### GU-01: Explicit microphone and screen capture permissions
@@ -2713,8 +2782,8 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
     then the step runs and the task has a plan; **no file has moved yet** (look at Downloads in File Explorer). Then a question: "Move N files into M folders of Downloads by kind of file" with the folders and the number of files in each, two names of the biggest ones where there is room, and what is left where it is; the
     file names in it are whole, the question ends with `"undo the sorting" puts them back`, nothing in it is cut with "…", and a name with a character that cannot be seen shows its code. Say no: nothing moves, and the task says so. Ask again and say yes: the files are in the folders that the question named, the card says how many, and `undo the sorting` puts them back. The log
     (Settings > Guardian > Audit log) has "Plan the sorting of a folder" and "Sort files into folders", and no file name. Turn **Read-only mode** on before the question: the step is refused ("Read-only mode is on") and nothing moves. A task cannot use the plan of another task, nor the same plan twice. Then turn a private session on, start the same task, and end the session while the question is open: a yes moves nothing (the plan was of the session) and `file-changes.json` has nothing of it.
-16. A suggestion: with the switch on, say `how should I organize my downloads`. A card says "Suggested for Downloads: sort …" with the reason in numbers ("The N files are of K kinds …"), what is left where it is and "Nothing was changed.", and under it a line for each way of sorting with the folders and their counts (the same counts as the preview of
-    that way). Press **Sort by month**: the preview of sorting by month appears, as if you had typed `organize my downloads by month`, and nothing has moved. `suggest a way to sort my pictures` answers for Pictures; `how should I organize my files` asks which folder, and its buttons ask the same about that folder. Turn **Read-only mode** on: the suggestion still comes (looking changes nothing), and its buttons are refused.
+16. A suggestion: with the switch on, say `how should I organize my downloads`. A card says "Suggested for Downloads: sort …" with the reason in numbers ("The N files are of K kinds …"), what is left where it is and "Nothing was changed.", and under it a line for each way of sorting with the folders and their counts (of every file that a sorting
+    would look at: the preview of that way has the same counts unless there are more than the 500 files that one sorting moves, or one of the folders cannot be used, for example because a file has its name, whose files the preview leaves). Press **Sort by month**: the preview of sorting by month appears, as if you had typed `organize my downloads by month`, and nothing has moved. `suggest a way to sort my pictures` answers for Pictures; `how should I organize my files` asks which folder, and its buttons ask the same about that folder. Turn **Read-only mode** on: the suggestion still comes (looking changes nothing), and its buttons are refused.
 
 ### TO-07: Bulk file renaming
 
@@ -2738,7 +2807,7 @@ own, and that was not run on Windows either.
    `rename the jpg files in downloads to "Trip" and number them from 1 with 3 digits` gives `Trip 001.jpg`, `Trip 002.jpg` and `Trip 003.jpg` for `IMG_1.jpg`, `IMG_2.jpg` and `IMG_10.jpg`, in the order that a person puts the names (`IMG_2.jpg` before `IMG_10.jpg`), and none for `new.jpg`, which changed a moment ago; `number them oldest first` numbers by date of change, and `number them` alone adds a number after
    the name that the file has. Undo each of them before the next.
 6. The words that go into a name are used as typed: `rename my files in downloads: add " - Zürich" at the end` makes `Holiday Notes - Zürich.TXT`, with the capital, the accent and the spaces as typed and `.TXT` still last, and `add "2026 " at the start` keeps its space (`2026 Holiday Notes.TXT`). Double quotes of both kinds work (straight and curly).
-   Single quotes do not: `replace 'IMG' with 'Trip'` answers that it did not understand the steps, and nothing is changed. Text in another script is used as typed as well: `rename my files in downloads: add "दिन" at the end` shows `Holiday Notes दिन.TXT` in the preview and makes that name (the bar rewrites Hindi so that it understands it, and it leaves what is in quotes as it is).
+   Single quotes do not: `replace 'IMG' with 'Trip'` answers that it did not understand the steps, and nothing is changed. Text in another script is used as typed as well: `rename my files in downloads: add " दिन" at the end` shows `Holiday Notes दिन.TXT` in the preview and makes that name (the bar rewrites Hindi so that it understands it, and it leaves what is in quotes as it is).
    A name and a numbering are one step, where they stand, and the steps after it come after it: `rename my files in downloads to "Trip" and number them then lowercase` makes `trip 1.jpg` from `IMG_1.jpg`, and `rename my files in downloads to "Trip", then lowercase, then number them` is not taken (it does not say which comes first).
 7. A name that is taken, and what is never renamed: put `Trip_2.jpg` in Downloads, and type `rename the photos in my downloads folder: replace "IMG" with "Trip"`: the card says "1 file whose new name is taken" for `IMG_2.jpg`, and after the button it is where it was; `Trip_2.jpg` is the file that it was. `rename my files in downloads: replace " draft" with ""` leaves `report draft.pdf`
    ("whose new name is taken": `report.pdf` is `Report.PDF` to Windows, whatever its letters). `rename my files in downloads: add ".exe" at the end` makes `Report.exe.PDF`, `report draft.exe.pdf` and so on, and leaves `notes` ("1 file whose extension would change": a file that has no ending is not given one). `rename my files in downloads: replace "Report" with "con"` leaves `Report.PDF`
@@ -2760,13 +2829,13 @@ own, and that was not run on Windows either.
 Set-up: **Find duplicate files** switched on in Settings > Tools. In Downloads, all of them last changed more than a minute ago: a file `report.pdf`, copied in File Explorer twice beside itself (Windows names the copies `report - Copy.pdf` and `report - Copy (2).pdf`); a folder `Trip` with a photo `photo.jpg`, and a
 copy of that photo at the top of Downloads; a folder `app` holding a file `package.json` and two identical files; and a shortcut. Nothing of this was run on Windows when it was written, and `npm run verify:windows` does not check this row.
 
-1. Type `find duplicate files in downloads`. A card says "2 copies in Downloads", that 2 files would free some space, that 1 file which is the same as another is in another folder and stays, and that the folder of a program was left alone. The list says "Keep `report.pdf` · remove `report - Copy.pdf`, `report - Copy (2).pdf`". A question asks "Move 2 copies in Downloads to the Recycle Bin?". Look in Downloads: nothing has moved. Close the question and look again.
+1. Type `find duplicate files in downloads`. A card says "2 copies in Downloads", how much the 2 files take in all (nothing says that any space was freed), that 1 file which is the same as another is in another folder and stays, and that the folder of a program was left alone. The list says "Keep `report.pdf` · remove `report - Copy.pdf`, `report - Copy (2).pdf`". A question asks "Move 2 copies in Downloads to the Recycle Bin?". Look in Downloads: nothing has moved. Close the question and look again.
 2. Say it again and press **Move to Recycle Bin**. The card says "Moved 2 files to the Recycle Bin". Open the Recycle Bin: both copies are there, and **Restore** puts them back into Downloads. `report.pdf` is where it was. Settings > Guardian > Audit log has "Recycling up to 2 files in Downloads" and "Recycled 2 files in Downloads", and no file name.
 3. Say `undo` right after it: the card says that the copies are in the Recycle Bin, and nothing is changed (an earlier sorting is not put back). Say `undo the sorting`: that still puts the last sorting back.
 4. Type `remove all duplicate files in downloads`: now the photo at the top is listed too, and the one in `Trip` stays. Type `find duplicate photos in downloads, keep the newest` and `find duplicates in documents`.
 5. A change after the preview: ask again, then open `report - Copy.pdf` in an editor and save it with one other letter, and press the button: the card says that 1 file was left since it or the file that stays changed. Ask again, delete the kept `report.pdf` in File Explorer before pressing: the copies stay.
 6. **The Recycle Bin must be the only way out.** In the properties of the Recycle Bin choose "Don't move files to the Recycle Bin. Remove files immediately when deleted" for the drive, ask and press the button: the card says that Windows could not put the files in the Recycle Bin, and **every file is still in Downloads** (a file that is gone for good is the most serious finding there is: write it down and switch the feature off). Set the Recycle Bin back. Do the same with a file that is larger than the most that the Recycle Bin of the drive holds (set a small size for this).
-7. OneDrive: in a folder of your user that OneDrive keeps, set a duplicate to "Free up space" (a cloud icon), and ask: it is not listed and keeps its cloud icon (it was not downloaded). When there are copies to remove, the card warns that removing them removes them on your other devices.
+7. OneDrive: in a folder of your user that OneDrive keeps, set a duplicate to "Free up space" (a cloud icon), and ask: it is not listed and keeps its cloud icon (it was not downloaded). When there are copies to remove, the card warns that removing them removes them on your other devices. Then set a whole subfolder that holds two copies to "Free up space" and ask: it is not opened (it stays cloud-only), and the card counts it as not on this PC. Check too that subfolders whose files are on this PC are still looked through: if the card says they are not on this PC, write it down.
 8. Off means off: switch **Find duplicate files** off and ask: "Finding duplicate files is off". Turn Guardian's permission to use files off: "Using your files is off". Read-only mode (GU-10): the search is made and shows the copies, and asks nothing. Turn read-only mode on after the question was asked and press the button: nothing is removed. In a private session (GU-14) the audit log has no words for it. Ask for copies in a folder on a USB stick (point your Downloads there): it says that it is not on a fixed drive.
 
 ### TO-09: Download folder organization
@@ -2779,8 +2848,8 @@ also checked by `npm run verify:windows`, in a folder of its own, and that was n
    Add `Slides` with the kinds `pptx, key` and no words: "2. Slides" with ".pptx and .key files". Press the arrow of rule 2 (**Move the rule for Slides up**): the two swap, and the arrow of the first rule is grey. Press it again on the other
    one to put them back in order, and remove a rule with its bin button and add it again. Quit Beekeeper from the tray icon and start it again: the rules are as they were (they are in `settings.json` in the folder of Beekeeper's data).
 2. What a rule refuses, each with a red line under the fields that says why, and nothing saved (look at `settings.json` after each, or at the list): an empty folder; `Work\Invoices`, `Tax:2026` and `All*` ("A folder name cannot have any of these"); `Tax.` ("cannot end with a dot or a space");
-   `.hidden` ("cannot start with a dot"); `con` and `NUL` ("Windows keeps that name for itself"); a name of 61 characters; kinds `p df!` (the line names “df!”); eleven kinds; six words; a word of 41 characters; neither kinds nor words ("Say which files");
-   the same rule again, whatever its letters or the order of its words ("That rule is there already"). Add rules up to twenty: the twenty-first says "You can have 20 rules at most".
+   `.hidden` ("cannot start with a dot"); `con` and `NUL` ("Windows keeps that name for itself"); kinds `p df!` (the line names “df!”); eleven kinds; six words; a word of 41 characters; neither kinds nor words ("Say which files");
+   the same rule again, whatever its letters or the order of its words ("That rule is there already"). Add rules up to twenty: the twenty-first says "You can have 20 rules at most". The folder field takes 60 characters and no more: a longer name that is pasted into it is cut at 60 (one written by hand into the file is step 8).
 3. With the two rules of step 1 in place, say `organize my downloads`. The first card says "Sort Downloads by your rules, then by kind of file"; the second lists **Invoices** · 2 files · new folder (`Invoice March.pdf`, `amazon RECEIPT.pdf`), **Slides** · 2 files (`deck.pptx`, `talk.KEY`), **Documents** · 1 file (`holiday.pdf`),
    **Images** · 1 file and **Other** · 1 file; the third asks "Move 7 files into 5 folders in Downloads?". Press **Move the files**: the files are where the card said, `talk.KEY` kept its capitals, and Downloads has no other new folder. Say `undo the sorting`, press **Put them back**: every file is where it was
    and the five folders are gone. `organize my downloads by my rules`, `sort my downloads with my rules` and `sort my downloads using my rules` give the same first card.
@@ -2791,7 +2860,7 @@ also checked by `npm run verify:windows`, in a folder of its own, and that was n
 6. A folder that is there in other letters: make `invoices` (lower case) in Downloads with a file `old.pdf` in it, keep the rule `Invoices`, and sort: the second card says that `Invoices` is not a new folder, `Invoice March.pdf` is in the folder that was there (File Explorer shows one folder, with its own letters), and `old.pdf` is
    where it was. Put the files back: the folder stays, with `old.pdf`. A rule whose folder is `Downloads` itself puts its files in `Downloads (sorted)`. A rule whose folder is a junction to somewhere else, or a file with that name, leaves its files where they are ("1 file whose folder is taken by something else") and puts nothing through the junction.
 7. The footer under the rules says what they do; with **Organize files and folders** off, it adds that they are used when that is on. Switch it off and say `organize my downloads`: the bar says that organizing files is off and where to turn it on; the rules are still in the list.
-8. A `settings.json` that was written by hand: quit Beekeeper, put into the `tools` section a rule with the folder `a/b` (or a rule with no kinds and no words, or twenty-one rules), and start it: Settings > Tools has its defaults again (every switch off, no rules) and the other sections (theme, Guardian) are as they were. Write down whether
+8. A `settings.json` that was written by hand: quit Beekeeper, put into the `tools` section a rule with the folder `a/b` (or a folder name of 61 characters, a rule with no kinds and no words, or twenty-one rules), and start it: Settings > Tools has its defaults again (every switch off, no rules) and the other sections (theme, Guardian) are as they were. Write down whether
    anything was said about it, and put the file right again.
 9. The history and the audit log: `organize my downloads` is in History with the first line of its answer ("Sort Downloads by your rules, then by kind of file") and no file name or folder of a rule; the audit entries are the ones of TO-06 (no file name, no name of a rule's folder).
 
@@ -2852,9 +2921,10 @@ below that need no person (they leave a line of the check on the clipboard).
 ### TO-10: Window management and arrangement
 
 Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on in Settings > Tools (it is off at a fresh install). Notepad, File Explorer and a browser open; for steps 8 and 16 a second monitor
-(better still one at another scaling than the first: 100% and 150%). Nothing of this was run on Windows when it was written. `npm run verify:windows` makes five checks that need no person: that every function of Windows that the
+(better still one at another scaling than the first: 100% and 150%). Nothing of this was run on Windows when it was written. `npm run verify:windows` makes seven checks that need no person: that every function of Windows that the
 placer needs binds (and that a window is found by the class of its name, as the window inside the frame of a program of the Store is), and, on a throw-away window of its own, that it is put on the left half of its
-monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, and that one that was maximized and then minimized is put in a place;
+monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, that one that was maximized and then minimized is put in a place,
+that it carries a mark of Beekeeper's and is told by it, and that a quiet minimize leaves the window in front in front;
 and it lists the two manual checks of TO-10 that are about a program that runs as administrator and a monitor with another scaling.
 
 1. Off means off. In a fresh install type `tile my windows`: the bar says "Arranging windows is off" and where to turn it on, and no window moved.
@@ -2878,7 +2948,7 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
    goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one. `move this window to the left monitor` and `to the right monitor`: the window goes to
    the monitor that lies on that side (by where the monitors are in Settings > System > Display, not by their number), and when the window is on the monitor that is furthest that way the card says "There is no monitor that way" and
    nothing moves (it does not go round to the other end: `next monitor` does). `to my second monitor` and `to my last monitor` go to the second and the last of the monitors from the left, whichever monitor the window is on.
-   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way.
+   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way. A maximized window that is on the second monitor already stays maximized when you say `to my second monitor`.
 9. Putting back. After any arrangement press **Put them back** (or say `put my windows back`): every window is back where it was and as it was (a maximized window maximized again). Do it again: "There is no arrangement to put back". Arrange
    two windows, move one of them by hand, and put back: the one that was not moved goes back, the other stays, and the card says so. A bare `undo` right after an arrangement does the same; after a question about something else it does not.
 10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The bar
@@ -2936,6 +3006,11 @@ browser installed; a second monitor for step 12. Nothing of this was run on Wind
 15. Found by the program. With Word installed (skip if it is not), put a Word window on the screen and save a workspace: the card names it "Word", as the Start menu does, not "winword"; close it and start the workspace: Word opens and its window takes its place. Do the same with a built-in app (Task Manager, File Explorer): it opens and is placed.
 16. Names that can be said. In Settings > Tools > Workspaces name a new workspace `Work (client A)`: it is refused next to the name, with the rule of which names are allowed, and nothing is kept. `Writing 2` is kept.
 17. A change that cannot be written. Tick **Read-only** in the Properties of `workspaces.json` (Windows does not let a file be replaced then), change a workspace and save it: Settings says that it is kept in memory only, with **Try again**; delete one: it says it was removed from the list but not from the disk. Untick Read-only and press **Try again**: the file holds both.
+18. A shell is the shell. Put a shortcut to a batch file into `%APPDATA%\Microsoft\Windows\Start Menu\Programs` (name it `deploy`), keep a workspace with the program `cmd` and start it: the Command Prompt opens, and the batch file does not run.
+19. A web app is not the browser. Install a site as an app (Edge: Apps > Install this site as an app), open the browser, `save my windows as web`: the workspace names the browser, not the web app, and starting it opens the browser.
+20. Consoles. Open Event Viewer, keep a workspace with Device Manager placed on the left and start it: Device Manager opens, the Event Viewer window does not move, and the card says that no window of Device Manager was seen.
+21. The page follows the bar. With Settings > Tools open, save and delete a workspace from the bar: the list follows at once, and a workspace that you are editing is left as you typed it. Press **Change** on the last of many workspaces: the editor comes into view with the cursor in the name.
+22. Replacing only what was asked about. Say `save my windows as writing`, and before pressing **Replace it** change that workspace in Settings; press it: nothing is replaced and the card says that it changed.
 
 ### TO-16: Focus mode
 
@@ -2949,7 +3024,7 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
    arrive by themselves are held, that the Do Not Disturb of Windows is not switched on (Settings > System > Notifications), and that `notepad` is kept minimized; Notepad goes to the taskbar within two seconds. Open the
    bar: above its field a line says "Focus: 25 minutes left" and has a button **End focus**, and a screen reader does not read the minutes out as they go by.
 3. The tray and Settings. Right-click the icon of Beekeeper in the tray: the menu has a grey line "Focus until <the time>" and an item **End focus**, and the hover text ends with "focus until <the time>". Settings > Tools >
-   Focus says "Focus is on", until when and how long is left, and "The programs below are kept minimized".
+   Focus says "Focus is on", until when and how long is left, and "The programs that were in the list when this focus began are kept minimized".
 4. A window that you bring back. Bring Notepad back from the taskbar: it stays where it is for as long as the focus lasts (wait more than ten seconds). Open another Notepad window (File > New window): it is minimized within
    two seconds, and when you bring that one back it stays too. A window that was put away before the focus began is the person's: minimize a Notepad window yourself, start a focus, and bring it back: it is not minimized
    again (the same for a window that a program hides in the tray and shows again, if you have one in the list, such as Slack or Teams).
@@ -2982,6 +3057,13 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
     log hold no name from the list and no title of a window. Quit Beekeeper from the tray during a focus: Notepad stays minimized, and at the next start focus is not on.
 17. The picker. In Settings > Tools > Focus press **Choose from open programs**: the programs that have a window are listed by name (in lower case, without .exe, each once) with a button for each, and the one that you press is added.
     With **Arrange my windows** off it says to turn it on. Make the settings window as narrow as it goes: a program with a long name wraps inside its button and stays in the card.
+18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
+    that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
+    minimized again: a program of the Store may change its window when it is minimized).
+19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar: `put notepad and chrome side by side, then
+    start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
+    they hold with no full path of a file. Say `put my windows back`: both go back. Ask `start focus for 1 minute` while it is on: it says that focus is on already and the end does not move. Turn **Arrange my windows** off and ask for
+    another arrangement: the task says that it cannot.
 
 ### UX-17: Accent color
 

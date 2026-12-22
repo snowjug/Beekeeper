@@ -325,6 +325,34 @@ describe('AssistantController', () => {
       expect(win.focus).not.toHaveBeenCalled();
     });
 
+    // c-win F2 (044022), c-adv F7: a loss of focus in the moment after the bar is shown was let go before it was recorded, and the focus was never taken back.
+    it('takes the focus back when it lost it during a hold in the moment after it was shown, and is hidden by a click elsewhere after that, as it is', () => {
+      const { controller, win, send } = setup();
+      controller.preload();
+      controller.show({ listen: false, source: 'api' });
+      vi.advanceTimersByTime(100);
+      win.focus.mockClear();
+      const release = controller.holdBlur();
+      win.loseFocus();
+      release();
+      vi.advanceTimersByTime(400);
+      expect(win.focus).toHaveBeenCalledOnce();
+      expect(controller.isVisible()).toBe(true);
+      win.loseFocus();
+      expect(send).toHaveBeenLastCalledWith('assistant', 'assistant:hide', { reason: 'blur' });
+    });
+
+    it('takes the focus back while it is pinned too: it is not hidden by it, and what is typed must still reach it', () => {
+      const { controller, win, send } = shownBar();
+      controller.setPinned(true);
+      const release = controller.holdBlur();
+      win.loseFocus();
+      release();
+      vi.advanceTimersByTime(400);
+      expect(win.focus).toHaveBeenCalledOnce();
+      expect(sentChannels(send)).not.toContain('assistant:hide');
+    });
+
     it('does not take the focus back when it was hidden meanwhile', () => {
       const { controller, win } = shownBar();
       const release = controller.holdBlur();

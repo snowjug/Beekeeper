@@ -476,14 +476,22 @@ export async function undoBatch(
       if (result === 'moved') {
         move.state = 'undone';
         restored += 1;
-      } else if (result === 'stranded' && (await takeBack(move)) === 'back') {
-        // The way back of a rename of the letters left the file under its name of the wait, and it could be given the name that it had after all.
-        move.state = 'undone';
-        restored += 1;
+      } else if (result === 'stranded') {
+        // The way back of a rename of the letters left the file under its name of the wait: it may be given the name that it had after all.
+        const back = await takeBack(move);
+        if (back === 'back') {
+          move.state = 'undone';
+          restored += 1;
+          continue;
+        }
+        left += 1;
+        if (back !== 'absent') stranded += 1;
+        if (back === 'held') {
+          stoppedBy = interruption();
+          break;
+        }
       } else {
         left += 1;
-        // The way back of a rename of the letters can leave the file under its name of the wait, where the next undo finds it.
-        if (result === 'stranded') stranded += 1;
       }
     }
     // A change that renamed files made no folder: a record that says it did is not one that this engine wrote, and nothing is taken away for it.

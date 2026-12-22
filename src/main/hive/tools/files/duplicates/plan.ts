@@ -4,7 +4,7 @@
  */
 import { win32 } from 'node:path';
 import type { DuplicateRequest, DuplicateScope, KeepPolicy } from '@shared/hive/tools/duplicates';
-import { samePath } from '../changes/guard';
+import { fileFolderStays, sameFile, samePath } from '../changes/guard';
 import { findSets, type DuplicateCandidate, type HashPort } from './group';
 import { keeperOf, looksLikeCopy } from './keeper';
 import { scanForCopies, type Scan, type ScanEnv } from './scan';
@@ -28,6 +28,8 @@ export interface DuplicatePlan {
   rootReal: string;
   keep: KeepPolicy;
   scope: DuplicateScope;
+  /** The kinds of file that were asked for; none is every kind. */
+  kinds: DuplicateRequest['kinds'];
   sets: CopySet[];
   /** The files that would be removed, in all, and what they take up. */
   removals: number;
@@ -52,6 +54,8 @@ export interface DuplicatePlanEnv extends Omit<ScanEnv, 'now' | 'expired'> {
   maxHashedBytes?: number;
   /** The first part of a file that is read before all of it is. */
   partialBytes?: number;
+  /** The signal that is aborted when the time of a search is up. Default: `AbortSignal.timeout`. */
+  deadline?: (milliseconds: number) => AbortSignal;
 }
 
 /** Whether a file of a set may be offered for removal when only the copies are: its name says so, or it lies in the folder of the file that stays. */
@@ -67,7 +71,11 @@ export async function makeDuplicatePlan(
   signal: AbortSignal,
 ): Promise<DuplicatePlan | 'stopped' | 'unreadable'> {
   const createdAt = env.now();
-  const expired = (): boolean => env.now() - createdAt > SEARCH_MS;
+  // One time for the whole search: the walk and the reading of the files end together.
+  const deadline = (env.deadline ?? ((milliseconds) => AbortSignal.timeout(milliseconds)))(
+    SEARCH_MS,
+  );
+  const expired = (): boolean => deadline.aborted || env.now() - createdAt > SEARCH_MS;
   const scan = await scanForCopies(
     { ...env, now: createdAt, expired },
     root,
@@ -76,8 +84,22 @@ export async function makeDuplicatePlan(
     signal,
   );
   if (scan === 'stopped' || scan === 'unreadable') return scan;
-  const grouping = await findSets(scan.files, env.hashes, signal, {
+  // A file is read only while its folder is still a plain folder of the searched one and it is still the file that the walk found: a folder replaced by a link since would have the file behind
+  // it read (one of a protected place, it may be), and reading a file that has been given up to the cloud since brings it here.
+  const walked = new Map(scan.files.map((file) => [file.path, file.was]));
+  const hashes: HashPort = {
+    hash: async (path, limit, at) => {
+      const was = walked.get(path);
+      const still =
+        was !== undefined &&
+        (await fileFolderStays(env.ops, env.places, root, rootReal, path)) &&
+        sameFile(await env.ops.facts(path), was);
+      return still ? env.hashes.hash(path, limit, at) : null;
+    },
+  };
+  const grouping = await findSets(scan.files, hashes, signal, {
     expired,
+    deadline,
     ...(env.maxHashedBytes === undefined ? {} : { maxHashedBytes: env.maxHashedBytes }),
     ...(env.partialBytes === undefined ? {} : { partialBytes: env.partialBytes }),
   });
@@ -108,6 +130,7 @@ export async function makeDuplicatePlan(
     rootReal,
     keep: request.keep,
     scope: request.scope,
+    kinds: request.kinds,
     sets,
     removals,
     bytes,

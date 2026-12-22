@@ -89,6 +89,8 @@ const rootRefusal: Readonly<Record<RootRefusal, DuplicateRefusal>> = {
 export function createDuplicates(deps: DuplicatesDeps): Duplicates {
   const plans = createPlanStore<DuplicatePlan>({ now: deps.now });
   let removedAt: { at: number; private: boolean } | null = null;
+  /** Which private session is on, counted by their ends: what began in one that has ended is not part of the next. */
+  let session = 0;
 
   const held = (reason: HoldReason): Refused => ({ ok: false, reason: 'held', held: reason });
   const rootOf = (folder: string): string | undefined =>
@@ -103,6 +105,8 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
       if (!parsed.success) return refused('bad-request');
       if (asked.privateTask === true && !deps.isPrivate()) return refused('session-ended');
       const privately = asked.privateTask === true || deps.isPrivate();
+      const began = session;
+      const ended = (): boolean => privately && (session !== began || !deps.isPrivate());
       const root = rootOf(parsed.data.folder);
       if (root === undefined) return refused('no-such-folder');
       const checked = await checkRoot(deps.ops, deps, root, null);
@@ -131,8 +135,8 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
       );
       if (plan === 'stopped') return refused('stopped');
       if (plan === 'unreadable') return refused('unreadable');
-      // A session that ended while the folder was read takes what was found with it.
-      if (privately && !deps.isPrivate()) return refused('session-ended');
+      // A session that ended while the folder was read takes what was found with it, and another that began meanwhile gets none of it.
+      if (ended()) return refused('session-ended');
       if (plan.removals > 0 && asked.keepPlan !== false) plans.put(plan, owner);
       return { ok: true, plan };
     },
@@ -164,6 +168,7 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
           }
         };
         if (!note('begin', plan.removals)) return refused('no-record');
+        const began = session;
         const done = await removeCopies(
           {
             ops: deps.ops,
@@ -176,7 +181,10 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
           signal,
         );
         note('end', done.removed);
-        if (done.removed > 0) removedAt = { at: deps.now(), private: plan.private };
+        // That copies of a private session were removed is forgotten with it, also when it ended while they were moved.
+        if (done.removed > 0 && !(plan.private && session !== began)) {
+          removedAt = { at: deps.now(), private: plan.private };
+        }
         return { ok: true as const, ...done };
       });
     },
@@ -186,6 +194,7 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
     lastRemoval: () => removedAt?.at ?? null,
 
     endPrivateSession() {
+      session += 1;
       plans.clear();
       if (removedAt?.private === true) removedAt = null;
     },

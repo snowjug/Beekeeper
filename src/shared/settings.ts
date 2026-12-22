@@ -78,6 +78,15 @@ export const VoiceSchema = z.object({
    */
   bargeIn: z.boolean().default(false),
   earcons: z.boolean().default(true),
+  /**
+   * A live conversation (LV-02): the microphone's sound streams to the service that is chosen while its answer streams back.
+   * Off until the user turns it on; Beekeeper keeps none of it.
+   */
+  liveConversation: z.boolean().default(false),
+  /** `azure`, or the id of a language-model provider of Settings > AI. */
+  liveService: z.string().trim().max(40).default(''),
+  /** The realtime model or deployment of that service. */
+  liveModel: z.string().trim().max(128).default(''),
   /** whisper = on-device Whisper (accents + Hindi), offline = Vosk (small), azure = cloud. */
   sttEngine: z.enum(['whisper', 'offline', 'azure']).default('whisper'),
   /** natural = on-device human-like voice, system = Windows voices, elevenlabs/azure = cloud. */

@@ -9,6 +9,7 @@
  * Where there is no such move (off Windows, or where the native module cannot be loaded) nothing is moved: the answer is that it was not made.
  */
 import { win32 } from 'node:path';
+import { pathFits } from '@shared/hive/tools/fileNames';
 import { waitingPathOf } from '@shared/hive/tools/waitingName';
 import { bindWin32Move, type Win32Move } from './win32Move';
 import { loadKoffi, type KoffiLoader } from './win32';
@@ -125,7 +126,10 @@ export function noReplaceMoveOver(native: Win32Move): NoReplaceMove {
         if (first.made) return Promise.resolve('moved');
         const result = resultOfWin32Error(first.error);
         if ((result === 'exists' || first.error === ERROR_ACCESS_DENIED) && onlyCase(from, to)) {
-          return Promise.resolve(viaWaitingName(from, to, proceed));
+          // A file is not left where Explorer could not rename it: the name that it would wait under must fit as any path that the engine makes does.
+          return Promise.resolve(
+            pathFits(waitingPathOf(from)) ? viaWaitingName(from, to, proceed) : 'failed',
+          );
         }
         return Promise.resolve(result);
       } catch {

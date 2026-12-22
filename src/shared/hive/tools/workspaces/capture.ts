@@ -3,6 +3,7 @@
  * when it is in one. Only the name of a program is kept: a title is read for nothing and never kept.
  */
 import { monitorOf, snapRect } from '../windows/layout';
+import { programNameOfFile } from '../windows/program';
 import { SNAPS, type Monitor, type Rect, type Snap } from '../windows/types';
 import { MAX_ITEMS, MAX_APP, type WorkspaceItem, WorkspaceItemSchema } from './model';
 
@@ -42,15 +43,13 @@ export interface CapturedWindow {
   frame: Rect;
 }
 
-/** The name of a program as a workspace keeps it: the name of its file in lower case without a path and without ".exe". */
+/** The name of a program as a workspace keeps it: the name of its file in lower case without a path and without ".exe" (see `programNameOfFile`). */
 function programOf(app: string | null): string | null {
   if (app === null) return null;
   const file = app.split(/[\\/]/).at(-1) ?? '';
-  const name = file
-    .replace(/\.exe$/i, '')
-    .toLowerCase()
-    .trim();
-  return name === '' || name.length > MAX_APP ? null : name;
+  const name = programNameOfFile(file).toLowerCase();
+  // A name with spaces around it would be kept without them, as the name of another program.
+  return name === '' || name !== name.trim() || name.length > MAX_APP ? null : name;
 }
 
 /**

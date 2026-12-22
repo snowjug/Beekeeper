@@ -13,6 +13,7 @@ import { useAssistantStore } from '@renderer/assistant/store';
 beforeEach(() => {
   act(() => useAssistantStore.getState().reset());
   act(() => useAssistantStore.getState().setConversation(false));
+  act(() => useAssistantStore.getState().setLive(null));
 });
 
 function bar(): { toggle: ReturnType<typeof vi.fn> } {
@@ -77,6 +78,39 @@ describe('the conversation button of the bar', () => {
     // Outside a conversation the field says nothing of a stop, as it did not before.
     act(() => useAssistantStore.getState().setConversation(false));
     expect(placeholder()).toBe('Listening - or just type');
+  });
+
+  it('shows a live conversation: its buttons end it and the bar says where the sound goes', () => {
+    const toggle = vi.fn();
+    const listen = vi.fn();
+    const controller = new Proxy({}, { get: () => () => Promise.resolve() });
+    render(
+      <MotionConfig reducedMotion="always">
+        <ControllerContext.Provider value={controller as unknown as AssistantController}>
+          <InputBar
+            levelRef={{ current: 0 }}
+            onToggleListening={listen}
+            onToggleConversation={toggle}
+          />
+        </ControllerContext.Provider>
+      </MotionConfig>,
+    );
+    act(() =>
+      useAssistantStore.getState().setLive({ state: 'on', host: 'api.example.com', words: '' }),
+    );
+    const button = screen.getByRole('button', { name: 'End the live conversation' });
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    fireEvent.click(button);
+    expect(toggle).toHaveBeenCalledTimes(1);
+    expect(screen.getByText(/Your voice goes to api\.example\.com\./)).toBeInTheDocument();
+    expect(screen.getAllByRole('button', { name: 'Stop listening' }).length).toBeGreaterThan(0);
+    const field = screen.getByRole('textbox', { name: 'Ask Beekeeper' });
+    expect(field).toHaveAttribute('placeholder', 'Live conversation - Esc to end, or just type');
+    fireEvent.change(field, { target: { value: 'h' } });
+    expect(listen).toHaveBeenCalledTimes(1);
+
+    act(() => useAssistantStore.getState().setLive({ state: 'on', host: null, words: 'Hi.' }));
+    expect(screen.getByText('Hi.')).toBeInTheDocument();
   });
 
   it('leaves the field to what is going on: the microphone that is open, and a request that is being worked on', () => {

@@ -3,6 +3,7 @@
  * decides which windows may be touched (the same rules as for arranging them), looks at the switch and at read-only mode again before each window, and never writes anything down to put back.
  */
 import { describe, expect, it } from 'vitest';
+import { pickablePrograms } from '@shared/hive/tools/focus/model';
 import { listed, SELF_PID, windowsWorld, type WindowsWorld } from './support';
 
 const SMALL = { x: 0, y: 0, width: 40, height: 20 };
@@ -100,11 +101,22 @@ describe('which windows focus minimizes', () => {
     expect(world.placer.standings.get('2')?.state).toBe('normal');
   });
 
-  it('takes letters that are written whole and letters that are written with a mark after them for the same program', async () => {
-    const world = windowsWorld([listed('1', 'caf\u00e9.exe')], { hideMinimized: true });
+  it('takes a letter written whole and the same letter written with a mark after it for two programs, as Windows does for their files', async () => {
+    const world = windowsWorld([listed('1', 'caf\u00e9.exe'), listed('2', 'cafe\u0301.exe')], {
+      hideMinimized: true,
+    });
     const keeper = world.arranger.keeper(['cafe\u0301']);
     expect(await keeper.tick(world.signal)).toEqual({ ok: true, minimized: 1, letGo: 0 });
-    expect(minimizedIds(world)).toEqual(['1']);
+    expect(minimizedIds(world)).toEqual(['2']);
+  });
+
+  it('minimizes the program that was picked in Settings, though the name of its file ends in ".exe.exe", and not the one without one ".exe"', async () => {
+    const world = windowsWorld([listed('1', 'tool.exe'), listed('2', 'tool.exe.exe')], {
+      hideMinimized: true,
+    });
+    const keeper = world.arranger.keeper(pickablePrograms(['tool.exe.exe']));
+    expect(await keeper.tick(world.signal)).toEqual({ ok: true, minimized: 1, letGo: 0 });
+    expect(minimizedIds(world)).toEqual(['2']);
   });
 
   it('does not minimize a window that has no button in the taskbar, such as a dialog that its program owns: nobody could bring it back, and its owner is blocked while it is there', async () => {
@@ -116,6 +128,15 @@ describe('which windows focus minimizes', () => {
     await keeper.tick(world.signal);
     expect(world.placer.standings.get('1')?.state).toBe('normal');
     expect(minimizedIds(world)).toEqual(['2']);
+  });
+
+  // c-win F1 (031159): a focus that minimizes a window must not take the keys from what the person is doing.
+  it('asks for each window to be minimized quietly', async () => {
+    const { world, keeper } = kept([listed('1', 'slack.exe')]);
+    await keeper.tick(world.signal);
+    expect(world.placer.placed).toEqual([
+      { id: '1', target: { state: 'minimize', quietly: true } },
+    ]);
   });
 
   it('minimizes a few windows at each look and the rest at the next ones, so that a look is short and a request of the person is not kept waiting', async () => {
@@ -292,15 +313,24 @@ describe('the windows that cannot be minimized, and the ones that are gone', () 
     expect(world.placer.placeCalls).toBe(1);
   });
 
-  it('does not minimize by mistake a window of a program that was named which takes the handle of a minimized one between two looks: it is left as it is', async () => {
+  it('takes a new window of a program that was named which is given the handle of a minimized one between two looks for a new window, of the same process too, and minimizes it', async () => {
     const { world, keeper } = kept([listed('1', 'slack.exe')]);
     await keeper.tick(world.signal);
-    // The window that was minimized is replaced, without a look in between, by a window of the other program that was named, with the same handle and another process.
-    world.screen.windows = [listed('1', 'discord.exe', undefined, { pid: 4242 })];
+    // c-win F2 (031159): the window that was minimized is closed and, before the next look, Windows gives its handle to a new window of the program.
+    world.placer.reuse('1', { x: 100, y: 100, width: 800, height: 600 });
+    expect(await keeper.tick(world.signal)).toEqual({ ok: true, minimized: 1, letGo: 0 });
+    expect(world.placer.placeCalls).toBe(2);
+    expect(world.placer.standings.get('1')?.state).toBe('minimized');
+  });
+
+  it('takes a new window that is given the handle of one that it had let go of for a new window, and minimizes it', async () => {
+    const { world, keeper } = kept([listed('1', 'slack.exe')]);
+    await keeper.tick(world.signal);
     bringBack(world, '1');
-    expect(await keeper.tick(world.signal)).toMatchObject({ ok: true, minimized: 0 });
-    expect(world.placer.placeCalls).toBe(1);
-    expect(world.placer.standings.get('1')?.state).toBe('normal');
+    await keeper.tick(world.signal);
+    world.placer.reuse('1', { x: 100, y: 100, width: 800, height: 600 });
+    expect(await keeper.tick(world.signal)).toEqual({ ok: true, minimized: 1, letGo: 0 });
+    expect(world.placer.standings.get('1')?.state).toBe('minimized');
   });
 
   it('forgets a window that is gone that it had let go of', async () => {
@@ -560,5 +590,56 @@ describe('the windows that were put away before, or by the person', () => {
     expect(wanted?.('slackbot.exe')).toBe(false);
     expect(wanted?.('slack++.exe')).toBe(false);
     expect(wanted?.('notepad.exe')).toBe(false);
+  });
+});
+
+/** c-win F2 (031159): a window that is remembered is remembered with a mark on it, which is let go when it is forgotten or the focus ends. */
+describe('the marks on the windows that focus remembers', () => {
+  const settle = (): Promise<unknown> => new Promise((resolve) => setImmediate(resolve));
+
+  it('are held for the windows that it minimized and those that it leaves alone, and for no other, and let go when it ends', async () => {
+    const { world, keeper } = kept([
+      listed('1', 'slack.exe'),
+      listed('2', 'slack.exe'),
+      listed('3', 'discord.exe'),
+      listed('4', 'slack.exe'),
+      listed('5', 'slack.exe'),
+    ]);
+    world.placer.add('2', { x: 0, y: 0, width: 800, height: 600 }, { recoverable: false });
+    world.placer.answers.set('3', { ok: false, reason: 'refused' });
+    world.placer.answers.set('4', { ok: false, reason: 'failed' });
+    world.placer.add('5', { x: 0, y: 0, width: 800, height: 600 }, { state: 'minimized' });
+    await keeper.tick(world.signal);
+    // Minimized (1, 5, put away before) and given up on (3); a dialog and a window that failed once are not remembered.
+    expect([...world.placer.marks.keys()].sort()).toEqual(['1', '3', '5']);
+    keeper.end();
+    await settle();
+    expect(world.placer.marks.size).toBe(0);
+  });
+
+  it('are held once for a window that moves from minimized to left alone, and let go of a window that is gone', async () => {
+    const { world, keeper } = kept([listed('1', 'slack.exe')]);
+    await keeper.tick(world.signal);
+    bringBack(world, '1');
+    await keeper.tick(world.signal);
+    expect(world.placer.marks.get('1')?.holders).toBe(1);
+    world.placer.standings.delete('1');
+    world.screen.windows = [];
+    await keeper.tick(world.signal);
+    expect(world.placer.marks.size).toBe(0);
+  });
+
+  it('are let go after the look that is under way when the focus ends, which may still remember a window', async () => {
+    const { world, keeper } = kept([listed('1', 'slack.exe')]);
+    let release: () => void = () => undefined;
+    world.probe.gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const pending = keeper.tick(world.signal);
+    keeper.end();
+    release();
+    await pending;
+    await settle();
+    expect(world.placer.marks.size).toBe(0);
   });
 });

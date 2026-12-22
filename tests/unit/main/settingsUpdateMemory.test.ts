@@ -182,6 +182,14 @@ describe('settings:update, over the real store of the settings', () => {
     },
   );
 
+  it('holds a live conversation turned off to the same, and not one turned on', async () => {
+    const { settings } = blockedStore();
+    settings.update({ voice: { liveConversation: true } });
+    const { call, view } = register(settings);
+    await expect(call({ voice: { liveConversation: false } })).rejects.toThrow(NOT_SAVED);
+    expect(await call({ voice: { liveConversation: true } })).toBe(view);
+  });
+
   it('does not wait for the disk, or say that anything is wrong, for a change of anything else', async () => {
     const { settings } = blockedStore();
     const { call, view } = register(settings);

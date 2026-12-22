@@ -41,8 +41,12 @@ export interface ArrangeableWindow {
   resizable: boolean;
 }
 
-/** What is asked of one window, after it was worked out from a request and the monitors. */
-export type Target = { rect: Rect } | { state: 'maximize' | 'minimize' | 'restore' };
+/**
+ * What is asked of one window, after it was worked out from a request and the monitors. A minimize that is asked `quietly` (what focus mode does on its own) takes the keys from nobody: the window in front stays in
+ * front, unless the one that is minimized has the keys, which then go to the next window as they would.
+ */
+export type Target =
+  { rect: Rect } | { state: 'maximize' | 'minimize' | 'restore'; quietly?: true };
 
 /** The places of a monitor that a window can be snapped to. */
 export const SNAPS = [
@@ -101,6 +105,8 @@ export interface ArrangeRequest {
 export interface Move {
   window: ArrangeableWindow;
   target: Target;
+  /** The window is where it was asked to be already (on the monitor that it was asked to go to): nothing is asked of Windows for it, so that its state and its place stay as they are. */
+  stays?: true;
 }
 
 export type LayoutFailure =

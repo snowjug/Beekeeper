@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DuplicateRequest } from '@shared/hive/tools/duplicates';
 import { createDuplicates } from '@main/hive/tools/files/duplicates/engine';
-import type { DuplicatePlan } from '@main/hive/tools/files/duplicates/plan';
+import { makeDuplicatePlan, type DuplicatePlan } from '@main/hive/tools/files/duplicates/plan';
 import { DAY, DOWNLOADS, NOW, OWN_DATA } from '../../support/changesHarness';
 import { copiesWorld, type CopiesWorld } from '../../support/copiesHarness';
 import { Relinked } from '../../support/relinkedOps';
@@ -118,6 +118,43 @@ describe('a search for copies', () => {
     await found(world);
     expect(world.audits).toEqual([]);
   });
+
+  it('has one time for the whole search, which starts before the walk and ends the reading too', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    const time = new AbortController();
+    const order: string[] = [];
+    world.ops.onCall = (call) => {
+      if (call === 'names') order.push('walk');
+    };
+    const plan = await makeDuplicatePlan(
+      {
+        ops: world.ops,
+        places: { roots: world.deps.roots, protectedPaths: world.deps.protectedPaths },
+        hashes: {
+          hash: (_path, _limit, read) => {
+            // The time of the search runs out in the middle of this read.
+            time.abort();
+            order.push(`read ended: ${String(read.aborted)}`);
+            return Promise.resolve(null);
+          },
+        },
+        now: () => NOW,
+        newId: () => 'plan-1',
+        deadline: (milliseconds) => {
+          order.push(`time of ${String(milliseconds)}`);
+          return time.signal;
+        },
+      },
+      REQUEST,
+      DOWNLOADS,
+      DOWNLOADS,
+      false,
+      signal,
+    );
+    expect(order).toEqual(['time of 90000', 'walk', 'walk', 'read ended: true']);
+    expect(plan).toMatchObject({ partial: true, unreadable: 0 });
+  });
 });
 
 describe('the removal of the copies', () => {
@@ -213,19 +250,21 @@ describe('the removal of the copies', () => {
     expect(reads).toBe(0);
   });
 
-  it('removes nothing through a folder that was made a link since the search', async () => {
+  /** A search and removal over a disk on which a folder can be made a link, with every file read by the hash written down. */
+  function relinkedCopies(files: readonly string[]) {
     const ops = new Relinked();
     const world = copiesWorld();
-    const deps = { ...world.deps, ops };
-    for (const [path, content] of [
-      [at('a.txt'), 'twin bytes'],
-      [at('Sub\\a (1).txt'), 'twin bytes'],
-    ] as const) {
-      ops.file(path, content.length, NOW - DAY);
-    }
+    for (const path of files) ops.file(at(path), 'twin bytes'.length, NOW - DAY);
+    const reads: string[] = [];
     const copies = createDuplicates({
-      ...deps,
-      hashes: { hash: () => Promise.resolve('twin bytes') },
+      ...world.deps,
+      ops,
+      hashes: {
+        hash: (path) => {
+          reads.push(path.slice(DOWNLOADS.length + 1));
+          return Promise.resolve('twin bytes');
+        },
+      },
       trash: {
         trash: (path) => {
           world.bin.push(path);
@@ -233,14 +272,40 @@ describe('the removal of the copies', () => {
         },
       },
     });
+    return { ops, world, copies, reads };
+  }
+
+  it.each([
+    ['the folder of the copy', ['a.txt', 'Sub\\a (1).txt'], []],
+    ['the folder of the file that stays', ['Sub\\a.txt', 'a (1).txt'], ['a (1).txt']],
+  ])(
+    'reads nothing through %s once it is a link to a protected place, and removes nothing',
+    async (_what, files, readAfter) => {
+      const { ops, world, copies, reads } = relinkedCopies(files);
+      const outcome = await copies.find({ ...REQUEST, scope: 'all' }, 'user', signal);
+      if (!outcome.ok) throw new Error(outcome.reason);
+      expect(outcome.plan.removals).toBe(1);
+      reads.length = 0;
+      ops.junction(`${DOWNLOADS}\\Sub`, `${OWN_DATA}\\Sub`);
+      expect(await copies.apply(outcome.plan.id, 'user', signal)).toMatchObject({
+        removed: 0,
+        changed: 1,
+      });
+      expect(reads).toEqual(readAfter);
+      expect(world.bin).toEqual([]);
+    },
+  );
+
+  it('reads nothing through a folder that was made a link while the folder was being looked through', async () => {
+    const { ops, copies, reads } = relinkedCopies(['a (1).txt', 'Sub\\a.txt']);
+    ops.onCall = (call, path) => {
+      if (call === 'facts' && path === at('Sub\\a.txt')) {
+        ops.junction(`${DOWNLOADS}\\Sub`, `${OWN_DATA}\\Sub`);
+      }
+    };
     const outcome = await copies.find({ ...REQUEST, scope: 'all' }, 'user', signal);
-    if (!outcome.ok) throw new Error(outcome.reason);
-    ops.junction(`${DOWNLOADS}\\Sub`, `${OWN_DATA}\\Sub`);
-    expect(await copies.apply(outcome.plan.id, 'user', signal)).toMatchObject({
-      removed: 0,
-      changed: 1,
-    });
-    expect(world.bin).toEqual([]);
+    expect(outcome).toMatchObject({ ok: true, plan: { removals: 0, unreadable: 1 } });
+    expect(reads).toEqual(['a (1).txt']);
   });
 
   it('counts what Windows would not put in the Recycle Bin, and never takes it another way', async () => {
@@ -331,6 +396,36 @@ describe('the removal of the copies', () => {
       reason: 'no-record',
     });
     expect(world.bin).toEqual([]);
+  });
+
+  it('gives nothing of a private session that ended while the folder was read, though another has begun', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    world.privateSession.on = true;
+    const reading = world.hashes.hash.bind(world.hashes);
+    world.hashes.hash = (path, limit, stop) => {
+      // The session ends and the next begins while a file is read.
+      world.copies.endPrivateSession();
+      return reading(path, limit, stop);
+    };
+    expect(await world.copies.find(REQUEST, 'user', signal)).toEqual({
+      ok: false,
+      reason: 'session-ended',
+    });
+  });
+
+  it('forgets that copies of a private session were removed when it ends while they are removed', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    world.privateSession.on = true;
+    const plan = await found(world);
+    world.trashing.answer = (path) => {
+      world.ops.remove(path);
+      world.copies.endPrivateSession();
+      return Promise.resolve(true);
+    };
+    expect(await world.copies.apply(plan.id, 'user', signal)).toMatchObject({ removed: 2 });
+    expect(world.copies.lastRemoval()).toBeNull();
   });
 
   it('cannot be done once the private session that the search was made in is over', async () => {

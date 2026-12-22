@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { parseFocus } from '@main/commands/tools/focusWords';
+import { normalizeInput } from '@shared/assistant/normalize';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -154,5 +155,29 @@ describe('words that are about something else', () => {
       action: 'start',
       durationMs: 25 * MINUTE,
     });
+    expect(parseFocus('focus for a half-hour')).toEqual({
+      action: 'start',
+      durationMs: 30 * MINUTE,
+    });
+    expect(parseFocus('focus for .5 hours')).toEqual({
+      action: 'start',
+      durationMs: 30 * MINUTE,
+    });
+  });
+
+  // c-adv F5, c-cor F3: a sign in front of a fraction, of a number in brackets or of a number in words was taken out, and the time was read without it.
+  it.each([
+    'focus for -.5 hours',
+    'extend focus by -.5 hours',
+    'start a -.5 hour focus session',
+    'focus for (-25) minutes',
+    'do not disturb for (-1) hour',
+    'focus for -half an hour',
+    'focus for -twenty-five minutes',
+    'focus for (\u221225) minutes',
+    // A hyphen in front of a number joins nothing, whatever is before it: the dash of "1 hour-30" may as well be a minus.
+    'focus for 1 hour-30 minutes',
+  ])('takes "%s" for no time, as the bar hears it', (words) => {
+    expect(parseFocus(normalizeInput(words).text)).toBeNull();
   });
 });

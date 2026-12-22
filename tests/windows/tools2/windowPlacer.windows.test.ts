@@ -187,6 +187,36 @@ describe.skipIf(!enabled)('the window placer, asked to arrange a throw-away wind
     }
   });
 
+  it('[TO-16] marks the throw-away window with a property, tells it by the mark and takes the mark off', async () => {
+    const { key } = await subject();
+    const marked = placer.mark(key);
+    expect(marked.mark, 'SetPropW puts a property on a window of another process').toBeDefined();
+    expect(placer.isThere(marked), 'GetPropW reads it back').toBe(true);
+    expect(placer.isThere({ ...key, mark: (marked.mark ?? 0) + 1 }), 'another mark').toBe(false);
+    placer.unmark(marked);
+    expect(placer.isThere(marked), 'RemovePropW took it off').toBe(false);
+    expect(placer.isThere(key), 'the window is there all the same').toBe(true);
+  });
+
+  it('[TO-16] minimizes the throw-away window quietly: the window in front stays in front, and one that is minimized while it has the keys hands them on', async () => {
+    const { key } = await subject();
+    const brought = await placer.place(key, { state: 'restore' }, signal);
+    expect(brought.ok, `Restoring it first: the placer says ${said(brought)}`).toBe(true);
+    const front = placer.foregroundNow();
+    const outcome = await placer.place(key, { state: 'minimize', quietly: true }, signal);
+    expect(outcome.ok, `Minimizing it quietly: the placer says ${said(outcome)}`).toBe(true);
+    expect((await placer.read(key))?.state, 'how it stands then').toBe('minimized');
+    if (front?.id === key.id) {
+      expect(placer.foregroundNow()?.id, 'it had the keys, and another has them now').not.toBe(
+        key.id,
+      );
+    } else {
+      expect(placer.foregroundNow(), 'the window that was in front is in front still').toEqual(
+        front,
+      );
+    }
+  });
+
   it('[TO-10] puts the window back by its token after it was moved', async () => {
     const { key } = await subject();
     const brought = await placer.place(key, { state: 'restore' }, signal);

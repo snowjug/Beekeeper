@@ -210,16 +210,21 @@ describe('builtinApps', () => {
     expect(isUriTarget('ms-settings:network')).toBe(false);
   });
 
-  it('says which program shows the windows of each: the file of its target, as a shortcut to it would say, except where the target only hands over, and none where a console or the shell draws them', () => {
+  it('says which program shows the windows of each: the file of its target, as a shortcut to it would say, except where the target only hands over, and none where a console or the shell draws them or where many apps share one', () => {
     const handsOver: Record<string, string> = {
       Calculator: 'calculatorapp',
       Settings: 'systemsettings',
-      'Device Manager': 'mmc',
-      'Event Viewer': 'mmc',
     };
-    const drawnByAnother = ['Command Prompt', 'Windows PowerShell', 'Control Panel'];
+    // The consoles of Windows run in "mmc", whose windows do not tell which console they are.
+    const noneToldApart = [
+      'Command Prompt',
+      'Windows PowerShell',
+      'Control Panel',
+      'Device Manager',
+      'Event Viewer',
+    ];
     for (const builtin of builtinApps()) {
-      if (drawnByAnother.includes(builtin.name)) {
+      if (noneToldApart.includes(builtin.name)) {
         expect(builtin.program, builtin.name).toBeUndefined();
       } else {
         expect(builtin.program, builtin.name).toBe(

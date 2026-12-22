@@ -12,6 +12,7 @@ import {
   duplicatesHeldCard,
   removalQuestion,
   removedCard,
+  searchWords,
 } from '../../hive/tools/files/duplicates/present';
 import { FOLDER, FOLDER_WORDS, whichFolderCard } from './organizeFiles';
 
@@ -36,14 +37,6 @@ const KINDS: readonly (readonly [RegExp, FileKindName])[] = [
   [/^(?:doc|document)/, 'document'],
   [/^(?:music|song)/, 'audio'],
 ];
-
-/** What the files are called in words that ask about them, by their kind. */
-const NOUN_OF: Partial<Record<FileKindName, string>> = {
-  image: 'photos',
-  video: 'videos',
-  document: 'documents',
-  audio: 'music',
-};
 
 const KEEP_WORDS: Readonly<Record<string, KeepPolicy>> = {
   newest: 'newest',
@@ -74,14 +67,6 @@ function slotsOf(
     keep: keep === undefined ? 'original' : (KEEP_WORDS[keep] ?? 'original'),
     scope: all ? 'all' : 'copies',
   };
-}
-
-/** The words that ask the same about a folder. */
-function wordsFor(slots: DuplicateSlots, folder: string): string {
-  const noun = (slots.kinds[0] === undefined ? undefined : NOUN_OF[slots.kinds[0]]) ?? 'files';
-  const all = slots.scope === 'all' ? 'all ' : '';
-  const keep = slots.keep === 'original' ? '' : `, keep the ${slots.keep}`;
-  return `find ${all}duplicate ${noun} in my ${folder}${keep}`;
 }
 
 export const duplicateFilesCommand = defineCommand<DuplicateSlots>({
@@ -117,8 +102,12 @@ export const duplicateFilesCommand = defineCommand<DuplicateSlots>({
     if (slots.folder === undefined) {
       return {
         cards: [
-          whichFolderCard(ctx, copies, 'Which folder should I look for copies in?', (name) =>
-            wordsFor(slots, name),
+          whichFolderCard(
+            ctx,
+            copies,
+            'Which folder should I look for copies in?',
+            (name) => searchWords(slots, name),
+            `I can look in ${copies.folders().join(', ')}.`,
           ),
         ],
       };

@@ -6,7 +6,7 @@
  */
 import { win32 } from 'node:path';
 import { kindOfFileName, type FileKindName } from '@shared/hive/tools/fileKinds';
-import { protectedFolder, type Places } from '../changes/guard';
+import { folderStays, protectedFolder, samePath, type Places } from '../changes/guard';
 import { nameProblem, pathFits } from '../changes/names';
 import { whyLeft } from '../changes/organize';
 import type { FileOpsPort } from '../changes/ports';
@@ -65,6 +65,12 @@ const PROJECT_MARKS: ReadonlySet<string> = new Set([
   'makefile',
 ]);
 const PROGRAM_FILES = /\.(?:dll|sln|csproj|vbproj|vcxproj|psd1|psm1)$/;
+const EXECUTABLE = /\.exe$/;
+const INSTALLER = /\.(?:exe|msi|msix|appx)$/;
+/** The folders that sorting makes, which hold what was downloaded, installers among it, and are no program's: "Installers" and a month. */
+const SORTED_INTO = /^(?:installers|\d{4}-\d{2})$/i;
+/** The marks of version control, which are folders: sorting moves no folder, so one of these in a folder that sorting makes is a project's own. */
+const REPOSITORY_MARKS: ReadonlySet<string> = new Set(['.git', '.svn', '.hg']);
 /** Folders that are left for their name: what programs and games keep, and what PowerShell loads. */
 const USED_IN_PLACE: ReadonlySet<string> = new Set([
   'node_modules',
@@ -93,9 +99,17 @@ const LEFT: Partial<Record<SkipReason, LeftAlone>> = {
 
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The names in lower case of a folder that is a program or a project, by what is in it. */
-const usedInPlace = (names: ReadonlySet<string>): boolean =>
-  [...names].some((name) => PROJECT_MARKS.has(name) || PROGRAM_FILES.test(name));
+/**
+ * Whether a folder is a program's or a project's, by the names in it (in lower case): it has a mark of a project, a library or a project file, or a program (`.exe`) next to other things,
+ * which a program that needs no library has too. A folder of installers only is neither, and a folder that sorting makes holds whatever was downloaded, a library or a project file among it:
+ * only a repository is a project there.
+ */
+const usedInPlace = (names: ReadonlySet<string>, folder: string): boolean => {
+  const list = [...names];
+  if (SORTED_INTO.test(folder)) return list.some((name) => REPOSITORY_MARKS.has(name));
+  if (list.some((name) => PROJECT_MARKS.has(name) || PROGRAM_FILES.test(name))) return true;
+  return list.some((name) => EXECUTABLE.test(name)) && list.some((name) => !INSTALLER.test(name));
+};
 
 /** Whether a folder holds the pictures and scripts of a web page that was saved next to it ("page_files" by "page.htm"). */
 function savedPage(name: string, siblings: ReadonlySet<string>): boolean {
@@ -130,10 +144,25 @@ export async function scanForCopies(
     depth: number,
   ): Promise<LeftAlone | null> => {
     if (facts.hidden || name.startsWith('.')) return 'hidden';
+    // A folder that is only in the cloud: listing it fetches it.
+    if (facts.placeholder) return 'placeholder';
     if (nameProblem(name) !== null || !pathFits(path)) return 'name';
     if (USED_IN_PLACE.has(name.toLowerCase()) || savedPage(name, siblings)) return 'program';
     if (depth >= maxDepth) return 'deep';
     return (await protectedFolder(env.ops, env.places, root, rootReal, path)) ? 'protected' : null;
+  };
+
+  /** Whether the way from the searched folder to this one is still plain folders: a folder replaced by a link since it was seen is not listed, and nothing in it is looked at. */
+  const stillPlain = async (folder: string): Promise<boolean> => {
+    const real = await env.ops.realpath(root);
+    if (real === null || !samePath(real, rootReal)) return false;
+    let path = root;
+    for (const part of win32.relative(root, folder).split('\\')) {
+      if (part === '') continue;
+      path = win32.join(path, part);
+      if ((await env.ops.facts(path))?.kind !== 'folder') return false;
+    }
+    return true;
   };
 
   // The folders are looked through level by level: a folder that is found goes to the end of the line.
@@ -144,6 +173,18 @@ export async function scanForCopies(
       complete = false;
       break;
     }
+    // The folder is looked at again as it is now: one that was replaced by a link since it was found would be listed where the link leads.
+    if (!(await folderStays(env.ops, env.places, root, rootReal, path))) {
+      if (depth === 0) return 'unreadable';
+      count('link');
+      complete = false;
+      continue;
+    }
+    // A folder that is only in the cloud is not listed, since that fetches it: looked at as it is now, the searched folder included.
+    if ((await env.ops.facts(path))?.placeholder === true) {
+      count('placeholder');
+      continue;
+    }
     const names = await env.ops.names(path);
     if (names === null) {
       if (depth === 0) return 'unreadable';
@@ -152,17 +193,22 @@ export async function scanForCopies(
     }
     const siblings = new Set(names.map((name) => name.toLowerCase()));
     // The folder of the user's own choosing is looked at whatever is in it.
-    if (depth > 0 && usedInPlace(siblings)) {
+    if (depth > 0 && usedInPlace(siblings, win32.basename(path))) {
       count('program');
       continue;
     }
     for (const name of [...names].sort(byName)) {
       if (signal.aborted) return 'stopped';
-      if (looked >= maxLooked) {
+      if (looked >= maxLooked || env.expired?.() === true) {
         complete = false;
         break;
       }
       looked += 1;
+      if (!(await stillPlain(path))) {
+        count('link');
+        complete = false;
+        break;
+      }
       const child = win32.join(path, name);
       const facts = await env.ops.facts(child);
       if (facts?.kind === 'folder') {

@@ -5,6 +5,8 @@
 import { win32 } from 'node:path';
 import type { Card, CardAction, TextCard } from '@shared/cards';
 import { formatBytes } from '@shared/hive/doctor/text';
+import type { DuplicateScope, KeepPolicy } from '@shared/hive/tools/duplicates';
+import type { FileKindName } from '@shared/hive/tools/fileKinds';
 import { statusCard } from '../../../../commands/lib/status';
 import type { RunContext } from '../../../../commands/types';
 import type { HoldReason } from '../changes/engine';
@@ -24,7 +26,10 @@ const LEFT_WORDS: Readonly<Record<LeftAlone, readonly [string, string]>> = {
   hidden: ['hidden thing', 'hidden things'],
   link: ['link', 'links'],
   downloading: ['file that is being downloaded', 'files that are being downloaded'],
-  placeholder: ['file that is not on this PC', 'files that are not on this PC'],
+  placeholder: [
+    'file or folder that is not on this PC',
+    'files or folders that are not on this PC',
+  ],
   linked: ['file with a second name', 'files with a second name'],
   recent: ['file changed a moment ago', 'files changed a moment ago'],
   name: [
@@ -49,6 +54,25 @@ export function leftAlone(left: DuplicatePlan['left']): string {
       return count === 0 ? [] : [plural(count, ...LEFT_WORDS[why])];
     })
     .join(', ');
+}
+
+/** What the files are called in words that ask about them, by their kind. */
+const NOUN_OF: Partial<Record<FileKindName, string>> = {
+  image: 'photos',
+  video: 'videos',
+  document: 'documents',
+  audio: 'music',
+};
+
+/** The words that ask for a search of a folder with these choices, as the bar takes them: what a button of a card says. */
+export function searchWords(
+  options: { kinds: readonly FileKindName[]; keep: KeepPolicy; scope: DuplicateScope },
+  folder: string,
+): string {
+  const noun = (options.kinds[0] === undefined ? undefined : NOUN_OF[options.kinds[0]]) ?? 'files';
+  const all = options.scope === 'all' ? 'all ' : '';
+  const keep = options.keep === 'original' ? '' : `, keep the ${options.keep}`;
+  return `find ${all}duplicate ${noun} in my ${folder}${keep}`;
 }
 
 /** Whether a folder is one that OneDrive keeps on the user's other devices as well. */
@@ -79,7 +103,7 @@ export function duplicateCards(
       ? none
         ? 'No file is a copy of another.'
         : 'No file says that it is a copy of another in the same folder.'
-      : `${plural(plan.removals, 'file')} in ${plural(plan.sets.length, 'set')} of copies would free ${formatBytes(plan.bytes)}. One file of each set stays. Nothing has been removed.`,
+      : `${plural(plan.removals, 'file')} in ${plural(plan.sets.length, 'set')} of copies, ${formatBytes(plan.bytes)} in all. One file of each set stays. Nothing has been removed.`,
     plan.elsewhere === 0
       ? ''
       : `${plural(plan.elsewhere, 'file that is the same as another is', 'files that are the same as others are')} in other folders and not named as copies: they stay.`,
@@ -100,7 +124,8 @@ export function duplicateCards(
           {
             type: 'command',
             label: 'Include other folders',
-            text: `remove all duplicate files in ${folder.toLowerCase()}`,
+            // The same search, with the other folders too.
+            text: searchWords({ ...plan, scope: 'all' }, folder.toLowerCase()),
           },
         ]
       : [];
@@ -129,7 +154,7 @@ export function duplicateCards(
 export function removalQuestion(plan: DuplicatePlan): { title: string; detail: string } {
   return {
     title: `Move ${plural(plan.removals, 'copy', 'copies')} in ${folderName(plan.root)} to the Recycle Bin?`,
-    detail: `One file of each set stays where it is, and ${formatBytes(plan.bytes)} is freed. You can restore them from the Recycle Bin.`,
+    detail: `One file of each set stays where it is. The copies (${formatBytes(plan.bytes)}) can be restored from the Recycle Bin, and their space is free only once it is emptied.`,
   };
 }
 
@@ -138,7 +163,7 @@ export function removedCard(ctx: RunContext, outcome: ({ ok: true } & Removed) |
   const detail = [
     outcome.removed === 0
       ? ''
-      : `That freed ${formatBytes(outcome.bytes)}. Restore them from the Recycle Bin if you need them.`,
+      : `Restore them from the Recycle Bin if you need them. Their ${formatBytes(outcome.bytes)} is free once you empty it.`,
     outcome.changed === 0
       ? ''
       : `${plural(outcome.changed, 'file was', 'files were')} left: ${outcome.changed === 1 ? 'it' : 'they'} or the file that stays changed since the search.`,
