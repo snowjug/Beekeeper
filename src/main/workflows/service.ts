@@ -385,6 +385,8 @@ export class WorkflowService {
   private stops = 0;
   /** How often the Settings window was gone: what was asked for there opens no window after it. */
   private departures = 0;
+  /** How often the switch or a private session changed. */
+  private modeChanges = 0;
   /** The request to a model for a draft that is under way: a stop and a change of the mode end it, and a second one is not made beside it. */
   private drafting: AbortController | null = null;
 
@@ -617,13 +619,15 @@ export class WorkflowService {
       if (refusal !== null) return triggerRefused(refusal);
       const departures = this.departures;
       const stops = this.stops;
+      const modes = this.modeChanges;
       // A stop, a private session or the switch ends the signal of the window, which Windows does not close for it.
       const held = await this.deps.confirmer.hold(async (signal) => {
         const folder = await this.deps.chooseFolder();
         return signal.aborted ? null : folder;
       });
-      // A stop can come between the look at the signal and here, where this goes on.
-      const overtaken = this.departures !== departures || this.stops !== stops;
+      // Any of them can come between the look at the signal and here, where this goes on.
+      const overtaken =
+        this.departures !== departures || this.stops !== stops || this.modeChanges !== modes;
       if (!held.held || held.value === null || overtaken) return triggerRefused('declined');
       const read = triggerSchema.safeParse({ kind: 'folder', folder: held.value });
       if (!read.success) return triggerRefused('unavailable');
@@ -1302,6 +1306,7 @@ export class WorkflowService {
    * ends what is being put back (the switch does not: what a run changed is the user's to put back whether workflows are on or not).
    */
   modeChanged(): void {
+    this.modeChanges += 1;
     this.drafting?.abort();
     this.deps.confirmer.abort();
     this.deps.approvals.withdraw();
