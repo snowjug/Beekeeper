@@ -3153,6 +3153,8 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
     `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
     they hold with no full path of a file. Say `put my windows back`: both go back. While focus is on, ask `first tell me the time, then start focus for 1 minute`: the task says that focus is on already and the end does not move (`start focus for 1 minute`
     on its own is the bar's command, which starts focus again from now). Turn **Arrange my windows** off and ask for another arrangement: the task says that it cannot.
+20. A rule added while a task's focus is on. With `notepad` in the focus list and no rule for it, ask `first tell me the time, then start focus for 10 minutes` and allow it: Notepad is minimized. Then in Settings > Guardian add a rule
+    for `notepad` set to Never touch, and open a new Notepad window: it stays where it is, for as long as you wait. Say `start focus for 10 minutes` on its own (your own command, which the rules are not for): Notepad is minimized again.
 
 ### UX-10: The dashboard
 

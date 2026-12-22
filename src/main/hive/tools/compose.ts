@@ -4,6 +4,7 @@
  * tools are offered to a task at all. Nothing here reaches past a port: `app.ts` hands in the ports that touch the PC.
  */
 import { win32 } from 'node:path';
+import { isOffLimits } from '@shared/guardian/policy';
 import type { Settings } from '@shared/settings';
 import type { Logger } from '@shared/logger';
 import type { ToolsSwitch } from '@shared/hive/tools/settings';
@@ -106,6 +107,8 @@ export interface WindowsDeps {
   selfPid: number;
   /** The programs of the app that a word is the known name of ("file explorer" is explorer): the table of the PC. Without it a name is looked for by the looser words only. */
   knownPrograms?: WindowArrangerDeps['knownPrograms'];
+  /** The other names that a program goes by, as Guardian is told them for its rules for apps. */
+  programsOf?: (app: string) => readonly string[];
   now?: () => number;
   logger?: Logger;
 }
@@ -292,6 +295,14 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       const { tools } = deps.settings();
       return tools.windows ? tools.focusApps : [];
     },
+    // Guardian's rules for apps as they stand at the window that a task is about to change (they may have changed since the question was asked).
+    mayTouch: ({ app, title, titleCut }) =>
+      !isOffLimits(deps.settings().guardian, {
+        app,
+        title,
+        titleCut,
+        also: deps.windows?.programsOf?.(app.replace(/\.exe$/i, '')) ?? [],
+      }),
   });
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
