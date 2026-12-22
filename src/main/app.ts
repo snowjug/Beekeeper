@@ -1266,6 +1266,8 @@ export function bootstrap(mainDir: string): AppContext {
   // Maximizing, minimizing or restoring a window (or putting one back) makes Windows give that window the focus, and the bar hides when it loses it: the placer asks the bar to hold its hiding back while it does that.
   const windowPlacer = createLazyWindowPlacer({ holdBar: () => assistant.holdBlur() });
   void windowPlacer.warm();
+  // And the probe that says which window is in front, so that "the selected text" can be taken from it the first time the bar is opened.
+  void toolsWindowProbe.foregroundNow?.();
   const fileOps = createDiskFileOps({
     fs: diskFs,
     flags: createLazyFileFlagsPort(),
@@ -1401,6 +1403,9 @@ export function bootstrap(mainDir: string): AppContext {
         blocksInput: (window) => pasteTarget.blocksInput(window),
       },
       pasteKeys: (guard) => pasteTarget.pasteKeys(guard),
+      copyKeys: (guard) => pasteTarget.copyKeys(guard),
+      // The bar stays while the selection is copied in another window, and has the keys again after.
+      holdBar: () => assistant.holdBlur(),
       programsOfName: programsOfKnownApp,
       mayPaste: pasteRules({ guardian: () => settings.get().guardian, programsOf }),
       audit: transferAudit({

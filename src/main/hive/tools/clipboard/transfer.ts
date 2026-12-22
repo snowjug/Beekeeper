@@ -3,8 +3,10 @@
  * and nothing is touched before the yes. The current copy is not written again (Ctrl+V pastes it as it is); an item of the history is put on the clipboard and left there. The window is found by the exact name of
  * its program, held to `checkPasteTarget` and Guardian's rules at the question and again at the yes, and the keys are sent only while that window is in front and the clipboard holds what was agreed to.
  */
+import { hasUnseen } from '@shared/guardian/text';
 import { checkCopyText, type TextRefusal } from '@shared/hive/tools/clipboard/writing';
 import {
+  checkCopyFrom,
   checkPasteTarget,
   isBrowser,
   type PasteRefusal,
@@ -15,7 +17,11 @@ import { readCurrentCopy, type CopyRefusal } from './currentCopy';
 import type { ClipboardHistory } from './history';
 import type { ClipboardProbe, ClipboardText } from './ports';
 
-export type TransferSource = { kind: 'current' } | { kind: 'item'; number: number };
+export type TransferSource =
+  | { kind: 'current' }
+  | { kind: 'item'; number: number }
+  /** What is selected in a window: of the app that is named, or of the window that was in front when the bar was opened (null). */
+  | { kind: 'selection'; from: string | null };
 
 /** What came of pressing Ctrl+V: `interrupted` is that the guard said no right before the keys. */
 export type PasteOutcome =
@@ -30,6 +36,17 @@ export type TransferRefusal =
   | 'private'
   | 'stale'
   | 'no-item'
+  /** No app was named to copy from, and there is no window that was in front to copy from. */
+  | 'no-source'
+  /** The window to copy from is a terminal or an editor with one, where Ctrl+C stops what runs. */
+  | 'source-terminal'
+  | 'source-left-alone'
+  /** Ctrl+C was pressed and nothing was copied. */
+  | 'nothing-selected'
+  /** The only window of the app to paste into is the one that was copied from. */
+  | 'same-window'
+  /** The text holds characters that a person cannot see, so the question would not show what is pasted. */
+  | 'hidden'
   /** The windows of this PC cannot be listed. */
   | 'no-windows'
   | 'not-open'
@@ -81,6 +98,8 @@ export interface TransferNote {
   phase: 'begin' | 'end';
   app: string;
   chars: number;
+  /** The note is of the selection that was copied from the program, not of a paste into it. */
+  copy?: true;
   ok?: boolean;
   private?: true;
 }
@@ -93,6 +112,12 @@ export interface TransferDeps {
   windows: TransferWindows;
   /** Ctrl+V, sent only when `guard` says yes right before it. */
   pasteKeys: (guard: () => boolean) => Promise<PasteOutcome>;
+  /** Ctrl+C, sent only when `guard` says yes right before it. */
+  copyKeys: (guard: () => boolean) => Promise<PasteOutcome>;
+  /** Holds the bar open while another window is in front, and gives it the keys back when it is let go. */
+  holdBar?: () => () => void;
+  sleep?: (ms: number) => Promise<void>;
+  now?: () => number;
   /** The programs that a name that a person says stands for ("word": winword). */
   programsOfName: (name: string) => readonly string[];
   /** Guardian's rules for a paste into this window, asked at the question and again at the yes. */
@@ -112,6 +137,8 @@ export interface PreparedTransfer {
   /** The number of the clipboard's changes when the current copy was read. */
   sequence: number | null;
   window: ProbedWindow;
+  /** The program that the selection was copied from. */
+  from?: string;
   warnings: readonly string[];
   private: boolean;
   session: number;
@@ -122,10 +149,14 @@ export interface Transferred {
   app: string;
   chars: number;
   source: TransferSource;
+  /** The program that the selection was copied from. */
+  from?: string;
 }
 
 export interface ClipboardTransfer {
   unavailable(): 'off' | null;
+  /** The window in front is noted for "the selected text", right before the bar takes the keys. */
+  noteForeground(): void;
   prepare(
     app: string,
     source: TransferSource,
@@ -145,19 +176,43 @@ export const programOf = (window: ProbedWindow): string =>
 /** Windows writes a line break as two characters; what is read back of a copy may have either. */
 const withUnixLines = (text: string): string => text.replace(/\r\n/g, '\n');
 
+/** The same window of the same program with the same title: not a tab that was switched since, nor a handle that another program has now. */
+const isSame = (a: ProbedWindow, b: ProbedWindow): boolean =>
+  a.id === b.id &&
+  a.pid === b.pid &&
+  a.app === b.app &&
+  a.title === b.title &&
+  a.titleCut === b.titleCut;
+
+/** How long the window that was in front when the bar was opened is "this window". */
+const NOTED_MS = 10 * 60 * 1000;
+/** How long a program has to answer Ctrl+C, how often the clipboard is looked at meanwhile, and how long it is then given to finish writing. */
+const COPY_WAIT_MS = 1500;
+const COPY_POLL_MS = 50;
+const COPY_SETTLE_MS = 100;
+
+/** The words that are to go: of the clipboard or of an item, or copied from the selection of a window. */
+type Taken = { ok: true; text: string; sequence: number | null; window?: ProbedWindow };
+
 const refused = (
   reason: TransferRefusal,
   more: { detail?: string; app?: string } = {},
 ): TransferRefused => ({ ok: false, reason, ...more });
 
 export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
+  const sleep =
+    deps.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
+  const now = deps.now ?? Date.now;
   /** Which private session is on, counted by their ends. */
   let session = 0;
+  /** The window that was in front when the bar was last opened, for "the selected text" with no app named. */
+  let noted: { window: ProbedWindow; at: number } | null = null;
 
   async function read(
     source: TransferSource,
   ): Promise<{ ok: true; text: string; sequence: number | null } | TransferRefused> {
     if (source.kind === 'current') return await readCurrentCopy(deps);
+    if (source.kind === 'selection') return refused('no-source');
     const found = deps.history?.textOf({ number: source.number });
     if (found === undefined) return refused('history-off');
     if (found.ok) return { ok: true, text: found.value, sequence: null };
@@ -166,24 +221,137 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
     return refused(found.reason === 'stale' ? 'stale' : 'no-item');
   }
 
+  /** The window on top of those of the app that is named, other than `except`. */
   async function find(
     name: string,
     signal: AbortSignal,
+    except?: string,
   ): Promise<{ ok: true; window: ProbedWindow } | TransferRefused> {
     const wanted = [name, ...deps.programsOfName(name)];
     const isWanted = (app: string | null): boolean =>
       wanted.some((program) => sameProgram(program, app));
     const windows = await deps.windows.visible(signal);
     if (windows === null) return refused('no-windows');
-    const window = windows.find((candidate) => isWanted(candidate.app));
+    const ofApp = windows.filter((candidate) => isWanted(candidate.app));
+    const window = ofApp.find((candidate) => candidate.id !== except);
     if (window !== undefined) return { ok: true, window };
+    if (ofApp.length > 0) return refused('same-window', { app: name });
     const away = await deps.windows.notShown?.(signal, (app) => isWanted(app));
     return refused(
       away !== undefined && away !== null && away.length > 0 ? 'minimized' : 'not-open',
-      {
-        app: name,
-      },
+      { app: name },
     );
+  }
+
+  /** The window that was in front when the bar was opened, as it is now; null when there is none, or it is gone, or that was long ago. */
+  async function thisWindow(signal: AbortSignal): Promise<ProbedWindow | null> {
+    const before = noted;
+    if (before === null || now() - before.at > NOTED_MS) return null;
+    const windows = await deps.windows.visible(signal);
+    return (
+      windows?.find(
+        (one) =>
+          one.id === before.window.id &&
+          one.pid === before.window.pid &&
+          one.app === before.window.app,
+      ) ?? null
+    );
+  }
+
+  /** Why Ctrl+C is not pressed in the window, or null. */
+  function mayCopyFrom(window: ProbedWindow): TransferRefused | null {
+    const app = programOf(window);
+    const why = checkCopyFrom({
+      app: window.app,
+      windowClass: deps.windows.classOf(window),
+      own: window.own,
+    });
+    if (why !== null) {
+      return refused(why === 'terminal' ? 'source-terminal' : 'source-left-alone', { app });
+    }
+    const verdict = deps.mayPaste(window);
+    return verdict.allowed ? null : refused('denied', { detail: verdict.message, app });
+  }
+
+  /** False is that the log could not be written. */
+  function log(note: TransferNote): boolean {
+    try {
+      return deps.audit(deps.isPrivate() ? { ...note, private: true } : note);
+    } catch {
+      return false;
+    }
+  }
+
+  /** What is selected in the window, copied there with Ctrl+C: only the copy of that program, made then, and only when it may be read. */
+  async function copyFrom(
+    window: ProbedWindow,
+    signal: AbortSignal,
+  ): Promise<{ ok: true; text: string; sequence: number } | TransferRefused> {
+    const app = programOf(window);
+    const release = deps.holdBar?.();
+    try {
+      if (!(await deps.windows.activate(window, signal))) {
+        return refused(signal.aborted ? 'stopped' : 'not-activated', { app });
+      }
+      const before = deps.probe.sequence();
+      if (before === null) return refused('unreadable');
+      const outcome = await deps.copyKeys(() => {
+        const front = deps.windows.foregroundNow?.() ?? null;
+        return (
+          !signal.aborted &&
+          deps.enabled() &&
+          front !== null &&
+          isSame(front, window) &&
+          mayCopyFrom(front) === null
+        );
+      });
+      if (outcome.status === 'failed') {
+        if (outcome.reason !== 'interrupted') return refused(outcome.reason, { app });
+        return refused(signal.aborted ? 'stopped' : 'moved', { app });
+      }
+      // The program answers the keys in its own time.
+      for (let waited = 0; deps.probe.sequence() === before; waited += COPY_POLL_MS) {
+        if (signal.aborted) return refused('stopped');
+        if (waited >= COPY_WAIT_MS) return refused('nothing-selected', { app });
+        await sleep(COPY_POLL_MS);
+      }
+      await sleep(COPY_SETTLE_MS);
+      const copy = await readCurrentCopy(deps);
+      if (!copy.ok) return refused(copy.reason, { app });
+      // The copy that came is the one of the program that Ctrl+C was pressed in.
+      const owner = deps.probe.owner();
+      const itsOwn =
+        owner !== null &&
+        (owner.pid === window.pid || (window.app !== null && sameProgram(window.app, owner.app)));
+      return itsOwn ? copy : refused('moved', { app });
+    } finally {
+      release?.();
+    }
+  }
+
+  /** What is selected in the window of the app that is named, or in the one that was in front when the bar was opened. */
+  async function selection(
+    from: string | null,
+    signal: AbortSignal,
+  ): Promise<{ ok: true; text: string; sequence: number; window: ProbedWindow } | TransferRefused> {
+    let window: ProbedWindow;
+    if (from === null) {
+      const found = await thisWindow(signal);
+      if (found === null) return refused('no-source');
+      window = found;
+    } else {
+      const found = await find(from, signal);
+      if (!found.ok) return found;
+      window = found.window;
+    }
+    const app = programOf(window);
+    const held = mayCopyFrom(window);
+    if (held !== null) return held;
+    if (deps.windows.blocksInput(window)) return refused('elevated', { app });
+    if (!log({ phase: 'begin', app, chars: 0, copy: true })) return refused('no-record');
+    const taken = await copyFrom(window, signal);
+    log({ phase: 'end', app, chars: taken.ok ? taken.text.length : 0, copy: true, ok: taken.ok });
+    return taken.ok ? { ...taken, window } : taken;
   }
 
   /** Why nothing is pasted into the window, or the warnings of the question. */
@@ -204,15 +372,30 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
   return {
     unavailable: () => (deps.enabled() ? null : 'off'),
 
+    noteForeground() {
+      noted = null;
+      if (!deps.enabled()) return;
+      try {
+        const front = deps.windows.foregroundNow?.() ?? null;
+        if (front !== null && !front.own) noted = { window: front, at: now() };
+      } catch {
+        noted = null;
+      }
+    },
+
     async prepare(name, source, signal) {
       if (!deps.enabled()) return refused('off');
       const privately = deps.isPrivate();
       const began = session;
-      const got = await read(source);
+      const got: Taken | TransferRefused =
+        source.kind === 'selection' ? await selection(source.from, signal) : await read(source);
       if (!got.ok) return got;
       const checked = checkCopyText(got.text);
       if ('why' in checked) return refused(checked.why);
-      const found = await find(name, signal);
+      // Ctrl+V pastes the characters as they are: a mark that turns the text round or a control character would not be in the question.
+      if (hasUnseen(got.text)) return refused('hidden');
+      const copiedIn = got.window;
+      const found = await find(name, signal, copiedIn?.id);
       if (!found.ok) return found;
       const held = hold(found.window, got.text);
       if ('ok' in held) return held;
@@ -224,6 +407,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
           shown: checked.text,
           sequence: got.sequence,
           window: found.window,
+          ...(copiedIn === undefined ? {} : { from: programOf(copiedIn) }),
           warnings: held,
           private: privately,
           session: began,
@@ -236,17 +420,18 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       const app = programOf(window);
       if (signal.aborted) return refused('stopped');
       if (!deps.enabled()) return refused('off');
-      if (prepared.private && (session !== prepared.session || !deps.isPrivate())) {
-        return refused('session-ended');
-      }
+      // A private session that ended (or another that began since) drops what was asked in it, at the yes and right before the keys.
+      const sessionOver = (): boolean =>
+        prepared.private && (session !== prepared.session || !deps.isPrivate());
+      if (sessionOver()) return refused('session-ended');
       const windows = await deps.windows.visible(signal);
       if (windows === null) return refused('no-windows');
-      const now = windows.find((candidate) => candidate.id === window.id);
+      const current = windows.find((candidate) => candidate.id === window.id);
       // A handle that another program has now, and a tab that was switched since, are not the window that was asked about.
-      if (now?.pid !== window.pid || now.app !== window.app || now.title !== window.title) {
+      if (current === undefined || !isSame(current, window)) {
         return refused('window-changed', { app });
       }
-      const held = hold(now, original);
+      const held = hold(current, original);
       if ('ok' in held) return held;
       if (source.kind === 'item') {
         const again = await read(source);
@@ -255,7 +440,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       } else if (deps.probe.sequence() !== prepared.sequence) {
         return refused('changed');
       }
-      if (deps.windows.blocksInput(now)) return refused('elevated', { app });
+      if (deps.windows.blocksInput(current)) return refused('elevated', { app });
 
       const note = (phase: TransferNote['phase'], ok?: boolean): boolean => {
         try {
@@ -275,7 +460,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         note('end', false);
         return refused(reason, { app });
       };
-      if (!(await deps.windows.activate(now, signal))) {
+      if (!(await deps.windows.activate(current, signal))) {
         return failed(signal.aborted ? 'stopped' : 'not-activated');
       }
       let sequence = prepared.sequence;
@@ -292,7 +477,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         }
         sequence = written.sequence;
       }
-      // What is in front is read again right before the keys: the waits above may have let a tab or a document change (a rule may name its title), or another window take the handle.
+      // What is in front is read again right before the keys: the waits above may have let a tab or a document change (a rule may name its title), another window take the handle, or the private session end.
       const isAsked = (front: ProbedWindow): boolean =>
         front.id === window.id &&
         front.pid === window.pid &&
@@ -300,17 +485,25 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         front.title === window.title &&
         front.titleCut === window.titleCut;
       const guard = (): boolean => {
-        if (signal.aborted || !deps.enabled() || deps.probe.sequence() !== sequence) return false;
+        if (signal.aborted || !deps.enabled() || sessionOver()) return false;
+        if (deps.probe.sequence() !== sequence) return false;
         const front = deps.windows.foregroundNow?.() ?? null;
         return front !== null && isAsked(front) && !('ok' in hold(front, original));
       };
       const outcome = await deps.pasteKeys(guard);
       if (outcome.status === 'failed') {
         if (outcome.reason !== 'interrupted') return failed(outcome.reason);
-        return failed(signal.aborted ? 'stopped' : 'moved');
+        if (signal.aborted) return failed('stopped');
+        return failed(sessionOver() ? 'session-ended' : 'moved');
       }
       note('end', true);
-      return { ok: true, app, chars: original.length, source };
+      return {
+        ok: true,
+        app,
+        chars: original.length,
+        source,
+        ...(prepared.from === undefined ? {} : { from: prepared.from }),
+      };
     },
 
     endPrivateSession() {

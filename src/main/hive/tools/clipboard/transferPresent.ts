@@ -30,14 +30,17 @@ export function transferQuestion(prepared: PreparedTransfer): { title: string; d
   const app = programOf(prepared.window);
   const lines = prepared.original.split(/\r\n|[\n\r\u2028\u2029]/u).length;
   const amount = `${count(prepared.original.length, 'character')}${lines > 1 ? ` on ${count(lines, 'line')}` : ''}`;
+  const selected = prepared.from === undefined ? '' : ` selected in ${oneLine(prepared.from, 40)}`;
   const kept =
     prepared.source.kind === 'item'
       ? `Item ${String(prepared.source.number)} is put on your clipboard and left there.`
-      : 'Your clipboard is not changed.';
+      : prepared.source.kind === 'selection'
+        ? 'Your clipboard now holds them.'
+        : 'Your clipboard is not changed.';
   return {
     title: `Paste into ${oneLine(app, 40)}?`,
     detail: [
-      `“${oneLine(prepared.window.title, 80)}” gets ${amount}: “${oneLine(prepared.shown, PREVIEW_CHARS)}”.`,
+      `“${oneLine(prepared.window.title, 80)}” gets ${amount}${selected}: “${oneLine(prepared.shown, PREVIEW_CHARS)}”.`,
       kept,
       ...prepared.warnings,
     ].join(' '),
@@ -45,15 +48,22 @@ export function transferQuestion(prepared: PreparedTransfer): { title: string; d
 }
 
 export function transferredCard(ctx: RunContext, done: Transferred): StatusCard {
+  const amount = count(done.chars, 'character');
+  const pressed =
+    done.from === undefined
+      ? `I pressed Ctrl+V in ${done.app} with ${amount}.`
+      : `I copied ${amount} selected in ${done.from} and pressed Ctrl+V in ${done.app}.`;
   const left =
     done.source.kind === 'item'
       ? ` Item ${String(done.source.number)} is now on your clipboard.`
-      : '';
+      : done.source.kind === 'selection'
+        ? ' Your clipboard now holds them.'
+        : '';
   return statusCard(ctx, {
     tone: 'success',
     icon: 'check',
     title: `Sent to ${done.app}`,
-    detail: `I pressed Ctrl+V in ${done.app} with ${count(done.chars, 'character')}. If nothing appeared, no text box had the cursor.${left}`,
+    detail: `${pressed} If nothing appeared, no text box had the cursor.${left}`,
   });
 }
 
@@ -100,6 +110,31 @@ function refusalWords(reason: TransferRefusal, app: string): Refusal {
     'no-item': {
       title: 'That item is not there any more',
       detail: 'Show your clipboard history again.',
+    },
+    'no-source': {
+      title: 'Which window?',
+      detail: 'Name the app to copy from, or select the text and open the bar right after.',
+    },
+    'source-terminal': {
+      title: 'I do not copy from a terminal',
+      detail:
+        'Ctrl+C there stops what is running. Copy it yourself and say “paste what I copied into …”.',
+    },
+    'source-left-alone': {
+      title: `I do not copy from ${app}`,
+      detail: 'It is a window that Beekeeper leaves alone. Copy it yourself if you mean to.',
+    },
+    'nothing-selected': {
+      title: `Nothing was copied from ${app}`,
+      detail: 'Select the text there first, and ask again.',
+    },
+    'same-window': {
+      title: 'That is the window the text is selected in',
+      detail: 'Name another app to paste it into.',
+    },
+    hidden: {
+      title: 'That text has characters that cannot be seen',
+      detail: `What I would show you would not be what is pasted. ${YOURSELF}`,
     },
     'no-windows': { title: 'I cannot see your windows', detail: 'Ask again in a moment.' },
     'not-open': {

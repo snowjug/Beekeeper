@@ -3240,6 +3240,9 @@ into.
    it has "Pasting N characters of what was copied into notepad" and no word of the text.
 8. A browser: ask to paste into the browser with the cursor in the address bar: the card warns that the text goes to the search suggestions there.
 9. Held keys: press **Paste** while holding Ctrl or Shift: nothing is pasted, or it waits until you let go (write down which).
+10. A selection: select a sentence in the browser, open the bar over it and type `copy the selected text into Notepad`: the browser stays selected, the bar stays, the card says "selected in chrome" and that your clipboard now holds it; **Paste** puts it in
+    Notepad. `copy the selected text from Word into Notepad` with text selected in a Word window behind others does the same. With nothing selected: "Nothing was copied". In VS Code and in a Command Prompt: nothing is pressed (a running
+    command keeps running).
 
 ### TO-10: Window management and arrangement
 

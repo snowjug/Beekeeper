@@ -298,6 +298,7 @@ const PHRASES: Record<string, readonly string[]> = {
     'paste what i copied into notepad',
     'put my clipboard into word',
     'send clipboard item 2 to chrome',
+    'copy the selected text from chrome into notepad',
   ],
   // Arranging windows: "this window" is the one that was in front when the bar was opened (tried in tests/unit/main/commands/tools/arrangeWindows.test.ts).
   'arrange-windows': [

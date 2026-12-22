@@ -18,6 +18,12 @@ export interface TransferAuditDeps {
 
 export function wordsOf(note: TransferNote): string {
   const app = forTheName(note.app);
+  if (note.copy === true) {
+    if (note.phase === 'begin') return `Copying what is selected in ${app}`;
+    return note.ok === true
+      ? `Copied ${String(note.chars)} characters selected in ${app}`
+      : `Nothing was copied from ${app}`;
+  }
   const amount = `${String(note.chars)} characters of what was copied`;
   if (note.phase === 'begin') return `Pasting ${amount} into ${app}`;
   return note.ok === true ? `Sent ${amount} to ${app}` : `Nothing was pasted into ${app}`;
@@ -29,7 +35,7 @@ export function transferAudit(deps: TransferAuditDeps): (note: TransferNote) => 
     const base = {
       type: note.phase === 'begin' ? ('system' as const) : ('result' as const),
       actor: 'user',
-      kind: 'clipboard.paste',
+      kind: note.copy === true ? 'clipboard.read' : 'clipboard.paste',
       ...(note.phase === 'end'
         ? { outcome: note.ok === true ? ('ok' as const) : ('failed' as const) }
         : {}),

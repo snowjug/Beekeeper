@@ -139,6 +139,17 @@ export interface PasteTarget {
 
 export const holdsLineBreak = (text: string): boolean => /[\n\r\u2028\u2029]/u.test(text);
 
+/**
+ * Why Ctrl+C is not pressed in a window to take what is selected there, or null. In a terminal it stops what runs, and an editor with a terminal inside may have the keys in it; what a paste leaves alone is left
+ * alone as well.
+ */
+export function checkCopyFrom(target: PasteTarget): 'terminal' | 'left-alone' | null {
+  const why = checkPasteTarget(target, '');
+  if (why === 'terminal') return 'terminal';
+  if (why !== null) return 'left-alone';
+  return target.app !== null && WITH_TERMINAL.has(normalizeAppName(target.app)) ? 'terminal' : null;
+}
+
 /** Why `text` is not to be pasted into the window, or null when it may be. What cannot be told is a refusal. */
 export function checkPasteTarget(target: PasteTarget, text: string): PasteRefusal | null {
   if (target.own) return 'own';

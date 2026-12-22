@@ -23,10 +23,12 @@ const VK_CONTROL = 0x11;
 const VK_MENU = 0x12;
 const VK_LWIN = 0x5b;
 const VK_RWIN = 0x5c;
+const VK_C = 0x43;
 const VK_V = 0x56;
 const SCAN_TAB = 0x0f;
 const SCAN_RETURN = 0x1c;
 const SCAN_CONTROL = 0x1d;
+const SCAN_C = 0x2e;
 const SCAN_V = 0x2f;
 const MODIFIERS = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN] as const;
 
@@ -217,11 +219,12 @@ async function modifiersUp(
   return true;
 }
 
-/** Ctrl+V alone, for a clipboard that already holds what is to be pasted: the clipboard is not touched. `guard` is asked right before the keys go. */
-export async function sendPasteKeys(
+/** Ctrl with one key, once Shift, Ctrl, Alt and Win are up; `guard` is asked right before the keys go. */
+async function sendShortcut(
   win32: Win32Input,
+  key: { vk: number; scan: number },
   guard: () => boolean,
-  options: Pick<InjectorDeps, 'sleep' | 'modifierPollMs' | 'modifierTimeoutMs'> = {},
+  options: Pick<InjectorDeps, 'sleep' | 'modifierPollMs' | 'modifierTimeoutMs'>,
 ): Promise<InjectOutcome> {
   const released = await modifiersUp(
     win32,
@@ -231,8 +234,22 @@ export async function sendPasteKeys(
   );
   if (!released) return failed('keys-held', 0);
   if (!guard()) return failed('interrupted', 0);
-  return sendCtrlShortcut(win32, VK_V, SCAN_V) ? OK : failed('refused', 0);
+  return sendCtrlShortcut(win32, key.vk, key.scan) ? OK : failed('refused', 0);
 }
+
+/** Ctrl+V alone, for a clipboard that already holds what is to be pasted: the clipboard is not touched. `guard` is asked right before the keys go. */
+export const sendPasteKeys = (
+  win32: Win32Input,
+  guard: () => boolean,
+  options: Pick<InjectorDeps, 'sleep' | 'modifierPollMs' | 'modifierTimeoutMs'> = {},
+): Promise<InjectOutcome> => sendShortcut(win32, { vk: VK_V, scan: SCAN_V }, guard, options);
+
+/** Ctrl+C alone, which copies what is selected in the window in front. `guard` is asked right before the keys go. */
+export const sendCopyKeys = (
+  win32: Win32Input,
+  guard: () => boolean,
+  options: Pick<InjectorDeps, 'sleep' | 'modifierPollMs' | 'modifierTimeoutMs'> = {},
+): Promise<InjectOutcome> => sendShortcut(win32, { vk: VK_C, scan: SCAN_C }, guard, options);
 
 /** Characters of the groups whose events were all accepted. */
 function deliveredChars(batch: readonly KeyGroup[], accepted: number): number {
