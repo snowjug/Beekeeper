@@ -282,7 +282,8 @@ export function wantsDoctor(text: string): boolean {
     networkTroubleOf(flat) ||
     eventsTroubleOf(flat) ||
     startupTroubleOf(flat) ||
-    servicesTroubleOf(flat)
+    servicesTroubleOf(flat) ||
+    crashTroubleOf(flat)
   );
 }
 
@@ -410,6 +411,42 @@ export function wantsServices(text: string): boolean {
 function servicesTroubleOf(flat: string): boolean {
   if (OTHER_DEVICE.test(flat) || SERVICE_ORDER.test(flat)) return false;
   return SERVICE_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/** The programs that people name, and the words for one that is not named. */
+const PROGRAM_SUBJECTS =
+  'apps?|applications?|programs?|software|games?|browsers?|chrome|edge|firefox|word|excel|outlook|powerpoint|onenote|teams|zoom|skype|spotify|steam|discord|slack|whatsapp|photoshop|premiere|vlc|file explorer|explorer|onedrive|vs code|visual studio|obs';
+/** How a program is said to crash or to freeze. */
+const CRASHING =
+  "(?:crash(?:es|ed|ing)?|freez(?:es|ing)|froze|frozen|(?:stops?|stopped|not|isn't) responding|hangs|hanging|hung|(?:keeps?|kept) closing|clos(?:es|ing) (?:by itself|on its own|suddenly|randomly|unexpectedly))";
+const CRASH_ASKS: readonly RegExp[] = [
+  // "chrome keeps crashing", "my games are freezing", "word is not responding".
+  new RegExp(
+    `\\b(?:${PROGRAM_SUBJECTS}) (?:(?:keeps?|kept|is|are|has|have|was|just|always|constantly|randomly|suddenly|sometimes|still|again|really) )*${CRASHING}\\b`,
+  ),
+  // "why does chrome keep closing", "why is my browser freezing".
+  new RegExp(
+    `\\bwhy (?:does|do|is|are|did|has|have) (?:(?:my|the|this) )?(?:${PROGRAM_SUBJECTS}) (?:keep )?(?:${CRASHING}|closing)\\b`,
+  ),
+  // "which programs crashed", "what apps keep crashing".
+  new RegExp(
+    `\\b(?:which|what) (?:of my )?(?:programs?|apps?|applications?) (?:(?:have|has|keeps?|are|is) )?${CRASHING}\\b`,
+  ),
+  /\b(?:crashed|crashing|frozen|hung) (?:programs?|apps?|applications?)\b/,
+];
+
+/**
+ * Whether the request is about programs that crash or freeze (DO-05): what the check of the crashes is for. The PC that crashes or restarts by itself is a matter of the System log
+ * (see `wantsEvents`), and a program on another device is none of this PC's.
+ */
+export function wantsCrashes(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && crashTroubleOf(asked.flat);
+}
+
+function crashTroubleOf(flat: string): boolean {
+  if (ANOTHER_DEVICE.test(flat)) return false;
+  return CRASH_ASKS.some((pattern) => pattern.test(flat));
 }
 
 /**

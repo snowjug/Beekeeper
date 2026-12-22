@@ -40,8 +40,8 @@ export interface ClipboardStorage {
   /** Writes what is kept. Calls that follow one another are written in order and the last one wins; a write that is waiting is never written after an `erase`. Never rejects. */
   save(items: readonly ClipboardItem[]): void;
   /**
-   * Resolves once every write that was asked for has been made or given up, and says whether the last of them reached the disk (false: it could not be written, or nothing can be sealed here). It is
-   * how a deletion of one item learns that the file no longer holds it. Never rejects.
+   * Resolves once the last write or erase that was asked for is done, or what was asked for after it in its place, and says whether it did what it was asked (false: it could not be written or removed,
+   * or nothing can be sealed here). It is how a deletion of one item learns that the file no longer holds it. Never rejects.
    */
   flush(): Promise<boolean>;
   /** Removes what is kept on the disk and says whether nothing of it is left (false: a file could not be removed, or is locked). Never rejects. */

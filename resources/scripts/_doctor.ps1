@@ -586,6 +586,8 @@ function Read-WatchedEvents {
       break
     }
     $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int]$id; Level = [int[]]@(1, 2, 3); StartTime = $Since }
+    # A row of the crashes names the log that it is about; every other row is of the System log.
+    if ($null -ne $Watch.Log) { $filter.LogName = [string]$Watch.Log }
     try {
       # Each record is kept as it comes: a query that fails part way has still told what it gave before.
       Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop | ForEach-Object { $all.Add($_) }
@@ -1095,4 +1097,69 @@ function Get-ServiceFailureGroups {
       ',"days":[' + [string]::Join(',', $days) + '],"lastAt":' + [string]$group.Newest + '}')
   }
   return @{ Lines = $lines; Returned = $returned }
+}
+
+# ---- The programs that crashed or froze (doctor-crashes) ---------------------------------------------------------------------------------------------------------------------
+
+# The most groups of crashed and hung programs that are told apart (the records of the rest are counted together): a program that writes records with a name of its own at each
+# one cannot make the reply long.
+$script:MaxCrashGroups = 40
+
+# What the records of the Application log say of programs that crashed or stopped responding, as one line of JSON for each program, kind and (for a crash) exception code: how many
+# records, on which days of this PC, and when the newest was written. `$Kinds` is a table of id to 'crash' or 'hang'. Only the first value of a record is read (the name of the file of
+# the program) and, for a crash, the seventh (the code of the exception): never a path, a version or any text of the record. Anyone can write to this log, so a name is data: one that
+# is not the plain name of a file is told as no name. A record of another id, of a level that is no level, or with no time is not counted. The most frequent groups are told one by
+# one, the rest only as a number (`Others`); `Returned` is what the log gave for each id (what the limit `$Max` was asked of).
+function Get-CrashGroups {
+  param($Records, $Kinds)
+  $groups = @{}
+  $returned = @{}
+  foreach ($record in $Records) {
+    $id = 0
+    try { $id = [int]$record.Id } catch { continue }
+    if (-not $Kinds.ContainsKey($id)) { continue }
+    $returned[[string]$id] = [int]$returned[[string]$id] + 1
+    if ($null -eq (ConvertTo-LevelWord $record.Level)) { continue }
+    $when = $null
+    try { $when = $record.TimeCreated } catch { continue }
+    if ($when -isnot [DateTime]) { continue }
+    $kind = [string]$Kinds[$id]
+    $program = $null
+    try {
+      $first = [string]$record.Properties[0].Value
+      if ([System.Text.RegularExpressions.Regex]::IsMatch($first, '^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._()+&-]{0,63}\z')) { $program = $first }
+    } catch { $program = $null }
+    $code = $null
+    if ($kind -eq 'crash') {
+      try {
+        $seventh = [string]$record.Properties[6].Value
+        if ([System.Text.RegularExpressions.Regex]::IsMatch($seventh, '^[0-9a-fA-F]{8}\z')) { $code = $seventh.ToLowerInvariant() }
+      } catch { $code = $null }
+    }
+    $key = $kind + '|' + ([string]$program).ToLowerInvariant() + '|' + [string]$code
+    if (-not $groups.ContainsKey($key)) {
+      $groups[$key] = [pscustomobject]@{ Kind = $kind; Program = $program; Code = $code; Total = 0; Seen = @{}; Newest = [long]0 }
+    }
+    $group = $groups[$key]
+    $group.Total = [int]$group.Total + 1
+    $group.Seen[[int]$when.ToString('yyyyMMdd', [System.Globalization.CultureInfo]::InvariantCulture)] = $true
+    $ms = [long][math]::Floor(($when.ToUniversalTime() - $script:Epoch).TotalMilliseconds)
+    if ($ms -gt [long]$group.Newest) { $group.Newest = $ms }
+  }
+  $ordered = @($groups.Values | Sort-Object -Property @{ Expression = { $_.Total }; Descending = $true }, @{ Expression = { $_.Kind } }, @{ Expression = { [string]$_.Program } }, @{ Expression = { [string]$_.Code } })
+  $lines = [System.Collections.Generic.List[string]]::new()
+  $others = 0
+  for ($i = 0; $i -lt $ordered.Count; $i++) {
+    $group = $ordered[$i]
+    if ($i -ge $script:MaxCrashGroups) { $others += [int]$group.Total; continue }
+    $programJson = 'null'
+    if ($null -ne $group.Program) { $programJson = ConvertTo-JsonString $group.Program }
+    $codeJson = 'null'
+    if ($null -ne $group.Code) { $codeJson = '"' + $group.Code + '"' }
+    $days = [System.Collections.Generic.List[string]]::new()
+    foreach ($day in @($group.Seen.Keys | Sort-Object)) { $days.Add([string][int]$day) }
+    $lines.Add('{"kind":"' + $group.Kind + '","program":' + $programJson + ',"code":' + $codeJson + ',"count":' + [string]$group.Total +
+      ',"days":[' + [string]::Join(',', $days) + '],"lastAt":' + [string]$group.Newest + '}')
+  }
+  return @{ Lines = $lines; Returned = $returned; Others = $others }
 }

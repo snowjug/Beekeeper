@@ -26,6 +26,88 @@ function composed(patch: Record<string, unknown>, changes = changesDeps()) {
   });
 }
 
+describe('finding and removing copies, as the tools of this PC put it together (TO-08)', () => {
+  const copies = (trashed: string[], ops: FakeOps, content = 'twin') => ({
+    hashes: { hash: () => Promise.resolve(content) },
+    trash: {
+      trash: (path: string) => {
+        trashed.push(path);
+        ops.log.push(`trash ${path}`);
+        ops.remove(path);
+        return Promise.resolve(true);
+      },
+    },
+    isFixed: () => Promise.resolve(true),
+  });
+
+  it.each([
+    [
+      'off while its own switch is, whatever the sorting is set to',
+      { tools: { fileChanges: true, files: true } },
+      'off',
+    ],
+    [
+      'held by the permission to use files',
+      { tools: { duplicates: true }, guardian: { fileAccess: 'deny' } },
+      'denied',
+    ],
+    [
+      'held in read-only mode',
+      { tools: { duplicates: true }, guardian: { readOnly: true } },
+      'read-only',
+    ],
+    ['free with its switch on', { tools: { duplicates: true } }, null],
+  ])('is %s', (_why, patch, expected) => {
+    const ops = new FakeOps();
+    const hive = composed(patch, changesDeps({ ops, copies: copies([], ops) }));
+    expect(hive.services.duplicates?.unavailable()).toBe(expected);
+    expect(hive.services.duplicates?.folders()).toEqual(['Documents', 'Downloads', 'Pictures']);
+  });
+
+  it('is not there without the ports that read files and reach the Recycle Bin', () => {
+    expect(composed({ tools: { duplicates: true } }).services.duplicates).toBeUndefined();
+  });
+
+  it('waits for a sorting that runs, so that no two changes of files run at once', async () => {
+    const ops = new FakeOps();
+    ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    ops.file(`${DOCUMENTS}\\twin.txt`, 4, NOW - DAY);
+    ops.file(`${DOCUMENTS}\\twin (1).txt`, 4, NOW - DAY);
+    const trashed: string[] = [];
+    const hive = composed(
+      { tools: { fileChanges: true, duplicates: true } },
+      changesDeps({ ops, now: () => NOW, copies: copies(trashed, ops) }),
+    );
+    const { changes, duplicates } = hive.services;
+    if (changes === undefined || duplicates === undefined) throw new Error('no services');
+    const sorting = await changes.plan({ folder: 'downloads', strategy: 'kind' }, 'user', signal);
+    if (!sorting.ok) throw new Error('no plan');
+    const found = await duplicates.find(
+      { folder: 'documents', kinds: [], keep: 'original', scope: 'copies' },
+      'user',
+      signal,
+    );
+    if (!found.ok) throw new Error(found.reason);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const move = ops.move.bind(ops);
+    ops.move = async (from, to, proceed) => {
+      await gate;
+      return move(from, to, proceed);
+    };
+    const first = changes.apply(sorting.plan.id, 'user', signal);
+    const second = duplicates.apply(found.plan.id, 'user', signal);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(trashed).toEqual([]);
+    release();
+    await Promise.all([first, second]);
+    expect(trashed).toEqual([`${DOCUMENTS}\\twin (1).txt`]);
+    expect(ops.log.at(-1)).toContain('trash ');
+  });
+});
+
 describe('what holds the changes of files back, as the tools of this PC put it together', () => {
   it.each([
     [

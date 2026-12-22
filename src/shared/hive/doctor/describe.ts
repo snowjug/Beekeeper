@@ -22,6 +22,7 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   proxy: 'the proxy settings',
   probes: 'the internet checks',
   'system-log': 'the system log',
+  'application-log': 'the application log',
   startup: 'the programs that start with Windows',
   services: 'the services of Windows',
 };
@@ -120,6 +121,13 @@ const SUBJECTS = {
     whole: 'the system log',
     clear: `nothing that I recognise in the system log of the last ${THRESHOLDS.events.windowDays.toString()} days`,
     quiet: `I found nothing that I recognise in the system log of the last ${THRESHOLDS.events.windowDays.toString()} days. That is about the past, and I did not read the Application log.`,
+  },
+  crashes: {
+    heading: 'Crash check',
+    figures: ['crash'],
+    whole: 'the programs that crashed',
+    clear: 'no program that keeps crashing or freezing',
+    quiet: `I found no program that keeps crashing or freezing in the last ${THRESHOLDS.crashes.windowDays.toString()} days. That is about the past, and only what Windows recorded in the Application log.`,
   },
   startup: {
     heading: 'Startup check',
@@ -242,7 +250,15 @@ export function describeNotReadStartup(): string {
  * it never reads. Said at the end of the check, so that a model does not say that nothing crashed, or that the PC is fine, on what is the past and a short list of events.
  */
 export function describeNotRead(): string {
-  return `Not read by this check: the Application log (the crashes of programs), the Security log, the text of the records, and anything older than ${THRESHOLDS.events.windowDays.toString()} days; only the counts and times of a short list of known events were read. The log is evidence of what happened in the past, not proof of what is wrong now.`;
+  return `Not read by this check: the Application log (the crashes of programs, which check_crashes looks at), the Security log, the text of the records, and anything older than ${THRESHOLDS.events.windowDays.toString()} days; only the counts and times of a short list of known events were read. The log is evidence of what happened in the past, not proof of what is wrong now.`;
+}
+
+/**
+ * What a check of the crashes did not read, for the model that tells the user: everything of a record but the name of the program and the code, older records, and what never came to
+ * the log. Said at the end of the check, so that a model does not say that a program is fine because nothing is here, or why one crashed on what a code says.
+ */
+export function describeNotReadCrashes(): string {
+  return `Not read by this check: the text of the records, the paths, versions and modules of the programs, anything older than ${THRESHOLDS.crashes.windowDays.toString()} days, and a crash that Windows did not record. A code says what failed, not why. A record in the log is evidence of what happened in the past, not proof of what is wrong now.`;
 }
 
 /**

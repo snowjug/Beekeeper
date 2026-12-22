@@ -99,17 +99,19 @@ export function ConfirmCardView({ card, index }: { card: ConfirmCard; index: num
           ? 'trash'
           : card.action === 'force-close'
             ? 'close'
-            : card.action === 'file-changes'
-              ? 'folder'
-              : card.action === 'clipboard-history'
-                ? 'copy'
-                : card.action === 'workspace'
-                  ? 'app'
-                  : card.action === 'workspace-delete'
-                    ? 'trash'
-                    : card.action === 'agent-action'
-                      ? 'sparkle'
-                      : 'power';
+            : card.action === 'remove-copies'
+              ? 'trash'
+              : card.action === 'file-changes'
+                ? 'folder'
+                : card.action === 'clipboard-history'
+                  ? 'copy'
+                  : card.action === 'workspace'
+                    ? 'app'
+                    : card.action === 'workspace-delete'
+                      ? 'trash'
+                      : card.action === 'agent-action'
+                        ? 'sparkle'
+                        : 'power';
 
   return (
     <CardShell

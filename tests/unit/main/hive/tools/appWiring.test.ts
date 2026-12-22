@@ -87,6 +87,10 @@ describe('app.ts puts the everyday tools in', () => {
     expect(changes).toContain('storage: fileChanges');
     expect(changes).toContain('isPrivate: () => privateSession.isOn()');
     expect(changes).toContain('newId: randomUUID');
+    // Finding and removing copies (TO-08) reads files and reaches the Recycle Bin through these, on fixed drives only.
+    expect(changes).toContain('hashes: createDiskHashes()');
+    expect(changes).toContain('trash: createElectronTrash()');
+    expect(changes).toContain('isFixed: createLazyFixedDrives()');
   });
 
   it('writes the record of what was moved to a document of its own in the folder of the data of the user, which is checked as it is read', () => {

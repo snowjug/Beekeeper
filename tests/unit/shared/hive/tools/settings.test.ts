@@ -27,6 +27,7 @@ describe('the switches of the everyday tools', () => {
         'clipboardHistory',
         'clipboardKeepOnDisk',
         'cloudText',
+        'duplicates',
         'fileChanges',
         'files',
         'focus',

@@ -14,6 +14,10 @@ import { createUndoJournal, type JournalStorage } from './files/changes/journal'
 import type { FileOpsPort } from './files/changes/ports';
 import { createPlanStore } from './files/changes/store';
 import { createFileChangeTools } from './files/changeTools';
+import type { TrashPort } from './files/duplicates/apply';
+import { createDuplicates } from './files/duplicates/engine';
+import type { HashPort } from './files/duplicates/group';
+import { createOneAtATime } from './files/oneAtATime';
 import { createFileSearchTools } from './files/tools';
 import { createFileToolsService } from './files/service';
 import type { ToolFamily } from './family';
@@ -22,7 +26,7 @@ import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
 import { createFocus } from './focus/service';
 import { registerFocusHandlers } from './focus/handlers';
-import type { FileChangesService, ToolsServices } from './services';
+import type { DuplicatesService, FileChangesService, ToolsServices } from './services';
 import type { MonitorsPort, WindowPlacerPort } from './windows/ports';
 import { createWindowArranger, type WindowArrangerDeps } from './windows/service';
 import { registerWorkspacesHandlers } from './workspaces/handlers';
@@ -43,6 +47,12 @@ export interface ChangesDeps {
   newId: () => string;
   /** Runs `run` every `ms` milliseconds until the function that it returns is called: what clears the record of what was moved of what is older than it is kept, since nothing else would while no file is changed. */
   every?: (ms: number, run: () => void) => () => void;
+  /** What finding and removing copies needs from the PC (TO-08): hashes of files, the Recycle Bin and what a drive is. Without it nothing is looked for. */
+  copies?: {
+    hashes: HashPort;
+    trash: TrashPort;
+    isFixed: (path: string) => Promise<boolean>;
+  };
 }
 
 export interface HiveToolsDeps {
@@ -118,6 +128,8 @@ export interface HiveTools {
 
 interface Changes {
   service: FileChangesService;
+  /** Finding and removing copies; absent where the PC gives no hashes and no Recycle Bin. */
+  duplicates?: DuplicatesService;
   endPrivateSession(): void;
   dispose(): void;
 }
@@ -125,18 +137,23 @@ interface Changes {
 /** How often the record of what was moved is cleared of what is older than it is kept, while the program runs. */
 export const EXPIRE_EVERY_MS = 6 * 60 * 60 * 1000;
 
-/** The engine that changes files, with its switch, Guardian's permission and read-only mode looked at for it. */
-function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
-  // Why nothing may be changed: the switch first, then Guardian's permission to use the files, then read-only mode.
-  const hold = (): HoldReason | null => {
+/** Why a feature that changes files may not now: its switch first, then Guardian's permission to use the files, then read-only mode. */
+const holdOf =
+  (deps: HiveToolsDeps, feature: 'fileChanges' | 'duplicates') => (): HoldReason | null => {
     const settings = deps.settings();
-    if (!settings.tools.fileChanges) return 'off';
+    if (!settings.tools[feature]) return 'off';
     if (settings.guardian.fileAccess === 'deny') return 'denied';
     return settings.guardian.readOnly ? 'read-only' : null;
   };
+
+/** The engines that change files, each with its switch, Guardian's permission and read-only mode looked at for it. */
+function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
+  const hold = holdOf(deps, 'fileChanges');
   const now = ports.now ?? Date.now;
   const plans = createPlanStore({ now });
   const journal = createUndoJournal({ storage: ports.storage, isPrivate: ports.isPrivate, now });
+  // Sorting, renaming, undoing and removing copies are one at a time, whichever engine does them.
+  const oneAtATime = createOneAtATime();
   const engine = createFileChanges({
     ops: ports.ops,
     roots: () => deps.files.roots(),
@@ -148,7 +165,25 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     hold,
     rules: () => deps.settings().tools.downloadRules,
     ...(ports.audit === undefined ? {} : { audit: ports.audit }),
+    oneAtATime,
   });
+  const folders = (): string[] => deps.files.roots().map((root) => win32.basename(root));
+  const holdCopies = holdOf(deps, 'duplicates');
+  const copies =
+    ports.copies === undefined
+      ? undefined
+      : createDuplicates({
+          ops: ports.ops,
+          ...ports.copies,
+          roots: () => deps.files.roots(),
+          protectedPaths: ports.protectedPaths,
+          now,
+          newId: ports.newId,
+          hold: holdCopies,
+          isPrivate: ports.isPrivate,
+          audit: ports.audit ?? (() => true),
+          oneAtATime,
+        });
   // What is kept for longer than it is kept (a record of what was moved: old and new paths) goes when the program begins and every few hours after, and not only when the next change is written.
   const expire = (): void => {
     void journal.expire();
@@ -159,12 +194,16 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     service: {
       ...engine,
       unavailable: hold,
-      folders: () => deps.files.roots().map((root) => win32.basename(root)),
+      folders,
       hasRules: () => deps.settings().tools.downloadRules.length > 0,
     },
+    ...(copies === undefined
+      ? {}
+      : { duplicates: { ...copies, unavailable: holdCopies, folders } }),
     endPrivateSession() {
       journal.endPrivateSession();
       plans.clear();
+      copies?.endPrivateSession();
     },
     dispose() {
       stopExpiring?.();
@@ -251,6 +290,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     services: {
       files,
       ...(changes === undefined ? {} : { changes: changes.service }),
+      ...(changes?.duplicates === undefined ? {} : { duplicates: changes.duplicates }),
       ...(clipboard === undefined ? {} : { clipboard }),
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),
