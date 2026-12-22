@@ -82,6 +82,7 @@ test('[TO-06] [TO-07] sorts Downloads after a yes, renames its files, and undoes
 
       await say('undo the sorting');
       await yes('Put them back');
+      await shown('Put back 2 files');
       await expect.poll(listed).toEqual(['Report.pdf', 'photo.jpg']);
 
       await say('rename my files in downloads to lowercase');
