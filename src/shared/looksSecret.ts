@@ -33,7 +33,8 @@ const KNOWN_TOKEN = new RegExp(
     '\\b(?:AKIA|ASIA)[0-9A-Z]{16}(?![0-9A-Z])',
     '\\bxox[abprs]-[A-Za-z0-9-]{10,}(?![A-Za-z0-9-])',
     '\\bAIza[0-9A-Za-z_-]{35}(?![0-9A-Za-z_-])',
-    '\\beyJ[A-Za-z0-9_-]{8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*',
+    // A JSON Web Token. Its header may not run past another "-eyJ" (see `mask.ts`): a long run of them is read once and not once from each.
+    '\\beyJ(?:(?!-eyJ)[A-Za-z0-9_-]){8,}\\.eyJ[A-Za-z0-9_-]{8,}\\.[A-Za-z0-9_-]*',
     `-{5}BEGIN ${PEM_LABEL}-{5}`,
   ].join('|'),
 );
