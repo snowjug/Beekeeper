@@ -179,12 +179,16 @@ function note(
 const notesOf = (meeting: Meeting, kind: 'note' | 'action'): string[] =>
   meeting.lines.filter((line) => line.kind === kind).map((line) => line.text);
 
+const numbered = (lines: readonly string[]): string =>
+  lines.map((line, index) => `${(index + 1).toString()}. ${line}`).join('\n');
+
 function sections(meeting: Meeting): string[] {
   const notes = notesOf(meeting, 'note');
   const actions = notesOf(meeting, 'action');
   return [
     ...(notes.length === 0 ? [] : [`**Notes**\n${list(notes)}`]),
-    ...(actions.length === 0 ? [] : [`**Action items**\n${list(actions)}`]),
+    // Numbered as the buttons of the summary are, so that each button is known from the others (c-ui 173820 F1).
+    ...(actions.length === 0 ? [] : [`**Action items**\n${numbered(actions)}`]),
     ...(meeting.lines.length === 0 ? ['Nothing was noted.'] : []),
   ];
 }
@@ -248,7 +252,7 @@ function end(ctx: RunContext, routines: Routines): CommandResult {
   ];
   const buttons = actions.slice(0, MAX_REMINDER_BUTTONS).map((action, index): CardAction => ({
     type: 'command',
-    label: `Remind me tomorrow: ${snippet(action, 32)}`,
+    label: `Remind me tomorrow (item ${(index + 1).toString()}): ${snippet(action, 32)}`,
     // The number of the item and not its words: the words of a reminder would lose "daily" and the like, and a time in them would be taken for its time.
     text: `remind me about action item ${(index + 1).toString()} of the ${meetingRef(meeting.startedAt)} meeting`,
   }));

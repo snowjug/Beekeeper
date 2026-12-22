@@ -139,7 +139,7 @@ export function ToolsSection() {
           label="Meetings and daily routines"
           description={
             'Say "start a meeting for 30 minutes" in the bar, then "meeting note ..." and "action item ...": each is saved as an ordinary note on this PC. ' +
-            '"End the meeting" gives the summary, with a button that sets a reminder for tomorrow for each action item. "Wrap up my day" shows what waits tomorrow and what you noted today. ' +
+            '"End the meeting" gives the summary, with a button that sets a reminder for tomorrow for each of the first five action items. "Wrap up my day" shows what waits tomorrow and what you noted today. ' +
             'It uses no AI model and sends nothing; as with anything you ask, a later question to an AI model includes your last few requests.'
           }
           checked={tools.routines}
