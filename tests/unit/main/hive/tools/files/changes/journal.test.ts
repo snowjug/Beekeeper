@@ -4,6 +4,7 @@ import {
   KEEP_MS,
   MAX_BATCHES,
   parseJournalFile,
+  type UndoJournal,
 } from '@main/hive/tools/files/changes/journal';
 import type { JournalFile, UndoBatch } from '@main/hive/tools/files/changes/types';
 import { memoryStorage } from '../../support/memoryJournal';
@@ -141,6 +142,51 @@ describe('the record that lets a change be undone', () => {
     fresh.clock.now = 100 * DAY + 30 * DAY + 1000;
     await fresh.journal.begin(batch('new', fresh.clock.now));
     expect(fresh.state.file.batches.map((entry) => entry.id)).toEqual(['edge', 'new']);
+  });
+});
+
+describe('what is carried on of the records of a renaming that are pushed out', () => {
+  const ROOT = 'C:\\Users\\me\\Downloads';
+  const renaming = (id: string, at: number, more: boolean, file: string): UndoBatch =>
+    batch(id, at, {
+      kind: 'rename',
+      asked: { request: 'r', next: 1, more },
+      moves: [
+        {
+          from: `${ROOT}\\a.txt`,
+          to: `${ROOT}\\x-a.txt`,
+          was: { id: file, sizeBytes: 1, modifiedAt: 1 },
+          state: 'moved',
+        },
+      ],
+    });
+  async function pushOut(journal: UndoJournal): Promise<void> {
+    for (let n = 1; n <= MAX_BATCHES; n += 1) {
+      await journal.save(batch(`b${String(n)}`, 100 * DAY + 10 + n));
+    }
+  }
+
+  it('is their new names and files, kept as long as a record is', async () => {
+    const { journal, state, clock } = setup();
+    await journal.save(renaming('r1', 100 * DAY, true, 'v:9'));
+    await pushOut(journal);
+    expect(state.file.batches.map((entry) => entry.id)).not.toContain('r1');
+    state.file = parseJournalFile(JSON.parse(JSON.stringify(state.file)));
+    expect([...journal.doneBefore(ROOT, 'r').ids]).toEqual(['v:9']);
+    expect([...journal.doneBefore(ROOT, 'r').names.keys()]).toEqual(['x-a.txt']);
+    clock.now = 100 * DAY + KEEP_MS + 1;
+    expect(journal.doneBefore(ROOT, 'r').ids.size).toBe(0);
+    expect(await journal.expire()).toBe(true);
+    expect(state.file.carried).toBeUndefined();
+  });
+
+  it('ends with a renaming that did all that was left, though it is pushed out too', async () => {
+    const { journal, state } = setup();
+    await journal.save(renaming('r1', 100 * DAY, true, 'v:9'));
+    await journal.save(renaming('r2', 100 * DAY + 1, false, 'v:8'));
+    await pushOut(journal);
+    expect(state.file.carried).toBeUndefined();
+    expect(journal.doneBefore(ROOT, 'r').ids.size).toBe(0);
   });
 });
 
