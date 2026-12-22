@@ -191,6 +191,12 @@ describe('a meeting', () => {
     expect(status((await restarted.say(button ?? '')).cards[0]).title).toBe(
       'I no longer have that action item',
     );
+    // c-wire 211304 F1: a button kept from before the token was in it is still this command, and not a reminder at the time of the meeting.
+    const old = (button ?? '').replace(/-[0-9a-f]{6} meeting$/, ' meeting');
+    expect(old).toMatch(/#1 meeting$/);
+    expect(status((await restarted.say(old)).cards[0]).title).toBe(
+      'I no longer have that action item',
+    );
     expect(restarted.spies.schedule).not.toHaveBeenCalled();
   });
 
