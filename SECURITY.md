@@ -218,7 +218,8 @@ architecture is built around "renderers cannot do anything the main process has 
   is damaged, and the history of the runs is listed with **Delete history…** and, for a file that is damaged, **Start the history again…**. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
   window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the
   assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
-  `workflows:import` are the settings window's too and are told of below, and each of the twelve
+  `workflows:import` are the settings window's too and are told of below, `workflows:setPhrase` is the settings window's as well and asks nothing, since it runs nothing (it is told of below), `workflows:draft` is
+  the settings window's and asks in a window before it keeps anything (it is told of below), and each of the fourteen
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
@@ -260,12 +261,28 @@ architecture is built around "renderers cannot do anything the main process has 
   The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps and what each parameter asks for, never a
   step or a value), turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read be deleted,
   that a damaged file be put aside, that the history of the runs be deleted, that a damaged file of the history be put aside, or that what the last run of one workflow changed be put back: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
-  said, and what it puts back is only what Guardian's register holds of that run, never a file or a setting that the page names. It cannot keep a task (the button is the assistant's, and names only the card), read a step, or make a draft. Every channel of the workflows answers a refused
+  said, and what it puts back is only what Guardian's register holds of that run, never a file or a setting that the page names. It cannot keep a task (the button is the assistant's, and names only the card) or read a step; it can ask for a draft from words that it names, which is kept only after the window shows every step. Every channel of the workflows answers a refused
   payload and a failure with one fixed sentence, never the validator's line or the message of the failure. What is limited: the files (`%APPDATA%\Beekeeper\workflows\`
   `workflows.json`, up to 100 workflows and 8 MB, and `workflow-history.json`, 200 runs) are plain JSON, validated on load, and are not sealed as the memory is, so a
   note that holds a secret is a secret in a file that anyone who can read your profile can read; a stop ends the run and closes the window, and cannot undo a call that
   Windows already took; "my browser" is the browser that Beekeeper remembers when the step runs, and the review says so; and a page that was taken over could send
   what it reads (the summaries) out through `app:openExternal` or `app:log` as it could any text that it shows.
+- **A voice command only asks for a workflow, and the window of its steps is still what starts it (LE-06).** The settings window gives a workflow a phrase or takes it away
+  (`workflows:setPhrase`, an id and up to 200 characters or nothing; refused in a private session, for a workflow that is not there, for one word, for more than 80 characters, for words that Beekeeper reads as a
+  command, a stop or a request to the memory, and for another workflow's words). The phrase is the user's own words, kept apart from the workflows in
+  `%APPDATA%\Beekeeper\workflow-phrases.json`, so that a workflow file that is brought in cannot give itself one, and it is deleted with its workflow. What is said
+  or typed to the bar (never the text of a screen or of a suggestion) that no command matches is compared with the phrases; a phrase opens the same window of the steps
+  over the bar that Run opens, with Cancel as the default, and nothing runs without a yes in it. With workflows off there are no phrases, and in a private session
+  nothing is run. While the file of the phrases cannot be read (a program has it open) no phrase is known, and the words are treated as any other request; a change of a phrase is said to be done only when it is on the
+  disk. A voice that is not the user's (a video, someone in the room) can at most open that window, which a yes is needed for.
+- **A workflow from words asks a model for calls that are never run (LE-05).** The settings window sends what the user wrote (`workflows:draft`: a text of at most 500 characters and nothing else). The main
+  process makes one request to the language model that the settings choose (with the same routing, fallback, spending limit and keep-on-this-PC rule as any other), holding a fixed instruction, those words and
+  the definitions of the tools that a workflow can use and that are on, without those that only look something up: no memory, no screen, no history, no file. The calls of that one answer are kept as text (at
+  most a hundred) and never run; an answer that was cut short or held back makes no draft. They are read as the calls of a task are (`collectWorkflow`: the schema of each tool, the ceiling of its risk, the
+  closed list of tools, no alarm or reminder), every value that is not in the user's words is listed as the model's, and the workflow is kept only after the user confirms every step, under what they wrote, in
+  a native window (Cancel is the default). It is not asked in a private session, with workflows off, while a window of the workflows is open or while another draft is under way; a stop or a change of the mode
+  ends the request, and what a model answers after that is not looked at. A model cannot do anything by it but put steps in that window. A page of the settings that was taken over could ask for drafts one after
+  another, with words of its choosing (each held to the spending limit like any request), but could not keep one; what it could send out that way it could send out through `app:openExternal` as well.
 - **A workflow goes to a file and comes from one only in windows of Windows in which the user names the file, and a file is never trusted.** `workflows:export` takes
   the id of a workflow and `workflows:import` takes nothing, and both are the settings window's: no page names a path, sends the text of a file or learns where a file is or
   what is in it (the answer is a word of a closed list). The save window and the open window are the operating system's (`dialog.showSaveDialog`, which asks before it

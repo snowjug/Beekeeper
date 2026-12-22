@@ -180,6 +180,8 @@ import { MicrophoneGrants, recordsSound, revokeMicrophone } from './windows/micr
 import { createWorkflows } from './workflows/compose';
 import { createElectronConfirm } from './workflows/electronConfirm';
 import { createElectronTransferPorts } from './workflows/electronFiles';
+import { PHRASE_REFUSED_WORDS, phraseResult } from './workflows/phraseCard';
+import { emptyPhraseFile, PhraseFileSchema, type PhraseFile } from './workflows/phrases';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -519,11 +521,33 @@ export function bootstrap(mainDir: string): AppContext {
   // The workflows (steps that the user kept from a task, which run only when they confirm every step in a window of Windows): off until the user turns them on, kept in a folder of their own. They are made in
   // stages, because the service needs the Queen: what she is given is made here, the service is made over her below, and the channels are answered last. A private session begins and ends, and a switch turns,
   // without anything else seeing it between two looks, so every start and end of one and every change of a switch is told to them (below, and in `settings.onChange`).
+  // The phrases that the user gave to workflows (LE-06): their own words, in a file of their own, which a workflow file that is brought in cannot write.
+  const phrasesStore = new JsonStore<PhraseFile>({
+    filePath: join(paths.userData, 'workflow-phrases.json'),
+    defaults: emptyPhraseFile,
+    parse: (raw) => PhraseFileSchema.parse(raw),
+    logger,
+  });
   const workflows = createWorkflows({
     dir: join(paths.userData, 'workflows'),
     enabled: () => settings.get().workflows.enabled,
     history: () => settings.get().workflows.history,
     isPrivate: () => privateSession.isOn(),
+    phrases: phrasesStore,
+    // The assistant is made further down: it is asked when a phrase is given.
+    reads: (words) => assistantService.readsAsRequest(words),
+    // The model that drafts a workflow from what the user wrote (LE-05) is made further down too.
+    model: {
+      isAvailable: (options) => chat.isAvailable(options),
+      run: (request, signal, options, hooks) => chat.run(request, signal, options, hooks),
+    },
+    notice: (reason) => {
+      notifier.notify({
+        title: 'The workflow was not run',
+        body: PHRASE_REFUSED_WORDS[reason],
+        kind: 'essential',
+      });
+    },
     changed: (view) => windows.send('settings', 'workflows:changed', view),
     confirm: createElectronConfirm((owner) => windows.get(owner)),
     transfer: createElectronTransferPorts(() => windows.get('settings')),
@@ -678,6 +702,14 @@ export function bootstrap(mainDir: string): AppContext {
     },
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,
+    // The phrase of a workflow asks for it to be run: the window of its steps is what starts it (LE-06).
+    workflowPhrase: (said) => {
+      const ask = workflows.askByPhrase(said);
+      if (ask === null) return null;
+      // The window that opens takes the focus from the bar, which must stay up under it: it is pinned now, before the loss of focus is told, and not only when the card of the answer gets to it.
+      if (ask.refusal === null) assistant.setPinned(true);
+      return phraseResult(ask, { id: randomUUID(), createdAt: Date.now() });
+    },
     // What a stop could not undo (a picture that is still on the disk) is told in a notice when Esc has closed the bar.
     notify: ({ title, body }) => {
       notifier.notify({ title, body, kind: 'essential' });
@@ -1588,6 +1620,7 @@ export function bootstrap(mainDir: string): AppContext {
     timersStore.flushSync();
     usageStore.flushSync();
     usageLeftover.flushSync();
+    phrasesStore.flushSync();
     workspacesFile.flushSync();
     pluginPins.flushSync();
   };

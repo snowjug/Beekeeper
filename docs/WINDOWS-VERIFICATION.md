@@ -1669,6 +1669,33 @@ nothing was put back.`, and **Undo…** is off while the private session lasts. 
 8. Run A, quit Beekeeper from the tray and start it again: the row of A has no **Undo…** and says nothing of it (the register is kept in memory only: what a restart forgets is not offered, and no word of it is on the page).
 9. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test, fake changes that the register is told of, and, for the stop, the real register and the real stop with changes that do nothing.
 
+### LE-05: A workflow from words
+
+Set-up: **Keep tasks as workflows, and run them** on, and a model that can call tools set up in Settings > AI.
+
+1. On the Workflows page write `open Notepad, then set the volume to 20` in **A new workflow from your words** and press **Draft it…**: the page says that the model is asked, and after it a window of Windows
+   asks **Save this drafted workflow?**, with what you wrote, the two steps and **Cancel** lit. Press **Save workflow**: the workflow is in the list, and nothing was opened or changed.
+2. Write `make the sound a bit louder`: the value that you did not give is listed as chosen by the model.
+3. Write something that no tool does, such as `send an email to Ann`: nothing is kept and the page says why (check what your model does).
+4. Press **Draft it…** and then **Stop** (or Esc) at once: `Stopped: nothing was kept.`, and no window opens.
+5. Start a private session: **Draft it…** is off.
+6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
+7. None of this has been seen on Windows or with a real model: the tests use a fake one.
+
+### LE-06: A voice command for a workflow
+
+Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a task that opens Notepad (call it A), and another kept from a task that changes the volume (call it B).
+
+1. On the row of A press **Add a voice command…**, type `begin the morning routine` and press Enter: the row says `Say “begin the morning routine” to ask for it.` and the focus is back on the button. Say
+   **Hey Beekeeper, begin the morning routine** (or type it in the bar): the window of the steps of A opens over the bar, with **Cancel** lit, and the bar says `Asked in a window to run “…”`. Press **Run workflow**:
+   the task runs. Say it again and press Esc: nothing runs, and nothing more is said of it.
+2. The words as they are heard: say it with a pause in the middle, and with `please`: it is the same phrase. Say `begin the evening routine`: it is no phrase, and the request goes on as any other does.
+3. Refusals on the row: `standup` (one word), `open notepad` and `stop` (Beekeeper reads them as its own), and the phrase of A typed on B each say why, and nothing is saved.
+4. Start a private session and say the phrase: the bar says that no workflow is run in a private session, no window opens, and **Change…** on the row is off. Turn **Keep tasks as workflows** off and say the phrase:
+   it is no phrase, and goes on as any other request.
+5. Delete A: its phrase is gone with it (look at `%APPDATA%\Beekeeper\workflow-phrases.json`), and saying it does nothing more than any other request does.
+6. What the speech recognizer makes of the phrase is for Windows to show: check that it is heard as it was typed, in the voice and language that you use. None of this has been seen on Windows.
+
 ## The Hive: specialized agents
 
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
@@ -3171,7 +3198,9 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
 18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
     that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
     minimized again: a program of the Store may change its window when it is minimized).
-19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
+19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar: `put notepad and chrome side by side, then
+start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
+20. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
     `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
     they hold with no full path of a file. Say `put my windows back`: both go back. While focus is on, ask `first tell me the time, then start focus for 1 minute`: the task says that focus is on already and the end does not move (`start focus for 1 minute`
     on its own is the bar's command, which starts focus again from now). Turn **Arrange my windows** off and ask for another arrangement: the task says that it cannot.

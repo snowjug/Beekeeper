@@ -104,6 +104,13 @@ a page of the settings cannot confirm for you. No language model takes part in a
 do in a task (a web address or a search is handed to your browser, as it is when you ask for it). The history of the runs, if you turn it on, holds ids,
 times and the words "done", "failed" and the like, never a word of what a step said. A private session keeps nothing and runs nothing. Settings > Workflows deletes one workflow, all of them
 or the history of the runs, each after you confirm in a window of Windows.
+You can give a workflow a voice command (**Add a voice command…** on its row): words of your own that, said or typed to the bar, open the same window of its steps. The words are kept as plain text in
+`%APPDATA%\Beekeeper\workflow-phrases.json`, apart from the workflows, so that an imported file cannot give itself one, and are deleted when their workflow is (or with **Remove** on the row). What you say or type
+is compared with them on this PC, only when no command of Beekeeper matches it.
+You can also write what a new workflow should do and press **Draft it…** on the Workflows page. Your words, a short fixed instruction, and the names and descriptions of the tools that a workflow can use are sent to
+the language model that you use (one on this PC when you keep questions on this PC; if it cannot answer, to another that you have set up, as any question is), and nothing else of yours is: no memory, no file, no
+screen and no conversation. What the model answers is turned into steps that you see, with what you wrote, in a window of Windows before anything is kept, and nothing is run. If you keep the workflow, the first
+words of what you wrote are its name.
 The PC doctor is off until you turn it on in Settings > Doctor, and a task that wants to look at your PC asks you first (Settings > Guardian >
 What runs on this PC: never, ask for each task, always). It reads how busy the processors are, the memory in use, the room on your drives, how long it has
 been since a restart and which programs use the most, and, for a complaint about the internet, how the PC is connected (which adapters are up, what Windows says that the connection

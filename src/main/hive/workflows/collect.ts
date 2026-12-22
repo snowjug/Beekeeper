@@ -19,6 +19,7 @@ import {
   type ArgObject,
   type ResolvedArgs,
   type Workflow,
+  type WorkflowSource,
 } from '@shared/hive/workflow';
 import { isWorkflowTool, WORKFLOW_TOOLS, type DescribeStep } from '@shared/hive/workflowReview';
 import { riskRank } from '@shared/guardian/actions';
@@ -39,6 +40,12 @@ export interface RecordedCall {
  * text, which is a call with no arguments (`{}`, what a tool that takes none is sent): `{"focus":"date"}` and 50,000 spaces is a call that is not that, and was kept as one (c-cor 093351 F1).
  */
 export const OVERSIZED_ARGUMENTS = 'the arguments were too long to keep';
+
+/**
+ * The most characters of the arguments of a call that are kept for a draft of a workflow. A step of a workflow holds at most twenty texts of 2,000 characters, so a call with more is not one that a workflow
+ * could hold: it is kept as `OVERSIZED_ARGUMENTS`, and the collector says that it could not be read, and the memory that the calls take is bounded (ten tasks of forty calls).
+ */
+export const MAX_RECORDED_ARGUMENT_CHARS = 50_000;
 
 export interface TaskRecord {
   /** What the user asked. */
@@ -81,7 +88,7 @@ export interface CollectDeps {
 }
 
 /** What a step of a moment that passes cannot be: an alarm or a reminder names one moment, and the workflow would run again after it. */
-const ONE_TIME: ReadonlySet<string> = new Set(['set_alarm', 'set_reminder']);
+export const ONE_TIME_TOOLS: ReadonlySet<string> = new Set(['set_alarm', 'set_reminder']);
 
 const MAX_NAME_CHARS = 60;
 const NO_NAME = 'Saved task';
@@ -216,7 +223,11 @@ function skip(position: number, tool: string, reason: SkipReason): Skipped {
   return { position, tool, reason };
 }
 
-export function collectWorkflow(record: TaskRecord, deps: CollectDeps): Collected {
+export function collectWorkflow(
+  record: TaskRecord,
+  deps: CollectDeps,
+  source: WorkflowSource = 'saved-task',
+): Collected {
   const words = [record.instruction, ...record.words];
   const skipped: Skipped[] = [];
   const kept: Candidate[] = [];
@@ -232,7 +243,7 @@ export function collectWorkflow(record: TaskRecord, deps: CollectDeps): Collecte
       skipped.push(skip(position, tool, 'not-allowed'));
       continue;
     }
-    if (ONE_TIME.has(tool)) {
+    if (ONE_TIME_TOOLS.has(tool)) {
       skipped.push(skip(position, tool, 'one-time'));
       continue;
     }
@@ -300,7 +311,7 @@ export function collectWorkflow(record: TaskRecord, deps: CollectDeps): Collecte
     version: 1,
     name: nameOf(record.instruction),
     steps: kept.map((one) => one.step),
-    source: 'saved-task',
+    source,
   });
   if (!parsed.ok) return { ok: false, reason: 'invalid', skipped };
   return { ok: true, workflow: parsed.workflow, skipped };
