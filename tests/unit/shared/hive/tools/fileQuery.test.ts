@@ -167,6 +167,51 @@ describe('when a request says how big a file is', () => {
   });
 });
 
+describe('a name that a request gives after "named" or "called"', () => {
+  it.each(['large report.pdf', 'yesterday.pdf', 'last month.pdf', 'yesterday', 'last month'])(
+    'finds the small, old file called %s: no size or date is read in the name',
+    (name) => {
+      const query = parse(`files named ${name}`);
+      const old = { name, kind: 'file' as const, sizeBytes: 1024, modifiedAt: day(2026, 9, 1) };
+      expect(matchesFileQuery(query, old)).toBe(true);
+    },
+  );
+
+  it('still reads the time, the size and the place that follow the name', () => {
+    expect(parse('files named large report.pdf from last week in downloads')).toMatchObject({
+      words: ['large', 'report.pdf'],
+      root: 'downloads',
+      modifiedAfter: day(2026, 11, 2),
+      modifiedBefore: day(2026, 11, 9),
+    });
+    expect(parse('files named budget bigger than 1.5 gb')).toMatchObject({
+      words: ['budget'],
+      minBytes: 1.5 * GB,
+    });
+    expect(parse('folders called big ideas')).toMatchObject({ words: ['big', 'ideas'] });
+    expect(parse('folders called big ideas').minBytes).toBeUndefined();
+  });
+
+  it('takes a name in quotes as it is, whatever it holds', () => {
+    const query = parse('files named "huge photos from last month" from yesterday');
+    expect(query.words).toEqual(['huge', 'photos', 'from', 'last', 'month']);
+    expect(query.minBytes).toBeUndefined();
+    expect(query.modifiedAfter).toBe(day(2026, 11, 9));
+    expect(query.modifiedBefore).toBe(day(2026, 11, 10));
+  });
+
+  it('reads "called.pdf" as a name and not as the word that introduces one', () => {
+    expect(parse('find called.pdf').words).toEqual(['called.pdf']);
+  });
+
+  it.each(['constructor', '__proto__', 'toString', 'valueOf'])(
+    'keeps "%s", which every dictionary has a key for, as a word of the name',
+    (name) => {
+      expect(parse(`files ${name}`).words).toEqual([name.toLowerCase()]);
+    },
+  );
+});
+
 describe('what a request may come to at most', () => {
   it('holds a few short words, whatever it was given', () => {
     const query = parse(

@@ -6,7 +6,8 @@
  *
  * Time is read in the time zone of the PC. A week begins on Monday. A month or a year without a year, or a month, in the future is the one that last
  * was. A name is whatever is left once the words of a place, a time, a size and a kind have been taken out; the words after "named" or "called" are
- * the name as they stand (a kind that is part of a name stays part of it).
+ * the name as they stand (a kind that is part of a name stays part of it). No time, size or place is read in the name itself, which is what is in
+ * quotes after "named", or runs to a word that ends as a file does ("large report.pdf"), or else is the first word after it.
  */
 import {
   extensionOfFileName,
@@ -560,10 +561,44 @@ function placedSpan(
 const ROOT =
   /\b(?:in|inside|under|on|from|within)\s+(?:(?:my|the|your)\s+)?(documents|downloads|desktop|pictures|videos|music)(?:\s+folder)?\b/;
 
+/** What introduces a name: "named budget", "called report.pdf". Not "called.pdf", which is a name itself. */
+const INTRODUCES_NAME = /\b(?:named|called)(?=\s|["'“‘]|$)/;
+/** A name that the request put in quotes. */
+const QUOTED_NAME = /^\s*(?:["“]([^"”]*)["”]|['‘]([^'’]*)['’](?=\s|$))/;
+/** A word that ends as the name of a file does, with a letter in what follows the dot: "month.pdf", and not "1.5" or "*.xlsx". */
+const FILE_NAME_END = /[^\s.*]\.(?=[a-z0-9]*[a-z])[a-z0-9]{1,8}[^\p{L}\p{N}]*$/u;
+/** "1.5mb" ends like that too, and is a size. */
+const SIZE_WORD = new RegExp(String.raw`^${NUMBER}(?:${SIZE_UNIT})\b`);
+
+/** The name that follows "named" or "called", taken out of the text so that nothing in it is read as a time, a size or a place. */
+function takeName(text: string): { rest: string; name: string } {
+  const introducer = INTRODUCES_NAME.exec(text);
+  if (introducer === null) return { rest: text, name: '' };
+  const start = introducer.index + introducer[0].length;
+  const tail = text.slice(start);
+  const quoted = QUOTED_NAME.exec(tail);
+  let taken: number;
+  let name: string;
+  if (quoted !== null) {
+    taken = quoted[0].length;
+    name = quoted[1] ?? quoted[2] ?? '';
+  } else {
+    const tokens = [...tail.matchAll(/\S+/g)].filter(([token]) => !ARTICLES.has(token));
+    const last =
+      tokens.find(([token]) => FILE_NAME_END.test(token) && !SIZE_WORD.test(token)) ?? tokens[0];
+    taken = last === undefined ? 0 : last.index + last[0].length;
+    name = tail.slice(0, taken);
+  }
+  return { rest: `${text.slice(0, start)} ${tail.slice(taken)}`, name };
+}
+
 /** What the words of a request come to. Never throws, whatever it is given. */
 export function parseFileQuery(raw: string, now: Date): FileQuery {
   const query = emptyFileQuery();
-  let text = ` ${stripHidden(raw).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, MAX_INPUT_CHARS)} `;
+  const asked = takeName(
+    ` ${stripHidden(raw).normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim().slice(0, MAX_INPUT_CHARS)} `,
+  );
+  let text = asked.rest;
 
   text = sizes(query)(text);
   text = times(query, now)(text);
@@ -574,8 +609,8 @@ export function parseFileQuery(raw: string, now: Date): FileQuery {
   }
 
   // What follows "named" or "called" is the name as it stands: a kind in it stays part of the name.
-  const [before = '', ...afterParts] = text.split(/\b(?:named|called)\b/);
-  const after = afterParts.join(' ');
+  const [before = '', ...afterParts] = text.split(INTRODUCES_NAME);
+  const after = [asked.name, ...afterParts].join(' ');
   const words: string[] = [];
   const extensions = new Set<string>();
   const kinds = new Set<FileKindName>();
@@ -602,7 +637,7 @@ export function parseFileQuery(raw: string, now: Date): FileQuery {
       extensions.add(`.${extension}`);
       continue;
     }
-    const kind = KIND_WORDS[word];
+    const kind = Object.hasOwn(KIND_WORDS, word) ? KIND_WORDS[word] : undefined;
     if (kind !== undefined) {
       kinds.add(kind);
       if (word === 'screenshot' || word === 'screenshots') words.push('screenshot');
