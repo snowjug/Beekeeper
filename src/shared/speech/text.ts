@@ -66,6 +66,17 @@ function openedContainers(line: string): { containers: Container[]; rest: string
   return { containers, rest };
 }
 
+/** The line without the marks of the quotations that it is in. */
+function unquoted(line: string): string {
+  let rest = line;
+  for (let depth = 0; depth < MAX_NESTING; depth += 1) {
+    const quote = QUOTE_MARK.exec(rest);
+    if (quote === null) break;
+    rest = rest.slice(quote[0].length);
+  }
+  return rest;
+}
+
 /**
  * A line of the content of the containers that a fence is in, without their marks; null when the line is not in one of them
  * (a quotation goes on with a mark on each line, a list item with the indentation of its content, and a blank line ends a quotation
@@ -102,6 +113,8 @@ function withoutCodeBlocks(text: string): string {
   let indented = false;
   let afterBlank = true;
   let inList = false;
+  /** How far the content of the list item that is open is indented (0 in no list): a line indented that far goes on with it. */
+  let itemWidth = 0;
   for (const line of text.split(/\r\n|\r|\n/)) {
     if (fence !== null) {
       const inside = withinContainers(fence.containers, line);
@@ -122,7 +135,15 @@ function withoutCodeBlocks(text: string): string {
       fence = null;
       afterBlank = true;
     }
-    const { containers, rest } = openedContainers(line);
+    let { containers, rest } = openedContainers(line);
+    const marked = containers.reduce<number>((sum, one) => sum + (one === '>' ? 0 : one), 0);
+    if (marked > 0) {
+      itemWidth = marked;
+    } else if (itemWidth > 0 && rest.length - rest.trimStart().length >= itemWidth) {
+      // A line that goes on with a list item: what is in it is read from where the content of the item begins.
+      containers = [...containers, itemWidth];
+      rest = rest.slice(itemWidth);
+    }
     const opening = CODE_FENCE.exec(rest);
     const run = opening?.[1] ?? '';
     // A line that opens and closes three backticks is a span of code, not a fence: the fence of backticks has none after it.
@@ -131,6 +152,7 @@ function withoutCodeBlocks(text: string): string {
       indented = false;
       // A fence that is only quoted does not end a list item when it is indented under it.
       inList = containers.some((container) => container !== '>') || (inList && /^\s/.test(line));
+      if (!inList) itemWidth = 0;
       continue;
     }
     if (line.trim() === '') {
@@ -147,6 +169,9 @@ function withoutCodeBlocks(text: string): string {
     afterBlank = false;
     if (LIST_ITEM.test(line)) inList = true;
     else if (!/^\s/.test(line)) inList = false;
+    // The item ends at a line of words that is not indented into it, under the marks of its quotation if it is quoted.
+    const body = unquoted(line);
+    if (marked === 0 && body.trim() !== '' && !/^\s/.test(body)) itemWidth = 0;
     out.push(line);
   }
   return out.join('\n');
