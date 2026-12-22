@@ -352,6 +352,53 @@ describe('what a list of the folder holds', () => {
     expect(result).toEqual({ ok: false, reason: 'protected' });
   });
 
+  // c-win 073020 F1: resolving a link that leads to a share makes Windows contact that server and sign in to it, so no link is opened for this.
+  it('reads where a protected place or the profile leads, and opens nothing on a share or on a drive that is not of this PC', async () => {
+    const disk = project();
+    disk.link('C:\\Users\\Ana\\.ssh', '\\\\server\\keys\\ana');
+    disk.link('C:\\Users\\Ana\\AppData\\Local', 'Z:\\ana\\local');
+    disk.link('D:\\Profiles\\Ana', '\\\\server\\profiles\\ana');
+    const own = reader(disk, {
+      drives: fakeDrives({ Z: 'remote' }),
+      protectedRoots: () => [
+        'C:\\Users\\Ana\\.ssh',
+        'C:\\Users\\Ana\\AppData\\Local\\Temp',
+        '\\\\server\\roaming\\ana',
+      ],
+      profile: () => 'D:\\Profiles\\Ana',
+    });
+    expect((await own.list(ROOT, [], 1, signal)).ok).toBe(true);
+    const asked = disk.calls.filter((call) => /server|Z:\\/i.test(call));
+    expect(asked).toEqual([]);
+    expect(disk.calls.filter((call) => call.startsWith('realpath'))).toEqual([`realpath ${ROOT}`]);
+  });
+
+  it.each([
+    ['beside it', 'C:\\Users\\Ana\\code', { ok: true }],
+    ['inside it', ROOT, { ok: false, reason: 'protected' }],
+  ])(
+    'follows the whole of a protected place through a link on the way to it: %s the project',
+    async (_where, target, expected) => {
+      const disk = project();
+      disk.link('C:\\Users\\Ana\\AppData\\Roaming', target);
+      const result = await reader(disk, {
+        protectedRoots: () => ['C:\\Users\\Ana\\AppData\\Roaming\\gh'],
+      }).check(ROOT, signal);
+      expect(result).toEqual(expected);
+    },
+  );
+
+  it('is refused while where a protected place leads cannot be read', async () => {
+    const disk = project();
+    const target = disk.linkTarget.bind(disk);
+    disk.linkTarget = (path) =>
+      path === 'C:\\Users\\Ana\\.ssh' ? Promise.reject(new Error('EPERM')) : target(path);
+    const result = await reader(disk, {
+      protectedRoots: () => ['C:\\Users\\Ana\\.ssh'],
+    }).list(ROOT, [], 1, signal);
+    expect(result).toEqual({ ok: false, reason: 'unreadable' });
+  });
+
   it.each([
     ['kept out of sight', { hidden: true }, 'hidden'],
     ['not on this PC', { placeholder: true }, 'not-here'],

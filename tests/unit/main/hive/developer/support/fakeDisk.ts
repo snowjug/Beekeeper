@@ -156,6 +156,13 @@ export class FakeDisk implements ProjectDisk {
     return Promise.resolve(node === null ? null : this.factsOf(node));
   }
 
+  linkTarget(path: string): Promise<string | null | undefined> {
+    this.trace('readlink', path);
+    const node = this.follow(path, false);
+    if (node === null) return Promise.resolve(undefined);
+    return Promise.resolve(node.kind === 'link' ? node.target : null);
+  }
+
   realpath(path: string): Promise<string> {
     this.trace('realpath', path);
     const resolve = (at: string, depth: number): string => {
