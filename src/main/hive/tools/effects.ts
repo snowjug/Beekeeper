@@ -118,6 +118,8 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'organize-files': fixed('file.move'),
   'rename-files': fixed('file.move'),
   'undo-file-changes': fixed('file.move'),
+  // It looks at a folder and suggests how to sort it: it moves nothing.
+  'suggest-organization': fixed('file.list'),
 
   'copy-that': fixed('clipboard.write'),
   // Moving, sizing and minimizing windows, and putting them back: every one changes what is on the screen, so read-only mode refuses them before they begin.

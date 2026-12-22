@@ -226,8 +226,9 @@ shown you what it would do and you pressed the button for it. It never replaces,
 leaves the PC (a task that does it is told more: see below). Before the first file is moved it writes down what it is about to do, so that "undo" can put the files back: in the audit log of Guardian
 (the number of files and the name of the folder, never the name of a file, and no words at all in a private session) and in the record in the table above
 (paths, sizes and dates). The history, when you keep it, holds what you asked and the first line of the answer ("Sort Downloads by kind of file"), never the
-name of a file. The rules that you may write for Downloads (a folder name, and the extensions or words of the files that go to it) are kept in `settings.json` with the
-other settings, on this PC; when you sort in the bar they are never sent anywhere.
+name of a file. Asking how to sort a folder ("how should I organize my downloads") reads the same names, sizes and dates, keeps nothing, and is told back as counts and the names that the code gives folders
+(those of your rules among them), never a name of a file; the history holds that answer's first card. The rules that you may write for Downloads (a folder name, and the extensions or words of the files
+that go to it) are kept in `settings.json` with the other settings, on this PC; when you sort in the bar they are never sent anywhere.
 
 Renaming files (the same switch, Settings > Tools > Organize files and folders) gives files of one of those four folders other names by steps that you say in the bar ("rename my files in
 downloads: replace "IMG" with "Holiday""), only after it has shown you the steps and the old and new name of the first files and you pressed the button for it. It never replaces, copies or
@@ -239,7 +240,7 @@ the first line of the answer ("Rename files in Downloads"), never the name of a 
 A task (tasks with several steps, when you have switched them on) can sort and rename files too, with the same switch and only after you say yes. **Planning it tells the model that plans the task what the plan comes to, before you are
 asked:** the name of the folder, how many files would go into how many folders or get other names, the names of those folders (the ones of your rules for Downloads among them), the first names of the files (up to four of each folder,
 or the old and the new names of the first twelve), how many files are left where they are and why, and, for renaming, the steps with their words. That goes, as the result of any other step does, to a model on this PC or to the one in
-the cloud that you chose under AI ("Keep questions on this PC" rules the cloud out). The record, the audit log and what you are asked are the same as for the bar.
+the cloud that you chose under AI ("Keep questions on this PC" rules the cloud out). The record, the audit log and what you are asked are the same as for the bar. A task that began in a private session stays private: what it changes is kept in memory only, and once the session is over it can no longer look at or change files.
 
 The clipboard history (Settings > Tools > Remember what I copy, off until you turn it on) keeps the text that you copy, for you to find again and put back with a few
 words in the bar ("show my clipboard history", "copy number 2 again"). It is kept in memory, up to 50 items for a day (five pinned items for a week), and is gone when

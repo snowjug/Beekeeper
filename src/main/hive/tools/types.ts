@@ -18,6 +18,8 @@ export interface ToolContext {
   now: Date;
   /** The task the call belongs to, for the tools that must remember something from one call to the next. */
   taskId?: string;
+  /** Whether the task is private, asked when it matters and not only when the call is planned: it began in a private session, or was told something in one, and stays so when the session ends. */
+  isPrivate?: () => boolean;
 }
 
 /** What a step that was done leaves for the register of what can be undone: one kind of it, and the data that the kind takes to put the thing back. */

@@ -676,6 +676,8 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It puts back the last change of files, which only the user asks for, with a click on a card of the bar: no tool of a model undoes a change.',
   'rename-files':
     'It reads the steps from the words of the user, shows the new names and gives them to the files after a click of the user on a card of the bar. Its tools are plan_rename_files and apply_file_plan, which take the steps as arguments that a schema holds to a closed set, in place of the words of the bar.',
+  'suggest-organization':
+    'It looks at a folder of the user and puts the ways to sort it on buttons of the bar for the user to press: a task compares the ways itself by planning each with plan_organize_files, which changes nothing, and the phrases of the bar are for the user.',
   'clipboard-history':
     'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
   'arrange-windows':
