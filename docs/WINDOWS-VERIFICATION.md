@@ -2545,7 +2545,7 @@ Set-up: Settings > Doctor on and **Tell me when something needs attention** on; 
 
 ### DO-11: What kept happening over time
 
-`npm run verify:windows` makes a ten-minute record of the real figures, writes it to a folder of its own, reads it back and removes the folder. The rest needs hours and Electron:
+`npm run verify:windows` makes a ten-minute record of the real figures, writes it to a folder of its own, reads it back and removes the folder; it also holds a file of the history open in another program and checks that the history stays closed until the file is let go and can be removed. The rest needs hours and Electron:
 
 Set-up: Settings > Doctor on and **Keep a history of how busy this PC is** on.
 
