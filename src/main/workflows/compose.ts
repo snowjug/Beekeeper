@@ -49,6 +49,8 @@ export interface WorkflowsDeps {
     list(): readonly RollbackView[];
     undoTask(taskId: string, options?: { signal?: AbortSignal }): Promise<UndoResult[]>;
   };
+  /** Puts the bar in front, pinned and without listening, when a run has begun (see `WorkflowServiceDeps.reveal`). */
+  reveal?: () => void;
   /** An id for a workflow and for a run: random, of letters, digits, `-` and `_`, 8 to 40 of them. */
   newId: () => string;
   /** The token of an approval: random, and long. */
@@ -118,7 +120,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
     changed: publish,
   });
   const history = new WorkflowHistory({
-    file: new HistoryFile({ files, pause: pauseSync }),
+    file: new HistoryFile({ files, sha256, pause: pauseSync }),
     newId: deps.newId,
     enabled: deps.history,
     isPrivate: deps.isPrivate,
@@ -165,6 +167,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         schemaOf: (tool) => queen.toolbox.get(tool)?.args,
         confirmer,
         changed: publish,
+        reveal: deps.reveal,
         enabled: deps.enabled,
         isPrivate: deps.isPrivate,
         logger: deps.logger,

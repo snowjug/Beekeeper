@@ -221,6 +221,7 @@ function world(
   const history = fakeHistory(mode);
   const undo = fakeUndo();
   const changed = vi.fn();
+  const reveal = vi.fn();
   const service = new WorkflowService({
     store,
     history: history.port,
@@ -231,6 +232,7 @@ function world(
     schemaOf: (tool) => toolbox.get(tool)?.args,
     confirmer,
     changed,
+    reveal,
     enabled: () => mode.enabled,
     isPrivate: () => mode.isPrivate,
     logger,
@@ -246,6 +248,7 @@ function world(
     history,
     undo,
     changed,
+    reveal,
     files,
     mode,
     manager,
@@ -595,6 +598,23 @@ describe('running a workflow', () => {
     w.startResult.next = { ok: false, reason: 'busy', message: 'busy' };
     w.windows.press(0, true);
     await expect(run).resolves.toEqual({ ok: false, reason: 'busy' });
+    // Nothing runs, and the bar is not put in front for nothing.
+    expect(w.reveal).not.toHaveBeenCalled();
+  });
+
+  it('puts the bar in front once a run has begun, so that its card is seen, and says that it began even if the bar cannot be shown (c-win 170855 F1)', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    expect(w.reveal).not.toHaveBeenCalled();
+    w.reveal.mockImplementation(() => {
+      throw new Error('no window');
+    });
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: true, taskId: 'task-1' });
+    expect(w.manager.startWorkflow).toHaveBeenCalledBefore(w.reveal);
+    expect(loggedText(w.logger)).toContain('bar could not be shown');
   });
 
   it('never throws, answers unavailable, and logs by the kind of failure, never by its words', async () => {
@@ -1729,6 +1749,23 @@ describe('changes that cannot be taken back', () => {
       expect(w.store.get(id)).not.toBeNull();
     });
 
+    it('deletes nothing when a stop comes after the yes, before the change is made: the window cannot be taken back any more, and the yes is not acted on (c-adv 214847 F2)', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      w.windows.press(0, true);
+      // The window has answered and is closed; the service has not gone on yet.
+      let present = false;
+      queueMicrotask(() => {
+        present = w.store.get(id) !== null;
+        w.service.stopped();
+      });
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(present).toBe(true);
+      expect(w.store.get(id)).not.toBeNull();
+    });
+
     it('does not ask, and deletes nothing, for a list that is not the one that the page saw', async () => {
       const w = world();
       const id = await w.keep(1);
@@ -1903,6 +1940,25 @@ describe('changes that cannot be taken back', () => {
       w.windows.press(0, true);
       await expect(asked).resolves.toEqual({ ok: true });
       expect(w.store.list()).toHaveLength(0);
+    });
+
+    it('names the records that could not be read, which go too, and the copy that is kept of the file (c-cor 191447 F1)', async () => {
+      const first = world();
+      await first.keep(1);
+      const file = JSON.parse(first.files.text('workflows.json') ?? '') as { records: unknown[] };
+      const w = world();
+      w.files.seed(
+        'workflows.json',
+        JSON.stringify({ ...file, records: [...file.records, { id: 'nope' }] }),
+      );
+
+      const asked = w.service.clear(seen(w), 'settings');
+      await flush();
+      expect(w.windows.opened[0]?.page.detail.replace(/\n/g, ' ')).toContain(
+        '1 record that could not be read: it goes too, and a copy of the file',
+      );
+      w.windows.press(0, false);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
     });
 
     it('deletes nothing on Cancel', async () => {

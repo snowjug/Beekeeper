@@ -114,6 +114,11 @@ export interface WorkflowServiceDeps {
   confirmer: Confirmer;
   /** The page is told again: something that its view holds changed, and nothing else says so (the last run of a workflow is another, and with it what can be put back). */
   changed: () => void;
+  /**
+   * Puts the bar in front, without listening, when a run has begun: the run is asked for on the page of the settings, and its card, with Pause and Cancel, is in the bar, which may be away. The app
+   * gives it (`app.ts`).
+   */
+  reveal?: () => void;
   /** The switch of the settings. */
   enabled: () => boolean;
   /** A private session is on. */
@@ -179,6 +184,8 @@ export class WorkflowService {
   private readonly lastRuns = new Map<string, string>();
   /** The putting back that is under way: a private session that begins ends the rest of it through this (a stop is ended by the register as well), and a second one is not begun beside it. */
   private undoing: AbortController | null = null;
+  /** How many stops there were: a yes that was given before a stop, and was not acted on yet, is not acted on after it. */
+  private stops = 0;
 
   constructor(private readonly deps: WorkflowServiceDeps) {}
 
@@ -274,6 +281,7 @@ export class WorkflowService {
       if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
 
       const generation = this.deps.store.generation;
+      const stops = this.stops;
       const answer = await this.deps.confirmer.ask(confirmation.pages, owner);
       if (answer === 'busy') return { ok: false, reason: 'busy' };
       const same = this.allowed() && this.deps.store.generation === generation;
@@ -284,6 +292,8 @@ export class WorkflowService {
       if (!same || again === null || again.digest !== record.digest) {
         return { ok: false, reason: 'changed' };
       }
+      // A stop that came between the yes and here stops the run that the yes asked for.
+      if (this.stops !== stops) return { ok: false, reason: 'declined' };
       return this.start(id, again, resolved.values, review);
     } catch (error) {
       this.deps.logger.error('A workflow could not be run', failureForLog(error));
@@ -309,8 +319,21 @@ export class WorkflowService {
     const started = this.deps.manager.startWorkflow(approved);
     if (!started.ok) return { ok: false, reason: started.reason };
     this.remember(id, started.view.id);
+    this.reveal();
     this.deps.changed();
     return { ok: true, taskId: started.view.id };
+  }
+
+  /** A bar that cannot be shown is no reason to say that a run that has begun did not. */
+  private reveal(): void {
+    try {
+      this.deps.reveal?.();
+    } catch (error) {
+      this.deps.logger.warn(
+        'The bar could not be shown for a workflow that runs',
+        failureForLog(error),
+      );
+    }
   }
 
   /** The run that has begun is the last of its workflow: what Guardian records of its task is what a click on Undo puts back. The oldest of more than `MAX_LAST_RUNS` is forgotten. */
@@ -351,6 +374,7 @@ export class WorkflowService {
       if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
 
       const generation = this.deps.store.generation;
+      const stops = this.stops;
       const answer = await this.deps.confirmer.ask(confirmation.pages, 'assistant');
       if (answer === 'busy') return { ok: false, reason: 'busy' };
       const same =
@@ -359,6 +383,7 @@ export class WorkflowService {
         this.deps.manager.recordOf(taskId) !== null;
       if (answer === 'no') return { ok: false, reason: same ? 'declined' : 'changed' };
       if (!same) return { ok: false, reason: 'changed' };
+      if (this.stops !== stops) return { ok: false, reason: 'declined' };
 
       const outcome = await this.deps.store.save(collected.workflow);
       switch (outcome.outcome) {
@@ -405,7 +430,11 @@ export class WorkflowService {
       (view) =>
         view.workflows.length === 0
           ? 'not-needed'
-          : destructiveConfirmation({ kind: 'clear', count: view.workflows.length }),
+          : destructiveConfirmation({
+              kind: 'clear',
+              count: view.workflows.length,
+              dropped: view.dropped,
+            }),
       async () => answerOf((await this.deps.store.clear(revision)).outcome),
     );
   }
@@ -490,6 +519,7 @@ export class WorkflowService {
       if (count === 0) return undoRefused('not-needed');
 
       const generation = this.deps.store.generation;
+      const stops = this.stops;
       const answer = await this.deps.confirmer.ask(
         [destructiveConfirmation({ kind: 'undoRun', name: record.workflow.name, count })],
         owner,
@@ -498,6 +528,8 @@ export class WorkflowService {
       const same = !this.deps.isPrivate() && this.deps.store.generation === generation;
       if (answer === 'no') return undoRefused(same ? 'declined' : 'changed');
       if (!same) return undoRefused('changed');
+      // A stop that came between the yes and here is a no: nothing is put back.
+      if (this.stops !== stops) return undoRefused('declined');
       if (this.deps.manager.current() !== null) return undoRefused('busy');
 
       // A stop ends the whole series in the register, which begins no change after the one that was stopped. A private session that begins does not stop the register: the signal does, and the change that
@@ -548,11 +580,14 @@ export class WorkflowService {
       if (typeof page === 'string') return refused(page);
 
       const generation = this.deps.store.generation;
+      const stops = this.stops;
       const answer = await this.deps.confirmer.ask([page], owner);
       if (answer === 'busy') return refused('busy');
       const same = !this.deps.isPrivate() && this.deps.store.generation === generation;
       if (answer === 'no') return refused(same ? 'declined' : 'changed');
       if (!same) return refused('changed');
+      // A stop that came between the yes and here is a no: nothing is changed.
+      if (this.stops !== stops) return refused('declined');
       return await make();
     } catch (error) {
       this.deps.logger.error('A change of the workflows could not be made', failureForLog(error));
@@ -581,6 +616,7 @@ export class WorkflowService {
       if (typeof page === 'string') return refused(page);
 
       const generation = this.deps.store.generation;
+      const stops = this.stops;
       const answer = await this.deps.confirmer.ask([page], owner);
       if (answer === 'busy') return refused('busy');
       const same =
@@ -589,6 +625,7 @@ export class WorkflowService {
         stampOf(this.deps.history.view()) === stamp;
       if (answer === 'no') return refused(same ? 'declined' : 'changed');
       if (!same) return refused('changed');
+      if (this.stops !== stops) return refused('declined');
       return await make();
     } catch (error) {
       this.deps.logger.error(
@@ -623,6 +660,7 @@ export class WorkflowService {
    * The run that is under way is stopped by the stop itself. How many windows were closed (none or one), for the report of the stop.
    */
   stopped(): number {
+    this.stops += 1;
     this.undoing?.abort();
     const closed = this.deps.confirmer.abort();
     this.deps.approvals.withdraw();

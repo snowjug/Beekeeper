@@ -96,6 +96,13 @@ describe('app.ts puts the workflows in', () => {
     expect(deps?.newToken).toBe("() => randomBytes(32).toString('base64url')");
   });
 
+  it('puts the bar in front, pinned and without listening, when a run has begun, so that its card and its Cancel are seen (c-win 170855 F1)', () => {
+    const [deps] = givenTo('createWorkflows');
+    expect(deps?.reveal?.replace(/\s+/g, ' ')).toBe(
+      "() => { if (!assistant.isVisible()) assistant.show({ listen: false, source: 'api' }); assistant.setPinned(true); }",
+    );
+  });
+
   it('gives the Queen what she needs of them in the one call that makes her', () => {
     const queens = givenTo('createQueen');
     expect(queens).toHaveLength(1);

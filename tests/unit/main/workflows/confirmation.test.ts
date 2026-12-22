@@ -163,7 +163,8 @@ describe('the window that asks before a workflow runs', () => {
       expect(line).not.toMatch(/\p{Cs}/u);
     }
     const data = written(pages);
-    expect(data.join(' ')).toContain(long);
+    // A line that goes on begins with what comes next, the blank before a word included, so that the lines put together are the text.
+    expect(data.join('')).toContain(long);
     expect(data.join('')).toContain(astral);
     expect(data.join('')).toContain(unbroken);
     expect(data.join('')).toContain('n'.repeat(80));
@@ -201,7 +202,7 @@ describe('the window that asks before a workflow runs', () => {
       runConfirmation(review([step(1, { said: 'Save a note', detail: note })])),
     );
     expect(pages.length).toBeGreaterThan(1);
-    expect(written(pages).slice(2).join(' ')).toBe(note);
+    expect(written(pages).slice(2).join('')).toBe(note);
   });
 
   it('is not confirmed when it would take more windows than the limit, and is when it takes exactly as many', () => {
@@ -364,16 +365,27 @@ describe('the windows that ask before a change that cannot be taken back', () =>
       ],
     ],
     [
-      { kind: 'clear', count: 1 } as const,
+      { kind: 'clear', count: 1, dropped: 0 } as const,
       'Delete all your workflows?',
       'Delete all',
       ['1 workflow will be deleted from this PC, and this cannot be', 'undone.'],
     ],
     [
-      { kind: 'clear', count: 7 } as const,
+      { kind: 'clear', count: 7, dropped: 0 } as const,
       'Delete all your workflows?',
       'Delete all',
       ['7 workflows will be deleted from this PC, and this cannot be', 'undone.'],
+    ],
+    [
+      { kind: 'clear', count: 2, dropped: 1 } as const,
+      'Delete all your workflows?',
+      'Delete all',
+      [
+        '2 workflows will be deleted from this PC, and this cannot be',
+        'undone.',
+        'The file also holds 1 record that could not be read: it goes',
+        'too, and a copy of the file as it is now is kept next to it.',
+      ],
     ],
     [
       { kind: 'repair', dropped: 1 } as const,
@@ -500,6 +512,14 @@ describe('the window shows the text that the step is given', () => {
     ['a blank at the start of a line', 'one\ntwo', 'one\n  two'],
     ['a blank at the end of a line', 'one \ntwo', 'one\ntwo'],
     ['a tab at the start of a line', '\tcode', 'code'],
+    // c-adv 044752 F6 [P1]: where a line is broken, a blank, a line break and nothing at all were one window.
+    ['a blank where the line is broken', `${'x'.repeat(62)} next`, `${'x'.repeat(62)}next`],
+    [
+      'a line break or a blank where the line is broken',
+      `${'x'.repeat(62)}\nnext`,
+      `${'x'.repeat(62)} next`,
+    ],
+    ['how many blanks fill a line', `a${' '.repeat(100)}b`, `a${' '.repeat(101)}b`],
   ])('is two windows for two texts that differ in %s', (_what, first, second) => {
     expect(noteWindow(first)).not.toBe(noteWindow(second));
     expect(noteWindow(first, { said: first })).not.toBe(noteWindow(second, { said: second }));

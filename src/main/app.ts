@@ -481,6 +481,11 @@ export function bootstrap(mainDir: string): AppContext {
     transfer: createElectronTransferPorts(() => windows.get('settings')),
     // The register of what can be put back is made further down, after the Queen that the workflows wait for: it is asked for when it is used.
     undo: () => rollback,
+    // A run is asked for on the page of the settings, and its card, with Pause and Cancel, is in the bar: the bar is put in front as it is for a question of Guardian, and it does not listen.
+    reveal: () => {
+      if (!assistant.isVisible()) assistant.show({ listen: false, source: 'api' });
+      assistant.setPinned(true);
+    },
     newId: randomUUID,
     newToken: () => randomBytes(32).toString('base64url'),
     now: Date.now,
