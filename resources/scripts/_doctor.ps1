@@ -567,21 +567,26 @@ function Get-EventGroups {
 # the newest `$Max` of them at most. (One query for the whole row gives the newest `$Max` of ALL its ids: a week of one noisy id fills it, and an older bad block or a predicted failure
 # of a quiet id never comes: that provider is told as read all the same.) The records of all the ids come back together, as a list that is not unrolled. An id that wrote none gives none, and
 # that is no failure (Windows says it as an error that is known by its id, never by its text). The time of the whole script (`$script:EventsDeadline`, set by doctor-events.ps1) is looked at
-# before each id: when it is spent nothing more is asked, and the whole provider is one that was not read (a half of a provider is not what it says that it is), told as a time out by the
-# caller. The one place that asks the log of Windows: the tests of this helper put their own records in its place.
+# before each id: when it is spent nothing more is asked. What was read of the ids that were reached STANDS (a confirmed bad block is not lost because a later id could not be asked): the reader
+# keeps it and says why it did not read the rest in `$script:EventsStopped` (a time out, or the exception of the first query that failed: a query that fails costs only its own id), which is
+# $null when every id was read. The caller tells the provider as one that was not read in full, with the word for that reason, so that what was counted is a lower bound. The one place that asks
+# the log of Windows: the tests of this helper put their own records in its place.
+$script:EventsStopped = $null
 function Read-WatchedEvents {
   param($Watch, [DateTime]$Since, [int]$Max)
+  $script:EventsStopped = $null
   $all = [System.Collections.Generic.List[object]]::new()
   foreach ($id in $Watch.Ids) {
     if ($null -ne $script:EventsDeadline -and [DateTime]::UtcNow -gt $script:EventsDeadline) {
-      throw [System.TimeoutException]::new('The time for the system log is spent.')
+      $script:EventsStopped = [System.TimeoutException]::new('The time for the system log is spent.')
+      break
     }
     $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int]$id; Level = [int[]]@(1, 2, 3); StartTime = $Since }
     try {
       foreach ($record in @(Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop)) { $all.Add($record) }
     } catch {
       if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { continue }
-      throw
+      if ($null -eq $script:EventsStopped) { $script:EventsStopped = $_.Exception }
     }
   }
   return , $all

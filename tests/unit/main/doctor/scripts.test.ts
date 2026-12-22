@@ -1129,7 +1129,9 @@ function Get-WinEvent {
       );
     }, 120_000);
 
-    it('does not tell of a half of a provider: when the time is spent between two ids, the provider and every one after it are unread (told as a time out), and what was read before stands', () => {
+    // c-cor F1 (P1): the time ran out between two ids, and the reader threw away the records of the ids that it had read (a confirmed bad block, disk 7, was lost because id 11 could not be asked): what
+    // was read stands, and the provider is told as one that was not read in full, so that what it counted is a lower bound ("at least") and the ids that were not reached are not taken for nothing.
+    it('keeps what was read of the ids that were reached when the time is spent between two ids: the provider is told as unread with a time out, and the failing drive is told as at least what was counted', () => {
       const copy = withRows(`${RECORDS}
 function Test-WindowsHere { return $true }
 function Get-WinEvent {
@@ -1144,13 +1146,43 @@ function Get-WinEvent {
       const reading = readingOf(eventsRun(copy));
       expect(reading.status).toBe('ok');
       if (reading.status !== 'ok') return;
-      // The record of disk 7 that was read is not told: its provider is one that was not read.
+      // The record of disk 7 that was read is told, and the provider that it comes from is one that was not read in full, as is every provider after it.
       expect(reading.data.groups.map((group) => [group.provider, group.id])).toEqual([
         ['Microsoft-Windows-Kernel-Power', 41],
+        ['disk', 7],
       ]);
       const names = WATCHED_PROVIDERS.map((watched) => watched.provider);
       expect(reading.data.unread).toEqual(names.slice(names.indexOf('disk')));
       expect(reading.data.gaps).toEqual([{ part: 'system-log', code: 'timeout' }]);
+      const failing = analyzeEvents({ events: reading.data, book: new EvidenceBook() }).find(
+        (output) => output.finding.rule === 'ev-disk-failing',
+      )?.finding;
+      expect(failing?.severity).toBe('problem');
+      expect(failing?.summary).toMatch(/Windows wrote at least 1 report/);
+    }, 120_000);
+
+    // c-cor F1 (P1): one id whose query fails is the only id that is lost; the others are asked.
+    it('goes on with the ids that are left when the query of one id fails, keeps what they gave, and tells the provider as unread with the reason of the first failure', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Get-WinEvent {
+  [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 11) { throw [System.UnauthorizedAccessException]::new('SECRET-WORDS C:\\Users\\ana') }
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 7) { return @((Rec 7 2 5 $null)) }
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 52) { return @((Rec 52 2 3 $null)) }
+  throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('none'), 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+}`);
+      const ran = eventsRun(copy);
+      expect(ran.stdout).not.toContain('SECRET');
+      const reading = readingOf(ran);
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      expect(reading.data.groups.map((group) => [group.provider, group.id])).toEqual([
+        ['disk', 7],
+        ['disk', 52],
+      ]);
+      expect(reading.data.unread).toEqual(['disk']);
+      expect(reading.data.gaps).toEqual([{ part: 'system-log', code: 'denied' }]);
     }, 120_000);
 
     // c-adv F6 (P2): the groups over the cap of 32 were dropped and told as nothing, so 40 blue screens of 40 different codes were told as 32, as if that were all of them.

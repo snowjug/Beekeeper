@@ -224,9 +224,13 @@ const CASES = [
   '$none = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153) } $d1 50',
   '$out.readNone = @($none).Count',
   '$script:mode = "denied"',
-  'try { [void](Read-WatchedEvents @{ Provider = "disk"; Ids = @(7) } $d1 50); $out.readDenied = "no error" } catch { $out.readDenied = Get-GapCode $_.Exception }',
+  // A query that fails does not take the records of the ids that were read with it (a confirmed bad block is told, whatever happened to the ids after it): the reader keeps them, goes on with
+  // the ids that are left, and says why it did not read all of them (`$script:EventsStopped`, the first failure), for the caller to tell the provider as one that was not read in full.
+  '$deniedList = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7) } $d1 50',
+  '$out.readDenied = Get-GapCode $script:EventsStopped',
+  '$out.readDeniedCount = @($deniedList).Count',
   // The log is asked once for each id of a provider, in the order of its row (a noisy id fills its own share of records and no other id's), and the records come back together. The time of the whole
-  // script is looked at between two ids: when it is spent nothing more is asked and the provider is not read (a half of a provider is not what it says that it is).
+  // script is looked at between two ids: when it is spent nothing more is asked, and what was read before stands.
   'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:idsAsked += ,([string]$FilterHashtable.Id + "/" + [string]$MaxEvents); if ($FilterHashtable.Id -eq 7) { return @((New-FakeRecord 7 2 $d1 $null)) }; if ($FilterHashtable.Id -eq 153) { return @((New-FakeRecord 153 3 $d2 $null), (New-FakeRecord 153 3 $d3 $null)) }; throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new("none"), "NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand", [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null) }',
   '$script:idsAsked = @()',
   '$perId = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153, 11) } $d1 50',
@@ -235,9 +239,27 @@ const CASES = [
   '$out.perIdType = $perId.GetType().Name',
   '$script:idsAsked = @()',
   '$script:EventsDeadline = [DateTime]::UtcNow.AddMilliseconds(-1)',
-  'try { [void](Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153) } $d1 50); $out.spent = "no error" } catch { $out.spent = Get-GapCode $_.Exception }',
+  '$spentList = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153) } $d1 50',
+  '$out.spent = Get-GapCode $script:EventsStopped',
   '$out.spentAsked = @($script:idsAsked).Count',
+  '$out.spentCount = @($spentList).Count',
   '$script:EventsDeadline = $null',
+  // The time runs out between two ids (the first id's query spends it): the record that it gave stands, the id after it is not asked, and the reason is a time out.
+  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:idsAsked += ,([string]$FilterHashtable.Id + "/" + [string]$MaxEvents); if ($FilterHashtable.Id -eq 7) { $script:EventsDeadline = [DateTime]::UtcNow.AddMilliseconds(-1); return @((New-FakeRecord 7 2 $d1 $null)) }; throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new("none"), "NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand", [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null) }',
+  '$script:idsAsked = @()',
+  '$midList = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153, 11) } $d1 50',
+  '$out.midSpent = Get-GapCode $script:EventsStopped',
+  '$out.midSpentAsked = @($script:idsAsked)',
+  '$out.midSpentCount = @($midList).Count',
+  '$script:EventsDeadline = $null',
+  // An id whose query fails is the only id that is lost: the ids after it are asked, and what they give is kept; the reason is the FIRST failure (a later one of another kind does not replace it).
+  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) $script:idsAsked += ,([string]$FilterHashtable.Id + "/" + [string]$MaxEvents); if ($FilterHashtable.Id -eq 153) { throw [System.UnauthorizedAccessException]::new("x") }; if ($FilterHashtable.Id -eq 52) { throw [System.TimeoutException]::new("x") }; if ($FilterHashtable.Id -eq 7) { return @((New-FakeRecord 7 2 $d1 $null)) }; return @((New-FakeRecord 11 2 $d2 $null)) }',
+  '$script:idsAsked = @()',
+  '$partialList = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 153, 11, 52) } $d1 50',
+  '$out.partialStopped = Get-GapCode $script:EventsStopped',
+  '$out.partialAsked = @($script:idsAsked)',
+  '$out.partialIds = @($partialList | ForEach-Object { [int]$_.Id })',
+  '$script:EventsStopped = $null',
   // What starts with Windows (DO-08): the program that a command starts is the file name when that is certain and none otherwise; whether an entry is on comes from the first byte of its approval;
   // and the files of a Startup folder are the files, by name, without desktop.ini. The commands are written here, so that the cases do not depend on the machine that they run on.
   '$progs = [ordered]@{}',
@@ -654,13 +676,23 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       // A provider that wrote none of them gives none (Windows says it as an error that is known by its id), and any other failure is not hidden: the caller tells it by one word.
       expect(out['readNone']).toBe(0);
       expect(out['readDenied']).toBe('denied');
+      expect(out['readDeniedCount']).toBe(0);
       // One query for each id, in the order of the row, each for the limit that was given; the records of all of them come back together, as a list that is not unrolled.
       expect(out['perIdAsked']).toEqual(['7/50', '153/50', '11/50']);
       expect(out['perIdCount']).toBe(3);
       expect(out['perIdType']).toMatch(/^List/);
-      // The time of the whole script is spent: nothing is asked, and the provider is one that was not read (told as a time out).
+      // The time of the whole script is spent: nothing is asked, and the reason is a time out.
       expect(out['spent']).toBe('timeout');
       expect(out['spentAsked']).toBe(0);
+      expect(out['spentCount']).toBe(0);
+      // c-cor F1 (P1): the time runs out after the first id: the record that it gave stands, the ids after it are not asked, and the reason is a time out.
+      expect(out['midSpent']).toBe('timeout');
+      expect(out['midSpentAsked']).toEqual(['7/50']);
+      expect(out['midSpentCount']).toBe(1);
+      // An id whose query fails is the only id that is lost: the others are asked and give what they have, and the reason is the first failure.
+      expect(out['partialStopped']).toBe('denied');
+      expect(out['partialAsked']).toEqual(['7/50', '153/50', '11/50', '52/50']);
+      expect(out['partialIds']).toEqual([7, 11]);
     },
   },
   {
