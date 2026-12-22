@@ -68,3 +68,35 @@ describe('the README, which says that everything above The Hive ships in the dow
       expect(['\u{1f9ea}', '\u{1f7e1}', '\u2705', '\u{1f51c}']).toContain(statusOf(id));
   });
 });
+
+// c-docs 060822 F1 [P0]: the README and the roadmap promised that no secret could be in a log, and a password made of plain words, with nothing that names it, is kept as it is typed.
+describe('what the notices say that a log can hold', () => {
+  const PRIVACY = read('PRIVACY.md');
+
+  /** The one line of a document that begins with `start`. */
+  const line = (document: string, start: string): string => {
+    const found = document.split('\n').filter((one) => one.startsWith(start));
+    if (found.length !== 1) throw new Error(`${found.length} lines begin with ${start}`);
+    return found[0] as string;
+  };
+
+  it.each([
+    ['the README, of the audit trail', line(README, '- **An audit trail and a kill switch.**')],
+    ['the README, of the logs', line(README, '- **Logs** - ')],
+    ['the roadmap, in GU-07', line(ROADMAP, '| GU-07 ')],
+    ['the privacy notice, of the logs', line(PRIVACY, '| Logs (')],
+    ['the privacy notice, of the audit log', line(PRIVACY, '| Guardian audit log (')],
+  ])('says in %s that a password of plain words with no word that names it is kept', (_, text) => {
+    expect(text).toMatch(
+      /plain words with no word that names it\b[^.;]*?\bis (plain too, and is )?kept/,
+    );
+  });
+
+  it('promises nowhere a log that holds no secret', () => {
+    for (const document of [README, PRIVACY, ROADMAP]) {
+      expect(document).not.toMatch(
+        /no secret can be|keys are never in it|nobody thought of is never in it/i,
+      );
+    }
+  });
+});

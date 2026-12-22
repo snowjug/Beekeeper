@@ -517,6 +517,13 @@ export function bootstrap(mainDir: string): AppContext {
     changed: (view) => windows.send('settings', 'workflows:changed', view),
     confirm: createElectronConfirm((owner) => windows.get(owner)),
     transfer: createElectronTransferPorts(() => windows.get('settings')),
+    // The register of what can be put back is made further down, after the Queen that the workflows wait for: it is asked for when it is used.
+    undo: () => rollback,
+    // A run is asked for on the page of the settings, and its card, with Pause and Cancel, is in the bar: the bar is put in front as it is for a question of Guardian, and it does not listen.
+    reveal: () => {
+      if (!assistant.isVisible()) assistant.show({ listen: false, source: 'api' });
+      assistant.setPinned(true);
+    },
     newId: randomUUID,
     newToken: () => randomBytes(32).toString('base64url'),
     now: Date.now,
@@ -641,8 +648,12 @@ export function bootstrap(mainDir: string): AppContext {
         },
       active: () => queen?.port.active() ?? false,
     },
-    // A question that waits for a click, a restart that counts down, an action that runs and the window in which a workflow is confirmed are what a stop ends: "forget that" is their stop too.
-    stoppable: () => confirmations.activeCount() > 0 || workflows.confirming(),
+    // A question that waits for a click, a restart that counts down, an action that runs, the window in which a workflow is confirmed and a change that is being put back (what a run changed, or from Settings >
+    // Guardian) are what a stop ends: "forget that" is their stop too.
+    stoppable: () =>
+      confirmations.activeCount() > 0 ||
+      workflows.stoppable() ||
+      rollback.list().some((one) => one.state === 'undoing'),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,
@@ -923,7 +934,11 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
     logger,
   });
-  rollback.onChange((list) => windows.send('settings', 'guardian:rollbacksChanged', list));
+  rollback.onChange((list) => {
+    windows.send('settings', 'guardian:rollbacksChanged', list);
+    // How many changes of the last run of a workflow can be put back is on the page of the workflows.
+    workflows.undoChanged();
+  });
   privateSession.onChange((on) => {
     if (!on) rollback.forgetPrivate();
   });

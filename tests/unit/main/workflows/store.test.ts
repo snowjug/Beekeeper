@@ -1388,6 +1388,19 @@ describe('WorkflowStore: starting fresh, bound to the damaged file that was seen
     expect(file.fingerprints).toEqual([OTHER_FINGERPRINT]);
   });
 
+  it('puts nothing aside when a private session began and ended since it was asked, as the other changes do not go on (c-adv 214847 F3)', async () => {
+    const { store, file, mode } = setup();
+    file.load_ = damagedLoad();
+    const revision = store.view().revision;
+    const pending = store.startFresh(revision);
+    mode.isPrivate = true;
+    store.modeChanged();
+    mode.isPrivate = false;
+    store.modeChanged();
+    expect(await pending).toEqual({ outcome: 'failed' });
+    expect(file.freshened).toBe(0);
+  });
+
   it('answers changed, and puts nothing aside, when the file says that it is not the damaged file that was seen: nobody is told, and the file is read again at the next look', async () => {
     const { store, file, changes } = setup();
     file.load_ = damagedLoad();

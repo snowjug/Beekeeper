@@ -24,6 +24,12 @@ const LIMIT = WORKFLOW_HISTORY_LIMITS.runs;
 
 type Fate = 'none' | 'io' | 'unknown-outcome';
 
+/** A look at a damaged file, with the fingerprint that it is known by. */
+const damagedLoad = (
+  reason: 'parse' | 'schema',
+  fingerprint = 'the-damaged-file',
+): HistoryLoad => ({ state: 'damaged', reason, fingerprint });
+
 /** The file of the history as a list in memory, which a test can make fail, make slow, or leave in doubt. */
 class FakeFile implements HistoryFileApi {
   /** What the file holds on disk. */
@@ -86,8 +92,11 @@ class FakeFile implements HistoryFileApi {
     }
   }
 
-  startFresh(): void {
+  startFresh(fingerprint: string): void {
     if (this.failStartFresh) throw new WorkflowWriteError('io', 'cannot move');
+    if (this.load_?.state === 'damaged' && this.load_.fingerprint !== fingerprint) {
+      throw new WorkflowWriteError('refused', 'not the file that was damaged');
+    }
     this.freshened += 1;
     this.stored = null;
     this.load_ = null;
@@ -126,7 +135,7 @@ function setup(options: { changed?: () => void; newId?: () => string } = {}): Wo
 
 const UNREADABLE: Array<[string, HistoryLoad]> = [
   ['locked', { state: 'locked' }],
-  ['damaged', { state: 'damaged', reason: 'parse' }],
+  ['damaged', damagedLoad('parse')],
   ['unavailable', { state: 'unavailable' }],
 ];
 
@@ -285,7 +294,7 @@ describe('WorkflowHistory: what it holds', () => {
       ['damaged', 1],
     ] as const) {
       const { history, file } = setup();
-      file.load_ = state === 'damaged' ? { state, reason: 'parse' } : { state };
+      file.load_ = state === 'damaged' ? damagedLoad('parse') : { state };
       expect(history.view().state).toBe(state);
       file.load_ = null;
       file.stored = [runOf(1)];
@@ -1266,13 +1275,27 @@ describe('WorkflowHistory: clearing it', () => {
 describe('WorkflowHistory: starting fresh', () => {
   it('puts a damaged file aside, begins again, tells the page, and records after that', async () => {
     const world = setup();
-    world.file.load_ = { state: 'damaged', reason: 'parse' };
+    world.file.load_ = damagedLoad('parse');
     expect(world.history.view().state).toBe('damaged');
     expect(await world.history.startFresh()).toEqual({ outcome: 'started' });
     expect(world.file.freshened).toBe(1);
     expect(world.history.view()).toMatchObject({ state: 'ready', runs: [] });
     expect(world.changes).toEqual([[]]);
     expect(await record(world, 1)).toBe('recorded');
+  });
+
+  it('puts aside only the file that was seen: a change that says so tells the page, which looks again (c-sec 051311 F1)', async () => {
+    const world = setup();
+    world.file.load_ = damagedLoad('parse', 'seen');
+    expect(world.history.view().state).toBe('damaged');
+    // Another file was put in its place since: the one that is there now is not the one that was seen.
+    world.file.load_ = damagedLoad('parse', 'another');
+    expect(await world.history.startFresh()).toEqual({ outcome: 'changed' });
+    expect(world.file.freshened).toBe(0);
+    expect(world.changes).toHaveLength(1);
+    // What is there now is read, and is what a second look would put aside.
+    expect(await world.history.startFresh()).toEqual({ outcome: 'started' });
+    expect(world.file.freshened).toBe(1);
   });
 
   it('is not needed for a file that is not damaged, and does nothing to a file that is locked or not readable', async () => {
@@ -1294,7 +1317,7 @@ describe('WorkflowHistory: starting fresh', () => {
 
   it('does nothing in a private session', async () => {
     const world = setup();
-    world.file.load_ = { state: 'damaged', reason: 'parse' };
+    world.file.load_ = damagedLoad('parse');
     setPrivate(world, true);
     expect(await world.history.startFresh()).toEqual({ outcome: 'private' });
     expect(world.file.freshened).toBe(0);
@@ -1303,7 +1326,7 @@ describe('WorkflowHistory: starting fresh', () => {
 
   it('says that it failed, and the file is as damaged as it was, when it cannot be put aside', async () => {
     const world = setup();
-    world.file.load_ = { state: 'damaged', reason: 'schema' };
+    world.file.load_ = damagedLoad('schema');
     world.file.failStartFresh = true;
     expect(await world.history.startFresh()).toEqual({ outcome: 'failed' });
     expect(world.history.view().state).toBe('damaged');
@@ -1312,7 +1335,7 @@ describe('WorkflowHistory: starting fresh', () => {
 
   it('does not void a run that is under way: a ticket made before it is good for the fresh file', async () => {
     const world = setup();
-    world.file.load_ = { state: 'damaged', reason: 'parse' };
+    world.file.load_ = damagedLoad('parse');
     const ticket = ticketOf(world);
     await world.history.startFresh();
     expect(await world.history.finish(ticket, inputOf(1))).toEqual({ outcome: 'recorded' });

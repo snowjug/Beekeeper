@@ -10,9 +10,11 @@ import type { Param } from './workflow';
 import type { HistoryState, RunEnding } from './workflowHistory';
 import type { WorkflowStoreView, WorkflowSummary } from './workflowStore';
 
-/** A workflow as the page lists it: its summary and what each parameter asks for (the page builds the inputs of a run from them). */
+/** A workflow as the page lists it: its summary and what each parameter asks for (the page builds the inputs of a run from them), and how many changes of its last run in this session can be put back. */
 export interface WorkflowItem extends WorkflowSummary {
   readonly params: readonly Param[];
+  /** How many changes that the last run of this workflow made in this session can still be put back (0: it was not run, it changed nothing that can be put back, or all of it was put back or forgotten). */
+  readonly undoable: number;
 }
 
 /** How many runs of the history the page is told of: the newest ones (the history keeps 200, and `HistoryPage.total` says how many). */
@@ -152,3 +154,31 @@ export type WorkflowChangeRefusal = (typeof WORKFLOW_CHANGE_REFUSALS)[number];
 
 export type WorkflowChangeAnswer =
   { readonly ok: true } | { readonly ok: false; readonly reason: WorkflowChangeRefusal };
+
+/**
+ * Why what the last run of a workflow changed was not put back: a private session is on (`private`), a window of the workflows is open or a task is under way (`busy`), the workflow is not there or has not been run in this
+ * session (`missing`), nothing of its last run can be put back (`not-needed`: it changed nothing that can be, all of it was put back, or the changes are too old or were forgotten), the user did not confirm
+ * it (`declined`: a stop gives this too), what was confirmed is not what is there any more (`changed`: the workflow was changed or deleted, or a private session or the switch came while the window was open), Guardian is in read-only mode and changes
+ * nothing (`read-only`), and anything that failed in another way (`unavailable`).
+ */
+export const WORKFLOW_UNDO_REFUSALS = [
+  'private',
+  'busy',
+  'missing',
+  'not-needed',
+  'declined',
+  'changed',
+  'read-only',
+  'unavailable',
+] as const;
+export type WorkflowUndoRefusal = (typeof WORKFLOW_UNDO_REFUSALS)[number];
+
+/** What putting back the changes of the last run of a workflow came to: how many were put back, and how many were left as they are (changed again since, too old, or not possible, or, when `stopped`, because it was stopped). */
+export type WorkflowUndoAnswer =
+  | {
+      readonly ok: true;
+      readonly undone: number;
+      readonly left: number;
+      readonly stopped?: true;
+    }
+  | { readonly ok: false; readonly reason: WorkflowUndoRefusal };

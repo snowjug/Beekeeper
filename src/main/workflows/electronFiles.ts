@@ -70,7 +70,7 @@ export function createElectronTransferPorts(
     return window !== undefined && !window.isDestroyed() ? window : undefined;
   };
   return {
-    // Electron cannot close a window of this kind from outside: when the signal ended meanwhile, what the user chose is not used.
+    // Electron cannot close a window of this kind from outside: when the signal ended meanwhile, what the user chose is not used. A window that fails is no Cancel: the failure is thrown, and the transfer says it.
     async chooseToSave(proposed, signal) {
       if (signal.aborted) return null;
       const options = {
@@ -79,16 +79,12 @@ export function createElectronTransferPorts(
         filters: FILTERS,
         properties: ['showOverwriteConfirmation' as const],
       };
-      try {
-        const owner = parent();
-        const result =
-          owner === undefined
-            ? await dialog.showSaveDialog(options)
-            : await dialog.showSaveDialog(owner, options);
-        return result.canceled || signal.aborted ? null : (result.filePath ?? null);
-      } catch {
-        return null;
-      }
+      const owner = parent();
+      const result =
+        owner === undefined
+          ? await dialog.showSaveDialog(options)
+          : await dialog.showSaveDialog(owner, options);
+      return result.canceled || signal.aborted ? null : (result.filePath ?? null);
     },
     async chooseToOpen(signal) {
       if (signal.aborted) return null;
@@ -97,16 +93,12 @@ export function createElectronTransferPorts(
         filters: FILTERS,
         properties: ['openFile' as const],
       };
-      try {
-        const owner = parent();
-        const result =
-          owner === undefined
-            ? await dialog.showOpenDialog(options)
-            : await dialog.showOpenDialog(owner, options);
-        return result.canceled || signal.aborted ? null : (result.filePaths[0] ?? null);
-      } catch {
-        return null;
-      }
+      const owner = parent();
+      const result =
+        owner === undefined
+          ? await dialog.showOpenDialog(options)
+          : await dialog.showOpenDialog(owner, options);
+      return result.canceled || signal.aborted ? null : (result.filePaths[0] ?? null);
     },
     async read(path, maxBytes) {
       try {

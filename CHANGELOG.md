@@ -328,13 +328,14 @@ All notable changes to Beekeeper are documented here. The format follows
   page has a **Run** button for each workflow (with fields for what its parameters ask), and pressing it opens a window of Windows that shows every step as
   its tool says it, in as many pages as it takes and without cutting any of it (a workflow that would take more than twelve pages is not run), with
   **Cancel** as the button that Enter, Esc and the close box press: only the button that does the thing, in the last page, starts it. What the workflow
-  wrote (its name, a note, an address) is shown on lines that begin with `| `, so that it cannot be mistaken for what Beekeeper says. One such window is
+  wrote (its name, a note, an address) is shown on lines that begin with `| ` (`|+` where a line goes on), so that it cannot be mistaken for what Beekeeper says. One such window is
   open at a time for the whole app; Esc, `stop`, a private session or turning the workflows off closes it, and a workflow that was changed or deleted
   meanwhile is not run: what was shown is compared with what is there in the same instant in which the run begins. Every step then goes through Guardian
   as any other step does, under the ceiling of the workflow, and the audit log says only the id of the workflow and "Workflow step 3: set_volume". A
   history of the runs (which workflow, when, how long, how each step went, and no word of what a step said) is kept only if you turn it on, and none of it
   is kept or run in a private session. Nothing runs by itself. The window itself, its size and its default button are for Windows to show: see LE-03 in
-  `docs/WINDOWS-VERIFICATION.md`.
+  `docs/WINDOWS-VERIFICATION.md`. A run that is started from the page brings the bar up with its card, **Pause** and **Cancel**, without listening, also
+  when the bar was away.
 - **Settings > Workflows lists what the runs came to, and the step that does not work (LE-14, LE-16).** With **Keep a history of the runs** on, a block **History of the runs** lists the newest 50 runs, each with the
   name that its workflow has now ("A workflow that is not in the list" when it was deleted), how it ended ("Done", "Stopped by you", "A step was refused"), how many of its steps went well, how long it took and when,
   and how many runs are kept in all; and a list, **Steps that did not work**, says for each workflow in which step (counted from 1) and in how many of its runs a step was refused, denied or failed. The page is told
@@ -689,6 +690,15 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   workflow can be, and a workflow that has a step that a workflow may not have, are refused in words of their own. A workflow
   that comes from a file runs only when you press **Run** and confirm it again, like any other. Nothing is sent anywhere. The format is described in
   `docs/WORKFLOW-FORMAT.md`; the windows themselves are for Windows to show: see LE-12 in `docs/WINDOWS-VERIFICATION.md`.
+- **What the last run of a workflow changed can be put back (Settings > Workflows: Undo…, LE-15).** When the last run of a workflow (since Beekeeper started) changed the volume,
+  the brightness, a note or a timer, and Guardian's register of changes that can be undone still holds them, its row says `2 changes of its last run can be put back` and has **Undo…**. A window of
+  Windows (Cancel is the lit button) says how many and names the workflow, and on **Put back** the register puts them back, the last one first, as it does for a single change in Settings > Guardian: a
+  change that was changed again since, or is too old, is left as it is, and the page says how many were put back and how many were left. Read-only mode, the places that Guardian protects and the audit
+  log hold it as they hold any change, and the emergency stop ends all of it, not only the change that is in flight (a stop, or a private session that begins, ends what is being put back, and the page says
+  how many were put back before it; "forget that" said then is that stop, and forgets no memory; Esc or **Stop** on the Settings page ends it too). It is not done in a private session, while a task is under way (the
+  changes of a run that goes on are not all there yet) or while Settings > Guardian puts a change back, and the row keeps it with the switch
+  of the workflows off. The page names the workflow and nothing else, and a restart forgets the register, so the button is gone then and the page says nothing of it. Unit-tested with a fake window, a fake
+  register and the real one with the real stop, never run on Windows: see LE-15 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 
@@ -750,6 +760,11 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had
+  just ended.
+- **Clear stays on when nothing is listed** (Settings > Privacy, and the History of the bar), so that a clear that could not take away a copy of the history file can be made again once the other program lets go of it.
+- **A spoken answer to a question that was closed meanwhile is dropped.** A question answered by typing, or cleared from the bar, while the stop words of the spoken answer were being checked still got those words, as
+  its answer or as a new request.
 - **The PC doctor's answers and limits, after review (DO-01 to DO-10).** A System log that was cut off at the limit of an event is no longer an all-clear; a part of Windows that is set to Disabled and still runs
   is said to be set to Disabled, not to be "not running"; a log query that fails part way keeps the records it gave; the internet check is offered for a long complaint and only when what you say is about this
   PC's own internet connection (a phone that works no longer hides it, and a database or Bluetooth "connection" no longer offers it); a fix you said no to is not asked about again when a check that could not
@@ -1033,7 +1048,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   it holds: the name of the workflow on a line of data, how many workflows, how many records. The page asks with the revision of the list that it shows, and nothing is changed if the list is another by the time that
   the user says yes (a workflow kept, one deleted, a stop, a private session, the switch). A repair keeps a copy of the file as it is first (`workflows.json.<time>-<n>.bak`), a damaged file is put aside as
   `.old` and never deleted, and while records could not be read no workflow can be kept or deleted (the card says so). Every control is off while a window is open or in a private session, so that a press is
-  never dropped without a word, and what came of a press is told under the workflow that was pressed. This replaces the advice that a full list gave, to quit Beekeeper and delete the folder.
+  never dropped without a word, and what came of a press is told under the workflow that was pressed. With the workflows off the page still lists what was
+  kept, to delete (nothing of it can be run, exported or imported). This replaces the advice that a full list gave, to quit Beekeeper and delete the folder.
 - **A window can no longer put a PIN, an account number or a passphrase into the log as the text of a failure.** `app:log` takes any text from every window, and a line that had the shape
   of what the program writes for a failure (a name that ends in `Error` or `Exception`, then a code, a status, a kind or a reason in brackets) was written to the log as it came: `Pin4937Exception`,
   `Error (1234567890)`, `Error (kind pin4937)`, `Error (HUNTER22HUNTER22)` and `Error (correct-horse-battery-staple)` all had that shape, and no rule of shape can tell them from a name, a code and a kind.
@@ -1751,8 +1767,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   microphone went on feeding Azure. The capture is given up, as in any stop, as soon as the engine is not Azure or the switch is off.
 - **The text of a reply is sent to Azure only if its voice and its switch are still wanted when its token arrives.** Turning Use Azure
   Speech off, choosing another voice or turning speaking off while the token was being fetched still sent the text of the reply to
-  Azure; the voice of Windows says it now (or nothing, when speaking was turned off), and the system voice no longer says a reply that
-  was stopped, or replaced by a newer one, between the failure of the natural voice and the fall back to it.
+  Azure; it is not sent now and no voice says it (the voice of Windows takes over only when Azure does not answer: no token, or the
+  speech library fails), and the system voice no longer says a reply that was stopped, or replaced by a newer one, between the failure of
+  the natural voice and the fall back to it.
 - **A spoken "stop" that is answered late does not close the bar over a capture that you began after it** and whose microphone had not
   opened yet.
 - **Code is not read aloud, and only a bare fence ends a block of it.** A line with words after a fence, or with an info string, inside a

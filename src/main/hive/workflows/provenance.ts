@@ -144,14 +144,69 @@ function numberStandsIn(value: number, text: string): boolean {
 }
 
 const OPENING_MARKS = /^[("'\u201c\u2018\u00ab<[{]+/u;
-const CLOSING_MARKS = /[)"'\u201d\u2019\u00bb>\]}.,;:!?]+$/u;
+const CLOSING_MARK = /^[)"'\u201d\u2019\u00bb>\]}.,;:!?]$/u;
+const SENTENCE_MARKS = /[.,;:!?]+$/u;
+/** The marks that stand round a piece in pairs, the opening and the closing one. */
+const PAIRS: ReadonlyArray<readonly [string, string]> = [
+  ['(', ')'],
+  ['"', '"'],
+  ["'", "'"],
+  ['\u201c', '\u201d'],
+  ['\u2018', '\u2019'],
+  ['\u00ab', '\u00bb'],
+  ['<', '>'],
+  ['[', ']'],
+  ['{', '}'],
+];
+const BRACKET_OPENED_BY: Readonly<Record<string, string>> = {
+  ')': '(',
+  ']': '[',
+  '}': '{',
+  '>': '<',
+};
+
+/** What stands between a pair of marks round a piece, with sentence marks after the pair left out, or null when no pair is round it. */
+function unwrapped(piece: string): string | null {
+  const ended = piece.replace(SENTENCE_MARKS, '');
+  const pair = PAIRS.find(
+    ([open, close]) =>
+      ended.length >= open.length + close.length && ended.startsWith(open) && ended.endsWith(close),
+  );
+  return pair === undefined ? null : ended.slice(pair[0].length, -pair[1].length);
+}
+
+/** A piece without the marks of a sentence or of a bracket after it: a bracket that closes one that was opened in the piece is its own (`…/Foo_(bar)`). */
+function withoutClosing(piece: string): string {
+  let end = piece.length;
+  const count = (mark: string): number => piece.slice(0, end).split(mark).length - 1;
+  while (end > 0) {
+    const last = piece.charAt(end - 1);
+    const opener = BRACKET_OPENED_BY[last];
+    if (!CLOSING_MARK.test(last) || (opener !== undefined && count(opener) >= count(last))) break;
+    end -= 1;
+  }
+  return piece.slice(0, end);
+}
+
+/**
+ * A piece without the marks of a sentence or of a bracket round it. What stands between a pair of marks is the user's own as it is (`"…/a!"` is not `…/a`), and so is what follows an opening mark whose
+ * closing one is not in the piece, for it goes on in the quotation or the bracket.
+ */
+function bare(piece: string): string {
+  let inner = unwrapped(piece);
+  if (inner === null) {
+    return OPENING_MARKS.test(piece) ? piece.replace(OPENING_MARKS, '') : withoutClosing(piece);
+  }
+  for (let next = unwrapped(inner); next !== null; next = unwrapped(inner)) inner = next;
+  return inner;
+}
 
 /** What a person wrote that could be an address or a time of its own: each piece between blanks, as it is, and without the marks of a sentence or of a bracket round it. */
 function piecesOf(text: string): string[] {
   const found = new Set<string>();
   for (const piece of text.split(/\s+/u)) {
     found.add(piece);
-    found.add(piece.replace(OPENING_MARKS, '').replace(CLOSING_MARKS, ''));
+    found.add(bare(piece));
   }
   return [...found];
 }
