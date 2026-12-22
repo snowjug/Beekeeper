@@ -434,6 +434,12 @@ const outcomeOf = (settled: Settled | null): PlaceOutcome => {
 export interface WindowPlacerOptions {
   /** What the waits between two looks at a window are made with. Default: a timer that does not keep the process alive. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Asked right before a call to Windows that gives the window that it is made on the focus (Windows activates a window that is maximized, minimized or restored, and the assistant bar, which hides when it loses
+   * the focus, would be gone before its answer could be read or its button used): the bar holds its hiding back until the function that is returned is called, which is when the window has settled. Putting a window
+   * in a place never activates it (SWP_NOACTIVATE), and is never held for. Default: nothing is held, as it was.
+   */
+  holdBar?: () => () => void;
 }
 
 export function createWindowPlacer(
@@ -441,6 +447,25 @@ export function createWindowPlacer(
   options: WindowPlacerOptions = {},
 ): WindowPlacerPort {
   const sleep = options.sleep ?? ((ms: number) => sleepFor(ms, undefined, { ref: false }));
+
+  /** Does `work`, which asks Windows to change a window in a way that gives it the focus, with the bar held back from hiding for as long as it takes, however it ends. A hold that cannot be had or let go is no reason to leave the window as it is. */
+  async function whileActivating<T>(work: () => Promise<T>): Promise<T> {
+    let release: (() => void) | undefined;
+    try {
+      release = options.holdBar?.();
+    } catch {
+      release = undefined;
+    }
+    try {
+      return await work();
+    } finally {
+      try {
+        release?.();
+      } catch {
+        // Letting the bar go is no concern of the window.
+      }
+    }
+  }
 
   /** Looks at a window until `reached` says that it stands as it was asked to, and again after each wait, until `waitMs` is spent. Null when the window cannot be looked at. */
   async function settle(
@@ -482,10 +507,14 @@ export function createWindowPlacer(
     handle: number,
     from: WindowState,
   ): Promise<Settled | null> {
-    const first = await restoreOnce(api, handle, from);
-    if (first === null || !first.reached || first.look.standing.state === 'normal') return first;
-    const second = await restoreOnce(api, handle, first.look.standing.state);
-    return second === null ? null : { ...second, reached: second.look.standing.state === 'normal' };
+    return await whileActivating(async () => {
+      const first = await restoreOnce(api, handle, from);
+      if (first === null || !first.reached || first.look.standing.state === 'normal') return first;
+      const second = await restoreOnce(api, handle, first.look.standing.state);
+      return second === null
+        ? null
+        : { ...second, reached: second.look.standing.state === 'normal' };
+    });
   }
 
   async function showAs(
@@ -498,11 +527,13 @@ export function createWindowPlacer(
       if (before === null) return fail('failed');
       return outcomeOf(await restoreToNormal(api, handle, before.standing.state));
     }
-    api.showWindowAsync(handle, asked === 'maximize' ? SW_MAXIMIZE : SW_MINIMIZE);
-    const wanted: WindowState = asked === 'maximize' ? 'maximized' : 'minimized';
-    return outcomeOf(
-      await settle(api, handle, ({ standing }) => standing.state === wanted, STATE_WAIT_MS),
-    );
+    return await whileActivating(async () => {
+      api.showWindowAsync(handle, asked === 'maximize' ? SW_MAXIMIZE : SW_MINIMIZE);
+      const wanted: WindowState = asked === 'maximize' ? 'maximized' : 'minimized';
+      return outcomeOf(
+        await settle(api, handle, ({ standing }) => standing.state === wanted, STATE_WAIT_MS),
+      );
+    });
   }
 
   async function putInRect(api: Win32Placer, handle: number, target: Rect): Promise<PlaceOutcome> {
@@ -642,21 +673,24 @@ export function createWindowPlacer(
         if (!found.ok) return found;
         const saved = placementOfToken(token);
         if (saved === null) return fail('failed');
-        const call = api.setWindowPlacement(found.handle, saved);
-        // The call goes on when it is given up, and nobody is left to hear of it if it fails then.
-        call.catch(() => undefined);
-        const said = await answered(call, signal);
-        if (said === 'stopped') return fail('stopped');
-        if (said === 'late') return fail('failed');
-        if (said === 0) return fail('refused');
-        return outcomeOf(
-          await settle(
-            api,
-            found.handle,
-            ({ placement }) => agrees(placement, saved),
-            PLACE_WAIT_MS,
-          ),
-        );
+        // A placement carries a show command (normal, minimized or maximized), which Windows may take as it takes a call to show the window: by activating it.
+        return await whileActivating(async () => {
+          const call = api.setWindowPlacement(found.handle, saved);
+          // The call goes on when it is given up, and nobody is left to hear of it if it fails then.
+          call.catch(() => undefined);
+          const said = await answered(call, signal);
+          if (said === 'stopped') return fail('stopped');
+          if (said === 'late') return fail('failed');
+          if (said === 0) return fail('refused');
+          return outcomeOf(
+            await settle(
+              api,
+              found.handle,
+              ({ placement }) => agrees(placement, saved),
+              PLACE_WAIT_MS,
+            ),
+          );
+        });
       });
     },
   };

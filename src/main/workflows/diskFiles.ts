@@ -2,9 +2,11 @@ import { randomBytes } from 'node:crypto';
 import {
   closeSync,
   fsyncSync,
+  linkSync,
   openSync as openFile,
   readdirSync,
   readFileSync,
+  renameSync,
   unlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -58,9 +60,14 @@ export interface DiskFs {
    * over (it fails with `EEXIST`). Optional, so that a file system that has none (the memory's) can still be given for the writes: without it a file cannot be put aside, and `moveAside` fails.
    */
   openSync?(path: string, flags: 'wx', mode: number): DiskHandleSync;
-  /** `syncFolder`, for a caller that cannot wait. Optional as `openSync` is, and not asked for where a folder cannot be flushed (Windows). */
-  syncFolderSync?(path: string): void;
+  /** `rename`, for a caller that cannot wait: the file is put over any file that has the new name (`moveAside` moves a file over the empty file that it made for the purpose). Optional as `openSync` is. */
+  renameSync?(from: string, to: string): void;
+  /** Makes `path` another name of the file `existing`, and writes over nothing: it fails with `EEXIST` when a file has `path` (`moveAside` gives a file back its name with it). Optional as `openSync` is. */
+  linkSync?(existing: string, path: string): void;
 }
+
+/** The file system, when it can do what `moveAside` needs: a file is moved, and given back, without waiting. */
+type Moving = DiskFs & Required<Pick<DiskFs, 'openSync' | 'renameSync' | 'linkSync'>>;
 
 export interface DiskDeps {
   fs: DiskFs;
@@ -91,6 +98,46 @@ function attempt(action: () => void): void {
 
 /** What `replace` throws when the one who writes says no right before the file would be put in place: it is not a failure of the disk. */
 class NotReplaced extends Error {}
+
+/** Whether the file system can do what `moveAside` needs: a file is made, moved and given back, without waiting. */
+function canMove(fs: DiskFs): fs is Moving {
+  return fs.openSync !== undefined && fs.renameSync !== undefined && fs.linkSync !== undefined;
+}
+
+/** Makes the file with these bytes, with the exclusive flag, and flushes it. It is false, and nothing was made, when a file has the name. A file that is not complete is not left behind. */
+function createdSync(fs: Moving, path: string, bytes: Uint8Array): boolean {
+  let handle: DiskHandleSync;
+  try {
+    handle = fs.openSync(path, 'wx', FILE_MODE);
+  } catch (error) {
+    if (codeOf(error) === 'EEXIST') return false;
+    throw error;
+  }
+  try {
+    handle.writeFile(bytes);
+    handle.sync();
+    handle.close();
+  } catch (error) {
+    attempt(() => handle.close());
+    attempt(() => fs.unlinkSync(path));
+    throw error;
+  }
+  return true;
+}
+
+/**
+ * Gives a file that was put aside its name back, when no file has the name by now: a link fails when one has, and writes over nothing. The name that it was put aside under goes only after the link was made.
+ * Says whether it was given back: a file that could not be stays where it is, whole.
+ */
+function givenBack(fs: Moving, aside: string, path: string): boolean {
+  try {
+    fs.linkSync(aside, path);
+  } catch {
+    return false;
+  }
+  attempt(() => fs.unlinkSync(aside));
+  return true;
+}
 
 function codeOf(error: unknown): string {
   if (typeof error === 'object' && error !== null && 'code' in error) {
@@ -137,14 +184,8 @@ const realFs: DiskFs = {
       close: () => closeSync(fd),
     };
   },
-  syncFolderSync: (path) => {
-    const fd = openFile(path, 'r');
-    try {
-      fsyncSync(fd);
-    } finally {
-      closeSync(fd);
-    }
-  },
+  renameSync: (from, to) => renameSync(from, to),
+  linkSync: (existing, path) => linkSync(existing, path),
 };
 
 /** Holds the process for this many milliseconds: for the tries that a synchronous look makes while a program has the file open. The wait does not spin. */
@@ -162,9 +203,9 @@ export function pauseSync(ms: number): void {
  * The temporary file of a write that is under way is claimed until the write is over, and the cleanup of what a write that was cut off left behind passes it over: a look at the
  * folder (it is made at looks, and a write that waits for a program that has the old file open can last more than a second) must never delete what a write has staged.
  *
- * A copy of a file (`copyAside`, `<name>.<time>-<n>.bak`) and a file that is put aside (`moveAside`, `<name>.<time>-<n>.old`, by a copy and then the removal of the original) are made with the
- * exclusive flag: the name is not looked at and then used, it is taken or it is not, and a file that has it is never written over (the next number is tried). Neither is ever read again, and the
- * cleanup of temporary files never removes one.
+ * A copy of a file (`copyAside`, `<name>.<time>-<n>.bak`) and a file that is put aside (`moveAside`, `<name>.<time>-<n>.old`, by a rename over a name that was taken first) are made with the
+ * exclusive flag: the name is not looked at and then used, it is taken or it is not, and a file that has it is never written over (the next number is tried). Neither is ever read as a file
+ * of the workflows, and the cleanup of temporary files never removes one.
  */
 class DiskWorkflowFiles implements WorkflowFiles {
   private readonly folder: string;
@@ -202,27 +243,59 @@ class DiskWorkflowFiles implements WorkflowFiles {
   }
 
   /**
-   * Puts the file aside by a copy, and not by a rename: a rename puts the file over any file that has the name, and a name that was only looked at and found free can be taken before the rename is made.
-   * The copy is made with the exclusive flag, which fails when a file has the name (the next number is tried), and is flushed; the original is removed only then, and only if it is still what was copied.
-   * When it fails after the copy was made, the copy is removed: the file is as it was, and nothing is put aside.
+   * Puts the file aside by moving it, and removes nothing by the name that it had. A file that is compared with a copy and then removed by its name is removed by what the name is when it is removed, and a
+   * file that was put in place between the two was lost, with no copy of it. The name that the file is to have is taken first, with the exclusive flag (an empty file, and the next number is tried when a file
+   * has the name, so that nothing is written over), and the file is renamed over that: one step, which moves the file that has the name at that moment, whole, and either name holds it at every moment.
+   * `isThis` is asked about the bytes of the file that was moved, and of no other: when it says no (a file came in the place of the one that was meant after that one was looked at), the file is given its
+   * name back by a link, which fails when a file has the name by then and writes over nothing, and the name that it was put aside under is removed only after the link was made. A file that could not be given
+   * back stays where it was put aside, whole. It fails with a `WorkflowWriteError` of the kind `refused` either way. A file that is gone by the time that it is moved is no failure. When it fails before the file
+   * was moved, the name that was taken is removed: the file is as it was, and nothing is put aside.
    */
-  moveAside(name: WorkflowFileName): void {
-    const bytes = this.read(name);
-    if (bytes === null) return;
+  moveAside(name: WorkflowFileName, isThis?: (bytes: Uint8Array) => boolean): void {
+    if (this.read(name) === null) return;
+    const { fs } = this.deps;
+    if (!canMove(fs)) throw new Error('a file cannot be put aside with this file system');
+    const path = join(this.folder, name);
     const stamp = stampOf(this.deps.now());
     for (let n = 1; n <= NAME_TRIES; n += 1) {
       const aside = join(this.folder, `${name}.${stamp}-${n}.old`);
-      if (!this.createdSync(aside, bytes)) continue;
-      try {
-        this.flushedFolderSync();
-        this.removeOriginal(name, bytes);
-      } catch (error) {
-        attempt(() => this.deps.fs.unlinkSync(aside));
-        throw error;
-      }
+      if (!createdSync(fs, aside, new Uint8Array())) continue;
+      this.moved(fs, name, path, aside, isThis);
       return;
     }
     throw new Error(`no name was free to put ${name} aside`);
+  }
+
+  /** The file is moved over the name that was taken, and then asked about. */
+  private moved(
+    fs: Moving,
+    name: WorkflowFileName,
+    path: string,
+    aside: string,
+    isThis: ((bytes: Uint8Array) => boolean) | undefined,
+  ): void {
+    try {
+      fs.renameSync(path, aside);
+    } catch (error) {
+      // Nothing was moved: the name that was taken is an empty file of this call, and goes. A file that is gone is as good as put aside.
+      attempt(() => fs.unlinkSync(aside));
+      if (codeOf(error) === 'ENOENT') return;
+      throw error;
+    }
+    if (isThis === undefined) return;
+    let meant: boolean;
+    try {
+      meant = isThis(fs.readFileSync(aside));
+    } catch (error) {
+      givenBack(fs, aside, path);
+      throw error;
+    }
+    if (meant) return;
+    const back = givenBack(fs, aside, path);
+    throw new WorkflowWriteError(
+      'refused',
+      `${name} is not the file that was to be put aside${back ? '' : ', and it is kept under another name'}`,
+    );
   }
 
   async copyAside(name: WorkflowFileName): Promise<void> {
@@ -264,53 +337,6 @@ class DiskWorkflowFiles implements WorkflowFiles {
       }
     }
     if (failure !== null) throw failure.error;
-  }
-
-  /** Makes the file with these bytes, with the exclusive flag, and flushes it. It is false, and nothing was made, when a file has the name. A file that is not complete is not left behind. */
-  private createdSync(path: string, bytes: Uint8Array): boolean {
-    const { fs } = this.deps;
-    if (fs.openSync === undefined)
-      throw new Error('a file cannot be put aside with this file system');
-    let handle: DiskHandleSync;
-    try {
-      handle = fs.openSync(path, 'wx', FILE_MODE);
-    } catch (error) {
-      if (codeOf(error) === 'EEXIST') return false;
-      throw error;
-    }
-    try {
-      handle.writeFile(bytes);
-      handle.sync();
-      handle.close();
-    } catch (error) {
-      attempt(() => handle.close());
-      attempt(() => fs.unlinkSync(path));
-      throw error;
-    }
-    return true;
-  }
-
-  /** Flushes the folder, so that the name of what was made in it is kept before what it was made of goes. Windows cannot open a folder: there the file was flushed through its own handle. */
-  private flushedFolderSync(): void {
-    if (this.deps.platform === 'win32') return;
-    if (this.deps.fs.syncFolderSync === undefined) {
-      throw new Error('a folder cannot be flushed with this file system');
-    }
-    this.deps.fs.syncFolderSync(this.folder);
-  }
-
-  /** Removes the file that was copied, if it is still what was copied: what was written to it meanwhile is not lost. A file that is gone is as good as removed. */
-  private removeOriginal(name: WorkflowFileName, copied: Uint8Array): void {
-    const now = this.read(name);
-    if (now === null) return;
-    if (Buffer.compare(now, copied) !== 0) {
-      throw new Error(`${name} was changed while it was put aside`);
-    }
-    try {
-      this.deps.fs.unlinkSync(join(this.folder, name));
-    } catch (error) {
-      if (codeOf(error) !== 'ENOENT') throw error;
-    }
   }
 
   private async put(

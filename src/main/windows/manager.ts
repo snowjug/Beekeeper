@@ -25,6 +25,12 @@ export interface WindowManagerDeps {
 
 type Pending = Array<() => void>;
 
+/** A window that is one of many of its role (a pinned screenshot): `pending` holds what waits for its page to load, and is null once it has. */
+interface Extra {
+  role: WindowRole;
+  pending: Pending | null;
+}
+
 /** What Electron says when the process of a page is gone: the log is given one of these, never a word that was made up. */
 const RENDERER_GONE_REASONS = [
   'clean-exit',
@@ -47,7 +53,7 @@ export class WindowManager {
   private readonly loaded = new Set<WindowRole>();
   private readonly queues = new Map<WindowRole, Pending>();
   private readonly roleByContents = new Map<number, WindowRole>();
-  private readonly extras = new Set<BrowserWindow>();
+  private readonly extras = new Map<BrowserWindow, Extra>();
   readonly osBuild = parseWindowsBuild(release());
 
   constructor(private readonly deps: WindowManagerDeps) {}
@@ -119,19 +125,8 @@ export class WindowManager {
     if (!canReceive(role, channel)) return;
     const win = this.get(role);
     if (!win) return;
-    let given: unknown;
-    try {
-      given = payloadFor(channel, role, payload);
-    } catch (error) {
-      this.deps.logger.error(
-        `Refused to send ${channel} to the ${role} window`,
-        failureForLog(error),
-      );
-      return;
-    }
-    const deliver = (): void => {
-      if (!win.isDestroyed()) win.webContents.send(channel, given);
-    };
+    const deliver = this.delivery(win, role, channel, payload);
+    if (deliver === null) return;
     if (this.loaded.has(role)) {
       deliver();
       return;
@@ -141,9 +136,38 @@ export class WindowManager {
     this.queues.set(role, queue);
   }
 
-  /** Sends an event to every existing window that is allowed to receive it. */
+  /** Sends an event to every existing window that is allowed to receive it, the windows of a role that exists many times among them. */
   broadcast<C extends EventChannel>(channel: C, payload: EventPayload<C>): void {
     for (const role of WINDOW_ROLES) this.send(role, channel, payload);
+    for (const [win, extra] of this.extras) {
+      if (!canReceive(extra.role, channel)) continue;
+      const deliver = this.delivery(win, extra.role, channel, payload);
+      if (deliver === null) continue;
+      if (extra.pending === null) deliver();
+      else extra.pending.push(deliver);
+    }
+  }
+
+  /** What sends an event to one window, with the part of it that the role is given; null when that part cannot be made. */
+  private delivery<C extends EventChannel>(
+    win: BrowserWindow,
+    role: WindowRole,
+    channel: C,
+    payload: EventPayload<C>,
+  ): (() => void) | null {
+    let given: unknown;
+    try {
+      given = payloadFor(channel, role, payload);
+    } catch (error) {
+      this.deps.logger.error(
+        `Refused to send ${channel} to the ${role} window`,
+        failureForLog(error),
+      );
+      return null;
+    }
+    return () => {
+      if (!win.isDestroyed()) win.webContents.send(channel, given);
+    };
   }
 
   destroy(role: WindowRole): void {
@@ -168,7 +192,13 @@ export class WindowManager {
     });
     const contentsId = win.webContents.id;
     this.roleByContents.set(contentsId, role);
-    this.extras.add(win);
+    const extra: Extra = { role, pending: [] };
+    this.extras.set(win, extra);
+    win.webContents.on('did-finish-load', () => {
+      const pending = extra.pending ?? [];
+      extra.pending = null;
+      for (const flush of pending) flush();
+    });
     win.on('closed', () => {
       this.extras.delete(win);
       this.roleByContents.delete(contentsId);
@@ -182,7 +212,7 @@ export class WindowManager {
 
   destroyAll(): void {
     for (const role of WINDOW_ROLES) this.destroy(role);
-    for (const win of [...this.extras]) if (!win.isDestroyed()) win.destroy();
+    for (const win of [...this.extras.keys()]) if (!win.isDestroyed()) win.destroy();
   }
 
   /** Resolves once the role's page has loaded (immediately when it already did). */

@@ -20,3 +20,8 @@ export const historyInvokeSchemas = {
     output: out<DeleteHistoryResult>(),
   },
 };
+
+export const historyEventSchemas = {
+  // Nothing is in it: the bar asks `assistant:history` when it is told, so that no word of a request is sent for it.
+  'assistant:historyChanged': z.null(),
+};

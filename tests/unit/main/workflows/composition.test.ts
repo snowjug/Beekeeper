@@ -684,6 +684,50 @@ describe('the store of workflows over the real adapter and a fake file system: t
     expect(await store.startFresh()).toEqual({ outcome: 'started' });
     expect(fs.content(asideOf(1))).toBe('damaged by something');
   });
+
+  // c-adv 214847 F1 [P0]: the file was compared with what had been copied and then removed by its name, and a file that was put in its place between the two was removed with no copy of it.
+  describe('when a file is put in the place of the damaged one while it is put aside', () => {
+    const restored = canonicalJson({ version: 1, records: [rawRecord(2)] });
+
+    it('does not remove it when it comes right after the damaged file was moved: it stays in its place, the store holds it and not an empty list, and the next change is made from it', async () => {
+      const fs = new FakeFs();
+      const { store } = opened(fs, 'damaged by something');
+      // After the damaged file was moved, while it is asked about: a file that someone restored takes its place.
+      fs.before('readFileSync', '.old', () => fs.seed('workflows.json', restored));
+      expect(await store.startFresh()).toEqual({ outcome: 'started' });
+      expect(fs.content('workflows.json')).toBe(restored);
+      expect(fs.content(asideOf(1))).toBe('damaged by something');
+      expect(fs.log.filter((line) => line.startsWith('unlinkSync'))).toEqual([]);
+      expect(namesOf(store)).toEqual(['Workflow 2']);
+      expect(await store.save(workflowOf(9))).toMatchObject({ outcome: 'saved' });
+      expect(namesOf(store)).toEqual(['Workflow 2', 'Workflow 9']);
+    });
+
+    it('says changed and leaves it where it is when it comes after the damaged file was looked at and before it is moved: the damaged file is not put aside, and the store holds what is there now', async () => {
+      const fs = new FakeFs();
+      const { store } = opened(fs, 'damaged by something');
+      const revision = store.revision;
+      // After the look at the file, and before it is moved.
+      fs.before('renameSync', 'workflows.json', () => fs.seed('workflows.json', restored));
+      expect(await store.startFresh(revision)).toEqual({ outcome: 'changed' });
+      expect(fs.names()).toEqual(['workflows.json']);
+      expect(fs.content('workflows.json')).toBe(restored);
+      expect(store.view()).toMatchObject({ state: 'ready', revision: revision + 1 });
+      expect(namesOf(store)).toEqual(['Workflow 2']);
+    });
+
+    it('keeps both when a third file takes the name while the second is given back: the second stays where it was put aside', async () => {
+      const fs = new FakeFs();
+      const { store } = opened(fs, 'damaged by something');
+      fs.before('renameSync', 'workflows.json', () => fs.seed('workflows.json', restored));
+      fs.before('linkSync', 'workflows.json', () =>
+        fs.seed('workflows.json', 'a file that someone made after'),
+      );
+      expect(await store.startFresh()).toEqual({ outcome: 'changed' });
+      expect(fs.content('workflows.json')).toBe('a file that someone made after');
+      expect(fs.content(asideOf(1))).toBe(restored);
+    });
+  });
 });
 
 // The mode (the switch, a private session) as the application tells the store of it (`modeChanged`): a change whose write waits for the file, behind another or for a program that has the file open, is not

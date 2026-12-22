@@ -104,6 +104,8 @@ export function makeSession(overrides: Partial<StudioSession> = {}): StudioSessi
     glowFrame: true,
     dismissAfterSeconds: 0,
     theme: 'dark',
+    accent: '#ffb300',
+    appearanceSeq: 1,
     ...overrides,
   };
 }

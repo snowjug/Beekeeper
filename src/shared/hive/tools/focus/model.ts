@@ -3,7 +3,12 @@
  * and what is left of it said in words. Nothing here asks the PC for anything.
  */
 import { z } from 'zod';
-import { MAX_PROGRAM_NAME, ProgramNameSchema } from '../windows/program';
+import {
+  hasLetterOrDigit,
+  MAX_PROGRAM_NAME,
+  ProgramNameSchema,
+  programIdentity,
+} from '../windows/program';
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -20,21 +25,12 @@ export const FOCUS_GROUP_TITLE = 'Focus';
 export const FOCUS_SWITCH_LABEL = 'Focus mode';
 
 /**
- * What a program is compared as: the name of its file as a person writes it, in lower case and without a trailing ".exe", so that "Slack", "slack.exe" and " SLACK " are one program. A mark is part of a name:
- * "notepad++" is not "notepad", and "ms-teams" is not "msteams".
+ * What a program is compared as in the list of focus: the identity that every tool that picks windows by program has (`programIdentity`): the name of its file as a person writes it, in lower case and without a
+ * trailing ".exe", so that "Slack", "slack.exe" and " SLACK " are one program. A mark is part of a name: "notepad++" is not "notepad", and "ms-teams" is not "msteams".
  */
-export function focusKey(name: string): string {
-  return name
-    .trim()
-    .normalize('NFC')
-    .toLowerCase()
-    .replace(/\.exe$/, '');
-}
+export const focusKey = programIdentity;
 
-/** Whether a name has a letter or a digit (of any alphabet) in it: no program is called by marks alone, and one named so would be kept for nothing. */
-export function hasLetterOrDigit(name: string): boolean {
-  return /[\p{L}\p{N}]/u.test(focusKey(name));
-}
+export { hasLetterOrDigit };
 
 /** The programs that focus keeps minimized: up to ten, by the name of the program as a workspace names one, none of them twice, and each with a letter or a digit in it. */
 export const FocusAppsSchema = z

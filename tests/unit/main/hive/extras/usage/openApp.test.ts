@@ -31,9 +31,11 @@ function fakeUsage(
     calls.push('begin');
     return 7;
   });
-  const appOpened = vi.fn((_ticket: number, _app: unknown, _from?: string): void => {
-    calls.push('appOpened');
-  });
+  const appOpened = vi.fn(
+    (_ticket: number, _app: unknown, _from?: string, _offered?: readonly string[]): void => {
+      calls.push('appOpened');
+    },
+  );
   const arrange = vi.fn((choices: readonly AppMatch[]): AppMatch[] =>
     order === undefined ? [...choices] : order(choices),
   );
@@ -81,6 +83,7 @@ describe('open-app: counting what the user opens', () => {
       7,
       expect.objectContaining({ key: 'notepad', kind: 'shortcut' }),
       undefined,
+      undefined,
     );
     expect(calls).toEqual(['begin', 'appOpened']);
     expect(h.system.launchApp).toHaveBeenCalledTimes(1);
@@ -90,7 +93,7 @@ describe('open-app: counting what the user opens', () => {
     const { usage, appOpened } = fakeUsage();
     const h = harness([hit('Visual Studio Code', 1)], usage);
     await openAppCommand.run({ query: 'visual studio code', from: 'code' }, h.ctx);
-    expect(appOpened).toHaveBeenCalledWith(7, expect.anything(), 'code');
+    expect(appOpened).toHaveBeenCalledWith(7, expect.anything(), 'code', undefined);
   });
 
   it('counts nothing for an app that was not opened, and nothing for a step of a task, which an app that a model chose is no use of the user', async () => {
@@ -376,6 +379,8 @@ describe('open-app: the answer to a question is the app that its button named', 
       7,
       expect.objectContaining({ key: 'visual studio' }),
       'code',
+      // The apps that the question offered, as the choice is counted: the words "code" are words of the name of one of them (c-cor 232417 F1).
+      ['visual studio', 'visual studio code'],
     );
   });
 
@@ -389,7 +394,12 @@ describe('open-app: the answer to a question is the app that its button named', 
     h.ctx.turns = [turn];
     const result = await openAppCommand.run(slots as OpenAppSlots, h.ctx);
     expect(result.cards[0]).toMatchObject({ title: 'Opening Clock' });
-    expect(appOpened).toHaveBeenCalledWith(7, expect.objectContaining({ key: 'clock' }), undefined);
+    expect(appOpened).toHaveBeenCalledWith(
+      7,
+      expect.objectContaining({ key: 'clock' }),
+      undefined,
+      undefined,
+    );
   });
 
   it('opens the app whose key begins with an article, and not the one that has the words as its name', async () => {
@@ -410,6 +420,7 @@ describe('open-app: the answer to a question is the app that its button named', 
       7,
       expect.objectContaining({ key: 'the clock' }),
       'time',
+      ['clock', 'the clock'],
     );
   });
 
@@ -546,7 +557,8 @@ describe('open-app: the app that the user said to open for the words, without be
     );
     const h = harness(CLOSE, usage);
     const result = await openAppCommand.run({ query: 'code' }, h.ctx);
-    expect(preferred).toHaveBeenCalledWith('code', expect.any(Array));
+    // Asked with the ticket that the request was given when it was admitted.
+    expect(preferred).toHaveBeenCalledWith('code', expect.any(Array), 7);
     expect(result.cards[0]).toMatchObject({
       title: 'Opening Visual Studio Code',
       detail: 'You chose it for \u201Ccode\u201D. You can change that in Settings > Memory.',
@@ -556,16 +568,107 @@ describe('open-app: the app that the user said to open for the words, without be
     expect(result.speech).toBe('Opening Visual Studio Code.');
     expect(result.failed).toBeUndefined();
     expect(h.system.launchApp).toHaveBeenCalledTimes(1);
+    // With a last look of its own, which is asked right before the app is started.
     expect(h.system.launchApp).toHaveBeenCalledWith(
       expect.objectContaining({ key: 'visual studio code' }),
       expect.anything(),
+      expect.any(Function),
     );
     expect(appOpened).toHaveBeenCalledWith(
       7,
       expect.objectContaining({ key: 'visual studio code' }),
       undefined,
+      undefined,
     );
     expect(arrange).not.toHaveBeenCalled();
+  });
+
+  describe('as the last thing before the app is started (c-adv 230132 F2)', () => {
+    /** A start that takes its time as the real one does, and then asks its last look: what happens in that time is what the test says. */
+    function starting(
+      h: ReturnType<typeof harness>,
+      meanwhile: () => void,
+    ): { started: ReturnType<typeof vi.fn> } {
+      const started = vi.fn();
+      h.system.launchApp.mockImplementation((_app, _signal, look) => {
+        meanwhile();
+        look?.(false);
+        started();
+        return Promise.resolve();
+      });
+      return { started };
+    }
+
+    it('starts the app when it is kept still, and counts it', async () => {
+      const { usage, appOpened } = fakeUsage(undefined, (_query, choices) => VSC(choices));
+      const h = harness(CLOSE, usage);
+      const { started } = starting(h, () => undefined);
+      const result = await openAppCommand.run({ query: 'code' }, h.ctx);
+      expect(started).toHaveBeenCalledTimes(1);
+      expect(result.cards[0]).toMatchObject({ title: 'Opening Visual Studio Code' });
+      expect(appOpened).toHaveBeenCalledTimes(1);
+    });
+
+    it('starts nothing, counts nothing and asks the question as it always did when what was kept is taken back while the app is looked at', async () => {
+      let keptNow = true;
+      const { usage, appOpened, preferred, arrange } = fakeUsage(undefined, (_query, choices) =>
+        keptNow ? VSC(choices) : null,
+      );
+      const h = harness(CLOSE, usage);
+      const { started } = starting(h, () => {
+        keptNow = false;
+      });
+      const result = await openAppCommand.run({ query: 'code' }, h.ctx);
+      expect(started).not.toHaveBeenCalled();
+      expect(result.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
+      expect(result.failed).toBe(true);
+      expect(labels(result)).toEqual([
+        'Open Code Blocks',
+        'Open Visual Studio',
+        'Open Visual Studio Code',
+      ]);
+      expect(appOpened).not.toHaveBeenCalled();
+      expect(arrange).toHaveBeenCalledTimes(1);
+      // Asked again with the ticket that the request was given: a private session or a forget since then says no too.
+      expect(preferred).toHaveBeenCalledTimes(2);
+      expect(preferred).toHaveBeenLastCalledWith('code', expect.any(Array), 7);
+    });
+
+    it('starts nothing when another app is kept for the words by the time that it is looked at: the one that was chosen is not the one that is kept', async () => {
+      let keptName = 'Visual Studio Code';
+      const { usage, appOpened } = fakeUsage(
+        undefined,
+        (_query, choices) => choices.find((one) => one.app.name === keptName) ?? null,
+      );
+      const h = harness(CLOSE, usage);
+      const { started } = starting(h, () => {
+        keptName = 'Visual Studio';
+      });
+      const result = await openAppCommand.run({ query: 'code' }, h.ctx);
+      expect(started).not.toHaveBeenCalled();
+      expect(result.cards[0]).toMatchObject({ title: 'Which one did you mean?' });
+      expect(appOpened).not.toHaveBeenCalled();
+    });
+
+    it('is no failure of the app: the card does not say that it could not be opened, and a failure that is its own is told as one', async () => {
+      const { usage } = fakeUsage(undefined, (_query, choices) => VSC(choices));
+      const h = harness(CLOSE, usage);
+      h.system.launchApp.mockRejectedValueOnce(new Error('The shortcut for it no longer exists.'));
+      const result = await openAppCommand.run({ query: 'code' }, h.ctx);
+      expect(result.cards[0]).toMatchObject({ tone: 'error' });
+      expect(JSON.stringify(result.cards[0])).not.toContain('Which one did you mean?');
+    });
+
+    it('gives the start no look when the app is not one that was kept: a plain start is made with the app and the signal, as it was', async () => {
+      const { usage } = fakeUsage();
+      const h = harness([hit('Notepad', 1)], usage);
+      await openAppCommand.run({ query: 'notepad' }, h.ctx);
+      expect(h.system.launchApp).toHaveBeenCalledWith(
+        expect.objectContaining({ key: 'notepad' }),
+        expect.anything(),
+      );
+      expect(h.system.launchApp.mock.calls[0]).toHaveLength(2);
+    });
   });
 
   it('asks as it always did when nothing is kept for the words, in the order of use', async () => {
@@ -611,6 +714,7 @@ describe('open-app: the app that the user said to open for the words, without be
       7,
       expect.objectContaining({ key: 'visual studio' }),
       'code',
+      expect.arrayContaining(['visual studio', 'visual studio code']),
     );
   });
 });

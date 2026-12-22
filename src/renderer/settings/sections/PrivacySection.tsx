@@ -62,7 +62,7 @@ export function PrivacySection() {
   }, [controller]);
 
   const clearHistory = async (): Promise<void> => {
-    const cleared = await controller.run('Could not clear the history', (bridge) =>
+    const cleared = await controller.run('Could not finish clearing the history', (bridge) =>
       bridge.invoke('assistant:clearHistory'),
     );
     if (cleared === undefined) return;

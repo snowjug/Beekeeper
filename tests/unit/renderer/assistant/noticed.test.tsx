@@ -3,10 +3,12 @@ import userEvent from '@testing-library/user-event';
 import { MotionConfig } from 'framer-motion';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { SUGGESTION_WORDS } from '@shared/hive/extras/suggestWords';
+import type { LearnedRefusal } from '@shared/hive/extras/learned';
 import { App } from '@renderer/assistant/App';
 import { ControllerContext } from '@renderer/assistant/context';
 import { AssistantController } from '@renderer/assistant/controller';
 import { useAssistantStore } from '@renderer/assistant/store';
+import { useToastStore } from '@renderer/components/Toast';
 import { baseHandlers, createBridge, voice, type Handler } from './support';
 
 vi.stubGlobal(
@@ -218,6 +220,162 @@ describe('the card in the bar that points out that something was noticed about a
       await Promise.resolve();
     });
     expect(fake.inputsOf('suggestions:next')).toEqual([]);
+    off();
+  });
+
+  it('takes the card away when a private session begins, leaves the chips, and answers nothing: a card that was drawn before the session is not the user’s to answer in it (c-sec 010246 F2)', async () => {
+    const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
+    await card();
+
+    act(() => useAssistantStore.getState().setPrivateSession(true));
+
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull(),
+    );
+    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
+    expect(fake.inputsOf('suggestions:answer')).toEqual([]);
+    off();
+  });
+
+  it('asks for nothing while a private session is on, and asks again, once, when it ends', async () => {
+    const { fake, off } = await openBar({ 'suggestions:next': () => null });
+    await waitFor(() => expect(fake.inputsOf('suggestions:next')).toHaveLength(1));
+
+    act(() => useAssistantStore.getState().setPrivateSession(true));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(fake.inputsOf('suggestions:next')).toHaveLength(1);
+
+    act(() => useAssistantStore.getState().setPrivateSession(false));
+    await waitFor(() => expect(fake.inputsOf('suggestions:next')).toHaveLength(2));
+    off();
+  });
+});
+
+describe('an answer to the card that could not be kept (c-adv 005826 F3)', () => {
+  const toasts = () => useToastStore.getState().toasts;
+
+  beforeEach(() => {
+    act(() => useToastStore.getState().clear());
+  });
+
+  /** The answer that the main process gives to what the user pressed, which `cause` says how. */
+  const failing = (cause: LearnedRefusal | 'rejected'): Handler => {
+    return () => {
+      if (cause === 'rejected') throw new Error('Main unavailable');
+      return { ok: false, reason: cause };
+    };
+  };
+
+  it.each([
+    ['write-failed', SUGGESTION_WORDS.notKept.unsaved],
+    ['locked', SUGGESTION_WORDS.notKept.unsaved],
+    ['damaged', SUGGESTION_WORDS.notKept.unsaved],
+    ['unavailable', SUGGESTION_WORDS.notKept.unsaved],
+    ['unknown-outcome', SUGGESTION_WORDS.notKept.unknown],
+    ['rejected', SUGGESTION_WORDS.notKept.unknown],
+  ] as const)(
+    'says so when Not again was not kept (%s): the card may come back, and where it is stopped for good',
+    async (cause, words) => {
+      const user = userEvent.setup();
+      const { off } = await openBar({
+        'suggestions:next': () => OFFER,
+        'suggestions:answer': failing(cause),
+      });
+      await user.click(
+        within(await card()).getByRole('button', { name: SUGGESTION_WORDS.buttons.never }),
+      );
+      await waitFor(() => expect(toasts()).toHaveLength(1));
+      expect(toasts()[0]).toMatchObject({
+        title: SUGGESTION_WORDS.notKept.title,
+        message: words,
+        tone: 'warning',
+        // It stays until it is closed: the user may not be looking when it comes.
+        durationMs: 0,
+        action: { label: SUGGESTION_WORDS.notKept.action },
+      });
+      expect(words).toContain('Settings > Memory');
+      off();
+    },
+  );
+
+  it('says so for Not now as well, and it is not said of Look at it, which opens Settings whatever came of the bookkeeping', async () => {
+    const user = userEvent.setup();
+    const later = await openBar({
+      'suggestions:next': () => OFFER,
+      'suggestions:answer': failing('write-failed'),
+    });
+    await user.click(
+      within(await card()).getByRole('button', { name: SUGGESTION_WORDS.buttons.later }),
+    );
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    later.off();
+
+    act(() => useToastStore.getState().clear());
+    act(() => useAssistantStore.getState().reset());
+    const accept = await openBar({
+      'suggestions:next': () => OFFER,
+      'suggestions:answer': failing('write-failed'),
+    });
+    await user.click(
+      within(await card()).getByRole('button', { name: SUGGESTION_WORDS.buttons.accept }),
+    );
+    await waitFor(() => expect(accept.fake.inputsOf('suggestions:answer')).toHaveLength(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(toasts()).toHaveLength(0);
+    accept.off();
+  });
+
+  it.each(['off', 'stale', 'private', 'read-only', 'not-found'] as const)(
+    'says nothing when the answer was refused because %s: the choice has nothing to keep or is not wanted any more',
+    async (cause) => {
+      const user = userEvent.setup();
+      const { fake, off } = await openBar({
+        'suggestions:next': () => OFFER,
+        'suggestions:answer': failing(cause),
+      });
+      await user.click(
+        within(await card()).getByRole('button', { name: SUGGESTION_WORDS.buttons.never }),
+      );
+      await waitFor(() => expect(fake.inputsOf('suggestions:answer')).toHaveLength(1));
+      await act(async () => {
+        await Promise.resolve();
+      });
+      expect(toasts()).toHaveLength(0);
+      off();
+    },
+  );
+
+  it('says nothing when the answer was kept', async () => {
+    const user = userEvent.setup();
+    const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
+    await user.click(
+      within(await card()).getByRole('button', { name: SUGGESTION_WORDS.buttons.never }),
+    );
+    await waitFor(() => expect(fake.inputsOf('suggestions:answer')).toHaveLength(1));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(toasts()).toHaveLength(0);
+    off();
+  });
+
+  it('opens Settings from the notice, where the suggestions are switched off', async () => {
+    const user = userEvent.setup();
+    const { fake, off } = await openBar({
+      'suggestions:next': () => OFFER,
+      'suggestions:answer': failing('write-failed'),
+      'window:openSettings': () => undefined,
+    });
+    await user.click(
+      within(await card()).getByRole('button', { name: SUGGESTION_WORDS.buttons.never }),
+    );
+    await waitFor(() => expect(toasts()).toHaveLength(1));
+    act(() => toasts()[0]?.action?.onClick());
+    await waitFor(() => expect(fake.inputsOf('window:openSettings')).toHaveLength(1));
     off();
   });
 });

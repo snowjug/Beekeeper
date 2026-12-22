@@ -1244,7 +1244,7 @@ What is built: while **Learn from how I use Beekeeper** (Settings > Memory) is o
 before the newest thing that it kept is folded into the totals of its month (kept for 24 months), and an app, a folder or a pick last used more than 90 days before it is forgotten. What you decided of the preferences is never
 aged. A list says, in fixed words with a date and a count, what each tidying did, and can be cleared. It is the newest thing kept that sets the age, not the clock of the PC. It uses no model, has a timer only while learning is on,
 does nothing in a private session, and never reads, changes or forgets what you asked Beekeeper to remember (memories that use nearly the same words are only pointed out under the list of memories). `npm run verify:windows` runs
-one check that a document with an old task and an old app is tidied and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 8 under "Manual checks".
+one check that a document with an old task and an old app is tidied and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 9 under "Manual checks".
 
 1. In Settings > Memory switch the memory and **Learn from how I use Beekeeper** on. Say `remember that I prefer dark mode` and `remember that I prefer dark mode always`. Under the list of memories **Memories with nearly the same words**
    shows both, the earlier first, with when each was kept, and says that Beekeeper never changes a memory. Forget one of them: the block goes. Nothing was changed or forgotten by itself.
@@ -1253,12 +1253,17 @@ one check that a document with an old task and an old app is tidied and read aga
    announced by your screen reader.
 3. Say `open notepad` and `open calc` (close them), then press **Tidy up now** again: nothing is old, so nothing is forgotten, and the list says nothing (a tidying that does nothing adds no line).
 4. Switch learning off, press **Show what was learned**: the block says "Learning is off, so nothing is tidied." and **Tidy up now** is off. Start a private session (Settings > Guardian): **Tidy up now** and **Clear this list** are off.
-5. Optional, on a PC or a profile whose learned data you do not mind losing, to see a real tidying: with learning on, switch off the automatic time of Windows and set the date 100 days ahead, say `open notepad`, press **Tidy up now**, and
-   look at the list: "Forgot ... app that was used more than 90 days before the latest thing that was counted" for the apps that were counted before, and "Folded ... into the totals of their months" for the tasks. Set the date back, switch the automatic time on, and press **Forget
-   what Beekeeper counted** and **Forget how my tasks ended**: the lines about them go with them. (A thing that was used while the clock was ahead stays later than today until the date catches up: this is why the step is optional.)
-6. Press **Clear this list** and confirm: the list is empty, the page says "Cleared the list." under the button, and "Last tidied" is still shown.
-7. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit`, and open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: no name of an app, of a folder or of a memory, and none of the words of the list ("Folded", "Forgot"), is in them.
-8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-13 (the daily tidying runs by itself after a restart): do it as its text says.
+   Then end the private session and switch **Learn from how I use Beekeeper** on again, so that the next steps work.
+5. Optional, on a PC or a profile whose learned data you do not mind losing, to get a list to look at (the list is empty until a tidying has done something, and **Clear this list** is not there while it is empty): with learning on,
+   switch off the automatic time of Windows and set the date 100 days ahead, say `open notepad`, press **Tidy up now**, and look at the list: "Forgot ... app that was used more than 90 days before the latest thing that was
+   counted" for the apps that were counted before, and "Folded ... into the totals of their months" for the tasks. Do not forget anything yet: the list is needed for the next step. (A thing that was used while the clock was ahead
+   stays later than today until the date catches up: this is why the step is optional.)
+6. Only after step 5 (without it there is no list and no button: skip this step): press **Clear this list** and confirm: the list is empty, the page says "Cleared the list." under the button, "Last tidied" is still shown, and the keyboard
+   focus is still in **Tidying up**.
+7. Only after step 5: set the date back, switch the automatic time on, and press **Forget what Beekeeper counted** and **Forget how my tasks ended**. (Forgetting them takes the lines of the list that are about them with it: that is why the
+   list is cleared first, in step 6, and why a list that was not cleared is empty after this step.)
+8. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit`, and open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: no name of an app, of a folder or of a memory, and none of the words of the list ("Folded", "Forgot"), is in them.
+9. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-13 (the daily tidying runs by itself after a restart): do it as its text says.
 
 ### ME-14: Personalized recommendations based on previous interactions
 
@@ -1267,20 +1272,23 @@ Beekeeper learned** on (both off until you turn them on), the bar now and then s
 It names no app, no word that you said and no number. It comes only when something that Settings > Memory suggests (an app for some words) is not decided, the bar is open and idle, no task runs, no private session or
 read-only mode is on; at most once a day and three times in a week. **Look at it** opens Settings > Memory, **Not now** makes it wait a week (then a month, then for ever) and **Not again** is for ever; none of them changes
 anything that was learned or decided. **Show suggestions again** (Settings > Memory, **Suggestions in the bar**) forgets what is kept of it. `npm run verify:windows` runs one check that what is kept is written to the two files
-and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 7 under "Manual checks".
+and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 8 under "Manual checks".
 
 1. In Settings > Memory switch **Learn from how I use Beekeeper** on. The switch **Suggest things based on what Beekeeper learned** is off, and its words say that it names nothing of what was noticed. Say `open micro` (or the first
    letters of two apps of this PC that begin alike) and press one app four times and another once: **What Beekeeper noticed** lists a suggestion. Open the bar: only the chips are there (the switch is off).
 2. Turn **Suggest things based on what Beekeeper learned** on. Close the bar and open it with the hotkey, and wait a second without typing: the card takes the place of the chips. Its words are "Beekeeper noticed something about
    how you open apps." and "You decide what it does with it, in Settings > Memory." and nothing else (no app, no word, no number). The input keeps the focus. A screen reader says the card once, in its own announcement.
 3. Press Shift+Tab from the input: the buttons of the card are reached in the order **Look at it**, **Not now**, **Not again** (the card is before the input in the order of the page, as the chips are). Type a letter in the
-   input: the card goes. Close the bar and open it again: the card is back only if you did not press a button (it is the same offer; it does not count as a new one).
+   input: the card goes. Close the bar and open it again the same day: there is no card, whether or not you pressed a button (a card that was drawn counts for that day, and the main process keeps the time of it when it is drawn;
+   one that nobody answered may come again on another day, at most three times in a week, until a button is pressed). The same offer is given again only when the card was not drawn (the bar was closed before it was idle).
 4. Press **Not now**. The chips come back. Open the bar again, also the next day: no card (it waits a week). In Settings > Memory under **Suggestions in the bar** the page says when it may come again, and **Show suggestions again** is
    on. Press it: the page says "Suggestions can come again." under its heading, the focus is on the heading, and the button goes off. Open the bar: the card comes.
 5. Press **Look at it**: Settings > Memory opens and the suggestion that was noticed is listed there, still undecided (the card changed nothing). Open the bar again: no card (it waits a week).
 6. Press **Not again** (after **Show suggestions again**): the page says that you said Not again and that Beekeeper does not point things out in the bar any more. Start a task (a request that the Queen takes) and open the bar while it
    runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
-7. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
+7. Press **Show suggestions again** and open the bar so that the card shows. With the card showing, start a private session (the lock button of the bar): the card goes at once, and what you press of it before it goes is not kept
+   (look at **Suggestions in the bar** after the private session: nothing new is there). End the private session: the card is asked for again and does not come back at once, since it was drawn that day.
+8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
 
 ### ME-03: Remember previous conversations
 
@@ -1297,8 +1305,10 @@ of step 6 under "Manual checks".
 3. Open `%APPDATA%\Beekeeper\history.json` in Notepad: the words of the three requests are not in it, and there is no `history.json.tmp` and no `history.json.exit.tmp` beside it. (If another program has the file open,
    the bar says that nothing was deleted, and the requests are there when that program lets go.)
 4. Ask a follow-up that needs the earlier request after deleting it (`what is the weather` and delete it, then `and in Paris?`; or say `copy that` after deleting the last request): it is not understood from the deleted
-   request, and "copy that" has nothing to copy.
+   request, and "copy that" has nothing to copy. Deleting an older request leaves the answer of the last one to copy.
 5. Make a request that takes a while (`what is the weather in Paris` with the network off, or any question to a model), and press **Clear** and confirm while it is still being answered: when its answer comes it is not in the History.
+   Ask a long question to a model, and while its answer is still being written open the History and delete that request: when the answer has ended, `copy that` has nothing to copy. Clear the History in Settings while the bar
+   is open on its History: the list in the bar is empty at once.
 6. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-03 (the groups, the delete and the screen reader in the packaged app): do it as its text says.
 
 ### ME-09: Searchable personal memory timeline
@@ -1489,10 +1499,11 @@ workflow, and was left out.`
    Press **Repair…**: the window is headed **Repair the list of workflows?** and **Cancel** is lit. Press **Repair**: the notice goes, `workflows.json` holds the real record only, and a copy of the file as it was, named
    `workflows.json.<time>-<n>.bak`, is in the folder.
 8. Start again: quit Beekeeper, replace `workflows.json` with the text `not json`, and start it. The page says that the file is not what Beekeeper expects, with **Start again…**. Press it: the window is headed
-   **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is never deleted).
+   **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is moved there and never deleted).
 9. Hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell) and open the page: it says that another program has the
    file open, lists nothing and has no **Repair…** and no **Start again…**. Let go (`$h.Close()`) and open the page again: the list is there.
-10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
+10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test. `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
+    rename over a name that was taken first, a file given back by a hard link, no link over a file that has the name, and a file that another program holds), in a folder of its own that it removes.
 
 ## The Hive: specialized agents
 
@@ -2580,6 +2591,11 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
 14. The record that lets a sort be undone: quit Beekeeper from the tray icon after a sort, start it again and say `undo the sorting` (a bare `undo` is taken for it only right after an answer about sorting, which a fresh start does not have): the files are put back (the record is `file-changes.json` in the folder of Beekeeper's data, and
     holds paths and sizes, no file contents). It keeps the last 20 sorts and nothing older than 30 days: quit Beekeeper from the tray icon, open `file-changes.json` in a text editor, and in one entry make `at` a number of milliseconds that is more than 31 days old (`1700000000000` is November 2023), then start Beekeeper: the entry is gone from the file as Beekeeper starts, with no sort made, and `undo the sorting` does not offer it. Kill the process in Task Manager while a few hundred files are moving, start Beekeeper again and say `undo the sorting`:
     what was moved is put back, and a file that was not moved yet is not touched.
+15. A task (it needs a model, local or cloud): switch on **Organize files and folders** and ask for more than one step, so that the Queen takes it and not the bar: `first sort my downloads by type, then tell me how many files are in each folder` (if the bar sorts them with its own preview instead, write down
+    the words). The task card shows a step "Look at the files of downloads to plan sorting them by kind of file": Guardian asks once for the permission to read files, and
+    then the step runs and the task has a plan; **no file has moved yet** (look at Downloads in File Explorer). Then a question: "Move N files into M folders of Downloads by kind of file" with the folders, the number of files in each, two names of each, and what is left where it is; the
+    file names in it are whole, and a name with a character that cannot be seen shows its code. Say no: nothing moves, and the task says so. Ask again and say yes: the files are in the folders that the question named, the card says how many, and `undo the sorting` puts them back. The log
+    (Settings > Guardian > Audit log) has "Plan the sorting of a folder" and "Sort files into folders", and no file name. Turn **Read-only mode** on before the question: the step is refused ("Read-only mode is on") and nothing moves. A task cannot use the plan of another task, nor the same plan twice.
 
 ### TO-07: Bulk file renaming
 
@@ -2597,7 +2613,7 @@ own, and that was not run on Windows either.
    `undo the sorting` right after a renaming says "The last change was a renaming" and puts nothing back; `undo the changes` and `put my files back` ask about the last change, whichever it is. `undo the renaming` again says that there is nothing to undo.
 4. The case of letters, and a name that only changes in case: type `rename my files in downloads to lowercase`. The preview lists `Holiday Notes.TXT` → `holiday notes.txt` (the ending too: that is the only change that an ending gets), `Report.PDF` → `report.pdf` and `IMG_1.jpg` → `img_1.jpg`; `report draft.pdf` is
    not in the list (it is `report draft.pdf` already: "1 file that the steps leave as it is"). Press the button, and read the names in **File Explorer** (a Windows search does not tell case): `holiday notes.txt` and `report.pdf`. If the card says that some files "changed since the preview and kept their names",
-   Windows refused to rename a name to itself in other letters, and the way by a name of its own (below) did not work either: write that down, with the name and the file system of the drive, as the finding. The one call that never replaces is tried first; when Windows answers it as a name that is taken (183, 80) or with no access (5), which a review said it does on a path in its long form and which was not seen, the file goes to `.beekeeper-case-` and eight hex digits in its folder, and from there to the new letters. Look in the folder after each of the steps with `dir /a`: no such name is left, and if one is, say so (it means that the PC failed between the two calls). Then `undo the renaming`: the letters are as they were (`Holiday Notes.TXT`, `Report.PDF`). Do this once more and rename `report.pdf` to `REPORT.pdf` yourself
+   Windows refused to rename a name to itself in other letters, and the way by a name of its own (below) did not work either: write that down, with the name and the file system of the drive, as the finding. The one call that never replaces is tried first; when Windows answers it as a name that is taken (183, 80) or with no access (5), which a review said it does on a path in its long form and which was not seen, the file goes to `.beekeeper-case-`, eight hex digits and its ending in its folder, and from there to the new letters. Look in the folder after each of the steps with `dir /a`: no such name is left. If one is, the card has said so ("left in its folder under a temporary name"); say `undo the renaming`, which puts it back, and write down what happened. Then `undo the renaming`: the letters are as they were (`Holiday Notes.TXT`, `Report.PDF`). Do this once more and rename `report.pdf` to `REPORT.pdf` yourself
    in File Explorer before the undo: the undo leaves that file (the card says that 1 file stayed) and puts the others back.
 5. Several steps in the order that they are said: `rename my files in downloads: replace spaces with underscores, add "2026-" at the start and add the date at the end`. `Holiday Notes.TXT` becomes `2026-Holiday_Notes 2026-11-10.TXT`, with the day that File Explorer shows as its date of change, in the time zone of the PC, as year, month, day.
    `rename the jpg files in downloads to "Trip" and number them from 1 with 3 digits` gives `Trip 001.jpg`, `Trip 002.jpg` and `Trip 003.jpg` for `IMG_1.jpg`, `IMG_2.jpg` and `IMG_10.jpg`, in the order that a person puts the names (`IMG_2.jpg` before `IMG_10.jpg`), and none for `new.jpg`, which changed a moment ago; `number them oldest first` numbers by date of change, and `number them` alone adds a number after
@@ -2616,6 +2632,9 @@ own, and that was not run on Windows either.
 10. The folder changes under it: rename, and while the question is open replace Downloads by a junction to another folder (`mklink /J`, after renaming the real one): pressing the button renames nothing ("That folder is not as it was"). With the button already pressed on a few hundred files, the same junction stops it at the next file. The audit log and the history: Settings > Guardian > Audit log has an
     entry before ("Renaming up to 3 files in Downloads") and one after ("Renamed 3 files in Downloads"), and one each for the undo; none holds the name of a file, and in a private session (GU-14) none has any words. In History the request is listed with your words and the first line of the answer ("Rename files in Downloads"), and no name of a file that was in the folder.
 11. The record that lets a renaming be undone is the one of sorting (`file-changes.json`): quit Beekeeper from the tray icon after a renaming, start it again and say `undo the renaming`: the question is about the old names, and they are put back. Kill the process in Task Manager while a few hundred files are being renamed, start it again and say `undo the renaming`: what was renamed gets its old name back, and a file that was not renamed yet is not touched.
+12. A task that renames (it needs a model, local or cloud): with the same switch on, ask for more than one step, so that the Queen takes it: `first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names`. The task step "Look at the files of downloads to plan giving them
+    other names: replace "IMG" with "Holiday"" runs (Guardian asks once for the permission to read files); nothing is renamed yet. The question says "Rename N files in Downloads: replace "IMG" with "Holiday"" with the first old and new names (`IMG_1.jpg -> Holiday_1.jpg`) and the files that stay. Say yes: the names are as the question said, and
+    `undo the renaming` puts the old names back. Then ask the task for a plan that Windows would refuse (`add "a/b" at the start` is no step that the tool takes: the model is told so and nothing happens), and for steps that make a name that is taken (the card says "whose new name is taken").
 
 ### TO-09: Download folder organization
 
@@ -2709,7 +2728,9 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
    `center this window`: each lands where the words say on the monitor that the window is on, the halves and the thirds fill the screen without a gap between them, and none goes under the taskbar.
 4. State. `maximize this window` (the window is maximized: its title bar shows the button that restores it), `minimize this window` (it goes to the taskbar), and then `restore this window`: the bar says that the window is
    not on the screen any more, since a window that is minimized is not in the list of what can be seen. Bring Notepad back by hand, open the bar and say `minimize everything`: every window of the programs goes to the
-   taskbar (the taskbar, the desktop and Beekeeper's own windows do not), and `put my windows back` brings them back as they were.
+   taskbar (the taskbar, the desktop and Beekeeper's own windows do not), and `put my windows back` brings them back as they were. Maximizing, minimizing and restoring make Windows give the window the focus, and the
+   bar hides when it loses it: the bar stays up all the same (it holds its hiding back while the window settles and for 400 ms after), the card can be read and **Put them back** can be clicked; write down whether the bar
+   had the focus back a moment after (it takes it back when it lost it, so that a click on another window hides it as it always did), and that a click elsewhere hides it as before when no window was changed.
 5. Which window is "this". Click the empty desktop and open the bar: `snap this window left` moves nothing and says that it cannot arrange that window (or that the window is not on the screen). With Beekeeper's Settings window in
    front, open the bar and say the same: it moves nothing and says that it does not know which window you mean. Open Notepad, click it, open the bar, then click on the bar itself and say it again: the bar does not take itself for "this window".
 6. Tiles. With Notepad, File Explorer and the browser open: `tile my windows` puts them in a grid (two on the top row and one under them across the whole width), `put notepad and file explorer side by side` gives each
@@ -2718,11 +2739,15 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
 7. Programs by name. `maximize notepad`, `put chrome and notepad side by side` (use the program names that you have), and `put notepad and excel side by side` with no Excel open: the card says that it found no window of excel to
    arrange, and the others are arranged. Two windows of the same program: the one on top moves and the other does not.
 8. Monitors (two monitors). `move this window to my other monitor`: the window lands on the other monitor at the same relative place and size (a window that is half of one monitor is half of the other), at both scalings; again: it
-   goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one.
+   goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one. `move this window to the left monitor` and `to the right monitor`: the window goes to
+   the monitor that lies on that side (by where the monitors are in Settings > System > Display, not by their number), and when the window is on the monitor that is furthest that way the card says "There is no monitor that way" and
+   nothing moves (it does not go round to the other end: `next monitor` does). `to my second monitor` and `to my last monitor` go to the second and the last of the monitors from the left, whichever monitor the window is on.
+   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way.
 9. Putting back. After any arrangement press **Put them back** (or say `put my windows back`): every window is back where it was and as it was (a maximized window maximized again). Do it again: "There is no arrangement to put back". Arrange
    two windows, move one of them by hand, and put back: the one that was not moved goes back, the other stays, and the card says so. A bare `undo` right after an arrangement does the same; after a question about something else it does not.
-10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The other
-    windows of a `tile my windows` are arranged all the same.
+10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The bar
+    does not say "Done." and does not close by itself (it stays up for the card to be read; it says the same words aloud). The other windows of a `tile my windows` are arranged all the same, and then it says "Done." as it does when
+    a window moved.
 11. A window that keeps its own size. Open Calculator (a program of the Store, which Windows shows in a frame of its own: it is told by the window inside the frame, as the screen tools tell it) and `snap this window to the left third`: write down whether it stayed where it was put; if it did not the card says that it did not stay where it was put, and `put my windows back` puts it
     where it was. The Settings app, which has a minimum size and is a program of the Store too, is the other window to try.
 12. A window that cannot be sized. In the Calculator (it has no frame to drag), `snap this window right`: it moves to the right and keeps its size, inside the screen.
@@ -2735,7 +2760,9 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
 15. Read-only mode (GU-10) on: `snap this window left` and `put my windows back` say that Read-only mode is on and nothing moves. A private session (GU-14): arrange, end the session, `put my windows back` says that there is nothing to put back.
     Switch **Arrange my windows** off after an arrangement and on again: the same.
 16. Scaling. On a monitor at 150%, `snap this window to the left half` and measure (a screenshot, or Snipping Tool's ruler) where the visible frame ends: on the middle line of the monitor to the pixel, and on the left edge. Move a window by
-    hand from a monitor at 100% to one at 150% and `snap this window left`: it lands in the left half of the monitor that it is on now.
+    hand from a monitor at 100% to one at 150% and `snap this window left`: it lands in the left half of the monitor that it is on now. Monitors of two scalings (a laptop at 150% and an external monitor at 100%, and the other way
+    round, by making the other one the main monitor in Settings > System > Display): each monitor's place and size are its own in pixels (the size of its resolution, and its place as Windows shows it), `snap this window left`
+    on each lands on the half of the work area of that monitor to the pixel, and `move this window to my other monitor` keeps the relative place and size. Write down any window that lands off the work area or at the wrong size.
 17. A window on its own desktop or full screen. Put a video full screen (F11) and `snap this window left`: it is not arranged (a window that fills the screen with no title is not one that can be told) or it is arranged and
     comes back; write down what the bar said, and whether the video went on playing.
 
@@ -2788,7 +2815,8 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
    two seconds, and when you bring that one back it stays too. A window that was put away before the focus began is the person's: minimize a Notepad window yourself, start a focus, and bring it back: it is not minimized
    again (the same for a window that a program hides in the tray and shows again, if you have one in the list, such as Slack or Teams).
 5. Whole names. Replace `notepad` in the list by `note` and start a focus: Notepad is NOT minimized (a part of a name is not a name). Type `Notepad.exe` instead: it is (the ending and the capitals do not count). With Word
-   open, name `word`: Word is not minimized; name `winword`: it is. Name `explorer`: the windows of File Explorer go to the taskbar, and the taskbar and the desktop do not.
+   open, name `word`: Word is not minimized; name `winword`: it is. Name `explorer`: the windows of File Explorer go to the taskbar, and the taskbar and the desktop do not. A name is the whole name of the program, with its
+   punctuation: with Notepad++ open as well (if you have it), `notepad` minimizes Notepad and leaves Notepad++ alone, and `notepad++` the other way round; the same for `code` and `Code - Insiders`.
 6. A window that has no button in the taskbar. With `notepad` in the list, open Notepad, choose File > Open (a dialog that Notepad owns, with no button of its own in the taskbar) and leave it open, and say `focus for 5 minutes`
    in the bar: the dialog is not minimized, and Notepad is not left blocked behind a window that cannot be found. Close the dialog and wait ten seconds: write down whether Notepad goes to the taskbar then.
 7. A program that runs as administrator. Start Notepad as administrator, name `notepad`, and start a focus: the window is not minimized (Windows does not let a program with less rights do it; it is tried at three
@@ -3026,7 +3054,9 @@ You need the cloud model of AI-01 step 7 (any OpenAI-compatible key) next to "Qu
 8. A file that another program holds is not a file that holds nothing. Write `5` as the limit, quit Beekeeper and, in a PowerShell window that you leave open, hold the count:
    `$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\usage.json", 'Open', 'Read', 'None')`. Start Beekeeper and ask the cloud model a question: the card reads "What was spent this month cannot be
    read right now (its file is in use by another program), so no model in the cloud is used until it can be. A model on this PC still works.", a model on this PC answers, and nothing was sent to the
-   cloud. In PowerShell run `$h.Close()` and ask again: the cloud model answers, and **Refresh** shows the count of before. Do the same with `settings.json` (with **Save conversation history** on and
+   cloud. In PowerShell run `$h.Close()` and ask again: the cloud model answers, and **Refresh** shows the count of before. To see that what is spent while the file is held is not forgotten, clear the limit, quit Beekeeper,
+   hold the count again, start Beekeeper, ask the cloud model one question (it answers, as no limit is set) and quit Beekeeper from the tray while the file is still held: `%APPDATA%\Beekeeper\usage.unsaved.json`
+   is there, with the month, the model and one request (numbers only). Run `$h.Close()` and start Beekeeper: **Refresh** shows that request in the count, and `usage.unsaved.json` holds no count any more. Do the same with `settings.json` (with **Save conversation history** on and
    **Keep questions on this PC** off, if you have set them so): Beekeeper starts with Read-only mode on, no history saved and the questions on this PC; a change in Settings says that the file is in use and that nothing was saved; after `$h.Close()` your own
    settings are back within a moment. Write down how long the lock lasted and whether the Settings window showed them again without being opened anew. In the menu of the tray, with `settings.json` held, untick
    **Start with Windows**: the box goes back to ticked, and `%APPDATA%\Beekeeper\logs\main.log` says "The setting could not be saved". With `notes.json` held, say `take a note buy milk`: the card says

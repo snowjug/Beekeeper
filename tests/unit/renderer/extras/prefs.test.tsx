@@ -72,9 +72,16 @@ function holding(prefs: PrefView[], changes: Partial<Shown> = {}) {
     'learned:view': () => main.view,
     'learned:prefer': (input) => {
       if (!main.answer.ok) return main.answer;
+      // As the real one does: there is one decision about a browser, which "forget" removes (a suggestion is not a decision and stays), "remember" takes the suggestion away (a browser is known then), and a "no" replaces the decision.
       const rest = main.view.prefs.filter((pref) => {
-        if (input.op === 'forget') return pref.id !== input.id;
-        if (input.op === 'rememberBrowser') return pref.kind !== 'browser';
+        if (input.op === 'forget') {
+          return pref.id !== input.id || (pref.kind === 'browser' && pref.state === 'suggested');
+        }
+        if (input.op === 'rememberBrowser') {
+          return !(pref.kind === 'browser' && pref.state === 'suggested');
+        }
+        if (input.op === 'declineBrowser')
+          return !(pref.kind === 'browser' && pref.state === 'off');
         return true;
       });
       const next = rest.map((pref): PrefView => {
@@ -87,7 +94,11 @@ function holding(prefs: PrefView[], changes: Partial<Shown> = {}) {
             state: input.op === 'use' ? 'on' : 'off',
           };
         }
-        if (input.op === 'declineBrowser' && pref.kind === 'browser')
+        if (
+          input.op === 'declineBrowser' &&
+          pref.kind === 'browser' &&
+          pref.browser === input.value
+        )
           return { ...pref, state: 'off' };
         return pref;
       });
@@ -535,5 +546,199 @@ describe('Settings > Memory: what Beekeeper noticed of how the user likes things
       ).toBeEnabled(),
     );
     h.stop();
+  });
+});
+
+describe('Settings > Memory: two browsers and a long list of suggestions (c-ui 235558)', () => {
+  /** A browser that was said no to, a browser that is suggested, and an app that is suggested: the three lines of the report. */
+  const THREE = (): PrefView[] => [
+    browserPref('suggested', { browser: 'Edge' }),
+    appPref('suggested'),
+    browserPref('off', { browser: 'Chrome', evidence: null }),
+  ];
+  const lines = () => within(screen.getByRole('list', { name: 'What Beekeeper noticed' }));
+
+  it('lists each browser once, with its own buttons, when one was said no to and another is suggested, and keeping an app does not add a row (F1)', async () => {
+    const user = userEvent.setup();
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const h = await mount(holding(THREE()));
+    await list();
+    expect(lines().getAllByRole('listitem')).toHaveLength(3);
+    expect(lines().getAllByRole('button', { name: 'Remember Edge as my browser' })).toHaveLength(1);
+
+    await user.click(
+      screen.getByRole('button', { name: 'Use Visual Studio Code for \u201Ccode\u201D' }),
+    );
+    await waitFor(() => expect(h.inputsOf('learned:prefer')).toHaveLength(1));
+    await screen.findByRole('button', {
+      name: 'Stop using Visual Studio Code for \u201Ccode\u201D',
+    });
+
+    // Three lines for three preferences, and exactly one that suggests Edge, with one pair of buttons.
+    expect(lines().getAllByRole('listitem')).toHaveLength(3);
+    expect(lines().getAllByRole('button', { name: 'Remember Edge as my browser' })).toHaveLength(1);
+    expect(lines().getAllByRole('button', { name: 'Not Edge as my browser' })).toHaveLength(1);
+    expect(
+      lines().getAllByRole('button', {
+        name: 'Forget that you said no to Chrome as your browser',
+      }),
+    ).toHaveLength(1);
+    // Each line has a key of its own: two with one key are drawn in turns and keep the state of one another.
+    expect(errors.mock.calls.filter((call) => String(call[0]).includes('same key'))).toEqual([]);
+    h.stop();
+  });
+
+  it('says in the line of a browser what was done with it, and in no other line, and puts the focus on that line: a suggestion that is said no to is the line of a "no" after (F1)', async () => {
+    const user = userEvent.setup();
+    const h = await mount(holding(THREE()));
+    await list();
+    await user.click(screen.getByRole('button', { name: 'Not Edge as my browser' }));
+    await waitFor(() => expect(h.inputsOf('learned:prefer')).toHaveLength(1));
+    // The one decision about a browser is replaced: Edge is the line of the "no" now, and Chrome has none.
+    const edge = await waitFor(() => {
+      const row = lines()
+        .getAllByRole('listitem')
+        .find((one) => one.textContent?.includes('You said no to Edge as your browser'));
+      if (row === undefined) throw new Error('The line of Edge is not the line of a "no" yet');
+      return row;
+    });
+    await waitFor(() => expect(edge).toHaveFocus());
+    expect(within(edge).getByText('Noted. It is not suggested again.')).toBeInTheDocument();
+    // Said once in its line, and not again under the heading, where only what was done with a line that is gone is said (the live region of the whole section says it for those who hear it, and is not in the list).
+    const heading = screen.getByRole('heading', { name: 'What Beekeeper noticed' });
+    expect(
+      within(heading.parentElement as HTMLElement).getAllByText(
+        'Noted. It is not suggested again.',
+      ),
+    ).toHaveLength(1);
+    expect(lines().queryByText(/Chrome/)).not.toBeInTheDocument();
+    h.stop();
+  });
+
+  it('puts the focus on the line after the one that was forgotten, and on the one before it only when it was the last (c-ui 235558 F2)', async () => {
+    const user = userEvent.setup();
+    const decided = (subject: string, state: AppPrefView['state']): AppPrefView =>
+      appPref(state, { id: `app:${subject}`, subject });
+    const h = await mount(
+      holding([decided('mail', 'on'), decided('notes', 'off'), decided('files', 'on')]),
+    );
+    await list();
+    await user.click(
+      screen.getByRole('button', { name: 'Forget what you decided for \u201Cnotes\u201D' }),
+    );
+    await waitFor(() =>
+      expect(h.inputsOf('learned:prefer')).toEqual([{ op: 'forget', id: 'app:notes' }]),
+    );
+    // The line after the forgotten one: not the first of the list, and not the heading.
+    await waitFor(() => expect(lines().getAllByRole('listitem')).toHaveLength(2));
+    await waitFor(() => expect(lines().getAllByRole('listitem')[1]).toHaveFocus());
+    expect(screen.getByRole('heading', { name: 'What Beekeeper noticed' })).not.toHaveFocus();
+
+    // The last of the list: the one before it.
+    await user.click(
+      screen.getByRole('button', { name: 'Forget what you decided for \u201Cfiles\u201D' }),
+    );
+    await waitFor(() => expect(lines().getAllByRole('listitem')).toHaveLength(1));
+    await waitFor(() => expect(lines().getAllByRole('listitem')[0]).toHaveFocus());
+    h.stop();
+  });
+
+  it('puts the focus on a line that is next to the one that was forgotten, and says it under the heading: the one that is suggested stays, and is not shown twice (F1, F2)', async () => {
+    const user = userEvent.setup();
+    const h = await mount(holding(THREE()));
+    await list();
+    await user.click(
+      screen.getByRole('button', { name: 'Forget that you said no to Chrome as your browser' }),
+    );
+    await waitFor(() =>
+      expect(h.inputsOf('learned:prefer')).toEqual([{ op: 'forget', id: 'browser' }]),
+    );
+    await waitFor(() => expect(lines().getAllByRole('listitem')).toHaveLength(2));
+    // The line before the forgotten one (the last of the list) has the focus, and the heading has not.
+    const rows = lines().getAllByRole('listitem');
+    await waitFor(() => expect(rows[1]).toHaveFocus());
+    expect(screen.getByRole('heading', { name: 'What Beekeeper noticed' })).not.toHaveFocus();
+    // What was done with a line that is gone is said under the heading, and in no line: not under the browser that is left.
+    const heading = screen.getByRole('heading', { name: 'What Beekeeper noticed' });
+    expect(
+      within(heading.parentElement as HTMLElement).getByText('Forgotten.'),
+    ).toBeInTheDocument();
+    expect(lines().queryByText('Forgotten.')).not.toBeInTheDocument();
+    expect(lines().getAllByRole('button', { name: 'Remember Edge as my browser' })).toHaveLength(1);
+    h.stop();
+  });
+
+  it('brings the line that was acted on into view when it is not, and does not move the page when it is: the focus is put without scrolling and then `nearest` decides (F2)', async () => {
+    const user = userEvent.setup();
+    const mail = appPref('suggested', { id: 'app:mail', subject: 'mail' });
+    const scroll = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      value: scroll,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const h = await mount(holding([appPref('suggested'), mail]));
+      const lines = () => within(screen.getByRole('list', { name: 'What Beekeeper noticed' }));
+      const second = (await within(await list()).findAllByRole('listitem'))[1] as HTMLElement;
+      await user.click(
+        within(second).getByRole('button', { name: 'Use Visual Studio Code for \u201Cmail\u201D' }),
+      );
+      await waitFor(() => expect(lines().getAllByRole('listitem')[1]).toHaveFocus());
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+      // It is the line that has the focus that is brought into view.
+      expect(scroll.mock.contexts.at(-1)).toBe(lines().getAllByRole('listitem')[1]);
+      h.stop();
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+  });
+
+  it('keeps the result and the focus in view when the list is made again in its real order, every suggestion before every decision: the first of many suggestions that is kept moves to the end, and is the line that has the focus and the words (c-wire 235520 F2)', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 12 }, (_, n) =>
+      appPref('suggested', { id: `app:word${n}`, subject: `word${n}` }),
+    );
+    const held = holding(many);
+    const decide = held.handlers['learned:prefer'] as (input: unknown) => LearnedResult;
+    held.handlers['learned:prefer'] = (input) => {
+      const result = decide(input);
+      // As the real list is made: what is suggested comes before what was decided.
+      const rank = (pref: PrefView): number => (pref.state === 'suggested' ? 0 : 1);
+      held.main.view = {
+        ...held.main.view,
+        prefs: [...held.main.view.prefs].sort((a, b) => rank(a) - rank(b)),
+      };
+      return result;
+    };
+    const scroll = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      value: scroll,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const h = await mount(held);
+      const first = (await within(await list()).findAllByRole('listitem'))[0] as HTMLElement;
+      await user.click(
+        within(first).getByRole('button', { name: 'Use Visual Studio Code for \u201Cword0\u201D' }),
+      );
+      await waitFor(() => expect(h.inputsOf('learned:prefer')).toHaveLength(1));
+      // The line that was kept is the last of twelve now (it is a decision), with its focus, its words and its place in view.
+      await waitFor(() => {
+        const rows = lines().getAllByRole('listitem');
+        expect(rows).toHaveLength(12);
+        expect(rows[11]).toHaveFocus();
+      });
+      const rows = lines().getAllByRole('listitem');
+      expect(
+        within(rows[11] as HTMLElement).getByText(/^Kept\. Beekeeper opens that app/),
+      ).toBeInTheDocument();
+      expect(scroll.mock.contexts.at(-1)).toBe(rows[11]);
+      expect(scroll).toHaveBeenLastCalledWith({ block: 'nearest' });
+      h.stop();
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
   });
 });

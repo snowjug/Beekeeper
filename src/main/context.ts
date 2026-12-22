@@ -1,6 +1,7 @@
 import type { AppLogger } from './logging';
 import type { AiService } from './ai/aiService';
 import type { AppPaths } from './paths';
+import type { AppearanceState } from './appearance';
 import type { AssistantService } from './assistant/assistantService';
 import type { SpeechActivity } from './assistant/speechActivity';
 import type { CircleWindowController } from './circle/windowController';
@@ -36,6 +37,8 @@ export interface AppContext {
   settings: SettingsStore;
   keys: SecureKeys;
   windows: WindowManager;
+  /** How the interface looks (the scheme and the accent), as the windows are told of it. */
+  appearance: AppearanceState;
   openers: WindowOpeners;
   assistant: AssistantController;
   assistantService: AssistantService;

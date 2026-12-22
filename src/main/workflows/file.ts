@@ -172,7 +172,8 @@ export class WorkflowFile implements WorkflowFileApi {
 
   /**
    * Puts the file aside when it is the file that was seen: it is read again, and it is the one only when its fingerprint is the one that was given. Another file is not put aside, and the one who
-   * asked is told so (`refused`). A file that is not there is no failure. What goes wrong otherwise is a failure of its own, which holds no path.
+   * asked is told so (`refused`). A file that is not there is no failure. What goes wrong otherwise is a failure of its own, which holds no path. The look is not the last word: a file can come in the
+   * place of the one that was seen right after it was looked at, so the file that is moved is asked about again, and it is given its name back when it is not the one that was seen.
    */
   startFresh(fingerprint: string): void {
     try {
@@ -181,7 +182,10 @@ export class WorkflowFile implements WorkflowFileApi {
         if (fingerprintOf(bytes, this.deps.sha256) !== fingerprint) {
           throw new WorkflowWriteError('refused', `${NAME} is not the file that was damaged`);
         }
-        this.deps.files.moveAside(NAME);
+        this.deps.files.moveAside(
+          NAME,
+          (moved) => fingerprintOf(moved, this.deps.sha256) === fingerprint,
+        );
       }
     } catch (error) {
       if (error instanceof WorkflowWriteError) throw error;

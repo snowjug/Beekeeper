@@ -10,6 +10,7 @@
 import { failureForLog } from '@shared/failure';
 import { decideKeeping } from '@shared/hive/tools/focus/keep';
 import { monitorOf, planLayout } from '@shared/hive/tools/windows/layout';
+import { sameProgram } from '@shared/hive/tools/windows/program';
 import type {
   ArrangeRequest,
   ArrangeableWindow,
@@ -57,6 +58,12 @@ export interface WindowArrangerDeps {
   policy: () => WindowsPolicy;
   /** The process of Beekeeper itself: its windows are never arranged. */
   selfPid: number;
+  /**
+   * The programs (names of files, without ".exe") of the app that a word is the name of in the table of apps that people know by name ("file explorer" is explorer, "word" is winword): asked when a person says the
+   * name of an app, so that the window of its programs is found before a title is looked in (a folder window is titled by its folder). The table is the PC's (`src/main/system/appAliases.ts`: the hive does not
+   * import the adapters). Default: no table, and the looser words only.
+   */
+  knownPrograms?: (name: string) => readonly string[];
   now: () => number;
   logger?: Logger;
 }
@@ -224,18 +231,17 @@ function arrangeable(window: ProbedWindow, selfPid: number): boolean {
   );
 }
 
-/** What a name is compared as: lower case, with nothing that is not a letter or a digit (of any alphabet: a program that is called by letters that are not Latin is a program, and two names that differ by an accent are two). */
+/** What a word that a person said is compared as: lower case, with nothing that is not a letter or a digit (of any alphabet: a program that is called by letters that are not Latin is a program, and two names that differ by an accent are two). A program that a machine names is compared as `sameProgram` has it, and not so loosely. */
 const squashed = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** The program as it is said to the user: the name of its file, without ".exe". */
 const programName = (app: string): string => app.replace(/\.exe$/i, '');
 
 /**
- * Whether a name that was said is the name of a program: it is its name (without ".exe"), or, from three letters on, begins or ends it ("word" for winword.exe, "edge" for msedge.exe) or is in the title of its
- * window, or, from four letters on, is in it. Two letters are only ever the whole name: they would be in too many. `byProgram`: the name is one that a program was given and not one that was said, so
- * the title of a window is not looked in (a name that is in the title of a window of another program is no reason to move that window).
+ * Whether a word that a person said is the name of a program, by the looser words: it is its name (without ".exe"), or, from three letters on, begins or ends it ("word" for winword.exe, "edge" for msedge.exe) or
+ * is in the title of its window, or, from four letters on, is in it. Two letters are only ever the whole name: they would be in too many.
  */
-function named(name: string, window: ProbedWindow, byProgram = false): boolean {
+function named(name: string, window: ProbedWindow): boolean {
   const wanted = squashed(programName(name));
   const app = squashed(programName(window.app ?? ''));
   if (wanted === '' || app === '') return false;
@@ -243,7 +249,26 @@ function named(name: string, window: ProbedWindow, byProgram = false): boolean {
   if (wanted.length < 3) return false;
   if (app.startsWith(wanted) || app.endsWith(wanted)) return true;
   if (wanted.length >= 4 && app.includes(wanted)) return true;
-  return !byProgram && squashed(window.title).includes(wanted);
+  return squashed(window.title).includes(wanted);
+}
+
+/**
+ * The window that a name names, the one on top of the windows that were given. A name that a program was given (`byProgram`) is the whole name of the program of the window, as `sameProgram` has it, and a title is not
+ * looked in ("code" is no "Code - Insiders" and no "vscode"). A word that a person said is first the name of an app that people know by name ("file explorer" is explorer, whose windows are titled by the folder that
+ * they show): the window of one of its programs (`known`, the programs that the table of those names gives for it) is taken before any other that the words find, one whose title holds the name among them. Only when
+ * there is none, the looser words find it (`named`).
+ */
+function findNamed(
+  name: string,
+  windows: readonly ProbedWindow[],
+  byProgram: boolean,
+  known: readonly string[],
+): ProbedWindow | undefined {
+  if (byProgram) return windows.find((window) => isProgram(name, window));
+  const ofKnown = windows.find((window) =>
+    known.some((program) => sameProgram(program, window.app)),
+  );
+  return ofKnown ?? windows.find((window) => named(name, window));
 }
 
 /** What a request that was ended says to the calls underneath it. */
@@ -253,21 +278,25 @@ const HALT_WORDS: Readonly<Record<ArrangeRefusal, string>> = {
 };
 
 /**
- * Whether a name is the name of the program of a window, and no other: its own name (without ".exe"), as a person writes it (case, spaces and punctuation do not count). A program that is kept out of the way by
- * a standing list is the one that was named: "word" is not "winword", nor "1password", and a title is never looked in.
+ * Whether a name is the name of the program of a window, and no other: the whole name of its file, as a machine names a program (`sameProgram`): case, a ".exe" after it and the spaces around it do not
+ * count, and nothing else is left out. A program that is kept out of the way by a standing list is the one that was named: "word" is not "winword", nor "1password", "notepad" is not "notepad++", and a
+ * title is never looked in.
  */
 function isProgram(name: string, window: ProbedWindow): boolean {
-  return isProgramFile(name, window.app);
-}
-
-/** The same, for the name of the file of a program as the probe tells it (lower case). */
-function isProgramFile(name: string, app: string | null): boolean {
-  const wanted = squashed(programName(name));
-  return wanted !== '' && wanted === squashed(programName(app ?? ''));
+  return sameProgram(name, window.app);
 }
 
 export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
   const logger = deps.logger ?? silentLogger;
+  /** The programs of the app that a word is the known name of: none when there is no table, and none from a table that fails (it is no table then). */
+  const knownPrograms = (name: string): readonly string[] => {
+    try {
+      return deps.knownPrograms?.(name) ?? [];
+    } catch (error) {
+      logger.warn('The table of the names that apps are known by failed', failureForLog(error));
+      return [];
+    }
+  };
   let noted: { key: WindowKey; at: number } | null = null;
   let batches: Batch[] = [];
   let queue: Promise<void> = Promise.resolve();
@@ -344,10 +373,14 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       const windows: ProbedWindow[] = [];
       const missing: string[] = [];
       for (const name of subject.names) {
-        const found = candidates.find(
-          (window) =>
-            named(name, window, subject.byProgram === true) &&
-            !windows.some((taken) => taken.id === window.id),
+        const untaken = candidates.filter(
+          (window) => !windows.some((taken) => taken.id === window.id),
+        );
+        const found = findNamed(
+          name,
+          untaken,
+          subject.byProgram === true,
+          subject.byProgram === true ? [] : knownPrograms(name),
         );
         if (found === undefined) missing.push(name);
         else windows.push(found);
@@ -554,7 +587,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         listed === null || deps.probe.notShown === undefined
           ? null
           : await deps.probe.notShown(signal, (app) =>
-              names.some((name) => isProgramFile(name, app)),
+              names.some((name) => sameProgram(name, app)),
             );
       // The switch or read-only mode may have turned while the windows were being looked at: nothing is touched then.
       const turned = refusal();

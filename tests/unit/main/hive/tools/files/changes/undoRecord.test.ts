@@ -194,6 +194,46 @@ describe('how long the record of a change is kept', () => {
     expect(world.storage.state.file.batches[0]?.id).toBe(last?.id);
   });
 
+  it('keeps the twenty changes that were made when one more try moves nothing: a try takes no place before it is known to have moved something', async () => {
+    const world = changesWorld();
+    for (let n = 0; n < MAX_BATCHES; n += 1) {
+      world.ops.file(`${DOWNLOADS}\\old-${String(n)}.pdf`, KB, NOW - DAY);
+      expect(await sort(world)).toMatchObject({ moved: 1 });
+      world.clock.now += 1000;
+    }
+    const made = world.storage.state.file.batches.map((batch) => batch.id);
+    world.ops.file(`${DOWNLOADS}\\busy.png`, KB, NOW - DAY);
+    world.ops.held.add(world.ops.key(`${DOWNLOADS}\\busy.png`));
+    expect(await sort(world)).toMatchObject({ moved: 0, failed: 1 });
+    const kept = world.storage.state.file.batches.map((batch) => batch.id);
+    expect(kept).toEqual(expect.arrayContaining(made));
+    // A change that does move something takes the place of the oldest, and no more than that.
+    world.ops.held.clear();
+    world.clock.now += 1000;
+    expect(await sort(world)).toMatchObject({ moved: 1 });
+    const after = world.storage.state.file.batches.map((batch) => batch.id);
+    expect(after).not.toContain(made[0]);
+    expect(after).toEqual(expect.arrayContaining(made.slice(1)));
+  });
+
+  it('keeps the record of a change that is under way, over the twenty that it keeps, while the files are moved', async () => {
+    const world = changesWorld();
+    for (let n = 0; n < MAX_BATCHES; n += 1) {
+      world.ops.file(`${DOWNLOADS}\\old-${String(n)}.pdf`, KB, NOW - DAY);
+      await sort(world);
+      world.clock.now += 1000;
+    }
+    const made = world.storage.state.file.batches.map((batch) => batch.id);
+    let during: string[] = [];
+    world.ops.onCall = (call) => {
+      if (call === 'move') during = world.storage.state.file.batches.map((batch) => batch.id);
+    };
+    world.ops.file(`${DOWNLOADS}\\one-more.pdf`, KB, NOW - DAY);
+    await sort(world);
+    expect(during).toHaveLength(MAX_BATCHES + 1);
+    expect(during).toEqual(expect.arrayContaining(made));
+  });
+
   it('keeps the last twenty changes at most when it clears away the old ones', async () => {
     const world = changesWorld();
     const stored = Array.from({ length: MAX_BATCHES + 5 }, (_, index) =>

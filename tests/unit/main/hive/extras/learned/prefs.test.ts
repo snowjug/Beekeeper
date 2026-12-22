@@ -7,7 +7,7 @@ import { SealedFile } from '@main/hive/extras/sealed/file';
 import { SealedStore } from '@main/hive/extras/sealed/store';
 import { UsageCounters } from '@main/hive/extras/usage/service';
 import { createFakeLogger } from '../../../commands/helpers';
-import { Draws, FakeCipher, FakeFiles, flush } from '../support/fakes';
+import { Draws, FakeCipher, FakeFiles, flush, gate } from '../support/fakes';
 
 const CODE = { key: 'visual studio code', name: 'Visual Studio Code', kind: 'shortcut' };
 const BLOCKS = { key: 'code blocks', name: 'Code Blocks', kind: 'shortcut' };
@@ -54,13 +54,14 @@ function setup(browser: BrowserMemory | null = memory().browser) {
     await store.idle();
     await flush();
   };
-  /** The user asked for `words` and picked `app` this many times. */
+  /** The user asked for `words` and picked `app` this many times. `offered` is what the question offered, as the command tells it when the user answered a question. */
   const picked = async (
     words: string,
     app: { key: string; name: string; kind: string },
     times: number,
+    offered?: readonly string[],
   ): Promise<void> => {
-    for (let n = 0; n < times; n += 1) counters.appOpened(counters.begin(), app, words);
+    for (let n = 0; n < times; n += 1) counters.appOpened(counters.begin(), app, words, offered);
     await settle();
   };
   const opened = async (app: { key: string; name: string; kind: string }, times: number) => {
@@ -76,6 +77,32 @@ const decline = (subject: string, app = CODE) =>
   ({ op: 'decline', subject, key: app.key, kind: app.kind }) as const;
 
 describe('LearnedService: what the user decides of the preferences that were noticed', () => {
+  it('counts every answer to a question for the words, also those for an app whose own name has not the words, when the question offered an app that has them: the evidence of the minority is 3 of 10 and not 3 of 3 (c-cor 232417 F1)', async () => {
+    const { service, picked } = setup();
+    const VISUAL_STUDIO = { key: 'visual studio', name: 'Visual Studio', kind: 'shortcut' };
+    const offered = [CODE.key, VISUAL_STUDIO.key];
+    await picked('code', CODE, 3, offered);
+    await picked('code', VISUAL_STUDIO, 7, offered);
+    // 3 of 10 is no consistent preference: nothing is suggested for "code" (with the minority counted as the only answers it was 3 of 3).
+    expect(service.view().prefs).toEqual([]);
+    await picked('code', CODE, 7, offered);
+    // And 10 of 17 is not either; what the user picks nearly always (4 of 5) is: with only VS Code picked after, it is 17 of 24.
+    expect(service.view().prefs).toEqual([]);
+    await picked('code', CODE, 40, offered);
+    expect(service.view().prefs).toMatchObject([
+      { id: 'app:code', state: 'suggested', app: { key: 'visual studio code' } },
+    ]);
+  });
+
+  it('keeps nothing of words that are no words of the name of any app that was offered, and nothing without the offer when the app has not the words (the rule is as it was)', async () => {
+    const { service, store, picked } = setup();
+    const VISUAL_STUDIO = { key: 'visual studio', name: 'Visual Studio', kind: 'shortcut' };
+    await picked('code', VISUAL_STUDIO, 4);
+    await picked('therapy', VISUAL_STUDIO, 4, [CODE.key, VISUAL_STUDIO.key]);
+    expect(store.view().value.choices).toEqual([]);
+    expect(service.view().prefs).toEqual([]);
+  });
+
   it('suggests an app for the words, with the evidence, only while learning is on; and says nothing of what the user kept being used while it is off', async () => {
     const { service, picked, mode } = setup();
     await picked('code', CODE, 4);
@@ -377,5 +404,87 @@ describe('LearnedService: the browser', () => {
       ok: false,
       reason: 'not-found',
     });
+  });
+});
+
+describe('LearnedService: a decision belongs to the moment that it was made (c-adv 230132 F1)', () => {
+  /** A write that is not over: what is asked for next waits behind it. */
+  async function behindAWrite() {
+    const world = setup();
+    await world.picked('code', CODE, 4);
+    const disk = gate();
+    world.files.plan('memory.bin', { wait: disk.promise });
+    // The program's own count is the write that waits: the same document, and one that the user's request is queued after.
+    const earlier = world.store.edit((file) => ({ kind: 'write', next: file, result: 0 }));
+    await flush();
+    return { ...world, disk, earlier };
+  }
+
+  it.each([
+    ['use', use('code')],
+    ['decline', decline('code')],
+  ])(
+    'does not keep a decision (%s) that was made in a private session, though the write that holds the queue ends after the session did',
+    async (_op, request) => {
+      const { service, store, mode, disk, earlier } = await behindAWrite();
+      mode.isPrivate = true;
+      store.modeChanged();
+      const decision = service.prefer(request);
+      await flush();
+      mode.isPrivate = false;
+      store.modeChanged();
+      disk.open();
+      await earlier;
+      expect(await decision).toEqual({ ok: false, reason: 'private' });
+      expect(store.view().value.prefs).toEqual([]);
+      expect(service.view().prefs).toMatchObject([{ id: 'app:code', state: 'suggested' }]);
+    },
+  );
+
+  it('does not forget a decision that was asked for in a private session, either: nothing of it stands after the session', async () => {
+    const { service, store, files, mode, picked, settle } = setup();
+    await picked('code', CODE, 4);
+    expect(await service.prefer(use('code'))).toEqual({ ok: true });
+    const disk = gate();
+    files.plan('memory.bin', { wait: disk.promise });
+    const earlier = store.edit((file) => ({ kind: 'write', next: file, result: 0 }));
+    await flush();
+    mode.isPrivate = true;
+    store.modeChanged();
+    const forgetting = service.prefer({ op: 'forget', id: 'app:code' });
+    await flush();
+    mode.isPrivate = false;
+    store.modeChanged();
+    disk.open();
+    await earlier;
+    expect(await forgetting).toEqual({ ok: false, reason: 'private' });
+    await settle();
+    expect(store.view().value.prefs).toMatchObject([{ kind: 'app', state: 'on' }]);
+  });
+
+  it('does not keep a decision that was made before a private session that began and ended while it waited', async () => {
+    const { service, store, mode, disk, earlier } = await behindAWrite();
+    const decision = service.prefer(use('code'));
+    await flush();
+    mode.isPrivate = true;
+    store.modeChanged();
+    mode.isPrivate = false;
+    store.modeChanged();
+    disk.open();
+    await earlier;
+    expect(await decision).toEqual({ ok: false, reason: 'stale' });
+    expect(store.view().value.prefs).toEqual([]);
+  });
+
+  it('keeps a decision that is made with learning off, also behind a write: the page may change what is no longer used', async () => {
+    const { service, store, mode, disk, earlier } = await behindAWrite();
+    mode.enabled = false;
+    store.modeChanged();
+    const decision = service.prefer(use('code'));
+    await flush();
+    disk.open();
+    await earlier;
+    expect(await decision).toEqual({ ok: true });
+    expect(store.view().value.prefs).toMatchObject([{ kind: 'app', state: 'on' }]);
   });
 });

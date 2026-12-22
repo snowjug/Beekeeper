@@ -32,6 +32,7 @@ import { createChatRunner } from './ai/chatRunner';
 import { envKeyOrigins, forgetKeysWhenAddressesMove, keyOrigins } from './ai/keyBinding';
 import { createRegistry } from './ai/registry';
 import { UsageMeter } from './ai/usageMeter';
+import { wireAppearance } from './appearance';
 import { buildSettingsView } from './settingsView';
 import { AssistantService, toCommandSettings } from './assistant/assistantService';
 import { replacementForSettled } from './assistant/settledCards';
@@ -125,6 +126,7 @@ import { createTimersService, openTimersStore } from './services/timers';
 import { createUndoHandlers } from './services/undoHandlers';
 import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
+import { programsOfKnownApp } from './system/appAliases';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
 import { createClipboardForeground } from './system/clipboardForeground';
@@ -272,6 +274,8 @@ export function bootstrap(mainDir: string): AppContext {
   });
   installSecurity({ dev, devOrigin, logger });
   const windows = new WindowManager({ paths, logger, dev, devOrigin });
+  // How the interface looks (the scheme and the accent): told to the windows that are open when it changes, and to the ones that start by `app:info` (UX-17).
+  const appearance = wireAppearance({ settings, theme: nativeTheme, windows });
   // A window opened after the worker reported must still learn the wake-word status.
   const openers = new WindowOpeners(windows, (role) => {
     windows.send(role, 'voice:wakeStatus', wake.status);
@@ -377,8 +381,17 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => UsageFileSchema.parse(raw),
     logger,
   });
+  // What was counted while a program held `usage.json`, and could not be written to it, is kept here as well, so that the end of the program does not lose it and the next start counts it. Nothing is made
+  // on the disk until a count could not be written.
+  const usageLeftover = new JsonStore<UsageFile>({
+    filePath: join(paths.userData, 'usage.unsaved.json'),
+    defaults: emptyUsageFile,
+    parse: (raw) => UsageFileSchema.parse(raw),
+    logger,
+  });
   const usageMeter = new UsageMeter({
     store: usageStore,
+    leftover: usageLeftover,
     limitUsd: () => settings.get().ai.monthlyLimitUsd,
     logger,
   });
@@ -419,6 +432,7 @@ export function bootstrap(mainDir: string): AppContext {
     suggestions: {
       enabled: () => settings.get().memory.suggestions,
       readOnly: () => settings.get().guardian.readOnly,
+      isPrivate: () => privateSession.isOn(),
       busy: () => queen?.port.active() ?? false,
       openSettings: () => openers.openSettings('memory'),
       newId: randomUUID,
@@ -434,7 +448,11 @@ export function bootstrap(mainDir: string): AppContext {
       }),
     logger,
   });
-  privateSession.onChange(() => learned.modeChanged());
+  privateSession.onChange(() => {
+    learned.modeChanged();
+    // A card that was drawn in the bar before a private session began is not the user's to answer in it, and one that was drawn in it is gone when it ends.
+    learned.suggest.switched();
+  });
 
   // The workflows (steps that the user kept from a task, which run only when they confirm every step in a window of Windows): off until the user turns them on, kept in a folder of their own. They are made in
   // stages, because the service needs the Queen: what she is given is made here, the service is made over her below, and the channels are answered last. A private session begins and ends, and a switch turns,
@@ -736,6 +754,7 @@ export function bootstrap(mainDir: string): AppContext {
     settings,
     keys,
     windows,
+    appearance,
     openers,
     assistant,
     assistantService,
@@ -913,7 +932,8 @@ export function bootstrap(mainDir: string): AppContext {
     selfPid: process.pid,
     ownImages: () => [process.execPath, engines.imagePath()],
   });
-  const windowPlacer = createLazyWindowPlacer();
+  // Maximizing, minimizing or restoring a window (or putting one back) makes Windows give that window the focus, and the bar hides when it loses it: the placer asks the bar to hold its hiding back while it does that.
+  const windowPlacer = createLazyWindowPlacer({ holdBar: () => assistant.holdBlur() });
   void windowPlacer.warm();
   const hiveTools = createHiveTools({
     files: filePort,
@@ -971,6 +991,8 @@ export function bootstrap(mainDir: string): AppContext {
       placer: windowPlacer,
       monitors: createElectronMonitors(),
       selfPid: process.pid,
+      // The names that people know apps by ("file explorer" is explorer, "word" is winword) find the windows of those programs before a title is looked in.
+      knownPrograms: programsOfKnownApp,
       logger,
     },
     // Workspaces (Settings > Tools, off until the user turns it on): kept in a document of the user data folder. What a workspace opens is asked of the services of the bar when it is started, and the windows
@@ -1133,8 +1155,11 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
-    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch.
-    if (next.memory.learn !== previous.memory.learn) learned.modeChanged();
+    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch. The pointing out in the bar needs it: a card that was drawn before it was turned off is not the user's to answer.
+    if (next.memory.learn !== previous.memory.learn) {
+      learned.modeChanged();
+      learned.suggest.switched();
+    }
     // A bee that the user made is not changed while it works (AG-14): a task that has one of the bees that were changed, or taken away, at work is stopped (the settings do not reach a bee that has begun).
     if (JSON.stringify(next.ai.customBees) !== JSON.stringify(previous.ai.customBees)) {
       queen?.manager.revokeBees(changedBees(previous.ai.customBees, next.ai.customBees));
@@ -1143,6 +1168,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.privacy.saveHistory !== previous.privacy.saveHistory) {
       hiveActivity.modeChanged();
       hiveMonitor?.changed();
+      // A request that is under way is not saved to the history across a switch that was turned off and on again (c-sec 024705 F1).
+      assistantService.historySwitched();
     }
     // The switch of the pointing out in the bar (ME-14): what was offered is not what the user turned on, or off.
     if (next.memory.suggestions !== previous.memory.suggestions) learned.suggest.switched();
@@ -1193,9 +1220,6 @@ export function bootstrap(mainDir: string): AppContext {
   });
 
   nativeTheme.on('updated', () => {
-    windows.broadcast('theme:changed', {
-      theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
-    });
     windows.updateTitleBarOverlays();
     void readTaskbarTheme().then((theme) => tray.setTaskbarTheme(theme));
   });
@@ -1253,6 +1277,7 @@ export function bootstrap(mainDir: string): AppContext {
     notesStore.flushSync();
     timersStore.flushSync();
     usageStore.flushSync();
+    usageLeftover.flushSync();
     workspacesFile.flushSync();
   };
   flushWhenTheSessionEnds({

@@ -6,7 +6,8 @@
  * Two kinds of change are told apart. A `record` is the program's own bookkeeping (a count, an outcome): it is refused while the switch of the settings is off and while a private
  * session is on, and the one who changes is asked again right before the file is put in place (a private session may begin while a write waits for a program that has the old file
  * open). An `edit` is the user's own (a forget, a changed preference, the page of the settings): it is refused in a private session, as everything of the memory is, and not when the
- * switch is off, as the page may still list and forget what the program no longer uses.
+ * switch is off, as the page may still list and forget what the program no longer uses. A request of the user belongs to the moment that it is asked for: one that is made in a private session is
+ * refused as it is made, and one that is made outside it is refused as `stale` if a private session began or ended before it was put in place.
  *
  * What was begun before something that must void it is not made after it. The `epoch` goes up when the switch or the private session changes (told by `modeChanged`, and seen at
  * every look) and when an erase is ASKED FOR (not when it gets its turn): whoever begins something that will be recorded (a task is admitted, a port is called) takes the epoch,
@@ -93,6 +94,8 @@ export class SealedStore<T> {
   /** The end of the operations that are queued: the next one begins when it is over, whatever came of it. */
   private queue: Promise<unknown> = Promise.resolve();
   private invalidations = 0;
+  /** Goes up at every start and end of a private session that the store sees or is told of: what the user asked for under one number was not asked for under the other. */
+  private sessions = 0;
   /** How many changes were asked for and are not over. */
   private pending = 0;
   private seen: { enabled: boolean; isPrivate: boolean } | null = null;
@@ -150,7 +153,10 @@ export class SealedStore<T> {
    */
   modeChanged(): void {
     this.invalidations += 1;
-    this.seen = { enabled: this.deps.enabled(), isPrivate: this.deps.isPrivate() };
+    const isPrivate = this.deps.isPrivate();
+    // A change that is told of counts for the private session unless what was seen last says that the session is as it was (a change of the switch alone).
+    if (this.seen === null || this.seen.isPrivate !== isPrivate) this.sessions += 1;
+    this.seen = { enabled: this.deps.enabled(), isPrivate };
   }
 
   /**
@@ -169,11 +175,20 @@ export class SealedStore<T> {
     });
   }
 
-  /** The user's own change: refused in a private session, and not when the switch is off. */
+  /**
+   * The user's own change: refused in a private session, and not when the switch is off. It belongs to the moment that it is asked for: a request made in a private session is refused as it is made
+   * (its turn may come after the session has ended), and one that is made outside it is refused as `stale` when a private session began, or ended, before it was put in place. The switch of the
+   * settings is no matter for it, as the page may still change what is no longer used.
+   */
   edit<R>(change: Change<T, R>): Promise<SealedResult<R>> {
+    if (this.deps.isPrivate()) return Promise.resolve(refused('private'));
+    const asked = this.sessionsSeen();
+    // The look at the sessions notes the mode as it is now: a session that is on, or was, since the request was made is a change of the count.
+    const same = (): boolean => this.sessionsSeen() === asked;
     return this.locked(async () => {
       if (this.deps.isPrivate()) return refused('private');
-      return this.apply(change, () => !this.deps.isPrivate());
+      if (!same()) return refused('stale');
+      return this.apply(change, same, () => (this.deps.isPrivate() ? 'private' : 'stale'));
     });
   }
 
@@ -190,6 +205,8 @@ export class SealedStore<T> {
   forgetAll(): Promise<SealedResult<void>> {
     // From now on, and not from the turn of the change: what was begun before is not recorded after it.
     this.invalidations += 1;
+    // Asked in a private session, it is refused as it is asked for, as an edit is.
+    if (this.deps.isPrivate()) return Promise.resolve(refused('private'));
     return this.locked(async () => {
       if (this.deps.isPrivate()) return refused('private');
       return this.erase(() => !this.deps.isPrivate());
@@ -213,9 +230,10 @@ export class SealedStore<T> {
     return this.put(this.deps.empty(), undefined, mayReplace);
   }
 
-  /** For a document that is locked or damaged: its files are put aside (never deleted) and it begins again. Refused in a private session. */
+  /** For a document that is locked or damaged: its files are put aside (never deleted) and it begins again. Refused in a private session, as it is asked for. */
   startFresh(): Promise<SealedResult<void>> {
     this.invalidations += 1;
+    if (this.deps.isPrivate()) return Promise.resolve(refused('private'));
     return this.locked(() => {
       if (this.deps.isPrivate()) return refused('private');
       const load = this.known();
@@ -264,6 +282,7 @@ export class SealedStore<T> {
   private async apply<R>(
     change: Change<T, R>,
     mayReplace: () => boolean,
+    whyNot?: () => SealedRefusal,
   ): Promise<SealedResult<R>> {
     const load = this.known();
     if (load.state !== 'ready' && load.state !== 'absent') return refused(load.state);
@@ -277,11 +296,16 @@ export class SealedStore<T> {
     }
     if (outcome.kind === 'refuse') return refused(outcome.reason);
     if (outcome.kind === 'same') return { ok: true, result: outcome.result };
-    return this.put(outcome.next, outcome.result, mayReplace);
+    return this.put(outcome.next, outcome.result, mayReplace, whyNot);
   }
 
-  /** Puts the document in place of the file, and says `result` when that is over, or why it is not. */
-  private async put<R>(next: T, result: R, mayReplace: () => boolean): Promise<SealedResult<R>> {
+  /** Puts the document in place of the file, and says `result` when that is over, or why it is not. `whyNot` says why the one who changes said no right before the file was put in place. */
+  private async put<R>(
+    next: T,
+    result: R,
+    mayReplace: () => boolean,
+    whyNot?: () => SealedRefusal,
+  ): Promise<SealedResult<R>> {
     try {
       await this.deps.file.commit(next, mayReplace);
     } catch (error) {
@@ -297,6 +321,7 @@ export class SealedStore<T> {
       }
       // The one who changes said no right before the file was put in place: the mode, or the epoch, is not what it was. That is no failure.
       if (error instanceof MemoryWriteError && error.kind === 'refused') {
+        if (whyNot !== undefined) return refused(whyNot());
         return refused(this.deps.isPrivate() ? 'private' : this.deps.enabled() ? 'stale' : 'off');
       }
       // Nothing was put in place: the document is as it was, and the page is told that this one could not be kept.
@@ -339,5 +364,12 @@ export class SealedStore<T> {
     if (before !== null && (before.enabled !== enabled || before.isPrivate !== isPrivate)) {
       this.invalidations += 1;
     }
+    if (before !== null && before.isPrivate !== isPrivate) this.sessions += 1;
+  }
+
+  /** How many starts and ends of a private session there were, as they are seen now. */
+  private sessionsSeen(): number {
+    this.noteMode();
+    return this.sessions;
   }
 }

@@ -167,6 +167,17 @@ describe('doing what a plan says', () => {
     expect(last?.root).toBe(DOWNLOADS);
   });
 
+  it('leaves no change behind that "undo" would offer when the record cannot be written, whatever the store holds of it in memory', async () => {
+    const world = changesWorld();
+    messyDownloads(world.ops);
+    const plan = await planFor(world);
+    world.storage.state.failFlush = true;
+    expect(await applied(world, plan.id)).toEqual({ ok: false, reason: 'no-record' });
+    expect(world.changes.lastChange()).toBeNull();
+    // A later write of the store puts nothing of it on the disk.
+    expect(world.storage.state.file.batches).toEqual([]);
+  });
+
   it('moves nothing, and makes nothing, when the record cannot be written', async () => {
     const world = changesWorld();
     messyDownloads(world.ops);

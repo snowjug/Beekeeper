@@ -53,7 +53,10 @@ interface Range {
   end: number;
 }
 
-type Hide = (kind: HiddenKind) => string;
+type Hide = ((kind: HiddenKind) => string) & {
+  /** A value that spans lines is replaced by its label and the line breaks that it had, so that what follows stays on the line that it was on. */
+  keepLines: boolean;
+};
 
 /** One pass over the text: the text with one sort of value replaced, calling `hide` for each value that was found. */
 type Pass = (text: string, hide: Hide) => string;
@@ -96,6 +99,7 @@ function hidePrivateKeys(text: string, hide: Hide): string {
         ? last + footer.length
         : from + (KEY_BODY.exec(text.slice(from, limit))?.[0].trimEnd().length ?? 0);
     out += `${text.slice(kept, begin.index)}${hide('key')}`;
+    if (hide.keepLines) out += text.slice(begin.index, stop).replace(/[^\n]/g, '');
     kept = stop;
   }
   return kept === 0 ? text : `${out}${text.slice(kept)}`;
@@ -449,14 +453,17 @@ const PASSES: ReadonlyArray<Pass> = [
 ];
 
 /** The text with its passwords, card numbers, keys and ID numbers replaced by labels, and how many of each there were. */
-export function hideSensitive(text: string): Hidden {
+export function hideSensitive(text: string, options: { keepLines?: boolean } = {}): Hidden {
   const hidden: Partial<Record<HiddenKind, number>> = {};
   let count = 0;
-  const hide: Hide = (kind) => {
-    hidden[kind] = (hidden[kind] ?? 0) + 1;
-    count += 1;
-    return LABELS[kind];
-  };
+  const hide: Hide = Object.assign(
+    (kind: HiddenKind) => {
+      hidden[kind] = (hidden[kind] ?? 0) + 1;
+      count += 1;
+      return LABELS[kind];
+    },
+    { keepLines: options.keepLines === true },
+  );
   let now = text;
   for (const pass of PASSES) now = pass(now, hide);
   return { text: now, hidden, count };
