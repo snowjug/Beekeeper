@@ -992,7 +992,8 @@ architecture is built around "renderers cannot do anything the main process has 
   doctor is off, is the Queen's alone, and the model is told the folder as Windows shows it and not its full path (which holds the account name). Whether it may still be written is asked again right before the
   file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now, and whether what the text was
   made of still stands: nothing of it over its time, the doctor not switched off meanwhile, no memory in it forgotten since): a no, or a stop while it is written, leaves no file, and only a file that this save made
-  is ever removed; a file that Windows holds is removed again for about a second, and one that still cannot be is named to the user as left behind. A Documents folder on a network drive (a mapped letter too) or
+  is ever removed; a file that Windows holds is removed again for about a second, and one that still cannot be is named to the user as left behind (in a notice of the PC when a stop ended the step, as no answer is
+  read then). A Documents folder on a network drive (a mapped letter too) or
   in OneDrive is said in the question. **What this does not promise:** the check for a link and the write are two steps, so software running as the same user that swaps the folder between them is not caught.
 - **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only (the dashboard of Settings
   reads `doctor:live` too, only while the doctor is on). The figures that are

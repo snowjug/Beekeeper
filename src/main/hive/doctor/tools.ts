@@ -78,6 +78,8 @@ export interface DoctorToolsDeps {
   privateNow?: () => boolean;
   /** Guardian lets a step change something now (neither read-only mode nor "Suggest only"): asked again while a report is written. Allowed when not given. */
   mayChange?: () => boolean;
+  /** Tells the person of what no answer can say: a stop ends a step before it can say that a report it made could not be removed. */
+  notify?: (notice: { title: string; body: string }) => void;
 }
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
@@ -684,6 +686,13 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
             });
           } catch (error) {
             ctx.logger.warn('A diagnostic report could not be written', failureForLog(error));
+            if (error instanceof ReportStays && ctx.signal.aborted) {
+              // The stop ends the step before this answer is read: a file that stays is told all the same.
+              deps.notify?.({
+                title: 'A report could not be removed',
+                body: describeReportStays(error.file),
+              });
+            }
             return notDone(
               ctx,
               error instanceof ReportStays
