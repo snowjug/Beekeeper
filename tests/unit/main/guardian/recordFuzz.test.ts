@@ -338,7 +338,7 @@ describe('the audit log, against a secret in every syntax that is known', () => 
       const [, make] = random.pick(SYNTAXES);
       const text = make(name, secret, random);
       // A word or a PIN that the text does not name is nothing but a word (see above).
-      if (!isOpaque && !namesIn(text, name)) return;
+      if (!isOpaque && !namesIn(text, name, secret)) return;
       for (const field of ['summary', 'detail'] as const) {
         const entry = log.append({ type: 'task', [field]: text });
         expect(entry[field], JSON.stringify(text)).toBeDefined();
