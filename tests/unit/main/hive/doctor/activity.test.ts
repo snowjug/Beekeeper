@@ -72,6 +72,25 @@ describe('the drives and the graphics processor, in a check of the PC', () => {
     );
   });
 
+  // c-cor 141559 F1, c-adv 144934 F4: "mostly" only for the program that did at least half of what the graphics processor did.
+  it('does not say that a program that used little of the graphics processor was the one', async () => {
+    const { diagnosis } = await check({
+      disks: null,
+      gpu: {
+        percent: 99,
+        programs: [
+          { name: 'notepad', percent: 10 },
+          { name: 'paint', percent: 12 },
+        ],
+      },
+    });
+    const gpu = diagnosis.findings.find((one) => one.rule === 'gpu-busy');
+    expect(gpu?.summary).toContain('including paint at 12%');
+    expect(gpu?.summary).not.toContain('mostly');
+    expect(gpu?.summary).not.toContain('the one to look at');
+    expect(gpu?.spoken).not.toContain('paint');
+  });
+
   it('says what could not be measured, and keeps the rest of the check', async () => {
     const gone = await check('gap');
     expect(describeDiagnosis(gone.diagnosis, 'pc').text).toContain(
