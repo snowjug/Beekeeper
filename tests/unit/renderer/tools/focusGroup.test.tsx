@@ -210,6 +210,20 @@ describe('Settings > Tools > Focus, the programs that have a window', () => {
     h.stop();
   });
 
+  it('refuses an eleventh program that is picked from the open ones, as it refuses one that is typed', async () => {
+    const user = userEvent.setup();
+    const ten = Array.from({ length: 10 }, (_unused, index) => `app${String(index)}`);
+    const { h } = await mount({
+      view: withApps(...ten),
+      handlers: { 'focus:programs': () => listing(['zoom']) },
+    });
+    await user.click(screen.getByRole('button', { name: 'Choose from open programs' }));
+    await user.click(await screen.findByRole('button', { name: 'Add zoom' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(/holds 10 programs at the most/);
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    h.stop();
+  });
+
   it('says that every program that is open is named already', async () => {
     const user = userEvent.setup();
     const { h } = await mount({
@@ -276,7 +290,11 @@ describe('Settings > Tools > Focus, while focus is on', () => {
     expect(
       screen.getByText(new RegExp(`Until ${timeOf(endsAt)}, 12 minutes left`)),
     ).toBeInTheDocument();
-    expect(screen.getByText(/The programs below are kept minimized/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /The programs that were in the list when this focus began are kept minimized/,
+      ),
+    ).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'End focus' }));
     expect(h.inputsOf('focus:end')).toHaveLength(1);
     await vi.waitFor(() => expect(screen.queryByText('Focus is on')).not.toBeInTheDocument());
