@@ -10,6 +10,7 @@ import type { Card } from '../cards';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
+import { developerInvokeSchemas } from './areas/developer.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
 import { doctorInvokeSchemas } from './areas/doctor.contract';
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
@@ -124,6 +125,7 @@ export const invokeSchemas = {
   ...workspacesInvokeSchemas,
   ...focusInvokeSchemas,
   ...doctorInvokeSchemas,
+  ...developerInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({

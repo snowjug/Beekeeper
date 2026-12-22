@@ -53,12 +53,13 @@ export function createScreenText(ocr: Pick<OcrService, 'recognize'>): ScreenText
       return {
         width: size.width,
         height: size.height,
-        words: result.words.map(({ text, bbox }) => ({
+        words: result.words.map(({ text, bbox, lineIndex }) => ({
           text,
           x: bbox.x,
           y: bbox.y,
           width: bbox.width,
           height: bbox.height,
+          line: lineIndex,
         })),
       };
     },

@@ -6,6 +6,7 @@
  * clipboard as it was when the history was switched on, or when a private session ended, is never recorded, and a read that was begun before either of those changed is dropped. What is
  * kept is deleted when the switch goes off, and a switch that cannot be deleted from the disk says so.
  */
+import { createHash } from 'node:crypto';
 import { failureForLog } from '@shared/failure';
 import type { AppRule } from '@shared/guardian/policy';
 import { silentLogger, type Logger } from '@shared/logger';
@@ -36,6 +37,8 @@ export const LIST_LIFETIME_MS = 10 * 60 * 1000;
 const READ_TRIES = 3;
 /** How many items a list shows at the most. */
 export const MAX_LISTED = 10;
+
+const digestOf = (text: string): string => createHash('sha256').update(text).digest('base64');
 
 /** What the history needs of the settings, asked again at every look, so that a switch takes effect at once. */
 export interface ClipboardPolicy {
@@ -98,7 +101,7 @@ export type Failure =
   HistoryRefusal | 'stale' | 'not-found' | 'too-many-pinned' | 'failed' | 'stopped';
 export type Outcome<T> = { ok: true; value: T } | { ok: false; reason: Failure };
 
-/** What deleting one item came to: `onDisk` is false when the file on the disk could not be written without it, so that it would be there again at the next start. */
+/** What deleting one item came to: `onDisk` is false when the file on the disk could not be written without it (or has not been read, so that nothing is written over it), so that it may be there again at the next start. */
 export type Removal =
   { ok: true; value: ClipboardEntry; onDisk: boolean } | { ok: false; reason: Failure };
 
@@ -139,6 +142,12 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
   let loaded = false;
   /** When the file was last asked to be read: a read that could not be made is tried again after `LOAD_RETRY_MS`. */
   let lastLoadAt = 0;
+  /**
+   * What the user did that a later read of the file is to take as done: the texts that they deleted, and whether they left each that they pinned or unpinned pinned. By the digest of the text, so that
+   * what was deleted is not held on to. The file may not have been read when they did it, and it holds what was there before.
+   */
+  const deletedTexts = new Set<string>();
+  const pinsSaid = new Map<string, boolean>();
   let shown: { ids: string[]; at: number } | null = null;
   let failedRead: { sequence: number; tries: number } | null = null;
   let diskProblem = false;
@@ -164,12 +173,21 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     if (mayWrite()) deps.storage?.save(items);
   };
 
-  /** Writes what is kept and says whether it reached the disk: it did when there is no disk to reach, or nothing of this list was written. */
+  /** Writes what is kept and says whether the disk holds that and no more: it does when nothing is to be kept there, and cannot be said to while what is there has not been read (nothing is written over it). */
   const persisted = (): Promise<boolean> => {
-    if (!mayWrite() || deps.storage === undefined) return Promise.resolve(true);
+    if (!persisting() || deps.storage === undefined) return Promise.resolve(true);
+    if (!loaded) return Promise.resolve(false);
     deps.storage.save(items);
     return deps.storage.flush();
   };
+
+  /** What the file holds, as the user has left it since: without what they deleted, and not pinned where they unpinned it. */
+  const asLeft = (onFile: readonly ClipboardItem[]): ClipboardItem[] =>
+    onFile
+      .filter((item) => !deletedTexts.has(digestOf(item.text)))
+      .map((item) =>
+        pinsSaid.get(digestOf(item.text)) === false ? { ...item, pinned: false } : item,
+      );
 
   const prune = (): void => {
     const kept = expireItems(items, deps.now());
@@ -197,25 +215,18 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     }
     if (ticket !== generation || !persisting()) return;
     loadFailed = found.state === 'unavailable';
-    switch (found.state) {
-      case 'ready':
-        // Nothing is recorded until this is read (the look waits for it), so what was kept is all there is, or lies under what was copied while the file could not be read. What expired while the program was not
-        // running goes with the next look, from the file too.
-        items = mergeKept(items, found.items);
-        loaded = true;
-        break;
-      case 'absent':
-        loaded = true;
-        break;
-      case 'damaged':
-        // A file that cannot be opened is of no use, and holds what the user once copied: it goes.
-        loaded = true;
-        void erase();
-        break;
-      case 'unavailable':
-        // Not read: the file may well be good, and nothing is written over it until it is.
-        break;
-    }
+    // Not read: the file may well be good, and nothing is written over it until it is.
+    if (found.state === 'unavailable') return;
+    const onFile = found.state === 'ready' ? found.items : [];
+    // Nothing is recorded until this is read (the look waits for it), so what was kept is all there is, or lies under what was copied while the file could not be read. What expired while the program was not
+    // running is dropped here.
+    items = mergeKept(items, asLeft(onFile), deps.now());
+    loaded = true;
+    // A file that cannot be opened is of no use, and holds what the user once copied: it goes.
+    if (found.state === 'damaged') void erase();
+    // What is not as the file holds it (what was copied, pinned or deleted while it could not be read, and what has expired) is written now: the page says that the list is sealed on the disk.
+    if (items.length !== onFile.length || items.some((item, index) => item !== onFile[index]))
+      persist();
   };
 
   /** Reads what is kept on the disk, to put it under what is in memory. A read that was made is not made again. */
@@ -439,6 +450,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       const result = pinItem(items, found.item.id, pinned);
       if (!result.ok) return fail(result.reason);
       items = result.items;
+      pinsSaid.set(digestOf(found.item.text), pinned);
       persist();
       const updated = items.find((entry) => entry.id === found.item.id) ?? found.item;
       return { ok: true, value: entryOf(updated, found.number) };
@@ -450,6 +462,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       const found = resolve(ref);
       if (typeof found === 'string') return fail(found);
       items = removeItem(items, found.item.id);
+      deletedTexts.add(digestOf(found.item.text));
       // The person is told when the file could not be written without the item: it would be there again at the next start.
       const onDisk = await persisted();
       return { ok: true, value: entryOf(found.item, found.number), onDisk };

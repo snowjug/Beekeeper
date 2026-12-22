@@ -5,6 +5,9 @@
  */
 import type { TaskView } from './hive/task';
 
+/** Private things that a task may read (a project folder): once it has, what it does next is asked about (see `CommandResult.sensitive`). */
+export type SensitiveSource = 'project-files';
+
 export type CardTone = 'neutral' | 'success' | 'warning' | 'error';
 
 export type CardIcon =
@@ -252,6 +255,8 @@ export type ConfirmAction =
   | 'force-close'
   /** Files of the user's folders are moved (sorted, or put back where they were); the card says how many. */
   | 'file-changes'
+  /** Copies of files are moved to the Recycle Bin; the card says how many. */
+  | 'remove-copies'
   /** What the clipboard history kept is forgotten (all of it, the files too); the card says how many items. */
   | 'clipboard-history'
   /** A workspace is started, or one that is kept is replaced by the windows that are open; the card says which, and what it opens or holds. */
@@ -377,6 +382,11 @@ export interface CommandResult {
    * are scanned like the rest of the result, and a finding taints the task.
    */
   scanText?: string;
+  /**
+   * For a planner and nobody else: what this step read is private (the files of a project folder), and what the task does from now on is asked about, as after text that looked like orders.
+   * Which kind it was is one of a closed list: the card of the task and the audit log say it in words of Beekeeper's own.
+   */
+  sensitive?: SensitiveSource;
   /**
    * This result is kept when the request was stopped, though a stopped request says nothing: it tells of something that
    * the stop could not undo (a picture that is still on the disk), which the user must not be left without.

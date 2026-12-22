@@ -73,6 +73,21 @@ function register(settings: { update(patch: SettingsPatch): unknown; flush(): Pr
 const onDisk = (filePath: string): CustomBee[] =>
   (JSON.parse(readFileSync(filePath, 'utf8')) as { ai: { customBees: CustomBee[] } }).ai.customBees;
 
+describe('settings:update for what a task may read', () => {
+  it.each([
+    ['the reading of pages switched off', { ai: { agentReadPages: false } }],
+    ['the reading of the project switched off', { ai: { agentDeveloper: false } }],
+    ['the project folder taken away', { ai: { developerFolder: '' } }],
+  ])('is on disk before the page is told: %s', async (_label, patch: SettingsPatch) => {
+    const settings = { update: vi.fn(), flush: vi.fn(() => Promise.resolve(false)) };
+
+    await expect(register(settings).call(patch)).rejects.toThrow(/could not save that setting/);
+
+    expect(settings.update).toHaveBeenCalledWith(patch);
+    expect(settings.flush).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('settings:update for the bees of the user', () => {
   it('writes the settings to disk before it answers a change of the list, and not for any other change of the AI section', async () => {
     const order: string[] = [];

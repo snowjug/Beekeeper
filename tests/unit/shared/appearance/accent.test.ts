@@ -217,6 +217,10 @@ describe('the colours that an accent gives a theme', () => {
     for (const hex of ['#ffffff', '#ffff00', '#f0f0ff']) {
       expect(deriveAccent(hex, 'dark').knob, hex).toBe(ACCENT_INK);
     }
+    // In the light theme the fill is darkened until it stands on the white page, and a white knob shows on it.
+    for (const hex of ['#ffffff', '#ffff00', '#f0f0ff']) {
+      expect(deriveAccent(hex, 'light').knob, hex).toBe('#ffffff');
+    }
   });
 
   it('give the ring of the focus the colour of the accent as text, which holds more than the 3:1 that a ring needs', () => {

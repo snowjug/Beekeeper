@@ -1,0 +1,77 @@
+import { useState } from 'react';
+import { Button } from '@renderer/components/Button';
+import { SettingRow, ToggleRow } from '@renderer/components/forms';
+import { useController, useSetter, useView } from '../../context';
+import { InlineNotice } from '../../ui/InlineNotice';
+
+/**
+ * The project folder that a task may read (AG-07): the switch, and the folder, which this page cannot name: it asks the main process to show the folder dialog of Windows, or takes the folder away.
+ */
+export function ProjectFolderRows() {
+  const { ai } = useView();
+  const setAi = useSetter('ai');
+  const controller = useController();
+  const [choosing, setChoosing] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
+  const folder = ai.developerFolder;
+
+  if (!ai.agentEnabled && !ai.agentTeamEnabled && !ai.agentDeveloper && folder === '') return null;
+
+  const choose = async (): Promise<void> => {
+    setChoosing(true);
+    setRefused(null);
+    const answer = await controller.run('Could not set the project folder', (bridge) =>
+      bridge.invoke('developer:chooseFolder'),
+    );
+    setChoosing(false);
+    if (answer?.state === 'refused') setRefused(answer.message);
+  };
+
+  return (
+    <>
+      <ToggleRow
+        label="Let tasks read a project folder"
+        description="A task may list, read and search the files of one folder that you choose, such as a code project: the Developer Bee does it while the bees help, the Queen herself when they are off. It needs the same permission as any look at your files (by default you are asked once for each task). Nothing in the folder is changed or run. Files whose names say that they hold passwords or keys, installed and built files, version-control folders and links are not read, and with “Hide passwords and card numbers from tasks” on in Guardian those found inside a file are hidden. What is read goes to the language models that plan the task, their fallbacks too: with a model in the cloud it leaves this PC, and “Keep questions on this PC” keeps it here. Once a task has read the folder, every change needs your click."
+        checked={ai.agentDeveloper}
+        onChange={(on) => setAi('agentDeveloper', on)}
+        below={
+          ai.agentDeveloper && folder === '' ? (
+            <InlineNotice tone="warning">
+              Choose the folder below: until then nothing is read.
+            </InlineNotice>
+          ) : ai.agentDeveloper && !ai.agentEnabled ? (
+            <InlineNotice tone="warning">
+              Files are only read for a task that Beekeeper plans: switch on “Plan tasks” too.
+            </InlineNotice>
+          ) : undefined
+        }
+      />
+      {ai.agentDeveloper || folder !== '' ? (
+        <SettingRow
+          label="Project folder"
+          description={
+            folder === '' ? (
+              'No folder is chosen.'
+            ) : (
+              <span className="[overflow-wrap:anywhere]">{folder}</span>
+            )
+          }
+          below={
+            refused === null ? undefined : <InlineNotice tone="warning">{refused}</InlineNotice>
+          }
+        >
+          <div className="flex gap-2">
+            <Button size="sm" icon="folder" disabled={choosing} onClick={() => void choose()}>
+              {folder === '' ? 'Choose folder' : 'Change folder'}
+            </Button>
+            {folder === '' ? null : (
+              <Button size="sm" variant="ghost" onClick={() => setAi('developerFolder', '')}>
+                Remove folder
+              </Button>
+            )}
+          </div>
+        </SettingRow>
+      ) : null}
+    </>
+  );
+}

@@ -277,7 +277,7 @@ function codeOf(character: string): string {
  * A text as it is, whole: each character that cannot be seen is written as its code (`\u{200B}`) and nothing is cut, so that what is shown is the name that the file has and the name that it
  * is given, and not one that looks like it. (A name that is given is never one that holds such a character: the engine leaves it out.)
  */
-function visibleText(text: string): string {
+export function visibleText(text: string): string {
   return text.replace(UNSEEN, codeOf);
 }
 

@@ -455,6 +455,19 @@ describe('what a family of tools has to be', () => {
     },
   );
 
+  // c-sec F1: the title was cut to a number of its raw characters before its blanks were collapsed, so a padded title could end in the first digits of a card number, which no longer looked like one.
+  it('hides a card number at the end of a title that is padded with blanks', async () => {
+    const w = world({
+      guardian: { hideSecrets: true },
+      answer: () => page(`<title>${'&#32;'.repeat(172)}4111111111111111</title><p>words</p>`),
+    });
+
+    const outcome = await w.run(w.call(URL_OK), w.task);
+
+    expect(outcome.observation).toContain('Page: [card number hidden] (example.com)');
+    expect(outcome.observation.replaceAll(NONCE, '')).not.toMatch(/\d{2}/);
+  });
+
   it('leaves a title and the words of a picture as they are, cut at 200 characters, while the switch is off', async () => {
     const title = `${'x'.repeat(182)} 4111 1111 1111 1111 and more`;
     const w = world({ answer: () => page(`<title>${title}</title><p>words</p>`) });

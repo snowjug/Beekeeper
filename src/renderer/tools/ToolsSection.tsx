@@ -13,6 +13,7 @@ export function ToolsSection() {
   const { tools } = useView();
   const files = useToolsSwitch('files');
   const fileChanges = useToolsSwitch('fileChanges');
+  const duplicates = useToolsSwitch('duplicates');
 
   return (
     <SectionPage section="tools">
@@ -41,6 +42,17 @@ export function ToolsSection() {
           checked={tools.fileChanges}
           onChange={fileChanges.change}
           below={fileChanges.notice}
+        />
+        <ToggleRow
+          label="Find duplicate files"
+          description={
+            'Find files that hold exactly the same bytes in one of your folders ("find duplicate files in downloads"). It shows every copy that it would remove and the one of each set that stays, and moves them to the Recycle Bin only after your yes. ' +
+            'By default only copies that are named as copies or that lie next to the file that stays are offered. Files of programs, projects, games, saved web pages and files that are not on this PC are left alone. ' +
+            'It all happens on this PC: no file, name or path goes to an AI model. Tasks cannot find or remove duplicates.'
+          }
+          checked={tools.duplicates}
+          onChange={duplicates.change}
+          below={duplicates.notice}
         />
       </SettingsGroup>
       <DownloadRulesGroup />

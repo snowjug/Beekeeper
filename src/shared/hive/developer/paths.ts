@@ -18,6 +18,20 @@ const BAD_SIGNS = /[<>:"/\\|?*\u0000-\u001f\u007f-\u009f]/;
 /** A short name that Windows makes for a long one (`PROGRA~1`): it is another name for the same file, which the rules for names would not see. */
 const SHORT_NAME = /~\d/;
 
+/** The folders that a version control or a tool that keeps keys writes: neither the project folder nor a folder above it may be one. */
+const KEY_FOLDERS: ReadonlySet<string> = new Set([
+  '.git',
+  '.hg',
+  '.svn',
+  '.ssh',
+  '.aws',
+  '.azure',
+  '.gnupg',
+  '.kube',
+  '.docker',
+  '.gcloud',
+]);
+
 /** Whether a name of one file or folder is one that Windows reads as it is written. */
 export function isSafeName(name: string): boolean {
   if (name === '' || name === '.' || name === '..' || name.length > MAX_NAME) return false;
@@ -37,7 +51,11 @@ export function folderProblem(path: string): string | null {
   }
   const names = path.slice(3);
   if (names === '') return 'Choose a folder inside the drive, not the whole drive.';
-  if (!names.split('\\').every(isSafeName)) return 'That folder name cannot be used.';
+  const parts = names.split('\\');
+  if (!parts.every(isSafeName)) return 'That folder name cannot be used.';
+  if (parts.some((part) => KEY_FOLDERS.has(part.toLowerCase()))) {
+    return 'That folder holds keys or the records of a version control, so it cannot be a project.';
+  }
   return null;
 }
 
@@ -70,6 +88,10 @@ const SECRET_NAMES: readonly RegExp[] = [
   /^(?:secrets?|credentials?)$/,
   /(?:secret|credential)s?[^.]*\.(?:json|ya?ml|ini|toml|properties|xml|txt|cfg|conf|csv)$/,
   /service[-_.]?account.*\.json$/,
+  /^(?:auth|token)\.json$/,
+  /^(?:\.pgpass|pgpass\.conf|\.s3cfg|\.boto|\.sentryclirc|\.terraformrc|terraform\.rc|\.vault-token)$/,
+  /(?:^|\.)kubeconfig$/,
+  /\.credentials$/,
 ];
 
 export function isSecretName(name: string): boolean {

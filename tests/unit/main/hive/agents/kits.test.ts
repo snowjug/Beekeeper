@@ -11,6 +11,8 @@ import {
 import { createDoctorTools } from '@main/hive/doctor/tools';
 import type { ReportStore } from '@main/hive/doctor/ports';
 import type { DoctorService } from '@main/hive/doctor/service';
+import type { ProjectReader } from '@main/hive/developer/project';
+import { createDeveloperTools } from '@main/hive/developer/tools';
 import { createDriveTools, type DriveToolsDeps } from '@main/hive/drive/tools';
 import { askUserTool } from '@main/hive/tools/askUser';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
@@ -36,13 +38,20 @@ function everyTool(): string[] {
     ui: { reader: {} as NonNullable<DriveToolsDeps['ui']>['reader'] },
     sleep: () => Promise.resolve(),
   });
-  // The families that the app hands to the Queen: what the tools of this PC and the PC doctor bring.
+  // The families that the app hands to the Queen: what the tools of this PC, the PC doctor and the project folder bring.
   const doctor = createDoctorTools({
     service: {} as DoctorService,
     enabled: () => true,
     reports: {} as ReportStore,
   });
   const web = createWebTools({ fetcher: {} as PageFetcher, enabled: () => true });
+  const developer = createDeveloperTools({
+    reader: {} as ProjectReader,
+    enabled: () => true,
+    folder: () => '',
+    hide: () => true,
+    permitted: () => true,
+  });
   const tools = createHiveTools({
     files: {} as FileSearchPort,
     settings: () => SettingsSchema.parse({}),
@@ -54,6 +63,7 @@ function everyTool(): string[] {
     askUserTool,
     ...doctor.tools,
     ...web.tools,
+    ...developer.tools,
     ...tools.family.tools,
   ].map((tool) => tool.name);
 }
@@ -92,7 +102,12 @@ describe('the tools of the Queen and the kits of the bees', () => {
   it('give the reading of a page to a kit, and to the planner only while no bee that is asked for has it', () => {
     expect(kitOfTool('fetch_page')).toBe('web');
     expect(KITS.web.kinds).toEqual(['net.fetch']);
-    expect(BEE_FIRST_TOOLS).toEqual(['fetch_page']);
+    expect(BEE_FIRST_TOOLS).toEqual([
+      'fetch_page',
+      'project_list',
+      'project_read',
+      'project_search',
+    ]);
     for (const tool of BEE_FIRST_TOOLS) expect(kitOfTool(tool), tool).not.toBeNull();
     expect(QUEEN_ONLY_TOOLS).not.toContain('fetch_page');
   });

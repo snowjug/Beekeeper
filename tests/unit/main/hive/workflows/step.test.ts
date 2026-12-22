@@ -28,6 +28,7 @@ function fakeTask() {
     taint: vi.fn(() => {
       state.tainted = true;
     }),
+    taintRead: vi.fn(),
     keepPrivate: vi.fn(),
     end: vi.fn(),
     cancel: vi.fn(),
@@ -138,6 +139,8 @@ describe('the task of a step of a workflow', () => {
     step.taint('a note');
     expect(real.taint).toHaveBeenCalledWith('a note');
     expect(step.tainted).toBe(true);
+    step.taintRead('project-files');
+    expect(real.taintRead).toHaveBeenCalledWith('project-files');
     step.keepPrivate();
     expect(real.keepPrivate).toHaveBeenCalledTimes(1);
     step.end('ok');

@@ -60,7 +60,9 @@ describe('app.ts puts the reading of web pages in', () => {
   it('gives it to the Queen with the other families, in the one list', () => {
     const queens = givenTo('createQueen');
     expect(queens).toHaveLength(1);
-    expect(queens[0]?.['families']).toBe('[hiveTools.family, doctor.family, pageReader]');
+    expect(queens[0]?.['families']).toBe(
+      '[hiveTools.family, doctor.family, pageReader, projectFiles]',
+    );
   });
 
   // c-wire F3: how a task ended is found among the tools that the Queen's box has, not among those that she is offered: the Scout reads the pages while the bees help, and she is not offered the tool then.
