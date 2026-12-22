@@ -15,8 +15,8 @@ import { shownPalette, type useAssistantStore } from '../store';
 /** How long the field rests before the quick rows, and the slow ones (apps and files), are asked for. */
 export const PALETTE_QUICK_MS = 120;
 export const PALETTE_SLOW_MS = 400;
-/** When the apps of the slow rows were not all listed yet, they are asked for once more this much later, when the packaged ones are. */
-export const PALETTE_AGAIN_MS = 4_000;
+/** When the apps of the slow rows were not all listed yet, they are asked for once more this much later; that ask waits for them. */
+export const PALETTE_AGAIN_MS = 300;
 
 export class PaletteDriver {
   /** Goes up whenever what was asked is no longer wanted. */
