@@ -1,9 +1,9 @@
 /**
- * A question of Guardian about lines that a step writes (AG-07b), asked in the one native window of the app. No page can press it, and a stop closes it. A window that cannot be opened because
- * another is open is an answer that did not come, not a no.
+ * A question of Guardian about lines that a step writes (AG-07b) or about the command that a step runs (AG-07c), asked in the one native window of the app. No page can press it, and a stop closes it. A
+ * window that cannot be opened because another is open is an answer that did not come, not a no.
  */
 import type { ApprovalAnswer, ApprovalHandle, ApprovalPrompt } from '../guardian/gate';
-import { writeConfirmation, type ConfirmPage } from './confirmation';
+import { commandConfirmation, writeConfirmation, type ConfirmPage } from './confirmation';
 import type { Confirmed } from './confirmer';
 
 export interface WriteApprovalDeps {
@@ -21,13 +21,11 @@ export function createWriteApproval(
   return (prompt) => {
     let open = false;
     const asked = async (): Promise<ApprovalAnswer> => {
-      const pages = writeConfirmation(
-        prompt.title,
-        prompt.detail ?? '',
-        prompt.preview ?? [],
-        prompt.confirmLabel,
-        prompt.file,
-      );
+      const { title, detail = '', preview = [], confirmLabel, file } = prompt;
+      const pages =
+        prompt.run === true
+          ? commandConfirmation(title, detail, preview, confirmLabel, file ?? '')
+          : writeConfirmation(title, detail, preview, confirmLabel, file);
       if (!pages.ok) return 'expired';
       deps.present();
       open = true;

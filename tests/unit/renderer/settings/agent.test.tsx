@@ -336,6 +336,36 @@ describe('Let tasks read a project folder', () => {
     expect(within(card()).queryByText(/Nothing in the folder is changed or run/)).toBeNull();
     h.stop();
   });
+
+  // AG-07c: the command is the user's own words; empty, nothing is run.
+  it('takes the test command of the folder, says what it means to set one, and saves nothing until it is left', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(
+      withAi({
+        llmProviders: [OLLAMA],
+        agentEnabled: true,
+        agentDeveloper: true,
+        developerFolder: 'C:\\Users\\Ana\\code\\shop',
+      }),
+    );
+    const field = within(card()).getByRole('textbox', { name: 'Test command of the project' });
+
+    expect(field).toHaveValue('');
+    expect(
+      within(card()).getByText(/It runs the code of the project with your rights/),
+    ).toBeInTheDocument();
+    await user.type(field, 'npm test');
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    await user.tab();
+
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { developerTestCommand: 'npm test' } }]),
+    );
+    expect(
+      within(card()).getByText(/the test command below is run only after you confirmed it\./),
+    ).toBeInTheDocument();
+    h.stop();
+  });
 });
 
 describe('The Guardian Bee', () => {

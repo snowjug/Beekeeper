@@ -1541,6 +1541,7 @@ describe('a request for the Queen', () => {
       developer: boolean,
       turns: NonNullable<Parameters<typeof buildQueen>[0]>['turns'],
       guardian: Record<string, unknown> = {},
+      testCommand = '',
     ) => {
       const disk = new FakeDisk();
       disk.file(`${ROOT}\\src\\main.ts`, 'hello();\n');
@@ -1559,20 +1560,44 @@ describe('a request for the Queen', () => {
             readOnly: () => built.settings.guardian.readOnly,
             hide: () => false,
             permitted: () => true,
+            runner: { run: () => Promise.resolve({ ok: false, reason: 'held' }) },
+            testCommand: () => built.settings.ai.developerTestCommand,
           }),
         ],
-        settings: { ai: { agentDeveloper: developer, developerFolder: ROOT }, guardian },
+        settings: {
+          ai: {
+            agentDeveloper: developer,
+            developerFolder: ROOT,
+            developerTestCommand: testCommand,
+          },
+          guardian,
+        },
         turns,
       });
       return built;
     };
-    const asked = async (request: string, developer = true) => {
-      const built = projectQueen(developer, [[text('It is in src.'), done]]);
+    const asked = async (request: string, developer = true, testCommand = '') => {
+      const built = projectQueen(developer, [[text('It is in src.'), done]], {}, testCommand);
       const { service } = setup({ queen: built.queen.port });
       const result = await service.submit(request, 'text');
       await built.queen.manager.idle();
       return { result, built };
     };
+
+    // AG-07c: "run" is a verb of the command that opens an app, whose guess would open an app called "tests".
+    it.each(['run my tests', 'run the tests', 'run the unit tests', 'rerun all the tests'])(
+      '"%s" is a task of the Queen while there is a test command',
+      async (request) => {
+        const { result, built } = await asked(request, true, 'npm test');
+        expect(result.speech).toBe('On it.');
+        expect(built.requests[0]?.tools?.map((tool) => tool.name)).toContain('project_test');
+      },
+    );
+
+    it('leaves "run my tests" to the command that opens an app while there is no test command', async () => {
+      const { built } = await asked('run my tests');
+      expect(built.queen.manager.list()).toHaveLength(0);
+    });
 
     // c-docs 073146 F2: what a task reads marks only that task, so the checklist asks for the file, the note and the weather in one request.
     it('asks about the note and the weather of one request once a file of the project was read', async () => {

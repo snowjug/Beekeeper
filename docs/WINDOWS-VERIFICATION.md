@@ -2001,6 +2001,11 @@ checks on the real file system that a junction, a hidden file and a file with tw
 8. Switch **Let tasks change files of that folder** on and ask `in my project, change the price in src\price.ts to 2`: a window of Windows opens over the bar with the lines marked `-` and `+`. Press Cancel: the file
    is unchanged. Ask again and go on to **Allow**: the file has the new lines, its line breaks as before (check in an editor that shows them). Ask to make a new file `src\notes.txt`, and then to make it again: the
    second says that there is a file of that name. Ask to change `.env`: refused. Press Esc while the window is open: it closes and nothing changes.
+9. In the folder put a small test: `package.json` with `"scripts": { "test": "node test.js" }` and `test.js` that prints a line and ends with `process.exit(1)`. Under the folder type `npm test` in **Test command**, then ask
+   `run my tests`: a window of Windows shows the folder and `npm test`; **Cancel** runs nothing. Ask again and **Allow**: the answer says that the run failed with exit status 1 and shows the line, and the tray says
+   `running a command` while it runs. Make the test wait (`setTimeout(() => {}, 600000)`), allow it again and press **Stop the command that is running** in the tray menu: the run is stopped at once, and Task
+   Manager shows no `node.exe` of it left. Ask `in my project, change the line in test.js to ...`, then run: the window lists `test.js` as changed by the task. Turn **Read-only mode** on: the run is refused.
+   Clear **Test command**: `run my tests` no longer runs anything. `npm run verify:windows` checks the exit statuses, the job object and the planted `.cmd` on the real system.
 
 ### AG-04: The Vision Bee looks at the screen
 

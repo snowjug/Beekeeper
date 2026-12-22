@@ -64,6 +64,11 @@ describe('app.ts puts the reading of the project folder in', () => {
     expect(tools?.['permitted']).toBe("() => settings.get().guardian.fileAccess !== 'deny'");
     expect(tools?.['editable']).toBe('() => settings.get().ai.agentDeveloperEdits');
     expect(tools?.['readOnly']).toBe('readOnlyNow');
+    // AG-07c: the command of the tests is the user's, run by the runner of the system, which the tray shows.
+    expect(tools?.['testCommand']).toBe('() => settings.get().ai.developerTestCommand');
+    expect(tools?.['runner']).toBe(
+      'trackCommandRuns(createCommandRunner(), (running) => tray.setCommandRunning(running))',
+    );
   });
 
   it('gives them to the Queen with the other families', () => {

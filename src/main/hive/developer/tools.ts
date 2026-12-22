@@ -35,19 +35,39 @@ import type {
   ReadResult,
   SearchResult,
 } from './project';
+import {
+  readable,
+  RUN_KEPT_BYTES,
+  RUN_SHOWN_CHARS,
+  RUN_TIMEOUT_MS,
+  tailOf,
+  type CommandRunner,
+  type RunResult,
+} from './run';
 
 export const PROJECT_TOOL_NAMES = ['project_list', 'project_read', 'project_search'] as const;
 /** The tools that change a file of the project (AG-07b): the Queen's alone, and only while the user lets tasks change the folder. */
 export const PROJECT_EDIT_TOOL_NAMES = ['project_edit', 'project_create'] as const;
+/** The tool that runs the test command of the project (AG-07c): the Queen's alone, and only while the user gave one. */
+export const PROJECT_TEST_TOOL = 'project_test';
 
 export const NOT_ON_MESSAGE =
   'Reading a project folder is switched off. The user can switch it on and choose the folder in Settings > AI.';
 export const NOT_EDITABLE_MESSAGE =
   'Changing files of the project is switched off. The user can switch it on in Settings > AI.';
+export const NO_TEST_COMMAND_MESSAGE =
+  'No test command is set for the project. The user can type one in Settings > AI, under the project folder.';
 const CHANGED_MESSAGE =
   'The project folder was switched off or changed, or looking at files was switched off, while this step was waiting, so nothing was read.';
 const CHANGE_OFF_MESSAGE =
   'The project folder, or changing files of it, was switched off or changed while this step was waiting, so nothing was changed.';
+const RUN_OFF_MESSAGE =
+  'The project folder or its test command was switched off or changed, or read-only mode was switched on, while this step was waiting, so nothing was run.';
+
+/** The most files that a question about a run lists, of those that its task changed. */
+const LISTED_CHANGES = 90;
+/** The tasks whose changes are remembered for that question: the last ones. */
+const REMEMBERED_TASKS = 20;
 
 /** What the model is shown of a list, a file or a search: the reader keeps its answer within this (see `ProjectLimits.chars`). */
 const OBSERVATION_CHARS = 12_000;
@@ -55,6 +75,9 @@ const OBSERVATION_CHARS = 12_000;
 /** A request that is about the project of the user, which the Queen takes as a task though it does not begin with a verb. */
 const ABOUT_THE_PROJECT =
   /\b(?:my|the|this|our)\s+(?:project|repo(?:sitory)?|code\s?base|source\s+code)\b/i;
+/** A request to run the tests, which the Queen takes while there is a test command. */
+const RUNS_THE_TESTS =
+  /\b(?:run|rerun|re-run|execute)\s+(?:(?:all|my|the|our|those|these)\s+)*(?:unit\s+)?tests\b/i;
 
 /**
  * A file search that names the project as the place to look ("find files in my project", "search the repo for TODO", "my project files"). The command that finds files is sure of such words and
@@ -82,6 +105,10 @@ export interface DeveloperToolsDeps {
   editable: () => boolean;
   /** Read-only mode of Guardian, asked again at the moment that a change is put in place. */
   readOnly: () => boolean;
+  /** What runs the test command (AG-07c). Without it there is no `project_test`. */
+  runner?: CommandRunner;
+  /** The test command that the user wrote, '' for none. */
+  testCommand?: () => string;
 }
 
 /** Why something was not read, in words of ours: nothing of what was found is in them. */
@@ -167,8 +194,13 @@ const At = z.object({ root: z.string().min(1), at: z.array(z.string()) });
 const ListSlots = At.extend({ depth: z.number().int() }).strict();
 const ReadSlots = At.extend({ from: z.number().int(), lines: z.number().int() }).strict();
 const SearchSlots = At.extend({ words: z.string() }).strict();
-const EditSlots = At.extend({ removed: z.array(z.string()), added: z.array(z.string()) }).strict();
-const CreateSlots = At.extend({ lines: z.array(z.string()) }).strict();
+const EditSlots = At.extend({
+  removed: z.array(z.string()),
+  added: z.array(z.string()),
+  task: z.string(),
+}).strict();
+const CreateSlots = At.extend({ lines: z.array(z.string()), task: z.string() }).strict();
+const TestSlots = z.object({ root: z.string().min(1), command: z.string().min(1) }).strict();
 
 /** Why what a task wants written cannot be, in words for the model, or null: too long to show whole, a character that is not seen, or a label that stands for a hidden value. */
 function writeProblem(
@@ -238,8 +270,53 @@ function renderSearch(
   return [`"${asked}" in project ${nameOfProject(root)}:`, ...rows, ...more, ...unread].join('\n');
 }
 
+/** Why a command that was to run did not, or was not heard of again. */
+const NOT_RUN: Readonly<Record<'busy' | 'not-started' | 'stopped', string>> = {
+  busy: 'A run of the test command is under way already.',
+  'not-started':
+    'The command could not be started so that everything it starts can be ended, so it was not run.',
+  stopped: 'The run was stopped.',
+};
+
+type Ran = Extract<RunResult, { ok: true }>;
+
+const ranAs = (result: Ran): string =>
+  result.timedOut
+    ? `ended after ${RUN_TIMEOUT_MS / 60_000} minutes`
+    : result.code === 0
+      ? 'passed'
+      : `failed, exit status ${result.code ?? 'unknown'}`;
+
+/** How a run ended and the end of what it wrote, between marks that nothing in it can close. */
+function renderRun(command: string, result: Ran, written: string, cut: boolean): string {
+  const ended = result.timedOut
+    ? `did not end in ${RUN_TIMEOUT_MS / 60_000} minutes and was ended`
+    : result.code === 0
+      ? 'passed (exit status 0)'
+      : `failed (exit status ${result.code ?? 'unknown'})`;
+  const ticks = Math.max(2, ...[...written.matchAll(/`+/g)].map((run) => run[0].length)) + 1;
+  const fence = '`'.repeat(ticks);
+  return [
+    `The test command "${singleLine(command, 200)}" ${ended}.`,
+    ...(cut ? ['(The beginning of what it wrote is left out.)'] : []),
+    written === '' ? 'It wrote nothing.' : [fence, written, fence].join('\n'),
+  ].join('\n');
+}
+
 export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
   const on = (): boolean => deps.enabled() && deps.folder() !== '';
+  const testCommand = (): string => deps.testCommand?.().trim() ?? '';
+  const testable = (): boolean => deps.runner !== undefined && testCommand() !== '';
+  /** The files that each of the last tasks changed, so that the question about a run of theirs lists them. */
+  const changedBy = new Map<string, Set<string>>();
+  const remember = (task: string, path: string): void => {
+    const files = changedBy.get(task) ?? new Set<string>();
+    files.add(path);
+    changedBy.delete(task);
+    changedBy.set(task, files);
+    const oldest = changedBy.keys().next();
+    if (changedBy.size > REMEMBERED_TASKS && !oldest.done) changedBy.delete(oldest.value);
+  };
   /** Whether the step may still be done: of the folder that was chosen when it was planned, with files still looked at. */
   const still = (root: string): boolean => on() && deps.folder() === root && deps.permitted();
   /**
@@ -379,7 +456,7 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
     description:
       'Change one text file of the project folder: replace the lines of "old", which must be whole lines of the file exactly as they are written (without the numbers) and be in it once, by the lines of "new" ("" takes them out). The user is shown every line and asked each time. At most 40 lines at a time.',
     args: editArgs,
-    plan: ({ path, old, new: next }) => {
+    plan: ({ path, old, new: next }, ctx) => {
       const removed = textLines(old);
       const added = textLines(next);
       if (removed.join('\n') === added.join('\n')) {
@@ -391,7 +468,7 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
         removed,
         added,
         limits: EDIT_LIMITS,
-        slots: (root, at) => ({ root, at, removed, added }),
+        slots: (root, at) => ({ root, at, removed, added, task: ctx.taskId ?? '' }),
       });
     },
   });
@@ -401,7 +478,7 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
     description:
       'Make a new text file in a folder of the project folder that exists; a file that is there is never written over. The user is shown every line and asked. At most 80 lines.',
     args: createArgs,
-    plan: ({ path, content }) => {
+    plan: ({ path, content }, ctx) => {
       const lines = textLines(content);
       if (lines.length === 0) return { ok: false, message: 'Give the lines of the new file.' };
       return changeOf(path, {
@@ -410,8 +487,50 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
         removed: [],
         added: lines,
         limits: CREATE_LIMITS,
-        slots: (root, at) => ({ root, at, lines }),
+        slots: (root, at) => ({ root, at, lines, task: ctx.taskId ?? '' }),
       });
+    },
+  });
+
+  const test = defineTool({
+    name: PROJECT_TEST_TOOL,
+    description:
+      'Run the command that the user set to test the project (it takes no arguments), and read how it ended and the end of what it wrote. The user is asked each time, and sees the command and the files of the project that this task changed.',
+    args: z.object({}).strict(),
+    plan: (_args, ctx) => {
+      const root = deps.folder();
+      if (!on()) return { ok: false, message: NOT_ON_MESSAGE };
+      const command = testCommand();
+      if (deps.runner === undefined || command === '') {
+        return { ok: false, message: NO_TEST_COMMAND_MESSAGE };
+      }
+      const project = nameOfProject(root);
+      const changed = [...(changedBy.get(ctx.taskId ?? '') ?? [])];
+      const listed = changed.slice(0, LISTED_CHANGES).map((path) => path.slice(-200));
+      return {
+        ok: true,
+        command: 'developer-test',
+        slots: { root, command },
+        gate: {
+          kind: 'code.run',
+          summary: singleLine(`Run the tests of your project ${project}`, 200),
+          detail:
+            changed.length === 0
+              ? 'It runs the code of the project with your rights, as if you typed it in a terminal there.'
+              : `This task changed ${changed.length} file${changed.length === 1 ? '' : 's'} of the project, which the command may run. It runs with your rights, as if you typed it in a terminal there.`,
+          preview: [
+            command,
+            ...listed,
+            ...(changed.length > listed.length
+              ? [`and ${changed.length - listed.length} more`]
+              : []),
+          ],
+          audit: 'Run the tests of the project',
+          target: { path: root },
+        },
+        observationChars: OBSERVATION_CHARS,
+        reads: 'file',
+      };
     },
   });
 
@@ -445,6 +564,7 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
   async function changeStep(
     ctx: RunContext,
     root: string,
+    task: string,
     work: (look: LastLook) => Promise<ChangeResult>,
     done: (path: string) => string,
   ): Promise<CommandResult> {
@@ -458,10 +578,44 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
       allowed: () => still(root) && deps.editable() && !deps.readOnly(),
     });
     if (!result.ok) return refused(describeRefusal(result.reason));
+    remember(task, result.path);
     return {
       cards: [textOf(ctx, done(result.path))],
       sensitive: 'project-files',
       stepNote: result.path,
+    };
+  }
+
+  /** The test command of the project, run once the user allowed it, while nothing of what they saw changed. What it wrote is data of the project, however it ended. */
+  async function testStep(ctx: RunContext, root: string, command: string): Promise<CommandResult> {
+    const refused = (message: string): CommandResult => ({
+      cards: [statusCard(ctx, { tone: 'warning', icon: 'warning', title: message })],
+      failed: true,
+    });
+    const allowed = (): boolean => still(root) && testCommand() === command && !deps.readOnly();
+    const runner = deps.runner;
+    if (runner === undefined || !allowed()) return refused(RUN_OFF_MESSAGE);
+    const folder = await deps.reader.check(root, ctx.signal);
+    if (!folder.ok) return refused(describeRefusal(folder.reason));
+    if (ctx.beforeHandoff !== undefined && !(await ctx.beforeHandoff())) {
+      return refused(RUN_OFF_MESSAGE);
+    }
+    const result = await runner.run({
+      command,
+      cwd: root,
+      signal: ctx.signal,
+      timeoutMs: RUN_TIMEOUT_MS,
+      maxBytes: RUN_KEPT_BYTES,
+      proceed: allowed,
+    });
+    if (!result.ok) {
+      return refused(result.reason === 'held' ? RUN_OFF_MESSAGE : NOT_RUN[result.reason]);
+    }
+    const written = tailOf(hide()(readable(result.output)), RUN_SHOWN_CHARS);
+    return {
+      cards: [textOf(ctx, renderRun(command, result, written.text, written.cut || result.cut))],
+      sensitive: 'project-files',
+      stepNote: ranAs(result),
     };
   }
 
@@ -497,22 +651,28 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
       );
     }),
     hiddenModule('developer-edit', 753, 'Change a file of the project', (slots, ctx) => {
-      const { root, at, removed, added } = EditSlots.parse(slots);
+      const { root, at, removed, added, task } = EditSlots.parse(slots);
       return changeStep(
         ctx,
         root,
+        task,
         (look) => deps.reader.edit(root, at, removed, added, ctx.signal, look),
         (path) => `Changed ${path}: ${removed.length} line(s) out, ${added.length} in.`,
       );
     }),
     hiddenModule('developer-create', 754, 'Create a file of the project', (slots, ctx) => {
-      const { root, at, lines } = CreateSlots.parse(slots);
+      const { root, at, lines, task } = CreateSlots.parse(slots);
       return changeStep(
         ctx,
         root,
+        task,
         (look) => deps.reader.create(root, at, lines, ctx.signal, look),
         (path) => `Created ${path} with ${lines.length} line(s).`,
       );
+    }),
+    hiddenModule('developer-test', 755, 'Run the tests of the project', (slots, ctx) => {
+      const { root, command } = TestSlots.parse(slots);
+      return testStep(ctx, root, command);
     }),
   ];
 
@@ -520,14 +680,20 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
 
   return {
     id: 'developer',
-    tools: [list, read, search, edit, create] as HiveTool[],
+    tools: [list, read, search, edit, create, test] as HiveTool[],
     modules,
-    visible: (tool) => on() && (!changing.has(tool.name) || deps.editable()),
-    takes: (text) => on() && ABOUT_THE_PROJECT.test(text),
+    visible: (tool) =>
+      on() &&
+      (!changing.has(tool.name) || deps.editable()) &&
+      (tool.name !== PROJECT_TEST_TOOL || testable()),
+    takes: (text) =>
+      on() && (ABOUT_THE_PROJECT.test(text) || (testable() && RUNS_THE_TESTS.test(text))),
     claims: (text, commandId) =>
       on() &&
-      LOOKS_ELSEWHERE.has(commandId) &&
-      !SAYS_ONLINE.test(text) &&
-      SEARCHES_THE_PROJECT.test(text),
+      ((LOOKS_ELSEWHERE.has(commandId) &&
+        !SAYS_ONLINE.test(text) &&
+        SEARCHES_THE_PROJECT.test(text)) ||
+        // "run the tests" is no app to open.
+        (testable() && commandId === 'open-app' && RUNS_THE_TESTS.test(text))),
   };
 }
