@@ -1682,6 +1682,16 @@ Set-up: **Keep tasks as workflows, and run them** on, and a model that can call 
 6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
 7. None of this has been seen on Windows or with a real model: the tests use a fake one.
 
+### LE-10: A step that did not work is tried once more
+
+Set-up: **Keep tasks as workflows, and run them** on. Save this as `dim.workflow.json` and import it (**Import a workflow…**):
+`{"format":"beekeeper-workflow","version":1,"name":"Dim","steps":[{"id":"dim","tool":"set_brightness","args":{"action":"set","percent":40},"maxRisk":"low"}]}`
+
+1. On a PC whose screen has no brightness that Windows can set (a desktop PC with a separate monitor), run it: the card shows the step, and about two seconds later the step again, and the answer is
+   `Step 1 did not work, even on a second try, so the rest of the workflow was not run.` On a PC with a brightness that Windows can set, the step runs once.
+2. Run it again and press **Cancel** on the card (or say `stop`) during the two seconds: the step is not tried again, and the answer says that it was stopped.
+3. None of this has been seen on Windows: the tests use a fake tool that fails.
+
 ### LE-07: A workflow offered at its time
 
 Set-up: **Keep tasks as workflows, and run them** and **Offer workflows at their times** on, one workflow kept from a task that opens Notepad.
