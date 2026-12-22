@@ -246,6 +246,20 @@ describe('what is given to which model', () => {
     expect(await prepared(w, `${DOWNLOADS}\\deck.pptx`)).toMatchObject({ cut: true });
   });
 
+  it('masks a number of the name as it will stand, so that no character taken out later puts it together', async () => {
+    // The label of the block loses its ampersands, and the blanks that they leave behind are made one.
+    const names = ['4111&1111&1111&1111', '4111 & 1111 & 1111 & 1111'];
+    const w = world(
+      Object.fromEntries(names.map((name) => [`${DOWNLOADS}\\${name}.txt`, 'Groceries.'])),
+    );
+    for (const name of names) {
+      await w.summaries.summarize(await prepared(w, `${DOWNLOADS}\\${name}.txt`), signal);
+      const sent = userText(w.sent.at(-1)?.request);
+      expect(sent.replace(/ /g, ''), name).not.toContain('4111111111111111');
+      expect(sent, name).toContain('label="[card number hidden].txt"');
+    }
+  });
+
   it('is only the first part of a long document, a smaller one for a model on this PC', async () => {
     const long = 'word '.repeat(20_000);
     const w = world({ [`${DOWNLOADS}\\notes.txt`]: long });

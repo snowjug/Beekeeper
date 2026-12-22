@@ -298,8 +298,9 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       const most = model.local ? LOCAL_CHARS : CLOUD_CHARS;
       const wrapped = wrapUntrusted(extracted.text.slice(0, most + MASK_MARGIN), {
         source: 'file',
-        // A name can hold a number that is as private as the words in the file; what is not seen is taken out first, or a number would be put together again after the mask.
-        label: hideSensitive(singleLine(name, 255)).text,
+        // A name can hold a number that is as private as the words in the file. What the label of the block loses (these signs, what is not seen, doubled blanks) is taken out first, or a number
+        // would be put together again after the mask.
+        label: hideSensitive(singleLine(name.replace(/["<>&]/g, ''), 255)).text,
         nonce: deps.nonce(),
         maxChars: most,
         hide: true,
