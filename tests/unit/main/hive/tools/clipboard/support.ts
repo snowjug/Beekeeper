@@ -89,6 +89,8 @@ export class FakeEvery {
 export class FakeStorage implements ClipboardStorage {
   loadResult: StorageLoad = { state: 'absent' };
   saved: ClipboardItem[][] = [];
+  /** The writes and erases, in the order in which they were asked for. */
+  asked: ('save' | 'erase')[] = [];
   erased = 0;
   eraseResult = true;
   loads = 0;
@@ -105,10 +107,12 @@ export class FakeStorage implements ClipboardStorage {
   }
 
   save(items: readonly ClipboardItem[]): void {
+    this.asked.push('save');
     this.saved.push([...items]);
   }
 
   erase(): Promise<boolean> {
+    this.asked.push('erase');
     this.erased += 1;
     return Promise.resolve(this.eraseResult);
   }

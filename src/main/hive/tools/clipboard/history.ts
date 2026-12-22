@@ -197,25 +197,18 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     }
     if (ticket !== generation || !persisting()) return;
     loadFailed = found.state === 'unavailable';
-    switch (found.state) {
-      case 'ready':
-        // Nothing is recorded until this is read (the look waits for it), so what was kept is all there is, or lies under what was copied while the file could not be read. What expired while the program was not
-        // running goes with the next look, from the file too.
-        items = mergeKept(items, found.items);
-        loaded = true;
-        break;
-      case 'absent':
-        loaded = true;
-        break;
-      case 'damaged':
-        // A file that cannot be opened is of no use, and holds what the user once copied: it goes.
-        loaded = true;
-        void erase();
-        break;
-      case 'unavailable':
-        // Not read: the file may well be good, and nothing is written over it until it is.
-        break;
-    }
+    // Not read: the file may well be good, and nothing is written over it until it is.
+    if (found.state === 'unavailable') return;
+    const onFile = found.state === 'ready' ? found.items : [];
+    // Nothing is recorded until this is read (the look waits for it), so what was kept is all there is, or lies under what was copied while the file could not be read. What expired while the program was not
+    // running goes with the next look, from the file too.
+    items = mergeKept(items, onFile);
+    loaded = true;
+    // A file that cannot be opened is of no use, and holds what the user once copied: it goes.
+    if (found.state === 'damaged') void erase();
+    // What was copied or pinned while the file could not be read is written now: the page says that the list is sealed on the disk.
+    if (items.length !== onFile.length || items.some((item, index) => item !== onFile[index]))
+      persist();
   };
 
   /** Reads what is kept on the disk, to put it under what is in memory. A read that was made is not made again. */

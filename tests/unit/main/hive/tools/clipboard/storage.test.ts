@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ClipboardItem } from '@shared/hive/tools/clipboard/item';
 import { LOAD_RETRY_MS } from '@main/hive/tools/clipboard/history';
-import { historyWorld, HOUR, NOW, notepad } from './support';
+import type { StorageLoad } from '@main/hive/tools/clipboard/ports';
+import { historyWorld, HOUR, NOW, notepad, type FakeStorage, type HistoryWorld } from './support';
 
 const kept = (text: string, at: number, extra: Partial<ClipboardItem> = {}): ClipboardItem => ({
   id: `disk-${text}`,
@@ -305,6 +306,55 @@ describe('what is kept on the disk is read before anything is written over it', 
     expect(world.history.status().saveProblem).toBe(false);
   });
 
+  /** A history whose file could not be read when it was switched on. */
+  async function unreadFile() {
+    const { world, storage } = holdingOldFile();
+    storage.loadResult = { state: 'unavailable' };
+    world.history.refresh();
+    await world.baseline();
+    return { world, storage };
+  }
+
+  /** The time to read the file again has gone by, and the history looks at the clipboard. */
+  async function readAgain(world: HistoryWorld, storage: FakeStorage, found: StorageLoad) {
+    storage.loadResult = found;
+    world.clock.now += LOAD_RETRY_MS;
+    await world.history.poll();
+  }
+
+  const written = (storage: FakeStorage): string[][] =>
+    storage.saved.map((items) => items.map((item) => item.text));
+
+  it('writes what was copied while the file could not be read as soon as it is read, with no further copy', async () => {
+    const { world, storage } = await unreadFile();
+    await world.copyAndPoll('new public note');
+    await readAgain(world, storage, {
+      state: 'ready',
+      items: [kept('older saved note', NOW - HOUR)],
+    });
+    expect(written(storage)).toEqual([['new public note', 'older saved note']]);
+    expect(world.history.status().saveProblem).toBe(false);
+  });
+
+  it.each<StorageLoad>([{ state: 'absent' }, { state: 'damaged' }])(
+    'writes what was copied meanwhile when there is nothing to read after all ($state), after removing what is of no use',
+    async (found) => {
+      const { world, storage } = await unreadFile();
+      await world.copyAndPoll('copied meanwhile');
+      await readAgain(world, storage, found);
+      expect(written(storage)).toEqual([['copied meanwhile']]);
+      expect(storage.asked).toEqual(found.state === 'damaged' ? ['erase', 'save'] : ['save']);
+    },
+  );
+
+  it('writes nothing when the file holds all that there is to keep', async () => {
+    const { world, storage } = holdingOldFile();
+    world.history.refresh();
+    await world.baseline();
+    expect(world.texts()).toEqual(['pinned long ago']);
+    expect(storage.saved).toEqual([]);
+  });
+
   it('does not read the file at every look while it cannot be read: one try for each time that has gone by', async () => {
     const { world, storage } = holdingOldFile();
     storage.loadResult = { state: 'unavailable' };
@@ -340,6 +390,8 @@ describe('what is kept on the disk is read before anything is written over it', 
     expect(world.texts()).toEqual(['same text', 'only on the disk']);
     const listing = world.history.list();
     expect(listing.ok && listing.value.entries[0]?.pinned).toBe(true);
+    // As long as the file was, and not as the file was: it is written.
+    expect(storage.saved.at(-1)?.[0]).toMatchObject({ id: 'id1', pinned: true });
   });
 
   it('writes again once the history was cleared, though what was kept could not be read: it was removed, and there is nothing left to read first', async () => {
