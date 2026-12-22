@@ -1416,11 +1416,10 @@ export function bootstrap(mainDir: string): AppContext {
     live.settingsChanged();
     // Read-only mode began: what was waiting for a click or counting down is not done after it.
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
-    // The microphone was switched off (GU-01): what holds it open lets go of it, and whatever a page says or does, what may still hold it is destroyed. (The wake word
-    // is looked at with every change of the voice settings, below.)
+    // The microphone was switched off (GU-01): what records lets go of it, and whatever a page says or does, what may still hold it is destroyed. (The bar's own settings
+    // listener gives up a capture and goes on with what it says; the wake word is looked at with every change of the voice settings, below.)
     if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) {
       features?.dictation.cancel('mic-off');
-      windows.send('assistant', 'assistant:stopListening', { submit: false });
       revokeMicrophone({ windows, grants: microphoneGrants, assistant, openers });
     }
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
