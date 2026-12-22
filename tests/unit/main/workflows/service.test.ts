@@ -3054,7 +3054,7 @@ describe('the voice command of a workflow (LE-06)', () => {
     expect(w.phrases.file.phrases).toEqual({});
   });
 
-  it('still deletes the workflow when the file of the phrases cannot be written: what is left of it matches nothing', async () => {
+  it('still deletes the workflow when the file of the phrases cannot be written, and says that the phrase is left: it matches nothing (c-win 095501 F2)', async () => {
     const w = world();
     const id = await w.keep(1);
     await w.service.setPhrase(id, PHRASE);
@@ -3063,10 +3063,24 @@ describe('the voice command of a workflow (LE-06)', () => {
     const deleted = w.service.delete(id, w.service.view().revision, 'settings');
     await flush();
     w.windows.press(0, true);
-    await expect(deleted).resolves.toEqual({ ok: true });
+    await expect(deleted).resolves.toEqual({ ok: false, reason: 'phrase-kept' });
+    expect(w.store.get(id)).toBeNull();
     expect(w.phrases.file.phrases).toEqual({ [id]: PHRASE });
     expect(w.service.askByPhrase(PHRASE)).toBeNull();
     expect(loggedText(w.logger)).toContain('could not be taken away');
+  });
+
+  it('says that phrases are left when all workflows are deleted and the phrases do not reach the disk', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+    w.phrases.unsaved = true;
+
+    const all = w.service.clear(w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(0, true);
+    await expect(all).resolves.toEqual({ ok: false, reason: 'phrase-kept' });
+    expect(w.store.list()).toHaveLength(0);
   });
 });
 

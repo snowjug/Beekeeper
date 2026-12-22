@@ -229,6 +229,8 @@ export function changeRefusalWords(
       return `It is not known whether the change was made: the write failed after the file was put in place. The ${list} below is what the file holds now.`;
     case 'unavailable':
       return `Something went wrong, so ${notDone}.`;
+    case 'phrase-kept':
+      return `${change === 'clear' ? 'The workflows were deleted' : 'The workflow was deleted'}, but the file of the voice commands cannot be written right now, so a voice command may still be on this PC. Beekeeper takes it away once the file can be written, at the latest when it next starts.`;
   }
 }
 

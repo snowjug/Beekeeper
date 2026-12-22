@@ -122,19 +122,42 @@ export function gate(): Gate {
   return { promise, open };
 }
 
-/** The document of the phrases, in memory, which can be held by a program as the file of it can (it then reads as empty, as a `JsonStore` does, and takes no change), and whose writes can fail to reach the disk. */
+/**
+ * The document of the phrases, in memory, which can be held by a program as the file of it can (it then reads as empty, as a `JsonStore` does, and takes no change, and tells who listens at the first question after it
+ * is let go), whose writes can fail to reach the disk, and which can have a copy made at the end of the program that cannot be taken away.
+ */
 export function fakePhrases() {
-  const held = { file: emptyPhraseFile(), locked: false, unsaved: false };
+  const held = { file: emptyPhraseFile(), locked: false, unsaved: false, exitCopy: false };
+  const listeners: Array<() => void> = [];
+  let wasLocked = false;
+  const readable = (): boolean => {
+    if (held.locked) {
+      wasLocked = true;
+      return false;
+    }
+    if (wasLocked) {
+      wasLocked = false;
+      for (const listener of listeners) listener();
+    }
+    return true;
+  };
   const document: PhraseDocument = {
-    get: () => (held.locked ? emptyPhraseFile() : held.file),
+    get: () => (readable() ? held.file : emptyPhraseFile()),
     update: (mutate) => {
-      if (held.locked) throw new StoreLockedError();
+      if (!readable()) throw new StoreLockedError();
       const result = mutate(held.file);
       if (result !== undefined) held.file = result;
       return held.file;
     },
-    isReady: () => !held.locked,
+    isReady: readable,
     flush: () => Promise.resolve(!held.unsaved),
+    assertNoExitSnapshot: () => {
+      if (held.exitCopy) throw new Error('a copy is left');
+    },
+    onRecovered: (listener) => {
+      listeners.push(listener);
+      return () => void listeners.splice(listeners.indexOf(listener), 1);
+    },
   };
   return Object.assign(held, { document });
 }

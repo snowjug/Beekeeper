@@ -185,6 +185,7 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     registered,
     model,
     schedules,
+    phrases,
     offering,
     notices,
     refusals,
@@ -414,6 +415,29 @@ describe('the transfer to and from files, over the real store and window', () =>
     expect(w.transfers.saves[1]?.signal.aborted).toBe(true);
     w.transfers.saves[1]?.choose(null);
     await expect(again).resolves.toEqual({ ok: false, reason: 'declined' });
+  });
+
+  it('takes away the phrase of a workflow that is not there any more, at the start and once a held file of the phrases can be read (c-cor, c-win 095501 F2)', async () => {
+    const w = make();
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    w.phrases.file = {
+      version: 1,
+      phrases: { [saved.id]: 'start my day', 'wf-000099': 'left behind' },
+    };
+    attached(w);
+    await flush();
+    expect(w.phrases.file.phrases).toEqual({ [saved.id]: 'start my day' });
+
+    const later = make();
+    later.phrases.locked = true;
+    later.phrases.file = { version: 1, phrases: { 'wf-000099': 'left behind' } };
+    attached(later);
+    expect(later.phrases.file.phrases).toEqual({ 'wf-000099': 'left behind' });
+    later.phrases.locked = false;
+    later.workflows.askByPhrase('left behind');
+    await flush();
+    expect(later.phrases.file.phrases).toEqual({});
   });
 
   it('writes nothing when a stop comes as the file was named, before the export goes on (c-adv 074652 F1)', async () => {

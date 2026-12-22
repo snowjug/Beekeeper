@@ -491,20 +491,29 @@ export class WorkflowService {
   }
 
   /**
-   * The phrases and the times of workflows that were deleted are taken away with them. A file that cannot be written keeps them: they match nothing and offer nothing, for the workflow is not there.
+   * The phrases and the times of workflows that were deleted are taken away with them; says whether the phrases, which are the user's words, are gone. What cannot be taken away is left: it matches nothing and
+   * offers nothing, for the workflow is not there, and the phrases are taken away again once the file can be written (`compose`).
    */
-  private async forget(...removals: ReadonlyArray<() => Promise<boolean>>): Promise<void> {
-    for (const remove of removals) {
-      try {
-        await remove();
-      } catch (error) {
-        this.deps.logger.warn(
-          'The phrase or the time of a deleted workflow could not be taken away',
-          failureForLog(error),
-        );
-      }
-    }
+  private async forget(
+    phrases: () => Promise<boolean>,
+    times: () => Promise<boolean>,
+  ): Promise<boolean> {
+    const gone = await this.attempt(phrases, 'phrase');
+    await this.attempt(times, 'time');
     this.deps.offers.set(this.deps.schedules.all());
+    return gone;
+  }
+
+  private async attempt(remove: () => Promise<boolean>, what: 'phrase' | 'time'): Promise<boolean> {
+    try {
+      return await remove();
+    } catch (error) {
+      this.deps.logger.warn(
+        `The ${what} of a deleted workflow could not be taken away`,
+        failureForLog(error),
+      );
+      return false;
+    }
   }
 
   private start(
@@ -713,13 +722,12 @@ export class WorkflowService {
       },
       async () => {
         const answer = answerOf((await this.deps.store.delete(id, revision)).outcome);
-        if (answer.ok) {
-          await this.forget(
-            () => this.deps.phrases.remove(id),
-            () => this.deps.schedules.remove(id),
-          );
-        }
-        return answer;
+        if (!answer.ok) return answer;
+        const gone = await this.forget(
+          () => this.deps.phrases.remove(id),
+          () => this.deps.schedules.remove(id),
+        );
+        return gone ? answer : refused('phrase-kept');
       },
     );
   }
@@ -739,13 +747,12 @@ export class WorkflowService {
             }),
       async () => {
         const answer = answerOf((await this.deps.store.clear(revision)).outcome);
-        if (answer.ok) {
-          await this.forget(
-            () => this.deps.phrases.clear(),
-            () => this.deps.schedules.clear(),
-          );
-        }
-        return answer;
+        if (!answer.ok) return answer;
+        const gone = await this.forget(
+          () => this.deps.phrases.clear(),
+          () => this.deps.schedules.clear(),
+        );
+        return gone ? answer : refused('phrase-kept');
       },
     );
   }

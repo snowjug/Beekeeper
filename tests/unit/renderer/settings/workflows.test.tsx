@@ -688,21 +688,24 @@ describe('Workflows page: Delete', () => {
     },
   );
 
-  it('keeps the warning of a deletion whose outcome is not known when the row that was pressed is gone (c-adv 214847 F4)', async () => {
-    const user = userEvent.setup();
-    const h = await mount({
-      main: view({ workflows: [workflow(1)] }),
-      handlers: changing(() => {
-        h.view.view = view({ revision: 2 });
-        return { ok: false, reason: 'unknown' };
-      }),
-    });
-    await screen.findByText('Workflow 1');
-    await user.click(deleteButton('Workflow 1'));
-    await screen.findByText(/No workflow is kept yet/);
-    expect(screen.getAllByText(changeRefusalWords('delete', 'unknown') as string)).toHaveLength(1);
-    h.stop();
-  });
+  it.each(['unknown', 'phrase-kept'] as const)(
+    'keeps the warning of a deletion that came to %s when the row that was pressed is gone (c-adv 214847 F4, c-win 095501 F2)',
+    async (reason) => {
+      const user = userEvent.setup();
+      const h = await mount({
+        main: view({ workflows: [workflow(1)] }),
+        handlers: changing(() => {
+          h.view.view = view({ revision: 2 });
+          return { ok: false, reason };
+        }),
+      });
+      await screen.findByText('Workflow 1');
+      await user.click(deleteButton('Workflow 1'));
+      await screen.findByText(/No workflow is kept yet/);
+      expect(screen.getAllByText(changeRefusalWords('delete', reason) as string)).toHaveLength(1);
+      h.stop();
+    },
+  );
 
   it('does not ask for the list again after a failure that says nothing of it', async () => {
     const user = userEvent.setup();
@@ -1466,6 +1469,8 @@ describe('Workflows page: the words of a change that was not made', () => {
     expect(changeRefusalWords('clear', 'not-needed')).toBe('There is no workflow to delete.');
     expect(changeRefusalWords('repair', 'not-needed')).toContain('nothing to repair');
     expect(changeRefusalWords('startFresh', 'not-needed')).toContain('not damaged');
+    expect(changeRefusalWords('delete', 'phrase-kept')).toContain('The workflow was deleted, but');
+    expect(changeRefusalWords('clear', 'phrase-kept')).toContain('The workflows were deleted, but');
   });
 
   it('says what was not done, and of what, in the words of the history for its two changes, and in the words of the list for the four of the workflows', () => {

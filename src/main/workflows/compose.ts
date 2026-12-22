@@ -11,6 +11,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
+import { failureForLog } from '@shared/failure';
 import { workflowDigest, type Sha256 } from '@shared/hive/workflow';
 import type { WorkflowRunRefusal, WorkflowsView } from '@shared/hive/workflowPage';
 import { isWorkflowTool, WORKFLOW_TOOLS } from '@shared/hive/workflowReview';
@@ -203,6 +204,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         now: () => new Date(deps.now()),
       });
       const schedules = new WorkflowSchedules(deps.schedules);
+      const phrases = new WorkflowPhrases(deps.phrases);
       const clock = deps.clock ?? PC_CLOCK;
       offers = new WorkflowOffers({
         now: deps.now,
@@ -251,7 +253,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         reveal: deps.reveal,
         enabled: deps.enabled,
         isPrivate: deps.isPrivate,
-        phrases: new WorkflowPhrases(deps.phrases),
+        phrases,
         schedules,
         offers,
         reads: deps.reads,
@@ -259,6 +261,23 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         logger: deps.logger,
       });
       offers.set(schedules.all());
+      // The voice command of a workflow that is not there any more (a deletion could not take it off the disk) is taken away once both files can be read: at the start, and when that of the phrases can be.
+      const prune = (): void => {
+        if (deps.isPrivate() || !phrases.any()) return;
+        const { state, dropped, workflows } = store.view();
+        if (state !== 'ready' || dropped > 0) return;
+        const kept = new Set(workflows.map((one) => one.id));
+        phrases
+          .prune((id) => kept.has(id))
+          .catch((error: unknown) => {
+            deps.logger.warn(
+              'The voice commands of deleted workflows could not be taken away',
+              failureForLog(error),
+            );
+          });
+      };
+      deps.phrases.onRecovered?.(prune);
+      prune();
       // A file of the times that cannot be read now (a program has it open) is looked at again until it can be, and its times are armed then.
       deps.schedules.onRecovered?.(() => {
         offers?.set(schedules.all());

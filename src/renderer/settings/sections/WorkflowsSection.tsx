@@ -321,6 +321,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
           const words = changeRefusalWords(what, answer.reason);
           if (words !== null) setSaid({ key, text: words, tone: 'warning' });
           if (answer.reason === 'changed' || answer.reason === 'unknown') await refresh();
+          // It was deleted all the same: the list is another.
+          if (answer.reason === 'phrase-kept') await refresh();
         }
       } catch (error) {
         controller.report(`workflows:${what}`, error);

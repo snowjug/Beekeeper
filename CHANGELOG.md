@@ -792,6 +792,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   real Windows.
 - **A stop after a yes is obeyed while the change waits.** A workflow that you agreed to delete, keep, import or export, and then stopped (Esc or **Stop**), is left alone when it was still waiting, for a file that
   another program holds or for its turn. A transfer no longer goes on after a stop.
+- **Deleting a workflow says when its voice command could not be taken off the disk,** and takes it away once it can, at the latest when Beekeeper next starts; **Remove** no longer says a voice command is gone while
+  a copy of it is on the disk.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had
