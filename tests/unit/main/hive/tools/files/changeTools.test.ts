@@ -492,6 +492,18 @@ describe('what the commands that the tools run answer, in cards that say that no
     expect(done.result.failed).toBeUndefined();
   });
 
+  // c-cor 203836 F2 (P1): a plan of nothing that looked at part of the folder does not tell the model that there is nothing.
+  it('tells a model that only part of the folder was looked at when that part holds nothing to rename', async () => {
+    const capped = await run('tools-plan-rename-files', RENAME_SLOTS, {
+      planRename: { ok: true, plan: { ...RENAME_PLAN, moves: [], capped: true } },
+    });
+    expect(status(capped.cards[0])).toMatchObject({
+      title: 'There is nothing to rename',
+      detail:
+        'Downloads has more files than one plan looks at, and none that was looked at may be changed: name a kind or an extension of file to look at fewer. Nothing was changed.',
+    });
+  });
+
   it('warns that doing the same steps again would change the names again, of a renaming that takes only the first files', async () => {
     const capped = await run('tools-plan-rename-files', RENAME_SLOTS, {
       planRename: { ok: true, plan: { ...RENAME_PLAN, capped: true } },

@@ -90,15 +90,19 @@ function planCards(ctx: RunContext, plan: FilePlan): CommandResult['cards'] {
   const rootName = win32.basename(plan.root);
   const left = leftWords(plan.skippedCount, plan.kind);
   if (plan.moves.length === 0) {
+    const nothing =
+      left === ''
+        ? `No file in ${rootName} may be changed this way. Nothing was changed.`
+        : `Left where they are: ${left}. Nothing was changed.`;
     return [
       statusCard(ctx, {
         tone: 'neutral',
         icon: 'check',
         title: plan.kind === 'rename' ? 'There is nothing to rename' : 'There is nothing to sort',
         detail:
-          left === ''
-            ? `No file in ${rootName} may be changed this way. Nothing was changed.`
-            : `Left where they are: ${left}. Nothing was changed.`,
+          plan.kind === 'rename' && plan.capped
+            ? `${rootName} has more files than one plan looks at, and none that was looked at may be changed: name a kind or an extension of file to look at fewer. Nothing was changed.`
+            : nothing,
       }),
     ];
   }

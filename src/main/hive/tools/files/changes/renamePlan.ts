@@ -58,9 +58,20 @@ export async function makeRenamePlan(
 
   const skips: PlanSkip[] = [];
   const chosen: { name: string; modifiedAt: number; facts: FileFacts }[] = [];
-  for (const name of [...names].sort(compareNames).slice(0, env.maxLooked)) {
+  // What is looked at on the disk is counted in the names that the selection takes: the others cost nothing, so that a file that is asked for is found wherever its name sorts.
+  let looked = 0;
+  let checked = 0;
+  let capped = false;
+  for (const name of [...names].sort(compareNames)) {
     if (signal.aborted) return 'stopped';
-    if (!inSelection(name, request.selection)) continue;
+    const selected = inSelection(name, request.selection);
+    if (selected && checked >= env.maxLooked) {
+      capped = true;
+      break;
+    }
+    looked += 1;
+    if (!selected) continue;
+    checked += 1;
     const facts = await ops.facts(win32.join(root, name));
     const why = whyLeft(name, facts, now);
     if (why !== null || facts === null) {
@@ -74,7 +85,6 @@ export async function makeRenamePlan(
   const ordered = inNumberOrder(chosen, numbering?.order ?? 'name');
   const claimed = new Set<string>();
   const moves: PlanMove[] = [];
-  let capped = names.length > env.maxLooked;
   for (const [index, file] of ordered.entries()) {
     if (signal.aborted) return 'stopped';
     if (moves.length >= env.maxMoves) {
@@ -115,7 +125,7 @@ export async function makeRenamePlan(
     moves,
     folders: [],
     ...tallySkips(skips),
-    looked: Math.min(names.length, env.maxLooked),
+    looked,
     capped,
     createdAt: now,
   };
