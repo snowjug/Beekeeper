@@ -51,15 +51,15 @@ export interface InstalledApp {
    */
   program?: string | null;
   /**
-   * For a shortcut: true when where it leads does not tell what it runs: the program takes it from its arguments (File
-   * Explorer itself, a script host, a shell), or a shell runs the file that it leads to (a batch file). Absent otherwise.
-   */
-  opaque?: boolean;
-  /**
    * For a shortcut: true when it opens something in the program that it starts (a document, a folder, a web app of a
    * browser) and not the program itself. Absent otherwise.
    */
   opensContent?: boolean;
+  /**
+   * For a shortcut: true when where it leads does not tell what it runs: the program takes it from its arguments (File
+   * Explorer itself, a script host, a shell), or a shell runs the file that it leads to (a batch file). Absent otherwise.
+   */
+  opaque?: boolean;
 }
 
 export interface AppMatch {
