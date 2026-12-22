@@ -157,6 +157,14 @@ describe('what is kept from the model', () => {
     ['a hyphenated value split between two pieces', ['correct-', 'horse'], [0, 1]],
     ['a value split over narrow pieces', ['Open', 'cor', 'rect-ho', 'rse here', 'Save'], [1, 2, 3]],
     ['only the piece that holds all of it', ['Open', 'correct-horse', 'Save'], [1]],
+    ['a value with another column read between its lines', ['correct-', 'Help', 'horse'], [0, 2]],
+    ['a value over three lines of a column', ['cor', 'Help', 'rect-ho', 'Other', 'rse'], [0, 2, 4]],
+    ['its end read before its start', ['horse', 'Help', 'correct-'], [0, 2]],
+    [
+      'not a start and an end that do not meet',
+      ['correct', 'Help', 'a horse', 'horsx', 'Save'],
+      [],
+    ],
   ])('is %s (VI-01)', (_name, pieces, held) => {
     expect([...sensitivePieces(pieces, ['correct-horse'])].sort()).toEqual(held);
   });
