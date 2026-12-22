@@ -106,6 +106,10 @@ if ($scaling -ne 2) {
 try {
   Add-Type -AssemblyName UIAutomationClient
   Add-Type -AssemblyName UIAutomationTypes
+  # Windows PowerShell does not always load the providers that make a classic control of Windows (a button, a box) what it is. Without them each is a pane whose name is the words that it holds, those of a
+  # password box included, and nothing says that it is one.
+  $providers = [System.Reflection.Assembly]::LoadWithPartialName('UIAutomationClientsideProviders')
+  [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($providers.GetName())
 } catch {
   Exit-Failure 'unsupported' 'Windows UI Automation is not available.'
 }
@@ -428,6 +432,11 @@ while (($queue.Count -gt 0 -or $later.Count -gt 0) -and -not $truncated) {
       if ($holdsWords) {
         $secret = Test-Secret $info
         if ($script:secretUnread) { $partial = $true }
+      } elseif ($kind -eq 'ControlType.Pane') {
+        # A classic edit box that Windows gives no edit control for is a pane whose name is the words that it holds, a password box's included: it cannot be told from one that holds a secret, so it is taken
+        # for one, and so is a pane whose class cannot be read.
+        try { $secret = [string]$info.get_ClassName() -match 'edit|textbox|memo' } catch { $secret = $true }
+        if ($secret) { $partial = $true }
       }
       if (-not $offscreen) {
         $rect = $info.BoundingRectangle

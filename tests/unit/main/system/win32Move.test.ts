@@ -555,9 +555,11 @@ describe('the memory files over the move of Windows', () => {
     rmSync(scratch, { recursive: true, force: true });
   });
 
-  /** A path as this machine reads it: Windows' own long form is the path there, and the paths that are made here have no drive, so that their backslashes are the slashes of them. */
-  const here = (path: string): string =>
-    process.platform === 'win32' ? path : path.replace(/\\/g, '/');
+  /** A path as this machine reads it: Windows' own long form (`\\?\`) is taken off; off Windows the paths that are made here have no drive, so that their backslashes are the slashes of them. */
+  const here = (path: string): string => {
+    const plain = path.replace(/^\\\\\?\\/, '');
+    return process.platform === 'win32' ? plain : plain.replace(/\\/g, '/');
+  };
 
   /**
    * What the folder of the files saw and what it answers: the folders that were opened to be flushed (as this machine reads them), how many flushes were made, the Windows error that the open is refused with, and
