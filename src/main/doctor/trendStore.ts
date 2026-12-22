@@ -112,6 +112,8 @@ export function createTrendStore(deps: TrendStoreDeps): TrendStore {
     before.modeChanged();
     removing = (async () => {
       await before.idle();
+      // Emptied first, so that what stays of a removal that fails holds no figures, even when the mark could not be made either (c-sec 173159 F1).
+      await before.purge();
       try {
         await remove();
       } catch (error) {
@@ -119,8 +121,12 @@ export function createTrendStore(deps: TrendStoreDeps): TrendStore {
         tell(true);
         return false;
       }
-      marker.clear();
       store = make();
+      // A mark that stays would have the history that is noted next removed at the next start: nothing is noted until it is gone (c-cor 173309 F1, c-wire 174850 F1).
+      if (!marker.clear()) {
+        tell(true);
+        return false;
+      }
       left = false;
       tell(false);
       return true;

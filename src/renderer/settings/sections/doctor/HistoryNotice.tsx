@@ -48,8 +48,8 @@ export function HistoryNotice() {
       tone="warning"
       action={<LinkButton onClick={() => void remove()}>Try again</LinkButton>}
     >
-      The history of how busy this PC is could not be deleted. Nothing of it is used or added to
-      until it is; Beekeeper tries again every hour and when it starts.
+      The history of how busy this PC is could not be deleted completely. Nothing of it is used or
+      added to until it is; Beekeeper tries again every hour and when it starts.
     </InlineNotice>
   );
 }

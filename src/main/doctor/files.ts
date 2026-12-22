@@ -21,22 +21,28 @@ export function createDoctorFiles(dir: string): MemoryFiles {
 /** Says, across a restart too, that a folder was to be removed and may still be there: an empty file beside it. */
 export interface RemovalMarker {
   exists(): boolean;
-  set(): void;
-  clear(): void;
+  /** False when the mark could not be made. */
+  set(): boolean;
+  /** False when the mark could not be taken away. */
+  clear(): boolean;
 }
 
 export function createRemovalMarker(dir: string, logger: Logger): RemovalMarker {
   const path = `${dir}.delete`;
-  const attempt = (change: () => void): void => {
+  const attempt = (change: () => void): boolean => {
     try {
       change();
+      return true;
     } catch (error) {
       logger.warn('The mark of a removal could not be changed', failureForLog(error));
+      return false;
     }
   };
   return {
     exists: () => existsSync(path),
     set: () => attempt(() => writeFileSync(path, '')),
-    clear: () => attempt(() => rmSync(path, { force: true })),
+    // Windows holds a new file for a moment while it is read by an antivirus: it is tried again a few times (which `rm` does only with `recursive`).
+    clear: () =>
+      attempt(() => rmSync(path, { force: true, recursive: true, maxRetries: 3, retryDelay: 100 })),
   };
 }
