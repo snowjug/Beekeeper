@@ -376,7 +376,7 @@ const PILL_TONES: Record<PillTone, { text: string; icon: IconName | null }> = {
   neutral: { text: 'text-fg-muted', icon: null },
   info: { text: 'text-fg', icon: 'info' },
   success: { text: 'text-success', icon: 'check' },
-  warning: { text: 'text-accent-text', icon: 'warning' },
+  warning: { text: 'text-warning-text', icon: 'warning' },
   danger: { text: 'text-danger', icon: 'error' },
 };
 

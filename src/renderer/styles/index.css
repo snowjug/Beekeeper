@@ -22,6 +22,8 @@
   --color-accent: var(--bk-accent);
   --color-accent-text: var(--bk-accent-text);
   --color-accent-contrast: var(--bk-accent-contrast);
+  --color-warning: var(--bk-warning);
+  --color-warning-text: var(--bk-warning-text);
   --color-danger: var(--bk-danger);
   --color-danger-contrast: var(--bk-danger-contrast);
   --color-success: var(--bk-success);
