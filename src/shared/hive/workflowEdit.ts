@@ -17,7 +17,12 @@ interface FieldBase {
 }
 
 export type EditField =
-  | (FieldBase & { readonly type: 'text'; readonly value: string })
+  | (FieldBase & {
+      readonly type: 'text';
+      readonly value: string;
+      /** The argument takes a few lines, which a one-line control would run together. */
+      readonly multiline?: true;
+    })
   | (FieldBase & {
       readonly type: 'number';
       readonly value: number;

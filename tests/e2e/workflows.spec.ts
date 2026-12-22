@@ -290,6 +290,38 @@ test.describe('workflows', () => {
     }
   });
 
+  test('a long program of a trigger is chosen within its card at the smallest size of the window (c-ui 185127 F3)', async () => {
+    const userData = keptAlready();
+    const program = `${'quarterly-report-viewer-'.repeat(3)}x64.exe`;
+    writeFileSync(
+      join(userData, 'workflow-triggers.json'),
+      JSON.stringify({ version: 1, triggers: { 'wf-000001': { kind: 'program', program } } }),
+    );
+    const launched = await launchApp({ userData });
+    try {
+      const page = await openWorkflows(launched.app);
+      await launched.app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()
+          .find((win) => win.webContents.getURL().includes('/settings/index.html'))
+          ?.setSize(780, 560);
+      });
+      await page.getByRole('button', { name: 'Trigger: E2E note' }).click();
+      const choice = page.getByRole('combobox', { name: 'Program for E2E note' });
+      await expect(choice).toHaveValue(program);
+      const card = page.getByRole('listitem').filter({ has: choice });
+      await expect
+        .poll(async () => {
+          const inner = await choice.boundingBox();
+          const outer = await card.boundingBox();
+          return inner && outer ? inner.x + inner.width - (outer.x + outer.width) : 1;
+        })
+        .toBeLessThanOrEqual(0);
+    } finally {
+      await launched.close();
+      rmSync(userData, { recursive: true, force: true });
+    }
+  });
+
   test('a recording notices a program that is opened, on the real windows of this PC (LE-02)', async () => {
     test.skip(process.platform !== 'win32', 'the windows of programs are told only on Windows');
     const launched = await launchApp({ settings: SETTINGS });

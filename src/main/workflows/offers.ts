@@ -47,8 +47,12 @@ export interface OffersDeps {
   notify: (notice: Notice) => void;
   /** Opens the window of the steps of the workflow, over the bar. */
   open: (id: string) => void;
-  /** Where the hold of an emergency stop is kept, so that a start of Beekeeper does not let it go. */
-  holds: { held: () => boolean; hold: (held: boolean) => Promise<unknown> };
+  /** Where the hold of an emergency stop is kept, so that a start of Beekeeper does not let it go. `known` is false while the file cannot be read, when a hold in it cannot be told. */
+  holds: {
+    held: () => boolean;
+    hold: (held: boolean) => Promise<unknown>;
+    known?: () => boolean;
+  };
   logger: Logger;
 }
 
@@ -117,7 +121,10 @@ export class WorkflowOffers {
 
   /** The trigger of the workflow happened (LE-08): it is offered as a time is, under the same rules. */
   happened(workflowId: string): void {
-    if (!this.deps.enabled() || this.deps.isPrivate() || this.paused()) return;
+    // While the file of the hold cannot be read, a hold may be in it: nothing is offered. It is asked first, for reading it may bring the hold back.
+    if (!this.deps.enabled() || this.deps.isPrivate() || this.deps.holds.known?.() === false)
+      return;
+    if (this.paused()) return;
     const trigger = this.triggers.get(workflowId);
     const name = this.deps.nameOf(workflowId);
     if (trigger === undefined || name === null) return;

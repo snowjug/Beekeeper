@@ -13,6 +13,8 @@ const token = (name: string): string =>
 describe('the notices of the light theme', () => {
   it.each([
     ['good', '--bk-success', '--bk-success', 0.12],
+    // A pill is tinted a little more than a notice (c-ui 070531 F1).
+    ['good pill', '--bk-success', '--bk-success', 0.15],
     ['warning', '--bk-warning-text', '--bk-warning', 0.15],
     ['bad', '--bk-danger', '--bk-danger', 0.12],
   ])('holds 4.5:1 for the %s text on its own tint over the page', (_tone, text, tint, alpha) => {

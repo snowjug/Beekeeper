@@ -75,13 +75,20 @@ function fakeTransfer() {
   return { ports, saves, opens, files };
 }
 
-function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean } = {}) {
+function make(
+  start: {
+    enabled?: boolean;
+    history?: boolean;
+    isPrivate?: boolean;
+    files?: FakeWorkflowFiles;
+  } = {},
+) {
   const mode = {
     enabled: start.enabled ?? true,
     history: start.history ?? true,
     isPrivate: start.isPrivate ?? false,
   };
-  const files = new FakeWorkflowFiles();
+  const files = start.files ?? new FakeWorkflowFiles();
   const views: WorkflowsView[] = [];
   const windows = fakeWindows();
   const transfers = fakeTransfer();
@@ -448,6 +455,28 @@ describe('the transfer to and from files, over the real store and window', () =>
     expect(w.transfers.saves[1]?.signal.aborted).toBe(true);
     w.transfers.saves[1]?.choose(null);
     await expect(again).resolves.toEqual({ ok: false, reason: 'declined' });
+  });
+
+  it('takes away the trigger of a workflow that is not there any more, at the start and once a held file of the triggers can be read (c-cor 175930 F7)', async () => {
+    const left = { kind: 'folder', folder: 'C:\\Users\\me\\Old' } as const;
+    const w = make();
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const kept = { kind: 'program', program: 'winword.exe' } as const;
+    w.triggers.file = { version: 1, triggers: { [saved.id]: kept, 'wf-000099': left } };
+    attached(w);
+    await flush();
+    expect(w.triggers.file.triggers).toEqual({ [saved.id]: kept });
+
+    const later = make();
+    later.triggers.locked = true;
+    later.triggers.file = { version: 1, triggers: { 'wf-000099': left } };
+    attached(later);
+    expect(later.triggers.file.triggers).toEqual({ 'wf-000099': left });
+    later.triggers.locked = false;
+    later.clock.timers.shift()?.run();
+    await flush();
+    expect(later.triggers.file.triggers).toEqual({});
   });
 
   it('takes away the phrase of a workflow that is not there any more, at the start and once a held file of the phrases can be read (c-cor, c-win 095501 F2)', async () => {
@@ -1084,6 +1113,40 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     w.workflows.dispose();
     expect(w.watched.watched.size).toBe(0);
     expect(w.clock.timers).toHaveLength(0);
+  });
+
+  it('watches for the triggers once the file of the workflows, held by another program at the start, can be read (c-wire 183321 F3)', async () => {
+    const before = make();
+    attached(before);
+    await before.workflows.store.save(workflowOf(1));
+    before.workflows.dispose();
+
+    const files = before.files;
+    files.readFails = Object.assign(new Error('busy'), { code: 'EBUSY' });
+    const w = make({ files });
+    w.triggers.file = { version: 1, triggers: { 'wf-000001': { kind: 'folder', folder: FOLDER } } };
+    attached(w);
+    expect(w.workflows.store.view().state).toBe('locked');
+    expect(w.watched.watched.size).toBe(0);
+    w.clock.timers.shift()?.run();
+    expect(w.watched.watched.size).toBe(0);
+    files.readFails = null;
+    w.clock.timers.shift()?.run();
+    expect([...w.watched.watched]).toEqual([FOLDER]);
+    expect(w.views.at(-1)?.state).toBe('ready');
+    w.workflows.dispose();
+    expect(w.clock.timers).toHaveLength(0);
+  });
+
+  it('says on the page that a folder of a trigger whose watch failed cannot be watched (c-wire 183321 F4)', async () => {
+    const w = make();
+    w.triggers.file = { version: 1, triggers: { 'wf-000001': { kind: 'folder', folder: FOLDER } } };
+    await w.workflows.store.save(workflowOf(1));
+    attached(w);
+    expect(w.views.at(-1)?.workflows[0]?.trigger?.unwatched).toBeUndefined();
+    w.watched.folders.get(FOLDER)?.failed();
+    expect(w.views.at(-1)?.workflows[0]?.trigger?.unwatched).toBe(true);
+    w.workflows.dispose();
   });
 });
 

@@ -26,7 +26,8 @@ export function adaptInstruction(workflow: Workflow, describe: DescribeStep): Ad
     ),
     'Use your tools to reach the same result. Where a step does not work or something has changed (an app, a page, a window), find another way rather than repeating it blindly, and say what you did differently.',
   ].join('\n');
-  return Array.from(instruction).length > MAX_INSTRUCTION_CHARS
+  // Counted as the task manager counts when it cuts an instruction (UTF-16 units), so that nothing of an approved task is cut.
+  return instruction.length > MAX_INSTRUCTION_CHARS
     ? { ok: false, reason: 'too-long' }
     : { ok: true, instruction };
 }
