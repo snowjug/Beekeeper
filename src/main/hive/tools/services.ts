@@ -9,6 +9,7 @@ import type { Summaries } from './files/summaries/engine';
 import type { UniversalSearch } from './search/service';
 import type { ClipboardHistory } from './clipboard/history';
 import type { ClipboardWriting } from './clipboard/writing';
+import type { ClipboardTransfer } from './clipboard/transfer';
 import type { Focus } from './focus/service';
 import type { WindowArranger } from './windows/service';
 import type { Workspaces } from './workspaces/service';
@@ -45,6 +46,8 @@ export interface ToolsServices {
   clipboard?: ClipboardHistory;
   /** Summarizing, rewriting and translating what was copied (TO-05); absent where the PC gives no clipboard or no model: the command says that it is off. */
   writing?: ClipboardWriting;
+  /** Pasting what was copied into another app (TO-18); absent where the PC gives no clipboard or no windows: the command says that it is off. */
+  transfer?: ClipboardTransfer;
   /** Arranging windows (TO-10); absent where the PC cannot be asked about its windows: the commands then say that it is off. */
   windows?: WindowArranger;
   /** Workspaces (TO-11); absent in a build that keeps no document: the commands then say that they are off. */

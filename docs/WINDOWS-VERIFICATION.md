@@ -3225,6 +3225,25 @@ and one that is marked as private is not (the model is a stand-in), and the end-
 7. The cloud (needs a cloud model): with **Let a cloud model read what you ask about** on and the cloud model preferred, `summarize my clipboard` asks "Send what you copied to a model in the cloud?", naming the model, the number of characters and the beginning of the text; the audit log has nothing of it before the press. Press **Send and summarize**: the answer says "in the cloud". With the switch off, or with "Keep questions on this PC" on, a model on this PC answers, or the card says that the cloud one is not allowed.
 8. Read-only mode (GU-10) on: a model on this PC still answers, a cloud model is refused. In a private session (GU-14) the audit log has no words for it; otherwise it has "Giving N characters of what was copied to … on this PC" and no word of the text.
 
+### TO-18: Cross-application content transfer
+
+Set-up: the packaged app on a Windows 11 PC with **Paste into other apps** switched on in Settings > Tools (off at a fresh install: look first that `paste what I copied into Notepad` says "Pasting into other apps is off"). Notepad, Word (or
+WordPad), a browser, Windows Terminal or a Command Prompt, VS Code if you have it. Nothing of this was run on Windows when it was written. `npm run verify:windows` checks with the real window classes that a console window is never pasted
+into.
+
+1. Copy a sentence in Notepad, open an empty Word document and click in it. Type `paste what I copied into Word`: a card "Paste into winword?" shows the window's title, how much and the beginning of the text, and says that your clipboard is
+   not changed. Press **Paste**: Word comes to the front and the sentence is where the cursor was; the bar says "Sent to winword". History holds your words and that it was asked, nothing of the text.
+2. `put my clipboard into Notepad` with two lines copied: the card shows "on 2 lines" and a `⏎` where the line breaks. After **Paste** both lines are there.
+3. With **Remember what I copy** on and two copies kept, `show my clipboard history`, then `paste item 2 into Notepad`: item 2 is pasted, and pasting once more by hand (Ctrl+V) gives item 2 again.
+4. The wrong window: close Word, keep a browser tab titled "Reset your password" open and ask `paste what I copied into Word`: "I see no open window of word", and nothing moves. Minimize Notepad and ask for it: "notepad is minimized".
+5. Never: ask to paste into the Command Prompt (`cmd`), Windows Terminal (`windows terminal`), a Python console, `file explorer`, a remote desktop window and your password manager: each is refused and nothing is typed. With two lines copied,
+   `paste what I copied into VS Code` is refused; with one line it works. A program started "as administrator" is refused.
+6. Changed since the question: ask to paste into Notepad, then copy something else before pressing **Paste**: "The clipboard changed". Ask again, switch Notepad to another file (another tab) before pressing it: "The window changed".
+7. Guardian: give Notepad **Never** in Settings > Guardian > Rules for apps: "Guardian does not allow this". Read-only mode on: the paste is refused before it asks. In a private session (GU-14) the audit log has no words for the paste; otherwise
+   it has "Pasting N characters of what was copied into notepad" and no word of the text.
+8. A browser: ask to paste into the browser with the cursor in the address bar: the card warns that the text goes to the search suggestions there.
+9. Held keys: press **Paste** while holding Ctrl or Shift: nothing is pasted, or it waits until you let go (write down which).
+
 ### TO-10: Window management and arrangement
 
 Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on in Settings > Tools (it is off at a fresh install). Notepad, File Explorer and a browser open; for steps 8 and 16 a second monitor

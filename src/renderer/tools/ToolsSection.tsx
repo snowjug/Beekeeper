@@ -17,6 +17,7 @@ export function ToolsSection() {
   const duplicates = useToolsSwitch('duplicates');
   const summaries = useToolsSwitch('summaries');
   const clipboardAi = useToolsSwitch('clipboardAi');
+  const transfer = useToolsSwitch('transfer');
   const cloudText = useToolsSwitch('cloudText');
   const palette = useToolsSwitch('palette');
   const paletteFiles = useToolsSwitch('paletteFiles');
@@ -82,6 +83,16 @@ export function ToolsSection() {
           checked={tools.clipboardAi}
           onChange={clipboardAi.change}
           below={clipboardAi.notice}
+        />
+        <ToggleRow
+          label="Paste into other apps"
+          description={
+            'Ask in the bar to put what you copied, or an item of the clipboard history, into an app that you name ("paste what I copied into Notepad", "send clipboard item 2 to Word"). ' +
+            'The window is found by its program, you are shown what goes where and asked first, and Beekeeper presses Ctrl+V there. It never pastes into a terminal, a remote desktop, File Explorer, Start or a password manager. Tasks cannot use it.'
+          }
+          checked={tools.transfer}
+          onChange={transfer.change}
+          below={transfer.notice}
         />
         <ToggleRow
           label="Let a cloud model read what you ask about"
