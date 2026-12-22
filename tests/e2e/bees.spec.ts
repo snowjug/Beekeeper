@@ -4,8 +4,8 @@
  * UX-11); parts run at the same time (AG-11), the Memory Bee is given what was remembered (AG-05), a bee is refused what is
  * not of its job (AG-13), and a bee of the user's does its part (AG-14); the Guardian Bee's no holds (AG-08), orders that
  * were read make a step ask (GU-09) and a change can be undone (GU-18); the test command of a project runs on Windows
- * (AG-07); a plug-in is approved in a window and asked about at each request (AG-17); a card number in a note never reaches the model (GU-07); and no page is given the microphone once it is switched
- * off (GU-01).
+ * (AG-07); a plug-in is approved in a window and asked about at each request (AG-17), and so is a page of the web, with its whole address (AG-03); the model that plans follows Thinking (AI-05); a card number in a
+ * note never reaches the model (GU-07); and no page is given the microphone once it is switched off (GU-01).
  */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -477,6 +477,28 @@ test.describe('A plug-in', () => {
   });
 });
 
+/** Two models of one server: a quick one and a careful one, told apart by their names in what is asked. */
+const twoModels = (url: string, agentMode: 'fast' | 'deliberate' | 'auto') => {
+  const provider = (id: string, tier: string, name: string) => ({
+    id,
+    label: id,
+    baseUrl: url,
+    model: name,
+    tier,
+  });
+  return {
+    agentEnabled: true,
+    agentMode,
+    llmProviders: [
+      provider('quick', 'fast', 'quick-model'),
+      provider('careful', 'deliberate', 'careful-model'),
+    ],
+  };
+};
+
+const modelsAsked = (asked: readonly string[]): string[] =>
+  asked.map((body) => (JSON.parse(body) as { model: string }).model);
+
 test.describe('Thinking', () => {
   test.setTimeout(120_000);
 
@@ -486,39 +508,65 @@ test.describe('Thinking', () => {
   ] as const) {
     test(`[AI-05] with Thinking set to ${agentMode}, a task is planned by the ${planner}`, async () => {
       const model = await startModel(() => 'All done.');
-      const provider = (id: string, tier: string, name: string) => ({
-        id,
-        label: id,
-        baseUrl: model.url,
-        model: name,
-        tier,
-      });
-      const launched = await launchApp({
-        settings: {
-          ai: {
-            agentEnabled: true,
-            agentMode,
-            llmProviders: [
-              provider('quick', 'fast', 'quick-model'),
-              provider('careful', 'deliberate', 'careful-model'),
-            ],
-          },
-        },
-      });
+      const launched = await launchApp({ settings: { ai: twoModels(model.url, agentMode) } });
       try {
-        const page = await openAssistant(launched.app);
-        const box = page.getByRole('textbox', { name: 'Ask Beekeeper' });
-        await box.fill('check my battery level and then tell me the time');
-        await box.press('Enter');
+        const page = await ask(launched.app, 'check my battery level and then tell me the time');
         await expect(page.getByText('All done.').first()).toBeVisible({ timeout: 60_000 });
-        const asked = model.asked.map((body) => (JSON.parse(body) as { model: string }).model);
-        expect(asked).toEqual([planner]);
+        expect(modelsAsked(model.asked)).toEqual([planner]);
       } finally {
         await launched.close();
         model.close();
       }
     });
   }
+
+  test('[AI-05] on Automatic, a short task goes on with the careful model once a step is declined', async () => {
+    const model = await startModel((asked) =>
+      resultsOf(asked) === 0
+        ? { tool: 'add_note', args: { text: 'on the plants' } }
+        : 'Nothing was kept.',
+    );
+    const launched = await launchApp({ settings: { ai: twoModels(model.url, 'auto') } });
+    try {
+      const page = await ask(launched.app, 'check on the plants');
+      const question = page.getByRole('region', { name: 'Beekeeper asks permission' });
+      await question.getByRole('button', { name: 'Cancel' }).click();
+      await expect(page.getByText('Nothing was kept.').first()).toBeVisible({ timeout: 60_000 });
+      expect(modelsAsked(model.asked)).toEqual(['quick-model', 'careful-model']);
+      expect(await notesKept(launched.app)).toBe(0);
+    } finally {
+      await launched.close();
+      model.close();
+    }
+  });
+});
+
+test.describe('A page of the web', () => {
+  test.setTimeout(120_000);
+
+  test('[AG-03] is asked about with its whole address before the Scout Bee reads it', async () => {
+    const address = 'https://example.com/recipes?dish=soup';
+    const model = await startModel((asked) => {
+      if (textOf(asked.messages[0]?.content).includes('You are the Scout Bee')) {
+        return resultsOf(asked) === 0 ? { tool: 'fetch_page', args: { url: address } } : 'Read.';
+      }
+      return resultsOf(asked) === 0
+        ? { tool: 'delegate', args: { bee: 'scout', note: 'Read the recipes page.' } }
+        : 'Done.';
+    });
+    const launched = await launchApp({
+      settings: { ai: { ...tasks(model.url), agentTeamEnabled: true, agentReadPages: true } },
+    });
+    try {
+      // The question is left unanswered, so that nothing is sent to the site.
+      const page = await ask(launched.app, 'read the recipes page and then tell me what it says');
+      await expect(page.getByText(address)).toBeVisible({ timeout: 60_000 });
+      await expect(page.getByText(/^Scout Bee: /).first()).toBeVisible();
+    } finally {
+      await launched.close();
+      model.close();
+    }
+  });
 });
 
 test.describe('What Guardian keeps from a task and from a page', () => {

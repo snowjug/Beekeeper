@@ -1873,6 +1873,8 @@ reminders`) says the weather that the Scout Bee found, in its words. Ask `first 
 
 ### AG-03: The Scout Bee reads a web page
 
+`tests/e2e/bees.spec.ts` checks in the built app that the Scout Bee's question carries the whole address before a page is read; the request itself is left unsent. The steps below are the rest.
+
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, **Let bees help** on and **Let tasks read web pages** on (it is off by default). Guardian on its
 default level "Ask every time", Settings > Memory off until step 6. The PC must reach the internet directly: the connection uses no proxy.
 
@@ -3679,6 +3681,9 @@ sees pictures (`ollama pull llava`) is only needed for AI-06.
 a task of the Queen, which does not follow **Answers**, is **Thinking** under Tasks with several steps: see AI-05 below.)
 
 ### AI-05: Fast and advanced reasoning modes
+
+`tests/e2e/bees.spec.ts` checks in the built app which of two models plans a task with **Thinking** on Quick and on Careful, and that on Automatic a short task goes on with the careful one after a **Cancel**
+(steps 2 and 4). The steps below are the rest.
 
 Set-up: as in AI-04 (the models "Quick" and "Careful", both switched on, and both with **Can use tools** on). In Settings, under AI and Tasks with several steps, switch **Plan tasks** on. Guardian on its default level "Ask every time". To see which model a task asked, press **Refresh** in **Spending and usage** before and after it: the **requests** of a model go up by the number of times that the task asked it. Two requests are used, as they are written (a short request that a command knows, such as `what is 2 plus 2`, never reaches the Queen): the short one, `write an e-mail draft to me@example.com that says hello`, and the long one, `first write an e-mail draft to me@example.com that says hello, then tell me the time`.
 
