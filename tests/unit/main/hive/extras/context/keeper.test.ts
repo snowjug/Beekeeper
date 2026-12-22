@@ -492,6 +492,34 @@ describe('the kept conversation', () => {
     expect(w.files.stored.size).toBe(0);
   });
 
+  it.each([
+    ['one mark is held', 1, false],
+    ['more marks are held than a document names', 17, true],
+  ])(
+    'names the marks that stay after a write, also when those before them filled the document: %s (c-adv 205228 F2)',
+    async (_what, stuck, unkept) => {
+      // Another program holds the marks that are read last: all the others can be taken away.
+      const tokens = new Set<string>();
+      const held = Array.from({ length: stuck }, (_, at) => `ffff-${String(at).padStart(2, '0')}`);
+      const mark: OwedMark = {
+        set: (token) => tokens.add(token),
+        clear: () => {
+          for (const token of tokens) if (!held.includes(token)) tokens.delete(token);
+          if (tokens.size > 0) throw new Error('EBUSY');
+        },
+        read: () => (tokens.size === 0 ? null : [...tokens].sort()),
+      };
+      const w = setup(new FakeFiles(), mark);
+      for (const token of held) mark.set(token);
+      for (let at = 0; at < 16; at += 1) mark.set(`0000-${String(at).padStart(2, '0')}`);
+      w.state.turns = [turn('b')];
+      await w.keeper.sync();
+      expect(await w.keeper.unkept()).toBe(unkept);
+      const back = await restart(w.files, [row('b'), row('a')], NOW + MINUTE, mark);
+      expect(back.map((one) => one.historyId)).toEqual(unkept ? [] : ['b']);
+    },
+  );
+
   it('erases what it should even when the mark of the erase cannot be written', async () => {
     const mark = fakeMark();
     mark.set = () => {

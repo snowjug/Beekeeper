@@ -157,8 +157,26 @@ describe('what is kept from the model', () => {
     ['a hyphenated value split between two pieces', ['correct-', 'horse'], [0, 1]],
     ['a value split over narrow pieces', ['Open', 'cor', 'rect-ho', 'rse here', 'Save'], [1, 2, 3]],
     ['only the piece that holds all of it', ['Open', 'correct-horse', 'Save'], [1]],
+    ['a value with another column read between its lines', ['correct-', 'Help', 'horse'], [0, 2]],
+    ['a value over three lines of a column', ['cor', 'Help', 'rect-ho', 'Other', 'rse'], [0, 2, 4]],
+    ['its end read before its start', ['horse', 'Help', 'correct-'], [0, 2]],
+    [
+      'not a start and an end that do not meet',
+      ['correct', 'Help', 'a horse', 'horsx', 'Save'],
+      [],
+    ],
   ])('is %s (VI-01)', (_name, pieces, held) => {
     expect([...sensitivePieces(pieces, ['correct-horse'])].sort()).toEqual(held);
+  });
+
+  it.each([
+    ['joined without its hyphen', 'a-b', ['This word is ab', 'Save'], [0]],
+    ['broken before a digit', 'A-7', ['Say A- 7 now', 'Save'], [0]],
+    ['broken over two pieces', 'a-b', ['Say a-', 'b now', 'Save'], [0, 1]],
+    ['between brackets', 'a-b', ['Code (a-b)', 'Save'], [0]],
+    ['and not a word that only begins with it', 'a-b', ['Open about', 'Save'], []],
+  ])('is a short value with a hyphen %s (c-adv 205228 F1)', (_how, secret, pieces, held) => {
+    expect([...sensitivePieces(pieces, [secret])].sort()).toEqual(held);
   });
 
   it('is every line of a long key block that was read whole before', () => {
