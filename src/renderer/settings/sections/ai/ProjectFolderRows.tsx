@@ -89,7 +89,11 @@ export function ProjectFolderRows() {
           below={
             <>
               {kept.notice}
-              {refused === null ? null : <InlineNotice tone="warning">{refused}</InlineNotice>}
+              {refused === null ? null : (
+                <InlineNotice tone="warning" live>
+                  {refused}
+                </InlineNotice>
+              )}
             </>
           }
         >

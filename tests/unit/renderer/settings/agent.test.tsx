@@ -276,7 +276,9 @@ describe('Let tasks read a project folder', () => {
 
     await user.click(button('Choose folder'));
 
-    expect(await within(card()).findByText('That folder is too broad.')).toBeInTheDocument();
+    const refusal = await within(card()).findByText('That folder is too broad.');
+    // c-ui 090132 F3: the answer to the press is announced.
+    expect(refusal.closest('[role="status"]')).not.toBeNull();
     expect(h.inputsOf('settings:update')).toEqual([]);
     h.stop();
   });
@@ -606,6 +608,29 @@ describe('Let tasks use plug-ins', () => {
     expect(within(card()).getByText(/no program of it runs/)).toBeInTheDocument();
     expect(within(card()).queryByText('Plug-ins folder')).toBeNull();
     expect(h.inputsOf('plugins:list')).toEqual([]);
+    h.stop();
+  });
+
+  // c-ui 145934 F3: a list that could not be read left nothing on the page to try again with once the toast had gone.
+  it('says that the plug-ins could not be read, and reads them again when asked', async () => {
+    const user = userEvent.setup();
+    let asked = 0;
+    const h = await startController({
+      view: makeView(ON),
+      handlers: {
+        'plugins:list': () => {
+          asked += 1;
+          if (asked === 1) throw new Error('EBUSY');
+          return { folder: 'C:\\Users\\Ana\\plugins', plugins: [weather('new')] };
+        },
+      },
+    });
+    renderWithController(<AiSection />, h.controller);
+
+    await user.click(await within(card()).findByRole('button', { name: 'Try again' }));
+
+    expect(await within(card()).findByText('Plug-ins folder')).toBeInTheDocument();
+    expect(within(card()).queryByText('Beekeeper could not read the plug-ins folder.')).toBeNull();
     h.stop();
   });
 

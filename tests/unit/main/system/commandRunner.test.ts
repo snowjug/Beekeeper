@@ -68,6 +68,8 @@ describe('the variables a command is given', () => {
       DB_PASSWORD: 'p',
       SOME_API_KEY: 'k',
       AWS_ACCESS_KEY: 'k',
+      // c-cor 192853 F4: a name that says key in its middle holds one too.
+      AWS_ACCESS_KEY_ID: 'k',
       ELECTRON_RENDERER_URL: 'u',
       BEEKEEPER_E2E: '1',
       Ci: '0',

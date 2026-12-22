@@ -97,6 +97,8 @@ export type ProjectReason =
   | 'stranded'
   /** Another program wrote to the file in the instant of the change, so it was undone and what that program wrote was kept. */
   | 'conflict'
+  /** A new file could not be read back as what was asked about, and could not be moved out of its name. */
+  | 'unchecked'
   /** A file that Beekeeper keeps while it changes another (`.bk-old-…`, `.bk-write-…`). */
   | 'scratch'
   /** Right before it was put in place, a switch, the folder or read-only mode said no. */
@@ -156,6 +158,8 @@ export interface ProjectDeps {
 export interface ProjectReader {
   /** Whether a folder may be the project: the look that every operation begins with, and nothing of what the folder holds. */
   check(root: string, signal: AbortSignal): Promise<{ ok: true } | Refused>;
+  /** Whether the folder is still where it says, asked at once, for the last look before something is run in it: no link and no substituted drive is in its place. */
+  inPlace(root: string): boolean;
   list(root: string, at: string[], depth: number, signal: AbortSignal): Promise<ListResult>;
   read(
     root: string,
@@ -817,12 +821,14 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     await staged(project, above, folder.path, data, check, look, (temp) =>
       put(look, check, (proceed) => disk.createOnly(temp, path, proceed)),
     );
-    // Not the text that the user was asked about (another program changed it as it was made): it is kept under a name that no task reads.
+    // Not the text that the user was asked about (another program changed it as it was made, or it cannot be read): it is moved under a name that no task reads, where it can be.
     const made = await contentsOf(path);
     if (!sameBytes(made, data)) {
-      if (made === null) refuse('changed');
+      if (made === null && (await disk.facts(path).catch(() => undefined)) === null) {
+        refuse('changed');
+      }
       const aside = paths.join(folder.path, `.bk-write-${nonce()}.tmp`);
-      await disk.createOnly(path, aside, () => true);
+      if ((await disk.createOnly(path, aside, () => true)) !== 'moved') refuse('unchecked');
       refuse('conflict');
     }
     return { ok: true, path: relative(at) };
@@ -951,6 +957,14 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         await open(root, stop);
         return { ok: true };
       }),
+
+    inPlace: (root) => {
+      try {
+        return disk.realpathNow(root).toLowerCase() === root.toLowerCase();
+      } catch {
+        return false;
+      }
+    },
 
     list: (root, at, depth, signal) =>
       run(limits.listMs, signal, async (check): Promise<ListResult> => {

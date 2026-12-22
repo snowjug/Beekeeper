@@ -504,7 +504,7 @@ export class AgentRuntime {
     // What a model wrote is looked at for orders before it is handed on, as everything that a model writes may be: a finding taints the whole request. The words that are handed on are the
     // note with its passwords and card numbers hidden, when the user asked for that: they go to another model.
     const written = singleLine(stripHidden(draft.note), MAX_NOTE_CHARS);
-    const looked = run.task.observe(written, {
+    const looked = watchForOrders(run.task, () => run.onOrders()).observe(written, {
       source: 'tool',
       label: 'the planner\u2019s note',
       maxChars: 0,
@@ -684,7 +684,7 @@ export class AgentRuntime {
             part.inputs.map(
               (found) =>
                 `The ${found.name} ${found.ok ? 'finished its part' : 'could not finish its part'}; what it said:\n${
-                  child.observe(found.text, {
+                  watchForOrders(child, () => run.onOrders()).observe(found.text, {
                     source: 'tool',
                     label: `the answer of the ${found.name}`,
                     maxChars: LONG_ANSWER_CHARS,
@@ -764,11 +764,10 @@ export class AgentRuntime {
     if (result.state === 'cancelled') {
       return outcome('stopped', `${role.name}: stopped`, 'The user stopped the task.', acted);
     }
-    const block = run.task.observe(cleanAnswer(result.answer, role), {
-      source: 'tool',
-      label: role.id,
-      maxChars: answerBound(role),
-    }).text;
+    const block = watchForOrders(run.task, () => run.onOrders()).observe(
+      cleanAnswer(result.answer, role),
+      { source: 'tool', label: role.id, maxChars: answerBound(role) },
+    ).text;
     const taken = `${steps} step${steps === 1 ? '' : 's'}`;
     if (result.state === 'failed') {
       return outcome(

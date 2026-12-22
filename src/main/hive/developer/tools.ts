@@ -166,6 +166,8 @@ export function describeRefusal(reason: ProjectReason): string {
       return 'The file could not be changed, and Windows left it under another name beside it, which begins with .bk-old- and ends with .tmp: rename that file back, it holds the text as it was.';
     case 'conflict':
       return 'Another program wrote to that file while it was being changed, so the change was not made. What that program wrote is kept beside it, in a file whose name begins with .bk- and ends with .tmp: tell the user.';
+    case 'unchecked':
+      return 'A new file was made, but it could not be checked and could not be moved aside, so it may not hold what was asked. Tell the user to open it and see before using it.';
     case 'scratch':
       return 'That is a file that Beekeeper keeps while it changes another, so it is not read.';
     case 'not-allowed':
@@ -613,7 +615,7 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
       signal: ctx.signal,
       timeoutMs: RUN_TIMEOUT_MS,
       maxBytes: RUN_KEPT_BYTES,
-      proceed: allowed,
+      proceed: () => allowed() && deps.reader.inPlace(root),
     });
     if (!result.ok) {
       return refused(result.reason === 'held' ? RUN_OFF_MESSAGE : NOT_RUN[result.reason]);

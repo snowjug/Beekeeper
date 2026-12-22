@@ -99,6 +99,22 @@ describe('the question about lines that a task would write', () => {
     expect(words).not.toContain('The lines that change');
   });
 
+  // c-cor 192853 F2: a tab of the command was shown as a blank, and the command ran with the tab.
+  it('shows a tab in a command to run as a mark', async () => {
+    const world = setup('yes');
+
+    await world.ask({
+      ...prompt,
+      title: 'Run the tests of your project shop',
+      preview: ['node\t--version'],
+      file: 'C:\\code\\shop',
+      run: true,
+    }).answer;
+
+    const words = (world.shown[0] ?? []).flatMap((page) => page.detail.split('\n')).join(' ');
+    expect(words).toContain('node→--version');
+  });
+
   // c-sec 172820 F1: a run of blanks wider than a line of the window was cut to nothing where the line was broken, so eighty blanks looked like eight.
   it('shows each blank of a long run inside a line', async () => {
     const long = await shownFor({ preview: [`+ x${' '.repeat(80)}y`] });

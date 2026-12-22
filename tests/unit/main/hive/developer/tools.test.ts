@@ -736,6 +736,26 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
     expect(log).not.toContain('Zq7out');
   });
 
+  // c-cor 192853 F5: a junction that took the folder's place after it was checked would have run the command in another folder.
+  it('runs nothing when the folder is changed for a link after it was looked at', async () => {
+    const disk = project();
+    disk.mkdir('C:\\Users\\Ana\\other');
+    const asked: boolean[] = [];
+    const runner: CommandRunner = {
+      run: (request) => {
+        disk.remove(ROOT);
+        disk.link(ROOT, 'C:\\Users\\Ana\\other');
+        asked.push(request.proceed());
+        return Promise.resolve({ ok: false, reason: 'held' });
+      },
+    };
+    const w = world({ disk, testCommand: 'npm test', runner });
+
+    await runTests(w);
+
+    expect(asked).toEqual([false]);
+  });
+
   it('lists the files that the task changed, which the command may run', async () => {
     const w = testing({ editable: true });
     await w.run(w.call('project_create', { path: 'src\\util.test.ts', content: 'x' }), w.task);
