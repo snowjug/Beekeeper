@@ -113,7 +113,8 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
         // Nothing was forgotten: the button of the row was off while the request was under way, and a button that is off keeps no focus, so it is given back, unless the user moved it meanwhile.
         const active = document.activeElement;
         if (active === null || active === document.body) {
-          forgetButtons.current.get(current.gone)?.focus();
+          // Without scrolling: the words of what was refused were brought into view, and the row may be far above them.
+          forgetButtons.current.get(current.gone)?.focus({ preventScroll: true });
         }
       }
       return;
