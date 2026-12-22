@@ -315,10 +315,11 @@ export class AssistantService {
   }
 
   /**
-   * What the commands make of the words: the command for the words as the Hindi pipeline has rewritten them, and when that is no command (or the words were not changed) for the
-   * words as they were said; except that words that have a text in quotes are read as they were said first, since the rewriting drops the quotes and translates what was in them, and
-   * what a person puts in quotes (a name for files, say) is to be used letter for letter. A request is run as this, and a question about what a request would be asks it
-   * (`readsAsStop`), so that the two never read the same words differently.
+   * What the commands make of the words: the command for the words as the Hindi pipeline has rewritten them, and when that is no command (or the words were not changed) for the words as they
+   * were said; except that words that have a text in quotes are read as they were said when the command that they come to takes quoted text letter for letter (`readsQuotedText`: the rewriting
+   * drops the quotes and translates what was in them, and what a person puts in quotes, a name for files, say, is to be used as it is). Any other command that the words come to as they were said
+   * gives way to the rewriting, which understands the Hindi that the rest of the words are in ("5 मिनट" is a time whether it is in quotes or not). A request is run as this, and a question about
+   * what a request would be asks it (`readsAsStop`), so that the two never read the same words differently.
    */
   private matchOf(
     text: string,
@@ -329,7 +330,9 @@ export class AssistantService {
     const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
     const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
     if (!spoken.changed) return rewritten();
-    return QUOTED_TEXT.test(text) ? (asSaid() ?? rewritten()) : (rewritten() ?? asSaid());
+    if (!QUOTED_TEXT.test(text)) return rewritten() ?? asSaid();
+    const said = asSaid();
+    return said?.command.readsQuotedText === true ? said : (rewritten() ?? said);
   }
 
   /**

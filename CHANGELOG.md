@@ -320,14 +320,14 @@ All notable changes to Beekeeper are documented here. The format follows
   "put my files back"): every file that is still where the sorting put it goes back, and the folders that it made are removed when they are empty. What is about to be done is written
   to the audit log and to a record on disk (`file-changes.json`: paths, sizes and dates; the last 20 sorts for 30 days; in memory only in a private session) before the first file is
   moved, and when either cannot be written nothing is moved. The emergency stop and read-only mode end a sorting between two files. It keeps its own record and not the list of
-  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, the tools of the Queen for it, watching a folder.
+  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, watching a folder.
   Built and tested with a simulated disk; the parts that are Windows' own (the hidden attribute, a move that never replaces, a junction) have checks in
   `tests/windows/tools/fileChanges.windows.test.ts`, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
 - **Rules for sorting Downloads (Settings > Tools > Rules for Downloads).** Write up to twenty rules: a folder of Downloads, and the kinds of file (pdf, docx) or the words in the name (invoice, receipt) of the files that go to it,
   or both. "Organize my downloads" now sorts by them: a file that fits a rule goes to the folder of the first rule that it fits (rules are tried in the order of the list, which the arrows change), and every other file goes by its
   kind, after the same preview and the same yes as any sorting; "by my rules" says it, "by type" or "by month" leaves the rules out, and with no rule nothing changes. A rule can only name one folder inside Downloads (no path, no
   name that Windows would refuse), a rule that says nothing of the files is refused, and "undo" puts the files back like any other sorting. The rules are in `settings.json` on this PC. Not built: sorting a file as it arrives,
-  rules by size or date, rules for other folders, a tool of the Queen for them. Built and tested with a simulated disk and page, never run on Windows: see TO-09 in `docs/WINDOWS-VERIFICATION.md`.
+  rules by size or date, rules for other folders. Built and tested with a simulated disk and page, never run on Windows: see TO-09 in `docs/WINDOWS-VERIFICATION.md`.
 - **Rename many files at once after a preview, and put the old names back (Settings > Tools > Organize files and folders).** Say or type "rename the photos in my pictures folder: replace "IMG" with "Holiday"", "rename my
   files in downloads to lowercase", "rename my pdfs in documents by adding "2026-" at the start" or "add "2026-" to the start of the names of my files in documents". The steps are a closed set: replace
   a text, take a text out, put a text at the start or at the end (before the extension), number the files (from a number you choose, with the digits you choose, by name or by date, with a name or without), small, capital
@@ -336,8 +336,16 @@ All notable changes to Beekeeper are documented here. The format follows
   and a name is not taken from a file that is renamed too), and what Windows keeps out of sight, a file that is only in the cloud, one that is still downloading or changed a moment ago, a link, a folder and a file with more than
   one name stay as they are. "Undo the renaming" (or a bare "undo" right after one) gives every file that is still named as it was left its old name; words about a sorting do not put back a renaming, nor the other way round. What is
   about to be done is written to the audit log (numbers and the name of the folder, never a file name) and to the record of the undo before the first file is renamed. A request that begins with "rename", is about many files and is not
-  understood says what was not, and is not given to the assistant. Not built: a tool of the Queen for it, renaming by a pattern, renaming one file, changing an extension. Built and tested with a simulated disk, never run on
+  understood says what was not, and is not given to the assistant. Not built: renaming by a pattern, renaming one file, changing an extension. Built and tested with a simulated disk, never run on
   Windows (a rename that only changes the case of the letters is believed to work and is checked by hand): see TO-07 in `docs/WINDOWS-VERIFICATION.md`.
+- **A task can sort and rename files too, but only after you say yes (the same switch: Settings > Tools > Organize files and folders).** The Queen has three tools for it. `plan_organize_files` and `plan_rename_files`
+  look at the files that lie directly in Documents, Desktop, Downloads or Pictures (Guardian's permission to read files, asked as for any look) and make a plan: they change nothing, and give the task a plan number, how many
+  files would go where, a few of the names and what would be left; sorting can also go by the rules for Downloads. `apply_file_plan` does a plan that the same task made, once and within ten minutes, after Guardian has
+  asked you: the question is written from the plan that was kept (the folders and how many files go into each, or the first old and new names), never from what the model said, and the audit log gets fixed words and
+  no file name. They are the same engine as the bar's sorting and renaming, so everything that holds there holds here: nothing is replaced, copied or deleted, a file that changed since the look stays where it is, the
+  record of the undo is written first ("undo the sorting" or "undo the renaming" puts the files back), and the emergency stop, read-only mode and the switch are asked again before each file. Only the Queen has
+  them, no other bee, and a task cannot do the plan of another task. Not built: a task that suggests a way to sort. Built and tested with the real Queen, Guardian and engine over a simulated disk, never run on Windows:
+  see TO-06 and TO-07 in `docs/WINDOWS-VERIFICATION.md`.
 - **A new page, Settings > Tools, for the everyday tools of this PC** (two switches so far, one for looking for files and one for sorting them; each tool has its own, and every one is off), and a
   seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
@@ -745,12 +753,14 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   could not be listed for a renaming that only changed letters) was taken for a file that is not there, and its move was let go of for good; it stays for the next undo. A move that was written down and may have been made,
   whose file was edited where it was put or is nowhere, is counted as one that stayed (the card said that the files were where they were). Tries at a locked file used up the twenty places of the record and pushed the last
   real change out; they are counted apart. The clearing of old records at the start made `file-changes.json` (and rewrote it every six hours) though there was nothing to clear: it gives the store nothing then. The reasons
-  that say why the bar's sorting and renaming are no tool of a task said that a task did them with tools of its own: no such tool is made yet, and they say so.
+  that say why the bar's sorting and renaming are no tool of a task said that a task did them with tools of its own, when none was made yet; they name the three tools that a task has for it now.
 - **A rename that only changes the case of the letters has a way to Windows that does not depend on one answer.** The call that moves files without replacing any (no flag) was the only call, and a review said that
   Windows answers it for a name in other letters (`Photo.PNG` to `photo.png`) as a name that is taken (or, on a path in its long form, with no access), which would have left the headline example "rename my files to
-  lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-` and eight hex
-  digits) and from there to the new letters, the last word is asked before each call, and the file is put back under the name that it had when the second call is not made. It was not seen on Windows: the check is in
-  `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4).
+  lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-`, eight hex
+  digits made from where the file is, and its ending) and from there to the new letters, the last word is asked before each call, and the file is put back under the name that it had when the second call is not made
+  (tried again after a moment when a program has it). When it cannot be put back either, the card says where it is, and "undo" puts it back, as it does after the PC lost power between the two calls. The undo of such a
+  rename no longer takes a file that was changed since for one that is back under its old name, and a try that renamed nothing no longer pushes the oldest change out of the twenty that the record keeps. None of this was
+  seen on Windows: the check is in `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4).
 - **Review fixes: a No turns Automatic thinking to the careful models, what a private session left to undo stays forgotten when another one begins, a call that a model names `check` is counted, and no bee begins
   after the time of the task is spent.** On **Automatic** (Settings > AI > Tasks with several steps > Thinking) a step that you said No to made the rest of the task careful only when the model asked for exactly that again,
   though the settings text said it did at once: it does at once now. A step that began in a private session and was answered in the next one (you were asked in the first, and the session ended and another began
@@ -760,8 +770,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 - **The Undo button of a sorting or a renaming goes to that undo, text in quotes keeps its letters through the Hindi rewriting, and a name with a numbering keeps the steps in order.** The button said a bare "undo", which
   goes to whatever was done last (a window arranged since, for one) and to nothing after another question; it says "undo the sorting" or "undo the renaming". A request such as `rename my files in downloads: add
-"दिन" at the end` was rewritten by the Hindi pipeline, which drops quotes and translates what is in them, and was then said not to be understood: a request that has a text in quotes is read as it was said
-  first. "to "Trip" and number them then lowercase" was read as lowercase first and the numbering after it (`Trip 1.jpg`): the name and the numbering are one step where they stand, steps apart from each other are
+"दिन" at the end` was rewritten by the Hindi pipeline, which drops quotes and translates what is in them, and was then said not to be understood: a request for a renaming that has a text in quotes is read as it
+  was said (any other request is read as the pipeline rewrites it, so that a quoted label does not keep a Hindi time from being read). "to "Trip" and number them then lowercase" was read as lowercase first and the numbering after it (`Trip 1.jpg`): the name and the numbering are one step where they stand, steps apart from each other are
   not taken, and a "then" or an "and" after a comma is read as the one that it is.
 - **Undoing a sorting or a renaming is for the change that moved something, is kept 30 days, and can be finished.** A change whose every file the disk refused no longer stands in front of the one
   before it (the undo asked about 0 files, and the earlier sorting could not be reached). A record older than 30 days is no longer offered for undo, and is deleted when Beekeeper starts and every six hours

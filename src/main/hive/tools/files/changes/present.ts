@@ -5,6 +5,7 @@
 import type { Card, CardAction, TextCard } from '@shared/cards';
 import { RULES_GROUP_TITLE } from '@shared/hive/tools/downloadRules';
 import type { RenameStep } from '@shared/hive/tools/fileRename';
+import { WAITING_PREFIX } from '@shared/hive/tools/waitingName';
 import { statusCard } from '../../../../commands/lib/status';
 import type { RunContext } from '../../../../commands/types';
 import { codeSpan, shownText } from '../present';
@@ -225,23 +226,23 @@ export function previewCards(ctx: RunContext, plan: FilePlan): Card[] {
   ];
 }
 
-/** A step as the user reads it: what it does, with the words that the user wrote in code spans (they are whatever they typed, and are never markup). */
-export function stepWords(step: RenameStep): string {
+/** A step as the user reads it: what it does, with the words that the user wrote in code spans (they are whatever they typed, and are never markup). `show` sets the words that were typed apart. */
+export function stepWords(step: RenameStep, show: (text: string) => string = codeSpan): string {
   switch (step.op) {
     case 'replace':
       return step.with === ''
-        ? `take out ${codeSpan(step.find)}`
-        : `replace ${codeSpan(step.find)} with ${codeSpan(step.with)}`;
+        ? `take out ${show(step.find)}`
+        : `replace ${show(step.find)} with ${show(step.with)}`;
     case 'prefix':
-      return `put ${codeSpan(step.text)} at the start`;
+      return `put ${show(step.text)} at the start`;
     case 'suffix':
-      return `put ${codeSpan(step.text)} at the end, before the extension`;
+      return `put ${show(step.text)} at the end, before the extension`;
     case 'number': {
       const from = `from ${String(step.start)}, with at least ${plural(step.digits, 'digit')}`;
       const order = step.order === 'date' ? 'the oldest first' : 'in the order of the names';
       return step.name === null
         ? `put a number at the end of each name (${from}; ${order})`
-        : `name each file ${codeSpan(step.name)} and a number (${from}; ${order})`;
+        : `name each file ${show(step.name)} and a number (${from}; ${order})`;
     }
     case 'case':
       return step.to === 'lower'
@@ -265,20 +266,24 @@ const MAX_RENAME_LINES = 12;
 const UNSEEN = /[\p{Default_Ignorable_Code_Point}\p{Cf}\p{Cc}]/gu;
 
 /**
- * The name of a file as it is, whole: each character that cannot be seen is written as its code (`\u{200B}`) and nothing is cut, so that what is shown is the name that the file has and the
- * name that it is given, and not one that looks like it. (A name that is given is never one that holds such a character: the engine leaves it out.)
+ * A text as it is, whole: each character that cannot be seen is written as its code (`\u{200B}`) and nothing is cut, so that what is shown is the name that the file has and the name that it
+ * is given, and not one that looks like it. (A name that is given is never one that holds such a character: the engine leaves it out.)
  */
-function fileName(path: string): string {
-  const name = path.split(/[\\/]/).at(-1) ?? path;
-  return name.replace(
+function visibleText(text: string): string {
+  return text.replace(
     UNSEEN,
     (character) => `\\u{${(character.codePointAt(0) ?? 0).toString(16).toUpperCase()}}`,
   );
 }
 
+/** The name of a file, as `visibleText` writes it. */
+function fileName(path: string): string {
+  return visibleText(path.split(/[\\/]/).at(-1) ?? path);
+}
+
 /** What would be done, as the user reads it: the steps, then the old name and the new name of the first files. */
 export function renameLines(plan: FilePlan): string {
-  const steps = (plan.steps ?? []).map(stepWords).join('; then ');
+  const steps = (plan.steps ?? []).map((step) => stepWords(step)).join('; then ');
   const lines = plan.moves
     .slice(0, MAX_RENAME_LINES)
     .map((move) => `- ${codeSpan(fileName(move.from))} \u2192 ${codeSpan(fileName(move.to))}`);
@@ -332,6 +337,101 @@ export function questionWords(plan: FilePlan): { title: string; detail: string }
   };
 }
 
+/** The folders that a question names, and the names of files that it gives as examples: no more than fit in a question. */
+const QUESTION_FOLDERS = 8;
+const QUESTION_RENAMES = 8;
+/** The line of a question is at most 300 characters (as the schema counts them: units of two bytes); a letter that is written in two units is never cut in two. */
+const QUESTION_LINE = 290;
+/** What a question says besides its line is at most 2000 characters; the lines that name something are given room for 1900 of them, which leaves what the newlines and the line that says how many more there are need. */
+const QUESTION_DETAIL = 1900;
+
+function clip(text: string): string {
+  let kept = '';
+  for (const character of text) {
+    if (kept.length + character.length > QUESTION_LINE) break;
+    kept += character;
+  }
+  return kept;
+}
+
+/**
+ * The first of the lines that fit in the room that a question has once the lines that are always in it are written: a name of a file can be 255 characters long, and a name is shown whole or
+ * not at all, so a question with long names says fewer of them (and how many more there are) and is never one that the gate would refuse for being too long.
+ */
+function linesThatFit(lines: readonly string[], always: readonly string[]): string[] {
+  let room = QUESTION_DETAIL - always.join('\n').length;
+  const kept: string[] = [];
+  for (const line of lines) {
+    if (line.length > room) break;
+    kept.push(line);
+    room -= line.length;
+  }
+  return kept;
+}
+
+/**
+ * What the question that a task puts to the user about a plan says: a line, and the lines under it. It is written from the plan that is stored and from nothing that a model wrote
+ * (the steps are the ones that the plan has, which were held to a schema), in plain words with no markup, and where it names a folder or a file it names it whole.
+ */
+export function taskQuestionWords(plan: FilePlan): { summary: string; detail: string } {
+  const root = visibleText(plan.root.split(/[\\/]/).at(-1) ?? plan.root);
+  const left = leftWords(plan.skippedCount, plan.kind);
+  const leftLine = left === '' ? [] : [`Left where they are: ${left}.`];
+  if (plan.kind === 'rename') {
+    const steps = (plan.steps ?? [])
+      .map((step) => stepWords(step, (text) => `"${visibleText(text)}"`))
+      .join('; then ');
+    const stepsLine = `Steps: ${steps}.`;
+    const hint =
+      'The ends of the names (.pdf) stay as they are, and nothing is replaced or deleted. Saying "undo the renaming" afterwards puts the old names back.';
+    const lines = linesThatFit(
+      plan.moves
+        .slice(0, QUESTION_RENAMES)
+        .map((move) => `${fileName(move.from)} -> ${fileName(move.to)}`),
+      [stepsLine, ...leftLine, hint],
+    );
+    const more = plan.moves.length - lines.length;
+    return {
+      summary: clip(`Rename ${plural(plan.moves.length, 'file')} in ${root}: ${steps}`),
+      detail: [
+        stepsLine,
+        ...lines,
+        ...(more > 0 ? [`and ${plural(more, 'more file')}`] : []),
+        ...leftLine,
+        hint,
+      ].join('\n'),
+    };
+  }
+  const byFolder = new Map<string, string[]>();
+  for (const move of plan.moves) {
+    byFolder.set(move.folder, [...(byFolder.get(move.folder) ?? []), fileName(move.from)]);
+  }
+  const ordered = [...plan.folders].sort(
+    (a, b) => b.count - a.count || a.name.localeCompare(b.name),
+  );
+  const hint =
+    'Nothing is replaced or deleted. Saying "undo the sorting" afterwards puts them back.';
+  const lines = linesThatFit(
+    ordered.slice(0, QUESTION_FOLDERS).map((folder) => {
+      const examples = (byFolder.get(folder.name) ?? []).slice(0, 2).join(', ');
+      return `${visibleText(folder.name)}: ${plural(folder.count, 'file')}${folder.exists ? '' : ' (a new folder)'}, for example ${examples}`;
+    }),
+    [...leftLine, hint],
+  );
+  const hidden = ordered.length - lines.length;
+  return {
+    summary: clip(
+      `Move ${plural(plan.moves.length, 'file')} into ${plural(plan.folders.length, 'folder')} of ${root} ${plan.strategy}`,
+    ),
+    detail: [
+      ...lines,
+      ...(hidden > 0 ? [`and ${plural(hidden, 'more folder')}`] : []),
+      ...leftLine,
+      hint,
+    ].join('\n'),
+  };
+}
+
 /**
  * The button that puts a change back says which change: a bare "undo" goes to what was done last (a window that was arranged since, for one, and nothing at all after a question), and a card is
  * on the screen while other things are asked, so the words of the button are those that only the undo of this kind of change takes.
@@ -382,6 +482,11 @@ const DONE_WORDS: Readonly<Record<PlanKind, DoneWords>> = {
     someDone: 'Some files may have been renamed: say "undo" to put back what was.',
   },
 };
+
+/** Files that a rename of the letters left in their folder under the name that they wait under (`waitingPathOf`): neither at their old name nor at their new one. */
+function underTheName(count: number): string {
+  return `${plural(count, 'file')} ${count === 1 ? 'is' : 'are'} left in ${count === 1 ? 'its' : 'their'} folder under a temporary name that begins with ${WAITING_PREFIX}`;
+}
 
 /** What was done, or why nothing was. */
 export function appliedCard(
@@ -441,6 +546,7 @@ export function appliedCard(
     }
   }
   const { moved, skipped, failed, stoppedBy, undoable } = outcome;
+  const stranded = outcome.stranded ?? 0;
   const stopped =
     stoppedBy === null
       ? ''
@@ -449,17 +555,20 @@ export function appliedCard(
         : `Changes were turned off, so I stopped after ${String(moved)} of ${String(total)}.`;
   const rest = [
     skipped > 0 && stoppedBy === null ? words.stayed(skipped) : '',
-    failed > 0 ? words.couldNot(failed) : '',
+    failed - stranded > 0 ? words.couldNot(failed - stranded) : '',
+    stranded > 0
+      ? `${underTheName(stranded)}: ${undoable ? `say "undo" to put ${stranded === 1 ? 'its old name' : 'their old names'} back` : `rename ${stranded === 1 ? 'it' : 'them'} back by hand (the ending of the name is kept)`}.`
+      : '',
   ];
   const detail = [moved > 0 ? (undoable ? words.undoHint : words.noUndo) : '', ...rest, stopped]
     .filter((part) => part !== '')
     .join(' ');
   return statusCard(ctx, {
-    tone: moved === 0 || !undoable ? 'warning' : 'success',
+    tone: moved === 0 || !undoable || stranded > 0 ? 'warning' : 'success',
     icon: 'check',
     title: moved === 0 ? words.noFile : words.done(moved),
     ...(detail === '' ? {} : { detail }),
-    ...(moved > 0 && undoable ? { actions: [UNDO[kind]] } : {}),
+    ...((moved > 0 || stranded > 0) && undoable ? { actions: [UNDO[kind]] } : {}),
   });
 }
 
@@ -515,9 +624,14 @@ export function undoneCard(ctx: RunContext, outcome: UndoOutcome): Card {
     }
   }
   const { restored, left, stoppedBy } = outcome;
+  const stranded = outcome.stranded ?? 0;
+  const stayed = left - stranded;
   const detail = [
-    left > 0
-      ? `${plural(left, 'file')} stayed where ${left === 1 ? 'it is' : 'they are'}: changed since, not there any more, or the old place is taken.`
+    stayed > 0
+      ? `${plural(stayed, 'file')} stayed where ${stayed === 1 ? 'it is' : 'they are'}: changed since, not there any more, or the old place is taken.`
+      : '',
+    stranded > 0
+      ? `${underTheName(stranded)}: say "undo" again to put ${stranded === 1 ? 'it' : 'them'} back.`
       : '',
     stoppedBy === null ? '' : 'I stopped early: say "undo" again to put back the rest.',
   ]
