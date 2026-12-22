@@ -119,6 +119,87 @@ describe('what the bar knows of focus mode', () => {
     expect(useAssistantStore.getState().notice?.text).toBe('Could not end focus mode.');
     stop();
   });
+
+  /** An answer of main that comes when the test says so. */
+  function late() {
+    let answer: (view: FocusView) => void = () => undefined;
+    const promise = new Promise<FocusView>((resolve) => {
+      answer = resolve;
+    });
+    return { promise, answer };
+  }
+
+  it('does not let a late answer to what it asked at start overwrite a change that main told while it waited', async () => {
+    const end = Date.now() + 25 * MINUTE;
+    const held = late();
+    const fake = createBridge(baseHandlers({ 'focus:status': () => held.promise }));
+    const starting = new AssistantController(fake.bridge, voice()).start();
+    await vi.waitFor(() => expect(fake.inputsOf('focus:status')).toHaveLength(1));
+    fake.emit('focus:changed', on(end));
+    // The answer is of a moment before the change: focus was not on.
+    held.answer(OFF);
+    const stop = await starting;
+    expect(useAssistantStore.getState().focus).toEqual(on(end));
+    stop();
+  });
+
+  it('does not let a late answer to what it asked when it was shown overwrite a change that main told while it waited', async () => {
+    const end = Date.now() + 25 * MINUTE;
+    const held = late();
+    let asked = 0;
+    const fake = createBridge(
+      baseHandlers({
+        'focus:status': () => {
+          asked += 1;
+          return asked === 1 ? on(end) : held.promise;
+        },
+        'hive:tasks': () => [],
+      }),
+    );
+    const stop = await new AssistantController(fake.bridge, voice()).start();
+    fake.emit('assistant:show', { source: 'hotkey', listen: false });
+    await vi.waitFor(() => expect(fake.inputsOf('focus:status')).toHaveLength(2));
+    // Focus ends while the question is on its way, and then the answer of before the end comes.
+    fake.emit('focus:changed', OFF);
+    held.answer(on(end));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(useAssistantStore.getState().focus).toEqual(OFF);
+    stop();
+  });
+
+  it('does not let the answer to the button overwrite a change that main told before it came', async () => {
+    const end = Date.now() + 25 * MINUTE;
+    const held = late();
+    const fake = createBridge(
+      baseHandlers({ 'focus:status': () => on(end), 'focus:end': () => held.promise }),
+    );
+    const controller = new AssistantController(fake.bridge, voice());
+    const stop = await controller.start();
+    const ending = controller.endFocus();
+    await vi.waitFor(() => expect(fake.inputsOf('focus:end')).toHaveLength(1));
+    // Focus was begun again by words, and its change is told before the answer to the end that was asked for.
+    fake.emit('focus:changed', on(end + 10 * MINUTE));
+    held.answer(OFF);
+    await ending;
+    expect(useAssistantStore.getState().focus).toEqual(on(end + 10 * MINUTE));
+    stop();
+  });
+
+  it('takes the answer to a question when nothing was told meanwhile', async () => {
+    const end = Date.now() + 25 * MINUTE;
+    const held = late();
+    const fake = createBridge(
+      baseHandlers({ 'focus:status': () => on(end), 'focus:end': () => held.promise }),
+    );
+    const controller = new AssistantController(fake.bridge, voice());
+    const stop = await controller.start();
+    const ending = controller.endFocus();
+    await vi.waitFor(() => expect(fake.inputsOf('focus:end')).toHaveLength(1));
+    held.answer(OFF);
+    await ending;
+    expect(useAssistantStore.getState().focus).toEqual(OFF);
+    stop();
+  });
 });
 
 function chip(view: FocusView) {
