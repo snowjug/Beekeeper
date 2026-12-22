@@ -123,7 +123,12 @@ export class WorkflowRecorder {
   /**
    * Stops watching and says what was done, as calls of tools. The recording stays until it is discarded, so that it can be reviewed again. Null when there is none, or it was discarded meanwhile.
    */
-  async finish(): Promise<{ since: number; calls: readonly RecordedCall[] } | null> {
+  async finish(): Promise<{
+    since: number;
+    calls: readonly RecordedCall[];
+    /** The programs that were opened for which no installed app could be found now. */
+    unresolved: number;
+  } | null> {
     const { session } = this;
     if (session === null) return null;
     await this.end(session);
@@ -132,6 +137,7 @@ export class WorkflowRecorder {
     const call = (tool: string, args: Record<string, unknown>): void => {
       calls.push({ tool, arguments: JSON.stringify(args), status: 'done' });
     };
+    let unresolved = 0;
     for (const program of session.programs) {
       let name: string | null = null;
       try {
@@ -139,10 +145,11 @@ export class WorkflowRecorder {
       } catch (error) {
         this.deps.logger.warn('The app of a program could not be found', failureForLog(error));
       }
-      if (name !== null) call('open_app', { name });
+      if (name === null) unresolved += 1;
+      else call('open_app', { name });
     }
     changesOf(session.before, session.after, call);
-    return this.session === session ? { since: session.since, calls } : null;
+    return this.session === session ? { since: session.since, calls, unresolved } : null;
   }
 
   /** Stops watching; what was noticed waits to be reviewed. */

@@ -89,11 +89,12 @@ describe('a recording', () => {
     w.open('8', 'helper.exe');
     await w.pass(RECORDING_LIMITS.lookMs);
     expect(w.recorder.view()).toMatchObject({ state: 'recording', apps: 3 });
-    // A program that no installed app starts is left out of the steps.
+    // A program that no installed app starts is left out of the steps, and counted.
     await expect(w.steps()).resolves.toEqual([
       ['open_app', { name: 'Word' }],
       ['open_app', { name: 'Notepad' }],
     ]);
+    await expect(w.recorder.finish()).resolves.toMatchObject({ unresolved: 1 });
   });
 
   it('notes File Explorer when a window of a folder opens, though its process runs the desktop already, and not when one was open (c-win 181814 F2)', async () => {

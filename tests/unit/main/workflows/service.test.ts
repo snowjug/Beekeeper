@@ -2055,6 +2055,27 @@ describe('recording what the user does (LE-01, LE-02)', () => {
     expect(w.store.list()).toHaveLength(0);
   });
 
+  it('keeps a recording whose programs no app could be found for now, to be reviewed again, and says what was left out of one that is kept (c-wire 183321 F2)', async () => {
+    const w = world();
+    w.recorder.recorded = [];
+    w.recorder.unresolved = 1;
+    await w.recorder.begin();
+    await expect(w.service.reviewRecording()).resolves.toEqual({
+      ok: false,
+      reason: 'unresolved',
+    });
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.recorder.current).not.toBeNull();
+
+    w.recorder.recorded = CALLS;
+    const answer = w.service.reviewRecording();
+    await flush();
+    await press(w, true);
+    await expect(answer).resolves.toMatchObject({ ok: true });
+    expect(shown(w).replace(/\n/g, ' ')).toContain('1 program that you opened was left out');
+    expect(w.recorder.current).toBeNull();
+  });
+
   it('says that there is nothing to keep, or no recording at all, and asks no window then', async () => {
     const w = world();
     await expect(w.service.reviewRecording()).resolves.toEqual({

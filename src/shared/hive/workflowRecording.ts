@@ -34,6 +34,7 @@ export const WORKFLOW_RECORD_REFUSALS = [
   'busy',
   'not-recording',
   'nothing',
+  'unresolved',
   'not-runnable',
   'too-long',
   'declined',

@@ -1395,13 +1395,17 @@ export class WorkflowService {
       if (this.stops !== stops || this.departures !== departures) {
         return { ok: false, reason: 'declined' };
       }
-      const { since, calls } = recorded;
+      const { since, calls, unresolved } = recorded;
       const collected = collectWorkflow(
         { instruction: recordedName(since), memoriesGiven: false, words: [], calls },
         { schemaOf: this.deps.schemaOf, describe: this.deps.describe },
         'recorded',
       );
       if (!collected.ok) {
+        // A program that no app could be found for now may be found later: the recording waits.
+        if (collected.reason === 'nothing' && unresolved > 0) {
+          return { ok: false, reason: 'unresolved' };
+        }
         // Nothing in it can be a step, however often it is looked at: it is not kept to be reviewed again.
         if (collected.reason === 'nothing' && this.deps.recorder.view()?.since === since) {
           this.deps.recorder.discard();
@@ -1414,7 +1418,7 @@ export class WorkflowService {
         steps: collected.workflow.steps.map((step) => ({ ...step, derived: [] })),
       };
       const review = reviewWorkflow(workflow, {}, this.deps.describe);
-      const confirmation = recordConfirmation(review, collected.skipped.length);
+      const confirmation = recordConfirmation(review, collected.skipped.length, unresolved);
       if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
       const still = (): boolean => this.deps.recorder.view()?.since === since;
       const kept = await this.askToKeep(workflow, confirmation.pages, 'settings', still);

@@ -456,14 +456,27 @@ export const RECORDING_PERMISSION: ConfirmPage = {
 /**
  * What the user is shown before what was recorded is kept as a workflow (LE-01, LE-02): each step, as the tools say it, and how many of the steps that were noticed are left out. Nothing is run.
  */
-export function recordConfirmation(review: WorkflowReview, cannot = 0): Confirmation {
+export function recordConfirmation(
+  review: WorkflowReview,
+  cannot = 0,
+  unresolved = 0,
+): Confirmation {
+  const programs =
+    unresolved === 1 ? '1 program that you opened was' : `${unresolved} programs that you opened were`;
   return reviewed(
     review,
     'Beekeeper noticed these steps while you recorded. Nothing has been run. Check every step: they are kept as a workflow only if you say so, and it runs only when you ask, and you are asked again then.',
     'Name:',
     'Save what you did as a workflow?',
     'Save workflow',
-    leftOutLines(cannot, 'cannot be in a workflow', 'recording'),
+    [
+      ...leftOutLines(cannot, 'cannot be in a workflow', 'recording'),
+      ...(unresolved > 0
+        ? [
+            `${programs} left out, for no installed app could be found just now. Cancel and review the recording again to try once more.`,
+          ]
+        : []),
+    ],
   );
 }
 

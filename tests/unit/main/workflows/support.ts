@@ -302,6 +302,8 @@ export function fakeRecorder() {
   const held = {
     current: null as RecordingView | null,
     recorded: [] as readonly RecordedCall[],
+    /** The programs that were opened for which no app could be found. */
+    unresolved: 0,
     startable: true,
     starts: 0,
     /** The last looks of an ending recording take this long. */
@@ -318,7 +320,11 @@ export function fakeRecorder() {
     finish: async () => {
       if (held.current === null) return null;
       held.current = { ...held.current, state: 'ended' };
-      const ended = { since: held.current.since, calls: held.recorded };
+      const ended = {
+        since: held.current.since,
+        calls: held.recorded,
+        unresolved: held.unresolved,
+      };
       await held.wait;
       return ended;
     },
