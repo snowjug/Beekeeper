@@ -72,7 +72,6 @@ const CACHING_SCRIPTS: ReadonlySet<PowerShellScript> = new Set<PowerShellScript>
   'audio',
   'close-windows',
   'doctor-close',
-  'doctor-network',
   'theme',
   'ui-tree',
   'windows',

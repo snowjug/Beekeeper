@@ -368,31 +368,22 @@ function Get-FirstGateway {
 
 # The router of the way that Windows uses to the address (the default route when it was not found or is no IPv4 address), among the gateways of the adapters that are up with an address
 # that a network gave them, by the number of the interface (c-cor 170352 F2). $null when the way goes through none of them (a VPN) or cannot be told: a router is never guessed. A helper
-# that cannot be loaded throws.
+# that cannot be compiled throws.
 function Get-RouterOfRoute {
-  param([string]$V4, $Gateways, [string]$CacheDir = '')
+  param([string]$V4, $Gateways)
   $destination = if ($V4) { $V4 } else { '0.0.0.0' }
-  $index = Get-BestInterfaceIndex $destination $CacheDir
+  $index = Get-BestInterfaceIndex $destination
   if ($null -eq $index -or -not $Gateways.ContainsKey([int]$index)) { return $null }
   return $Gateways[[int]$index]
 }
 
-$script:RouteSource = @'
-using System.Runtime.InteropServices;
-namespace Beekeeper {
-  public static class DoctorRoute {
-    [DllImport("iphlpapi.dll")] public static extern int GetBestInterface(uint destination, out uint index);
-  }
-}
-'@
-
-# The interface that the routing table of Windows names for an IPv4 address (GetBestInterface: a look in the table, nothing is sent), or $null. The helper is compiled once and kept, as
-# the others are; one that cannot be loaded throws, so that the check can say that the router was not asked (c-win 143230 F4).
+# The interface that the routing table of Windows names for an IPv4 address (GetBestInterface: a look in the table, nothing is sent), or $null. The helper is compiled in memory, so that no
+# file of a folder that the user can write is ever run for it (c-sec 191859 F2); one that cannot be compiled throws, so that the check can say that the router was not asked (c-win 143230 F4).
 function Get-BestInterfaceIndex {
-  param([string]$Address, [string]$CacheDir = '')
+  param([string]$Address)
   if (-not (Test-WindowsHere)) { return $null }
   if (-not ('Beekeeper.DoctorRoute' -as [type])) {
-    Import-CachedType -Name 'BeekeeperDoctorRoute' -Source $script:RouteSource -CacheDir $CacheDir
+    Add-Type -Namespace Beekeeper -Name DoctorRoute -MemberDefinition '[DllImport("iphlpapi.dll")] public static extern int GetBestInterface(uint destination, out uint index);'
   }
   try {
     # The address is given in the order of the network, as the bytes of an address are.
