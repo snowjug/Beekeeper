@@ -771,7 +771,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         </p>
       )}
       {said !== null && told ? (
-        <div ref={orphan} tabIndex={-1} className="outline-none">
+        // What is said of the list itself has its button: only what has lost its control takes the focus.
+        <div ref={said.key === 'list' ? undefined : orphan} tabIndex={-1} className="outline-none">
           <InlineNotice tone={said.tone} live>
             {said.text}
           </InlineNotice>

@@ -916,6 +916,8 @@ describe('Workflows page: Repair', () => {
     expect(
       await screen.findByText(changeRefusalWords('repair', 'unreadable') as string),
     ).toBeInTheDocument();
+    // The button is still there: the focus is on it, not on the words.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Repair…' })).toHaveFocus());
     elsewhere();
     h.stop();
   });
