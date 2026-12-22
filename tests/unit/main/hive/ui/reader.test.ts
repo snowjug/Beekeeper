@@ -1116,14 +1116,23 @@ describe('a title that is longer than what is shown of it (c-cor 101305 F4)', ()
       window: { handle: '197432', pid: 4242, title, titleEnd: end, app: 'a', ...WHERE },
     });
 
-  // c-adv 205104 F1: masking is for what is told; the rules for apps keep the title as it was cut.
-  it('is told with what is hidden from tasks hidden in it, and held to the rules as it was', async () => {
-    const { run, logger } = setup(titled(`Pay 4111 1111 1111 1111 ${long('')}`));
-    const window = await createWindowReader({ run, logger, hide: hideJoined }).read(TARGET, SIGNAL);
-    expect(window.title.startsWith('Pay 4111 1111')).toBe(true);
-    expect(window.title.endsWith('\u2026')).toBe(true);
-    expect(describeWindow(window, 1, { text: false }).text).not.toContain('4111');
-  });
+  // c-adv 205104 F1, c-cor 213445 F1: masking is for what is told; the rules for apps keep the title as it was read and cut.
+  it.each([
+    ['a long title', `Pay 4111 1111 1111 1111 ${long('')}`],
+    ['a short one', 'Pay 4111 1111 1111 1111'],
+  ])(
+    'is told with what is hidden from tasks hidden in it, and held to the rules as it was: %s',
+    async (_what, title) => {
+      const { run, logger } = setup(titled(title));
+      const window = await createWindowReader({ run, logger, hide: hideJoined }).read(
+        TARGET,
+        SIGNAL,
+      );
+      expect(window.title.startsWith('Pay 4111 1111')).toBe(true);
+      expect(window.title.endsWith('\u2026')).toBe(title.length > MAX_UI_TITLE_CHARS);
+      expect(describeWindow(window, 1, { text: false }).text).not.toContain('4111');
+    },
+  );
 
   it('is kept whole beside what is shown of it, which is cut', async () => {
     const { reader } = setup(titled(long('first')));
