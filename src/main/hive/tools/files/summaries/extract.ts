@@ -130,11 +130,14 @@ function without(xml: string, name: string): string {
     out += xml.slice(at, open);
     START_TAG.lastIndex = open;
     const tag = START_TAG.exec(xml)?.[0];
-    if (tag?.endsWith('/>') === true) {
+    // A start tag that is not written as XML writes one leaves nothing after it to trust: what follows is not taken.
+    if (tag === undefined) return out;
+    if (tag.endsWith('/>')) {
       at = open + tag.length;
       continue;
     }
-    closing.lastIndex = open;
+    // The end tag is looked for after the start tag: a value of an attribute may hold the words of one.
+    closing.lastIndex = open + tag.length;
     at = closing.exec(xml) === null ? xml.length : closing.lastIndex;
   }
   return out + xml.slice(at);

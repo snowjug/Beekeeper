@@ -131,6 +131,17 @@ describe('the words of an Office file', () => {
     });
   });
 
+  it('take out what was deleted and commented though a value of its start tag holds an end tag, and drop what follows a start tag that cannot be read', () => {
+    const content =
+      '<office:text><text:tracked-changes a="</text:tracked-changes>">SECRET</text:tracked-changes>' +
+      '<text:p><office:annotation a="</office:annotation>">NOTE</office:annotation>Kept.</text:p>' +
+      '<text:p><office:annotation a="unclosed>HIDDEN</text:p></office:text>';
+    expect(text(zipOf([{ name: 'content.xml', content }]), 'open-document')).toEqual({
+      ok: true,
+      text: 'Kept.',
+    });
+  });
+
   it('leave what names no character as it was written', () => {
     const body = paragraph('a &#xD800; &#55296; &#65; b');
     const file = zipOf([{ name: 'word/document.xml', content: wordXml(body) }]);
