@@ -4,6 +4,7 @@ import {
   DEFAULT_FOCUS_MS,
   FocusAppsSchema,
   focusKey,
+  hasLetterOrDigit,
   leftWords,
   MAX_FOCUS_APPS,
   MAX_FOCUS_MS,
@@ -12,6 +13,7 @@ import {
   minutesLeft,
   pickablePrograms,
 } from '@shared/hive/tools/focus/model';
+import { programIdentity, sameProgram } from '@shared/hive/tools/windows/program';
 
 const MINUTE = 60_000;
 
@@ -67,6 +69,16 @@ describe('the programs that focus keeps out of the way', () => {
     expect(focusKey('ms-teams')).not.toBe(focusKey('msteams'));
     // A letter with an accent is one letter whether it is written in one piece or in two.
     expect(focusKey('cafe\u0301.exe')).toBe(focusKey('caf\u00e9'));
+  });
+
+  it('is the identity that every tool that picks windows by program has: the list of focus and the windows that a workspace or the keeper takes tell a program apart in the same way', () => {
+    expect(focusKey).toBe(programIdentity);
+    for (const name of ['Slack', 'slack.exe', 'Notepad++', 'ms-teams', 'cafe\u0301']) {
+      expect(sameProgram(name, `${focusKey(name)}.exe`), name).toBe(true);
+    }
+    expect(sameProgram('notepad', 'notepad++.exe')).toBe(false);
+    expect(hasLetterOrDigit('...')).toBe(false);
+    expect(hasLetterOrDigit('7zip')).toBe(true);
   });
 
   it('takes none to ten programs by their names, as a workspace names a program', () => {
