@@ -13,7 +13,7 @@ import type {
 import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
 import { formatBytes, formatUptime } from '@renderer/lib/format';
-import { useController } from '../../context';
+import { useController, useView } from '../../context';
 import { InlineNotice } from '../../ui/InlineNotice';
 
 export const LIVE_EVERY_MS = 2000;
@@ -124,20 +124,28 @@ function CheckResult({ check }: { check: HealthCheck }) {
   );
 }
 
-export function HealthGroup() {
+/**
+ * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only while nothing of that changed: no private session began, neither switch turned and nothing was
+ * forgotten since it was asked for (c-sec 141535 F2, c-adv 144934 F3).
+ */
+function useCheck(forgotten: number) {
   const controller = useController();
-  const live = useLiveHealth();
-  const [check, setCheck] = useState<HealthCheck | null>(null);
+  const { doctor } = useView();
+  const [sessions, setSessions] = useState(0);
+  const [check, setCheck] = useState<{ under: string; result: HealthCheck } | null>(null);
   const [checking, setChecking] = useState(false);
-  /** What a screen reader is told of the check that was asked for, whatever came of it (c-ui 100918 F3). */
-  const [said, setSaid] = useState('');
-  // Once nothing may be shown (the doctor off, Guardian set to Never), what was found before is not shown either.
-  const refused =
-    live !== null && !live.ok && (live.reason === 'off' || live.reason === 'not-allowed');
+  const under = [doctor.history, doctor.remember, forgotten, sessions].join(' ');
+
+  useEffect(
+    () =>
+      controller.bridge.on('guardian:state', ({ privateSession }) => {
+        if (privateSession) setSessions((count) => count + 1);
+      }),
+    [controller],
+  );
 
   const run = async (): Promise<void> => {
     setChecking(true);
-    setSaid('');
     let result: HealthCheck;
     try {
       result = await controller.bridge.invoke('doctor:check');
@@ -145,22 +153,34 @@ export function HealthGroup() {
       controller.report('doctor:check', error);
       result = { ok: false, reason: 'failed' };
     }
-    setCheck(result);
-    // A refusal of what may be shown is written out above already: what is said of it is short.
-    setSaid(
-      result.ok
-        ? `${result.headline}.`
-        : result.reason === 'off' || result.reason === 'not-allowed'
-          ? 'Nothing was read.'
-          : REFUSALS[result.reason],
-    );
+    setCheck({ under, result });
     setChecking(false);
   };
+
+  return { check: check?.under === under ? check.result : null, checking, run };
+}
+
+/** What a screen reader is told of the check that was asked for, whatever came of it (c-ui 100918 F3). */
+function saidOf(result: HealthCheck | null): string {
+  if (result === null) return '';
+  if (result.ok) return `${result.headline}.`;
+  // A refusal of what may be shown is written out above already: what is said of it is short.
+  return result.reason === 'off' || result.reason === 'not-allowed'
+    ? 'Nothing was read.'
+    : REFUSALS[result.reason];
+}
+
+export function HealthGroup({ forgotten }: { forgotten: number }) {
+  const live = useLiveHealth();
+  const { check, checking, run } = useCheck(forgotten);
+  // Once nothing may be shown (the doctor off, Guardian set to Never), what was found before is not shown either.
+  const refused =
+    live !== null && !live.ok && (live.reason === 'off' || live.reason === 'not-allowed');
 
   return (
     <>
       <span role="status" className="sr-only">
-        {said}
+        {saidOf(checking ? null : check)}
       </span>
       <SettingsGroup
         title="Health now"
