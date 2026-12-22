@@ -2487,7 +2487,7 @@ computer is slow, find out why`) and no other bee has `explain_error`: only the 
 
 ### DO-15: Generate detailed diagnostic reports
 
-`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction; and it asks Windows for the Documents folder with the app's helper. The rest needs the app:
+`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction; and it asks Windows for the Documents folder with the app's helper. The end-to-end test `tests/e2e/doctor.spec.ts` asks a model of its own for a check and a report, allows both, and reads the report in your Documents folder (then removes it). The rest needs the app:
 
 Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself, from what the checks of
 the same request found: ask for the checks and the report in one request. With each check a helper script asks Windows where Documents is, so that a folder moved while Beekeeper runs is followed. **This has not been tried with a moved folder on Windows.**
