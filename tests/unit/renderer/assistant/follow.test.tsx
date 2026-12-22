@@ -403,22 +403,21 @@ describe('the bar that follows its newest card keeps the control that has the fo
     off();
   });
 
-  // c-ui 110010 F1: a notice is under the cards: what a press of the microphone said was below the fold of a long answer.
-  it('brings a notice into view, which is under the cards', async () => {
-    const seen = vi.fn();
-    Object.defineProperty(Element.prototype, 'scrollIntoView', {
-      configurable: true,
-      writable: true,
-      value: seen,
-    });
+  // c-ui 110010 F1, 145934 F2, c-cor 134014 F2: a notice is under the cards, outside what scrolls, so what a press of the microphone said is not below the fold of a long answer, is there in History too, and stays when
+  // the user comes back.
+  it('shows a notice outside the list that scrolls, under a long answer, in History and on the way back', async () => {
     const off = await openBar(12);
     act(() => store().setNotice({ text: 'The microphone is off.', tone: 'warning' }));
+    const notice = () => screen.getByText('The microphone is off.').closest('[role="status"]');
+    const inTheList = () => notice()?.closest('.overflow-y-auto') ?? null;
 
-    expect(seen).toHaveBeenLastCalledWith({ block: 'nearest' });
-    expect((seen.mock.contexts.at(-1) as HTMLElement).textContent).toContain(
-      'The microphone is off.',
-    );
+    expect(notice()).toBeInTheDocument();
+    expect(inTheList()).toBeNull();
+    act(() => store().setView('history'));
+    expect(notice()).toBeInTheDocument();
+    act(() => store().setView('home'));
+    expect(notice()).toBeInTheDocument();
+    expect(inTheList()).toBeNull();
     off();
-    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   });
 });

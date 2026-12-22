@@ -35,6 +35,27 @@ function described(item: PaletteItem): { title: string; detail: string } {
   }
 }
 
+/** The end of a long name tells it from another that begins alike ("... APPROVED.docx"): it stays when the middle is cut. */
+const KEPT_END = 24;
+
+/** A row's name: cut in the middle when it is long, and whole on the row that the keys picked. */
+function Name({ text, whole }: { text: string; whole: boolean }) {
+  if (whole) return <span className="min-w-0 flex-1 break-all">{text}</span>;
+  if (text.length <= KEPT_END * 2) {
+    return (
+      <span title={text} className="min-w-0 flex-1 truncate">
+        {text}
+      </span>
+    );
+  }
+  return (
+    <span title={text} className="flex min-w-0 flex-1">
+      <span className="truncate">{text.slice(0, -KEPT_END)}</span>
+      <span className="shrink-0 whitespace-pre">{text.slice(-KEPT_END)}</span>
+    </span>
+  );
+}
+
 export interface PaletteListProps {
   items: readonly PaletteItem[];
   pick: string | null;
@@ -75,6 +96,7 @@ export function PaletteList({ items, pick, stale, onRun }: PaletteListProps) {
             role="option"
             aria-selected={index === picked}
             aria-disabled={stale || undefined}
+            aria-label={`${title}, ${detail}`}
             onPointerDown={(event) => event.preventDefault()}
             onClick={() => {
               if (!stale) onRun(item);
@@ -84,8 +106,13 @@ export function PaletteList({ items, pick, stale, onRun }: PaletteListProps) {
             <span className="text-fg-muted">
               <Icon name={ICONS[item.kind]} size={16} />
             </span>
-            <span className="min-w-0 flex-1 truncate">{title}</span>
-            <span className="max-w-[45%] truncate text-[12px] text-fg-muted">{detail}</span>
+            <Name text={title} whole={index === picked} />
+            <span
+              title={detail}
+              className={`max-w-[45%] text-[12px] text-fg-muted ${index === picked ? 'break-all' : 'truncate'}`}
+            >
+              {detail}
+            </span>
           </li>
         );
       })}

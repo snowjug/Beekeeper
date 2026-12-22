@@ -5,7 +5,13 @@
  */
 import type { PasteOutcome } from '../hive/tools/clipboard/transfer';
 import { bindWin32Windows, processElevated, selfElevatedOf, type Win32Windows } from './foreground';
-import { bindWin32Input, sendPasteKeys, type Win32Input } from './inputInjector';
+import {
+  bindWin32Input,
+  sendCopyKeys,
+  sendPasteKeys,
+  type InjectOutcome,
+  type Win32Input,
+} from './inputInjector';
 import { loadKoffi, type KoffiLike, type KoffiLoader } from './win32';
 
 const MAX_CLASS_CHARS = 256;
@@ -35,7 +41,12 @@ export interface PasteTarget {
   classOf(window: { id: string }): string | null;
   blocksInput(window: { pid: number }): boolean;
   pasteKeys(guard: () => boolean): Promise<PasteOutcome>;
+  copyKeys(guard: () => boolean): Promise<PasteOutcome>;
 }
+
+/** What the injector says of a shortcut, without the count of characters that a typing has. */
+const outcomeOf = (outcome: InjectOutcome): PasteOutcome =>
+  outcome.status === 'ok' ? outcome : { status: 'failed', reason: outcome.reason };
 
 export function createPasteTarget(native: Win32PasteTarget): PasteTarget {
   let selfElevated: boolean | undefined;
@@ -64,9 +75,10 @@ export function createPasteTarget(native: Win32PasteTarget): PasteTarget {
       }
     },
     async pasteKeys(guard) {
-      const outcome = await sendPasteKeys(native.input, guard);
-      if (outcome.status === 'ok') return outcome;
-      return { status: 'failed', reason: outcome.reason };
+      return outcomeOf(await sendPasteKeys(native.input, guard));
+    },
+    async copyKeys(guard) {
+      return outcomeOf(await sendCopyKeys(native.input, guard));
     },
   };
 }
@@ -85,6 +97,7 @@ export function createLazyPasteTarget(options: LazyPasteTargetOptions = {}): Pas
     classOf: () => null,
     blocksInput: () => true,
     pasteKeys: () => Promise.resolve({ status: 'failed', reason: 'refused' }),
+    copyKeys: () => Promise.resolve({ status: 'failed', reason: 'refused' }),
   };
   if ((options.platform ?? process.platform) !== 'win32') return none;
   let target: PasteTarget | null = null;
@@ -103,5 +116,6 @@ export function createLazyPasteTarget(options: LazyPasteTargetOptions = {}): Pas
     classOf: (window) => now().classOf(window),
     blocksInput: (window) => now().blocksInput(window),
     pasteKeys: (guard) => now().pasteKeys(guard),
+    copyKeys: (guard) => now().copyKeys(guard),
   };
 }

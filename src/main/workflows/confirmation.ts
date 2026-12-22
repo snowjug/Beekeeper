@@ -501,37 +501,105 @@ export function adaptConfirmation(instruction: string): Confirmation {
 /** How many lines the change of a file may show: more than the windows hold is not asked about. */
 export const WRITE_PREVIEW_LINES = 150;
 
+/** Said above a change that is shown with marks. */
+const MARKS_SAID =
+  'Here → stands for a tab, · for a blank at the end of a line, one of a long run of them or one of several in a name, and ‹U+…› for a character by its number.';
+/** The marks themselves, where the text has them, and blanks that are neither a space nor a tab: written by their numbers, so that a mark is always one of ours. */
+const WRITTEN_BY_NUMBER = /[‹→·]|[^\S \t\r\n]/g;
+/** A run of blanks inside a line that can be more than a line of the window holds, whose pieces would be cut down to nothing: each blank of it is marked. */
+const LONG_RUN = new RegExp(` {${LONG_BLANKS},}`, 'g');
+
+const byNumber = (character: string): string =>
+  `‹U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}›`;
+
+/**
+ * A line of a change as it is shown, so that no two lines that differ look the same: the tabs, the blanks at its end, which a window does not show, and long runs of blanks, which would be lost where the
+ * line is broken, are marks (c-win 155019 F5, c-sec 162204 F1, c-sec 172820 F1). Its first two characters, the mark of a line that is taken out or put in, are Beekeeper's.
+ */
+export function shownLine(line: string): string {
+  const written = line.replace(WRITTEN_BY_NUMBER, byNumber);
+  const content = written.slice(2);
+  const body = content.replace(/[ \t]+$/, '');
+  const end = content.slice(body.length).replace(/ /g, '·').replace(/\t/g, '→');
+  const marked = body.replace(LONG_RUN, (run) => '·'.repeat(run.length)).replace(/\t/g, '→   ');
+  return `${written.slice(0, 2)}${marked}${end}`;
+}
+
+/** A path as it is shown: a run of blanks in it is marked, so that two names never look the same (c-sec 162204 F4). */
+export function shownPath(path: string): string {
+  return path
+    .replace(WRITTEN_BY_NUMBER, byNumber)
+    .replace(/ {2,}/g, (run) => '·'.repeat(run.length));
+}
+
 /** How many lines of a window a preview takes, its long lines broken as they will be. */
 export function previewWidth(preview: readonly string[]): number {
   const width = CONFIRMATION_LIMITS.columns - DATA_MARKER.length;
-  return preview.reduce(
-    (count, line) => count + wrapWhole(line.replace(/\t/g, '    '), width).length,
-    0,
-  );
+  return preview.reduce((count, line) => count + wrapWhole(shownLine(line), width).length, 0);
 }
 
 /**
- * What the user is shown before a step of a task writes lines of a file (AG-07b): the question of Guardian and what the tool said of the step, and every line that is taken out or put in, as it is
- * written. All of it is data but the words above it.
+ * What the user is shown before a step of a task writes lines of a file (AG-07b): the question of Guardian, the whole path of the file, what the tool said of the step, and every line that is taken out or
+ * put in, as it is written. All of it is data but the words above it.
  */
 export function writeConfirmation(
   title: string,
   detail: string,
   preview: readonly string[],
   ok: string,
+  file?: string,
 ): Confirmation {
+  const path = file === undefined ? undefined : shownPath(file);
+  const lines = preview.map(shownLine);
+  const marked = path !== file || lines.some((line, index) => line !== preview[index]);
   return paged(
     [
       ...plain(datumLines(title)),
+      ...(path === undefined ? [] : plain([...said('The file:'), ...dataLines(path)])),
       ...(detail === '' ? [] : plain(datumLines(detail))),
       ...plain(
         said(
           'The lines that change: those that are removed begin with -, those that are added with +.',
         ),
       ),
-      ...plain(dataLines(preview.map((line) => line.replace(/\t/g, '    ')).join('\n'))),
+      ...(marked ? plain(said(MARKS_SAID)) : []),
+      ...plain(dataLines(lines.join('\n'))),
     ],
     'Let Beekeeper change a file?',
+    ok,
+  );
+}
+
+/**
+ * What the user is shown before the command of their project is run for a task (AG-07c): the question of Guardian, what the tool said of it, the folder it runs in, the command as it is written, and the
+ * files of the project that the task changed, which the command may run.
+ */
+export function commandConfirmation(
+  title: string,
+  detail: string,
+  preview: readonly string[],
+  ok: string,
+  folder: string,
+): Confirmation {
+  const [command = '', ...changed] = preview;
+  const shown = [folder, command, ...changed].map(shownPath);
+  const marked = shown.some((text, index) => text !== [folder, command, ...changed][index]);
+  const [where = '', line = '', ...files] = shown;
+  return paged(
+    [
+      ...plain(datumLines(title)),
+      ...(detail === '' ? [] : plain(datumLines(detail))),
+      ...plain([...said('It runs in:'), ...dataLines(where)]),
+      ...(marked ? plain(said(MARKS_SAID)) : []),
+      ...plain([...said('The command:'), ...dataLines(line)]),
+      ...(files.length === 0
+        ? []
+        : plain([
+            ...said('Files of the project that this task changed:'),
+            ...dataLines(files.join('\n')),
+          ])),
+    ],
+    'Let Beekeeper run a command?',
     ok,
   );
 }

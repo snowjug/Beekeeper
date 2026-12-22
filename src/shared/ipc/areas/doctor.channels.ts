@@ -12,9 +12,13 @@ export const DOCTOR_INVOKE = {
   'doctor:memory': ['settings'],
   /** Forgets all of it. */
   'doctor:forgetMemory': ['settings'],
+  /** Whether a history of how busy this PC is was to be deleted and could not be. */
+  'doctor:history': ['settings'],
+  /** Tries that deletion again. It does nothing when there is none to finish. */
+  'doctor:removeHistory': ['settings'],
 } as const satisfies Record<string, Roles>;
 
 export const DOCTOR_EVENTS = {
-  /** What the doctor remembers changed: the page asks for it again. It carries nothing of it. */
+  /** What the doctor keeps changed (what it remembers, or a history that could not be deleted): the page asks for it again. It carries nothing of it. */
   'doctor:memoryChanged': ['settings'],
 } as const satisfies Record<string, Roles>;

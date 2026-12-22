@@ -1,7 +1,7 @@
 /**
  * The disk as the reader of the project folder (AG-07) sees it: a narrow port, and the adapter over Node. It never follows a link to say what is at a path (a junction that Node reads as a folder is told
  * apart by asking for its target), it says which files and folders Windows keeps out of sight or keeps somewhere else (a placeholder of a cloud folder is read by fetching it), and it reads a file through
- * the handle that was opened. The reader (`project.ts`) is what decides what is read.
+ * the handle that was opened. A change is written only to a new file, which is then put in place with one call (`ProjectMoves`). The reader (`project.ts`) is what decides what is read and changed.
  */
 import { lstat, open, opendir, readlink, realpath, unlink } from 'node:fs/promises';
 import type { BigIntStats } from 'node:fs';
@@ -28,6 +28,8 @@ export interface Facts {
   hidden: boolean;
   /** Its bytes are not on this PC. */
   placeholder: boolean;
+  /** A file that Windows keeps from being written (the read-only attribute). */
+  readonly: boolean;
 }
 
 export interface ProjectFile {
@@ -35,12 +37,23 @@ export interface ProjectFile {
   facts(): Promise<Facts>;
   /** Reads from `position` into the buffer; resolves with how many bytes were read, 0 at the end. */
   read(buffer: Uint8Array, position: number): Promise<number>;
-  /** Writes the bytes from the start of the file and cuts it there; only for a file that was opened to be written. */
-  replace(data: Uint8Array): Promise<void>;
+  /** Writes the bytes into a file that was just made, and returns when they are on the disk. */
+  write(data: Uint8Array): Promise<void>;
   close(): Promise<void>;
 }
 
-export interface ProjectDisk {
+/** `exists`: something is where the file was to go. `held`: the last word said no and nothing was done. `stranded`: it was not done, and the file that was there is under another name. */
+export type PlaceResult = 'moved' | 'exists' | 'held' | 'stranded' | 'failed';
+
+/** What puts the file of a change in its place, handed in by `app.ts` from the adapter of the system layer. Never rejects; `proceed` is asked right before the call of Windows. */
+export interface ProjectMoves {
+  /** Puts the file at `from` in the place of the one at `to`, which keeps its permissions and attributes. */
+  replace(from: string, to: string, proceed: () => boolean): Promise<PlaceResult>;
+  /** Moves the file at `from` to `to` only where nothing is. */
+  createOnly(from: string, to: string, proceed: () => boolean): Promise<PlaceResult>;
+}
+
+export interface ProjectDisk extends ProjectMoves {
   /** What is at the path, without following a link there; null when nothing is. A failure to ask rejects. */
   facts(path: string): Promise<Facts | null>;
   /** The path with every link followed. It opens what the links lead to: only for a path that was looked at and found to have none. */
@@ -49,11 +62,11 @@ export interface ProjectDisk {
   linkTarget(path: string): Promise<string | null | undefined>;
   /** The names in a folder, one at a time, as they are read: whoever stops asking reads no more. */
   entries(path: string): AsyncIterable<string>;
-  /** Opens a file to be read, or with `writable` to be read and written. */
-  open(path: string, writable?: boolean): Promise<ProjectFile>;
+  /** Opens a file to be read. */
+  open(path: string): Promise<ProjectFile>;
   /** Makes a file that is not there and opens it to be written; rejects with the code `EEXIST` when something is there. */
   create(path: string): Promise<ProjectFile>;
-  /** Removes a file that was made and is not to stay. */
+  /** Removes a file that a change was written to and that was not put in place. */
   unlink(path: string): Promise<void>;
 }
 
@@ -71,7 +84,7 @@ export interface NodeProjectHandle {
     length: number,
     position: number,
   ) => Promise<{ bytesWritten: number }>;
-  truncate: (length: number) => Promise<void>;
+  sync: () => Promise<void>;
   close: () => Promise<void>;
 }
 
@@ -80,11 +93,17 @@ export interface NodeProjectFs {
   readlink: (path: string) => Promise<string>;
   realpath: (path: string) => Promise<string>;
   opendir: (path: string) => Promise<AsyncIterable<{ name: string }>>;
-  open: (path: string, flags: 'r' | 'r+' | 'wx+') => Promise<NodeProjectHandle>;
+  open: (path: string, flags: 'r' | 'wx+') => Promise<NodeProjectHandle>;
   unlink: (path: string) => Promise<void>;
 }
 
 const NODE: NodeProjectFs = { lstat, readlink, realpath, opendir, open, unlink };
+
+/** A disk that changes nothing: what is read by it (a document that is summarized) has no move to make. */
+const NO_MOVES: ProjectMoves = {
+  replace: () => Promise.resolve('failed'),
+  createOnly: () => Promise.resolve('failed'),
+};
 
 const factsOf = (
   info: BigIntStats,
@@ -95,6 +114,8 @@ const factsOf = (
   id: info.ino === 0n ? '' : info.ino.toString(),
   links: Number(info.nlink),
   size: Number(info.size),
+  // Node gives a file whose read-only attribute is set no right to be written.
+  readonly: kind === 'file' && (info.mode & 0o200n) === 0n,
   ...marks,
 });
 
@@ -105,6 +126,7 @@ const UNKNOWN_MARKS = { hidden: true, placeholder: true };
 export function createNodeProjectDisk(
   flags: ProjectFlags,
   node: NodeProjectFs = NODE,
+  moves: ProjectMoves = NO_MOVES,
 ): ProjectDisk {
   /** Whether what Node calls a folder is a link all the same: `readlink` answers for a symbolic link and a junction, and says EINVAL for a folder. What else it says is taken for a link. */
   const isLink = async (path: string): Promise<boolean> => {
@@ -151,9 +173,11 @@ export function createNodeProjectDisk(
       for await (const entry of await node.opendir(path)) yield entry.name;
     },
 
-    open: async (path, writable = false) => fileOf(await node.open(path, writable ? 'r+' : 'r')),
+    open: async (path) => fileOf(await node.open(path, 'r')),
     create: async (path) => fileOf(await node.open(path, 'wx+')),
     unlink: (path) => node.unlink(path),
+    replace: (from, to, proceed) => moves.replace(from, to, proceed),
+    createOnly: (from, to, proceed) => moves.createOnly(from, to, proceed),
   };
 }
 
@@ -166,14 +190,13 @@ function fileOf(handle: NodeProjectHandle): ProjectFile {
     },
     read: async (buffer, position) =>
       (await handle.read(buffer, 0, buffer.length, position)).bytesRead,
-    async replace(data) {
-      // Written over what is there and then cut, so that a failure on the way leaves the file with text in it rather than none.
+    async write(data) {
       for (let written = 0; written < data.length;) {
         const { bytesWritten } = await handle.write(data, written, data.length - written, written);
         if (bytesWritten === 0) throw new Error('The file could not be written');
         written += bytesWritten;
       }
-      await handle.truncate(data.length);
+      await handle.sync();
     },
     close: () => handle.close(),
   };

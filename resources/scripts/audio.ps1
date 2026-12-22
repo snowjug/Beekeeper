@@ -167,9 +167,11 @@ try {
   $muted = $audio.GetMute()
   Write-Result ('{"percent":' + $level + ',"muted":' + (ConvertTo-JsonBool $muted) + ',"device":' + (ConvertTo-JsonString $audio.Id) + '}')
 } catch {
+  # PowerShell wraps what a .NET call throws, so the innermost error is asked.
+  $cause = $_.Exception.GetBaseException()
   # 0x80070490 (E_NOTFOUND): there is no default playback device.
-  if ($_.Exception -is [System.Runtime.InteropServices.COMException] -and $_.Exception.HResult -eq 0x80070490) {
+  if ($cause -is [System.Runtime.InteropServices.COMException] -and $cause.HResult -eq 0x80070490) {
     Exit-Failure 'unsupported' 'No audio output device is available.'
   }
-  Exit-Failure 'failed' $_.Exception.Message
+  Exit-Failure 'failed' $cause.Message
 }

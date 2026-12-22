@@ -3,6 +3,7 @@
  * it. The model is a server of the test that writes each piece back with a mark, so that what was sent to it, and what is
  * drawn, can be checked. A card number on the screen is never sent.
  */
+import type { Page } from '@playwright/test';
 import {
   expect,
   lassoAround,
@@ -19,6 +20,29 @@ const LINES: ScreenText[] = [
   { id: 'body', text: 'Open the settings to change it', x: 180, baseline: 400, size: 40 },
   { id: 'card', text: 'Card 4111 1111 1111 1111', x: 180, baseline: 530, size: 40 },
 ];
+
+/** The translated boxes that are drawn, those that overlap one another or the bar, and those that leave the screen. */
+function drawnOn(
+  page: Page,
+): Promise<{ boxes: number; overlapping: number[][][]; outside: number[][] }> {
+  return page.evaluate(() => {
+    const rects = (selector: string) =>
+      [...document.querySelectorAll(selector)].map((node) => node.getBoundingClientRect());
+    const boxes = rects('[data-testid="circle-translation"] > div');
+    const all = [...boxes, ...rects('[aria-label="Translation"]')];
+    const at = (a: DOMRect) => [a.left, a.top, a.right, a.bottom].map(Math.round);
+    const overlapping = all.flatMap((a, i) =>
+      all
+        .slice(i + 1)
+        .filter((b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+        .map((b) => [at(a), at(b)]),
+    );
+    const outside = boxes.filter(
+      (a) => a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight,
+    );
+    return { boxes: boxes.length, overlapping, outside: outside.map(at) };
+  });
+}
 
 /** Each piece of the user message, written back with a mark. */
 function marked({ messages }: Asked): string {
@@ -144,30 +168,7 @@ test.describe('Translate here', () => {
         .poll(async () => (await selection.boundingBox())?.y)
         .toBeCloseTo(height - 120, 0);
       // No box on another, off the screen or under the bar.
-      await expect
-        .poll(() =>
-          page.evaluate(() => {
-            const rects = (selector: string) =>
-              [...document.querySelectorAll(selector)].map((node) => node.getBoundingClientRect());
-            const boxes = rects('[data-testid="circle-translation"] > div');
-            const all = [...boxes, ...rects('[aria-label="Translation"]')];
-            const at = (a: DOMRect) => [a.left, a.top, a.right, a.bottom].map(Math.round);
-            const overlapping = all.flatMap((a, i) =>
-              all
-                .slice(i + 1)
-                .filter(
-                  (b) =>
-                    a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom,
-                )
-                .map((b) => [at(a), at(b)]),
-            );
-            const outside = boxes.filter(
-              (a) => a.left < 0 || a.top < 0 || a.right > innerWidth || a.bottom > innerHeight,
-            );
-            return { boxes: boxes.length, overlapping, outside: outside.map(at) };
-          }),
-        )
-        .toEqual({ boxes: 3, overlapping: [], outside: [] });
+      await expect.poll(() => drawnOn(page)).toEqual({ boxes: 3, overlapping: [], outside: [] });
 
       // A click that trembles a few pixels on the selection changes nothing.
       const box = (await selection.boundingBox())!;
@@ -200,6 +201,45 @@ test.describe('Translate here', () => {
       await expect(heading).toBeFocused();
       await expect(results).toBeInViewport();
       await expect(drawn.locator(':scope > div')).toHaveCount(0);
+    } finally {
+      await launched.close();
+      model.close();
+    }
+  });
+
+  test('keeps the bar off translations at the top and at the foot of the screen', async () => {
+    const model = await startModel(marked);
+    const launched = await launchApp({
+      settings: {
+        ai: {
+          llmProviders: [
+            { id: 'test', label: 'Test model', baseUrl: model.url, model: 'test-translator' },
+          ],
+        },
+      },
+    });
+    try {
+      const height = await launched.app.evaluate(
+        ({ screen }) => screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).bounds.height,
+      );
+      const screenshot = await renderScreen(launched.app, [
+        { id: 'menu', text: 'Menu', x: 180, baseline: 40, size: 22 },
+        { id: 'more', text: 'More', x: 180, baseline: height - 8, size: 22 },
+      ]);
+      const page = await openCircleWithScreen(launched.app, screenshot);
+      await page.keyboard.down('Shift');
+      await page.mouse.move(150, 8);
+      await page.mouse.down();
+      await page.mouse.move(600, height - 1, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
+      await expect(page.getByTestId('circle-text')).toContainText('More', { timeout: 30_000 });
+
+      await page.getByRole('button', { name: 'Translate here' }).click();
+      await expect(page.getByTestId('circle-translation')).toContainText('«HI» More', {
+        timeout: 30_000,
+      });
+      await expect.poll(() => drawnOn(page)).toEqual({ boxes: 2, overlapping: [], outside: [] });
     } finally {
       await launched.close();
       model.close();

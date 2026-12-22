@@ -116,3 +116,44 @@ describe('the programs of a step as the schema takes them', () => {
     expect(ActionTargetSchema.safeParse(target).success).toBe(false);
   });
 });
+
+describe('a rule for a program of Windows that draws its window as another', () => {
+  const never = (app: string): GuardianSettings =>
+    GuardianSchema.parse({ appRules: [{ app, access: 'never' }] });
+
+  // c-win 135249 F1: the Control Panel is drawn by File Explorer.
+  it.each(['Control Panel', 'control', 'control.exe'])(
+    'holds a rule for "%s" for the Control Panel’s windows of File Explorer, and for no folder',
+    (app) => {
+      for (const title of ['Control Panel', 'All Control Panel Items', 'Programs and Features']) {
+        expect(isOffLimits(never(app), { app: 'explorer.exe', title }, programsOf), title).toBe(
+          true,
+        );
+      }
+      expect(isOffLimits(never(app), { app: 'explorer.exe', title: 'Documents' }, programsOf)).toBe(
+        false,
+      );
+      expect(isOffLimits(never(app), { app: 'explorer.exe' }, programsOf)).toBe(false);
+    },
+  );
+
+  it('does not widen an allow rule to them', () => {
+    const settings = GuardianSchema.parse({
+      appRules: [{ app: 'Control Panel', access: 'allow' }],
+    });
+    expect(
+      decide(
+        { kind: 'input.click', target: { app: 'explorer', title: 'Control Panel' } },
+        { settings: { ...settings, autonomy: 'allow-list' }, programsOf },
+      ).verdict,
+    ).not.toBe('allow');
+  });
+
+  // c-win 135249 F2: Snip & Sketch of Windows 10 is ScreenSketch.exe.
+  it('holds a rule for Snip and Sketch for the window of Windows 10', () => {
+    expect(programsOf('Snip and Sketch')).toContain('screensketch');
+    expect(isOffLimits(never('Snip and Sketch'), { app: 'ScreenSketch.exe' }, programsOf)).toBe(
+      true,
+    );
+  });
+});

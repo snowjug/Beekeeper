@@ -3,7 +3,7 @@
  * and the keeper over it. Nothing is read or written, and no folder made, for a user who did not switch it on.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ConversationTurn } from '@shared/cards';
 import { emptyContext, type ContextFile } from '@shared/hive/extras/context';
@@ -40,13 +40,23 @@ export function removeContextFiles(dir: string): void {
   rmSync(dir, options);
 }
 
+const TOKEN = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+
 /** A file beside the folder, not in it: whatever holds the files of the folder open does not hold this one. */
 export function owedMarkFile(dir: string): OwedMark {
   const path = `${dir}.erase`;
   return {
-    set: () => writeFileSync(path, ''),
+    set: (token) => writeFileSync(path, token),
     clear: () => rmSync(path, { force: true }),
-    isSet: () => existsSync(path),
+    read: () => {
+      try {
+        const token = readFileSync(path, 'utf8');
+        return TOKEN.test(token) ? token : '';
+      } catch (error) {
+        // A mark that cannot be read, or holds no token, names none: its erase is owed all the same.
+        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : '';
+      }
+    },
   };
 }
 

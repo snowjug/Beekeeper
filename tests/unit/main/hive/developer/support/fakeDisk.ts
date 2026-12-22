@@ -4,11 +4,12 @@
  */
 import { win32 } from 'node:path';
 import type { DriveKind, DrivePort } from '@main/system/drives';
-import type { Facts, ProjectDisk, ProjectFile } from '@main/hive/developer/disk';
+import type { Facts, PlaceResult, ProjectDisk, ProjectFile } from '@main/hive/developer/disk';
 
 export interface Marks {
   hidden?: boolean;
   placeholder?: boolean;
+  readonly?: boolean;
 }
 
 type Node =
@@ -128,7 +129,35 @@ export class FakeDisk implements ProjectDisk {
       name,
       node: { kind: 'file', marks: {}, id: this.nextId(), data: Buffer.alloc(0), links: 1 },
     });
-    return this.open(path, true);
+    return this.open(path);
+  }
+
+  /** As ReplaceFileW: the file at `from` takes the place of the one at `to`, which must be there. */
+  replace(from: string, to: string, proceed: () => boolean): Promise<PlaceResult> {
+    this.trace('replace', to);
+    return Promise.resolve(this.place(from, to, proceed, true));
+  }
+
+  /** As MoveFileExW with no flag: only where nothing is. */
+  createOnly(from: string, to: string, proceed: () => boolean): Promise<PlaceResult> {
+    this.trace('createOnly', to);
+    return Promise.resolve(this.place(from, to, proceed, false));
+  }
+
+  private place(from: string, to: string, proceed: () => boolean, over: boolean): PlaceResult {
+    if (!proceed()) return 'held';
+    const source = this.follow(win32.dirname(from), true);
+    const target = this.follow(win32.dirname(to), true);
+    if (source?.kind !== 'folder' || target?.kind !== 'folder') return 'failed';
+    const moved = source.children.get(win32.basename(from).toLowerCase());
+    if (moved === undefined) return 'failed';
+    const there = target.children.get(win32.basename(to).toLowerCase());
+    if (!over && there !== undefined) return 'exists';
+    if (over && there?.node.kind !== 'file') return 'failed';
+    source.children.delete(win32.basename(from).toLowerCase());
+    const name = there?.name ?? win32.basename(to);
+    target.children.set(name.toLowerCase(), { name, node: moved.node });
+    return 'moved';
   }
 
   /** What is at the path; `followLast` says whether a link that is the last name is followed. */
@@ -168,7 +197,15 @@ export class FakeDisk implements ProjectDisk {
 
   private factsOf(node: Node): Facts {
     if (node.kind === 'link') {
-      return { kind: 'link', id: node.id, links: 1, size: 0, hidden: false, placeholder: false };
+      return {
+        kind: 'link',
+        id: node.id,
+        links: 1,
+        size: 0,
+        hidden: false,
+        placeholder: false,
+        readonly: false,
+      };
     }
     const size = node.kind === 'file' ? node.data.length : 0;
     return {
@@ -178,6 +215,7 @@ export class FakeDisk implements ProjectDisk {
       size,
       hidden: node.marks.hidden === true,
       placeholder: node.marks.placeholder === true,
+      readonly: node.kind === 'file' && node.marks.readonly === true,
     };
   }
 
@@ -225,7 +263,7 @@ export class FakeDisk implements ProjectDisk {
     }
   }
 
-  open(path: string, writable = false): Promise<ProjectFile> {
+  open(path: string): Promise<ProjectFile> {
     this.trace('open', path);
     const node = this.follow(path, true);
     if (node === null)
@@ -240,9 +278,9 @@ export class FakeDisk implements ProjectDisk {
         buffer.set(piece);
         return Promise.resolve(piece.length);
       },
-      replace: (data: Uint8Array) => {
+      write: (data: Uint8Array) => {
         this.trace('write', path);
-        if (!writable || node.kind !== 'file') {
+        if (node.kind !== 'file') {
           return Promise.reject(Object.assign(new Error('EBADF'), { code: 'EBADF' }));
         }
         node.data = Buffer.from(data);

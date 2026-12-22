@@ -42,37 +42,25 @@ export function NoticedCard({ onAnswer }: { onAnswer: (answer: SuggestionAnswer)
 export function IdleHome() {
   const controller = useController();
   const privateSession = useAssistantStore((state) => state.privateSession);
-  const [offer, setOffer] = useState<SuggestionOffer | null>(null);
-  const switchedOn = useAssistantStore(
-    (state) => state.settings?.memory.learn === true && state.settings.memory.suggestions === true,
-  );
-  const wasSwitchedOn = useRef(switchedOn);
-  // Goes up each time that learning or the suggestions are switched off: an offer that was asked for before is void, also when they are on again since.
-  const switchedOffs = useRef(0);
+  const voids = useAssistantStore((state) => state.suggestionVoids);
+  // What was offered, and how often learning or the suggestions had been switched off when it was asked for: after one more switch-off it is void (a click on its card would keep nothing), also when they are on again since.
+  const [offered, setOffered] = useState<{ offer: SuggestionOffer; voids: number } | null>(null);
+  const offer = offered?.voids === voids ? offered.offer : null;
   const card = useRef<HTMLDivElement>(null);
-
-  // A card on the screen is taken away when learning or the suggestions are switched off: its offer is void then, and a click on it would keep nothing.
-  useEffect(() => {
-    if (wasSwitchedOn.current && !switchedOn) {
-      switchedOffs.current += 1;
-      setOffer(null);
-    }
-    wasSwitchedOn.current = switchedOn;
-  }, [switchedOn]);
 
   useEffect(() => {
     // Nothing is pointed out in a private session, and a card that was drawn before it began is taken away (it is not the user's to answer in it); when the session ends the main process is asked again.
     if (privateSession) {
-      setOffer(null);
+      setOffered(null);
       return undefined;
     }
     let present = true;
-    const offsBefore = switchedOffs.current;
+    const asked = useAssistantStore.getState().suggestionVoids;
     void (async () => {
       const found = await controller.suggestionOffer();
       if (!present || !found) return;
       if (!(await controller.suggestionShown(found.id)) || !present) return;
-      if (switchedOffs.current === offsBefore) setOffer(found);
+      setOffered({ offer: found, voids: asked });
     })();
     return () => {
       present = false;
@@ -83,7 +71,7 @@ export function IdleHome() {
     if (offer === null) return;
     // A card that held the focus hands it to the input as it goes, or a keyboard user would be left at the top of the page.
     if (card.current?.contains(document.activeElement)) useAssistantStore.getState().focusInput();
-    setOffer(null);
+    setOffered(null);
     void controller.suggestionAnswer(offer.id, said);
   };
 

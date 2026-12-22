@@ -214,8 +214,10 @@ architecture is built around "renderers cannot do anything the main process has 
 - **The kept conversation (LV-14, off by default) holds no words, is made anew from memory, and is brought back only when it says what came last.** With Settings > Privacy > Keep the last conversation after a
   restart, `userData\context` is a sealed document (the memory's cipher and writes) of history ids, times, command ids and, for the weather, the question, place and day. It is written whole from the turns in memory
   after every change of them, and erased (the key first, so that what stays cannot be opened; an empty document if it cannot be removed) by a private session, a clear, either switch, a write that fails and a
-  newest turn that may not be kept. An erase is first marked in a file of its own beside the folder (`context.erase`): while that mark is there, because neither way worked (another program holds the files), nothing is
-  brought back and it is erased again, at the end of the program and at the next start. At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
+  newest turn that may not be kept. Before each erase a file of its own beside the folder (`context.erase`) is given a new random token, which every document written after it carries. While that mark is there and the
+  document does not carry its token (neither way worked: another program holds the files), nothing is brought back and it is erased again, at the end of the program and at the next start; so is it when the mark cannot
+  be read. A mark that could not be taken away after the erase does not hold back a later document, which carries its token.
+  At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
   come from the row, and a row that looks like it holds a secret gives no words. With the switch on those words go to the model of the next question or task, also a cloud one, as they did before the restart; the
   switch says so. A program that edits `history.json` can change the words of a kept row, which reach a model's context, as editing the standing instructions in `settings.json` already can. (`src/main/hive/extras/context`.)
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
@@ -820,7 +822,7 @@ architecture is built around "renderers cannot do anything the main process has 
   from the step that it looks at. A picture that you circle and ask about goes as you chose it, and a switch that is turned on while a task runs covers what comes after, not what the task has seen. It finds only what has a shape that it knows, and OCR can miss or misread a word, so
   it is a help and not a promise: a password that has no name beside it is not found.
 - **A task can read the files of one project folder, which may be hostile (AG-07).** With **Let tasks read a project folder** on (Settings > AI, off until you switch it on) and a folder chosen, the tools `project_list`,
-  `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is run, and nothing is changed unless the second switch below is on. A project that was cloned or downloaded can
+  `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is changed unless the second switch below is on, and nothing is run unless you gave a test command (below). A project that was cloned or downloaded can
   hold any name, any link and any text, so both are held to rules. The folder is named by the folder window of the main process, never by a page (a page can only take it away): a folder of this PC (not a share, not a
   drive that is not known to be local), never a drive, the profile or a folder above it, one that holds, is or lies in a place that agents are kept out of (`protectedPaths`), or one in a folder of keys or of a version control, and
   reached through no link and leading where it says (a junction put on the way after it was looked at, and a drive that stands for another folder, are refused; a protected place that is itself a link is also held to
@@ -836,11 +838,21 @@ architecture is built around "renderers cannot do anything the main process has 
   for where its words came from). The audit log says "Read a file of the project", never its name or
   what was searched for. **Changing files is a second switch** (**Let tasks change files of that folder**, off): the Queen may then replace whole lines of a file, or make a new one (`project_edit`,
   `project_create`; the Developer Bee only says what to change). Each change is a `file.write` step, refused in read-only and suggest-only mode, asked in the one native window of the app with every line that is
-  taken out or put in (a page cannot press it), and refused when a line has a character that is not seen, holds a label of a hidden value or is too long to show. It is written only to what a read would give,
-  through the handle that was checked, only when those lines are there exactly once and the file did not change meanwhile; a new file is made only where nothing is. The question says when the file can run as
+  taken out or put in (a page cannot press it), and refused when a line has a character that is not seen, holds a label of a hidden value or is too long to show. Only a file that a read would give, without the
+  read-only attribute, is changed, only when those lines are there exactly once and the file did not change meanwhile. The new content goes to a file of its own beside it, checked to be inside the folder, and
+  is put in place with one call of Windows: over the file with `ReplaceFileW` (which keeps its permissions, attributes and other streams), a new file only where nothing is; the task's stop, read-only mode and
+  the switches are looked at again right before that call, and a change that cannot be made leaves the file as it was (should Windows leave it under another name and it cannot be moved back, the answer says so
+  and what that name is like). A file that Beekeeper keeps for this (`.bk-write-…`, `.bk-old-…`) is never listed, searched or read. The question says when the file can run as
   a program. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
-  A change is written over the file in place, so a failure in the middle of a write can leave it part old and part new.
+  A file that another program saves in the instant between the last look and the call is written over.
+- **The test command of the project runs your code (AG-07c).** A **Test command** (Settings > AI, under the project folder; empty, so off, until you type one) is the only thing that a task can have run:
+  `project_test` takes no arguments, so no word of a model reaches the command line, and it is the Queen's alone. Each run is a `code.run` step, high risk: asked at every level, in the one native window, with the
+  folder, the command as written and the files that the task changed; refused in read-only and suggest-only mode, and not run if the command, the folder or a switch changed while you were asked. It is run as
+  you would type it (`cmd /d /s /c`), held before it starts in a Windows job object that ends everything it started when it ends, is stopped (Stop, Esc in Beekeeper, the tray) or passes 5 minutes; if it
+  cannot be held, it is not run. Windows is told not to look for a program in the folder (`NoDefaultCurrentDirectoryInExePath`, so that a planted `npm.cmd` is not run), the variables whose names say that they
+  hold keys, tokens or passwords are not given to it, and the end of what it writes is data from the project (taint, hidden secrets, orders flagged), never an order. **It is not a sandbox**: the command and
+  the code it runs have your rights, files that it loads may have been changed by others, and a program that asks Windows to start it outside the job (a service, a scheduled task) is not ended.
 - **A plug-in is a list of addresses, approved in a window of Windows (AG-17).** With **Let tasks use plug-ins** on (Settings > AI, off until you switch it on) a task may call the tools of the plug-ins that you
   approved: no code of a plug-in runs. A `plugin.json` names at most four public https hosts and, for each tool, one address with places for checked, percent-encoded values; anything else, text that reads like
   instructions to a model or hidden characters make it unusable. It is approved in the one native window of the app, which shows all of it, and what is approved is its digest: a file that changes is not used until
@@ -969,8 +981,8 @@ architecture is built around "renderers cannot do anything the main process has 
   read"). The doctor suggests turning off only a program of a small table of consumer programs that the user opens by hand (`src/shared/hive/doctor/startup.ts`: Spotify, Steam, Epic Games
   Launcher, Skype, Zoom, uTorrent, Telegram, Viber), by the program that the entry starts and never by what the entry is called, so a name that an entry gives itself decides nothing; a program
   that is not in the table is counted and never suggested. It does not read the scheduled tasks, the services, the entries that a policy sets or the entries of other accounts, and says so at
-  the end of what it tells. Of the apps from the Microsoft Store it reads only the name of each package and the state of its startup tasks (`HKCU\...\AppModel\SystemAppData`), read only:
-  nothing is changed or offered for them. **It never makes this PC contact another computer to list a Startup folder:** the text of the folder is asked of Windows without verifying it (`Environment.GetFolderPath` with
+  the end of what it tells. Of the apps from the Microsoft Store it reads only the family name of each package and the state of its startup tasks (`HKCU\...\AppModel\SystemAppData`), read only:
+  nothing is changed or offered for them, and only the exact family name of a publisher's own package is taken for one of the programs of the table, since any key of the account can be named. **It never makes this PC contact another computer to list a Startup folder:** the text of the folder is asked of Windows without verifying it (`Environment.GetFolderPath` with
   `DoNotVerify`: by default it looks for the folder, which for one that is redirected to a share is a call to the server), and the folder is listed only when it is written in full with a drive letter, is on the drive that
   Windows is on (a drive of another letter may be a share, and asking a drive what it is can ask the server) and has no link in its path (a symbolic link may lead to a share). The parts of the path are asked about one by
   one from the drive down and never below a link; a folder that does not pass is not listed and is told as `declined` ("it is kept on another computer or drive, or reached through a link, so it was not looked at"),
@@ -1034,7 +1046,8 @@ architecture is built around "renderers cannot do anything the main process has 
   doctor is off, is the Queen's alone, and the model is told the folder as Windows shows it and not its full path (which holds the account name). Whether it may still be written is asked again right before the
   file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now, and whether what the text was
   made of still stands: nothing of it over its time, the doctor not switched off meanwhile, no memory in it forgotten since): a no, or a stop while it is written, leaves no file, and only a file that this save made
-  is ever removed; a file that Windows holds is removed again for about a second, and one that still cannot be is named to the user as left behind. A Documents folder on a network drive (a mapped letter too) or
+  is ever removed; a file that Windows holds is removed again for about a second, and one that still cannot be is named to the user as left behind (by a notice of the PC too, as a stop can drop the answer). A
+  Documents folder on a network drive (a mapped letter too) or
   in OneDrive is said in the question. **What this does not promise:** the check for a link and the write are two steps, so software running as the same user that swaps the folder between them is not caught.
 - **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only (the dashboard of Settings
   reads `doctor:live` too, only while the doctor is on). The figures that are
@@ -1046,7 +1059,8 @@ architecture is built around "renderers cannot do anything the main process has 
   be in it. The one name that can be is that of a program whose closing, approved by the user, was measured to help (the memory or processor figure fell by about what was expected): it is held to the same filter as a
   name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends (dated by when it was seen), under the store's
   epoch of the task's first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90 days are taken out of the file at the start, every few hours,
-  when the page is read and when a check uses it. A check that said something out of it is forgotten, and a report loses it, once it is forgotten or switched off. A later check says "an earlier check on another day
+  when the page is read and when a check uses it. A private session that begins while the doctor is working for a request keeps that request private for the doctor after the session has ended too: nothing of it is
+  remembered, said from memory or saved in a report. A check that said something out of it is forgotten, and a report loses it, once it is forgotten or switched off. A later check says "an earlier check on another day
   found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
   running as the same user can read or delete the file as it can the memory's.
 - **The notices of the doctor look only at figures, seldom speak, and keep only when they last did (DO-17).** With "Tell me when something needs attention" on (off by default) the main process reads, once a minute,
@@ -1057,8 +1071,10 @@ architecture is built around "renderers cannot do anything the main process has 
   notice just made.
 - **The history of how busy the PC is holds numbers only, and is read only for a task that may be told (DO-11).** With "Keep a history of how busy this PC is" on (off by default), the same look once a minute is added to
   a ten-minute bucket of means and counts (`doctor-trends`, the sealed store of the memory; no program, file or name; 7 days unless the settings file says otherwise). It is made and read only while the switch is on, no
-  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off removes the folder, also at the next start when it could not be removed. What is older than it is kept is taken
-  out of the file at the start, every hour and when a private session ends, also while no look is made; a file that cannot be opened is removed when the history begins again, never put aside (the same for the other
+  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off empties the history and removes the folder. While a removal is under way or has failed (a mark beside the
+  folder keeps that across a restart; a mark that cannot be taken away counts as a failure) nothing of the history is read or added to; the Doctor page says so and offers to try again, as does every hour and every
+  start. What is older than it is kept is taken out of the file at the start and every
+  hour, in a private session too (taking out is all that is done then), also while no look is made; a file that cannot be opened is removed when the history begins again, never put aside (the same for the other
   folders of the doctor). A check asks for the privacy of the
   task before the file is read, and the findings it makes are fixed words around those numbers.
 - **The check of the background looks and does nothing (DO-07).** `check_background` (the Queen's alone, the same `system.inspect` question as the other looks) reads the programs as `check_pc` does and, with
@@ -1383,7 +1399,7 @@ architecture is built around "renderers cannot do anything the main process has 
   whose name Windows would refuse. A folder that files go to is looked at as it is, before it is made and again before each file goes into it (a link, or a file of that name, takes nothing, and neither does a folder that is
   hidden or only in the cloud; a folder that is not
   where it should be at the moment of the move is left alone, and so is one that is in a place that Guardian protects, in which no folder is made either), and its name is a kind of file (from a table), a month (from a date), or the name of one of the rules that you wrote yourself (Settings > Tools > Rules for Downloads): one name,
-  checked when it is typed, when it is stored and again when the path is made (no separator, no `..`, no drive, no name of a device, no dot at the start, nothing that Windows would refuse), and never a word of a model or the name of a file. **Nothing is replaced, copied
+  checked when it is typed, when it is stored and again when the path is made (no separator, no `..`, no drive, no name of a device, no dot at the start, nothing that Windows would refuse; when it is typed and stored also nothing that the preview would not show, such as a hidden character or two spaces in a row, so that the folder that is shown is the one that is made), and never a word of a model or the name of a file. **Nothing is replaced, copied
   or deleted**: a file is moved with Windows' `MoveFileExW` with no flag (Node's `rename` replaces, and is not used), a name that is taken gets " (2)", and a move that would have to
   copy (another volume) is not made. A file is looked at again right before it is moved, and moved only if it is the same file (the volume and the index that the file system gives
   it, and not only its name), with the same size and date; whatever turned up after the plan was made is left alone. The plan is a value that is kept for ten minutes (five at most),
@@ -1471,7 +1487,7 @@ architecture is built around "renderers cannot do anything the main process has 
   place of this PC that Guardian does not protect, and a link that leads to a share is never followed), not hidden, not cloud-only and not a file of secrets by its name; it is opened,
   held against what was found, and read through what was opened, at most 400 KB of a text file (its first part) and 20 MB of a Word, PowerPoint or OpenDocument file. The packages are read by a reader of ZIP files of its own that
   follows nothing, runs nothing and stops a part that inflates past 8 MB (a ZIP bomb). The words and the file's name are masked (passwords, card numbers, keys and ID numbers that can be told), the words before they are cut to
-  what is sent, wrapped as untrusted data with no tool and no memory of yours, and asked of one model with no other taking over; turning the switch or the permission off ends the reading and the asking. **A model in the cloud** needs the second switch ("Let a cloud model read what you ask about") and "Keep questions on this PC" off, and a
+  what is sent, wrapped as untrusted data with no tool and no memory of yours, and asked of one model with no other taking over; turning the switch or the permission off ends the reading and the asking at once (as do the end of the private session that it was asked in and, for a model in the cloud, its switch, "Keep questions on this PC" or read-only mode), and nothing of an answer that was begun is shown, though the setting is turned back. **A model in the cloud** needs the second switch ("Let a cloud model read what you ask about") and "Keep questions on this PC" off, and a
   confirmation card that names the model, the document and the amount; everything is looked at again when it is pressed (the switches, read-only mode, the model, its address, the private session), and a document that looks like a
   list of passwords goes to a model on this PC or nowhere. The audit log gets the model and the number of characters before anything is sent (nothing is sent when it cannot be written) and no word at all in a private session. The
   summary is shown with links that cannot be opened (a document may tell a model to write one that carries its words out), is never what "copy that" or "repeat that" take, and is not kept. **What it does not cover:** the masking finds
@@ -1534,12 +1550,17 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Everyday tools (HiveTools): pasting what was copied into another app (TO-18).** It is off until you turn it on (Settings > Tools > Paste into other apps). It is a command of the bar only, for no model or task,
   and the words have to name the clipboard or an item of the history's list, and an app. The app is found by the name of its program (or a known name of it, "word" for winword.exe), never by the title of a window,
   and the frontmost of its windows is taken; a minimized or missing one is said so. Nothing is pasted into a terminal (by its program or by its window class, whatever runs in it), a remote desktop or a virtual
-  machine, File Explorer, the Start menu or a launcher, a password manager or another program that Guardian never touches, a window of Beekeeper, a window whose program or class cannot be told, or a program that
-  runs as administrator (Windows would drop the keys); an editor with a terminal inside takes one line at most. Guardian's rules for apps, read-only mode and its sign-in and payment warnings are asked as for a
+  machine, File Explorer, the Start menu or a launcher, a password manager or another program that Guardian never touches, a window of Beekeeper, a window whose program or class cannot be told, or, while Beekeeper
+  does not run as administrator, a program that does (or one that will not say): Windows would drop the keys, and a Beekeeper that you run as administrator can paste into such a window. An editor with a terminal
+  inside takes one line at most. Guardian's rules for apps, read-only mode and its sign-in and payment warnings are asked as for a
   step of a task (`pasteRules`), but not the clipboard permission of the tasks: you asked for this one. The copy is read through the same gate as rewriting it (TO-05). **Nothing happens before the yes** to a
   card that shows the window, how much and how it begins; at the yes the window (its process, program and title), the rules, the switch, read-only mode and the copy (the clipboard's change number, or the item)
   are looked at again, and the keys are sent only while that window is in front and the clipboard holds what was shown. Your clipboard is not written again (Ctrl+V pastes what is there); an item of the history is
-  put on the clipboard and left there. The audit log gets the program and the number of characters before anything is done (nothing is pasted when it cannot be written), never the text. **What it does not cover:**
+  put on the clipboard and left there. The audit log gets the program and the number of characters before anything is done (nothing is pasted when it cannot be written), never the text. **Taking a selection** ("copy
+  the selected text from Chrome into Notepad", or "the selected text into …" for the window that was in front when the bar was opened, noted only while the switch is on) is one more step before the question: the
+  source window is brought to the front and Ctrl+C is pressed there, only while it is still in front with the title that the rules were asked about, and the copy is taken only when it is that program's and the
+  same gate lets it be read. No Ctrl+C is pressed in a terminal or an editor with a terminal inside (it stops what runs), a remote desktop, a password manager or another program left alone. The copy stays on
+  your clipboard, and the log says which program it was copied from. **What it does not cover:**
   Beekeeper cannot see where the cursor is, so a paste can go to a browser's address bar (its suggestions get the text) or a chat box, and it cannot tell that a paste landed ("I pressed Ctrl+V"). Not yet seen on
   Windows.
 - **Everyday tools (HiveTools): arranging windows.** It is off until you turn it on (Settings > Tools > Arrange my windows), and the switch is read again by the one service that the bar ends in

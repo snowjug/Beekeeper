@@ -7,7 +7,7 @@ import { spring } from '@renderer/motion/tokens';
 import { useController } from './context';
 import { LiveWords } from './live/LiveWords';
 import { PALETTE_LIST_ID, PaletteList, paletteOptionId } from './palette/PaletteList';
-import { useAssistantStore } from './store';
+import { shownPalette, useAssistantStore } from './store';
 import { Transcript } from './Transcript';
 
 export interface InputBarProps {
@@ -23,7 +23,6 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   const controller = useController();
   const input = useAssistantStore((state) => state.input);
   const setInput = useAssistantStore((state) => state.setInput);
-  const palette = useAssistantStore((state) => state.palette);
   const paletteOn = useAssistantStore((state) => state.settings?.tools.palette === true);
   const orb = useAssistantStore((state) => state.orb);
   const pulse = useAssistantStore((state) => state.pulse);
@@ -46,11 +45,7 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   }, [showCount, focusAsked]);
 
   // The rows are listed while the person types, never while the bar listens, works or shows the History.
-  const listed =
-    paletteOn && !micOpen && live === null && !pending && view === 'home' && input !== ''
-      ? palette
-      : null;
-  const rows = listed !== null && listed.items.length > 0 ? listed : null;
+  const rows = useAssistantStore(shownPalette);
   const stale = rows !== null && rows.text !== input;
   const picked =
     rows === null || stale ? -1 : rows.items.findIndex((item) => item.id === rows.pick);

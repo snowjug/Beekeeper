@@ -22,12 +22,19 @@ const FILE = `${ROOT}\\price.ts`;
 const TEXT = 'export const price = 1;\n';
 const VOLUME = 752_017_921n;
 
-function stats(kind: 'file' | 'folder', ino: bigint, dev: bigint, size = 0): BigIntStats {
+function stats(
+  kind: 'file' | 'folder',
+  ino: bigint,
+  dev: bigint,
+  size = 0,
+  mode = 0o100666n,
+): BigIntStats {
   return {
     ino,
     dev,
     nlink: 1n,
     size: BigInt(size),
+    mode,
     isFile: () => kind === 'file',
     isDirectory: () => kind === 'folder',
     isSymbolicLink: () => false,
@@ -61,7 +68,7 @@ function windows(ino: { byName: bigint; byHandle: bigint }): NodeProjectFs {
           return Promise.resolve({ bytesRead: piece.length });
         },
         write: () => Promise.reject(new Error('nothing is written here')),
-        truncate: () => Promise.reject(new Error('nothing is written here')),
+        sync: () => Promise.reject(new Error('nothing is written here')),
         close: () => Promise.resolve(),
       }),
   };
@@ -92,31 +99,52 @@ describe('a file of the project on Windows', () => {
       reason: 'changed',
     });
   });
+
+  it.each([
+    [
+      'without the right to be written, which Node gives for the read-only attribute',
+      0o100444n,
+      true,
+    ],
+    ['with it', 0o100666n, false],
+  ])('is told apart when it comes %s', async (_what, mode, readonly) => {
+    const disk = createNodeProjectDisk(
+      { flags: () => Promise.resolve({ hidden: false, placeholder: false }) },
+      {
+        ...windows({ byName: 41n, byHandle: 41n }),
+        lstat: () => Promise.resolve(stats('file', 41n, 0n, 1, mode)),
+      },
+    );
+
+    await expect(disk.facts(FILE)).resolves.toMatchObject({ kind: 'file', readonly });
+  });
 });
 
-// AG-07b: the adapter over Node writes what it is given, whole, through the handle, and makes no file over one that is there.
+// AG-07b: the adapter over Node makes a file only where nothing is and writes what it is given, whole; what puts it in place is handed in from the system layer.
 describe('a file that is written', () => {
   let folder = '';
   afterEach(() => rmSync(folder, { recursive: true, force: true }));
 
-  it('is written whole and cut to what was written, made only where nothing is, and removed', async () => {
+  it('is made only where nothing is, written whole, and removed, and is put nowhere without the calls of Windows', async () => {
     folder = mkdtempSync(join(tmpdir(), 'bk-project-'));
     const path = join(folder, 'a.txt');
-    writeFileSync(path, 'a longer text than what comes\n');
+    writeFileSync(path, 'kept\n');
     const disk = createNodeProjectDisk({
       flags: () => Promise.resolve({ hidden: false, placeholder: false }),
     });
 
-    const file = await disk.open(path, true);
-    await file.replace(Buffer.from('short\n'));
-    await file.close();
-    expect(readFileSync(path, 'utf8')).toBe('short\n');
-
     await expect(disk.create(path)).rejects.toMatchObject({ code: 'EEXIST' });
     const made = await disk.create(join(folder, 'b.txt'));
-    await made.replace(Buffer.from('made\n'));
+    await made.write(Buffer.from('made\n'));
     await made.close();
     expect(readFileSync(join(folder, 'b.txt'), 'utf8')).toBe('made\n');
+
+    await expect(disk.replace(join(folder, 'b.txt'), path, () => true)).resolves.toBe('failed');
+    await expect(disk.createOnly(join(folder, 'b.txt'), `${path}x`, () => true)).resolves.toBe(
+      'failed',
+    );
+    expect(readFileSync(path, 'utf8')).toBe('kept\n');
+
     await disk.unlink(join(folder, 'b.txt'));
     expect(existsSync(join(folder, 'b.txt'))).toBe(false);
   });

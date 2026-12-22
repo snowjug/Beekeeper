@@ -15,7 +15,8 @@ export function createClipboardForeground(
       return {
         pid: window.pid,
         app: window.app,
-        title: window.title,
+        // An empty caption is also what one that cannot be read gives: it is not known, so a rule for a title holds.
+        ...(window.title === '' ? {} : { title: window.title }),
         ...(window.titleCut === true ? { titleCut: true } : {}),
       };
     } catch {

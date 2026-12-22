@@ -159,23 +159,43 @@ function part(bytes: Buffer, entries: readonly ZipEntry[], name: string): string
 
 const SLIDE = /^ppt\/slides\/slide(\d{1,6})\.xml$/;
 
-/** The parts of the slides in the order of the presentation, as its list of slides and their relationships say, or null when they do not say it. */
+/** The value of an attribute of a tag, written with either kind of quote. `name` is a pattern. */
+function attributeOf(tag: string, name: string): string | undefined {
+  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
+  const value = match?.[1] ?? match?.[2];
+  return value === undefined ? undefined : unescape(value);
+}
+
+/** The part that a relationship of the presentation means by its target: a URI, relative to ppt/presentation.xml or from the root of the package. Empty, which is no part, when it names none there. */
+function partNamed(target: string): string {
+  try {
+    const url = new URL(target, 'pack://package/ppt/presentation.xml');
+    if (url.protocol !== 'pack:' || url.host !== 'package') return '';
+    return decodeURIComponent(url.pathname.slice(1));
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The parts of the slides in the order of the presentation, as its list of slides and their relationships say, or null when it lists none. A listed slide that they do not lead to is given a
+ * name that no part has, so that the presentation is not read at all, rather than in part.
+ */
 function slideOrder(bytes: Buffer, entries: readonly ZipEntry[]): string[] | null {
   const presentation = part(bytes, entries, 'ppt/presentation.xml');
-  const relations = part(bytes, entries, 'ppt/_rels/presentation.xml.rels');
-  if (presentation === null || relations === null) return null;
+  if (presentation === null) return null;
+  const relations = part(bytes, entries, 'ppt/_rels/presentation.xml.rels') ?? '';
   const targets = new Map<string, string>();
-  for (const [tag] of relations.matchAll(/<Relationship\b[^<>]*>/g)) {
-    const id = /\sId="([^"]*)"/.exec(tag)?.[1];
-    const target = /\sTarget="([^"]*)"/.exec(tag)?.[1];
-    if (id !== undefined && target !== undefined) {
-      targets.set(id, target.startsWith('/') ? target.slice(1) : `ppt/${target}`);
-    }
+  for (const [tag] of relations.matchAll(/<(?:[\w.-]+:)?Relationship\b[^<>]*>/g)) {
+    const id = attributeOf(tag, 'Id');
+    const target = attributeOf(tag, 'Target');
+    if (id !== undefined && target !== undefined) targets.set(id, partNamed(target));
   }
-  const listed = [
-    ...presentation.matchAll(/<(?:[\w.-]+:)?sldId\b[^<>]*?\s[\w.-]+:id="([^"<>]*)"/g),
-  ].map((match) => targets.get(match[1] ?? ''));
-  const parts = listed.filter((name): name is string => name?.startsWith('ppt/slides/') === true);
+  // The list of the slides is in the namespace of the presentation itself; its sections name them again, by number alone, in another.
+  const own = /<((?:[\w.-]+:)?)presentation[\s/>]/.exec(presentation)?.[1] ?? '';
+  const parts = [...presentation.matchAll(/<((?:[\w.-]+:)?)sldId\b[^<>]*>/g)]
+    .filter((match) => match[1] === own)
+    .map(([tag]) => targets.get(attributeOf(tag, '[\\w.-]+:id') ?? '') ?? '');
   return parts.length === 0 ? null : parts;
 }
 

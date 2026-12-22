@@ -7,6 +7,7 @@ import { isTaskFinished } from '@shared/hive/task';
 import { useController, useSetter, useView } from '../context';
 import { pluralize } from '../lib/format';
 import { ConfirmButton } from '../ui/ConfirmButton';
+import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { NetworkList } from './privacy/NetworkList';
 
@@ -29,6 +30,34 @@ export function PrivacySection() {
   const [recordsKept, setRecordsKept] = useState<number | null>(null);
   // How many tasks that ended are still listed there, with their requests and steps, whether a record of them was made or not (with the history off none is): they go with the clear as well.
   const [tasksHeld, setTasksHeld] = useState<number | null>(null);
+
+  // Whether the last conversation could not be kept: asked when the page is shown, when a switch of it changes, after a clear and when the window is looked at again.
+  const [unkept, setUnkept] = useState(false);
+  const [asks, setAsks] = useState(0);
+  const keeping = privacy.saveHistory && privacy.keepConversation;
+
+  useEffect(() => {
+    if (!keeping) return undefined;
+    let alive = true;
+    controller.bridge
+      .invoke('context:status')
+      .then((status) => {
+        if (alive) setUnkept(status.unkept);
+      })
+      .catch((error: unknown) => controller.report('context:status', error));
+    return () => {
+      alive = false;
+    };
+  }, [controller, keeping, asks]);
+
+  // A switch that changes takes away what was said under the old one.
+  useEffect(() => () => setUnkept(false), [keeping]);
+
+  useEffect(() => {
+    const look = (): void => setAsks((count) => count + 1);
+    window.addEventListener('focus', look);
+    return () => window.removeEventListener('focus', look);
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -69,6 +98,7 @@ export function PrivacySection() {
     setHistoryCount(0);
     setRecordsKept(0);
     setTasksHeld(0);
+    setAsks((count) => count + 1);
     showToast({ title: `Cleared ${pluralize(cleared, 'item')}`, tone: 'success' });
   };
 
@@ -107,9 +137,17 @@ export function PrivacySection() {
         <ToggleRow
           label="Keep the last conversation after a restart"
           description="After a restart, your last few requests from the past 30 minutes (also ones Beekeeper answered itself) are sent with your next question or task to your AI model, also one in the cloud. Weather follow-ups, and “undo” of a sorting or renaming, work too. Kept sealed on this PC; needs the history to be saved."
-          checked={privacy.saveHistory && privacy.keepConversation}
+          checked={keeping}
           disabled={!privacy.saveHistory}
           onChange={(on) => setPrivacy('keepConversation', on)}
+          below={
+            unkept ? (
+              <InlineNotice tone="danger">
+                Beekeeper could not keep the last conversation on this PC, so it will not be there
+                after a restart. The disk may be full, or another program may be using its files.
+              </InlineNotice>
+            ) : undefined
+          }
         />
         <SettingRow
           label="Clear history"

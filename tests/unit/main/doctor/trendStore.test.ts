@@ -27,9 +27,30 @@ const bucket = (at: number): TrendBucket => ({
   size: 5000,
 });
 
-function world(files = new FakeFiles()) {
-  const state = { on: true, private: false, now: NOW };
+/** A marker of a removal that two stores can share, as two runs of the program share the one on the disk. */
+const fakeMarker = () => {
+  let set = false;
+  const fails = { set: false, clear: false };
+  return {
+    fails,
+    exists: () => set,
+    set: () => {
+      if (fails.set) return false;
+      set = true;
+      return true;
+    },
+    clear: () => {
+      if (fails.clear) return false;
+      set = false;
+      return true;
+    },
+  };
+};
+
+function world(files = new FakeFiles(), marker = fakeMarker()) {
+  const state = { on: true, private: false, now: NOW, removeFails: false };
   const removed: number[] = [];
+  const told: boolean[] = [];
   const store = createTrendStore({
     dir: 'unused',
     secret: SAFE,
@@ -39,15 +60,18 @@ function world(files = new FakeFiles()) {
     now: () => state.now,
     logger: createFakeLogger(),
     files: () => files,
+    marker,
+    changed: () => told.push(store.failed()),
     remove: () => {
       removed.push(files.stored.size);
+      if (state.removeFails) return Promise.reject(new Error('EPERM'));
       files.stored.clear();
       return Promise.resolve();
     },
   });
   const add = (at: number, also: () => boolean = () => true) =>
     store.add(bucket(at), store.ticket(), also);
-  return { state, files, removed, store, add };
+  return { state, files, marker, removed, told, store, add };
 }
 
 describe('the sealed history of this PC', () => {
@@ -88,16 +112,112 @@ describe('the sealed history of this PC', () => {
     expect(w.store.read()?.buckets.map((one) => one.at)).toEqual([NOW - HOUR]);
   });
 
+  it('reads nothing while it is being removed, so that what was forgotten is not taken up again', async () => {
+    const w = world();
+    await w.add(NOW - HOUR);
+    const read = w.store.read();
+    expect(read?.buckets).toHaveLength(1);
+    const forgetting = w.store.forget();
+    expect(w.store.read()).toBeNull();
+    expect(await forgetting).toBe(true);
+    expect(w.store.read()).toBeNull();
+    expect(w.files.stored.size).toBe(0);
+    expect(w.marker.exists()).toBe(false);
+  });
+
+  it('keeps a history that could not be removed out of sight, also after a restart, until it is removed', async () => {
+    const w = world();
+    await w.add(NOW - HOUR);
+    w.state.removeFails = true;
+    expect(await w.store.forget()).toBe(false);
+    expect(w.store.failed()).toBe(true);
+    expect(w.told).toEqual([true]);
+    // Switched off and on again, nothing of it is read or added to.
+    w.state.on = false;
+    w.store.modeChanged();
+    w.state.on = true;
+    w.store.modeChanged();
+    expect(w.store.read()).toBeNull();
+    const size = w.files.stored.get('memory.bin')?.length;
+    await w.add(NOW);
+    expect(w.files.stored.get('memory.bin')?.length).toBe(size);
+
+    // The program starts again: the mark keeps it out of sight, and the removal is tried again.
+    const again = world(w.files, w.marker);
+    expect(again.store.read()).toBeNull();
+    again.state.removeFails = true;
+    await again.store.expire();
+    expect(again.store.failed()).toBe(true);
+    again.state.removeFails = false;
+    await again.store.expire();
+    expect(again.store.failed()).toBe(false);
+    expect(again.told).toEqual([true, false]);
+    expect(w.files.stored.size).toBe(0);
+    expect(again.store.read()).toBeNull();
+    expect(w.marker.exists()).toBe(false);
+  });
+
+  // c-cor 173309 F1, c-wire 174850 F1: a mark that stays after the folder is gone keeps the store closed, or the next start would remove what was noted since.
+  it('notes nothing while the mark of a removal cannot be taken away', async () => {
+    const w = world();
+    await w.add(NOW - HOUR);
+    w.marker.fails.clear = true;
+    expect(await w.store.forget()).toBe(false);
+    expect(w.store.failed()).toBe(true);
+    await w.add(NOW);
+    expect(w.files.stored.size).toBe(0);
+
+    w.marker.fails.clear = false;
+    await w.store.expire();
+    expect(w.store.failed()).toBe(false);
+    await w.add(NOW);
+    const again = world(w.files, w.marker);
+    await again.store.expire();
+    expect(again.store.read()?.buckets.map((one) => one.at)).toEqual([NOW]);
+  });
+
+  // c-sec 173159 F1: with neither the mark nor the removal, what stays holds no figures.
+  it('leaves no figures to read when neither the mark nor the removal can be made', async () => {
+    const w = world();
+    await w.add(NOW - HOUR);
+    w.marker.fails.set = true;
+    w.state.removeFails = true;
+    expect(await w.store.forget()).toBe(false);
+    const again = world(w.files, w.marker);
+    expect(again.store.read()?.buckets).toEqual([]);
+  });
+
+  // What the file holds, read by a store whose clock is that of the last look, so that nothing is left out of what it reads.
+  const storedIn = (files: FakeFiles) =>
+    world(files)
+      .store.read()
+      ?.buckets.map((one) => one.at);
+
+  it('takes what is older than it is kept out of the file in a private session too', async () => {
+    const w = world();
+    await w.add(NOW - 2 * 24 * HOUR);
+    await w.add(NOW - HOUR);
+    w.state.private = true;
+    w.store.modeChanged();
+    w.state.now = NOW + 6 * 24 * HOUR;
+    await w.store.expire();
+    expect(storedIn(w.files)).toEqual([NOW - HOUR]);
+  });
+
+  it('takes out of the file what a look finds to be over its time', async () => {
+    const w = world();
+    await w.add(NOW - HOUR);
+    w.state.now = NOW + 8 * 24 * HOUR;
+    expect(w.store.read()?.buckets).toEqual([]);
+    await new Promise((resolve) => setImmediate(resolve));
+    expect(storedIn(w.files)).toEqual([]);
+  });
+
   it('takes what is older than it is kept out of the file when no look is made (Guardian at Never, a locked screen, a PC that slept)', async () => {
     const w = world();
     await w.add(NOW - 2 * 24 * HOUR);
     await w.add(NOW - HOUR);
-    // What is in the file, read by a store whose clock is that of the last look, so that nothing is left out of what it reads.
-    const stored = () =>
-      world(w.files)
-        .store.read()
-        ?.buckets.map((one) => one.at);
-
+    const stored = () => storedIn(w.files);
     w.state.now = NOW + 6 * 24 * HOUR;
     await w.store.expire();
     expect(stored()).toEqual([NOW - HOUR]);

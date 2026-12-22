@@ -32,12 +32,19 @@ export interface Totals {
   all: number;
 }
 
-/** What the processors have done since they started, all of them added: the difference of two is how busy they were between. */
-export function processorTotals(processors: readonly CpuTimes[]): Totals {
+/**
+ * What the processors have done since they started, all of them added: the difference of two is how busy they were between. On Windows the system time that Node gives (kernel time less idle time)
+ * holds the time of interrupts already, so it is not added again; elsewhere it is apart.
+ */
+export function processorTotals(
+  processors: readonly CpuTimes[],
+  platform: string = process.platform,
+): Totals {
   let busy = 0;
   let all = 0;
   for (const { times } of processors) {
-    const sum = times.user + times.nice + times.sys + times.idle + times.irq;
+    const apart = platform === 'win32' ? 0 : times.irq;
+    const sum = times.user + times.nice + times.sys + times.idle + apart;
     all += sum;
     busy += sum - times.idle;
   }

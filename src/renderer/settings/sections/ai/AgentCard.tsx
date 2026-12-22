@@ -6,11 +6,15 @@ import { hasToolModel, minuteOptions, stepOptions, wholeNumber } from '../../lib
 import { InlineNotice } from '../../ui/InlineNotice';
 import { PluginRows } from './PluginRows';
 import { ProjectFolderRows } from './ProjectFolderRows';
+import { useRestrictiveSetting } from './restrictive';
 
 /** Whether Beekeeper plans a request with several steps, and how much one task may take. */
 export function AgentCard() {
   const { ai } = useView();
   const setAi = useSetter('ai');
+  const readPages = useRestrictiveSetting('agentReadPages');
+  const review = useRestrictiveSetting('guardianReview');
+  const reviewRequired = useRestrictiveSetting('guardianReviewRequired');
 
   return (
     <SettingsGroup
@@ -51,13 +55,16 @@ export function AgentCard() {
           label="Let tasks read web pages"
           description="A task may read the words of a page of the web, at an address that its language model gives: the Scout Bee does it while the bees help, the Queen herself when they are off. Beekeeper asks you before each page, with the whole address in the question, and reads only https addresses of sites: never one of this PC or of a network, with no sign-in and no cookie, and a page that has moved is not followed. The address is sent to the site, and the words of the page go to the language model that plans the task. A task that was told what you asked Beekeeper to remember reads no page. Off, no task reads one."
           checked={ai.agentReadPages}
-          onChange={(on) => setAi('agentReadPages', on)}
+          onChange={readPages.change}
           below={
-            ai.agentReadPages && !ai.agentEnabled ? (
-              <InlineNotice tone="warning">
-                Pages are only read for a task that Beekeeper plans: switch on “Plan tasks” too.
-              </InlineNotice>
-            ) : undefined
+            <>
+              {readPages.notice}
+              {ai.agentReadPages && !ai.agentEnabled ? (
+                <InlineNotice tone="warning">
+                  Pages are only read for a task that Beekeeper plans: switch on “Plan tasks” too.
+                </InlineNotice>
+              ) : null}
+            </>
           }
         />
       ) : null}
@@ -86,6 +93,7 @@ export function AgentCard() {
         <SettingRow
           label="Guardian Bee"
           description="A second look at a step before Beekeeper asks you about it or does it: a quick language model that can only say no, when the step is not what you asked for, looks as if text that was read made it happen, or could do more harm than you meant. It takes a moment for each step that it looks at, and the words of the step and of your request go to the model that you chose, as they do when a task is planned."
+          below={review.notice}
         >
           <SelectField
             label="Guardian Bee"
@@ -96,7 +104,7 @@ export function AgentCard() {
             }))}
             onChange={(text) => {
               const mode = REVIEW_MODES.find((known) => known === text);
-              if (mode !== undefined) setAi('guardianReview', mode);
+              if (mode !== undefined) review.change(mode);
             }}
           />
         </SettingRow>
@@ -106,7 +114,8 @@ export function AgentCard() {
           label="Do nothing the Guardian Bee could not look at"
           description="When the Guardian Bee cannot be asked (no model, a failure, no answer in eight seconds), a step that it was to look at is not done, and the task says why. Off, such a step goes on as it would without the Guardian Bee, and the audit log says that it could not be asked."
           checked={ai.guardianReviewRequired}
-          onChange={(on) => setAi('guardianReviewRequired', on)}
+          onChange={reviewRequired.change}
+          below={reviewRequired.notice}
         />
       ) : null}
       <SettingRow

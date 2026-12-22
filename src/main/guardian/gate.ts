@@ -88,6 +88,10 @@ export interface ApprovalPrompt {
   detail?: string;
   /** What the step writes, line by line: the card shows it as it is. */
   preview?: readonly string[];
+  /** For a step that writes lines: the whole path of the file, which the question shows apart. */
+  file?: string;
+  /** The lines are a command and then the files that the task changed (`code.run`), not lines of a file. */
+  run?: true;
   confirmLabel: string;
   danger: boolean;
   /** Seconds the user may still cancel after clicking (power steps). */
@@ -403,7 +407,13 @@ function promptFor(action: ActionRequest, decision: Decision, agent?: string): A
     // The words of the step are cut to the room of a title, and the name of the bee is put in front of what is left: it never takes room from them.
     title: who(askedLine(action.summary, 140)),
     detail: askedLine(detail, DETAIL_CHARS),
-    ...(action.preview === undefined ? {} : { preview: action.preview }),
+    ...(action.preview === undefined
+      ? {}
+      : {
+          preview: action.preview,
+          ...(action.target?.path === undefined ? {} : { file: action.target.path }),
+          ...(action.kind === 'code.run' ? { run: true as const } : {}),
+        }),
     confirmLabel: 'Allow',
     danger: decision.risk === 'high' || decision.risk === 'critical',
     ...(COUNTDOWN_KINDS.has(action.kind) ? { countdownSeconds: POWER_COUNTDOWN_SECONDS } : {}),

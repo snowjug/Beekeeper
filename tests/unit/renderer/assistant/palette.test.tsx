@@ -10,6 +10,11 @@ import type { PaletteItem } from '@shared/hive/tools/palette';
 import { ControllerContext } from '@renderer/assistant/context';
 import { AssistantController } from '@renderer/assistant/controller';
 import { InputBar } from '@renderer/assistant/InputBar';
+import {
+  PALETTE_AGAIN_MS,
+  PALETTE_SLOW_MS,
+  PaletteDriver,
+} from '@renderer/assistant/palette/driver';
 import { useAssistantStore } from '@renderer/assistant/store';
 import { useToastStore } from '@renderer/components/Toast';
 import { baseHandlers, createBridge, VIEW, voice, type Handler } from './support';
@@ -204,6 +209,46 @@ describe('the palette', () => {
     expect(fake.inputsOf('assistant:submit')).toEqual([{ text: 'open paint', source: 'chip' }]);
   });
 
+  it('never runs a row that is not shown: Enter sends what is in the field', async () => {
+    const { fake, field, user } = await bar();
+    await user.type(field, 'priv');
+    await allRows();
+    await user.keyboard('{ArrowDown}');
+    act(() => useAssistantStore.getState().setView('history'));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    await user.type(field, '{Enter}');
+    expect(fake.inputsOf('window:openSettings')).toEqual([]);
+    expect(fake.inputsOf('assistant:submit')).toEqual([expect.objectContaining({ text: 'priv' })]);
+  });
+
+  it('takes its rows away when the program says that what they name may no longer be listed', async () => {
+    const { fake, field, user } = await bar();
+    await user.type(field, 'bud');
+    await allRows();
+    act(() => fake.emit('palette:forget', null));
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.queryByText('budget.xlsx')).toBeNull();
+  });
+
+  it('keeps the end of a long name, and shows the whole name of the row that is picked', async () => {
+    const start = 'Q3 board report on the merger of the northern and southern offices, final';
+    const titles = [`${start} APPROVED.docx`, `${start} DRAFT.docx`];
+    const items = titles.map((title, index): PaletteItem => {
+      const ref = `r${index}`;
+      return { id: `file:${ref}`, kind: 'file', title, folder: 'Documents', ref, action: 'open' };
+    });
+    const { field, user } = await bar({ 'palette:query': () => ({ items }) });
+    await user.type(field, 'board');
+    const rows = await screen.findAllByRole('option', {}, WAIT);
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(
+      titles.map((title) => `${title}, Open · Documents`),
+    );
+    // The end is a piece of its own, which the row never cuts.
+    expect(screen.getByText(/final DRAFT\.docx$/)).not.toHaveClass('truncate');
+    await user.keyboard('{ArrowDown}');
+    expect(screen.getByText(titles[0] as string)).toBeInTheDocument();
+  });
+
   it('ignores a key that is held down, and takes the list away with the bar', async () => {
     const { fake, controller, field, user } = await bar();
     await user.type(field, 'priv');
@@ -217,5 +262,34 @@ describe('the palette', () => {
     expect(fake.inputsOf('window:openSettings')).toEqual([]);
     await act(async () => void (await controller.close('escape').catch(() => undefined)));
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+});
+
+describe('apps that are listed after the slow rows', () => {
+  it('are asked for once more, and take the place of the first ones', async () => {
+    vi.useFakeTimers();
+    try {
+      const [app, file] = ROWS.slow as [PaletteItem, PaletteItem];
+      const fake = createBridge(
+        baseHandlers({
+          'palette:query': (input) => {
+            const { part } = input as { part: 'quick' | 'slow' | 'apps' };
+            if (part === 'slow') return { items: [file], again: true };
+            return { items: part === 'apps' ? [app] : [] };
+          },
+        }),
+      );
+      const state = useAssistantStore.getState();
+      state.setSettings({ ...VIEW, tools: { palette: true } });
+      state.setInput('pai');
+      new PaletteDriver(fake.bridge, useAssistantStore).typed('pai');
+      await vi.advanceTimersByTimeAsync(PALETTE_SLOW_MS);
+      expect(useAssistantStore.getState().palette?.items).toEqual([file]);
+      await vi.advanceTimersByTimeAsync(PALETTE_AGAIN_MS);
+      expect(fake.inputsOf('palette:query').at(-1)).toEqual({ text: 'pai', part: 'apps' });
+      expect(useAssistantStore.getState().palette?.items).toEqual([app, file]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

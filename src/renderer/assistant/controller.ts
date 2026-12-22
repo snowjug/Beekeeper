@@ -260,6 +260,7 @@ export class AssistantController {
       bridge.on('guardian:state', (state) =>
         this.store.getState().setPrivateSession(state.privateSession),
       ),
+      bridge.on('palette:forget', () => this.palette.clear()),
       bridge.on('focus:changed', (view) => {
         this.focusTold += 1;
         this.store.getState().setFocus(view);

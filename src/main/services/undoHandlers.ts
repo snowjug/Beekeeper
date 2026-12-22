@@ -6,6 +6,7 @@
  * Every call that changes something is held to read-only mode as it is made, as it is for the commands (`guardForReadOnly`): the register looks at the mode before it
  * begins, but an undo takes a while (the volume is read and then set by a helper of Windows), and the mode can come on in that time.
  */
+import { RollbackDataSchemas } from '@shared/guardian/rollback';
 import { guardForReadOnly } from '../assistant/readOnlyServices';
 import type { UndoHandlers } from '../guardian/rollback';
 import type { CommandServices } from '../commands/types';
@@ -27,20 +28,19 @@ export function createUndoHandlers(
 
   return {
     volume: {
-      verify: async ({ before, after }, _signal, attempt) => {
+      verify: async ({ after }, _signal, own) => {
         const now = await services().system.getVolume();
         // Another device is the default now: its volume is not what the step changed.
         if (after.device !== undefined && now.device !== after.device) return 'changed';
-        const level = Math.round(now.percent);
         const is = (state: { percent: number; muted: boolean }): boolean =>
-          level === state.percent && now.muted === state.muted;
-        if (is(after)) return 'as-left';
-        if (attempt?.interrupted !== true) return 'changed';
-        // A try that was cut off: the helper mutes first when it was muted and unmutes last when it was not, so this, or the whole of it, is all that it can leave.
-        const halfWay = before.muted
-          ? { percent: after.percent, muted: true }
-          : { percent: before.percent, muted: after.muted };
-        return is(before) || is(halfWay) ? 'as-left' : 'changed';
+          Math.round(now.percent) === state.percent && now.muted === state.muted;
+        // As the step left it, or as a try that failed was found to leave it (c-cor 162212 F6).
+        const half = RollbackDataSchemas.volume.shape.before.safeParse(own);
+        return is(after) || (half.success && is(half.data)) ? 'as-left' : 'changed';
+      },
+      left: async () => {
+        const now = await services().system.getVolume();
+        return { percent: Math.round(now.percent), muted: now.muted };
       },
       undo: async ({ before }, signal) => {
         await held().system.restoreVolume(before, signal);

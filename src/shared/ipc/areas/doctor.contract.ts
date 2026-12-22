@@ -9,6 +9,8 @@ export const doctorInvokeSchemas = {
   'doctor:check': { input: z.void(), output: out<HealthCheck>() },
   'doctor:memory': { input: z.void(), output: out<DoctorMemoryView>() },
   'doctor:forgetMemory': { input: z.void(), output: out<{ ok: boolean }>() },
+  'doctor:history': { input: z.void(), output: out<{ left: boolean }>() },
+  'doctor:removeHistory': { input: z.void(), output: out<{ ok: boolean }>() },
 };
 
 export const doctorEventSchemas = {

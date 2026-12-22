@@ -8,12 +8,16 @@ import {
 
 const out = <T>() => z.custom<T>();
 
+export const paletteEventSchemas = {
+  'palette:forget': out<null>(),
+};
+
 export const paletteInvokeSchemas = {
   'palette:query': {
     input: z
       .object({
         text: z.string().min(1).max(PALETTE_MAX_CHARS),
-        part: z.enum(['quick', 'slow']),
+        part: z.enum(['quick', 'slow', 'apps']),
       })
       .strict(),
     output: out<PaletteAnswer>(),

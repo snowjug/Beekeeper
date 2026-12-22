@@ -74,6 +74,19 @@ const FOCUS_KINDS: Readonly<Record<string, CommandKind>> = {
   status: 'none',
 };
 
+/**
+ * Meetings and the routine of a day (TO-17): noting writes a note, a meeting with a length sets a timer and the button of its summary a reminder; looking changes nothing, and ending a meeting is
+ * the way out, open in every mode.
+ */
+const ROUTINE_KINDS: Readonly<Record<string, CommandKind>> = {
+  note: 'note.write',
+  action: 'note.write',
+  show: 'info.query',
+  wrap: 'info.query',
+  remind: 'timer.set',
+  end: 'none',
+};
+
 /** One entry for every command there is; a test fails for a command that has none. */
 const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'open-app': fixed('app.open'),
@@ -144,6 +157,13 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   // An action that is not one of the known ways is treated as the worst of them.
   'clipboard-history': (slots) =>
     CLIPBOARD_HISTORY_KINDS[String(slots['action'])] ?? 'clipboard.write',
+  // An action that is not one of the known ways is treated as the worst of them.
+  routines: (slots) =>
+    slots['action'] === 'start'
+      ? typeof slots['durationMs'] === 'number'
+        ? 'timer.set'
+        : 'none'
+      : (ROUTINE_KINDS[String(slots['action'])] ?? 'note.write'),
   dictate: fixed('input.type'),
   'circle-to-search': fixed('screen.capture'),
   // The user must always be able to stop everything, ask for help and turn the switch off again.

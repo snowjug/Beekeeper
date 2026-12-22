@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { isGuideOnly } from '@shared/guardian/policy';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
@@ -8,6 +9,7 @@ import { InlineNotice } from '../ui/InlineNotice';
 import { LinkButton } from '../ui/LinkButton';
 import { SectionPage } from '../ui/SectionPage';
 import { HealthGroup } from './doctor/HealthGroup';
+import { HistoryNotice } from './doctor/HistoryNotice';
 import { RememberedGroup } from './doctor/RememberedGroup';
 
 const WHAT_IT_DOES: readonly FeatureItem[] = [
@@ -49,6 +51,8 @@ export function DoctorSection() {
   const { doctor, ai, guardian } = useView();
   const setDoctor = useSetter('doctor');
   const updateDoctor = useSectionUpdater('doctor');
+  // Counts the forgettings on this page: what a check showed before one goes with what was forgotten.
+  const [forgotten, setForgotten] = useState(0);
 
   return (
     <SectionPage section="doctor">
@@ -142,11 +146,15 @@ export function DoctorSection() {
             onChange={(on) => setDoctor('history', on)}
           />
         ) : null}
+        <HistoryNotice />
       </SettingsGroup>
 
-      {doctor.enabled ? <HealthGroup /> : null}
+      {doctor.enabled ? <HealthGroup forgotten={forgotten} /> : null}
 
-      <RememberedGroup on={doctor.enabled && doctor.remember} />
+      <RememberedGroup
+        on={doctor.enabled && doctor.remember}
+        onForget={() => setForgotten((count) => count + 1)}
+      />
 
       <SettingsGroup title="What it does and does not do">
         <FeatureList items={WHAT_IT_DOES} />

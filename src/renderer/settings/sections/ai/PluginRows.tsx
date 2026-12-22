@@ -2,8 +2,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { Button } from '@renderer/components/Button';
 import { SettingRow, ToggleRow } from '@renderer/components/forms';
 import type { PluginList, PluginRow } from '@shared/hive/plugins/view';
-import { useController, useSetter, useView } from '../../context';
+import { useController, useView } from '../../context';
 import { InlineNotice } from '../../ui/InlineNotice';
+import { useRestrictiveSetting } from './restrictive';
 
 const STANDING = {
   approved: 'Approved.',
@@ -23,11 +24,11 @@ function about(plugin: PluginRow): string {
  */
 export function PluginRows() {
   const { ai } = useView();
-  const setAi = useSetter('ai');
+  const plugins = useRestrictiveSetting('agentPlugins');
   const controller = useController();
   const [list, setList] = useState<PluginList | null>(null);
   const [busy, setBusy] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refused, setRefused] = useState<{ id: string; message: string } | null>(null);
   const on = ai.agentPlugins;
 
   const load = useCallback(async (): Promise<void> => {
@@ -55,7 +56,7 @@ export function PluginRows() {
       const answer = await controller.run('Could not approve the plug-in', (bridge) =>
         bridge.invoke('plugins:approve', { id }),
       );
-      if (answer?.state === 'refused') setRefused(answer.message);
+      if (answer?.state === 'refused') setRefused({ id, message: answer.message });
     });
   const revoke = (id: string): Promise<void> =>
     act(async () => {
@@ -64,21 +65,32 @@ export function PluginRows() {
       );
     });
 
+  // A refusal is said beside the plug-in that was refused, where the button was pressed; above the list only when that row is not there any more (c-ui 145934 F1).
+  const refusal = (
+    <InlineNotice tone="warning" live>
+      {refused?.message}
+    </InlineNotice>
+  );
+  const rowGone =
+    refused !== null && list?.plugins.every((plugin) => plugin.id !== refused.id) !== false;
+
   return (
     <>
       <ToggleRow
         label="Let tasks use plug-ins"
         description="A plug-in adds tools that ask a website for an answer, such as the weather or an exchange rate. It is a list of addresses in a file, and no program of it runs. You approve each one here first, in a window of Windows that shows all of it, and you are asked about each request, with the whole address, before it is sent. What a site answers is read as data. Off, no task uses one."
         checked={on}
-        onChange={(value) => setAi('agentPlugins', value)}
+        onChange={plugins.change}
         below={
-          on && !ai.agentEnabled ? (
-            <InlineNotice tone="warning">
-              Plug-ins are only used by a task that Beekeeper plans: switch on “Plan tasks” too.
-            </InlineNotice>
-          ) : refused === null ? undefined : (
-            <InlineNotice tone="warning">{refused}</InlineNotice>
-          )
+          <>
+            {plugins.notice}
+            {on && !ai.agentEnabled ? (
+              <InlineNotice tone="warning">
+                Plug-ins are only used by a task that Beekeeper plans: switch on “Plan tasks” too.
+              </InlineNotice>
+            ) : null}
+            {rowGone ? refusal : null}
+          </>
         }
       />
       {on && list !== null ? (
@@ -116,6 +128,7 @@ export function PluginRows() {
               key={plugin.id}
               label={plugin.status === 'invalid' ? plugin.id : `${plugin.name} (${plugin.id})`}
               description={about(plugin)}
+              below={refused?.id === plugin.id ? refusal : undefined}
             >
               {plugin.status === 'approved' ? (
                 <Button

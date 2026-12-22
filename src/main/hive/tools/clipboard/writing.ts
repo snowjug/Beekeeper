@@ -286,12 +286,17 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
         if (signal.aborted) return refused('stopped');
         return refused('model-failed', describeFailure(error));
       }
-      note('end', true);
-      if (signal.aborted) return refused('stopped');
-      if (privateSessionOver(prepared)) return refused('session-ended');
-      if (!deps.enabled()) return refused('off');
+      // The log says that the model answered only for an answer that is shown.
+      const dropped = (reason: WritingRefusal): Refused => {
+        note('end', false);
+        return refused(reason);
+      };
+      if (signal.aborted) return dropped('stopped');
+      if (privateSessionOver(prepared)) return dropped('session-ended');
+      if (!deps.enabled()) return dropped('off');
       const written = answer.slice(0, most).trim();
-      if (written === '') return refused('no-answer');
+      if (written === '') return dropped('no-answer');
+      note('end', true);
       return {
         ok: true,
         text: written,
