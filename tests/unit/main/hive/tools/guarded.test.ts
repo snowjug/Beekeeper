@@ -172,8 +172,8 @@ describe('the services of a step that can be stopped', () => {
         'getSystemInfo',
       ],
       ui: ['stopSpeaking', 'cancelPending', 'getLastAnswerText'],
-      notes: ['list'],
-      timers: ['list', 'onFire'],
+      notes: ['list', 'assertReadable'],
+      timers: ['list', 'assertReadable', 'onFire'],
     };
     const services = createFakeServices(allCommands);
     for (const service of Object.keys(GUARDED_CALLS) as Guarded[]) {

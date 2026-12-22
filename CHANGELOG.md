@@ -427,6 +427,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
 
 ### Fixed
 
+- **A file that another program holds does not make a delete or a cancel say that there is nothing.** "Clear all my notes", "delete my last note" and "cancel my alarm" (timer, reminder) took the empty list that stands for a file that cannot be read for the truth: they answered
+  that there was nothing to delete or to cancel while everything was on the disk, and the alarms that you had asked to cancel rang after the program let go. They now say that the file is in use and that nothing was deleted or cancelled (and how many were, when the file was
+  taken in the middle of several).
 - **Starting the workflows again cannot remove a file that was put in the place of the damaged one.** The damaged file was copied, compared with the copy and then removed by its name, so that a file that was restored or saved between
   the two was deleted with no copy of it. The file is now moved, in one step, under a name that no file has, and nothing is removed by the name that it had: a file that comes in its place is left there, and one that had taken the
   place before the move is given its name back and nothing is put aside. The page then shows what is there.
