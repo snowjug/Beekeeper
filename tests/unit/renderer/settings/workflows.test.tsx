@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Param } from '@shared/hive/workflow';
@@ -29,6 +29,7 @@ import type {
 import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import type { WorkflowExportAnswer, WorkflowImportAnswer } from '@shared/hive/workflowTransfer';
 import { WorkflowsSection } from '@renderer/settings/sections/WorkflowsSection';
+import { Revealed } from '@renderer/settings/sections/workflows/Revealed';
 import { KEEP_WORDS } from '@renderer/assistant/cards/tasks';
 import {
   ADAPT_REFUSAL_WORDS,
@@ -2492,6 +2493,21 @@ describe('Workflows page: a new workflow from words (LE-05)', () => {
       await waitFor(() => expect(field()).toHaveFocus());
       expect(focus.mock.lastCall).toEqual([{ preventScroll: true }]);
       h.stop();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
+  it('brings new words into view, and not the same ones again', () => {
+    const shown: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element): void {
+      shown.push(this.textContent ?? '');
+    };
+    try {
+      const { rerender } = render(<Revealed said={{ tone: 'warning', text: 'No model' }} />);
+      rerender(<Revealed said={{ tone: 'warning', text: 'No model' }} />);
+      rerender(<Revealed said={{ tone: 'success', text: 'Kept' }} />);
+      expect(shown).toEqual(['No model', 'Kept']);
     } finally {
       delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
     }
