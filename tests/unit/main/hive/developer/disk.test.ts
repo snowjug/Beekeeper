@@ -139,7 +139,9 @@ describe('a file that is written', () => {
     await made.close();
     expect(readFileSync(join(folder, 'b.txt'), 'utf8')).toBe('made\n');
 
-    await expect(disk.replace(join(folder, 'b.txt'), path, () => true)).resolves.toBe('failed');
+    await expect(disk.replace(join(folder, 'b.txt'), path, `${path}.bk`, () => true)).resolves.toBe(
+      'failed',
+    );
     await expect(disk.createOnly(join(folder, 'b.txt'), `${path}x`, () => true)).resolves.toBe(
       'failed',
     );

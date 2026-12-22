@@ -842,10 +842,11 @@ architecture is built around "renderers cannot do anything the main process has 
   read-only attribute, is changed, only when those lines are there exactly once and the file did not change meanwhile. The new content goes to a file of its own beside it, checked to be inside the folder, and
   is put in place with one call of Windows: over the file with `ReplaceFileW` (which keeps its permissions, attributes and other streams), a new file only where nothing is; the task's stop, read-only mode and
   the switches are looked at again right before that call, and a change that cannot be made leaves the file as it was (should Windows leave it under another name and it cannot be moved back, the answer says so
-  and what that name is like). A file that Beekeeper keeps for this (`.bk-write-…`, `.bk-old-…`) is never listed, searched or read. The question says when the file can run as
+  and what that name is like). After the call, the file that was there is compared with the one the user was shown, and the new one with the text they were shown: where another program saved the file, or
+  changed the new text, in the instant before the call, the change is undone and what that program wrote is kept beside it (never removed). A file that Beekeeper keeps for this (`.bk-write-…`,
+  `.bk-old-…`) is never listed, searched or read. The question says when the file can run as
   a program. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
-  A file that another program saves in the instant between the last look and the call is written over.
 - **The test command of the project runs your code (AG-07c).** A **Test command** (Settings > AI, under the project folder; empty, so off, until you type one) is the only thing that a task can have run:
   `project_test` takes no arguments, so no word of a model reaches the command line, and it is the Queen's alone. Each run is a `code.run` step, high risk: asked at every level, in the one native window, with the
   folder, the command as written and the files that the task changed; refused in read-only and suggest-only mode, and not run if the command, the folder or a switch changed while you were asked. It is run as

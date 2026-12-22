@@ -13,6 +13,7 @@ import {
   wholeNumber,
 } from '@renderer/settings/lib/agent';
 import {
+  asPatch,
   clearToasts,
   makeView,
   renderWithController,
@@ -706,4 +707,62 @@ describe('the helpers of the card', () => {
       '30',
     ]);
   });
+});
+
+// c-adv 181305 F2, c-cor 183957 F1: the main process keeps what restricts in memory though the disk refused it, so the row that held the only word that it comes back on went with the new value.
+describe('a restriction of the tasks that could not be saved', () => {
+  const FOLDER = 'C:\\Users\\Ana\\code\\shop';
+  const FAILED = 'Beekeeper could not save that setting to your disk.';
+  type User = ReturnType<typeof userEvent.setup>;
+
+  it.each<[string, Partial<View['ai']>, (user: User) => Promise<void>]>([
+    [
+      'reading web pages',
+      { agentReadPages: true },
+      (user) => user.click(screen.getByRole('switch', { name: 'Let tasks read web pages' })),
+    ],
+    [
+      'reading the project folder',
+      { agentDeveloper: true },
+      (user) => user.click(screen.getByRole('switch', { name: 'Let tasks read a project folder' })),
+    ],
+    [
+      'the project folder',
+      { developerFolder: FOLDER },
+      (user) => user.click(screen.getByRole('button', { name: 'Remove folder' })),
+    ],
+    [
+      'the Guardian Bee',
+      { guardianReview: 'every' },
+      (user) => user.selectOptions(screen.getByRole('combobox', { name: 'Guardian Bee' }), 'off'),
+    ],
+    [
+      'the plug-ins',
+      { agentPlugins: true },
+      (user) => user.click(screen.getByRole('switch', { name: 'Let tasks use plug-ins' })),
+    ],
+  ])(
+    'says so where it was made, though nothing else keeps it there: %s',
+    async (_what, ai, off) => {
+      const user = userEvent.setup();
+      let view = makeView(withAi(ai));
+      const h = await startController({
+        view,
+        handlers: {
+          'settings:get': () => view,
+          'settings:update': (patch) => {
+            view = applyPatch(view, asPatch(patch));
+            throw new Error(`Error invoking remote method 'settings:update': Error: ${FAILED}`);
+          },
+          'plugins:list': () => ({ folder: 'C:\\Users\\Ana\\plugins', plugins: [] }),
+        },
+      });
+      renderWithController(<AiSection />, h.controller);
+
+      await off(user);
+
+      expect(await screen.findByText(FAILED)).toBeInTheDocument();
+      h.stop();
+    },
+  );
 });

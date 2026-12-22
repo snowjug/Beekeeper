@@ -88,6 +88,21 @@ describe('putting back the volume', () => {
     ).toEqual({ percent: 65, muted: true });
   });
 
+  // c-adv 181305 F4, c-cor 183957 F3: whatever was read after a failed try was taken for its own: a volume that the user set since, or that of another device, could then be written over.
+  it.each([
+    ['a volume that the try cannot leave', { percent: 7, muted: false, device: 'speakers' }],
+    ['that of another device', { percent: 65, muted: false, device: 'headphones' }],
+  ])('takes nothing of %s for the try’s own', async (_what, now) => {
+    const { world, handlers } = setup();
+    world.state.volume = now;
+    expect(
+      await handlers.volume?.left?.({
+        before: { percent: 65, muted: false, device: 'speakers' },
+        after: { percent: 40, muted: false, device: 'speakers' },
+      }),
+    ).toBeUndefined();
+  });
+
   // c-win 161107 F4: the default device can change, and each has a volume of its own.
   it('leaves another playback device alone, even when its volume is what the step left', async () => {
     const { world, handlers } = setup();

@@ -4,7 +4,8 @@ import { createLazyPlaceFile, replaceOver, type Win32Replace } from '@main/syste
 
 const FROM = 'C:\\app\\src\\.bk-write-1.tmp';
 const TO = 'C:\\app\\src\\main.ts';
-const BACKUP = '\\\\?\\C:\\app\\src\\.bk-old-n1.tmp';
+const KEPT = 'C:\\app\\src\\.bk-old-n1.tmp';
+const BACKUP = `\\\\?\\${KEPT}`;
 
 function native(
   replaced: number,
@@ -14,21 +15,14 @@ function native(
     replaceFileW: vi.fn<Win32Replace['replaceFileW']>(() => replaced),
     moveFileExW: vi.fn<Win32Replace['moveFileExW']>(() => 1),
   };
-  const removed: string[] = [];
-  const replace = replaceOver(
-    made,
-    (path) => {
-      removed.push(path);
-      return Promise.resolve();
-    },
-    () => 'n1',
-    exists,
-  );
-  return { ...made, removed, replace };
+  const over = replaceOver(made, exists);
+  const replace = (from: string, to: string, proceed: () => boolean) =>
+    over(from, to, KEPT, proceed);
+  return { ...made, replace };
 }
 
 describe('a file that is put in the place of another', () => {
-  it('is put there with one call of Windows that names a place for the file that was there, which is then removed', async () => {
+  it('is put there with one call of Windows that leaves the file that was there under the name it is given', async () => {
     const w = native(1);
 
     await expect(w.replace(FROM, TO, () => true)).resolves.toBe('moved');
@@ -36,7 +30,6 @@ describe('a file that is put in the place of another', () => {
     expect(w.replaceFileW.mock.calls).toEqual([
       [`\\\\?\\${TO}`, `\\\\?\\${FROM}`, BACKUP, 0, null, null],
     ]);
-    expect(w.removed).toEqual([BACKUP]);
     expect(w.moveFileExW).not.toHaveBeenCalled();
   });
 
@@ -46,7 +39,6 @@ describe('a file that is put in the place of another', () => {
     await expect(w.replace(FROM, TO, () => true)).resolves.toBe('failed');
 
     expect(w.moveFileExW.mock.calls).toEqual([[BACKUP, `\\\\?\\${TO}`, 0]]);
-    expect(w.removed).toEqual([]);
   });
 
   // c-cor 172946 F2: the move back was not looked at: the only copy could be left under the other name while the change was said to have failed cleanly.
@@ -101,7 +93,7 @@ describe('a file that is put in the place of another', () => {
     const place = createLazyPlaceFile({ platform: 'linux', noReplace: { move } });
     const proceed = () => true;
 
-    await expect(place.replace(FROM, TO, proceed)).resolves.toBe('failed');
+    await expect(place.replace(FROM, TO, KEPT, proceed)).resolves.toBe('failed');
     const said = [];
     for (let index = 0; index < results.length; index += 1) {
       said.push(await place.createOnly(FROM, TO, proceed));

@@ -487,8 +487,11 @@ run unless you type a **Test command** for it (empty by default): a task may the
 (at most about 10,000 characters) goes to the models like the lines of a file. A file is changed only with **Let tasks change files of that folder** on as well (off), each change confirmed in a window of Windows that shows every line. Files whose names say that they hold passwords or keys (`.env`, private keys, credential files and the like), folders of installed or built files and of version control, links, files that
 Windows hides or keeps only in the cloud, files over 512 KB and files that are not text are not read. What is read (the names, and the lines that the task asked for, at most about 11,000 characters for
 each step) goes to the language models that plan the task, their fallbacks too: with a model in the cloud this leaves this PC, and "Keep questions on this PC" keeps it here. With **Hide passwords and card
-numbers from tasks** on, those that have a shape Beekeeper knows are replaced by a label in what is read. Nothing of the files is kept on the disk; the audit log says that a file of the project was read
-or searched, not which, nor what was searched for, and the card of the task shows the names of the files that it read.
+numbers from tasks** on, those that have a shape Beekeeper knows are replaced by a label in what is read. Reading keeps nothing of the files on the disk; the audit log says that a file of the project was read
+or searched, not which, nor what was searched for, and the card of the task shows the names of the files that it read. A change (the second switch) puts the new text in a file of its own beside the file
+(`.bk-write-….tmp`) and keeps the text of before beside it (`.bk-old-….tmp`) until it has checked that the right file was replaced; then both are gone. One of them can stay in your project folder, with
+its text in plain form: when Windows does not let it be removed (the answer names it), when another program wrote to the file in the middle of a change (what it wrote is kept), or when Beekeeper is closed
+or the PC stops in the middle. No task lists, searches or reads them. Delete them once you have looked at them.
 
 With **Hide passwords and card numbers from tasks** on (Settings > Guardian > What agents read; off until you switch it on),
 what a task reads (the words of a window, a note, a file name, what another bee found), what the planner writes to a bee, and the memories that the planner is given, have their passwords, card numbers,

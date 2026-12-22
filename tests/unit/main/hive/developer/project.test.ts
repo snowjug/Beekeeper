@@ -1096,6 +1096,82 @@ describe('what is changed in the folder', () => {
     expect(found.ok ? found.matches.map((match) => match.path) : []).toEqual(['src\\main.ts']);
   });
 
+  // c-adv 181305 F1: the swap was not held to what the user was shown: a save, or a change of the new file, in the instant before the call was written over, and the file of before was removed.
+  it('keeps a save that another program made in the last instant before the file is put in its place', async () => {
+    const disk = project();
+    let words = 0;
+    const result = await reader(disk).edit(
+      ROOT,
+      ['src', 'main.ts'],
+      ['hello();'],
+      ['bye();'],
+      signal,
+      {
+        allowed: () => true,
+        // The third is asked right before the call of Windows.
+        lastWord: () => {
+          if ((words += 1) === 3) disk.file(MAIN, 'the editor saved this\n');
+          return Promise.resolve(true);
+        },
+      },
+    );
+
+    expect(result).toEqual({ ok: false, reason: 'changed' });
+    expect(disk.text(MAIN)).toBe('the editor saved this\n');
+    expect(await namesIn(disk, `${ROOT}\\src`)).toEqual(['hello.ts', 'main.ts']);
+  });
+
+  it.each([
+    ['changed', ['src', 'main.ts'], `${ROOT}\\src\\`],
+    ['made', ['new.ts'], `${ROOT}\\`],
+  ])(
+    'does not leave a text in the place of a file that is %s that the user was not shown, and keeps it beside',
+    async (what, at, folder) => {
+      const disk = project();
+      disk.before = (op, path) => {
+        if (op === 'close' && path.startsWith(`${folder}.bk-write-`)) {
+          disk.before = () => undefined;
+          disk.file(path, 'not approved\n');
+        }
+      };
+
+      expect(what === 'changed' ? await edit(disk) : await create(disk, at)).toEqual({
+        ok: false,
+        reason: 'conflict',
+      });
+
+      if (what === 'changed')
+        expect(disk.text(MAIN)).toBe("import { hello } from './hello';\n\nhello();\n");
+      else expect(await namesIn(disk, ROOT)).not.toContain('new.ts');
+      const names = await namesIn(disk, folder.slice(0, -1));
+      const kept = names.filter((name) => name.startsWith('.bk-'));
+      expect(kept.map((name) => disk.text(`${folder}${name}`))).toEqual(['not approved\n']);
+    },
+  );
+
+  // c-docs 183358 F1: a backup that could not be removed stays on the disk with the old text, which the user is told of, and which no task reads.
+  it('says which file holds the text of before when it cannot be removed, and reads it no more', async () => {
+    const disk = project();
+    const unlink = disk.unlink.bind(disk);
+    disk.unlink = (path) =>
+      path.includes('.bk-old-')
+        ? Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }))
+        : unlink(path);
+
+    const result = await edit(disk);
+
+    const names = await namesIn(disk, `${ROOT}\\src`);
+    const left = names.find((name) => name.startsWith('.bk-old-')) ?? '';
+    expect(result).toEqual({ ok: true, path: 'src\\main.ts', left });
+    expect(disk.text(`${ROOT}\\src\\${left}`)).toBe(
+      "import { hello } from './hello';\n\nhello();\n",
+    );
+    expect(await reader(disk).read(ROOT, ['src', left], 1, 10, signal, plain)).toEqual({
+      ok: false,
+      reason: 'scratch',
+    });
+  });
+
   // c-win 155019 F2: what was taken away after a failure was found by name, and an editor's file of that name could be taken with it.
   it('leaves a file that another program saves under the name while the new one is made', async () => {
     const disk = project();
