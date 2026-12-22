@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RollbackDataByKind, RollbackView, UndoResult } from '@shared/guardian/rollback';
 import type { TaskView } from '@shared/hive/task';
@@ -696,6 +698,10 @@ describe('what the page is told of the workflows', () => {
     const text = JSON.stringify(view);
     expect(text).not.toContain('SECRET-INTENT');
     expect(text).not.toContain('add_note');
+    // A default, like a choice, is a value of the workflow, and the page is handed it: the security notes must say so and not that the page reads no value (c-docs 122300 F1).
+    const notes = readFileSync(join(process.cwd(), 'SECURITY.md'), 'utf8').replace(/\s+/g, ' ');
+    expect(notes).toContain('what each parameter asks for, with its default and its choices');
+    expect(notes).not.toContain('never a step or a value');
     const run = w.service.run(id, {}, 'settings');
     await flush();
     expect(w.service.view().confirming).toBe(true);

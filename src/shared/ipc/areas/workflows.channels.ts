@@ -4,7 +4,7 @@ import type { WindowRole } from '../../windows';
 type Roles = readonly WindowRole[];
 
 export const WORKFLOWS_INVOKE = {
-  /** What the workflows hold and where they stand: the summaries and what each parameter asks for, never a step. Only the settings window lists them. */
+  /** What the workflows hold and where they stand: the summaries and what each parameter asks for (its default and its choices included), never a step. Only the settings window lists them. */
   'workflows:view': ['settings'],
   /** Runs a workflow, for the values given, when the user confirms it in a native window of the operating system: the page does not confirm anything itself. */
   'workflows:run': ['settings'],

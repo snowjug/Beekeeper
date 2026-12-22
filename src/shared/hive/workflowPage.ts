@@ -1,6 +1,6 @@
 /**
  * What the page of the workflows (Settings > Workflows) and the button on the card of a task are told and may ask, as closed lists. A page is told what the user may see of their own workflows (the
- * summaries: a name, what it is for, how many steps, which parameters take what) and never a step, an argument or a literal: those stay in the main process, which holds the one frozen copy of each
+ * summaries: a name, what it is for, how many steps, which parameters take what, with their defaults and choices) and never a step, an argument or a literal of a step: those stay in the main process, which holds the one frozen copy of each
  * workflow that the review and the run use. What a page asks is never an authority: a run, the saving of a task and every change that cannot be taken back are confirmed by the user in a native window
  * that the main process opens (`src/main/workflows/confirmer.ts`), so that a page that was taken over cannot run, keep or delete anything by itself.
  *
