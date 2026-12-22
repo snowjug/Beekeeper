@@ -735,7 +735,8 @@ architecture is built around "renderers cannot do anything the main process has 
   read at most 400 lines of a file of 512 KB or less, a stop ends either, and a disk that does not answer is not waited for past the time. What is not seen (zero-width and direction characters) is taken out of a file
   before it is searched or read, and with **Hide passwords and card numbers from tasks** on, the whole file is then masked before it is cut into lines or searched. **The text of a file is
   data:** it is given to the model in a block of a file, scanned for orders like all that is read, and the request is tainted from the first read (`project-files`), so that every step that changes something asks, a look-up
-  on the internet asks and says that it sends what it looks up, and what the Developer Bee found is not handed, by name, to a bee that goes on the internet. The audit log says "Read a file of the project", never its name or
+  on the internet asks and says that it sends what it looks up, and what the Developer Bee found is not handed, by name, to a bee that goes on the internet (the planner's own note for a bee is not checked
+  for where its words came from). The audit log says "Read a file of the project", never its name or
   what was searched for. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
 - **A task can read a web page, at an address that is shown whole and checked twice (AG-03).** With **Let tasks read web pages** on
@@ -1013,6 +1014,10 @@ architecture is built around "renderers cannot do anything the main process has 
   will not measure, or whose process it will not name, is one that the list would leave out: no list is told then):
   the windows are asked about before the picture is taken and again after it, a window on a monitor that the picture
   does not show does not count, and the picture that comes back after a step is dropped on the same grounds.
+  The pictures that you take yourself (screenshots, Capture Studio, Circle to Search) are not dropped: with **Black out sensitive programs** on (off until you say), what is seen of such a window, and of a window
+  whose program cannot be named, is painted over on this PC, and where Windows cannot say which windows are there no picture is taken. A part that an ordinary window above it covers is not in the picture and
+  is not painted; one under a window that lets clicks through or stays on top is painted, since such a window may be see-through. An ordinary window that is see-through above one would still hide it from this,
+  and a window that opens and closes between the two listings would not be seen.
   The words on every picture that reaches the model (that of a look, and the one that comes back after a step) are
   read on this PC first, all of them, and scanned for instructions like any other text; a picture whose words cannot
   be read, or are more than can be checked, is handed over as unchecked and the task then asks before every change.

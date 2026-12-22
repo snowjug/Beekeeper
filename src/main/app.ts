@@ -14,6 +14,7 @@ import {
   safeStorage,
   screen,
   shell,
+  type Display,
 } from 'electron';
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
@@ -46,6 +47,7 @@ import { createPictureCover } from './capture/coverPicture';
 import { createScreenText } from './capture/screenText';
 import { CaptureStore } from './capture/store';
 import { captureDisplay, loadScreenGrabber, nativeSize } from './capture/screen';
+import { captureExcluding } from './capture/exclude';
 import { createCircleActions } from './circle/actions';
 import { CircleService } from './circle/service';
 import { CircleWindowController } from './circle/windowController';
@@ -353,6 +355,26 @@ export function bootstrap(mainDir: string): AppContext {
   // The assistant bar and the listening glow are on screen when a command asks for a screenshot:
   // take them off for the capture and bring the bar back afterwards.
   const SCREEN_SETTLE_MS = 70;
+  // What the user takes of the screen (a screenshot, Capture Studio, Circle to Search) has the windows of the programs that are never touched blacked out while Settings > Guardian says so (GU-06).
+  const captureWindows = createLazyWindowProbe({
+    selfPid: process.pid,
+    ownImages: () => [process.execPath],
+  });
+  const takePicture = (display: Display) =>
+    captureExcluding(
+      {
+        enabled: () => settings.get().guardian.coverInCaptures,
+        windows: (signal) => captureWindows.visible(signal),
+        excluded: (window) =>
+          isOffLimits(settings.get().guardian, {
+            app: window.app ?? undefined,
+            title: window.title,
+            titleCut: window.titleCut,
+          }),
+      },
+      () => screen.dipToScreenRect(null, display.bounds),
+      () => captureDisplay(display, screen.getAllDisplays(), logger),
+    );
   const captureWithoutOverlays = async (): Promise<{
     png: Buffer;
     width: number;
@@ -363,7 +385,7 @@ export function bootstrap(mainDir: string): AppContext {
     try {
       // DWM needs a frame or two before the hidden windows are gone from the desktop composition.
       if (barHidden || glowHidden) await new Promise((done) => setTimeout(done, SCREEN_SETTLE_MS));
-      const capture = await captureDisplay(displayUnderCursor(), screen.getAllDisplays(), logger);
+      const capture = await takePicture(displayUnderCursor());
       return { png: capture.image.toPNG(), width: capture.width, height: capture.height };
     } finally {
       assistant.resume();
@@ -566,6 +588,7 @@ export function bootstrap(mainDir: string): AppContext {
     windows,
     service: circleService,
     logger,
+    capture: takePicture,
     clearScreen: () => {
       const hadBar = assistant.hideImmediately();
       const hadGlow = edgeGlow.hideImmediately();

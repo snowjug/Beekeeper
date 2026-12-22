@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { CaptureNotChecked, NOT_CHECKED_MESSAGE } from '@main/capture/notChecked';
 import { createScreenshotApi, screenshotFileName } from '@main/system/screenshots';
 import { fingerprintOf } from '@main/system/systemFs';
 import { ScreenshotLeftBehind, SystemError } from '@main/system/types';
@@ -66,6 +67,12 @@ describe('takeScreenshot', () => {
     await expect(failing.api.takeScreenshot()).rejects.toMatchObject({
       code: 'failed',
       message: 'Could not capture the screen.',
+    });
+
+    const unchecked = setup({ capture: () => Promise.reject(new CaptureNotChecked()) });
+    await expect(unchecked.api.takeScreenshot()).rejects.toMatchObject({
+      code: 'failed',
+      message: NOT_CHECKED_MESSAGE,
     });
 
     for (const capture of [

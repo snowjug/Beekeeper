@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
+import { GuardianSchema, isOffLimits } from '@shared/guardian/policy';
+import { excludedParts } from '@main/capture/exclude';
 import {
   bindWin32Probe,
   createLazyWindowProbe,
@@ -8,6 +10,9 @@ import {
 } from '@main/system/windowProbe';
 import type { KoffiLike } from '@main/system/win32';
 import type { ProbedWindow } from '@main/hive/drive/windows';
+
+// `capture/exclude.ts` paints pictures with Electron, which these tests do not use.
+vi.mock('electron', () => ({ nativeImage: {} }));
 
 const signal = new AbortController().signal;
 const SOME_WINDOW: ProbedWindow = {
@@ -1116,5 +1121,42 @@ describe('the probe of this PC', () => {
     };
     bindWin32Probe(koffi);
     expect(definition).toBe('intptr_t WindowFromPhysicalPoint(int64 point)');
+  });
+});
+
+// GU-06: what of a picture that the user takes is blacked out, from the windows as this probe tells them and the rules of Guardian.
+describe('a picture of the screen that the user takes', () => {
+  it('has what is seen of a password manager blacked out, and not what covers it', async () => {
+    const { probe } = probeOf({
+      stack: [
+        {
+          handle: 1,
+          pid: 10,
+          title: 'Notes - Notepad',
+          rect: { left: 0, top: 0, right: 50, bottom: 100 },
+        },
+        {
+          handle: 2,
+          pid: 20,
+          title: 'Vault - KeePass',
+          rect: { left: 0, top: 0, right: 100, bottom: 100 },
+        },
+      ],
+      images: { 10: NOTEPAD_IMAGE, 20: 'C:\\Program Files\\KeePass Password Safe 2\\KeePass.exe' },
+    });
+    const settings = GuardianSchema.parse({});
+
+    const parts = excludedParts(
+      (await probe.visible(signal)) ?? [],
+      { x: 0, y: 0, width: 100, height: 100 },
+      (window) =>
+        isOffLimits(settings, {
+          app: window.app ?? undefined,
+          title: window.title,
+          titleCut: window.titleCut,
+        }),
+    );
+
+    expect(parts).toEqual([{ x: 50, y: 0, width: 50, height: 100 }]);
   });
 });
