@@ -5,18 +5,28 @@ import { SelectField } from '@renderer/components/forms';
 import { isoOf, howLongAgo } from '../../lib/memory';
 import { pluralize } from '../../lib/format';
 import { initialField, SOURCE_WORDS, type FieldState, valuesOf } from '../../lib/workflows';
-import { InlineNotice } from '../../ui/InlineNotice';
+import { InlineNotice, type NoticeTone } from '../../ui/InlineNotice';
+
+/** What a press of a button of this row came to, in words, and how much it matters. */
+export interface Said {
+  text: string;
+  tone: Extract<NoticeTone, 'success' | 'warning'>;
+}
 
 export interface WorkflowRowProps {
   item: WorkflowItem;
   /** The time that the age is counted to. */
   now: number;
-  /** A run or a change is being asked about (a window of Windows is open, or a request is under way): no other can be asked. */
+  /** Something is being asked about (a window of Windows is open, or a request is under way): nothing else can be asked. */
   busy: boolean;
-  /** What the last press of Run or Delete on this workflow came to, in words, or nothing. */
-  said: string | null;
+  /** A private session is on: nothing is run or deleted in it (a file may still be written, which keeps nothing). */
+  private: boolean;
+  /** What the last press of Run, Export or Delete on this workflow came to, in words, or nothing. */
+  said: Said | null;
   /** Asks for a run with these values; resolves when the user has decided in the window of Windows. */
   onRun: (item: WorkflowItem, values: ReturnType<typeof valuesOf>) => Promise<void>;
+  /** Takes the workflow out to a file that the user names in a window of Windows; resolves when that window is closed. */
+  onExport: (item: WorkflowItem) => Promise<void>;
   /** Asks for this workflow to be deleted; resolves when the user has decided in the window of Windows. */
   onDelete: (item: WorkflowItem) => Promise<void>;
   /** Gives the page the button that deletes this workflow, and takes it back when the row goes: the focus is put there. */
@@ -27,35 +37,39 @@ const FIELD =
   'h-9 w-full rounded-control border border-line bg-sunken px-3 text-[14px] text-fg disabled:opacity-50';
 
 /**
- * One workflow: its name and what it is for (the user's own words, shown as text, all of it, wrapping anywhere), how many steps it has and where it came from, Run and Delete. A workflow
- * that has parameters asks for their values first, in fields that the parameters describe. Pressing Run or Delete opens a window of Windows that shows what is asked and asks the user to confirm;
- * this page confirms nothing, and says only that the window is waiting.
+ * One workflow: its name and what it is for (the user's own words, shown as text, all of it, wrapping anywhere), how many steps it has and where it came from, Run, Export and Delete. A workflow
+ * that has parameters asks for their values first, in fields that the parameters describe. Pressing Run or Delete opens a window of Windows that shows what is asked and asks the user to confirm, and pressing
+ * Export opens the window in which the user names the file; this page confirms nothing and chooses no file, and says only that the window is waiting.
  */
 export function WorkflowRow({
   item,
   now,
   busy,
+  private: inPrivate,
   said,
   onRun,
+  onExport,
   onDelete,
   deleteRef,
 }: WorkflowRowProps) {
   const [asking, setAsking] = useState(false);
   const [waiting, setWaiting] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [back, setBack] = useState(false);
+  const [back, setBack] = useState<'run' | 'export' | null>(null);
   const [fields, setFields] = useState<Record<string, FieldState>>(() =>
     Object.fromEntries(item.params.map((param) => [param.name, initialField(param)])),
   );
   const runButton = useRef<HTMLButtonElement>(null);
+  const exportButton = useRef<HTMLButtonElement>(null);
   const formId = useId();
 
   // The window of Windows had the focus while it was open: it goes back to the button that asked, once the page has drawn that button enabled again (a disabled button cannot take it).
   useEffect(() => {
-    if (!back) return;
-    const button = runButton.current;
+    if (back === null) return;
+    const button = back === 'run' ? runButton.current : exportButton.current;
     if (button !== null && !button.disabled) button.focus();
-    setBack(false);
+    setBack(null);
   }, [back]);
 
   const run = async (): Promise<void> => {
@@ -64,7 +78,17 @@ export function WorkflowRow({
       await onRun(item, valuesOf(item.params, fields));
     } finally {
       setWaiting(false);
-      setBack(true);
+      setBack('run');
+    }
+  };
+
+  const exportIt = async (): Promise<void> => {
+    setExporting(true);
+    try {
+      await onExport(item);
+    } finally {
+      setExporting(false);
+      setBack('export');
     }
   };
 
@@ -110,13 +134,24 @@ export function WorkflowRow({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <Button
+            ref={exportButton}
+            size="sm"
+            icon="download"
+            aria-label={`Export: ${item.name}`}
+            aria-describedby={exporting ? formId : undefined}
+            disabled={busy || waiting || exporting || deleting}
+            onClick={() => void exportIt()}
+          >
+            Export…
+          </Button>
+          <Button
             ref={runButton}
             size="sm"
             variant="primary"
             icon="play"
             aria-label={`Run: ${item.name}`}
             aria-describedby={waiting ? formId : undefined}
-            disabled={busy || waiting || deleting}
+            disabled={busy || inPrivate || waiting || exporting || deleting}
             onClick={press}
           >
             {item.params.length > 0 && !asking ? 'Run…' : 'Run'}
@@ -127,7 +162,7 @@ export function WorkflowRow({
             icon="trash"
             aria-label={`Delete: ${item.name}`}
             aria-describedby={deleting ? formId : undefined}
-            disabled={busy || waiting || deleting}
+            disabled={busy || inPrivate || waiting || exporting || deleting}
             onClick={() => void remove()}
           >
             Delete
@@ -198,13 +233,17 @@ export function WorkflowRow({
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
           Waiting for you in the window of Windows that shows the steps.
         </p>
+      ) : exporting ? (
+        <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
+          Waiting for you in the window of Windows in which you name the file.
+        </p>
       ) : deleting ? (
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
           Waiting for you in the window of Windows that asks whether to delete it.
         </p>
       ) : said === null ? null : (
-        <InlineNotice tone="warning" live>
-          {said}
+        <InlineNotice tone={said.tone} live>
+          {said.text}
         </InlineNotice>
       )}
     </li>

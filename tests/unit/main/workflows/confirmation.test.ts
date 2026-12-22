@@ -5,6 +5,7 @@ import {
   CONFIRMATION_LIMITS,
   DATA_MARKER,
   destructiveConfirmation,
+  importConfirmation,
   runConfirmation,
   saveConfirmation,
   type ConfirmPage,
@@ -35,6 +36,7 @@ function review(
   return {
     name: 'Start my day',
     description: '',
+    source: 'saved-task',
     steps,
     runnable: true,
     copiedCount: steps.reduce((count, one) => count + one.copied.length, 0),
@@ -278,6 +280,74 @@ describe('the window that asks before a task is kept, when steps of it are left 
     expect(told.indexOf('1 step of the task did not finish, and was left out.')).toBeLessThan(
       told.indexOf('2 steps of the task cannot be in a workflow, and were left out.'),
     );
+  });
+});
+
+describe('the windows for a workflow that was brought in from a file', () => {
+  const imported = (steps: readonly ReviewedStep[], over: Partial<WorkflowReview> = {}) =>
+    review(steps, { source: 'imported', ...over });
+  const values = [
+    { place: '/name', shown: 'notepad' },
+    { place: '/text', shown: 'call Leo' },
+  ];
+
+  it('says that it comes from a file, that nothing vouches for it, and keeps it only on the button that says so', () => {
+    const pages = pagesOf(importConfirmation(imported([step(1)], { name: 'From Priya' })));
+    expect(pages).toHaveLength(1);
+    expect(pages[0]).toMatchObject({
+      message: 'Keep this workflow from a file?',
+      ok: 'Keep workflow',
+    });
+    expect(allLines(pages)).toEqual([
+      'This workflow comes from a file. It will be kept so that you can',
+      'run it, and it runs only when you ask, and you are asked again',
+      'then. Check every step and every value now.',
+      'Name:',
+      '| From Priya',
+      'Step 1 of 1:',
+      '| Open app1',
+    ]);
+  });
+
+  it('says, only when a parameter is left to be asked for, that what is shown for it is a stand-in', () => {
+    const joined = (standIns: boolean): string =>
+      allLines(pagesOf(importConfirmation(imported([step(1)]), standIns))).join(' ');
+    expect(joined(true)).toContain(
+      'A value that the file leaves to be asked for when the workflow runs is shown as a stand-in here: a text as <its question>, a number as its smallest value or 0, a switch as No, a choice as its first.',
+    );
+    expect(joined(false)).not.toContain('stand-in');
+    expect(joined(false)).toContain('Check every step and every value now.');
+  });
+
+  it('lists every value as one that is in the file, and not from the words of the user, whether it is kept or run', () => {
+    const one = step(1, { copied: values });
+    for (const make of [importConfirmation, runConfirmation, saveConfirmation]) {
+      const lines = allLines(pagesOf(make(imported([one]))));
+      expect(lines).toEqual(
+        expect.arrayContaining([
+          '2 values are in the file: check them.',
+          'In the file, and not from your words:',
+          '| /name: notepad',
+          '| /text: call Leo',
+        ]),
+      );
+      expect(lines.some((line) => line.includes('copied from what Beekeeper read'))).toBe(false);
+    }
+    const [first = { place: '', shown: '' }] = values;
+    expect(
+      allLines(pagesOf(importConfirmation(imported([step(1, { copied: [first] })])))),
+    ).toContain('1 value is in the file: check it.');
+  });
+
+  it('keeps the words about what Beekeeper read for a workflow that was not brought in', () => {
+    const lines = allLines(pagesOf(runConfirmation(review([step(1, { copied: values })]))));
+    expect(lines).toContain('2 values were copied from what Beekeeper read: check them.');
+    expect(lines.some((line) => line.includes('in the file'))).toBe(false);
+  });
+
+  it('is not confirmed when it does not run as it stands', () => {
+    const blocked = imported([step(1, { problem: 'cannot-say', said: '' })], { runnable: false });
+    expect(importConfirmation(blocked)).toEqual({ ok: false, reason: 'not-runnable' });
   });
 });
 

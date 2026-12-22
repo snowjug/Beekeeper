@@ -6,6 +6,7 @@ import type {
   WorkflowRunRefusal,
 } from '@shared/hive/workflowPage';
 import type { WorkflowStoreState } from '@shared/hive/workflowStore';
+import type { WorkflowExportRefusal, WorkflowImportRefusal } from '@shared/hive/workflowTransfer';
 import { pluralize } from './format';
 
 /** The changes that cannot be taken back, as the page names them: four of the list of workflows, and two of the history of the runs. */
@@ -30,6 +31,51 @@ export const RUN_REFUSAL_WORDS: Readonly<Record<WorkflowRunRefusal, string | nul
   changed:
     'What you were asked about is not what is there any more (it changed, or a stop, a private session or the switch came while the window was open), so nothing was run.',
   unavailable: 'Something went wrong, so nothing was run.',
+};
+
+/** What the page says of a workflow that was not taken out to a file. Nothing is said when the user closed the window in which they name the file: they know. No word of a path or of a failure is repeated. */
+export const EXPORT_REFUSAL_WORDS: Readonly<Record<WorkflowExportRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was exported.',
+  busy: 'Beekeeper is busy with a window that asks you something, so nothing was exported. Try again when it is done.',
+  missing: 'That workflow is not there any more, so nothing was exported.',
+  declined: null,
+  changed:
+    'The switch of the workflows was turned off while the window was open, so nothing was exported.',
+  failed:
+    'The file could not be written there, so nothing was exported. Choose another place and try again.',
+  unavailable: 'Something went wrong, so nothing was exported.',
+};
+
+/** What the page says of a file that was not brought in as a workflow. Nothing is said when the user closed a window: they know. No word of the file, a path or a failure is repeated. */
+export const IMPORT_REFUSAL_WORDS: Readonly<Record<WorkflowImportRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was imported. Turn them on above to import one.',
+  private: 'A private session is on, so nothing was imported. End it to import a workflow.',
+  busy: 'Beekeeper is busy with a window that asks you something, so nothing was imported. Try again when it is done.',
+  declined: null,
+  'too-large': 'That file is larger than the file of a workflow can be, so nothing was imported.',
+  unreadable: 'That file could not be read, so nothing was imported.',
+  'not-a-workflow':
+    'That file is not a workflow that Beekeeper can read (it may be damaged, changed by hand, or from something else), so nothing was imported.',
+  'not-runnable':
+    'That workflow has a step that is not allowed in a workflow, or that cannot be described, so nothing was imported.',
+  'too-long':
+    'That workflow is too long to confirm in the windows of Windows, so nothing was imported.',
+  changed:
+    'Something changed while the window was open (your workflows, a private session or the switch), so nothing was imported.',
+  full: 'You keep as many workflows as Beekeeper can hold. Delete one, then import this again.',
+  'needs-repair':
+    'The file of your workflows has to be repaired before anything is kept in it, so nothing was imported.',
+  failed: 'The workflow could not be kept, so nothing was imported.',
+  unknown:
+    'It is not known whether the workflow was kept. Look at the list below, and import it again if it is not there.',
+  unavailable: 'Something went wrong, so nothing was imported.',
+};
+
+/** What the page says when a file was brought in and kept. */
+export const IMPORT_KEPT_WORDS: Readonly<Record<'saved' | 'unchanged', string>> = {
+  saved:
+    'The workflow is kept, and it is in the list below. It runs only after you confirm every step in a window of Windows.',
+  unchanged: 'You have this workflow already, so nothing was changed.',
 };
 
 export const SOURCE_WORDS: Readonly<Record<WorkflowSource, string>> = {

@@ -11,6 +11,7 @@ import {
   type WorkflowRunAnswer,
   type WorkflowsView,
 } from '@shared/hive/workflowPage';
+import type { WorkflowExportAnswer, WorkflowImportAnswer } from '@shared/hive/workflowTransfer';
 import { WorkflowsSection } from '@renderer/settings/sections/WorkflowsSection';
 import { KEEP_WORDS } from '@renderer/assistant/cards/tasks';
 import {
@@ -18,8 +19,11 @@ import {
   droppedWords,
   durationWords,
   ENDING_WORDS,
+  EXPORT_REFUSAL_WORDS,
   HISTORY_STATE_WORDS,
   historyDroppedWords,
+  IMPORT_KEPT_WORDS,
+  IMPORT_REFUSAL_WORDS,
   RUN_REFUSAL_WORDS,
   STORE_STATE_WORDS,
   stepsWords,
@@ -146,6 +150,8 @@ function loseFocus(): () => void {
 
 const switchNamed = (name: string) => screen.getByRole('switch', { name });
 const runButton = (name: string) => screen.getByRole('button', { name: `Run: ${name}` });
+const exportButton = (name: string) => screen.getByRole('button', { name: `Export: ${name}` });
+const importButton = () => screen.getByRole('button', { name: 'Import a workflow…' });
 
 describe('Workflows page: the switches', () => {
   it('are off by default, send one minimal patch each time, and keep the history switch from being used while workflows are off', async () => {
@@ -1386,5 +1392,354 @@ describe('Workflows page: the words of a change that was not made', () => {
 
   it('says that a delete would lose the records that could not be read, and where to begin', () => {
     expect(changeRefusalWords('delete', 'needs-repair')).toContain('Repair the list first');
+  });
+});
+
+describe('Workflows page: Export', () => {
+  const exporting = (
+    answer: (id: string) => WorkflowExportAnswer | Promise<WorkflowExportAnswer>,
+  ) =>
+    ({
+      'workflows:export': ((input: { id: string }) => answer(input.id)) as never,
+    }) satisfies Handlers;
+
+  it('asks the main process to export the workflow, says that a window of Windows is waiting while the user names the file, and says nothing when they closed it', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1), workflow(2)] }),
+      handlers: exporting(async () => {
+        await held.promise;
+        return { ok: false, reason: 'declined' };
+      }),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(exportButton('Workflow 1'));
+    expect(h.inputsOf('workflows:export')).toEqual([{ id: 'wf-000001' }]);
+    expect(await screen.findByRole('status')).toHaveTextContent('in which you name the file');
+    expect(exportButton('Workflow 1')).toHaveAccessibleDescription(
+      'Waiting for you in the window of Windows in which you name the file.',
+    );
+    for (const name of ['Workflow 1', 'Workflow 2']) {
+      expect(exportButton(name)).toBeDisabled();
+      expect(runButton(name)).toBeDisabled();
+      expect(deleteButton(name)).toBeDisabled();
+    }
+    const elsewhere = loseFocus();
+    expect(exportButton('Workflow 1')).not.toHaveFocus();
+    held.open();
+    await waitFor(() => expect(exportButton('Workflow 1')).toBeEnabled());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/nothing was exported/i)).toBeNull();
+    expect(exportButton('Workflow 1')).toHaveFocus();
+    elsewhere();
+    h.stop();
+  });
+
+  it('says that the file was written, under the workflow that was exported and no other, and never says where', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1), workflow(2)] }),
+      handlers: exporting(() => ({ ok: true })),
+    });
+    await screen.findByText('Workflow 2');
+    await user.click(exportButton('Workflow 2'));
+    const words = await screen.findByText('Exported to the file that you chose.');
+    expect(words.closest('li')).toHaveTextContent('Workflow 2');
+    expect(screen.getAllByText('Exported to the file that you chose.')).toHaveLength(1);
+    expect(words.closest('[role="status"]')?.querySelector('.text-success')).not.toBeNull();
+    h.stop();
+  });
+
+  it.each(
+    (
+      Object.entries(EXPORT_REFUSAL_WORDS) as Array<
+        [keyof typeof EXPORT_REFUSAL_WORDS, string | null]
+      >
+    ).filter(([, words]) => words !== null),
+  )('says in words why nothing was exported when the answer is %s', async (reason, words) => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: exporting(() => ({ ok: false, reason })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(exportButton('Workflow 1'));
+    const found = await screen.findByText(words as string);
+    expect(found).toBeInTheDocument();
+    expect(found.closest('[role="status"]')?.querySelector('.text-success')).toBeNull();
+    h.stop();
+  });
+
+  it('says that something went wrong when the request fails, and is ready for another press', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: exporting(() => {
+        throw new Error('The workflows could not do that.');
+      }),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(exportButton('Workflow 1'));
+    expect(await screen.findByText(EXPORT_REFUSAL_WORDS.unavailable as string)).toBeInTheDocument();
+    expect(exportButton('Workflow 1')).toBeEnabled();
+    h.stop();
+  });
+
+  it('is allowed in a private session, which keeps nothing, and not while a window of the workflows is open', async () => {
+    const h = await mount({ main: view({ private: true, workflows: [workflow(1)] }) });
+    await screen.findByText('Workflow 1');
+    expect(exportButton('Workflow 1')).toBeEnabled();
+    expect(runButton('Workflow 1')).toBeDisabled();
+    expect(deleteButton('Workflow 1')).toBeDisabled();
+    h.emit(
+      'workflows:changed',
+      view({ private: true, workflows: [workflow(1)], confirming: true }),
+    );
+    await waitFor(() => expect(exportButton('Workflow 1')).toBeDisabled());
+    h.stop();
+  });
+
+  it('says nothing of an import that was refused once something is exported', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: {
+        ...exporting(() => ({ ok: true })),
+        'workflows:import': (() => ({ ok: false, reason: 'unreadable' })) as never,
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(importButton());
+    await screen.findByText(IMPORT_REFUSAL_WORDS.unreadable as string);
+    await user.click(exportButton('Workflow 1'));
+    await screen.findByText('Exported to the file that you chose.');
+    expect(screen.queryByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeNull();
+    h.stop();
+  });
+
+  it('is not a run: the words of a run are not left under the workflow once it is exported', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      run: () => ({ ok: false, reason: 'missing' }),
+      handlers: exporting(() => ({ ok: true })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(runButton('Workflow 1'));
+    await screen.findByText(RUN_REFUSAL_WORDS.missing as string);
+    await user.click(exportButton('Workflow 1'));
+    await screen.findByText('Exported to the file that you chose.');
+    expect(screen.queryByText(RUN_REFUSAL_WORDS.missing as string)).toBeNull();
+    h.stop();
+  });
+});
+
+describe('Workflows page: the words of a transfer', () => {
+  it('say, for each answer, what was not done, and nothing is said when the user closed the window', () => {
+    expect(EXPORT_REFUSAL_WORDS.declined).toBeNull();
+    expect(IMPORT_REFUSAL_WORDS.declined).toBeNull();
+    for (const [reason, words] of Object.entries(EXPORT_REFUSAL_WORDS)) {
+      if (reason !== 'declined') expect(words, reason).toMatch(/nothing was exported/);
+    }
+    for (const [reason, words] of Object.entries(IMPORT_REFUSAL_WORDS)) {
+      if (reason === 'declined' || reason === 'unknown') continue;
+      expect(words, reason).toMatch(/nothing was imported|Delete one, then import this again/);
+    }
+    expect(Object.values(IMPORT_REFUSAL_WORDS).filter((words) => words !== null)).toEqual([
+      ...new Set(Object.values(IMPORT_REFUSAL_WORDS).filter((words) => words !== null)),
+    ]);
+    expect(IMPORT_KEPT_WORDS.saved).not.toBe(IMPORT_KEPT_WORDS.unchanged);
+  });
+});
+
+describe('Workflows page: Import', () => {
+  const importing = (answer: () => WorkflowImportAnswer | Promise<WorkflowImportAnswer>) =>
+    ({ 'workflows:import': answer as never }) satisfies Handlers;
+
+  it('asks the main process to import, sends nothing of a file, says that windows of Windows are waiting, and says nothing when the user did not go on', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: importing(async () => {
+        await held.promise;
+        return { ok: false, reason: 'declined' };
+      }),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(importButton());
+    expect(h.inputsOf('workflows:import')).toEqual([undefined]);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Waiting for you in the windows of Windows.',
+    );
+    expect(importButton()).toBeDisabled();
+    expect(runButton('Workflow 1')).toBeDisabled();
+    expect(exportButton('Workflow 1')).toBeDisabled();
+    expect(deleteButton('Workflow 1')).toBeDisabled();
+    const elsewhere = loseFocus();
+    expect(importButton()).not.toHaveFocus();
+    held.open();
+    await waitFor(() => expect(importButton()).toBeEnabled());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/nothing was imported/i)).toBeNull();
+    expect(importButton()).toHaveFocus();
+    elsewhere();
+    h.stop();
+  });
+
+  it.each([
+    ['saved', IMPORT_KEPT_WORDS.saved],
+    ['unchanged', IMPORT_KEPT_WORDS.unchanged],
+  ] as const)('says, when the workflow was kept as %s, what that means', async (kept, words) => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: importing(() => ({ ok: true, id: 'wf-000009', kept })) });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.click(importButton());
+    const found = await screen.findByText(words);
+    expect(found).toBeInTheDocument();
+    expect(found.closest('[role="status"]')).not.toBeNull();
+    expect(found.closest('[role="status"]')?.querySelector('.text-success')).not.toBeNull();
+    h.stop();
+  });
+
+  it.each(
+    (
+      Object.entries(IMPORT_REFUSAL_WORDS) as Array<
+        [keyof typeof IMPORT_REFUSAL_WORDS, string | null]
+      >
+    ).filter(([, words]) => words !== null),
+  )('says in words why nothing was imported when the answer is %s', async (reason, words) => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: importing(() => ({ ok: false, reason })) });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.click(importButton());
+    const found = await screen.findByText(words as string);
+    expect(found).toBeInTheDocument();
+    expect(found.closest('[role="status"]')?.querySelector('.text-success')).toBeNull();
+    h.stop();
+  });
+
+  it('says that something went wrong when the request fails, and is ready for another press', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      handlers: importing(() => {
+        throw new Error('The workflows could not do that.');
+      }),
+    });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.click(importButton());
+    expect(await screen.findByText(IMPORT_REFUSAL_WORDS.unavailable as string)).toBeInTheDocument();
+    expect(importButton()).toBeEnabled();
+    h.stop();
+  });
+
+  it('takes away what was said of the last import as soon as another is asked for', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    let asked = 0;
+    const h = await mount({
+      handlers: importing(async () => {
+        asked += 1;
+        if (asked === 1) return { ok: false, reason: 'unreadable' };
+        await held.promise;
+        return { ok: false, reason: 'declined' };
+      }),
+    });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.click(importButton());
+    expect(await screen.findByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeInTheDocument();
+
+    await user.click(importButton());
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Waiting for you in the windows of Windows.',
+    );
+    expect(screen.queryByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeNull();
+    held.open();
+    await waitFor(() => expect(importButton()).toBeEnabled());
+    // It does not come back when the second import ends with nothing to say of it.
+    expect(screen.queryByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeNull();
+    h.stop();
+  });
+
+  it('takes away what was said under a workflow as soon as an import is asked for', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: {
+        'workflows:run': (() => ({ ok: false, reason: 'busy' })) as never,
+        ...importing(async () => {
+          await held.promise;
+          return { ok: false, reason: 'declined' };
+        }),
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(runButton('Workflow 1'));
+    expect(await screen.findByText(RUN_REFUSAL_WORDS.busy as string)).toBeInTheDocument();
+
+    await user.click(importButton());
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Waiting for you in the windows of Windows.',
+    );
+    expect(screen.queryByText(RUN_REFUSAL_WORDS.busy as string)).toBeNull();
+    held.open();
+    await waitFor(() => expect(importButton()).toBeEnabled());
+    h.stop();
+  });
+
+  it('is not allowed in a private session or while a window of the workflows is open, and is not there when the file of the workflows cannot be used', async () => {
+    const h = await mount({ main: view({ private: true }) });
+    await screen.findByText(/No workflow is kept yet/);
+    expect(importButton()).toBeDisabled();
+    h.emit('workflows:changed', view({ confirming: true }));
+    await waitFor(() => expect(importButton()).toBeDisabled());
+    h.emit('workflows:changed', view());
+    await waitFor(() => expect(importButton()).toBeEnabled());
+    h.emit('workflows:changed', view({ state: 'damaged' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Import a workflow…' })).toBeNull(),
+    );
+    h.stop();
+  });
+
+  it('says that a file is not trusted, and what the user sees before it is kept', async () => {
+    const h = await mount();
+    expect(await screen.findByText(/A file that you bring in is not trusted/)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('clears what was said of the last import when something else is asked', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: importing(() => ({ ok: false, reason: 'unreadable' })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(importButton());
+    await screen.findByText(IMPORT_REFUSAL_WORDS.unreadable as string);
+    await user.click(runButton('Workflow 1'));
+    await waitFor(() => expect(runButton('Workflow 1')).toBeEnabled());
+    expect(screen.queryByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeNull();
+    h.stop();
+  });
+
+  it('clears what was said of the last import when a change that cannot be taken back is asked', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: {
+        ...importing(() => ({ ok: false, reason: 'unreadable' })),
+        ...changing(() => ({ ok: false, reason: 'declined' })),
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(importButton());
+    await screen.findByText(IMPORT_REFUSAL_WORDS.unreadable as string);
+    await user.click(deleteButton('Workflow 1'));
+    await waitFor(() => expect(deleteButton('Workflow 1')).toBeEnabled());
+    expect(screen.queryByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeNull();
+    h.stop();
   });
 });

@@ -111,6 +111,12 @@ function workflowsWorld(logger: ReturnType<typeof createFakeLogger>, newId: () =
           signal.addEventListener('abort', () => resolve(false), { once: true });
         }),
     },
+    transfer: {
+      chooseToSave: () => new Promise(() => undefined),
+      chooseToOpen: () => new Promise(() => undefined),
+      read: () => Promise.resolve({ ok: false, reason: 'unreadable' }),
+      write: () => Promise.resolve(false),
+    },
     newId,
     newToken: () => `token-${newId()}-${'x'.repeat(40)}`,
     now: () => NOW.getTime(),

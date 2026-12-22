@@ -3,7 +3,7 @@
  * runs a workflow and keeps a task as one. It is made in one place, in STAGES, because the service needs the Queen (her manager and her tools) and the Queen needs what the workflows give her:
  *
  *  1. `createWorkflows` makes the store, the history, the approvals and the window, and `forQueen` is what the Queen is given (the switch, the digest of a workflow, the history of a run);
- *  2. `attach(queen)` makes the service over her manager and her tools, and from then on the page may ask;
+ *  2. `attach(queen)` makes the service over her manager and her tools, and the transfer of workflows to and from files over the same window, and from then on the page may ask;
  *  3. `handle(router)` answers the channels, and is the last: nothing is asked of the workflows before the Queen is there, and asking before `attach` is a mistake that stops the start.
  *
  * It is off until the user turns it on (`enabled`), and nothing is read or written for a user who did not: the files are read when they are first used, and a run keeps nothing in the history unless
@@ -26,6 +26,7 @@ import { HistoryFile } from './historyFile';
 import type { WorkflowFiles } from './ports';
 import { WorkflowService } from './service';
 import { WorkflowStore } from './store';
+import { WorkflowTransfer, type TransferPorts } from './transfer';
 
 export interface WorkflowsDeps {
   /** The folder of the workflows, inside the folder of the user data. */
@@ -40,6 +41,8 @@ export interface WorkflowsDeps {
   changed: (view: WorkflowsView) => void;
   /** The native window in which the user confirms (Electron's message box, or a fake). */
   confirm: ConfirmPort;
+  /** The windows of Windows in which the user names a file to export to or to import, and the file itself (`createElectronTransferPorts`, or a fake). */
+  transfer: TransferPorts;
   /** An id for a workflow and for a run: random, of letters, digits, `-` and `_`, 8 to 40 of them. */
   newId: () => string;
   /** The token of an approval: random, and long. */
@@ -83,6 +86,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
   const sha256 = deps.sha256 ?? sha256Of;
   const files = deps.files ?? createDiskWorkflowFiles(deps.dir);
   let service: WorkflowService | null = null;
+  let transfer: WorkflowTransfer | null = null;
 
   const publish = (): void => {
     if (service === null) return;
@@ -133,27 +137,38 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       },
     },
     attach: (queen) => {
+      const describe = toolboxDescriber({
+        toolbox: queen.toolbox,
+        now: () => new Date(deps.now()),
+      });
       service = new WorkflowService({
         store,
         history,
         approvals,
         manager: queen.manager,
-        describe: toolboxDescriber({
-          toolbox: queen.toolbox,
-          now: () => new Date(deps.now()),
-        }),
+        describe,
         schemaOf: (tool) => queen.toolbox.get(tool)?.args,
         confirmer,
         enabled: deps.enabled,
         isPrivate: deps.isPrivate,
         logger: deps.logger,
       });
+      transfer = new WorkflowTransfer({
+        store,
+        describe,
+        confirmer,
+        ports: deps.transfer,
+        sha256,
+        enabled: deps.enabled,
+        isPrivate: deps.isPrivate,
+        logger: deps.logger,
+      });
     },
     handle: (router) => {
-      if (service === null) {
+      if (service === null || transfer === null) {
         throw new Error('The channels of the workflows were asked for before the Queen was made.');
       }
-      registerWorkflowHandlers({ router, service });
+      registerWorkflowHandlers({ router, service, transfer });
     },
     modeChanged: () => {
       history.modeChanged();

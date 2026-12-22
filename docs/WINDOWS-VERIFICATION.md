@@ -1548,6 +1548,28 @@ Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and 
     Beekeeper starts, so the lock is only seen from a start). Let go (`$h.Close()`) and open the page again: the runs are there.
 12. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
 
+### LE-12: Take a workflow out to a file, and bring one in
+
+The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Have one workflow kept (LE-03) and a folder on the Desktop to put files in.
+
+1. In Settings > Workflows press **Export: <name>**. The save window of Windows opens over the Settings window and blocks it, headed **Export a workflow**, with `<name>.workflow.json` proposed and the type
+   **Beekeeper workflow**. While it is open, ask the bar for a task and press **Keep as a workflow** on a card of a task that went well: the bar says that a window is open already, and no second window opens.
+2. Name a file on the Desktop and save. The page says that the workflow was exported to the file that you chose, and does not say where. Open the file in Notepad: one line of JSON that begins `{"description":`, has a
+   `"digest"` of 64 characters right after it (then `"format":"beekeeper-workflow"`) and ends with `"version":1}`. It holds no path and no name of a user.
+3. Export again, to the same file: **Windows** asks whether to replace it (write down if it does not). Say no: the file is as it was (its time is the same). Close the save window by its box, and again by Esc: the page says nothing.
+4. Press **Import a workflow…**. The open window of Windows opens, headed **Import a workflow**, for one file, with the type **Beekeeper workflow**. Choose the file that you exported. A window of Windows asks **Keep this
+   workflow from a file?**: it says that the workflow comes from a file, names it after `Name:`, and lists every step, and every text and number that each is given after `In the file, and not from your words:`, on lines that begin
+   with `| `. **Cancel** is the lit button. Press Cancel, then do it again and press Esc, then again and close it by its box: nothing is kept, and the page says nothing.
+5. Import it once more and press **Keep workflow**. Because the same workflow is kept already (the hash of what it holds is the same), the page says **You have this workflow already, so nothing was changed.** Change the
+   `"name"` in the file, delete `"digest":"…",` (the member and its comma, the second in the line) and import it: the page says that the workflow is kept, and the list has it with `imported from a file`. Press **Run** on it: the review of the run asks again, as it does for
+   any workflow.
+6. Change one letter of the name in a copy of the file and leave the `"digest"` as it was: the page says that the file is not a workflow that Beekeeper can read, and no window of confirmation opens. A file that is not JSON
+   and an empty file say the same, and a text file of 300 KB with the name `x.json` says that it is larger than the file of a workflow can be.
+7. Save a file from Notepad as **UTF-8 with BOM** and import it: it is read like any other. Choose a folder named `x.json` in the open window: write down whether Windows lets you (Beekeeper says that it cannot be read).
+8. Begin a private session: **Import** is off and **Export** is on, and the file is written. Press Export, and say `stop` while the save window is open (Windows keeps a window of this kind on the screen: write down whether it stays):
+   whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
+   confirmation opens, and nothing is kept.
+
 ## The Hive: specialized agents
 
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
